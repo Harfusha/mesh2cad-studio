@@ -7,6 +7,7 @@ exclude_paths = [
     ".pytest_cache/**",
     "**/*.egg-info/**",
     "temp_test/**",
+    ".serena/**",
     "**/__pycache__/**",
 ]
 
@@ -15,11 +16,20 @@ exclude_paths = [
     ".pytest_cache/**",
     "**/*.egg-info/**",
     "temp_test/**",
+    ".serena/**",
 ]
 
 [commands.test]
 argv = ["python", "-m", "pytest", "-q"]
 description = "Run Scan2Cad pytest suite"
+
+[commands.audit]
+argv = ["python", "-m", "scan2cad_recovery.audit"]
+description = "Run Scan2Cad audit"
+
+[commands.release_gate]
+argv = ["python", "-m", "scan2cad_recovery.release_gate"]
+description = "Run Scan2Cad release gate"
 
 [verification_rules]
 tests = ["test"]

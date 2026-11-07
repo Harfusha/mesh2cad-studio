@@ -1,0 +1,122 @@
+[
+  {
+    "id": 1,
+    "name": "scenario_01_nominal_plate",
+    "family": "PLATE_FOUR_HOLES",
+    "points": 3986,
+    "file": "scenario_01_nominal_plate.ply",
+    "category": "nominal"
+  },
+  {
+    "id": 2,
+    "name": "scenario_02_thin_plate",
+    "family": "PLATE_FOUR_HOLES",
+    "points": 3854,
+    "file": "scenario_02_thin_plate.ply",
+    "category": "geometric_variation"
+  },
+  {
+    "id": 3,
+    "name": "scenario_03_large_plate",
+    "family": "PLATE_FOUR_HOLES",
+    "points": 6352,
+    "file": "scenario_03_large_plate.ply",
+    "category": "geometric_variation"
+  },
+  {
+    "id": 4,
+    "name": "scenario_04_rotated_30deg_plate",
+    "family": "PLATE_FOUR_HOLES",
+    "points": 3986,
+    "file": "scenario_04_rotated_30deg_plate.ply",
+    "category": "rigid_rotation"
+  },
+  {
+    "id": 5,
+    "name": "scenario_05_noisy_gaussian_plate",
+    "family": "PLATE_FOUR_HOLES",
+    "points": 4368,
+    "file": "scenario_05_noisy_gaussian_plate.ply",
+    "category": "sensor_noise"
+  },
+  {
+    "id": 6,
+    "name": "scenario_06_dense_plate",
+    "family": "PLATE_FOUR_HOLES",
+    "points": 4368,
+    "file": "scenario_06_dense_plate.ply",
+    "category": "sampling_density"
+  },
+  {
+    "id": 7,
+    "name": "scenario_07_partial_corner_plate",
+    "family": "PLATE_FOUR_HOLES",
+    "points": 3823,
+    "file": "scenario_07_partial_corner_plate.ply",
+    "category": "incomplete_scan"
+  },
+  {
+    "id": 8,
+    "name": "scenario_08_nominal_sleeve",
+    "family": "COAXIAL_THROUGH_BORE_SLEEVE",
+    "points": 4800,
+    "file": "scenario_08_nominal_sleeve.ply",
+    "category": "nominal"
+  },
+  {
+    "id": 9,
+    "name": "scenario_09_thin_walled_sleeve",
+    "family": "COAXIAL_THROUGH_BORE_SLEEVE",
+    "points": 4800,
+    "file": "scenario_09_thin_walled_sleeve.ply",
+    "category": "geometric_variation"
+  },
+  {
+    "id": 10,
+    "name": "scenario_10_tall_bushing",
+    "family": "COAXIAL_THROUGH_BORE_SLEEVE",
+    "points": 4800,
+    "file": "scenario_10_tall_bushing.ply",
+    "category": "geometric_variation"
+  },
+  {
+    "id": 11,
+    "name": "scenario_11_rotated_sleeve",
+    "family": "COAXIAL_THROUGH_BORE_SLEEVE",
+    "points": 4800,
+    "file": "scenario_11_rotated_sleeve.ply",
+    "category": "rigid_rotation"
+  },
+  {
+    "id": 12,
+    "name": "scenario_12_noisy_sleeve",
+    "family": "COAXIAL_THROUGH_BORE_SLEEVE",
+    "points": 4800,
+    "file": "scenario_12_noisy_sleeve.ply",
+    "category": "sensor_noise"
+  },
+  {
+    "id": 13,
+    "name": "scenario_13_partial_bore_sleeve",
+    "family": "COAXIAL_THROUGH_BORE_SLEEVE",
+    "points": 3648,
+    "file": "scenario_13_partial_bore_sleeve.ply",
+    "category": "incomplete_scan"
+  },
+  {
+    "id": 14,
+    "name": "scenario_14_complex_obstacle",
+    "family": "DESIGN_AROUND_GUARD",
+    "points": 8786,
+    "file": "scenario_14_complex_obstacle.ply",
+    "category": "assembly_clearance"
+  },
+  {
+    "id": 15,
+    "name": "scenario_15_binary_ply_high_precision",
+    "family": "PLATE_FOUR_HOLES",
+    "points": 3986,
+    "file": "scenario_15_binary_ply_high_precision.ply",
+    "category": "binary_precision"
+  }
+]
