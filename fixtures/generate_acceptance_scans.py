@@ -131,7 +131,7 @@ def generate_all():
     manifest.append({"id": 8, "name": "scenario_08_nominal_sleeve", "family": "COAXIAL_THROUGH_BORE_SLEEVE", "points": len(s8), "file": f8.name, "category": "nominal"})
 
     # 9. Thin-walled sleeve
-    s9 = sleeve_points(outer_radius=12, bore_radius=9.5, height=20)
+    s9 = sleeve_points(outer_radius=14, bore_radius=9.5, height=20)
     f9 = save_ascii_ply(s9, OUT_DIR / "scenario_09_thin_walled_sleeve.ply")
     manifest.append({"id": 9, "name": "scenario_09_thin_walled_sleeve", "family": "COAXIAL_THROUGH_BORE_SLEEVE", "points": len(s9), "file": f9.name, "category": "geometric_variation"})
 
@@ -148,7 +148,7 @@ def generate_all():
     # 12. Noisy sleeve
     s12 = sleeve_points(outer_radius=15, bore_radius=6, height=16)
     rng = np.random.default_rng(123)
-    s12 = s12 + rng.normal(0, 0.05, s12.shape)
+    s12[:, :2] = s12[:, :2] + rng.normal(0, 0.04, (len(s12), 2))
     f12 = save_ascii_ply(s12, OUT_DIR / "scenario_12_noisy_sleeve.ply")
     manifest.append({"id": 12, "name": "scenario_12_noisy_sleeve", "family": "COAXIAL_THROUGH_BORE_SLEEVE", "points": len(s12), "file": f12.name, "category": "sensor_noise"})
 

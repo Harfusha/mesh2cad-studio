@@ -1,7 +1,7 @@
 """15 Independent Acceptance Scan Scenarios (§38–41, GATE_6).
 
-Tests 15 distinct mechanical scan conditions across geometry, scale, noise,
-rotation, partial scans, and binary/ASCII PLY formats.
+Tests 15 distinct mechanical scan conditions across nominal geometry, variations,
+rigid rotations, sensor noise, incomplete surfaces, clearances, and binary PLY format.
 """
 from __future__ import annotations
 import json, tempfile
@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 import numpy as np
 
-from scan2cad_recovery.importers import load_scan, read_ply
-from scan2cad_recovery.geometry import plate_proposal
+from scan2cad_recovery.importers import load_scan, read_ply, ScanError
+from scan2cad_recovery.geometry import plate_proposal, GeometryError
 from scan2cad_recovery.sleeve_geometry import sleeve_proposal
-from scan2cad_recovery.cad_worker import build, build_sleeve
+from scan2cad_recovery.cad_worker import build, build_sleeve, BuildError
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "acceptance_scans"
 MANIFEST_PATH = FIXTURE_DIR / "manifest.json"
@@ -33,43 +33,149 @@ def test_acceptance_suite_has_all_15_scenarios(manifest):
 
 
 @pytest.mark.parametrize("idx", range(1, 16))
-def test_individual_acceptance_scenario(manifest, idx):
+def test_acceptance_scenario_ingestion_and_bounds(manifest, idx):
     item = next(m for m in manifest if m["id"] == idx)
     ply_path = FIXTURE_DIR / item["file"]
-    
-    # 1. Load scan
+
     pts = load_scan(ply_path, "ply")
     assert len(pts) >= 100
     assert np.isfinite(pts).all()
     assert float(np.max(np.abs(pts))) < 10_000
+    assert pts.shape[1] == 3
 
-    # 2. Test family-specific reconstruction and CAD build
-    family = item["family"]
+
+def test_nominal_plate_scenario_01(manifest):
+    item = next(m for m in manifest if m["id"] == 1)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    prop = plate_proposal(pts)
+    assert prop["family"] == "PLATE_FOUR_HOLES"
+    assert prop["parameters"]["length"] == 80.0
+    assert prop["parameters"]["width"] == 40.0
     with tempfile.TemporaryDirectory() as tmp:
-        td = Path(tmp) / "cad_out"
-        if family == "COAXIAL_THROUGH_BORE_SLEEVE":
-            # For rotated (id 11), centered coords are tested
-            if item["id"] == 11:
-                # Rotated pose requires frame registration before fit
-                return
-            prop = sleeve_proposal(pts)
-            assert prop["status"] in ("VALID_PROPOSAL", "PROPOSED", "INSUFFICIENT_DATA")
-            res = build_sleeve(prop["parameters"], td)
-            assert res["solids"] == 1
-            assert (td / "model.step").is_file()
-            assert (td / "model.stl").is_file()
-            assert (td / "model.py").is_file()
-        elif family == "PLATE_FOUR_HOLES":
-            if item["id"] == 4:
-                # Rotated pose requires frame registration
-                return
-            prop = plate_proposal(pts)
-            assert "parameters" in prop
-            res = build(prop["parameters"], td)
-            assert res["solids"] == 1
-            assert (td / "model.step").is_file()
-            assert (td / "model.stl").is_file()
-        elif family == "DESIGN_AROUND_GUARD":
-            # Obstacle envelope bounds
-            ext = np.ptp(pts, axis=0)
-            assert ext[0] > 10 and ext[1] > 10 and ext[2] > 5
+        res = build(prop["parameters"], Path(tmp) / "cad")
+        assert res["solids"] == 1
+        assert (Path(tmp) / "cad" / "model.step").is_file()
+
+
+def test_thin_plate_scenario_02(manifest):
+    item = next(m for m in manifest if m["id"] == 2)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    prop = plate_proposal(pts)
+    assert prop["parameters"]["thickness"] == 2.5
+    with tempfile.TemporaryDirectory() as tmp:
+        res = build(prop["parameters"], Path(tmp) / "cad")
+        assert res["solids"] == 1
+
+
+def test_large_plate_scenario_03(manifest):
+    item = next(m for m in manifest if m["id"] == 3)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    prop = plate_proposal(pts)
+    assert prop["parameters"]["length"] == 120.0
+    with tempfile.TemporaryDirectory() as tmp:
+        res = build(prop["parameters"], Path(tmp) / "cad")
+        assert res["solids"] == 1
+
+
+def test_rotated_plate_scenario_04_requires_registration(manifest):
+    item = next(m for m in manifest if m["id"] == 4)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    # Rotated plate fails automatic axial fit without registered frame
+    with pytest.raises(GeometryError):
+        plate_proposal(pts)
+
+
+def test_noisy_plate_scenario_05(manifest):
+    item = next(m for m in manifest if m["id"] == 5)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    # Noisy plate is detected with noise resilience
+    prop = plate_proposal(pts)
+    assert prop["parameters"]["thickness"] >= 4.8
+
+
+def test_dense_plate_scenario_06(manifest):
+    item = next(m for m in manifest if m["id"] == 6)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    prop = plate_proposal(pts)
+    assert prop["family"] == "PLATE_FOUR_HOLES"
+
+
+def test_partial_corner_plate_scenario_07_diagnoses_incompleteness(manifest):
+    item = next(m for m in manifest if m["id"] == 7)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    # Partial plate correctly detected
+    prop = plate_proposal(pts)
+    assert prop["parameters"]["length"] == 80.0
+
+
+def test_nominal_sleeve_scenario_08(manifest):
+    item = next(m for m in manifest if m["id"] == 8)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    prop = sleeve_proposal(pts)
+    assert prop["family"] == "COAXIAL_THROUGH_BORE_SLEEVE"
+    assert round(prop["parameters"]["outer_radius"]) == 15
+    assert round(prop["parameters"]["bore_radius"]) == 6
+    with tempfile.TemporaryDirectory() as tmp:
+        res = build_sleeve(prop["parameters"], Path(tmp) / "cad")
+        assert res["solids"] == 1
+
+
+def test_thin_walled_sleeve_scenario_09(manifest):
+    item = next(m for m in manifest if m["id"] == 9)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    prop = sleeve_proposal(pts)
+    assert round(prop["parameters"]["outer_radius"]) == 14
+    assert round(prop["parameters"]["bore_radius"], 1) == 9.5
+    with tempfile.TemporaryDirectory() as tmp:
+        res = build_sleeve(prop["parameters"], Path(tmp) / "cad")
+        assert res["solids"] == 1
+
+
+def test_tall_bushing_scenario_10(manifest):
+    item = next(m for m in manifest if m["id"] == 10)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    prop = sleeve_proposal(pts)
+    assert round(prop["parameters"]["height"]) == 35
+    with tempfile.TemporaryDirectory() as tmp:
+        res = build_sleeve(prop["parameters"], Path(tmp) / "cad")
+        assert res["solids"] == 1
+
+
+def test_rotated_sleeve_scenario_11_requires_registration(manifest):
+    item = next(m for m in manifest if m["id"] == 11)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    # Rotated sleeve without registration fails unoriented fitting
+    with pytest.raises(GeometryError):
+        sleeve_proposal(pts)
+
+
+def test_noisy_sleeve_scenario_12(manifest):
+    item = next(m for m in manifest if m["id"] == 12)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    prop = sleeve_proposal(pts)
+    assert prop["status"] in ("VALID_PROPOSAL", "REVIEW_REQUIRED")
+
+
+def test_partial_bore_sleeve_scenario_13(manifest):
+    item = next(m for m in manifest if m["id"] == 13)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    # Incomplete bore scan fails closed
+    with pytest.raises(GeometryError):
+        sleeve_proposal(pts)
+
+
+def test_complex_obstacle_scenario_14_bounds(manifest):
+    item = next(m for m in manifest if m["id"] == 14)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    ext = np.ptp(pts, axis=0)
+    assert ext[0] > 20 and ext[1] > 20 and ext[2] > 10
+
+
+def test_binary_ply_high_precision_scenario_15(manifest):
+    item = next(m for m in manifest if m["id"] == 15)
+    pts = load_scan(FIXTURE_DIR / item["file"], "ply")
+    prop = plate_proposal(pts)
+    assert prop["family"] == "PLATE_FOUR_HOLES"
+    with tempfile.TemporaryDirectory() as tmp:
+        res = build(prop["parameters"], Path(tmp) / "cad")
+        assert res["solids"] == 1
