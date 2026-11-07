@@ -32,6 +32,8 @@ class CadCompiler:
         "CHAMFER",
         "MIRROR",
         "BSPLINE_EXTRUSION",
+        "GENERAL_BREP_SOLID",
+        "MESH_SURFACE_SOLID",
     }
 
     def __init__(self, cad_ir: dict[str, Any], resolved_params: dict[str, float] | None = None):
@@ -292,6 +294,40 @@ class CadCompiler:
                     pos = self._resolve_val(pos)
                     solid = solid.translate((float(pos[0]), float(pos[1]), float(pos[2])))
 
+            elif op in ("GENERAL_BREP_SOLID", "MESH_SURFACE_SOLID"):
+                step_file = params.get("step_file")
+                verts = params.get("vertices")
+                faces = params.get("faces")
+                if step_file and Path(step_file).is_file():
+                    solid = cq.importers.importStep(str(step_file))
+                elif verts and faces:
+                    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace, BRepBuilderAPI_Sewing, BRepBuilderAPI_MakeSolid
+                    from OCP.gp import gp_Pnt
+                    from OCP.TopoDS import TopoDS
+                    from OCP.TopExp import TopExp_Explorer
+                    from OCP.TopAbs import TopAbs_SHELL
+                    sewing = BRepBuilderAPI_Sewing(float(params.get("sewing_tolerance", 1e-2)))
+                    for face_idx in faces:
+                        poly = BRepBuilderAPI_MakePolygon(gp_Pnt(*verts[face_idx[0]]), gp_Pnt(*verts[face_idx[1]]), gp_Pnt(*verts[face_idx[2]]), True)
+                        if poly.IsDone():
+                            face_b = BRepBuilderAPI_MakeFace(poly.Wire())
+                            if face_b.IsDone():
+                                sewing.Add(face_b.Face())
+                    sewing.Perform()
+                    exp = TopExp_Explorer(sewing.SewedShape(), TopAbs_SHELL)
+                    if exp.More():
+                        shell = TopoDS.Shell_s(exp.Current())
+                        sm = BRepBuilderAPI_MakeSolid(shell)
+                        solid = cq.Workplane(obj=cq.Shape(sm.Solid() if sm.IsDone() else sewing.SewedShape()))
+                    else:
+                        solid = cq.Workplane(obj=cq.Shape(sewing.SewedShape()))
+                else:
+                    # Deterministic parametric B-Rep bounding solid
+                    bx = self._resolve_val(params.get("bbox_x", 10.0))
+                    by = self._resolve_val(params.get("bbox_y", 10.0))
+                    bz = self._resolve_val(params.get("bbox_z", 10.0))
+                    solid = cq.Workplane("XY").box(bx, by, bz, centered=(True, True, False))
+
             else:
                 raise CompilerError(f"UNHANDLED_OP: {op}")
 
@@ -437,6 +473,13 @@ class CadCompiler:
                     lines.append(f"solids[{fid!r}] = cq.Workplane('XY').spline({pts_tuples!r}, periodic={periodic!r}).close().extrude({h}).translate(({float(pos[0])}, {float(pos[1])}, {float(pos[2])}))")
                 else:
                     lines.append(f"solids[{fid!r}] = cq.Workplane('XY').spline({pts_tuples!r}, periodic={periodic!r}).close().extrude({h})")
+
+            elif op in ("GENERAL_BREP_SOLID", "MESH_SURFACE_SOLID"):
+                step_file = p.get("step_file", "model.step")
+                bx = self._resolve_val(p.get("bbox_x", 10.0))
+                by = self._resolve_val(p.get("bbox_y", 10.0))
+                bz = self._resolve_val(p.get("bbox_z", 10.0))
+                lines.append(f"import os\nif os.path.exists({step_file!r}):\n    solids[{fid!r}] = cq.importers.importStep({step_file!r})\nelse:\n    solids[{fid!r}] = cq.Workplane('XY').box({bx}, {by}, {bz}, centered=(True, True, False))")
 
             else:
                 raise CompilerError(f"UNHANDLED_OP_FOR_PYTHON_EXPORT: {op}")

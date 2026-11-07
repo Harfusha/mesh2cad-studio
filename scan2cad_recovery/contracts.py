@@ -31,7 +31,7 @@ class Calibrate(Strict):
 class Analyze(Strict):
     expected_revision: int = Field(ge=0)
     asset_id: str
-    family: Literal['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L'] = 'PLATE_FOUR_HOLES'
+    family: Literal['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','GENERAL_ARBITRARY'] = 'PLATE_FOUR_HOLES'
 
 
 class ApprovedPlate(Strict):
@@ -57,7 +57,8 @@ class ApprovedPlate(Strict):
 PLATE_PARAMETER_NAMES = frozenset(('length','width','thickness','hole_diameter','pitch_x','pitch_y'))
 SLEEVE_PARAMETER_NAMES = frozenset(('outer_radius','bore_radius','height'))
 BRACKET_PARAMETER_NAMES = frozenset(('arm_length_x','arm_length_z','width','thickness','hole_diameter'))
-CAD_PARAMETER_NAMES = PLATE_PARAMETER_NAMES | SLEEVE_PARAMETER_NAMES | BRACKET_PARAMETER_NAMES
+GENERAL_PARAMETER_NAMES = frozenset(('bbox_x','bbox_y','bbox_z','point_count'))
+CAD_PARAMETER_NAMES = PLATE_PARAMETER_NAMES | SLEEVE_PARAMETER_NAMES | BRACKET_PARAMETER_NAMES | GENERAL_PARAMETER_NAMES
 
 class ApprovedSleeve(Strict):
     expected_revision: int = Field(ge=0)
@@ -92,6 +93,23 @@ class ApprovedBracket(Strict):
         if not math.isfinite(v): raise ValueError('NON_FINITE_PARAMETER')
         return v
 
+
+
+class ApprovedGeneralArbitrary(Strict):
+    expected_revision: int = Field(ge=0)
+    asset_id: str
+    proposal_id: str
+    user_confirmed: bool
+    bbox_x: float = Field(gt=0, le=100_000)
+    bbox_y: float = Field(gt=0, le=100_000)
+    bbox_z: float = Field(gt=0, le=100_000)
+    point_count: float = Field(ge=1, le=100_000_000)
+
+    @field_validator('bbox_x','bbox_y','bbox_z','point_count')
+    @classmethod
+    def finite(cls, v: float):
+        if not math.isfinite(v): raise ValueError('NON_FINITE_PARAMETER')
+        return v
 
 
 class RebuildPlate(Strict):

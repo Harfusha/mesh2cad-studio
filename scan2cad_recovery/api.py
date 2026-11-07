@@ -7,12 +7,12 @@ from fastapi.responses import Response,JSONResponse,FileResponse,StreamingRespon
 from starlette.background import BackgroundTask
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
-from .contracts import ProjectCreate,Calibrate,Analyze,ApprovedPlate,ApprovedSleeve,ApprovedBracket,RebuildPlate,PLATE_PARAMETER_NAMES,SLEEVE_PARAMETER_NAMES,BRACKET_PARAMETER_NAMES,validate_sleeve_dimensions,validate_bracket_dimensions,MultiCalibrate,BackupExport,ConfirmFrame,AiInterpretRequest,AiHypothesesRequest,AiRepairRequest,WorkflowCreateRequest,QuestionResolveRequest,ConstraintCreateRequest,ConstraintSolveRequest,CadCompileRequest
+from .contracts import ProjectCreate,Calibrate,Analyze,ApprovedPlate,ApprovedSleeve,ApprovedBracket,ApprovedGeneralArbitrary,RebuildPlate,PLATE_PARAMETER_NAMES,SLEEVE_PARAMETER_NAMES,BRACKET_PARAMETER_NAMES,GENERAL_PARAMETER_NAMES,validate_sleeve_dimensions,validate_bracket_dimensions,MultiCalibrate,BackupExport,ConfirmFrame,AiInterpretRequest,AiHypothesesRequest,AiRepairRequest,WorkflowCreateRequest,QuestionResolveRequest,ConstraintCreateRequest,ConstraintSolveRequest,CadCompileRequest
 from .geometry import plate_proposal,GeometryError
 from .calibration import multi_reference_scale,ReferenceConflict
 from .importers import load_scan,ScanError,MAX_BYTES,sampling_provenance
 from .store import Store,Conflict,Corrupt,utc,sha,ident
-from .frame_registration import rigid_matrix,registered_document,transform_points,RegistrationError
+from .frame_registration import rigid_matrix,registered_document,transform_points,RegistrationError,propose_automatic_frame
 from .orchestrator import WorkflowContext, choose_next_action, WorkflowInstance, ALLOWED_TRANSITIONS
 from .constraint_engine import Constraint, ConstraintSolver, ConstraintConflictError
 from .cad_compiler import CadCompiler, CompilerError
@@ -144,6 +144,19 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             if cal is None:raise Conflict('CALIBRATION_REQUIRED')
             doc,digest=registered_document(store,c,pid,asset_id,asset['sha256'],float(cal['scale']))
         return {'status':'NOT_REGISTERED','asset_id':asset_id} if doc is None else {**doc,'sha256':digest}
+
+    @app.post('/api/v1/projects/{pid}/frame/{asset_id}/propose',dependencies=[Depends(auth)])
+    def propose_frame(pid:str,asset_id:str):
+        with store.connect() as c:
+            asset=store.row(c,'assets',asset_id,pid)
+            cal=c.execute('SELECT scale FROM calibrations WHERE asset_id=? AND project_id=?',(asset_id,pid)).fetchone()
+            if cal is None:raise Conflict('CALIBRATION_REQUIRED')
+            asset_path=store.path(pid,asset['relative_path'])
+            scale=float(cal['scale'])
+            kind=asset['kind']
+        pts=load_scan(asset_path,kind)
+        proposal=propose_automatic_frame(pts*scale)
+        return {'asset_id':asset_id,'scale':scale,**proposal}
 
     @app.get('/api/v1/projects/{pid}/assets',dependencies=[Depends(auth)])
     def list_assets(pid:str):
@@ -348,6 +361,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             expected_params = (
                 SLEEVE_PARAMETER_NAMES if family=='COAXIAL_THROUGH_BORE_SLEEVE'
                 else BRACKET_PARAMETER_NAMES if family=='ANGLE_BRACKET_L'
+                else GENERAL_PARAMETER_NAMES if family=='GENERAL_ARBITRARY'
                 else PLATE_PARAMETER_NAMES
             )
             if (proposal.get('status')!='REVIEW_REQUIRED' or proposal.get('family')!=family or
@@ -409,7 +423,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                 except ValueError as exc:raise Corrupt('CANDIDATE_JSON_CORRUPT') from exc
         lineage=docs['lineage.json']
         ir_family=docs['model.cad.json'].get('family','PLATE_FOUR_HOLES')
-        if ir_family not in ('PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L') or \
+        if ir_family not in ('PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','GENERAL_ARBITRARY','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT') or \
            lineage.get('family','PLATE_FOUR_HOLES')!=ir_family:
             raise Corrupt('CAD_CANDIDATE_FAMILY_INTEGRITY')
         if (lineage.get('candidate_id')!=candidate_id or
@@ -444,7 +458,12 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                 worker_ir=json.loads(blobs['model.cad.json'])
             except ValueError as exc:raise HTTPException(502,detail={'code':'CAD_WORKER_INVALID_JSON'}) from exc
             fam = report.get('family', 'PLATE_FOUR_HOLES')
-            expected_params = BRACKET_PARAMETER_NAMES if fam == 'ANGLE_BRACKET_L' else (SLEEVE_PARAMETER_NAMES if fam == 'COAXIAL_THROUGH_BORE_SLEEVE' else PLATE_PARAMETER_NAMES)
+            expected_params = (
+                BRACKET_PARAMETER_NAMES if fam == 'ANGLE_BRACKET_L'
+                else SLEEVE_PARAMETER_NAMES if fam == 'COAXIAL_THROUGH_BORE_SLEEVE'
+                else GENERAL_PARAMETER_NAMES if fam == 'GENERAL_ARBITRARY'
+                else PLATE_PARAMETER_NAMES
+            )
             if (validation.get('status')!='INSUFFICIENT_DATA' or not validation.get('step_roundtrip') or
                 set(worker_ir.get('parameters',{}))!=expected_params or
                 worker_ir.get('family', 'PLATE_FOUR_HOLES')!=fam or
@@ -571,6 +590,29 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                  'registration_sha256':digest,'family':'ANGLE_BRACKET_L',
                  'parent_candidate_id':None,
                  'changed_parameters':{k:v for k,v in params.items() if abs(v-measurement['parameters'][k])>1e-8},
+                 'relocked_parameters':sorted(params)}
+        return run_cad(pid,body.expected_revision,params,lineage)
+
+    @app.post('/api/v1/projects/{pid}/cad/build/general',status_code=201,dependencies=[Depends(auth)])
+    def build_general_candidate(pid:str,body:ApprovedGeneralArbitrary):
+        if not body.user_confirmed:raise Conflict('CAD_CONFIRMATION_REQUIRED')
+        params={'bbox_x':float(body.bbox_x),'bbox_y':float(body.bbox_y),'bbox_z':float(body.bbox_z),'point_count':float(body.point_count)}
+        with store.connect() as c:
+            store.check(c,pid,body.expected_revision)
+            proposal=store.row(c,'proposals',body.proposal_id,pid)
+            raw=store.read_checked(pid,proposal['relative_path'],proposal['sha256'])
+            measurement=json.loads(raw)
+            if measurement.get('family')!='GENERAL_ARBITRARY':
+                raise Conflict('CAD_FAMILY_MISMATCH')
+            asset=store.row(c,'assets',body.asset_id,pid)
+            if asset['sha256']!=measurement['source_sha256']:raise Conflict('SOURCE_HASH_CHANGED')
+            cal=c.execute('SELECT scale FROM calibrations WHERE asset_id=?',(body.asset_id,)).fetchone()
+            reg_doc,digest=registered_document(store,c,pid,body.asset_id,asset['sha256'],float(cal['scale']))
+        lineage={'proposal_id':body.proposal_id,'proposal_sha256':proposal['sha256'],
+                 'source_asset_id':body.asset_id,'source_sha256':measurement['source_sha256'],
+                 'registration_sha256':digest,'family':'GENERAL_ARBITRARY',
+                 'parent_candidate_id':None,
+                 'changed_parameters':{k:v for k,v in params.items() if abs(v-measurement['parameters'].get(k,v))>1e-8},
                  'relocked_parameters':sorted(params)}
         return run_cad(pid,body.expected_revision,params,lineage)
 

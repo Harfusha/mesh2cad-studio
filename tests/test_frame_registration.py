@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from conftest import PLY
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.audit import audit_workspace
-from scan2cad_recovery.frame_registration import rigid_matrix,transform_points,RegistrationError
+from scan2cad_recovery.frame_registration import rigid_matrix,transform_points,RegistrationError,propose_automatic_frame
 from scan2cad_recovery.workspace_backup import create,restore,verify
 from fixtures.make_plate import points
 
@@ -271,3 +271,41 @@ def test_confirm_frame_refuses_tampered_raw_without_changing_revision(fixture_cl
     assert response.status_code==409,response.text
     assert c.get(b).json()['revision']==2
     assert not (root/'project_files'/p/'registrations').exists()
+
+
+def test_propose_automatic_frame_pca_alignment():
+    pts = points()
+    # Apply synthetic rotation and translation
+    R = np.asarray(rigid_matrix((15., -20., 35.), (0., 0., 0.)))[:3, :3]
+    shifted = pts @ R.T + [100., -50., 25.]
+    proposal = propose_automatic_frame(shifted)
+
+    assert proposal['status'] == 'PROPOSED_PENDING_CONFIRMATION'
+    assert proposal['method'] == 'AUTOMATIC_PCA_PRINCIPAL_AXES_V1'
+    assert proposal['requires_user_confirmation'] is True
+    assert len(proposal['rotation_deg']) == 3
+    assert len(proposal['translation_mm']) == 3
+    assert np.asarray(proposal['matrix']).shape == (4, 4)
+
+    # Applying the proposed transform should center points near origin
+    transformed = transform_points(shifted, {'matrix': proposal['matrix'], 'status': 'USER_CONFIRMED',
+                                            'source_frame_id': 'SCAN_CALIBRATED', 'target_frame_id': 'PART_LOCAL',
+                                            'method': 'USER_SPECIFIED_XYZ_EULER_V1', 'reference_id': 'ref-test',
+                                            'registration_id': 'reg-test', 'source_asset_id': 'ast-test',
+                                            'revision': 1, 'source': 'USER_DEFINED', 'uncertainty': {'status': 'UNKNOWN'},
+                                            'rotation_deg': proposal['rotation_deg'],
+                                            'translation_mm': proposal['translation_mm']})
+    new_centroid = np.mean(transformed, axis=0)
+    assert np.allclose(new_centroid, [0, 0, 0], atol=1e-2)
+
+
+def test_api_propose_frame_endpoint(fixture_client):
+    c, root, p, b, a, raw, valid = setup(fixture_client)
+    res = c.post(f"{b}/frame/{a}/propose")
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data['asset_id'] == a
+    assert data['status'] == 'PROPOSED_PENDING_CONFIRMATION'
+    assert data['method'] == 'AUTOMATIC_PCA_PRINCIPAL_AXES_V1'
+    assert data['requires_user_confirmation'] is True
+

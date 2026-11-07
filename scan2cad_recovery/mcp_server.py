@@ -451,6 +451,17 @@ def constraint_solve(parameters: dict, constraints: list[dict], cad_ir: dict | N
         return {"status": "CONFLICT", "error": str(e)}
 
 
+@mcp.tool()
+def reconstruct_arbitrary_object(input_path: str, output_dir: str, scale_mm: float = 1.0) -> dict:
+    """Reconstruct any arbitrary 3D mesh (PLY, OBJ, STL) or point cloud into OpenCASCADE B-Rep Solid STEP."""
+    from scan2cad_recovery.general_reconstruction import reconstruct_arbitrary_scan, GeneralReconstructionError
+    try:
+        res = reconstruct_arbitrary_scan(Path(input_path), Path(output_dir), scale_mm=scale_mm)
+        return {"status": "SUCCESS", **res}
+    except Exception as e:
+        return {"status": "ERROR", "error": str(e)}
+
+
 def main():
     p = argparse.ArgumentParser(description="Scan2CAD Studio MCP Server")
     p.add_argument("--data-dir", type=Path, default=Path("./.local-workspace"))

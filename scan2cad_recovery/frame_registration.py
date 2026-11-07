@@ -85,3 +85,75 @@ def registered_document(store,c,pid:str,asset_id:str,source_sha256:str,scale:flo
         return doc,row['sha256']
     except (ValueError,TypeError,KeyError,RegistrationError) as exc:
         raise Corrupt('FRAME_REGISTRATION_PROVENANCE_INVALID') from exc
+
+
+def propose_automatic_frame(points_mm: np.ndarray) -> dict:
+    """Deterministic PCA-based automatic frame alignment proposal.
+    
+    Computes principal geometric axes and centroid to suggest PART_LOCAL orientation.
+    Returns a proposal document that requires explicit user confirmation.
+    """
+    pts = np.asarray(points_mm, dtype=np.float64)
+    if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) < 4:
+        raise RegistrationError('INVALID_FRAME_POINTS')
+    if not np.isfinite(pts).all():
+        raise RegistrationError('NONFINITE_FRAME_POINTS')
+
+    centroid = np.mean(pts, axis=0)
+    centered = pts - centroid
+    cov = np.cov(centered, rowvar=False)
+    eigvals, eigvecs = np.linalg.eigh(cov)
+
+    # Sort eigenvectors by decreasing eigenvalue (major -> normal)
+    idx = np.argsort(eigvals)[::-1]
+    v_major = eigvecs[:, idx[0]]
+    v_minor = eigvecs[:, idx[1]]
+    v_normal = np.cross(v_major, v_minor)
+    norm = np.linalg.norm(v_normal)
+    if norm < 1e-12:
+        raise RegistrationError('DEGENERATE_POINT_CLOUD_FRAME')
+    v_normal = v_normal / norm
+
+    # Construct orthonormal right-handed rotation matrix R_align
+    # mapping principal axes to canonical X, Y, Z
+    R_align = np.column_stack([v_major, v_minor, v_normal]).T
+    if np.linalg.det(R_align) < 0:
+        R_align[2, :] = -R_align[2, :]
+
+    # Extract Euler angles in ZYX convention: R = Rz(rz) * Ry(ry) * Rx(rx)
+    # R_align = Rz * Ry * Rx
+    sy = -float(R_align[2, 0])
+    sy_clamped = max(-1.0, min(1.0, sy))
+    ry = math.asin(sy_clamped)
+    cos_ry = math.cos(ry)
+    if abs(cos_ry) > 1e-6:
+        rx = math.atan2(float(R_align[2, 1]), float(R_align[2, 2]))
+        rz = math.atan2(float(R_align[1, 0]), float(R_align[0, 0]))
+    else:
+        rx = math.atan2(-float(R_align[1, 2]), float(R_align[1, 1]))
+        rz = 0.0
+
+    rot_deg = [
+        float(round(math.degrees(rx), 4)),
+        float(round(math.degrees(ry), 4)),
+        float(round(math.degrees(rz), 4))
+    ]
+    # Translation maps centroid to origin
+    t_mm = [float(round(-float(x), 4)) for x in (R_align @ centroid)]
+
+    mat = rigid_matrix(rot_deg, t_mm)
+    var_sum = float(np.sum(eigvals)) if np.sum(eigvals) > 0 else 1.0
+    explained = [float(round(float(v) / var_sum, 4)) for v in eigvals[idx]]
+
+    return {
+        "status": "PROPOSED_PENDING_CONFIRMATION",
+        "method": "AUTOMATIC_PCA_PRINCIPAL_AXES_V1",
+        "rotation_deg": rot_deg,
+        "translation_mm": t_mm,
+        "matrix": mat,
+        "centroid_mm": [float(round(float(c), 4)) for c in centroid],
+        "variance_explained": explained,
+        "requires_user_confirmation": True,
+        "note": "Initial automatic alignment proposal computed from point distribution. User review and confirmation required."
+    }
+

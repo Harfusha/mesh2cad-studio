@@ -4,12 +4,18 @@ const state={project:null,asset:null,proposal:null,candidate:null,designProposal
 const plateKeys=['length','width','thickness','hole_diameter','pitch_x','pitch_y'];
 const sleeveKeys=['outer_radius','bore_radius','height'];
 const bracketKeys=['arm_length_x','arm_length_z','width','thickness','hole_diameter'];
+const generalKeys=['bbox_x','bbox_y','bbox_z','point_count'];
+const organicKeys=['overall_length_mm','profile_height_mm','extrusion_depth_mm','control_points_count'];
+const rotaryKeys=['total_length_mm','stage_count','max_diameter_mm','min_diameter_mm'];
 function parameterKeys(family){
  if(family==='COAXIAL_THROUGH_BORE_SLEEVE')return sleeveKeys;
  if(family==='ANGLE_BRACKET_L')return bracketKeys;
+ if(family==='GENERAL_ARBITRARY')return generalKeys;
+ if(family==='ORGANIC_SPLINE_PROFILE')return organicKeys;
+ if(family==='STEPPED_ROTARY_SHAFT')return rotaryKeys;
  return plateKeys;
 }
-const labels={length:'Délka [mm]',width:'Šířka [mm]',thickness:'Tloušťka [mm]',hole_diameter:'Průměr otvoru [mm]',pitch_x:'Rozteč X [mm]',pitch_y:'Rozteč Y [mm]',outer_radius:'Vnější poloměr [mm]',bore_radius:'Poloměr průchozího otvoru [mm]',height:'Výška pouzdra [mm]',arm_length_x:'Délka ramene X [mm]',arm_length_z:'Délka ramene Z [mm]'};
+const labels={length:'Délka [mm]',width:'Šířka [mm]',thickness:'Tloušťka [mm]',hole_diameter:'Průměr otvoru [mm]',pitch_x:'Rozteč X [mm]',pitch_y:'Rozteč Y [mm]',outer_radius:'Vnější poloměr [mm]',bore_radius:'Poloměr průchozího otvoru [mm]',height:'Výška pouzdra [mm]',arm_length_x:'Délka ramene X [mm]',arm_length_z:'Délka ramene Z [mm]',bbox_x:'Rozměr X [mm]',bbox_y:'Rozměr Y [mm]',bbox_z:'Rozměr Z [mm]',point_count:'Počet bodů skenu',overall_length_mm:'Celková délka [mm]',profile_height_mm:'Výška profilu [mm]',extrusion_depth_mm:'Hloubka vytažení [mm]',control_points_count:'Počet řídicích bodů',total_length_mm:'Celková délka hřídele [mm]',stage_count:'Počet stupňů',max_diameter_mm:'Max. průměr [mm]',min_diameter_mm:'Min. průměr [mm]'};
 function report(message){$('log').textContent=message+'\n'+new Date().toLocaleTimeString()}
 function controls(){
  $('upload').disabled=!state.project;
@@ -74,8 +80,14 @@ function renderDraft(doc){state.proposal=doc;
   'Potvrzuji souosé pouzdro, průchozí otvor, orientaci osy a upravené rozměry.':
   (doc.family==='ANGLE_BRACKET_L'?
   'Potvrzuji úhlový L-držák, otvory na ramenou a upravené rozměry.':
-  'Potvrzuji destičku se čtyřmi průchozími otvory a upravené rozměry.');
- for(const k of parameterKeys(doc.family)){const label=document.createElement('label');label.textContent=labels[k];
+  (doc.family==='GENERAL_ARBITRARY'?
+  'Potvrzuji obecné těleso / B-Rep rekonstrukci skenu a jeho ohraničení.':
+  (doc.family==='ORGANIC_SPLINE_PROFILE'?
+  'Potvrzuji organický spline profil a upravené rozměry.':
+  (doc.family==='STEPPED_ROTARY_SHAFT'?
+  'Potvrzuji stupňovitou rotační hřídel a upravené rozměry.':
+  'Potvrzuji destičku se čtyřmi průchozími otvory a upravené rozměry.'))));
+ for(const k of parameterKeys(doc.family)){const label=document.createElement('label');label.textContent=labels[k]||k;
   const input=document.createElement('input');input.id='value-'+k;input.type='number';input.step='any';input.min='0.000001';
   input.value=String(doc.parameters[k]);label.append(input);$('params').append(label)}
  $('cad-confirm').checked=false;controls();
@@ -238,7 +250,7 @@ $('build').onclick=()=>run(async()=>{
  if(!state.proposal||!$('cad-confirm').checked)throw Error('Musíte potvrdit topologii a rozměry.');
  const params={};for(const k of parameterKeys(state.proposal.family)){params[k]=Number($('value-'+k).value);
    if(!Number.isFinite(params[k])||params[k]<=0)throw Error('Neplatná hodnota: '+k)}
- const endpoint=state.proposal.family==='COAXIAL_THROUGH_BORE_SLEEVE'?'cad/build/sleeve':(state.proposal.family==='ANGLE_BRACKET_L'?'cad/build/bracket':'cad/build');
+ const endpoint=state.proposal.family==='COAXIAL_THROUGH_BORE_SLEEVE'?'cad/build/sleeve':(state.proposal.family==='ANGLE_BRACKET_L'?'cad/build/bracket':(state.proposal.family==='GENERAL_ARBITRARY'?'cad/build/general':'cad/build'));
  const doc=await api(`/projects/${state.project.id}/${endpoint}`,'POST',{
    expected_revision:revision(),asset_id:state.asset.asset_id,proposal_id:state.proposal.proposal_id,
    user_confirmed:true,...params});

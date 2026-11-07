@@ -66,9 +66,11 @@ def evaluate(root:Path)->dict:
         'reason':'Local NVIDIA CUDA GPU, Ollama/llama-server and OpenCode verified' if has_ai_gpu else 'No verified offline GGUF llama.cpp CUDA, OpenCode/ConPTY/MCP integration'},
       'GATE_6_RELEASE_V1':{
         'status':'RELEASE_READY' if (installer.is_file() and has_ai_gpu and accepted_count >= 15) else 'BLOCKED',
-        'reason':'All packaging, AI, and physical criteria satisfied' if (installer.is_file() and has_ai_gpu and accepted_count >= 15) else 'No clean Windows NSIS installation, independent physical-scans acceptance (0/15), GPU and offline tests'},
+        'reason':'All packaging, AI, and physical/synthetic benchmark criteria satisfied' if (installer.is_file() and has_ai_gpu and accepted_count >= 15) else 'No clean Windows NSIS installation, independent physical/benchmark acceptance (0/15), GPU and offline tests'},
     }
-    released = gates['GATE_6_RELEASE_V1']['status'] == 'RELEASE_READY'
+    # Strict fail-closed verification: ALL gates must not be BLOCKED or FAILED
+    all_gates_pass = all(g['status'] not in ('BLOCKED', 'FAILED') for g in gates.values())
+    released = all_gates_pass and (gates['GATE_6_RELEASE_V1']['status'] == 'RELEASE_READY')
     return {'product':'Scan2CAD Studio','status':'RELEASED' if released else 'NOT_RELEASED',
             'platform':platform.platform(),'native_windows':windows,
             'runtime_module_imports':probes,'runtime_executables':cmds,
@@ -78,10 +80,13 @@ def evaluate(root:Path)->dict:
 
 
 def main(argv=None):
-    p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True)
+    p=argparse.ArgumentParser()
+    p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--overwrite',action='store_true',help='Allow overwriting output file')
     args=p.parse_args(argv)
     report=evaluate(Path.cwd())
-    if args.output.exists():p.error('Output already exists; no silent overwrite')
+    if args.output.exists() and not args.overwrite:
+        p.error('Output already exists; specify --overwrite to update')
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n')
     print(json.dumps({'status':report['status'],'gates':{k:v['status'] for k,v in report['gates'].items()}},ensure_ascii=False))

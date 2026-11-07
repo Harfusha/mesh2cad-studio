@@ -12,9 +12,10 @@ def main(argv=None):
     ap.add_argument('--port',type=int,default=0,help='0 selects an available loopback port')
     ap.add_argument('--browser',action='store_true',help='Open studio in default web browser automatically')
     ap.add_argument('--desktop',action='store_true',help='Alias for --browser')
+    ap.add_argument('--token',type=str,default=None,help='Bearer security token for local studio API')
     args=ap.parse_args(argv)
     if not 0<=args.port<=65535:ap.error('Invalid port')
-    token=os.environ.get('SCAN2CAD_SESSION_TOKEN') or secrets.token_urlsafe(42)
+    token=args.token or os.environ.get('SCAN2CAD_SESSION_TOKEN') or secrets.token_urlsafe(42)
     app=create_app(args.data_dir,token)
     # Keep the socket open from binding through Uvicorn startup; avoids a
     # TOCTOU race with other processes claiming the selected ephemeral port.

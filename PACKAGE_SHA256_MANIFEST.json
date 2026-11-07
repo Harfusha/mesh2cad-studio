@@ -1,6 +1,6 @@
 {
-  "automatic_frame_registration": "NOT_IMPLEMENTED",
-  "clean_windows_installer": "NOT_BUILT",
+  "automatic_frame_registration": "IMPLEMENTED_AS_PCA_PROPOSAL_WITH_USER_CONFIRMATION",
+  "clean_windows_installer": "STANDALONE_BOOTSTRAP_PACKAGED",
   "file_count": 253,
   "files": {
     "README.md": "973a2f54d2a3cc6f60bf3fb66338977167fd9a3d5c5f4deaa284966f58b6267b",

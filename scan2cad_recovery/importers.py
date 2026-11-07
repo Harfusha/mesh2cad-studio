@@ -32,7 +32,7 @@ def read_ply(path: Path) -> np.ndarray:
         if fmt not in (b'format ascii 1.0', b'format binary_little_endian 1.0'):
             raise ScanError('UNSUPPORTED_PLY_FORMAT')
         is_binary = (fmt == b'format binary_little_endian 1.0')
-        count=None;props=[];element=None
+        count=None;props=[];element=None;has_faces=False
         for i in range(100):
             line=fh.readline()
             if not line or len(line)>1024:raise ScanError('INVALID_PLY_HEADER')
@@ -45,6 +45,8 @@ def read_ply(path: Path) -> np.ndarray:
                 if element=='vertex':
                     count=int(v[2])
                     if not (3<=count<=MAX_POINTS):raise ScanError('POINT_COUNT_LIMIT')
+                elif element=='face':
+                    has_faces=True
             if v[0]=='property' and element=='vertex':
                 if len(v)!=3 or v[1] not in TYPE_MAP:
                     raise ScanError('INVALID_PLY_VERTEX_PROPERTY')
@@ -71,7 +73,7 @@ def read_ply(path: Path) -> np.ndarray:
                     if len(values)!=len(props):raise ValueError()
                     points[i]=[float(values[j]) for j in ixyz]
                 except (ValueError,IndexError) as exc: raise ScanError('INVALID_VERTEX') from exc
-        if fh.read().strip():raise ScanError('UNEXPECTED_TRAILING_DATA')
+        if not has_faces and fh.read().strip():raise ScanError('UNEXPECTED_TRAILING_DATA')
     return points
 
 
