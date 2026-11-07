@@ -1,6 +1,6 @@
 # Local AI Hub project configuration
 project_type = "python"
-model_profile = "balanced"
+model_profile = "high"
 pinned_context = ["README.md", "pyproject.toml", "specifikace.md"]
 entry_points = ["scan2cad_recovery"]
 exclude_paths = [
