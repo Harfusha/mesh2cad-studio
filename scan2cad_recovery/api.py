@@ -643,6 +643,50 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             'X-Content-SHA256':row['sha256'],
             'Content-Disposition':f'attachment; filename="{row["kind"]}"',
             'Cache-Control':'no-store'})
+
+    @app.get('/api/v1/projects/{pid}/cad/dxf', dependencies=[Depends(auth)])
+    def export_candidate_dxf(pid: str):
+        with store.connect() as c:
+            store.project(c, pid)
+            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not row:
+                raise HTTPException(404, detail={'code': 'NO_CAD_MODEL_FOUND'})
+            cad_raw = store.read_checked(pid, row['relative_path'], row['sha256'])
+            try:
+                cad_data = json.loads(cad_raw.decode('utf-8'))
+            except Exception as err:
+                raise HTTPException(502, detail={'code': 'CAD_IR_PARSE_ERROR', 'message': str(err)})
+
+        from .dxf_exporter import export_cad_to_dxf
+        with tempfile.TemporaryDirectory(prefix='s2c-dxf-') as tmp:
+            tmp_dxf = Path(tmp) / 'drawing.dxf'
+            export_cad_to_dxf(cad_data.get('family', 'PLATE_FOUR_HOLES'), cad_data.get('parameters', {}), tmp_dxf)
+            dxf_bytes = tmp_dxf.read_bytes()
+
+        return Response(
+            content=dxf_bytes,
+            media_type='application/dxf',
+            headers={
+                'Content-Disposition': 'attachment; filename="model.dxf"',
+                'Cache-Control': 'no-store',
+            }
+        )
+
+    @app.get('/api/v1/projects/{pid}/metrology/certificate', dependencies=[Depends(auth)])
+    def get_metrology_certificate(pid: str):
+        with store.connect() as c:
+            store.project(c, pid)
+            cad_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            prop_row = c.execute("SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not cad_row or not prop_row:
+                raise HTTPException(404, detail={'code': 'METROLOGY_DATA_MISSING'})
+            cad_data = json.loads(store.read_checked(pid, cad_row['relative_path'], cad_row['sha256']))
+            prop_data = json.loads(store.read_checked(pid, prop_row['relative_path'], prop_row['sha256']))
+
+        from .metrology import evaluate_iso_compliance, generate_html_certificate
+        eval_res = evaluate_iso_compliance(prop_data.get('parameters', {}), cad_data.get('parameters', {}))
+        html_doc = generate_html_certificate(part_id=pid, family=cad_data.get('family', 'PLATE_FOUR_HOLES'), evaluation=eval_res)
+        return Response(content=html_doc, media_type='text/html', headers={'Cache-Control': 'no-store'})
     @app.get('/api/v1/projects/{pid}/events',dependencies=[Depends(auth)])
     def events(pid:str):
         with store.connect() as c:

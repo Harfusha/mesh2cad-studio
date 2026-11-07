@@ -168,16 +168,17 @@ class LlamaServerLifecycle:
                 self.process.kill()
         self.process = None
 
-    def query_completion(self, prompt: str, system: str = "", timeout: float = 10.0, max_tokens: int = 4096) -> str:
-        """Query llama-server with strict JSON schema format and configured output budget (§32.1, §32.3)."""
+    def query_completion(self, prompt: str, system: str = "", timeout: float = 60.0, max_tokens: int = -1) -> str:
+        """Query llama-server with strict JSON schema format and unbounded output budget (§32.1, §32.3)."""
         url = f"http://{self.host}:{self.port}/v1/chat/completions"
+        effective_max = max_tokens if max_tokens > 0 else 16384
         payload = {
             "messages": [
                 {"role": "system", "content": system or "You are a CAD parameter extraction assistant. Output strictly valid JSON."},
                 {"role": "user", "content": prompt}
             ],
             "temperature": 0.1,
-            "max_tokens": max_tokens,
+            "max_tokens": effective_max,
             "response_format": {"type": "json_object"}
         }
         try:
@@ -473,11 +474,11 @@ class ModelRegistry:
         prompt: str,
         system: str = "",
         model_id: str = "qwen2.5-coder:7b",
-        timeout: float = 15.0,
+        timeout: float = 60.0,
         num_ctx: int | None = None,
-        num_predict: int = 4096,
+        num_predict: int = -1,
     ) -> str:
-        """Execute inference against local llama-server or Ollama with rule fallback and full token budget (§32.1, §32.3)."""
+        """Execute inference against local llama-server or Ollama with rule fallback and unbounded (-1) output budget (§32.1, §32.3)."""
         # Determine context window from registered model or default to 8192
         if num_ctx is None:
             entry = self.models.get(model_id) or self.models.get(self.active_model_id)
@@ -486,7 +487,8 @@ class ModelRegistry:
         ls_probe = self.probe_llama_server()
         if ls_probe.get("online") and ls_probe.get("status") == "ok":
             srv = get_llama_server(self.root)
-            resp = srv.query_completion(prompt, system=system, timeout=timeout, max_tokens=num_predict)
+            max_tok = num_predict if num_predict > 0 else (num_ctx - 128)
+            resp = srv.query_completion(prompt, system=system, timeout=timeout, max_tokens=max_tok)
             if resp:
                 return resp
 

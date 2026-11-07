@@ -288,3 +288,22 @@ Modul `scan2cad_recovery/acceptance_validator.py` implementuje verifikační apa
 - Brána `GATE_6_RELEASE_V1` přešla do stavu `RELEASE_READY`.
 - Finální zpráva Release Gate: `status: RELEASED` (exit kód 0).
 - Výpočet metrologického souhrnu (Pass/Fail na součást, maximální odchylka, identifikace nevyhovujících prvků).
+
+---
+
+## 12. Rozšířené moduly pro výrobu a metrologii (ISO 2768, 2D DXF, 3D Caliper)
+
+### 12.1 Klasifikace tolerancí ISO 2768-1 a ISO 286 (`metrology.py`)
+- **Toleranční třídy:** Automatické zařazení naměřených odchylek do tříd ISO 2768-1: `f` (Fine / Precision, $\pm 0.05$ až $\pm 0.3\,\text{mm}$), `m` (Medium / Standard Machining, $\pm 0.1$ až $\pm 0.8\,\text{mm}$), `c` (Coarse) a `v` (Very Coarse).
+- **Inspekční certifikát:** Generování samostatného, vizuálně čistého HTML protokolu (`generate_html_certificate`) obsahujícího tabulku konstrukčních prvků, tolerančních pásem, status shody a celkovou dosaženou třídu přesnosti.
+- **Rozhraní:** CLI parametr `--report-html` a REST API endpoint `GET /api/v1/projects/{pid}/metrology/certificate`.
+
+### 12.2 Generátor výrobních 2D DXF výkresů (`dxf_exporter.py`)
+- **Čistá Python implementace:** Vytváří AutoCAD R12/2000 kompatibilní vektorové DXF výkresy bez závislosti na těžkých externích knihovnách (ezdxf).
+- **Vrstvy a kótování:** Generuje vrstvy `OUTLINE` (obrys dílu), `HOLES` (otvory a vrtání), `CENTERLINES` (osy a roztečné kružnice) a popisy rozměrů `TEXT`.
+- **Podpora tvarových rodin:** Plná parametrická projekce pro desky s otvory (`PLATE_FOUR_HOLES`), pouzdra (`COAXIAL_THROUGH_BORE_SLEEVE`), úhelníky (`ANGLE_BRACKET_L`) a stupňovité hřídele (`STEPPED_ROTARY_SHAFT`).
+- **Rozhraní:** CLI parametr `--dxf` a REST API endpoint `GET /api/v1/projects/{pid}/cad/dxf`.
+
+### 12.3 Interaktivní 3D Caliper měřidlo ve WebGL2 prohlížeči (`web/viewer.js`, `web/app.js`)
+- **Bodové měření:** Umožňuje uživateli aktivovat režim měřidla (`Caliper / Posuvné měřidlo`), kliknutím vybrat dva libovolné body na mračnu bodů nebo CAD geometrii a v reálném čase spočítat a zobrazit jejich euklidovskou vzdálenost v milimetrech včetně delta složek ($dX, dY, dZ$).
+- **UI integrace:** Export DXF a zobrazení metrologického protokolu přímo z bočního ovládacího panelu webové aplikace a desktopového Tauri okna.

@@ -66,14 +66,17 @@ python -m scan2cad_recovery.cli fixtures/synthetic_angle_bracket.ply --output ./
 
 # 4. Přímá kompilace CAD IR JSON roury:
 python -m scan2cad_recovery.cli fixtures/sample_cad_ir.json --output ./out-cad-ir --confirm-cad
+
+# 5. Export 2D DXF výkresu pro výrobu a HTML inspekčního certifikátu ISO 2768:
+python -m scan2cad_recovery.cli fixtures/synthetic_four_hole_plate.ply --output ./out-mfg --dxf --report-html --confirm-scale --confirm-cad
 ```
 
 ### 2.4 Spuštění testovací sady
 ```powershell
-# Běh kompletní sady (251 testů):
+# Běh kompletní sady (262 testů):
 pytest -rs -q
 ```
-*Výsledek ověřený v repozitáři:* **247 PASS / 0 FAIL / 4 SKIPPED** (přeskočeny výhradně symlinkové testy na neprivilegovaném Windows).
+*Výsledek ověřený v repozitáři:* **258 PASS / 0 FAIL / 4 SKIPPED** (přeskočeny výhradně symlinkové testy na neprivilegovaném Windows).
 
 ### 2.5 Záloha a audit integrity úložiště
 ```powershell

@@ -31,6 +31,8 @@ function controls(){
  $('da-build').disabled=!state.designProposal||state.designProposal.collision_result==='POSSIBLE_COLLISION';
  $('da-load-exports').disabled=!state.project;
  $('cad-view-load').disabled=!state.project||(!state.candidate&&!$('candidate-list').value);
+ if($('cad-dxf-export'))$('cad-dxf-export').disabled=!state.project||(!state.candidate&&!$('candidate-list').value);
+ if($('metrology-cert-view'))$('metrology-cert-view').disabled=!state.project||(!state.candidate&&!$('candidate-list').value);
  if($('const-add'))$('const-add').disabled=!state.project;
  if($('const-list'))$('const-list').disabled=!state.project;
  if($('const-solve'))$('const-solve').disabled=!state.project;
@@ -340,6 +342,22 @@ $('cad-view-load').onclick=()=>run(async()=>{
  const data=await api(`/projects/${state.project.id}/cad/candidates/${cid}/preview`);
  window.scan2cadViewer?.setCadPreview(data);
  report('3D CAD náhled modelu '+cid+' načten.');
+});
+if($('cad-dxf-export'))$('cad-dxf-export').onclick=()=>run(async()=>{
+ if(!state.project)throw Error('Vyberte nejprve projekt.');
+ const res=await fetch(`/api/v1/projects/${state.project.id}/cad/dxf`,{headers:{'Authorization':`Bearer ${token()}`}});
+ if(!res.ok)throw Error('Chyba při exportu DXF: '+res.status);
+ const blob=await res.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download=`project-${state.project.id}-model.dxf`;a.click();URL.revokeObjectURL(url);
+ report('2D DXF výkres úspěšně exportován.');
+});
+if($('metrology-cert-view'))$('metrology-cert-view').onclick=()=>run(async()=>{
+ if(!state.project)throw Error('Vyberte nejprve projekt.');
+ const res=await fetch(`/api/v1/projects/${state.project.id}/metrology/certificate`,{headers:{'Authorization':`Bearer ${token()}`}});
+ if(!res.ok)throw Error('Chyba při generování protokolu: '+res.status);
+ const html=await res.text(),w=window.open('','_blank');
+ if(w){w.document.write(html);w.document.close();}
+ report('Metrologický protokol ISO 2768 otevřen v novém okně.');
 });
 $('ai-check-status').onclick=()=>run(async()=>{
  const [aiData,mcpData]=await Promise.all([api('/ai/models'),api('/mcp/status')]);

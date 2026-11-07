@@ -128,6 +128,48 @@
    else if(e.key==='+')zoom=Math.min(6,zoom*1.2);
    else if(e.key==='-')zoom=Math.max(.2,zoom/1.2);
    else return;e.preventDefault();draw();});
+  let caliperMode=false,caliperPoints=[];
+  const caliperBtn=document.getElementById('caliper-toggle');
+  if(caliperBtn){
+    caliperBtn.addEventListener('click',()=>{
+      caliperMode=!caliperMode;caliperPoints=[];
+      caliperBtn.style.background=caliperMode?'#0284c7':'';
+      caliperBtn.textContent=caliperMode?'Měření aktivní (klikněte 2 body)':'Měření vzdálenosti (Caliper)';
+      if(!caliperMode)status.textContent='Měření ukončeno.';
+    });
+  }
+
+  function pickPoint(clientX,clientY){
+    const rect=canvas.getBoundingClientRect();
+    const dpr=Math.min(2,window.devicePixelRatio||1);
+    const mx=(clientX-rect.left)*dpr,my=(clientY-rect.top)*dpr;
+    let closest=null,minDist=45*dpr;
+    const pool=points.length>0?points:cadPoints;
+    for(const pt of pool){
+      const [x,y,z,d]=projection(pt);
+      const px=(x*2/d*.5+.5)*canvas.width,py=(.5-y*2/d*.5)*canvas.height;
+      const dist=Math.hypot(mx-px,my-py);
+      if(dist<minDist){minDist=dist;closest=pt;}
+    }
+    return closest;
+  }
+
+  canvas.addEventListener('click',e=>{
+    if(!caliperMode)return;
+    const picked=pickPoint(e.clientX,e.clientY);
+    if(!picked)return;
+    caliperPoints.push(picked);
+    if(caliperPoints.length===1){
+      status.textContent=`CALIPER: 1. bod [${picked.map(v=>v.toFixed(2)).join(', ')}]. Klikněte na 2. bod pro změření vzdálenosti.`;
+    }else if(caliperPoints.length>=2){
+      const [p1,p2]=caliperPoints;
+      const d=Math.hypot(p1[0]-p2[0],p1[1]-p2[1],p1[2]-p2[2]);
+      const dx=Math.abs(p1[0]-p2[0]),dy=Math.abs(p1[1]-p2[1]),dz=Math.abs(p1[2]-p2[2]);
+      status.textContent=`CALIPER VÝSLEDEK: vzdálenost = ${d.toFixed(3)} mm (dx=${dx.toFixed(2)}, dy=${dy.toFixed(2)}, dz=${dz.toFixed(2)} mm)`;
+      caliperPoints=[];
+    }
+  });
+
  document.getElementById('scan-view-reset')?.addEventListener('click',()=>{yaw=.65;pitch=.38;zoom=1;draw()});
  window.scan2cadViewer={setPreview,setCadPreview,clear(){points=[];cadPoints=[];status.textContent='Náhled skenu není načten.';draw()},get displayedCount(){return points.length},get cadCount(){return cadPoints.length}};
  draw();

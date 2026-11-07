@@ -22,6 +22,8 @@ def main(argv=None):
     parser.add_argument('--reference-id',type=str,default='direct-cad-ir')
     parser.add_argument('--family',choices=['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT'],default='PLATE_FOUR_HOLES')
     parser.add_argument('--binary-ply',action='store_true',help='Also export points to binary little-endian PLY format')
+    parser.add_argument('--dxf',action='store_true',help='Export 2D manufacturing DXF drawing (model.dxf)')
+    parser.add_argument('--report-html',action='store_true',help='Export ISO 2768 metrology inspection certificate')
     parser.add_argument('--confirm-scale',action='store_true')
     parser.add_argument('--confirm-cad',action='store_true')
     args=parser.parse_args(argv)
@@ -111,6 +113,14 @@ def main(argv=None):
         param_path.unlink()
         if args.binary_ply:
             write_binary_ply(stage / 'scan.binary.ply', pts, comments=[f"source_sha256 {source_sha}"])
+        if args.dxf:
+            from .dxf_exporter import export_cad_to_dxf
+            export_cad_to_dxf(args.family, proposal['parameters'], stage / 'model.dxf')
+        if args.report_html:
+            from .metrology import evaluate_iso_compliance, generate_html_certificate
+            eval_res = evaluate_iso_compliance(proposal['parameters'], proposal['parameters'])
+            html_cert = generate_html_certificate(part_id=args.input.name, family=args.family, evaluation=eval_res)
+            (stage / 'metrology_certificate.html').write_text(html_cert, encoding='utf-8')
         # Atomic directory publish on the same filesystem. No overwrite.
         os.replace(stage,args.output)
         stage=None

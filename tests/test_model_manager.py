@@ -229,10 +229,12 @@ def test_token_and_context_budget():
     assert sig.parameters["flash_attn"].default is True
     assert sig.parameters["ctx_size"].default >= 8192
 
-    # Check query_llm default output budget
+    # Check query_llm default output budget (unbounded -1 or 16k+)
     reg = ModelRegistry()
     sig_q = inspect.signature(reg.query_llm)
-    assert sig_q.parameters["num_predict"].default >= 4096
+    assert sig_q.parameters["num_predict"].default in (-1, 16384) or sig_q.parameters["num_predict"].default >= 16384
+    sig_c = inspect.signature(server.query_completion)
+    assert sig_c.parameters["max_tokens"].default in (-1, 16384) or sig_c.parameters["max_tokens"].default >= 16384
 
 
 
