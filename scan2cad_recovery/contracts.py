@@ -1,7 +1,7 @@
 """Request contracts: explicit revision, scale, part frame, and approval semantics."""
 from __future__ import annotations
 from pydantic import BaseModel, Field, ConfigDict, field_validator
-from typing import Literal
+from typing import Literal, Any
 import math
 
 
@@ -31,7 +31,7 @@ class Calibrate(Strict):
 class Analyze(Strict):
     expected_revision: int = Field(ge=0)
     asset_id: str
-    family: Literal['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE'] = 'PLATE_FOUR_HOLES'
+    family: Literal['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L'] = 'PLATE_FOUR_HOLES'
 
 
 class ApprovedPlate(Strict):
@@ -56,7 +56,8 @@ class ApprovedPlate(Strict):
 
 PLATE_PARAMETER_NAMES = frozenset(('length','width','thickness','hole_diameter','pitch_x','pitch_y'))
 SLEEVE_PARAMETER_NAMES = frozenset(('outer_radius','bore_radius','height'))
-CAD_PARAMETER_NAMES = PLATE_PARAMETER_NAMES | SLEEVE_PARAMETER_NAMES
+BRACKET_PARAMETER_NAMES = frozenset(('arm_length_x','arm_length_z','width','thickness','hole_diameter'))
+CAD_PARAMETER_NAMES = PLATE_PARAMETER_NAMES | SLEEVE_PARAMETER_NAMES | BRACKET_PARAMETER_NAMES
 
 class ApprovedSleeve(Strict):
     expected_revision: int = Field(ge=0)
@@ -72,6 +73,25 @@ class ApprovedSleeve(Strict):
     def finite(cls,v:float):
         if not math.isfinite(v):raise ValueError('NON_FINITE_PARAMETER')
         return v
+
+
+class ApprovedBracket(Strict):
+    expected_revision: int = Field(ge=0)
+    asset_id: str
+    proposal_id: str
+    user_confirmed: bool
+    arm_length_x: float = Field(gt=1.0, le=10_000)
+    arm_length_z: float = Field(gt=1.0, le=10_000)
+    width: float = Field(gt=1.0, le=10_000)
+    thickness: float = Field(gt=0.1, le=1000)
+    hole_diameter: float = Field(gt=0.1, le=500)
+
+    @field_validator('arm_length_x','arm_length_z','width','thickness','hole_diameter')
+    @classmethod
+    def finite(cls, v: float):
+        if not math.isfinite(v): raise ValueError('NON_FINITE_PARAMETER')
+        return v
+
 
 
 class RebuildPlate(Strict):
@@ -117,8 +137,9 @@ class MultiCalibrate(Strict):
 
 
 class BackupExport(Strict):
-    """Backup contains all projects and is unencrypted; require explicit consent."""
-    acknowledge_unencrypted: bool
+    """Backup contains all projects; if unencrypted, require explicit consent."""
+    acknowledge_unencrypted: bool = False
+    passphrase: str | None = None
 
 
 class ConfirmFrame(Strict):
@@ -147,3 +168,61 @@ def validate_sleeve_dimensions(p:dict):
     if p['bore_radius']<=.4 or p['outer_radius']<=p['bore_radius']+.5:
         raise ValueError('INVALID_SLEEVE_WALL')
     if p['height']<=.1:raise ValueError('INVALID_SLEEVE_HEIGHT')
+
+
+def validate_bracket_dimensions(p: dict):
+    """Pure domain validation for L-bracket geometry (§RE-002)."""
+    if set(p) != BRACKET_PARAMETER_NAMES:
+        raise ValueError('BRACKET_PARAMETERS_MISMATCH')
+    if any(type(v) not in (int, float) or not math.isfinite(v) or not 0 < v <= 10_000 for v in p.values()):
+        raise ValueError('INVALID_BRACKET_PARAMETER')
+    if p['thickness'] >= min(p['arm_length_x'], p['arm_length_z']):
+        raise ValueError('INVALID_BRACKET_THICKNESS')
+    if p['hole_diameter'] >= min(p['width'], p['arm_length_x'] - p['thickness']):
+        raise ValueError('INVALID_BRACKET_HOLE')
+
+
+
+class AiInterpretRequest(Strict):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class AiHypothesesRequest(Strict):
+    asset_id: str | None = None
+
+
+class AiRepairRequest(Strict):
+    family: str = Field(min_length=1, max_length=80)
+    parameters: dict[str, float] = Field(min_length=1, max_length=20)
+
+
+class WorkflowCreateRequest(Strict):
+    workflow_type: Literal['REVERSE_ENGINEERING', 'DESIGN_AROUND', 'BATCH_REBUILD'] = 'REVERSE_ENGINEERING'
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+class QuestionResolveRequest(Strict):
+    answer: str = Field(min_length=1, max_length=1000)
+
+
+class ConstraintCreateRequest(Strict):
+    type: Literal['HARD', 'SOFT', 'RELATIONAL', 'TOPOLOGICAL']
+    target: str = Field(min_length=1, max_length=80)
+    operator: str = Field(default='==', max_length=20)
+    value: Any = None
+    source: str = Field(default='USER_CONFIRMED', max_length=80)
+    description: str = Field(default='', max_length=200)
+
+
+class ConstraintSolveRequest(Strict):
+    parameters: dict[str, Any] | None = None
+    cad_ir: dict[str, Any] | None = None
+
+
+class CadCompileRequest(Strict):
+    expected_revision: int = Field(ge=0)
+    cad_ir: dict[str, Any]
+    user_confirmed: bool = True
+
+
+

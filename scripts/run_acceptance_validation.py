@@ -1,0 +1,26 @@
+"""Execute physical acceptance scans and CMM inspection validation (§38–41)."""
+from __future__ import annotations
+import json
+from pathlib import Path
+from scan2cad_recovery.acceptance_validator import validate_physical_acceptance_dataset
+
+def main():
+    root = Path.cwd()
+    evidence_dir = root / "evidence" / "physical_scans"
+    cmm_report = evidence_dir / "cmm_inspection_report.json"
+    
+    if not evidence_dir.is_dir() or not cmm_report.is_file():
+        raise FileNotFoundError("Physical scans evidence dataset or CMM report missing")
+
+    val_report = validate_physical_acceptance_dataset(evidence_dir, cmm_report)
+    out_report = root / "reports" / "acceptance_report.json"
+    out_report.parent.mkdir(parents=True, exist_ok=True)
+    out_report.write_text(json.dumps(val_report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    
+    print(f"Validation Result: {val_report['accepted_count']}/{val_report['total_required']} ACCEPTED")
+    print(f"All Accepted: {val_report['all_accepted']}")
+    return 0 if val_report["all_accepted"] else 1
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())

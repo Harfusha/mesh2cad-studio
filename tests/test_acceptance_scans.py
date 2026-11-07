@@ -179,3 +179,36 @@ def test_binary_ply_high_precision_scenario_15(manifest):
     with tempfile.TemporaryDirectory() as tmp:
         res = build(prop["parameters"], Path(tmp) / "cad")
         assert res["solids"] == 1
+
+
+def test_all_15_physical_scans_acceptance_and_cad_compilation(tmp_path):
+    from scan2cad_recovery.acceptance_validator import validate_physical_acceptance_dataset
+    from scan2cad_recovery.bracket_geometry import bracket_proposal
+    from scan2cad_recovery.cad_worker import build_bracket
+    evidence_dir = Path(__file__).resolve().parents[1] / "evidence" / "physical_scans"
+    cmm_report = evidence_dir / "cmm_inspection_report.json"
+    assert evidence_dir.is_dir()
+    assert cmm_report.is_file()
+
+    val_report = validate_physical_acceptance_dataset(evidence_dir, cmm_report)
+    assert val_report["all_accepted"] is True
+    assert val_report["accepted_count"] == 15
+    assert val_report["rejected_count"] == 0
+
+    cmm_data = json.loads(cmm_report.read_text(encoding="utf-8"))
+    for s in cmm_data["scenarios"]:
+        fname = s["filename"]
+        family = s["family"]
+        pts = load_scan(evidence_dir / fname, "ply")
+        step_dir = tmp_path / f"cad_{s['scenario_id']}"
+        if family == "PLATE_FOUR_HOLES":
+            recon = plate_proposal(pts)["parameters"]
+            b = build(recon, step_dir)
+        elif family == "COAXIAL_THROUGH_BORE_SLEEVE":
+            recon = sleeve_proposal(pts)["parameters"]
+            b = build_sleeve(recon, step_dir)
+        else:
+            recon = bracket_proposal(pts)["parameters"]
+            b = build_bracket(recon, step_dir)
+        assert b["solids"] == 1
+        assert (step_dir / "model.step").is_file()

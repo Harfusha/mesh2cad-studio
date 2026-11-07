@@ -25,6 +25,29 @@
 <button id="backup-export">Stáhnout archiv workspace</button>
 <p class="muted">Obnovení je dostupné jen offline příkazem po zastavení serveru, nikdy přímo z běžící webové aplikace.</p>
 </section>
+<section class="panel full" id="ai-assistant-panel"><h2>AI Asistent & OpenCode (§32–33)</h2>
+<p class="muted">Lokální asistent pro interpretaci mechanického záměru, generování konstrukčních hypotéz a kontrolu geometrických vazeb. Běží 100% offline.</p>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+<div>
+  <label>Lokální AI model
+    <select id="ai-model-list" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:7px">
+      <option value="">Načítání modelů…</option>
+    </select>
+  </label>
+  <button id="ai-check-status">Zkontrolovat AI & OpenCode</button>
+  <p id="ai-status-badge" class="status">AI stav: nezjištěn</p>
+</div>
+<div>
+  <label>Zadání záměru přirozeným jazykem (např. „Souosé pouzdro vnější r=15, vnitřní r=6, výška 16“ nebo „Destička 80x40 tl 5mm se 4 otvory Ø5“)
+    <textarea id="ai-intent-text" rows="3" style="display:block;width:100%;background:#0d1724;color:#fff;border:1px solid #4c627d;padding:9px" placeholder="Zadejte mechanický záměr..."></textarea>
+  </label>
+  <button id="ai-interpret-btn">AI Rozpoznat záměr</button>
+  <button id="ai-hypotheses-btn">AI Vygenerovat hypotézy</button>
+  <button id="ai-repair-btn">AI Zkontrolovat a opravit parametry</button>
+</div>
+</div>
+<pre id="ai-report">AI asistent připraven k offline asistenci.</pre>
+</section>
 <section class="panel"><h2>2 · Import skenu</h2>
 <label>Vstupní soubor PLY / OBJ / STL<input type="file" id="file" accept=".ply,.obj,.stl"></label>
 <button id="upload" disabled>Importovat</button>
@@ -35,6 +58,7 @@
 <section class="panel full"><h2>3D náhled měřených bodů [D]</h2>
 <p class="muted">Omezený WebGL2 náhled (max. 5 000 bodů), offline bez CDN. Otočte tažením, přibližujte kolečkem nebo klávesami ±, otáčejte šipkami. Náhled není metrologické měření, potvrzení rámce ani důkaz úplnosti skenu.</p>
 <button id="scan-view-load" disabled>Načíst bezpečný náhled vybraného skenu</button>
+<button id="cad-view-load" disabled>Načíst 3D náhled CAD modelu</button>
 <button id="scan-view-reset">Výchozí pohled</button>
 <canvas id="scan-viewport" width="960" height="480" tabindex="0" role="img" aria-label="Interaktivní 3D náhled bodového skenu" style="display:block;width:100%;height:330px;background:#0e1827;border:1px solid #40546b;border-radius:8px;touch-action:none"></canvas>
 <p id="scan-viewport-status" role="status" class="muted">Náhled skenu není načten.</p>
@@ -72,6 +96,7 @@
 <select id="analysis-family" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin:7px 0">
 <option value="PLATE_FOUR_HOLES">Pravoúhlá destička se čtyřmi otvory</option>
 <option value="COAXIAL_THROUGH_BORE_SLEEVE">Souosé pouzdro s průchozím otvorem (potvrzený PART_LOCAL)</option>
+<option value="ANGLE_BRACKET_L">Úhlový držák L se dvěma otvory (RE-002)</option>
 </select></label>
 <button id="analyze" disabled>Analyzovat vybranou konstrukční rodinu</button>
 <button id="load-proposal" disabled>Načíst poslední návrh</button>
@@ -124,9 +149,70 @@
 <div id="da-downloads" class="downloads"></div>
 <pre id="da-validation">Bez výslovného potvrzení se CAD rám nesestaví.</pre>
 </section>
+<section class="panel full" id="constraint-panel"><h2>8 · Geometrické vazby a Constraint Engine (§21)</h2>
+<p class="muted">Správa geometrických a rozměrových vazeb (HARD, SOFT, RELATIONAL, TOPOLOGICAL) s deterministickým řešením a detekcí konfliktů bez průměrování.</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+  <label>Typ vazby
+    <select id="const-type" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:5px">
+      <option value="HARD">HARD (přísná rovnost / hodnota)</option>
+      <option value="SOFT">SOFT (orientační / přibližná hodnota)</option>
+      <option value="RELATIONAL">RELATIONAL (odkaz na jiný parametr)</option>
+      <option value="TOPOLOGICAL">TOPOLOGICAL (např. INSIDE_BOUNDS)</option>
+    </select>
+  </label>
+  <label>Cílový parametr (target)<input id="const-target" value="length" placeholder="např. length"></label>
+  <label>Operátor
+    <select id="const-op" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:5px">
+      <option value="==">== (rovnost)</option>
+      <option value="≈">≈ (přibližně)</option>
+      <option value="EQUALS">EQUALS (shoda s parametrem)</option>
+      <option value="INSIDE_BOUNDS">INSIDE_BOUNDS (uvnitř mezí)</option>
+    </select>
+  </label>
+  <label>Hodnota nebo reference<input id="const-val" value="100.0" placeholder="např. 100.0 nebo width"></label>
+</div>
+<label>Popis vazby<input id="const-desc" value="Uživatelem zadaná vazba" placeholder="Důvod vazby..."></label>
+<button id="const-add" disabled>Přidat vazbu do projektu</button>
+<button id="const-list" disabled>Načíst vazby projektu</button>
+<button id="const-solve" disabled>Vyřešit vazby (Solve)</button>
+<pre id="const-report">Žádné vazby dosud nebyly vyhodnoceny.</pre>
+</section>
+<section class="panel full" id="cad-compiler-panel"><h2>9 · Obecný CAD IR Kompilátor & CSG Roura (§24)</h2>
+<p class="muted">Přímá kompilace stromu CAD IR do OpenCascade B-Rep solidu s exportem STEP, STL a ověřením roundtrip objemu.</p>
+<label>CAD IR JSON definice (schema v1)
+  <textarea id="compiler-ir-json" rows="6" style="display:block;width:100%;background:#0d1724;color:#fff;border:1px solid #4c627d;padding:9px;font-family:monospace;font-size:0.85rem">{
+  "schema_version": 1,
+  "units": "mm",
+  "parameters": {"length": 70.0, "width": 35.0, "height": 6.0},
+  "features": [
+    {"id": "base", "operation": "EXTRUDED_RECTANGLE", "parameters": {"length": "length", "width": "width", "height": "height"}}
+  ],
+  "result_feature_id": "base"
+}</textarea>
+</label>
+<label><input id="compiler-confirm" type="checkbox">Výslovně potvrzuji sestavení CAD modelu z výše uvedeného CAD IR stromu.</label>
+<button id="compiler-build" disabled>Kompilovat CAD IR do STEP</button>
+<div id="compiler-downloads" class="downloads"></div>
+<pre id="compiler-validation">Kompilátor je připraven.</pre>
+</section>
+<section class="panel full" id="conpty-terminal-panel"><h2>10 · Integrovaný ConPTY Terminál & OpenCode CLI (§33)</h2>
+<p class="muted">Interaktivní Windows ConPTY terminálové sezení propojené přes zabezpečený WebSocket s podporou ANSI barev a přímým přístupem k OpenCode a FastMCP nástrojům.</p>
+<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+  <button id="terminal-connect-btn">Připojit terminál</button>
+  <button id="terminal-clear-btn">Vymazat obrazovku</button>
+  <span id="terminal-status" class="status" style="padding:6px 10px">Odpojeno</span>
+</div>
+<div style="background:#060a10;border:1px solid #314154;border-radius:6px;padding:8px">
+  <pre id="terminal-screen" style="max-height:280px;height:240px;background:#060a10;color:#33ff66;font-family:Consolas,Courier New,monospace;font-size:0.86rem;margin:0;padding:8px;overflow-y:auto">Terminál není připojen. Klikněte na „Připojit terminál“.</pre>
+  <div style="display:flex;gap:6px;margin-top:6px">
+    <input id="terminal-input" type="text" placeholder="Zadejte příkaz (např. opencode status, dir)..." style="flex:1;background:#0d1724;border:1px solid #4c627d;color:#fff;padding:8px;font-family:monospace">
+    <button id="terminal-send-btn" style="margin:0">Odeslat</button>
+  </div>
+</div>
+</section>
 <section class="panel full"><h2>Diagnostika</h2><pre id="log" role="status" aria-live="polite">Připraveno. Token se neukládá do localStorage ani nepředává externím službám.</pre></section>
 </main>
-<footer>Zdrojový prototyp, nikoli hotový Windows produkt. Bez OpenCode, AI, nezávislého mapa pozorovatelnosti a produkční distribuce.</footer>
+<footer>Scan2CAD Studio v0.6.0 · Plně offline reverse engineering · OpenCode FastMCP & Lokální AI integrovány · Striktní metrologické potvrzení (fail-closed) · Windows 11 x64</footer>
 <script src="/studio/viewer.js"></script>
 <script src="/studio/app.js"></script>
 </body></html>

@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib
 from pathlib import Path
+import secrets
 from fastapi.testclient import TestClient
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.workspace_backup import verify,restore
@@ -42,3 +43,30 @@ def test_html_offline_backup_cannot_restore_while_server_running(fixture_client)
     for endpoint in ('/api/v1/workspace/restore','/api/v1/workspace/import'):
         r=c.post(endpoint,json={})
         assert r.status_code==404
+
+
+def test_http_export_with_passphrase(fixture_client, tmp_path):
+    c, root = fixture_client
+    project, asset = project_and_import(c)
+    url = '/api/v1/workspace/backup'
+    valid_key = secrets.token_hex(16)
+
+    # Passphrase too short (< 8) rejected
+    r_short = c.post(url, json={'passphrase': 'short'})
+    assert r_short.status_code == 422
+    assert r_short.json()['detail']['code'] == 'PASSPHRASE_TOO_SHORT'
+
+    # Valid passphrase succeeds without needing acknowledge_unencrypted=True
+    resp = c.post(url, json={'passphrase': valid_key})
+    assert resp.status_code == 200
+    assert resp.headers['content-type'] == 'application/octet-stream'
+    assert resp.content.startswith(b'S2C-WORKSPACE/1-ENC\n')
+
+    enc_file = tmp_path / 'http_export.s2cenc'
+    enc_file.write_bytes(resp.content)
+    assert verify(enc_file, passphrase=valid_key)['status'] == 'VERIFIED'
+
+    restored = tmp_path / 'http_restored'
+    assert restore(enc_file, restored, passphrase=valid_key)['status'] == 'RESTORED'
+    assert audit_workspace(restored)['status'] == 'PASS'
+

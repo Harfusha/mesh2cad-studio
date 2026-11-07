@@ -1,0 +1,37 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5070 Ti",
+  "results": [
+    {
+      "model_id": "qwen3.5-9b-nvfp4-local",
+      "model_path": "qwen3.5:9b-nvfp4",
+      "vram_mb": 5500,
+      "latency_ms": 8795.31,
+      "response_preview": "Thinking Process:\n\n1.  **Analyze the Request:**\n    *   Task: Reconstruct a mounting plate.\n    *   Dimensions: 80mm x 4...",
+      "success": true
+    },
+    {
+      "model_id": "qwen3.5-9b-smart-local",
+      "model_path": "qwen3.5:9b",
+      "vram_mb": 6800,
+      "latency_ms": 10160.58,
+      "response_preview": "",
+      "success": false
+    },
+    {
+      "model_id": "qwen2.5-coder-7b-local",
+      "model_path": "qwen2.5-coder:7b",
+      "vram_mb": 5500,
+      "latency_ms": 7983.18,
+      "response_preview": ": \"four\"\nfour: \"four\"\nfive: \"5five\"\nfive: \" \"five\"\nfive: \" \"five\"\nfive: \" \"fivefive\"\nfive: \" \"five\"\nfive: \"five\"\nfive: \"...",
+      "success": true
+    },
+    {
+      "model_id": "qwen2.5-coder-14b-local",
+      "model_path": "qwen2.5-coder:14b",
+      "vram_mb": 9500,
+      "latency_ms": 8717.99,
+      "response_preview": "```json\n{\n  \"part\": {\n    \"name\": \"mounting_plate\",\n    \"dimensions\": {\n      \"length\": 80,\n      \"width\": 40,\n      \"he...",
+      "success": true
+    }
+  ]
+}

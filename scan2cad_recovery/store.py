@@ -38,7 +38,16 @@ class Store:
                 FOREIGN KEY(project_id) REFERENCES projects(id));
             CREATE TABLE IF NOT EXISTS events(sequence INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT NOT NULL,type TEXT NOT NULL,payload TEXT NOT NULL,created_at TEXT NOT NULL,
                 FOREIGN KEY(project_id) REFERENCES projects(id));
+            CREATE TABLE IF NOT EXISTS workflows(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,type TEXT NOT NULL,status TEXT NOT NULL,current_step TEXT,payload TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id));
+            CREATE TABLE IF NOT EXISTS questions(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,workflow_id TEXT,prompt TEXT NOT NULL,status TEXT NOT NULL,options TEXT,answer TEXT,created_at TEXT NOT NULL,resolved_at TEXT,
+                FOREIGN KEY(project_id) REFERENCES projects(id));
+            CREATE TABLE IF NOT EXISTS constraints(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,type TEXT NOT NULL,target TEXT NOT NULL,operator TEXT NOT NULL,value TEXT,source TEXT NOT NULL,description TEXT,created_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id));
             CREATE INDEX IF NOT EXISTS idx_events_project_seq ON events(project_id,sequence);
+            CREATE INDEX IF NOT EXISTS idx_workflows_project ON workflows(project_id);
+            CREATE INDEX IF NOT EXISTS idx_questions_project ON questions(project_id);
+            CREATE INDEX IF NOT EXISTS idx_constraints_project ON constraints(project_id);
             CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id);
             CREATE INDEX IF NOT EXISTS idx_artifacts_candidate ON artifacts(project_id,candidate_id);
             ''')
@@ -79,7 +88,7 @@ class Store:
         c.execute('INSERT INTO events(project_id,type,payload,created_at) VALUES(?,?,?,?)',
             (project_id,kind,json.dumps(detail,sort_keys=True),utc()))
     def row(self,c,table,id,project_id):
-        if table not in ('assets','proposals','design_proposals','artifacts'):raise ValueError('BAD_TABLE')
+        if table not in ('assets','proposals','design_proposals','artifacts','workflows','questions','constraints'):raise ValueError('BAD_TABLE')
         item=c.execute(f'SELECT * FROM {table} WHERE id=? AND project_id=?',(id,project_id)).fetchone()
         if item is None:raise KeyError('NOT_FOUND')
         return dict(item)

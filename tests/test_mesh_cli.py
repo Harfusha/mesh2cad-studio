@@ -65,3 +65,45 @@ def test_cli_rejects_invalid_input_before_creating_output(tmp_path):
           '--reference-id','known-reference','--confirm-scale','--confirm-cad'],
           env={**os.environ,'PYTHONPATH':str(ROOT)},capture_output=True,text=True)
     assert call.returncode==2 and not target.exists()
+
+
+def test_cli_reconstruct_sleeve_family(tmp_path):
+    sleeve_ply = ROOT / 'fixtures' / 'synthetic_annular_sleeve.ply'
+    target = tmp_path / 'sleeve_out'
+    cmd = [
+        sys.executable, '-m', 'scan2cad_recovery.cli', str(sleeve_ply),
+        '--output', str(target),
+        '--scale-mm-per-source-unit', '1',
+        '--reference-id', 'sleeve-cal-known',
+        '--family', 'COAXIAL_THROUGH_BORE_SLEEVE',
+        '--confirm-scale', '--confirm-cad',
+    ]
+    env = {**os.environ, 'PYTHONPATH': str(ROOT)}
+    done = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=70)
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout)
+    assert out['status'] == 'INSUFFICIENT_DATA'
+    assert (target / 'model.step').is_file()
+    assert (target / 'model.stl').is_file()
+    cad_ir = json.loads((target / 'model.cad.json').read_text())
+    assert cad_ir['family'] == 'COAXIAL_THROUGH_BORE_SLEEVE'
+    val = json.loads((target / 'validation.json').read_text())
+    assert val['family'] == 'COAXIAL_THROUGH_BORE_SLEEVE'
+    assert val['brep_valid'] is True
+
+
+def test_binary_ply_export_and_roundtrip(tmp_path):
+    from scan2cad_recovery.importers import write_binary_ply, read_ply
+    pts = np.array([
+        [1.0, 2.0, 3.0],
+        [4.5, 5.5, 6.5],
+        [-10.0, 20.0, 30.0],
+        [100.25, 200.5, 300.75],
+    ], dtype=np.float64)
+    ply_path = tmp_path / "test_bin.ply"
+    write_binary_ply(ply_path, pts, comments=["test export"])
+    assert ply_path.is_file()
+    read_pts = read_ply(ply_path)
+    np.testing.assert_allclose(pts, read_pts, rtol=1e-6, atol=1e-6)
+
+

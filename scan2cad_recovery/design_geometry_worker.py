@@ -3,9 +3,9 @@ from __future__ import annotations
 import argparse,json,math
 import numpy as np
 from pathlib import Path
-from .design_around import design_plan,DesignError
-from .importers import load_scan,ScanError,sampling_provenance
-from .frame_registration import transform_points,RegistrationError
+from .design_around import design_plan, adapter_plan, DesignError
+from .importers import load_scan, ScanError, sampling_provenance
+from .frame_registration import transform_points, RegistrationError
 
 
 def main(argv=None):
@@ -39,9 +39,28 @@ def main(argv=None):
             provenance['reference_aabb_source']='EXACT_ALL_MESH_VERTICES'
         else:
             provenance['reference_aabb_source']='ALL_RAW_PLY_POINTS'
-        result=design_plan(cloud,clearance_mm=data['clearance_mm'],wall_mm=data['wall_mm'],
-            height_mm=data['guard_height_mm'],hole_diameter_mm=data['hole_diameter_mm'],
-            assembly_travel_mm=data['assembly_travel_mm'],forbidden_volumes=data['forbidden_volumes'])
+        template = data.get('template', 'NON_CONTACT_RECTANGULAR_GUARD_V1')
+        if template == 'MOUNTING_ADAPTER_PLATE_V1':
+            result = adapter_plan(
+                cloud,
+                standoff_height_mm=data.get('standoff_height_mm', 10.0),
+                plate_thickness_mm=data.get('plate_thickness_mm', 5.0),
+                hole_diameter_mm=data.get('hole_diameter_mm', 3.0),
+                margin_mm=data.get('margin_mm', 5.0),
+                forbidden_volumes=data.get('forbidden_volumes', []),
+            )
+        else:
+            result = design_plan(
+                cloud,
+                clearance_mm=data['clearance_mm'],
+                wall_mm=data['wall_mm'],
+                height_mm=data['guard_height_mm'],
+                hole_diameter_mm=data['hole_diameter_mm'],
+                assembly_travel_mm=data['assembly_travel_mm'],
+                forbidden_volumes=data['forbidden_volumes'],
+                assembly_vector=data.get('assembly_vector', (0.0, 0.0, -1.0)),
+                contact_regions=data.get('contact_regions'),
+            )
         result['source_sampling']=provenance
         result['source_frame_id']='PART_LOCAL' if registration else 'SCAN_CALIBRATED'
         args.output.write_text(json.dumps(result,allow_nan=False,sort_keys=True,ensure_ascii=False)+'\n',encoding='utf-8')

@@ -3,8 +3,13 @@ const $=id=>document.getElementById(id);
 const state={project:null,asset:null,proposal:null,candidate:null,designProposal:null,frame:null};
 const plateKeys=['length','width','thickness','hole_diameter','pitch_x','pitch_y'];
 const sleeveKeys=['outer_radius','bore_radius','height'];
-function parameterKeys(family){return family==='COAXIAL_THROUGH_BORE_SLEEVE'?sleeveKeys:plateKeys;}
-const labels={length:'Délka [mm]',width:'Šířka [mm]',thickness:'Tloušťka [mm]',hole_diameter:'Průměr otvoru [mm]',pitch_x:'Rozteč X [mm]',pitch_y:'Rozteč Y [mm]',outer_radius:'Vnější poloměr [mm]',bore_radius:'Poloměr průchozího otvoru [mm]',height:'Výška pouzdra [mm]'};
+const bracketKeys=['arm_length_x','arm_length_z','width','thickness','hole_diameter'];
+function parameterKeys(family){
+ if(family==='COAXIAL_THROUGH_BORE_SLEEVE')return sleeveKeys;
+ if(family==='ANGLE_BRACKET_L')return bracketKeys;
+ return plateKeys;
+}
+const labels={length:'Délka [mm]',width:'Šířka [mm]',thickness:'Tloušťka [mm]',hole_diameter:'Průměr otvoru [mm]',pitch_x:'Rozteč X [mm]',pitch_y:'Rozteč Y [mm]',outer_radius:'Vnější poloměr [mm]',bore_radius:'Poloměr průchozího otvoru [mm]',height:'Výška pouzdra [mm]',arm_length_x:'Délka ramene X [mm]',arm_length_z:'Délka ramene Z [mm]'};
 function report(message){$('log').textContent=message+'\n'+new Date().toLocaleTimeString()}
 function controls(){
  $('upload').disabled=!state.project;
@@ -25,6 +30,11 @@ function controls(){
  $('da-load-proposal').disabled=!state.asset;
  $('da-build').disabled=!state.designProposal||state.designProposal.collision_result==='POSSIBLE_COLLISION';
  $('da-load-exports').disabled=!state.project;
+ $('cad-view-load').disabled=!state.project||(!state.candidate&&!$('candidate-list').value);
+ if($('const-add'))$('const-add').disabled=!state.project;
+ if($('const-list'))$('const-list').disabled=!state.project;
+ if($('const-solve'))$('const-solve').disabled=!state.project;
+ if($('compiler-build'))$('compiler-build').disabled=!state.project;
 }
 function clearDraft(){state.proposal=null;state.candidate=null;state.designProposal=null;
  $('da-report').textContent='Návrh ještě nebyl načten.';$('da-mounts').value='';
@@ -60,7 +70,9 @@ function renderDraft(doc){state.proposal=doc;
  $('proposal').textContent=JSON.stringify(doc,null,2);$('params').replaceChildren();
  $('cad-confirm-label').textContent=doc.family==='COAXIAL_THROUGH_BORE_SLEEVE'?
   'Potvrzuji souosé pouzdro, průchozí otvor, orientaci osy a upravené rozměry.':
-  'Potvrzuji destičku se čtyřmi průchozími otvory a upravené rozměry.';
+  (doc.family==='ANGLE_BRACKET_L'?
+  'Potvrzuji úhlový L-držák, otvory na ramenou a upravené rozměry.':
+  'Potvrzuji destičku se čtyřmi průchozími otvory a upravené rozměry.');
  for(const k of parameterKeys(doc.family)){const label=document.createElement('label');label.textContent=labels[k];
   const input=document.createElement('input');input.id='value-'+k;input.type='number';input.step='any';input.min='0.000001';
   input.value=String(doc.parameters[k]);label.append(input);$('params').append(label)}
@@ -224,7 +236,7 @@ $('build').onclick=()=>run(async()=>{
  if(!state.proposal||!$('cad-confirm').checked)throw Error('Musíte potvrdit topologii a rozměry.');
  const params={};for(const k of parameterKeys(state.proposal.family)){params[k]=Number($('value-'+k).value);
    if(!Number.isFinite(params[k])||params[k]<=0)throw Error('Neplatná hodnota: '+k)}
- const endpoint=state.proposal.family==='COAXIAL_THROUGH_BORE_SLEEVE'?'cad/build/sleeve':'cad/build';
+ const endpoint=state.proposal.family==='COAXIAL_THROUGH_BORE_SLEEVE'?'cad/build/sleeve':(state.proposal.family==='ANGLE_BRACKET_L'?'cad/build/bracket':'cad/build');
  const doc=await api(`/projects/${state.project.id}/${endpoint}`,'POST',{
    expected_revision:revision(),asset_id:state.asset.asset_id,proposal_id:state.proposal.proposal_id,
    user_confirmed:true,...params});
@@ -322,4 +334,171 @@ $('da-load-exports').onclick=()=>run(async()=>{
  showDownloads(list[list.length-1].artifacts,'da-downloads');
  report('Načteno '+list.length+' neměnných Design Around exportů.');
 });
+$('cad-view-load').onclick=()=>run(async()=>{
+ const cid=state.candidate?.candidate_id||$('candidate-list').value;
+ if(!cid)throw Error('Vyberte nejprve CAD model.');
+ const data=await api(`/projects/${state.project.id}/cad/candidates/${cid}/preview`);
+ window.scan2cadViewer?.setCadPreview(data);
+ report('3D CAD náhled modelu '+cid+' načten.');
+});
+$('ai-check-status').onclick=()=>run(async()=>{
+ const [aiData,mcpData]=await Promise.all([api('/ai/models'),api('/mcp/status')]);
+ $('ai-model-list').replaceChildren();
+ for(const m of aiData.models){
+  const opt=new Option(`${m.model_id} (${m.runtime})`,m.model_id);
+  if(m.model_id===aiData.active_model)opt.selected=true;
+  $('ai-model-list').appendChild(opt);
+ }
+ const ollamaText=aiData.ollama_probe?.online?`Ollama v${aiData.ollama_probe.version} aktivní`:'Ollama offline (fallback)';
+ const agentText=`Antigravity / Codex: PŘIPRAVEN · OpenCode: ${mcpData.opencode_installed?'PŘIPRAVEN':'KONFIGUROVÁN'}`;
+ const vramText=aiData.vram_budget?` · GPU: ${aiData.vram_budget.device_name} (${aiData.vram_budget.usable_budget_mb} MiB VRAM)`:'';
+ $('ai-status-badge').textContent=`Model: ${aiData.active_model} · ${ollamaText}${vramText} · ${agentText} (${mcpData.tools_count} MCP nástrojů)`;
+ $('ai-report').textContent=JSON.stringify({ai:aiData,mcp:mcpData},null,2);
+ report('Stav AI & Agent MCP ověřen.');
+});
+$('ai-interpret-btn').onclick=()=>run(async()=>{
+ const text=$('ai-intent-text').value.trim();
+ if(!text)throw Error('Zadejte text záměru.');
+ const res=await api('/ai/interpret','POST',{text});
+ $('ai-report').textContent=JSON.stringify(res,null,2);
+ if(res.family){
+  $('analysis-family').value=res.family;
+  if(res.parameters){
+   renderDraft({family:res.family,parameters:res.parameters,proposal_id:'ai-intent-draft',confidence:res.confidence,intent:res.intent});
+  }
+ }
+ report(`Záměr rozpoznán: ${res.family} (spolehlivost ${(res.confidence*100).toFixed(0)} %)`);
+});
+$('ai-hypotheses-btn').onclick=()=>run(async()=>{
+ if(!state.project)throw Error('Vytvořte nebo načtěte projekt.');
+ const assetId=state.asset?.asset_id||null;
+ const list=await api(`/projects/${state.project.id}/ai/hypotheses`,'POST',{asset_id:assetId});
+ $('ai-report').textContent=JSON.stringify(list,null,2);
+ report(`Vygenerováno ${list.length} konstrukčních hypotéz.`);
+});
+$('ai-repair-btn').onclick=()=>run(async()=>{
+ const family=$('analysis-family').value;
+ const currentParams={};
+ for(const k of parameterKeys(family)){
+  const inp=$('value-'+k);
+  if(inp)currentParams[k]=Number(inp.value);
+ }
+ if(!Object.keys(currentParams).length){
+  if(family==='COAXIAL_THROUGH_BORE_SLEEVE')Object.assign(currentParams,{outer_radius:15,bore_radius:6,height:16});
+  else Object.assign(currentParams,{length:80,width:40,thickness:5,hole_diameter:5,pitch_x:50,pitch_y:24});
+ }
+ const rep=await api('/ai/repair','POST',{family,parameters:currentParams});
+ $('ai-report').textContent=JSON.stringify(rep,null,2);
+ if(rep.repaired_parameters){
+  for(const [k,v] of Object.entries(rep.repaired_parameters)){
+   const inp=$('value-'+k);
+   if(inp)inp.value=v;
+  }
+ }
+ report(rep.valid?'Parametry jsou v souladu s mechanickými pravidly.':`Provedeno ${rep.corrections_made.length} geometrických oprav.`);
+});
+if($('const-add'))$('const-add').onclick=()=>run(async()=>{
+ if(!state.project)throw Error('Vytvořte nebo načtěte projekt.');
+ const type=$('const-type').value;
+ const target=$('const-target').value.trim();
+ const operator=$('const-op').value;
+ let value=$('const-val').value.trim();
+ if(!isNaN(Number(value))&&value!=='')value=Number(value);
+ const description=$('const-desc').value.trim();
+ const res=await api(`/projects/${state.project.id}/constraints`,'POST',{type,target,operator,value,description});
+ $('const-report').textContent=JSON.stringify(res,null,2);
+ report(`Vazba ${res.id} přidána.`);
+});
+if($('const-list'))$('const-list').onclick=()=>run(async()=>{
+ if(!state.project)throw Error('Vytvořte nebo načtěte projekt.');
+ const list=await api(`/projects/${state.project.id}/constraints`);
+ $('const-report').textContent=JSON.stringify(list,null,2);
+ report(`Načteno ${list.length} vazeb projektu.`);
+});
+if($('const-solve'))$('const-solve').onclick=()=>run(async()=>{
+ if(!state.project)throw Error('Vytvořte nebo načtěte projekt.');
+ const sol=await api(`/projects/${state.project.id}/constraints/solve`,'POST');
+ $('const-report').textContent=JSON.stringify(sol,null,2);
+ report(`Vazby vyřešeny: stav ${sol.status}.`);
+});
+if($('compiler-build'))$('compiler-build').onclick=()=>run(async()=>{
+ if(!state.project)throw Error('Vytvořte nebo načtěte projekt.');
+ if(!$('compiler-confirm').checked)throw Error('Výslovně potvrďte sestavení CAD modelu.');
+ const raw=$('compiler-ir-json').value.trim();
+ const cad_ir=JSON.parse(raw);
+ const res=await api(`/projects/${state.project.id}/cad/compile`,'POST',{
+  expected_revision:revision(),
+  cad_ir,
+  user_confirmed:true
+ });
+ updateRevision(res.revision);
+ $('compiler-validation').textContent=JSON.stringify(res.validation,null,2);
+ const links=$('compiler-downloads');links.replaceChildren();
+ for(const [name,meta] of Object.entries(res.artifacts||{})){
+  const a=document.createElement('a');
+  a.href='/api/v1'+meta.url;
+  a.textContent=name+' ('+meta.sha256.slice(0,8)+')';
+  links.appendChild(a);
+ }
+ report(`CAD model ${res.candidate_id} úspěšně zkompilován a ověřen.`);
+});
+
+let termWs=null;
+function termConnect(){
+ const tok=$('token').value.trim();
+ if(!tok){report('Pro připojení terminálu zadejte nejdříve session token.');return;}
+ if(termWs){termWs.close();termWs=null;}
+ const proto=location.protocol==='https:'?'wss:':'ws:';
+ const url=`${proto}//${location.host}/api/v1/terminal/ws?token=${encodeURIComponent(tok)}`;
+ $('terminal-status').textContent='Připojování…';
+ $('terminal-status').style.borderColor='#e2b340';
+ termWs=new WebSocket(url);
+ termWs.onopen=()=>{
+  $('terminal-status').textContent='Připojeno';
+  $('terminal-status').style.borderColor='#33ff66';
+  $('terminal-connect-btn').textContent='Odpojit terminál';
+  $('terminal-screen').textContent='';
+ };
+ termWs.onmessage=(e)=>{
+  const screen=$('terminal-screen');
+  screen.textContent+=e.data;
+  screen.scrollTop=screen.scrollHeight;
+ };
+ termWs.onclose=()=>{
+  $('terminal-status').textContent='Odpojeno';
+  $('terminal-status').style.borderColor='#7eb3e9';
+  $('terminal-connect-btn').textContent='Připojit terminál';
+  termWs=null;
+ };
+ termWs.onerror=()=>{
+  $('terminal-status').textContent='Chyba připojení';
+  $('terminal-status').style.borderColor='#f55';
+ };
+}
+
+function termSend(){
+ if(!termWs||termWs.readyState!==WebSocket.OPEN){
+  report('Terminál není připojen.');
+  return;
+ }
+ const inp=$('terminal-input');
+ const val=inp.value;
+ if(val){
+  termWs.send(val+'\n');
+  inp.value='';
+ }
+}
+
+if($('terminal-connect-btn'))$('terminal-connect-btn').onclick=()=>{
+ if(termWs)termWs.close();
+ else termConnect();
+};
+if($('terminal-clear-btn'))$('terminal-clear-btn').onclick=()=>{
+ $('terminal-screen').textContent='';
+};
+if($('terminal-send-btn'))$('terminal-send-btn').onclick=termSend;
+if($('terminal-input'))$('terminal-input').onkeydown=(e)=>{
+ if(e.key==='Enter')termSend();
+};
+
 controls();

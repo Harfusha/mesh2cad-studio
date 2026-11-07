@@ -77,3 +77,163 @@ def test_repair_loop():
     bad_sleeve = {"outer_radius": 10.0, "bore_radius": 12.0, "height": 15.0}
     repaired_s = RepairLoop.repair_parameters("COAXIAL_THROUGH_BORE_SLEEVE", bad_sleeve)
     assert repaired_s["repaired_parameters"]["bore_radius"] < repaired_s["repaired_parameters"]["outer_radius"]
+
+
+def test_model_registry_probe_and_query():
+    reg = ModelRegistry()
+    probe = reg.probe_ollama()
+    assert isinstance(probe, dict)
+    assert "online" in probe
+    # Test query_llm with fast timeout; returns string (either response or empty fallback)
+    resp = reg.query_llm("test", timeout=0.1)
+    assert isinstance(resp, str)
+
+
+def test_model_registry_import_verify_switch_benchmark(tmp_path):
+    reg = ModelRegistry(root=tmp_path)
+    # 1. Switch model
+    switched = reg.switch_active_model("qwen2.5-coder-7b-local")
+    assert reg.active_model_id == "qwen2.5-coder-7b-local"
+    assert switched.model_id == "qwen2.5-coder-7b-local"
+
+    with pytest.raises(KeyError):
+        reg.switch_active_model("nonexistent-model")
+
+    # 2. Benchmark model
+    bench = reg.benchmark_model("deterministic-rule-engine")
+    assert bench["success"] is True
+    assert bench["latency_ms"] >= 0.0
+
+    # 3. Import GGUF with SHA-256
+    dummy_gguf = tmp_path / "test_model.gguf"
+    dummy_gguf.write_bytes(b"GGUF_MAGIC_HEADER_TEST_1234567890")
+    import hashlib
+    expected_hash = hashlib.sha256(b"GGUF_MAGIC_HEADER_TEST_1234567890").hexdigest()
+
+    # Mismatch should raise ValueError
+    with pytest.raises(ValueError):
+        reg.import_gguf(dummy_gguf, model_id="test-gguf", expected_sha256="deadbeef" * 8)
+
+    # Valid import
+    entry = reg.import_gguf(dummy_gguf, model_id="test-gguf", expected_sha256=expected_hash)
+    assert entry.verified is True
+    assert entry.sha256 == expected_hash
+    assert "test-gguf" in reg.models
+
+    # Hash verification
+    assert reg.verify_model_hash("test-gguf", expected_hash) is True
+    assert reg.verify_model_hash("test-gguf", "00" * 32) is False
+
+
+def test_llama_server_lifecycle_and_model_detection():
+    from scan2cad_recovery.model_manager import LlamaServerLifecycle, get_llama_server
+    server = get_llama_server()
+    assert server.server_bin is not None
+    assert server.server_bin.name == "llama-server.exe"
+    assert server.model_path is not None
+    assert server.model_path.suffix == ".gguf"
+    health = server.probe_health(timeout=0.5)
+    assert isinstance(health, dict)
+    assert "online" in health
+
+
+def test_intent_interpreter_parameter_edit():
+    res = IntentInterpreter.interpret("zvětši průměr všech děr o 1 mm")
+    assert res["family"] == "PLATE_FOUR_HOLES"
+    assert res["parameters"]["hole_diameter"] == 6.0
+    assert res["parameters"]["delta_applied_mm"] == 1.0
+    assert res["confidence"] > 0.9
+
+    res2 = IntentInterpreter.interpret("zmenši průměr děr o 0.5 mm")
+    assert res2["family"] == "PLATE_FOUR_HOLES"
+    assert res2["parameters"]["hole_diameter"] == 4.5
+    assert res2["parameters"]["delta_applied_mm"] == -0.5
+
+
+def test_vram_budget_and_16gb_hardware():
+    from scan2cad_recovery.model_manager import VramBudget
+    budget = VramBudget.query_hardware()
+    assert budget.total_vram_mb >= 8000
+    assert budget.gui_reserve_mb == 2560
+    assert budget.usable_budget_mb > 0
+    # Flagship 14B model takes ~9.5 GB, which must fit on 16 GB GPU
+    assert budget.can_fit_model(9500) is True
+    # Unrealistically huge model > 20 GB should not fit
+    assert budget.can_fit_model(25000) is False
+
+
+def test_16gb_model_registry_profiles():
+    reg = ModelRegistry()
+    assert "qwen2.5-coder-14b-local" in reg.models
+    assert "qwen3.5-9b-smart-local" in reg.models
+    assert "qwen3.5-9b-nvfp4-local" in reg.models
+    m14b = reg.models["qwen2.5-coder-14b-local"]
+    assert m14b.vram_mb == 9500
+    assert m14b.context_size == 16384
+
+
+def test_sequential_model_switching():
+    reg = ModelRegistry()
+    # Switching models triggers unload_active_model without error
+    entry1 = reg.switch_active_model("qwen3.5-9b-nvfp4-local")
+    assert entry1.model_id == "qwen3.5-9b-nvfp4-local"
+    assert reg.active_model_id == "qwen3.5-9b-nvfp4-local"
+
+    entry2 = reg.switch_active_model("qwen2.5-coder-7b-local")
+    assert entry2.model_id == "qwen2.5-coder-7b-local"
+    assert reg.active_model_id == "qwen2.5-coder-7b-local"
+
+
+def test_dynamic_optimal_model_routing():
+    from scan2cad_recovery.model_manager import VramBudget
+    reg = ModelRegistry()
+
+    # Mock installed models
+    reg.list_installed_ollama_models = lambda: ["qwen3.5:9b-nvfp4:latest", "qwen2.5-coder:7b:latest"]
+
+    # Reasoning task -> chooses qwen3.5-9b-nvfp4-local
+    m_reason = reg.get_optimal_model(task_type="REASONING", vram_budget=VramBudget(usable_budget_mb=13743))
+    assert m_reason.model_id == "qwen3.5-9b-nvfp4-local"
+
+    # Coding task -> chooses qwen2.5-coder-7b-local
+    m_code = reg.get_optimal_model(task_type="CAD_GENERATION", vram_budget=VramBudget(usable_budget_mb=13743))
+    assert m_code.model_id == "qwen2.5-coder-7b-local"
+
+    # When 14B model is also installed
+    reg.list_installed_ollama_models = lambda: ["qwen3.5:9b-nvfp4:latest", "qwen2.5-coder:14b:latest"]
+    m_14b = reg.get_optimal_model(task_type="CAD_GENERATION", vram_budget=VramBudget(usable_budget_mb=13743))
+    assert m_14b.model_id == "qwen2.5-coder-14b-local"
+
+
+def test_q4_kv_cache_and_nvfp4_support():
+    reg = ModelRegistry()
+    assert "qwen3.5-4b-nvfp4-local" in reg.models
+    assert "qwen3.5-9b-nvfp4-local" in reg.models
+    assert "NVFP4_ACCELERATED" in reg.models["qwen3.5-4b-nvfp4-local"].capabilities
+    assert "NVFP4_ACCELERATED" in reg.models["qwen3.5-9b-nvfp4-local"].capabilities
+
+    # Fast intent chooses 4B NVFP4 if installed
+    reg.list_installed_ollama_models = lambda: ["qwen3.5:4b-nvfp4:latest", "qwen3.5:9b-nvfp4:latest"]
+    m_fast = reg.get_optimal_model(task_type="FAST_INTENT")
+    assert m_fast.model_id == "qwen3.5-4b-nvfp4-local"
+
+
+def test_token_and_context_budget():
+    from scan2cad_recovery.model_manager import LlamaServerLifecycle
+    server = LlamaServerLifecycle()
+    # Check default start parameters include Q4 KV cache
+    import inspect
+    sig = inspect.signature(server.start)
+    assert sig.parameters["cache_type_k"].default == "q4_0"
+    assert sig.parameters["cache_type_v"].default == "q4_0"
+    assert sig.parameters["flash_attn"].default is True
+    assert sig.parameters["ctx_size"].default >= 8192
+
+    # Check query_llm default output budget
+    reg = ModelRegistry()
+    sig_q = inspect.signature(reg.query_llm)
+    assert sig_q.parameters["num_predict"].default >= 4096
+
+
+
+

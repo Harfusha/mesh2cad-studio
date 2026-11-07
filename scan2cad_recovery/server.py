@@ -1,6 +1,6 @@
 """Loopback-only offline server with OS-selected port and startup handshake."""
 from __future__ import annotations
-import argparse,json,os,secrets,socket
+import argparse,json,os,secrets,socket,threading,webbrowser
 from pathlib import Path
 import uvicorn
 from .api import create_app
@@ -10,6 +10,8 @@ def main(argv=None):
     ap=argparse.ArgumentParser()
     ap.add_argument('--data-dir',type=Path,default=Path.home()/'.scan2cad-recovery')
     ap.add_argument('--port',type=int,default=0,help='0 selects an available loopback port')
+    ap.add_argument('--browser',action='store_true',help='Open studio in default web browser automatically')
+    ap.add_argument('--desktop',action='store_true',help='Alias for --browser')
     args=ap.parse_args(argv)
     if not 0<=args.port<=65535:ap.error('Invalid port')
     token=os.environ.get('SCAN2CAD_SESSION_TOKEN') or secrets.token_urlsafe(42)
@@ -24,6 +26,12 @@ def main(argv=None):
         print(json.dumps({'status':'LISTEN_SOCKET_BOUND','listening_host':'127.0.0.1','port':port}),flush=True)
         print('Local preview token (do not share): '+token,flush=True)
         print(f'Open http://127.0.0.1:{port}/studio/',flush=True)
+        if args.browser or args.desktop:
+            def _open():
+                import time
+                time.sleep(0.4)
+                webbrowser.open(f'http://127.0.0.1:{port}/studio/?token={token}')
+            threading.Thread(target=_open,daemon=True).start()
         server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=port,access_log=False))
         server.run(sockets=[sock])
     finally:sock.close()

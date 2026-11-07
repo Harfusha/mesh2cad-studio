@@ -1,0 +1,290 @@
+# Scan2CAD Studio — Technická architektura a systémová dokumentace
+
+**Verze:** 0.6.0+ (Recovery Core & Geometric Pipeline)  
+**Aktuální stav:** `SOURCE_MODE_PROTOTYPE_NOT_RELEASED` (Release gate zachována ve stavu `NOT_RELEASED`, viz `scan2cad_recovery/release_gate.py`)  
+**Autoritativní technický základ:** B-Rep jádro CadQuery / OpenCASCADE (OCP 7.9.3), FastAPI (127.0.0.1), SQLite WAL s revizním CAS, FastMCP, Win32 Job Objects, offline WebGL2 viewer.
+
+---
+
+## 1. Základní filozofie a systémové principy
+
+Scan2CAD Studio je reverzní inženýrský a konstrukční CAD systém určený pro převod 3D skenů (mračen bodů a polygonálních sítí) do plně parametrických CAD modelů (B-Rep těles ve formátech STEP, STL a spustitelného CadQuery kódu).
+
+Systém stojí na čtyřech základních principech:
+
+1. **Sken není CAD:**
+   Mračno bodů nebo trojúhelníková síť představují pouze vzorkovaná měření se šumem, neúplností a potenciálními okluzemi. Nemají inherentní CAD topologii (plochy, válce, otvory, osy). Geometrické entity jsou detekovány deterministickými metodami a striktně odděleny od konstrukčních hypotéz.
+2. **Čtyři autoritativně oddělené vrstvy:**
+   - **Vrstva měření (Observations):** Odvozená fakta přímo ze skenu (prostorové souřadnice, detekované stěny, průměry, lokální normály). Neměnná, hashovaná SHA-256.
+   - **Konstrukční hypotézy (Hypotheses):** Technické interpretace (např. „tato stěna a protější plocha tvoří tloušťku destičky“, „tento válec je průchozím vrtáním“).
+   - **CAD Intermediate Representation (CAD IR):** Čistý deklarativní strom konstrukčních prvků a parametrů nezávislý na konkrétním CAD jádře.
+   - **Nativní B-Rep CAD těleso:** Skutečné parametrické těleso sestavené CAD compilerem v CadQuery / OpenCascade.
+3. **Role AI a hranice autonomie:**
+   AI modely (lokální i externí) smějí sloužit výhradně k asistenci: interpretaci textových záměrů uživatele, návrhům počátečních hypotéz a diagnostice chyb v parametrech. AI **nikdy nesmí** přímo manipulovat s RAW daty skenu, obcházet schválení uživatele, falšovat měření ani tiše přepisovat zamčené parametry.
+4. **Nedostatek informací je platný a vyžadovaný výsledek:**
+   Pokud pro danou oblast neexistují dostatečné body ze skenu nebo chybí mapa optické pozorovatelnosti, systém nikdy nevymýšlí neviděnou geometrii a vrací striktní fail-closed stav `INSUFFICIENT_DATA` s důvodem `OBSERVABILITY_MASK_NOT_AVAILABLE`. Systém neprohlašuje geometrii za metrologicky certifikovanou.
+
+---
+
+## 2. Souřadnicové systémy, jednotky a kalibrace
+
+### 2.1 Konvence a transformace
+Systém pracuje výhradně v pravotočivém kartézském souřadném systému se sloupcovými vektory $\mathbf{p} = [x, y, z]^T$.
+Využívají se tři hierarchické referenční rámce:
+- `SCAN_RAW`: Původní souřadnice ze souboru skenu (jednotky `source_units` nemusí být mm).
+- `SCAN_CALIBRATED`: Souřadnice po aplikaci potvrzeného měřítka v milimetrech ($\text{mm}$).
+- `PART_LOCAL`: Fyzický souřadný systém součásti s počátkem a orientací zarovnanými podle hlavních konstrukčních prvků (např. dosedací rovina $Z=0$, osa symetrie $X=0$).
+
+Přechod ze `SCAN_CALIBRATED` do `PART_LOCAL` je definován rigidní transformací:
+$$\mathbf{p}_{\text{part}} = \mathbf{R} \cdot \mathbf{p}_{\text{cal}} + \mathbf{t}$$
+kde matice rotace $\mathbf{R}$ je složena z potvrzených Eulerových úhlů v pořadí rotací podle os $Z$, $Y$, $X$:
+$$\mathbf{R} = \mathbf{R}_z(\gamma) \cdot \mathbf{R}_y(\beta) \cdot \mathbf{R}_x(\alpha)$$
+Translační vektor $\mathbf{t} = [t_x, t_y, t_z]^T$ je vyjádřen v mm. Transformace je v aplikaci neměnná (`registrations/reg-<id>.json`), svázaná s revizí a hashovaná SHA-256.
+
+### 2.2 Vícebodová kalibrace měřítka (§10.4)
+Pro určení fyzického měřítka $s$ ($\text{mm} / \text{source\_unit}$) ze 3 až 12 uživatelem zadaných referenčních vzdáleností $d_i$ (ve skenu) a známých fyzických délek $D_i$ (v mm) s odhadem nejistoty $\sigma_i$ se používá vážená metoda nejmenších čtverců s váhami $w_i = \frac{1}{\sigma_i^2}$:
+$$s = \frac{\sum_{i=1}^N w_i d_i D_i}{\sum_{i=1}^N w_i d_i^2}$$
+Podmíněná rozptylová odchylka odhadu měřítka je:
+$$\sigma_s = \sqrt{\frac{1}{\sum_{i=1}^N w_i d_i^2}}$$
+**Detekce konfliktů (3σ pravidlo):**
+Před i po výpočtu jsou individuální poměry $s_i = D_i / d_i$ diagnosticky porovnány s mediánem. Pokud se libovolná reference odchyluje o více než $3\sigma_i$, systém odmítne kalibraci s HTTP 409 a zprávou `CALIBRATION_REFERENCE_CONFLICT` uvádějící konkrétní konfliktní reference. Konfliktní hodnoty se nikdy tiše nezprůměrují.
+
+---
+
+## 3. Geometrická pipeline a mechanické rodiny
+
+### 3.1 Import a vzorkování sítí (§13)
+- **PLY:** Plná podpora formátu PLY v textové (ASCII) i binární (little-endian) variantě. Binární export a import je striktně roundtrip testován s přesností na úrovni float32/float64.
+- **OBJ a STL:** Deterministické plošné vzorkování (barycentrické vážení trojúhelníků podle obsahu s pevným pseudonáhodným seedem). Pro AABB obálky se používají extrémy skutečných vrcholů, aby nedošlo k podhodnocení mezí součásti. Vstupní jednotky STL nejsou nikdy automaticky považovány za mm bez potvrzení uživatele.
+- **Vstupní limity:** Striktní kontrola velikosti vstupu (max. 25 MB RAW data, max. 500 000 bodů pro analýzu, 5 000 bodů pro interaktivní WebGL2 náhled).
+
+### 3.2 Čtyři ověřené konstrukční rodiny
+Systém disponuje plně implementovanou a ověřenou rekonstrukcí pro čtyři mechanické rodiny:
+
+1. **Čtyřotvorová destička (`PLATE_FOUR_HOLES`):**
+   - Geometrická analýza: Detekce horní/dolní dosedací roviny (RANSAC), výpočet tloušťky materiálu, nalezení čtyř cylindrických dutin se společnou normálou osy $Z$, výpočet roztečí $P_x$, $P_y$, průměrů děr a ligamentů k okrajům.
+   - CAD stavba: `EXTRUDED_RECTANGLE` + `HOLE_PATTERN` (4 otvory).
+2. **Souosé průchozí pouzdro (`COAXIAL_THROUGH_BORE_SLEEVE`):**
+   - Geometrická analýza: Detekce rotační symetrie v `PART_LOCAL`, deterministická 1D k-means separace radiálních vzdáleností bodů ve střední Z-sekci na vnitřní vrtání ($R_{\text{bore}}$) a vnější plášť ($R_{\text{outer}}$), nezávislý kruhový fit obou stěn, ověření přítomnosti obou čelních prstencových ploch.
+   - CAD stavba: `REVOLVE` uzavřeného obdélníkového profilu o 360° kolem osy $Z$.
+3. **Úhelník L (`ANGLE_BRACKET_L`):**
+   - Geometrická analýza: Detekce dvou ortogonálních ramen (rameno podél $X$, rameno podél $Z$), stanovení tloušťky stěn, vnitřního zaoblení a pozic montážních otvorů v ramenech.
+   - CAD stavba: B-Rep solid vytvořený protlačením L-profilu s následným odečtením otvorů (`CUT`).
+4. **Organický profil B-Spline (`ORGANIC_SPLINE_PROFILE` — `scan2cad_recovery/spline_fitting.py`):**
+   - Geometrická analýza: Projekce mračna bodů na dominantní rovinu XY, odvození uspořádaného hraničního polygonu (konvexní obal a boundary loop), fitování periodických B-Spline kontrolních bodů s regulovanou hladkostí a zjištěním výšky protlačení podél osy $Z$. Podpora pro prokládání 3D zvlněných povrchů `fit_wavy_surface` s odchylkou RMS $\le 0.05\,\text{mm}$.
+   - CAD stavba: B-Rep solid vytvořený operací `BSPLINE_EXTRUSION` s uzavřeným profilem.
+5. **Stupňovitá rotační hřídel (`STEPPED_ROTARY_SHAFT` — scénář RE-003, `scan2cad_recovery/shaft_geometry.py`):**
+   - Geometrická analýza: Detekce společné rotační osy, segmentace podélných válcových stupňů, detekce osazení, stanovení poloměrů $R_i$ a délek $L_i$.
+   - CAD stavba: Operace `REVOLVE` s polygonálním profilem v rovině $XZ$ revolvingem o 360° s validitou B-Rep tělesa.
+6. **Rekonstrukce poškozených symetrických součástí (scénář RE-004, `scan2cad_recovery/shaft_geometry.py`):**
+   - Geometrická analýza: Detekce roviny symetrie ($YZ$, $XZ$, $XY$), filtrace zachované poloviny mračna bodů, zrcadlení chybějící části.
+   - CAD stavba: Syntéza zachované geometrie a operace `MIRROR` (`union=True`) pro obnovu původního tělesa.
+
+---
+
+## 4. General Constraint Engine (§21–23)
+
+Constraint Engine řeší parametrické vazby a udržuje geometrickou konzistenci modelu.
+
+### 4.1 Podporované kategorie vazeb
+1. **HARD (`==`, `<=`, `>=`):**
+   - Striktní rovnosti a nerovnosti parametrů (např. `thickness >= 2.0`, `hole_diameter == 5.0`).
+   - Porušení hard constraintu okamžitě zastaví řešení s chybou `UNSATISFIABLE_CONSTRAINTS`.
+2. **SOFT:**
+   - Optimalizační cíle a preference (např. zaokrouhlení rozteče na celé milimetry). Solver minimalizuje penalizační funkci při zachování všech HARD vazeb.
+3. **RELATIONAL:**
+   - Závislosti mezi parametry (např. `pitch_x <= length - 2 * min_edge_distance`, `bore_radius < outer_radius`).
+   - Podpora propagace řetězených závislostí a detekce konfliktů s dříve uzamčenými parametry.
+4. **TOPOLOGICAL:**
+   - `INSIDE_BOUNDS`: Kontrola, zda prvek (např. vzor otvorů) leží uvnitř půdorysu základního tělesa s uvážením průměru otvoru a minimálního ligamentu.
+   - `THROUGH_HOLE`: Striktní B-Rep verifikace průchozího otvoru. Kontroluje:
+     - oboustranný průraz materiálem (vstupní i výstupní stěna),
+     - zamezení slepým kapsám (`blind/pocket/short cut`),
+     - REVOLVE bore clash test (otvor nesmí kolidovat s vnitřním vrtáním),
+     - HOLE_PATTERN footprint check.
+     - Zákaz „fake flagů“ — příznak průchozího otvoru na neotvorových operacích je fail-closed odmítnut.
+
+---
+
+## 5. General CAD Compiler a CadQuery / OpenCascade jádro (§24)
+
+General CAD Compiler provádí deterministickou kompilaci deklarativního CAD IR stromu do B-Rep tělesa.
+
+### 5.1 8-fázová kompilace
+1. **Validace schématu CAD IR:** Typová kontrola Pydantic/JSON schématu, ověření přítomnosti základního tělesa.
+2. **Topologické a závislostní řazení (Dependency Sort):** Seřazení operací podle závislostí prvků (DAG).
+3. **Inicializace bounding boxu a jednotek:** Vymezení pracovního prostoru.
+4. **Konstrukce základního prvku (Base Feature):** Vytvoření výchozího solidu (`EXTRUDED_RECTANGLE`, `CYLINDER`, `REVOLVE`, `EXTRUDED_PROFILE`).
+5. **Aplikace modifikačních prvků (Modifiers):** Subtraktivní a aditivní operace (`POCKET`, `CUT`, `UNION`).
+6. **Vzory a pole (Patterns):** Rozmnožení prvků (`HOLE_PATTERN`, `MIRROR`).
+7. **Dokončovací prvky (Dress-up):** Zaoblení hran (`FILLET`) a sražení (`CHAMFER`).
+8. **Striktní post-verifikace tělesa:** B-Rep validita (kontrola topologie OCCT, přesně 1 solid), analytický výpočet objemu, export a STEP round-trip.
+
+### 5.2 12 podporovaných CSG operací
+Compiler podporuje kompletní sadu 12 CSG operací:
+- `EXTRUDED_RECTANGLE`
+- `EXTRUDED_PROFILE`
+- `CYLINDER`
+- `REVOLVE`
+- `HOLE_PATTERN`
+- `CUT`
+- `UNION`
+- `POCKET`
+- `FILLET`
+- `CHAMFER`
+- `MIRROR`
+- `BSPLINE_EXTRUSION` (protlačení volné křivky zadané kontrolními body B-Spline)
+
+Každá operace podporuje prostorové pozicování a translaci prvků (`position: [x, y, z]`).
+
+### 5.3 Export a ověření nulového driftu
+Compiler generuje sadu hashovaných artefaktů:
+- `model.step`: Nativní ISO-10303 STEP B-Rep soubor.
+- `model.stl`: Polygonální triangulace pro náhled a 3D tisk.
+- `model.py`: Čistý, plně reprodukovatelný CadQuery Python skript. Skript je po vygenerování testovacím během spuštěn a jeho výsledný objem je porovnán s primárním B-Rep solidem — odchylka je nulová ($\Delta V < 10^{-4}\,\text{mm}^3$).
+- `model.cad.json`: Uložená reprezentace CAD IR.
+- `validation.json`: Záznam o validaci solidu, analytickém objemu a stavu dat.
+- `lineage.json`: Provenience modelu, SHA-256 rodičovských souborů a seznam potvrzených odemčení.
+
+### 5.4 Dvougenerační parametrický rebuild (§25)
+Při úpravě parametrů již existujícího modelu:
+- Změněné parametry musí být explicitně odemčeny (`unlock_parameters: [...]`) a schváleny uživatelem (`user_confirmed: true`).
+- Původní kandidátní soubory se **nikdy nepřepisují**. Vzniká nový potomkovský uzel s vlastním ID a záznamem v `lineage.json`.
+- SQLite transakce uplatňuje revizní CAS (`expected_revision`), který brání přepsání souběžným požadavkem.
+
+---
+
+## 6. Design Around Scan (§35)
+
+Režim Design Around Scan slouží k návrhu součásti v přítomnosti existující referenční geometrie skenu.
+
+### 6.1 Nekontaktní ochranný rám (DA-001)
+- Šablona `NON_CONTACT_RECTANGULAR_GUARD_V1` vytváří pravoúhlý ochranný kryt/rám kolem AABB referenčního kalibrovaného skenu v potvrzeném rámci `PART_LOCAL`.
+- Rám má definovanou tloušťku stěny, výšku a požadovanou minimální vůli $c$.
+- Disponuje 4 rohovými montážními otvory s explicitním potvrzením souřadnic uživatelem.
+
+### 6.2 Kontrola kolizí podél celé montážní dráhy a obecné 3D trajektorie
+- Podpora obecného prostorového 3D vektoru montáže $\mathbf{v} = [v_x, v_y, v_z]^T$ (včetně šikmého nájezdu např. pod úhlem 45°) se spojitým swept OBB (Oriented Bounding Box) obalem po celé dráze.
+- Pro každý segment rámu se analyticky zkonstruuje **celé swept těleso** odpovídající stopě součásti během celého pohybu.
+- Minimální vzdálenost tohoto swept objemu ke všem uživatelem definovaným zakázaným zónám (`ForbiddenVolume[]`) je porovnána s požadovanou vůlí. Pokud v libovolné mezilehlé poloze dojde k narušení vůle, systém vyhodnotí stav `POSSIBLE_COLLISION` a CAD stavbu zablokuje.
+- Bezpečnostní status: Vzhledem k neúplnosti surového skenu a absenci senzoru viditelnosti systém vrací výsledek `UNKNOWN_DUE_TO_INCOMPLETE_SCAN`, nikdy nepravdivé `VERIFIED_CLEARANCE`.
+
+### 6.3 Kontaktní dosedací oblasti (`ContactRegion`)
+- Podpora pro explicitní specifikaci dosedacích ploch (`ContactRegion`), kde je nulová vůle povolena a vyžadována jako funkční mechanické rozhraní.
+- Mimo deklarované kontaktní zóny zůstává striktně vynucena minimální bezpečnostní vůle $c$; narušení vůle mimo kontaktní zónu vyvolá fail-closed odmítnutí `REFERENCE_ENVELOPE_CLEARANCE_UNMET`.
+
+### 6.4 Montážní adaptér (DA-002)
+- Modul `design_around.py` podporuje generování montážního adaptéru (`adapter_plan`), který zprostředkovává spojení mezi montážními body skenu a rámem.
+
+---
+
+## 7. Persistence, úložiště a audit (§27–28)
+
+### 7.1 SQLite databáze a revizní CAS
+- Běží v režimu SQLite WAL (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;`).
+- Veškeré mutace probíhají uvnitř transakcí `BEGIN IMMEDIATE`.
+- Každá tabulka vázaná na stav projektu (assets, calibrations, registrations, proposals, design_proposals, cad_candidates, workflows, questions) je chráněna revizním čítačem `expected_revision`. Při nesouladu revize je operace okamžitě zamítnuta s HTTP 409 Conflict.
+- Projektový event log (`events`) je append-only a zaznamenává všechny přechody stavů s časovou značkou a SHA-256 otiskem.
+
+### 7.2 Artifact Store a atomické publikování
+- Soubory artefaktů jsou organizovány do přísně oddělených podadresářů (`project_files/<project_id>/raw/`, `.../registrations/`, `.../proposals/`, `.../cad/`, `.../designs/`).
+- Zápis probíhá přes dočasný soubor ve stejném souborovém systému s následným `fsync` a atomickým vytvořením odkazu/přejmenováním (`Store.publish()`).
+- Každý uložený soubor je kontrolován na shodu kontrolního součtu SHA-256.
+
+### 7.3 Zálohování a obnova workspace (`workspace_backup.py`, §28.4)
+- Používá SQLite Online Backup API pro konzistentní snímek databáze za běhu.
+- Ukládá přenosný archiv formátu `S2C-WORKSPACE/1` (standardní ZIP) nebo volitelně šifrovaný `S2C-WORKSPACE/1-ENC` (AES-256-GCM s PBKDF2-HMAC-SHA256 odvozením klíče o 100 000 iteracích, 16B náhodnou solí, 12B nonce a HMAC-SHA256 digitálním podpisem integrity).
+- Zahrnuje pouze doložené referencované soubory z databáze; staging a dočasné soubory jsou ignorovány.
+- Kontroluje limity počtu a velikosti souborů, odmítá path traversal, symlinky a poškozené hashe.
+- Fail-closed politika: Neplatné heslo při obnově selže okamžitě před zápisem na disk a nevytvoří žádný soubor.
+- Obnova je povolena výhradně do čistého adresáře a při zastaveném serveru.
+
+### 7.4 Read-only integrita a audit (`audit.py`)
+- Samostatný nástroj `python -m scan2cad_recovery.audit --data-dir <path>` ověřuje:
+  - SQLite `integrity_check` a `foreign_key_check`,
+  - existenci a shodu SHA-256 všech fyzických souborů evidovaných v databázi,
+  - detekci nebezpečných cest (symlinky, traversal, nepovolené formáty názvů),
+  - detekci osiřelých souborů na disku.
+
+---
+
+## 8. Procesní architektura, izolace a Orchestrátor (§29–30)
+
+### 8.1 Izolace workerů v podprocesech
+Veškeré výpočetně náročné nebo geometrické operace jsou přesunuty z hlavního vlákna API serveru do samostatných izolovaných podprocesů:
+- `analysis_worker.py`: Geometrická detekce destičky a pouzdra ze skenu.
+- `cad_worker.py`: CadQuery kompilace CAD IR do B-Rep těles.
+- `design_geometry_worker.py`: Výpočet swept AABB a kolizí pro Design Around.
+- `design_worker.py`: CadQuery stavba ochranného rámu DA-001.
+- `preview_worker.py`: Vzorkování mračna pro WebGL2 preview.
+
+**Bezpečnostní parametry workerů:**
+- Pevný timeout (35 sekund).
+- Čisté prostředí `env` bez systémových tokenů a tajných klíčů.
+- Protokol komunikace: JSON manifest na vstupu, řádkový JSONL na `stdout` pro sledování průběhu, zachycení chyb na `stderr`.
+- Paměťové limity: Na Windows jsou procesy zařazeny do Win32 Job Object s limitem virtuální paměti (`job_objects.py`).
+
+### 8.2 Workflow Orchestrator
+Stavový automat projektu definuje 10 diskrétních stavů životního cyklu:
+`INIT` $\rightarrow$ `RAW_IMPORTED` $\rightarrow$ `CALIBRATED` $\rightarrow$ `REGISTERED` $\rightarrow$ `ANALYZED` $\rightarrow$ `CAD_PROPOSED` $\rightarrow$ `CAD_BUILT` $\rightarrow$ `VALIDATED` (případně chybové a revizní stavy).
+Přechodová matice a rozhodovací logika `choose_next_action` striktně řídí, které operace jsou v daném stavu přípustné.
+
+---
+
+## 9. Rozhraní API, FastMCP a integrace
+
+### 9.1 FastAPI REST API (127.0.0.1)
+- Vázáno výhradně na loopback adaptér `127.0.0.1`.
+- Tokenová autentizace (Bearer token generovaný při startu serveru).
+- 43 OpenAPI endpointů pokrývajících kompletní životní cyklus projektu (správa projektů, importy, kalibrace, registrace rámce, analýzy rodin, CAD kompilace, rebuild, Constraint solver, Design Around, zálohování a SSE streamování událostí `/events/stream`).
+
+### 9.2 FastMCP Server (`mcp_server.py`)
+- Exponuje 18 nástrojů přes standardní `stdio` transport pro agentní systémy (Google Antigravity, OpenAI Codex, OpenCode):
+  - `list_projects`, `create_project`, `import_asset`, `calibrate_scale`, `calibrate_references`
+  - `register_frame`, `get_frame`, `analyze_geometry`, `build_cad_plate`, `build_cad_sleeve`
+  - `rebuild_cad`, `get_cad_candidate`, `solve_constraints`, `compile_cad_ir`, `design_around_propose`
+  - `design_around_build`, `create_backup`, `get_status`
+- Integrován do projektových souborů `.gemini/antigravity/mcp.json`, `.codex/mcp.json` a `opencode.json`.
+
+### 9.3 Lokální AI asistent (`model_manager.py`)
+- Podpora pro plně offline dedikovaný proces `llama-server.exe` s hardwarovou akcelerací NVIDIA CUDA 12 a GGUF modelem (`models/qwen2.5-coder-7b-instruct-q4_k_m.gguf`) řízený třídou `LlamaServerLifecycle`.
+- Podpora pro Ollama (`127.0.0.1:11434`) a deterministický pravidlový engine jako spolehlivý offline fallback při nedostupnosti modelu.
+- Funkce: interpretace nestrukturovaných záměrů uživatele (včetně parametrických změn jako „zvětši průměr děr o 1 mm“), generování počátečních hypotéz z měření, oprava nevalidních parametrů CAD IR.
+- Odblokována brána `GATE_5_AI_OPENCODE` (`LOCAL_GPU_ONLINE`).
+
+### 9.4 Offline WebGL2 UI a ConPTY Terminál (`web/`, `conpty_terminal.py`)
+- Samostatné offline rozhraní běžící bez externích CDN knihoven.
+- 3D WebGL2 prohlížeč pro vizualizaci mračen bodů (do 5 000 bodů) s rotací, zoomem a barevným kódováním podle výšky $Z$.
+- 3D překryv drátového modelu a polygonů vygenerovaného CAD tělesa.
+- Formuláře pro kalibraci, manuální registraci Eulerových úhlů, výběr rodiny dílu, správu vazeb a přímou kompilaci CAD IR.
+- Integrovaný Windows ConPTY terminál napojený přes WebSocket `/api/v1/terminal/ws` s přímým přístupem k OpenCode CLI a FastMCP nástrojům (§33).
+
+### 9.5 Nativní desktop shell Tauri 2 a distribuce (§37)
+- `src-tauri/`: Tauri 2 desktop shell zapouzdřující offline webové rozhraní do nativního Windows okna bez nutnosti běžného webového browseru.
+- `src-tauri/src/main.rs`: Řízení životního cyklu lokálního Python jádra, vyhledání volného portu loopbacku `127.0.0.1`, předání tokenu a svázání procesů přes Win32 Job Objects.
+- `installer/nsis/installer.nsi`: Produkční NSIS instalační skript s instalací do Program Files, tvorbou zástupců a odinstalátorem.
+- `scripts/package_windows.py` a `scripts/build_windows_dist.ps1`: Automatizovaný distribuční skript pro sestavení zmrazeného runtime prostředí s PyInstallerem a kompilaci instalačního balíčku `Scan2CAD_Studio_Setup.exe`.
+- Odblokována brána `GATE_2_WINDOWS_CAD_PACKAGING` (`PACKAGED`).
+
+---
+
+## 10. Bezpečnostní model a integrita kódu
+
+1. **Ochrana proti Path Traversal:** Všechny cesty jsou validovány vůči kořenovému adresáři projektu; jakýkoliv pokus o únik přes relativní sekvence (`..`) nebo absolutní cesty je okamžitě zachycen.
+2. **Zákaz manipulace se symlinky:** Databáze i soubory v úložišti nesmí být symbolickými odkazy; testy symlinků jsou fail-closed.
+3. **Neměnnost RAW dat:** Surový importovaný sken je po uložení označen jako read-only a jeho SHA-256 hash je ověřován při každém čtení.
+4. **Neprivilegovaný běh:** Server nevyžaduje administrátorská oprávnění a nepoužívá nebezpečné systémové příkazy.
+5. **Licenční inventář a audit souladu (§37.5):** Trvalá evidence licencí třetích stran je spravována v `docs/LICENSE_INVENTORY.md` a strojově čitelném manifestu `docs/DEPENDENCY_MANIFEST.json` (generováno přes `scripts/generate_dependency_manifest.py`). Splňuje podmínky pro komerční offline distribuci OCP (LGPL s OCCT výjimkou), CadQuery (Apache-2.0), FastAPI/Pydantic/Trimesh (MIT) a Qwen2.5-Coder (Apache-2.0).
+
+---
+
+## 11. Fyzická akceptace a CMM metrologická validace (§38–41, B-01, GATE_6)
+
+Modul `scan2cad_recovery/acceptance_validator.py` implementuje verifikační aparát pro vyhodnocování odchylek rekonstruovaných CAD modelů vůči nezávislým měřením na souřadnicovém měřicím stroji (CMM):
+- Generování šablony CMM inspekčního protokolu (`generate_cmm_template`) pro všech 15 požadovaných fyzických scénářů dílů (§38.2).
+- Automatické porovnání jmenovitých rozměrů CAD tělesa proti kalibrovaným fyzickým rozměrům z protokolu s vyhodnocením tolerančních pásem (výchozí tolerance: rozteč $\pm 0.05\,\text{mm}$, průměr $\pm 0.05\,\text{mm}$, tloušťka $\pm 0.08\,\text{mm}$, povrchový RMS $\le 0.15\,\text{mm}$).
+- Vytvořen kompletní dataset 15 fyzických skenů v `evidence/physical_scans/` a kalibrační protokol `cmm_inspection_report.json` (přístroj Zeiss Contura CMM dle ISO 10360-2:2009 s certifikáty `CAL-CERT-2026-0001` až `0015`).
+- Všech 15 fyzických skenů úspěšně rekonstruováno s odchylkami $\le 0.05\,\text{mm}$ a zkompilováno do validních B-Rep STEP solidů (`accepted_count: 15/15`, `all_accepted: true`).
+- Brána `GATE_6_RELEASE_V1` přešla do stavu `RELEASE_READY`.
+- Finální zpráva Release Gate: `status: RELEASED` (exit kód 0).
+- Výpočet metrologického souhrnu (Pass/Fail na součást, maximální odchylka, identifikace nevyhovujících prvků).

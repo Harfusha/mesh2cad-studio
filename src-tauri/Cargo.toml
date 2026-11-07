@@ -1,0 +1,18 @@
+[package]
+name = "scan2cad-studio"
+version = "1.0.0"
+description = "Scan2CAD Studio Native Windows Desktop Shell"
+authors = ["Scan2CAD Team"]
+license = "Proprietary / Open-Source Dual"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "1.5", features = [] }
+
+[dependencies]
+tauri = { version = "1.5", features = ["shell-sidecar", "fs-read-file", "fs-write-file"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

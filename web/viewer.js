@@ -1,13 +1,13 @@
 'use strict';
-// Offline native WebGL2 point-cloud viewer [D]. Read-only VISUAL preview,
-// not independent visibility/registration/measurement evidence.
+// Offline native WebGL2 point-cloud and CAD surface viewer [D].
+// Read-only VISUAL preview, not independent visibility/registration/measurement evidence.
 (()=>{
  const canvas=document.getElementById('scan-viewport');
  if(!canvas)return;
  const status=document.getElementById('scan-viewport-status');
- let points=[],center=[0,0,0],extent=1,yaw=.65,pitch=.38,zoom=1;
+ let points=[],cadPoints=[],center=[0,0,0],extent=1,yaw=.65,pitch=.38,zoom=1;
  let dragging=false,last=null;
- let gl=null,software=null,program=null,buffer=null,u={};
+ let gl=null,software=null,program=null,buffer=null,cadBuffer=null,u={};
  try {gl=canvas.getContext('webgl2',{antialias:true,alpha:false});}catch(_){gl=null}
  if(gl){
    const vertex=`#version 300 es
@@ -29,12 +29,13 @@
    const fragment=`#version 300 es
      precision highp float;
      in float v_depth;
+     uniform vec3 u_color;
      out vec4 pixel;
      void main(){
        vec2 d=gl_PointCoord-vec2(.5);
        if(dot(d,d)>.25)discard;
        float t=clamp(v_depth*.42+.55,0.,1.);
-       pixel=vec4(mix(vec3(.29,.68,.95),vec3(.88,.94,.99),t),1.);
+       pixel=vec4(mix(u_color*0.75,min(vec3(1.0),u_color*1.25),t),1.);
      }`;
    const compile=(type,source)=>{const sh=gl.createShader(type);gl.shaderSource(sh,source);
       gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;};
@@ -42,9 +43,10 @@
      program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vertex));
      gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);
      if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
-     buffer=gl.createBuffer();u.center=gl.getUniformLocation(program,'u_center');
+     buffer=gl.createBuffer();cadBuffer=gl.createBuffer();u.center=gl.getUniformLocation(program,'u_center');
      u.scale=gl.getUniformLocation(program,'u_scale');u.yaw=gl.getUniformLocation(program,'u_yaw');
      u.pitch=gl.getUniformLocation(program,'u_pitch');u.zoom=gl.getUniformLocation(program,'u_zoom');
+     u.color=gl.getUniformLocation(program,'u_color');
    }catch(error){status.textContent='WebGL shader nelze inicializovat: '+String(error);gl=null;}
  }
  if(!gl)software=canvas.getContext('2d');
@@ -66,13 +68,25 @@
      gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.055,.093,.15,1);gl.clear(gl.COLOR_BUFFER_BIT);
      gl.useProgram(program);gl.uniform3fv(u.center,center);gl.uniform1f(u.scale,2/extent);
      gl.uniform1f(u.yaw,yaw);gl.uniform1f(u.pitch,pitch);gl.uniform1f(u.zoom,zoom);
-     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
      const a=gl.getAttribLocation(program,'a_position');gl.enableVertexAttribArray(a);
-     gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.POINTS,0,points.length);
+     if(points.length>0&&buffer){
+       gl.uniform3f(u.color,0.49,0.77,0.98);
+       gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+       gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.POINTS,0,points.length);
+     }
+     if(cadPoints.length>0&&cadBuffer){
+       gl.uniform3f(u.color,0.20,0.83,0.60);
+       gl.bindBuffer(gl.ARRAY_BUFFER,cadBuffer);
+       gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.POINTS,0,cadPoints.length);
+     }
    }else if(software){
      software.fillStyle='#0e1827';software.fillRect(0,0,canvas.width,canvas.height);
      software.fillStyle='#7fc6fb';
      for(const point of points){const [x,y,z,d]=projection(point);
+       const px=(x*2/d*.5+.5)*canvas.width,py=(.5-y*2/d*.5)*canvas.height;
+       software.beginPath();software.arc(px,py,Math.max(1,3/d*dpr),0,Math.PI*2);software.fill();}
+     software.fillStyle='#34d399';
+     for(const point of cadPoints){const [x,y,z,d]=projection(point);
        const px=(x*2/d*.5+.5)*canvas.width,py=(.5-y*2/d*.5)*canvas.height;
        software.beginPath();software.arc(px,py,Math.max(1,3/d*dpr),0,Math.PI*2);software.fill();}
    }
@@ -87,6 +101,17 @@
    if(gl&&buffer){gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(points.flat()),gl.STATIC_DRAW);}
    zoom=1;yaw=.65;pitch=.38;
    status.textContent=`PREVIEW_ONLY · ${points.length} z ${data.total_sampled_surface_points} bodů · ${data.frame_id} · jednotka ${data.units} · obal ${data.bounds.extents.map(x=>Number(x).toFixed(2)).join(' × ')} · bez mapy pozorovatelnosti`;
+   draw();
+ }
+ function setCadPreview(data){
+   if(data.status!=='PREVIEW_ONLY'||!Array.isArray(data.display_points))throw Error('Neplatný CAD náhled');
+   cadPoints=data.display_points.filter(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite));
+   if(points.length===0&&data.bounds){
+     const lo=data.bounds.min,hi=data.bounds.max;
+     center=lo.map((v,i)=>(v+hi[i])/2);extent=Math.max(1e-9,...hi.map((v,i)=>v-lo[i]));
+   }
+   if(gl&&cadBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,cadBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cadPoints.flat()),gl.STATIC_DRAW);}
+   status.textContent=`PREVIEW_ONLY · Sken: ${points.length} b (modře) · CAD: ${cadPoints.length} b (zeleně) · ${data.frame_id||'PART_LOCAL'} · jednotka ${data.units||'mm'}`;
    draw();
  }
  canvas.addEventListener('pointerdown',e=>{dragging=true;last=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)});
@@ -104,6 +129,6 @@
    else if(e.key==='-')zoom=Math.max(.2,zoom/1.2);
    else return;e.preventDefault();draw();});
  document.getElementById('scan-view-reset')?.addEventListener('click',()=>{yaw=.65;pitch=.38;zoom=1;draw()});
- window.scan2cadViewer={setPreview,clear(){points=[];status.textContent='Náhled skenu není načten.';draw()},get displayedCount(){return points.length}};
+ window.scan2cadViewer={setPreview,setCadPreview,clear(){points=[];cadPoints=[];status.textContent='Náhled skenu není načten.';draw()},get displayedCount(){return points.length},get cadCount(){return cadPoints.length}};
  draw();
 })();

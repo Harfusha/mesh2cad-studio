@@ -222,3 +222,124 @@ def test_mesh_design_reference_envelope_uses_exact_vertices_not_random_samples(t
         assert proposal['reference_bbox_mm']['max']==pytest.approx([40,20,2.5])
         assert proposal['source_sampling']['reference_aabb_source']=='EXACT_ALL_MESH_VERTICES'
         assert proposal['collision_result']=='UNKNOWN_DUE_TO_INCOMPLETE_SCAN'
+
+
+def test_adapter_plan_da002():
+    from scan2cad_recovery.design_around import adapter_plan
+    pts = np.asarray([[x, y, z] for x in (-40, 40) for y in (-20, 20) for z in (0, 5)] * 20, dtype=float)
+    plan = adapter_plan(pts, standoff_height_mm=10.0, plate_thickness_mm=5.0, hole_diameter_mm=3.0, margin_mm=5.0)
+    assert plan['template'] == 'MOUNTING_ADAPTER_PLATE_V1'
+    assert plan['collision_result'] == 'UNKNOWN_DUE_TO_INCOMPLETE_SCAN'
+    assert plan['status'] == 'REVIEW_REQUIRED'
+    assert len(plan['suggested_mounting_points']) == 4
+    assert len(plan['contact_regions']) == 1
+    assert plan['geometry']['standoff_height_mm'] == 10.0
+
+    # Collision test
+    colliding = adapter_plan(
+        pts,
+        standoff_height_mm=10.0,
+        plate_thickness_mm=5.0,
+        forbidden_volumes=[{'name': 'bracket_obstruction', 'min_xyz_mm': [0, 0, 14], 'max_xyz_mm': [10, 10, 16]}]
+    )
+    assert colliding['collision_result'] == 'POSSIBLE_COLLISION'
+
+
+def test_da002_api_propose_and_build(fixture_client):
+    c, root = fixture_client
+    pid, asset, base = prepared(c)
+    res = c.post(base + '/design-around/propose', json={
+        'expected_revision': 2,
+        'asset_id': asset,
+        'reference_frame_confirmed': True,
+        'template': 'MOUNTING_ADAPTER_PLATE_V1',
+        'standoff_height_mm': 12.0,
+        'plate_thickness_mm': 6.0,
+        'hole_diameter_mm': 3.0,
+        'margin_mm': 6.0,
+        'forbidden_volumes': [],
+    })
+    assert res.status_code == 201, res.text
+    prop = res.json()
+    assert prop['template'] == 'MOUNTING_ADAPTER_PLATE_V1'
+    assert prop['collision_result'] == 'UNKNOWN_DUE_TO_INCOMPLETE_SCAN'
+    assert len(prop['suggested_mounting_points']) == 4
+
+    b_res = c.post(base + '/design-around/build', json={
+        'expected_revision': 3,
+        'asset_id': asset,
+        'design_proposal_id': prop['design_proposal_id'],
+        'mounting_points': prop['suggested_mounting_points'],
+        'user_confirmed': True,
+        'acknowledge_incomplete_scan': True,
+    })
+    assert b_res.status_code == 201, b_res.text
+    built = b_res.json()
+    assert built['status'] == 'BUILT_UNVERIFIED'
+    assert built['validation']['brep_valid'] is True
+    assert built['validation']['solid_count'] == 1
+    assert 'guard.step' in built['artifacts']
+    assert 'guard.stl' in built['artifacts']
+
+
+def test_design_around_3d_assembly_vector_45_degree():
+    p = np.asarray([[x, y, z] for x in (-40, 40) for y in (-20, 20) for z in (0, 5)] * 20, dtype=float)
+    # Oblique 45 degree assembly vector [1, 0, -1]
+    res = design_plan(
+        p,
+        clearance_mm=0.3,
+        wall_mm=4.0,
+        height_mm=8.0,
+        hole_diameter_mm=2.0,
+        assembly_travel_mm=25.0,
+        forbidden_volumes=[],
+        assembly_vector=(1.0, 0.0, -1.0),
+    )
+    assert "APPROACH_3D_VECTOR" in res["assembly_direction"]
+    assert res["collision_result"] == "UNKNOWN_DUE_TO_INCOMPLETE_SCAN"
+    assert res["assembly_sweep"]["segments_checked"] == "3D_CONTINUOUS_OBB_ASSEMBLY_SWEEP"
+
+    # Obstacle placed laterally at x in [32, 38], z in [15, 20] along the 45 degree approach path
+    obstacle = [{"name": "oblique_bracket", "min_xyz_mm": [32, -5, 15], "max_xyz_mm": [38, 5, 20]}]
+    colliding = design_plan(
+        p,
+        clearance_mm=0.3,
+        wall_mm=4.0,
+        height_mm=8.0,
+        hole_diameter_mm=2.0,
+        assembly_travel_mm=25.0,
+        forbidden_volumes=obstacle,
+        assembly_vector=(1.0, 0.0, -1.0),
+    )
+    assert colliding["collision_result"] == "POSSIBLE_COLLISION"
+    assert colliding["assembly_sweep"]["collisions"][0]["name"] == "oblique_bracket"
+
+
+def test_design_around_contact_regions():
+    p = np.asarray([[x, y, z] for x in (-40, 40) for y in (-20, 20) for z in (0, 5)] * 20, dtype=float)
+    contact = [
+        {
+            "name": "mounting_flange",
+            "surface_type": "FLAT_MOUNT",
+            "min_xyz_mm": [-45.0, -25.0, 0.0],
+            "max_xyz_mm": [45.0, 25.0, 8.0],
+        }
+    ]
+    plan = design_plan(
+        p,
+        clearance_mm=0.3,
+        wall_mm=4.0,
+        height_mm=8.0,
+        hole_diameter_mm=2.0,
+        assembly_travel_mm=25.0,
+        forbidden_volumes=[],
+        contact_regions=contact,
+    )
+    assert len(plan["contact_regions"]) == 1
+    assert plan["contact_regions"][0]["name"] == "mounting_flange"
+    assert plan["contact_regions"][0]["status"] == "CONTACT_REGION_VERIFIED"
+    assert "NO_CONTACT_REGIONS_SPECIFIED" not in plan["warnings"]
+
+
+
+

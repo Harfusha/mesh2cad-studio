@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "units": "mm",
+  "frame_id": "PART_LOCAL",
+  "parameters": {
+    "length": 65.0,
+    "width": 35.0,
+    "height": 10.0,
+    "hole_d": 4.5,
+    "pitch_x": 40.0,
+    "pitch_y": 20.0
+  },
+  "features": [
+    {
+      "id": "base_box",
+      "operation": "EXTRUDED_RECTANGLE",
+      "parameters": {"length": "length", "width": "width", "height": "height"}
+    },
+    {
+      "id": "four_holes",
+      "operation": "HOLE_PATTERN",
+      "depends_on": ["base_box"],
+      "target": "base_box",
+      "diameter": "hole_d",
+      "pitch_x": "pitch_x",
+      "pitch_y": "pitch_y",
+      "depth_mode": "THROUGH"
+    }
+  ],
+  "result_feature_id": "four_holes"
+}

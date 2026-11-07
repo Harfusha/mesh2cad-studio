@@ -23,6 +23,11 @@ import tempfile
 import zipfile
 
 FORMAT = 'S2C-WORKSPACE/1'
+FORMAT_ENC = 'S2C-WORKSPACE/1-ENC'
+MAGIC_ENC = b'S2C-WORKSPACE/1-ENC\n'
+SALT_BYTES = 16
+NONCE_BYTES = 12
+PBKDF2_ITERATIONS = 100_000
 DB_MEMBER = 'workspace/project.sqlite'
 MANIFEST = 'manifest.json'
 MAX_FILES = 25_000
@@ -43,6 +48,99 @@ FILE_PATH = re.compile(
 
 class BackupError(ValueError):
     pass
+
+
+def _derive_key(passphrase: str, salt: bytes) -> bytes:
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+    from cryptography.hazmat.primitives import hashes
+    kdf = PBKDF2HMAC(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=salt,
+        iterations=PBKDF2_ITERATIONS,
+    )
+    return kdf.derive(passphrase.encode('utf-8'))
+
+
+def _encrypt_zip(zip_bytes: bytes, passphrase: str) -> bytes:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    salt = secrets.token_bytes(SALT_BYTES)
+    nonce = secrets.token_bytes(NONCE_BYTES)
+    key = _derive_key(passphrase, salt)
+    h = hmac.new(key, zip_bytes, hashlib.sha256)
+    sig = h.hexdigest()
+
+    header_dict = {
+        'format': FORMAT_ENC,
+        'kdf': 'PBKDF2HMAC-SHA256',
+        'iterations': PBKDF2_ITERATIONS,
+        'salt': salt.hex(),
+        'nonce': nonce.hex(),
+        'signature': sig,
+    }
+    header_raw = json.dumps(header_dict, sort_keys=True).encode('utf-8')
+    header_len = len(header_raw).to_bytes(4, byteorder='big')
+    aad = MAGIC_ENC + header_len + header_raw
+    aesgcm = AESGCM(key)
+    ciphertext = aesgcm.encrypt(nonce, zip_bytes, aad)
+    return aad + ciphertext
+
+
+def _is_encrypted(archive: Path) -> bool:
+    if not archive.is_file():
+        return False
+    with archive.open('rb') as f:
+        head = f.read(len(MAGIC_ENC))
+        return head == MAGIC_ENC
+
+
+def _decrypt_zip(archive_path: Path, passphrase: str) -> bytes:
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    with archive_path.open('rb') as f:
+        magic = f.read(len(MAGIC_ENC))
+        if magic != MAGIC_ENC:
+            raise BackupError('NOT_AN_ENCRYPTED_ARCHIVE')
+        len_bytes = f.read(4)
+        if len(len_bytes) < 4:
+            raise BackupError('INVALID_ENCRYPTED_HEADER')
+        header_len = int.from_bytes(len_bytes, byteorder='big')
+        if header_len > 65536 or header_len <= 0:
+            raise BackupError('INVALID_ENCRYPTED_HEADER')
+        header_raw = f.read(header_len)
+        if len(header_raw) != header_len:
+            raise BackupError('INVALID_ENCRYPTED_HEADER')
+        try:
+            header_dict = json.loads(header_raw.decode('utf-8'))
+        except Exception as exc:
+            raise BackupError('INVALID_ENCRYPTED_HEADER') from exc
+        
+        if header_dict.get('format') != FORMAT_ENC:
+            raise BackupError('UNSUPPORTED_ENCRYPTED_FORMAT')
+        
+        try:
+            salt = bytes.fromhex(header_dict['salt'])
+            nonce = bytes.fromhex(header_dict['nonce'])
+        except (KeyError, ValueError) as exc:
+            raise BackupError('INVALID_ENCRYPTED_HEADER') from exc
+        expected_sig = header_dict.get('signature')
+        
+        aad = magic + len_bytes + header_raw
+        ciphertext = f.read()
+
+    key = _derive_key(passphrase, salt)
+    aesgcm = AESGCM(key)
+    try:
+        plaintext = aesgcm.decrypt(nonce, ciphertext, aad)
+    except InvalidTag as exc:
+        raise BackupError('INVALID_PASSPHRASE_OR_CORRUPT_ARCHIVE') from exc
+    
+    if expected_sig:
+        h = hmac.new(key, plaintext, hashlib.sha256)
+        if not hmac.compare_digest(h.hexdigest(), expected_sig):
+            raise BackupError('CORRUPT_ARCHIVE_SIGNATURE_MISMATCH')
+            
+    return plaintext
 
 
 def _digest(path: Path) -> tuple[str,int]:
@@ -133,7 +231,7 @@ def _make_manifest(snap:Path, workspace:Path) -> tuple[dict,dict[str,Path]]:
             'warning':'UNENCRYPTED_AND_UNSIGNED_BACKUP_LOCAL_TRUSTED_USE_ONLY'},paths
 
 
-def create(workspace:Path, archive:Path)->dict:
+def create(workspace:Path, archive:Path, passphrase: str | None = None)->dict:
     workspace=workspace.absolute();archive=archive.absolute()
     if workspace.is_symlink() or not workspace.is_dir():raise BackupError('WORKSPACE_MISSING_OR_SYMLINK')
     if archive.exists() or archive.is_symlink():raise BackupError('ARCHIVE_EXISTS')
@@ -149,13 +247,18 @@ def create(workspace:Path, archive:Path)->dict:
                 z.writestr(MANIFEST,json.dumps(manifest,sort_keys=True,ensure_ascii=False,indent=2)+'\n')
             # Fail closed if source assets change during archive writing.
             _validate_archive(temp_archive)
+            if passphrase:
+                raw_zip = temp_archive.read_bytes()
+                enc_data = _encrypt_zip(raw_zip, passphrase)
+                temp_archive.write_bytes(enc_data)
             # Same-directory hardlink publication is atomic and *never* overwrites
             # a concurrently created archive with the same name (unlike replace).
             try:os.link(temp_archive,archive)
             except FileExistsError as exc:
                 raise BackupError('ARCHIVE_EXISTS') from exc
         finally:temp_archive.unlink(missing_ok=True)
-    return {'status':'CREATED','format':FORMAT,'files':len(paths),'projects':manifest['projects'],'sha256':_hash_archive(archive)}
+    fmt = FORMAT_ENC if passphrase else FORMAT
+    return {'status':'CREATED','format':fmt,'files':len(paths),'projects':manifest['projects'],'sha256':_hash_archive(archive),'encrypted':bool(passphrase)}
 
 
 def _validate_archive(archive:Path)->tuple[dict,dict[str,zipfile.ZipInfo]]:
@@ -216,44 +319,82 @@ def _extract_verified(archive:Path,temp:Path,manifest:dict):
                 raise BackupError('DATABASE_FILE_HASH_MISMATCH')
 
 
-def verify(archive:Path)->dict:
-    archive=archive.absolute();manifest,_=_validate_archive(archive)
-    with tempfile.TemporaryDirectory(prefix='s2c-verify-') as temp:
-        _extract_verified(archive,Path(temp),manifest)
-    return {'status':'VERIFIED','format':FORMAT,'files':len(manifest['files']),'projects':manifest['projects']}
+def verify(archive:Path, passphrase: str | None = None)->dict:
+    archive=archive.absolute()
+    if archive.is_symlink() or not archive.is_file():raise BackupError('ARCHIVE_MISSING_OR_SYMLINK')
+    if _is_encrypted(archive):
+        if not passphrase:
+            raise BackupError('PASSPHRASE_REQUIRED')
+        with tempfile.TemporaryDirectory(prefix='s2c-verify-dec-') as dec_dir:
+            dec_zip = Path(dec_dir) / 'decrypted.zip'
+            plaintext = _decrypt_zip(archive, passphrase)
+            dec_zip.write_bytes(plaintext)
+            manifest, _ = _validate_archive(dec_zip)
+            with tempfile.TemporaryDirectory(prefix='s2c-verify-') as temp:
+                _extract_verified(dec_zip, Path(temp), manifest)
+            return {'status':'VERIFIED','format':FORMAT_ENC,'files':len(manifest['files']),'projects':manifest['projects'],'encrypted':True}
+    else:
+        if passphrase:
+            raise BackupError('PASSPHRASE_PROVIDED_FOR_UNENCRYPTED_ARCHIVE')
+        manifest,_=_validate_archive(archive)
+        with tempfile.TemporaryDirectory(prefix='s2c-verify-') as temp:
+            _extract_verified(archive,Path(temp),manifest)
+        return {'status':'VERIFIED','format':FORMAT,'files':len(manifest['files']),'projects':manifest['projects'],'encrypted':False}
 
 
-def restore(archive:Path,destination:Path)->dict:
+def restore(archive:Path,destination:Path, passphrase: str | None = None)->dict:
     archive=archive.absolute();destination=destination.absolute()
     if destination.exists() or destination.is_symlink():raise BackupError('DESTINATION_EXISTS')
     if not destination.parent.is_dir() or destination.parent.is_symlink():raise BackupError('UNSAFE_DESTINATION_PARENT')
-    manifest,_=_validate_archive(archive)
-    staging=destination.parent/('.s2c-restore-'+secrets.token_hex(12))
-    staging.mkdir(mode=0o700)
-    try:
-        _extract_verified(archive,staging,manifest)
-        # Unlike os.replace(directory, existing-empty-directory), refuse a
-        # pre-existing destination at the last possible moment.
-        if destination.exists() or destination.is_symlink():raise BackupError('DESTINATION_EXISTS')
-        os.rename(staging,destination)
-    finally:
-        if staging.exists():shutil.rmtree(staging)
-    return {'status':'RESTORED','format':FORMAT,'files':len(manifest['files']),
-            'projects':manifest['projects'],'destination':str(destination)}
+    if _is_encrypted(archive):
+        if not passphrase:
+            raise BackupError('PASSPHRASE_REQUIRED')
+        with tempfile.TemporaryDirectory(prefix='s2c-restore-dec-') as dec_dir:
+            dec_zip = Path(dec_dir) / 'decrypted.zip'
+            plaintext = _decrypt_zip(archive, passphrase)
+            dec_zip.write_bytes(plaintext)
+            manifest, _ = _validate_archive(dec_zip)
+            staging = destination.parent / ('.s2c-restore-' + secrets.token_hex(12))
+            staging.mkdir(mode=0o700)
+            try:
+                _extract_verified(dec_zip, staging, manifest)
+                if destination.exists() or destination.is_symlink(): raise BackupError('DESTINATION_EXISTS')
+                os.rename(staging, destination)
+            finally:
+                if staging.exists(): shutil.rmtree(staging)
+            return {'status':'RESTORED','format':FORMAT_ENC,'files':len(manifest['files']),
+                    'projects':manifest['projects'],'destination':str(destination),'encrypted':True}
+    else:
+        if passphrase:
+            raise BackupError('PASSPHRASE_PROVIDED_FOR_UNENCRYPTED_ARCHIVE')
+        manifest,_=_validate_archive(archive)
+        staging=destination.parent/('.s2c-restore-'+secrets.token_hex(12))
+        staging.mkdir(mode=0o700)
+        try:
+            _extract_verified(archive,staging,manifest)
+            # Unlike os.replace(directory, existing-empty-directory), refuse a
+            # pre-existing destination at the last possible moment.
+            if destination.exists() or destination.is_symlink():raise BackupError('DESTINATION_EXISTS')
+            os.rename(staging,destination)
+        finally:
+            if staging.exists():shutil.rmtree(staging)
+        return {'status':'RESTORED','format':FORMAT,'files':len(manifest['files']),
+                'projects':manifest['projects'],'destination':str(destination),'encrypted':False}
 
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description='Scan2CAD local workspace backup (NOT encrypted/signed)')
+    parser=argparse.ArgumentParser(description='Scan2CAD local workspace backup (optional AES-256-GCM encryption)')
     subs=parser.add_subparsers(dest='command',required=True)
     for name in ('create','verify','restore'):
         sub=subs.add_parser(name)
         sub.add_argument('--archive',type=Path,required=True)
+        sub.add_argument('--passphrase',type=str,default=None,help='Optional encryption passphrase')
         if name!='verify':sub.add_argument('--data-dir',type=Path,required=True)
     args=parser.parse_args(argv)
     try:
-        result={'create':lambda:create(args.data_dir,args.archive),
-                'verify':lambda:verify(args.archive),
-                'restore':lambda:restore(args.archive,args.data_dir)}[args.command]()
+        result={'create':lambda:create(args.data_dir,args.archive,passphrase=args.passphrase),
+                'verify':lambda:verify(args.archive,passphrase=args.passphrase),
+                'restore':lambda:restore(args.archive,args.data_dir,passphrase=args.passphrase)}[args.command]()
         print(json.dumps(result,ensure_ascii=False,sort_keys=True))
         return 0
     except (BackupError,OSError,sqlite3.Error) as exc:

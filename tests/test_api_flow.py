@@ -37,6 +37,11 @@ def test_full_http_cad_roundtrip(fixture_client):
     assert c.get(base).json()['revision']==4
     events=c.get(base+'/events').json()
     assert [x['type'] for x in events]==['PROJECT_CREATED','SCAN_IMPORTED','SCALE_CONFIRMED','CAD_PROPOSAL_CREATED','CAD_APPROVED_AND_BUILT']
+    sse_resp = c.get(base+'/events/stream')
+    assert sse_resp.status_code == 200
+    assert "text/event-stream" in sse_resp.headers["content-type"]
+    assert "event: PROJECT_CREATED" in sse_resp.text
+    assert "event: CAD_APPROVED_AND_BUILT" in sse_resp.text
     # Raw hash remains unchanged across analysis and native STEP generation.
     raw=list((root/'project_files'/pid/'raw').glob('*.ply'))[0]
     assert hashlib.sha256(raw.read_bytes()).hexdigest()==hashlib.sha256(PLY.read_bytes()).hexdigest()

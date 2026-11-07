@@ -42,15 +42,19 @@ class DesignProposalRequest(Strict):
     expected_revision:int=Field(ge=0)
     asset_id:str
     reference_frame_confirmed:bool
-    clearance_mm:float=Field(ge=.05,le=20)
-    wall_mm:float=Field(ge=2,le=30)
-    guard_height_mm:float=Field(gt=0,le=500)
-    hole_diameter_mm:float=Field(ge=.5,le=25)
-    assembly_travel_mm:float=Field(ge=1,le=1000)
+    template:Literal['NON_CONTACT_RECTANGULAR_GUARD_V1', 'MOUNTING_ADAPTER_PLATE_V1']='NON_CONTACT_RECTANGULAR_GUARD_V1'
+    clearance_mm:float=Field(default=0.3, ge=.05,le=20)
+    wall_mm:float=Field(default=4.0, ge=2,le=30)
+    guard_height_mm:float=Field(default=8.0, gt=0,le=500)
+    hole_diameter_mm:float=Field(default=2.0, ge=.5,le=25)
+    assembly_travel_mm:float=Field(default=25.0, ge=1,le=1000)
     assembly_direction:Literal['APPROACH_NEG_Z']='APPROACH_NEG_Z'
+    standoff_height_mm:float=Field(default=10.0, ge=2,le=100)
+    plate_thickness_mm:float=Field(default=5.0, ge=2,le=50)
+    margin_mm:float=Field(default=5.0, ge=1,le=50)
     forbidden_volumes:list[ForbiddenVolume]=Field(default_factory=list,max_length=24)
 
-    @field_validator('clearance_mm','wall_mm','guard_height_mm','hole_diameter_mm','assembly_travel_mm')
+    @field_validator('clearance_mm','wall_mm','guard_height_mm','hole_diameter_mm','assembly_travel_mm','standoff_height_mm','plate_thickness_mm','margin_mm')
     @classmethod
     def finite(cls,v):
         if not math.isfinite(v):raise ValueError('NONFINITE_DESIGN_PARAMETER')
@@ -96,6 +100,10 @@ def install_routes(app,store,auth):
             parameters.write_text(json.dumps({'clearance_mm':body.clearance_mm,'wall_mm':body.wall_mm,
                 'guard_height_mm':body.guard_height_mm,'hole_diameter_mm':body.hole_diameter_mm,
                 'assembly_travel_mm':body.assembly_travel_mm,
+                'template':body.template,
+                'standoff_height_mm':body.standoff_height_mm,
+                'plate_thickness_mm':body.plate_thickness_mm,
+                'margin_mm':body.margin_mm,
                 'forbidden_volumes':[f.model_dump() for f in body.forbidden_volumes],
                 'registration':reg},
                 allow_nan=False,sort_keys=True),encoding='utf-8')
@@ -112,11 +120,14 @@ def install_routes(app,store,auth):
                 raise HTTPException(422,detail={'code':'DESIGN_PROPOSAL_REFUSED','message':run.stdout[-400:]})
             try:plan=json.loads(output.read_text(encoding='utf-8'))
             except (ValueError,TypeError) as exc:raise HTTPException(502,detail={'code':'DESIGN_WORKER_JSON_INVALID'}) from exc
-            if (plan.get('status')!='REVIEW_REQUIRED' or plan.get('template')!='NON_CONTACT_RECTANGULAR_GUARD_V1' or
+            plan_template=plan.get('template')
+            if (plan.get('status')!='REVIEW_REQUIRED' or
+                plan_template not in ('NON_CONTACT_RECTANGULAR_GUARD_V1','MOUNTING_ADAPTER_PLATE_V1') or
                 plan.get('collision_result') not in ('POSSIBLE_COLLISION','UNKNOWN_DUE_TO_INCOMPLETE_SCAN') or
                 plan.get('reference_surface_coverage')!='UNKNOWN' or
-                len(plan.get('suggested_mounting_points',[]))!=4 or
-                plan.get('assembly_direction')!='APPROACH_NEG_Z'):
+                len(plan.get('suggested_mounting_points',[]))!=4):
+                raise HTTPException(502,detail={'code':'DESIGN_WORKER_SEMANTICS_INVALID'})
+            if plan_template=='NON_CONTACT_RECTANGULAR_GUARD_V1' and plan.get('assembly_direction')!='APPROACH_NEG_Z':
                 raise HTTPException(502,detail={'code':'DESIGN_WORKER_SEMANTICS_INVALID'})
         sampling=plan.pop('source_sampling')
         proposal_id=ident('dprop')

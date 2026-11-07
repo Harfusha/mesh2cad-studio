@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Scan2CAD recovery slice",
+    "title": "Scan2CAD Studio API",
     "version": "0.6.0"
   },
   "paths": {
@@ -735,6 +735,53 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/cad/build/bracket": {
+      "post": {
+        "summary": "Build Bracket Candidate",
+        "operationId": "build_bracket_candidate_api_v1_projects__pid__cad_build_bracket_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovedBracket"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{pid}/cad/candidates/{candidate_id}": {
       "get": {
         "summary": "Candidate Detail",
@@ -885,8 +932,8 @@
     },
     "/api/v1/projects/{pid}/events": {
       "get": {
-        "summary": "Events",
-        "operationId": "events_api_v1_projects__pid__events_get",
+        "summary": "Project Events",
+        "operationId": "project_events_api_v1_projects__pid__events_get",
         "parameters": [
           {
             "name": "pid",
@@ -1133,10 +1180,774 @@
           }
         }
       }
+    },
+    "/api/v1/ai/interpret": {
+      "post": {
+        "summary": "Ai Interpret",
+        "operationId": "ai_interpret_api_v1_ai_interpret_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiInterpretRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/ai/hypotheses": {
+      "post": {
+        "summary": "Ai Hypotheses",
+        "operationId": "ai_hypotheses_api_v1_projects__pid__ai_hypotheses_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiHypothesesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/repair": {
+      "post": {
+        "summary": "Ai Repair",
+        "operationId": "ai_repair_api_v1_ai_repair_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiRepairRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/models": {
+      "get": {
+        "summary": "Ai Models",
+        "operationId": "ai_models_api_v1_ai_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mcp/status": {
+      "get": {
+        "summary": "Mcp Status",
+        "operationId": "mcp_status_api_v1_mcp_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/preview": {
+      "get": {
+        "summary": "Candidate Preview",
+        "operationId": "candidate_preview_api_v1_projects__pid__cad_candidates__candidate_id__preview_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "candidate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Candidate Id"
+            }
+          },
+          {
+            "name": "max_points",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 2000,
+              "title": "Max Points"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/events/stream": {
+      "get": {
+        "summary": "Stream Project Events",
+        "operationId": "stream_project_events_api_v1_projects__pid__events_stream_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/workflows": {
+      "get": {
+        "summary": "List Workflows",
+        "operationId": "list_workflows_api_v1_projects__pid__workflows_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Workflow",
+        "operationId": "create_workflow_api_v1_projects__pid__workflows_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workflows/{wid}/pause": {
+      "post": {
+        "summary": "Pause Workflow",
+        "operationId": "pause_workflow_api_v1_workflows__wid__pause_post",
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Wid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workflows/{wid}/resume": {
+      "post": {
+        "summary": "Resume Workflow",
+        "operationId": "resume_workflow_api_v1_workflows__wid__resume_post",
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Wid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workflows/{wid}/cancel": {
+      "post": {
+        "summary": "Cancel Workflow",
+        "operationId": "cancel_workflow_api_v1_workflows__wid__cancel_post",
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Wid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/questions": {
+      "get": {
+        "summary": "Project Questions",
+        "operationId": "project_questions_api_v1_projects__pid__questions_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/questions/{qid}/resolve": {
+      "post": {
+        "summary": "Resolve Question",
+        "operationId": "resolve_question_api_v1_questions__qid__resolve_post",
+        "parameters": [
+          {
+            "name": "qid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Qid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionResolveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/constraints": {
+      "get": {
+        "summary": "List Constraints",
+        "operationId": "list_constraints_api_v1_projects__pid__constraints_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add Constraint",
+        "operationId": "add_constraint_api_v1_projects__pid__constraints_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConstraintCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/constraints/solve": {
+      "post": {
+        "summary": "Solve Constraints",
+        "operationId": "solve_constraints_api_v1_projects__pid__constraints_solve_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ConstraintSolveRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/cad/compile": {
+      "post": {
+        "summary": "Compile Cad Ir",
+        "operationId": "compile_cad_ir_api_v1_projects__pid__cad_compile_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CadCompileRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AiHypothesesRequest": {
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AiHypothesesRequest"
+      },
+      "AiInterpretRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "AiInterpretRequest"
+      },
+      "AiRepairRequest": {
+        "properties": {
+          "family": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Family"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "maxProperties": 20,
+            "minProperties": 1,
+            "title": "Parameters"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "family",
+          "parameters"
+        ],
+        "title": "AiRepairRequest"
+      },
       "Analyze": {
         "properties": {
           "expected_revision": {
@@ -1152,7 +1963,8 @@
             "type": "string",
             "enum": [
               "PLATE_FOUR_HOLES",
-              "COAXIAL_THROUGH_BORE_SLEEVE"
+              "COAXIAL_THROUGH_BORE_SLEEVE",
+              "ANGLE_BRACKET_L"
             ],
             "title": "Family",
             "default": "PLATE_FOUR_HOLES"
@@ -1165,6 +1977,71 @@
           "asset_id"
         ],
         "title": "Analyze"
+      },
+      "ApprovedBracket": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          },
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "proposal_id": {
+            "type": "string",
+            "title": "Proposal Id"
+          },
+          "user_confirmed": {
+            "type": "boolean",
+            "title": "User Confirmed"
+          },
+          "arm_length_x": {
+            "type": "number",
+            "maximum": 10000.0,
+            "exclusiveMinimum": 1.0,
+            "title": "Arm Length X"
+          },
+          "arm_length_z": {
+            "type": "number",
+            "maximum": 10000.0,
+            "exclusiveMinimum": 1.0,
+            "title": "Arm Length Z"
+          },
+          "width": {
+            "type": "number",
+            "maximum": 10000.0,
+            "exclusiveMinimum": 1.0,
+            "title": "Width"
+          },
+          "thickness": {
+            "type": "number",
+            "maximum": 1000.0,
+            "exclusiveMinimum": 0.1,
+            "title": "Thickness"
+          },
+          "hole_diameter": {
+            "type": "number",
+            "maximum": 500.0,
+            "exclusiveMinimum": 0.1,
+            "title": "Hole Diameter"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "asset_id",
+          "proposal_id",
+          "user_confirmed",
+          "arm_length_x",
+          "arm_length_z",
+          "width",
+          "thickness",
+          "hole_diameter"
+        ],
+        "title": "ApprovedBracket"
       },
       "ApprovedPlate": {
         "properties": {
@@ -1304,6 +2181,32 @@
         "title": "BackupExport",
         "description": "Backup contains all projects and is unencrypted; require explicit consent."
       },
+      "CadCompileRequest": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          },
+          "cad_ir": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Cad Ir"
+          },
+          "user_confirmed": {
+            "type": "boolean",
+            "title": "User Confirmed",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "cad_ir"
+        ],
+        "title": "CadCompileRequest"
+      },
       "Calibrate": {
         "properties": {
           "expected_revision": {
@@ -1395,6 +2298,85 @@
         ],
         "title": "ConfirmFrame",
         "description": "A *user-specified*, never automatically certified rigid frame [D]."
+      },
+      "ConstraintCreateRequest": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "HARD",
+              "SOFT",
+              "RELATIONAL",
+              "TOPOLOGICAL"
+            ],
+            "title": "Type"
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Target"
+          },
+          "operator": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Operator",
+            "default": "=="
+          },
+          "value": {
+            "title": "Value"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Source",
+            "default": "USER_CONFIRMED"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Description",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "target"
+        ],
+        "title": "ConstraintCreateRequest"
+      },
+      "ConstraintSolveRequest": {
+        "properties": {
+          "parameters": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parameters"
+          },
+          "cad_ir": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cad Ir"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ConstraintSolveRequest"
       },
       "DesignBuildRequest": {
         "properties": {
@@ -1679,6 +2661,22 @@
         ],
         "title": "ProjectCreate"
       },
+      "QuestionResolveRequest": {
+        "properties": {
+          "answer": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Answer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "answer"
+        ],
+        "title": "QuestionResolveRequest"
+      },
       "RebuildPlate": {
         "properties": {
           "expected_revision": {
@@ -1756,6 +2754,28 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WorkflowCreateRequest": {
+        "properties": {
+          "workflow_type": {
+            "type": "string",
+            "enum": [
+              "REVERSE_ENGINEERING",
+              "DESIGN_AROUND",
+              "BATCH_REBUILD"
+            ],
+            "title": "Workflow Type",
+            "default": "REVERSE_ENGINEERING"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parameters"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WorkflowCreateRequest"
       }
     }
   }

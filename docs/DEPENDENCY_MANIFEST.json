@@ -1,0 +1,129 @@
+{
+  "project": "Scan2CAD Studio",
+  "spec_version": "v10.0",
+  "schema_version": "1.0.0",
+  "target_os": "Windows 11 (x86_64)",
+  "target_gpu": "NVIDIA GeForce RTX 5070 Ti (CUDA 12.x / Blackwell)",
+  "dependencies": [
+    {
+      "name": "Scan2CAD Studio Core",
+      "package": "scan2cad_recovery",
+      "category": "application",
+      "version": "bundled",
+      "license": "Proprietary / Scan2CAD Team",
+      "url": "https://github.com/Scan2Cad/Scan2Cad",
+      "notes": "Main application codebase, orchestration, constraint engine, CAD compiler.",
+      "compliance_checked": true
+    },
+    {
+      "name": "CadQuery",
+      "package": "cadquery",
+      "category": "cad_kernel",
+      "version": "2.8.0",
+      "license": "Apache-2.0",
+      "url": "https://github.com/CadQuery/cadquery",
+      "notes": "Parametric Python CAD kernel.",
+      "compliance_checked": true
+    },
+    {
+      "name": "OCP (OpenCASCADE Python)",
+      "package": "ocp",
+      "category": "cad_kernel",
+      "version": "bundled",
+      "license": "LGPL-2.1-only with OCCT exception",
+      "url": "https://github.com/CadQuery/OCP",
+      "notes": "Native OpenCASCADE 7.9+ bindings for B-Rep solids, Boolean operations, STEP/BREP/STL.",
+      "compliance_checked": true
+    },
+    {
+      "name": "NumPy",
+      "package": "numpy",
+      "category": "math_runtime",
+      "version": "2.4.6",
+      "license": "BSD-3-Clause",
+      "url": "https://numpy.org",
+      "notes": "Matrix and vector math for point clouds, KD-tree coordinates, and registration.",
+      "compliance_checked": true
+    },
+    {
+      "name": "SciPy",
+      "package": "scipy",
+      "category": "math_runtime",
+      "version": "1.18.1",
+      "license": "BSD-3-Clause",
+      "url": "https://scipy.org",
+      "notes": "Spatial algorithms, ConvexHull, KDTree, spline interpolation.",
+      "compliance_checked": true
+    },
+    {
+      "name": "Trimesh",
+      "package": "trimesh",
+      "category": "geometry_runtime",
+      "version": "5.1.0",
+      "license": "MIT",
+      "url": "https://github.com/mikedh/trimesh",
+      "notes": "Mesh processing, STL/PLY I/O, Ray-mesh intersections, signed distance queries.",
+      "compliance_checked": true
+    },
+    {
+      "name": "FastAPI",
+      "package": "fastapi",
+      "category": "api_runtime",
+      "version": "0.162.0",
+      "license": "MIT",
+      "url": "https://fastapi.tiangolo.com",
+      "notes": "Asynchronous REST API framework for Studio backend.",
+      "compliance_checked": true
+    },
+    {
+      "name": "Uvicorn",
+      "package": "uvicorn",
+      "category": "api_runtime",
+      "version": "0.52.4",
+      "license": "BSD-3-Clause",
+      "url": "https://uvicorn.org",
+      "notes": "ASGI production server for loopback HTTP/WebSocket communication.",
+      "compliance_checked": true
+    },
+    {
+      "name": "Pydantic",
+      "package": "pydantic",
+      "category": "validation_runtime",
+      "version": "2.13.4",
+      "license": "MIT",
+      "url": "https://docs.pydantic.dev",
+      "notes": "Data contracts, OpenCode JSON schema validation, and CAD IR typing.",
+      "compliance_checked": true
+    },
+    {
+      "name": "llama.cpp / Ollama",
+      "package": "ollama",
+      "category": "ai_runtime",
+      "version": "bundled",
+      "license": "MIT / Apache-2.0",
+      "url": "https://github.com/ollama/ollama",
+      "notes": "Local GGUF LLM inference runtime with CUDA GPU offloading.",
+      "compliance_checked": true
+    },
+    {
+      "name": "Qwen2.5-Coder-7B-Instruct",
+      "package": "qwen2.5-coder",
+      "category": "model_weights",
+      "version": "bundled",
+      "license": "Apache-2.0",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct",
+      "notes": "Offline local mechanical intent and CAD IR code generation model.",
+      "compliance_checked": true
+    },
+    {
+      "name": "Tauri 2",
+      "package": "tauri",
+      "category": "desktop_shell",
+      "version": "bundled",
+      "license": "Apache-2.0 / MIT",
+      "url": "https://tauri.app",
+      "notes": "Lightweight native Windows desktop shell and NSIS installer packaging.",
+      "compliance_checked": true
+    }
+  ]
+}

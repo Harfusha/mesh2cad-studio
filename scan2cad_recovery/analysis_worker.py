@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 from .geometry import plate_proposal,GeometryError
 from .sleeve_geometry import sleeve_proposal
+from .bracket_geometry import bracket_proposal
 from .importers import load_scan,ScanError,sampling_provenance
 from .frame_registration import transform_points,verify_document,RegistrationError
 
@@ -20,7 +21,7 @@ def main(argv=None)->int:
     p.add_argument('--kind',choices=['ply','obj','stl'],required=True)
     p.add_argument('--scale',type=float,required=True)
     p.add_argument('--registration',type=Path)
-    p.add_argument('--family',choices=['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE'],default='PLATE_FOUR_HOLES')
+    p.add_argument('--family',choices=['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L'],default='PLATE_FOUR_HOLES')
     p.add_argument('--output',type=Path,required=True)
     args=p.parse_args(argv)
     try:
@@ -34,6 +35,8 @@ def main(argv=None)->int:
         if args.family=='COAXIAL_THROUGH_BORE_SLEEVE':
             if reg is None:raise GeometryError('SLEEVE_REQUIRES_CONFIRMED_PART_FRAME')
             proposal=sleeve_proposal(values)
+        elif args.family=='ANGLE_BRACKET_L':
+            proposal=bracket_proposal(values)
         else:proposal=plate_proposal(values)
         proposal['sampling_provenance']=sample
         proposal['source_frame_id']='PART_LOCAL' if reg else 'SCAN_CALIBRATED'

@@ -1,6 +1,7 @@
 """Unit tests for Scan2CAD Studio MCP Server (§33.2)."""
 from __future__ import annotations
 from pathlib import Path
+import json
 import pytest
 from conftest import ROOT, PLY
 from scan2cad_recovery.store import Store
@@ -100,3 +101,28 @@ def test_mcp_workflow_and_questions(mcp_env):
     assert ms.workflow_pause(pid)["status"] == "PAUSED"
     assert ms.workflow_resume(pid)["status"] == "RUNNING"
     assert ms.workflow_cancel(pid)["status"] == "CANCELLED"
+
+
+def test_agent_registrations_antigravity_codex_opencode(tmp_path):
+    from scan2cad_recovery.opencode_bridge import (
+        ensure_antigravity_mcp_registered,
+        ensure_codex_mcp_registered,
+        verify_agent_integration,
+    )
+    ag = ensure_antigravity_mcp_registered(tmp_path)
+    assert ag["status"] == "REGISTERED"
+    assert ag["agent"] == "Antigravity"
+    ag_cfg = json.loads(Path(ag["config_path"]).read_text(encoding="utf-8"))
+    assert "scan2cad" in ag_cfg["mcpServers"]
+
+    cdx = ensure_codex_mcp_registered(tmp_path)
+    assert cdx["status"] == "REGISTERED"
+    assert cdx["agent"] == "Codex"
+    cdx_cfg = json.loads(Path(cdx["config_path"]).read_text(encoding="utf-8"))
+    assert "scan2cad" in cdx_cfg["mcpServers"]
+
+    rep = verify_agent_integration(tmp_path)
+    assert rep["status"] == "READY"
+    assert rep["tools_count"] == 16
+    assert rep["antigravity"]["status"] == "REGISTERED"
+    assert rep["codex"]["status"] == "REGISTERED"

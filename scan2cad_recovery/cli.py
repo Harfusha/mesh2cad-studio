@@ -7,33 +7,78 @@ from __future__ import annotations
 import argparse,hashlib,json,os,shutil,subprocess,sys,tempfile
 from pathlib import Path
 from .geometry import plate_proposal,GeometryError
-from .importers import load_scan,ScanError,sampling_provenance
+from .sleeve_geometry import sleeve_proposal
+from .bracket_geometry import bracket_proposal
+from .spline_fitting import fit_spline_profile, SplineFittingError
+from .shaft_geometry import shaft_proposal, ShaftGeometryError
+from .importers import load_scan,ScanError,sampling_provenance,write_binary_ply
 
 
 def main(argv=None):
     parser=argparse.ArgumentParser(prog='scan2cad-recovery reconstruct')
     parser.add_argument('input',type=Path)
     parser.add_argument('--output',required=True,type=Path)
-    parser.add_argument('--scale-mm-per-source-unit',type=float,required=True)
-    parser.add_argument('--reference-id',type=str,required=True)
+    parser.add_argument('--scale-mm-per-source-unit',type=float,default=1.0)
+    parser.add_argument('--reference-id',type=str,default='direct-cad-ir')
+    parser.add_argument('--family',choices=['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT'],default='PLATE_FOUR_HOLES')
+    parser.add_argument('--binary-ply',action='store_true',help='Also export points to binary little-endian PLY format')
     parser.add_argument('--confirm-scale',action='store_true')
     parser.add_argument('--confirm-cad',action='store_true')
     args=parser.parse_args(argv)
-    if args.input.suffix.lower() not in ('.ply','.obj','.stl'):
-        parser.error('Only PLY, OBJ and STL are supported')
+    if args.input.suffix.lower() not in ('.ply','.obj','.stl','.json'):
+        parser.error('Only PLY, OBJ, STL, and CAD IR JSON are supported')
     if not args.input.is_file() or args.input.is_symlink():parser.error('Invalid or symlinked input file')
     if args.output.exists() or args.output.is_symlink():parser.error('Output directory must not exist')
     import math
-    if not args.confirm_scale or not args.confirm_cad:
-        parser.error('Both explicit --confirm-scale and --confirm-cad are required')
+    if not args.confirm_cad:
+        parser.error('Explicit --confirm-cad is required')
+    if args.input.suffix.lower() != '.json' and not args.confirm_scale:
+        parser.error('Explicit --confirm-scale is required for mesh/point-cloud inputs')
     if not math.isfinite(args.scale_mm_per_source_unit) or not 0<args.scale_mm_per_source_unit<=1e6:
         parser.error('Invalid scale')
     if not 3<=len(args.reference_id.strip())<=160:parser.error('Invalid reference ID')
     source_sha=hashlib.sha256(args.input.read_bytes()).hexdigest()
+    if args.input.suffix.lower() == '.json':
+        # Direct CAD IR compilation pipeline (§24)
+        stage=Path(tempfile.mkdtemp(prefix='.scan2cad-cli-ir-',dir=args.output.parent))
+        try:
+            if getattr(sys, 'frozen', False):
+                from .cad_worker import main as cad_worker_main
+                ret = cad_worker_main(['--ir', str(args.input), '--output', str(stage/'cad')])
+                if ret != 0:
+                    return 2
+            else:
+                env={k:v for k,v in os.environ.items() if k.lower() in ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
+                env['PYTHONPATH']=str(Path(__file__).resolve().parent.parent)
+                result=subprocess.run([sys.executable,'-m','scan2cad_recovery.cad_worker','--ir',str(args.input),
+                                       '--output',str(stage/'cad')],env=env,capture_output=True,text=True,timeout=75)
+                if result.returncode!=0:
+                    print(result.stdout[-1000:],file=sys.stderr)
+                    return 2
+            for name in ('model.cad.json','model.py','model.step','model.stl','validation.json'):
+                os.replace(stage/'cad'/name,stage/name)
+            shutil.rmtree(stage/'cad')
+            os.replace(stage,args.output)
+            stage=None
+            print(json.dumps({'status':'INSUFFICIENT_DATA','output':str(args.output),
+                              'step_sha256':hashlib.sha256((args.output/'model.step').read_bytes()).hexdigest()}))
+            return 0
+        finally:
+            if stage is not None and stage.exists():shutil.rmtree(stage)
     try:
         scan=load_scan(args.input,args.input.suffix[1:].lower())
-        proposal=plate_proposal(scan*args.scale_mm_per_source_unit)
-    except (ScanError,GeometryError) as exc:
+        pts=scan*args.scale_mm_per_source_unit
+        if args.family=='COAXIAL_THROUGH_BORE_SLEEVE':
+            proposal=sleeve_proposal(pts)
+        elif args.family=='ANGLE_BRACKET_L':
+            proposal=bracket_proposal(pts)
+        elif args.family=='ORGANIC_SPLINE_PROFILE':
+            proposal=fit_spline_profile(pts)
+        elif args.family=='STEPPED_ROTARY_SHAFT':
+            proposal=shaft_proposal(pts)
+        else:
+            proposal=plate_proposal(pts)
+    except (ScanError,GeometryError,SplineFittingError,ShaftGeometryError) as exc:
         print(json.dumps({'status':'REFUSED','code':str(exc)}),file=sys.stderr)
         return 2
     # An already acknowledged geometry hypothesis still carries its provenance.
@@ -47,17 +92,25 @@ def main(argv=None):
         (stage/'import_report.json').write_text(json.dumps(source_report,indent=2)+'\n')
         (stage/'observations.json').write_text(json.dumps(proposal,indent=2)+'\n')
         param_path=stage/'parameters.json';param_path.write_text(json.dumps(proposal['parameters']))
-        env={k:v for k,v in os.environ.items() if k.lower() in ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
-        env['PYTHONPATH']=str(Path(__file__).resolve().parent.parent)
-        result=subprocess.run([sys.executable,'-m','scan2cad_recovery.cad_worker','--params',str(param_path),
-                               '--output',str(stage/'cad')],env=env,capture_output=True,text=True,timeout=75)
-        if result.returncode!=0:
-            print(result.stdout[-1000:],file=sys.stderr)
-            return 2
+        if getattr(sys, 'frozen', False):
+            from .cad_worker import main as cad_worker_main
+            ret = cad_worker_main(['--params', str(param_path), '--output', str(stage/'cad'), '--family', args.family])
+            if ret != 0:
+                return 2
+        else:
+            env={k:v for k,v in os.environ.items() if k.lower() in ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
+            env['PYTHONPATH']=str(Path(__file__).resolve().parent.parent)
+            result=subprocess.run([sys.executable,'-m','scan2cad_recovery.cad_worker','--params',str(param_path),
+                                   '--output',str(stage/'cad'),'--family',args.family],env=env,capture_output=True,text=True,timeout=75)
+            if result.returncode!=0:
+                print(result.stdout[-1000:],file=sys.stderr)
+                return 2
         for name in ('model.cad.json','model.py','model.step','model.stl','validation.json'):
             os.replace(stage/'cad'/name,stage/name)
         shutil.rmtree(stage/'cad')
         param_path.unlink()
+        if args.binary_ply:
+            write_binary_ply(stage / 'scan.binary.ply', pts, comments=[f"source_sha256 {source_sha}"])
         # Atomic directory publish on the same filesystem. No overwrite.
         os.replace(stage,args.output)
         stage=None

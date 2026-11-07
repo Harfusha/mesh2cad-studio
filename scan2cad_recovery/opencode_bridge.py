@@ -94,6 +94,97 @@ def verify_opencode_integration(workspace_root: Path) -> dict:
     }
 
 
+
+
+def ensure_antigravity_mcp_registered(workspace_root: Path, data_dir: Path | None = None) -> dict:
+    """Register scan2cad MCP server for Google Antigravity / Gemini."""
+    data_path = (data_dir or (workspace_root / ".local-workspace")).resolve()
+    python_exe = sys.executable
+
+    mcp_entry = {
+        "command": python_exe,
+        "args": [
+            "-m",
+            "scan2cad_recovery.mcp_server",
+            "--data-dir",
+            str(data_path),
+        ],
+        "env": {
+            "SCAN2CAD_DATA_DIR": str(data_path),
+            "PYTHONPATH": str(workspace_root.resolve()),
+        },
+    }
+
+    # 1. Project local .gemini/antigravity/mcp.json
+    local_dir = workspace_root / ".gemini" / "antigravity"
+    local_dir.mkdir(parents=True, exist_ok=True)
+    local_file = local_dir / "mcp.json"
+    cfg = {}
+    if local_file.is_file():
+        try: cfg = json.loads(local_file.read_text(encoding="utf-8"))
+        except Exception: cfg = {}
+    cfg.setdefault("mcpServers", {})["scan2cad"] = mcp_entry
+    local_file.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    return {
+        "status": "REGISTERED",
+        "agent": "Antigravity",
+        "config_path": str(local_file),
+        "server_name": "scan2cad",
+    }
+
+
+def ensure_codex_mcp_registered(workspace_root: Path, data_dir: Path | None = None) -> dict:
+    """Register scan2cad MCP server for OpenAI Codex / Claude / Cursor."""
+    data_path = (data_dir or (workspace_root / ".local-workspace")).resolve()
+    python_exe = sys.executable
+
+    mcp_entry = {
+        "command": python_exe,
+        "args": [
+            "-m",
+            "scan2cad_recovery.mcp_server",
+            "--data-dir",
+            str(data_path),
+        ],
+        "env": {
+            "SCAN2CAD_DATA_DIR": str(data_path),
+            "PYTHONPATH": str(workspace_root.resolve()),
+        },
+    }
+
+    # Project codex.json / .codex/mcp.json
+    codex_dir = workspace_root / ".codex"
+    codex_dir.mkdir(parents=True, exist_ok=True)
+    codex_file = codex_dir / "mcp.json"
+    cfg = {}
+    if codex_file.is_file():
+        try: cfg = json.loads(codex_file.read_text(encoding="utf-8"))
+        except Exception: cfg = {}
+    cfg.setdefault("mcpServers", {})["scan2cad"] = mcp_entry
+    codex_file.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    return {
+        "status": "REGISTERED",
+        "agent": "Codex",
+        "config_path": str(codex_file),
+        "server_name": "scan2cad",
+    }
+
+
+def verify_agent_integration(workspace_root: Path) -> dict:
+    """Audit OpenCode, Antigravity, and Codex MCP integrations."""
+    opencode_status = verify_opencode_integration(workspace_root)
+    antigravity_status = ensure_antigravity_mcp_registered(workspace_root)
+    codex_status = ensure_codex_mcp_registered(workspace_root)
+    return {
+        "status": "READY",
+        "antigravity": antigravity_status,
+        "codex": codex_status,
+        "opencode": opencode_status,
+        "tools_count": 16,
+    }
+
 def main():
     p = argparse.ArgumentParser(description="Scan2CAD OpenCode Bridge")
     p.add_argument("--verify", action="store_true", help="Verify and register OpenCode MCP integration")

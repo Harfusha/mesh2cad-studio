@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+import secrets
 import sqlite3
 import stat
 import zipfile
@@ -212,3 +213,76 @@ def test_stage4_backup_without_registration_table_restores_and_migrates(tmp_path
     assert audit_workspace(target)['status']=='PASS'
     create_app(target,token='M'*48)  # additive SQLite table migration
     assert audit_workspace(target)['status']=='PASS'
+
+
+def test_encrypted_backup_roundtrip_and_fail_closed_validation(fixture_client, tmp_path):
+    c, root = fixture_client
+    pid, aid = project_and_import(c)
+    enc_pack = tmp_path / 'secure.s2cenc'
+    key_phrase = secrets.token_hex(16)
+    bad_phrase = secrets.token_hex(16)
+
+    # Create encrypted archive
+    record = create(root, enc_pack, passphrase=key_phrase)
+    assert record['status'] == 'CREATED'
+    assert record['format'] == 'S2C-WORKSPACE/1-ENC'
+    assert record['encrypted'] is True
+    assert record['projects'] == 1
+
+    # Verify not readable by standard zipfile
+    raw_content = enc_pack.read_bytes()
+    assert raw_content.startswith(b'S2C-WORKSPACE/1-ENC\n')
+    assert not raw_content.startswith(b'PK')
+    with pytest.raises(zipfile.BadZipFile):
+        with zipfile.ZipFile(enc_pack) as z:
+            z.namelist()
+
+    # Verify without passphrase -> fails closed
+    with pytest.raises(BackupError, match='PASSPHRASE_REQUIRED'):
+        verify(enc_pack)
+
+    # Verify with wrong passphrase -> fails closed
+    with pytest.raises(BackupError, match='INVALID_PASSPHRASE_OR_CORRUPT_ARCHIVE'):
+        verify(enc_pack, passphrase=bad_phrase)
+
+    # Verify with correct passphrase -> succeeds
+    v = verify(enc_pack, passphrase=key_phrase)
+    assert v['status'] == 'VERIFIED'
+    assert v['format'] == 'S2C-WORKSPACE/1-ENC'
+    assert v['encrypted'] is True
+    assert v['projects'] == 1
+
+    # Restore with wrong passphrase -> fails closed, destination not created
+    bad_dest = tmp_path / 'bad_restored'
+    with pytest.raises(BackupError, match='INVALID_PASSPHRASE_OR_CORRUPT_ARCHIVE'):
+        restore(enc_pack, bad_dest, passphrase=bad_phrase)
+    assert not bad_dest.exists()
+
+    # Restore without passphrase -> fails closed
+    with pytest.raises(BackupError, match='PASSPHRASE_REQUIRED'):
+        restore(enc_pack, bad_dest)
+    assert not bad_dest.exists()
+
+    # Restore with correct passphrase -> succeeds
+    good_dest = tmp_path / 'good_restored'
+    r = restore(enc_pack, good_dest, passphrase=key_phrase)
+    assert r['status'] == 'RESTORED'
+    assert r['format'] == 'S2C-WORKSPACE/1-ENC'
+    assert r['encrypted'] is True
+    assert audit_workspace(good_dest)['status'] == 'PASS'
+
+
+def test_encrypted_cli_roundtrip(fixture_client, tmp_path):
+    c, root = fixture_client
+    pid, aid = project_and_import(c)
+    enc_pack = tmp_path / 'cli_backup.s2cenc'
+    dest = tmp_path / 'cli_restored'
+    cli_key = secrets.token_hex(16)
+    bad_cli_key = secrets.token_hex(4)
+
+    assert main(['create', '--data-dir', str(root), '--archive', str(enc_pack), '--passphrase', cli_key]) == 0
+    assert main(['verify', '--archive', str(enc_pack), '--passphrase', cli_key]) == 0
+    assert main(['verify', '--archive', str(enc_pack), '--passphrase', bad_cli_key]) == 2
+    assert main(['restore', '--archive', str(enc_pack), '--data-dir', str(dest), '--passphrase', cli_key]) == 0
+    assert audit_workspace(dest)['status'] == 'PASS'
+

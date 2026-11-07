@@ -414,6 +414,43 @@ def workflow_cancel(project_id: str) -> dict:
     return {"status": "CANCELLED", "project_id": project_id}
 
 
+@mcp.tool()
+def cad_compile_ir(project_id: str, cad_ir: dict) -> dict:
+    """Compile arbitrary CAD IR into STEP/STL solids and validation report (§24)."""
+    from scan2cad_recovery.cad_compiler import CadCompiler, CompilerError
+    try:
+        compiler = CadCompiler(cad_ir)
+        solid = compiler.compile_geometry()
+        shape = solid.val()
+        vol = float(shape.Volume())
+        py_src = compiler.generate_python_code()
+        return {
+            "status": "COMPILED",
+            "project_id": project_id,
+            "brep_valid": shape.isValid(),
+            "solids_count": len(shape.Solids()),
+            "volume_mm3": vol,
+            "features_count": len(compiler.features),
+            "result_feature_id": compiler.result_feature_id,
+            "python_preview": py_src[:400],
+        }
+    except CompilerError as e:
+        return {"status": "REFUSED", "error": str(e), "project_id": project_id}
+
+
+@mcp.tool()
+def constraint_solve(parameters: dict, constraints: list[dict], cad_ir: dict | None = None) -> dict:
+    """Solve HARD, SOFT, RELATIONAL, and TOPOLOGICAL constraints (§21)."""
+    from scan2cad_recovery.constraint_engine import ConstraintSolver, Constraint, ConstraintConflictError
+    try:
+        c_objs = [Constraint.from_dict(c) for c in constraints]
+        solver = ConstraintSolver(parameters, c_objs, cad_ir=cad_ir)
+        result = solver.solve()
+        return {"status": "SOLVED", **result}
+    except ConstraintConflictError as e:
+        return {"status": "CONFLICT", "error": str(e)}
+
+
 def main():
     p = argparse.ArgumentParser(description="Scan2CAD Studio MCP Server")
     p.add_argument("--data-dir", type=Path, default=Path("./.local-workspace"))
