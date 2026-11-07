@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scan2CAD Studio · Offline recovery preview</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,Segoe UI,Arial,sans-serif;background:#101823;color:#e8edf5}
+*{box-sizing:border-box}body{margin:0}header{background:#172435;padding:22px 24px;border-bottom:1px solid #304156}h1{margin:0;font-size:1.4rem}header p{margin:.5rem 0 0;color:#aec0d4}main{max-width:1120px;margin:auto;padding:20px;display:grid;grid-template-columns:1fr 1fr;gap:16px}.panel{background:#172333;border:1px solid #314154;border-radius:10px;padding:18px;min-width:0}h2{margin:0 0 12px;font-size:1.08rem}label{display:block;font-size:.88rem;color:#d0dfec;margin:10px 0}input{width:100%;padding:10px;background:#0d1724;border:1px solid #4c627d;border-radius:6px;color:#fff;margin-top:5px}input[type=checkbox]{width:auto;margin-right:8px}button{cursor:pointer;padding:10px 13px;border-radius:6px;background:#3f89d5;color:#fff;border:0;font-weight:600;margin:7px 5px 7px 0}button:hover{background:#63a3e5}button:disabled{opacity:.43;cursor:not-allowed}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1421;padding:12px;border-radius:7px;font-size:.83rem;max-height:300px;overflow:auto}.full{grid-column:1/-1}.status{padding:10px;border-left:3px solid #7eb3e9;background:#112136;overflow-wrap:anywhere}.muted{color:#9eb4cd}.downloads a{display:inline-block;color:#9fcfff;padding:8px 10px;margin:4px;border:1px solid #50719c;border-radius:5px}.warning{color:#f3bc7d}footer{max-width:1120px;margin:0 auto 25px;padding:16px;color:#c4ad85}@media(max-width:750px){main{display:block}.panel{margin-bottom:14px}}
+</style>
+</head>
+<body>
+<header><h1>Scan2CAD Studio · Offline preview</h1><p>Offline zdrojový prototyp · RE sken → CAD i omezený Design Around Scan s výslovným potvrzením</p></header>
+<main>
+<section class="panel"><h2>1 · Připojení a projekt</h2>
+<label>Lokální session token<input id="token" type="password" autocomplete="off" placeholder="Token z terminálu"></label>
+<label>Název projektu<input id="name" value="Ukázková rekonstrukce"></label>
+<button id="create">Vytvořit projekt</button>
+<button id="refresh-projects">Načíst uložené projekty</button>
+<label>Uložené projekty<select id="project-list" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:7px"><option value="">Vyberte projekt…</option></select></label>
+<p class="status" id="project">Projekt ještě nebyl vytvořen.</p>
+</section>
+<section class="panel"><h2>Záloha celého lokálního workspace</h2>
+<p class="warning">Pozor: záloha obsahuje všechny projekty, originální skeny a exporty. NENÍ šifrovaná ani podepsaná. Ukládejte ji pouze do bezpečného úložiště. Pro nejbezpečnější snapshot zastavte předem probíhající úlohy.</p>
+<label><input id="backup-confirm" type="checkbox">Rozumím, že stáhnu nešifrovaný archiv všech projektů.</label>
+<button id="backup-export">Stáhnout archiv workspace</button>
+<p class="muted">Obnovení je dostupné jen offline příkazem po zastavení serveru, nikdy přímo z běžící webové aplikace.</p>
+</section>
+<section class="panel"><h2>2 · Import skenu</h2>
+<label>Vstupní soubor PLY / OBJ / STL<input type="file" id="file" accept=".ply,.obj,.stl"></label>
+<button id="upload" disabled>Importovat</button>
+<label>Uložené skeny<select id="asset-list" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:7px"><option value="">Vyberte sken…</option></select></label>
+<p class="status" id="asset">Dosud není importován žádný sken.</p>
+<p class="muted">Jednotky STL nejsou automaticky považovány za milimetry. Originální soubor se nemění.</p>
+</section>
+<section class="panel full"><h2>3D náhled měřených bodů [D]</h2>
+<p class="muted">Omezený WebGL2 náhled (max. 5 000 bodů), offline bez CDN. Otočte tažením, přibližujte kolečkem nebo klávesami ±, otáčejte šipkami. Náhled není metrologické měření, potvrzení rámce ani důkaz úplnosti skenu.</p>
+<button id="scan-view-load" disabled>Načíst bezpečný náhled vybraného skenu</button>
+<button id="scan-view-reset">Výchozí pohled</button>
+<canvas id="scan-viewport" width="960" height="480" tabindex="0" role="img" aria-label="Interaktivní 3D náhled bodového skenu" style="display:block;width:100%;height:330px;background:#0e1827;border:1px solid #40546b;border-radius:8px;touch-action:none"></canvas>
+<p id="scan-viewport-status" role="status" class="muted">Náhled skenu není načten.</p>
+</section>
+<section class="panel"><h2>3 · Kalibrace</h2>
+<label>Měřítko v mm na jednotku skenu<input type="number" id="scale" min="0.000001" value="1" step="any"></label>
+<label>ID nezávislé reference<input id="reference" value="physical-reference" maxlength="160"></label>
+<label><input id="cal-confirm" type="checkbox">Výslovně potvrzuji měřítko podle fyzické reference.</label>
+<button id="calibrate" disabled>Potvrdit měřítko</button>
+<p class="muted">Alternativa: tři až dvanáct nezávisle změřených vzdáleností. Každý řádek: <code>ID,distance_scan_units,distance_mm,sigma_mm</code>. Neznámou nejistotu nevymýšlejte.</p>
+<label>Reference v jednotkách skenu a mm<textarea id="calibration-references" rows="4" placeholder="reference-A,10,20,0.05&#10;reference-B,20,40,0.05&#10;reference-C,30,60,0.05" style="display:block;width:100%;background:#0d1724;color:#fff;border:1px solid #4c627d;padding:9px"></textarea></label>
+<label><input id="cal-multi-confirm" type="checkbox">Výslovně potvrzuji fyzická referenční měření a jejich zadané nejistoty.</label>
+<button id="calibrate-multi" disabled>Kalibrovat z více referencí</button>
+<button id="load-calibration" disabled>Načíst uloženou kalibraci</button>
+<pre id="calibration-report">Žádná kalibrace dosud nebyla načtena.</pre>
+</section>
+<section class="panel" id="registration-panel"><h2>4 · Potvrzená rigidní registrace [D]</h2>
+<p class="warning">Pouze explicitní transformace SCAN_CALIBRATED → PART_LOCAL. Není to automatické nalezení os ani metrologická certifikace. Uveďte externě doložené hodnoty a zkontrolujte změnu v náhledu. Registrace je nevratná pro tento import; pro opravu nahrajte nový asset.</p>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<label>Rotace X [°]<input type="number" id="frame-rx" value="0" step="any"></label>
+<label>Rotace Y [°]<input type="number" id="frame-ry" value="0" step="any"></label>
+<label>Rotace Z [°]<input type="number" id="frame-rz" value="0" step="any"></label>
+<label>Posun X [mm]<input type="number" id="frame-tx" value="0" step="any"></label>
+<label>Posun Y [mm]<input type="number" id="frame-ty" value="0" step="any"></label>
+<label>Posun Z [mm]<input type="number" id="frame-tz" value="0" step="any"></label>
+</div>
+<label>ID nezávislé reference orientace<input id="frame-reference" value="measured-part-frame" maxlength="120"></label>
+<label><input id="frame-confirm" type="checkbox">Výslovně potvrzuji orientaci a posun z nezávisle známé reference.</label>
+<button id="frame-register" disabled>Uložit neměnnou registraci</button>
+<button id="frame-load" disabled>Načíst registraci</button>
+<pre id="frame-report">Sken zatím nemá potvrzený souřadnicový rámec.</pre>
+</section>
+<section class="panel"><h2>4 · Měřený návrh</h2>
+<label>Rodina konstrukce
+<select id="analysis-family" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin:7px 0">
+<option value="PLATE_FOUR_HOLES">Pravoúhlá destička se čtyřmi otvory</option>
+<option value="COAXIAL_THROUGH_BORE_SLEEVE">Souosé pouzdro s průchozím otvorem (potvrzený PART_LOCAL)</option>
+</select></label>
+<button id="analyze" disabled>Analyzovat vybranou konstrukční rodinu</button>
+<button id="load-proposal" disabled>Načíst poslední návrh</button>
+<pre id="proposal">Návrh bude obsahovat původ, kvalitu a předpoklady. Není automaticky schválen.</pre>
+</section>
+<section class="panel full"><h2>5 · Potvrzení parametrů a CAD</h2>
+<p class="warning">Upravujte pouze podle známé reference. Rozměry z návrhu nejsou automaticky potvrzeny.</p>
+<div id="params" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px"></div>
+<label><input id="cad-confirm" type="checkbox"><span id="cad-confirm-label">Potvrzuji konstrukční hypotézu čtyř průchozích otvorů a hodnoty CAD parametrů.</span></label>
+<button id="build" disabled>Vytvořit a ověřit STEP/STL</button>
+<pre id="validation">Nezávislá observability není k dispozici. Finální stav nemusí být VERIFIED.</pre>
+<div class="downloads" id="downloads"></div><button id="load-exports" disabled>Načíst uložené exporty</button>
+<div style="border-top:1px solid #41536b;margin-top:16px;padding-top:12px">
+<h3>6 · Editace existujícího parametrického modelu</h3>
+<p class="muted">Každá změna vytváří nový neměnný CAD kandidát. Původní STEP a parametry zůstávají zachované. Neověřené oblasti zůstávají <code>INSUFFICIENT_DATA</code>.</p>
+<label>Uložené CAD kandidáty
+<select id="candidate-list" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:7px"><option value="">Vyberte model…</option></select>
+</label>
+<button id="refresh-candidates" disabled>Načíst historii CAD</button>
+<button id="load-candidate" disabled>Vybrat model k úpravě</button>
+<pre id="lineage">Historie parametrického modelu není načtena.</pre>
+<div id="rebuild-params" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px"></div>
+<label><input type="checkbox" id="unlock-edited">Výslovně odemykám právě změněné parametry. Po přestavení se nové hodnoty znovu uzamknou.</label>
+<label><input type="checkbox" id="rebuild-confirm">Potvrzuji nové parametry a zachování vybrané konstrukční hypotézy při novém CAD sestavení.</label>
+<button id="rebuild" disabled>Potvrdit a znovu sestavit STEP</button>
+</div>
+</section>
+<section class="panel full" id="design-around-panel"><h2>7 · Design Around Scan — ochranný montážní rám [D]</h2>
+<p class="warning">Omezená šablona pro ne-kontaktní pravoúhlý rám kolem kalibrovaného skenu. Bez nezávislé mapy viditelnosti se vůle nikdy neoznačí jako VERIFIED. Rám není certifikovaný pro výrobu ani montáž.</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px">
+<label>Požadovaná vůle [mm]<input id="da-clearance" type="number" min="0.05" max="20" step="any" value="0.3"></label>
+<label>Tloušťka stěny [mm]<input id="da-wall" type="number" min="2" max="30" step="any" value="4"></label>
+<label>Výška rámu [mm]<input id="da-height" type="number" min="0.1" max="500" step="any" value="8"></label>
+<label>Ø montážních otvorů [mm]<input id="da-hole" type="number" min="0.5" max="25" step="any" value="2"></label>
+<label>Lineární montážní dráha z +Z [mm]<input id="da-travel" type="number" min="1" max="1000" step="any" value="25"></label>
+</div>
+<label>Zakázané oblasti jako AABB JSON (prázdné pole = žádné zadané, nikoli ověřené)
+<textarea id="da-forbidden" rows="3" style="display:block;width:100%;background:#0d1724;color:#fff;border:1px solid #4c627d;padding:9px">[]</textarea></label>
+<p class="muted">Formát: <code>[{"name":"kabel","min_xyz_mm":[42,-1,14],"max_xyz_mm":[43,1,16]}]</code>. Hodnoty jsou v potvrzeném rámci dílu a v mm.</p>
+<label><input id="da-frame-confirm" type="checkbox">Výslovně potvrzuji, že sken je kalibrovaný a jeho osy jsou v PART_LOCAL.</label>
+<button id="da-propose" disabled>Navrhnout ochranný rám a zkontrolovat montážní dráhu</button>
+<button id="da-load-proposal" disabled>Načíst poslední návrh rámu</button>
+<pre id="da-report">Návrh ještě nebyl vytvořen. Montážní body se nikdy nepotvrzují automaticky.</pre>
+<label>Potvrzené montážní body — 4 řádky X,Y v mm
+<textarea id="da-mounts" rows="4" style="display:block;width:100%;background:#0d1724;color:#fff;border:1px solid #4c627d;padding:9px" placeholder="-42.3,-22.3&#10;-42.3,22.3&#10;42.3,-22.3&#10;42.3,22.3"></textarea></label>
+<label><input id="da-unknown-ack" type="checkbox">Beru na vědomí neznámé povrchy a neověřené oblasti skenu; výsledkem nebude VERIFIED_CLEARANCE.</label>
+<label><input id="da-build-confirm" type="checkbox">Výslovně potvrzuji polohy montážních otvorů, vůli, zakázané oblasti a montážní dráhu.</label>
+<button id="da-build" disabled>Vytvořit neměnný CAD rám a STEP</button>
+<button id="da-load-exports" disabled>Načíst uložené rámové exporty</button>
+<div id="da-downloads" class="downloads"></div>
+<pre id="da-validation">Bez výslovného potvrzení se CAD rám nesestaví.</pre>
+</section>
+<section class="panel full"><h2>Diagnostika</h2><pre id="log" role="status" aria-live="polite">Připraveno. Token se neukládá do localStorage ani nepředává externím službám.</pre></section>
+</main>
+<footer>Zdrojový prototyp, nikoli hotový Windows produkt. Bez OpenCode, AI, nezávislého mapa pozorovatelnosti a produkční distribuce.</footer>
+<script src="/studio/viewer.js"></script>
+<script src="/studio/app.js"></script>
+</body></html>

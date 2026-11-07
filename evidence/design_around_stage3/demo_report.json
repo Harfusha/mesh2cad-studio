@@ -1,0 +1,45 @@
+{
+  "artifacts_sha256": {
+    "collision_report.json": "6a155242c68c271c093d41ce726ef549768d65e3696d749abbf2728f2224d588",
+    "design.cad.json": "25a849a2338aef48a0858be3921fdec8418ba294af1b9a9649d91a63e868c97a",
+    "design.lineage.json": "c909b0e126ab3c2ddce49fff6e36a396d85e051efabbb6825264b9f7c22c3f02",
+    "guard.py": "0641f0cfeba799b32671cb2fc085a264b6379ea7662a295e7f974c971efb919f",
+    "guard.step": "16a880054d6c5bf36427ecbdf900c81c60f19931892d15f17c04a6c6ca7e858a",
+    "guard.stl": "15c8933f44865dd323d497c71ea8bd8dae9830afebd851f961383b062f0c09fb"
+  },
+  "cad_design_id": "design-55d08faf519fb62bf0f5cc2d",
+  "cad_solids": 1,
+  "cad_volume_mm3": 8168.269035085122,
+  "calibration": "KNOWN_SYNTHETIC_SCALE",
+  "clearance_status": "UNKNOWN_DUE_TO_INCOMPLETE_SCAN",
+  "collision_at_path_interior_blocks_build": true,
+  "frame_confirmation": "SIMULATED_ONLY_BY_TEST_HARNESS",
+  "input_guard_mm": {
+    "assembly_direction": "APPROACH_NEG_Z",
+    "assembly_travel_mm": 25.0,
+    "asset_id": "asset-5c09fde34dc55703d27aa8cb",
+    "clearance_mm": 0.3,
+    "forbidden_volumes": [],
+    "guard_height_mm": 8.0,
+    "hole_diameter_mm": 2.0,
+    "reference_frame_confirmed": true,
+    "wall_mm": 4.0
+  },
+  "not_tested": [
+    "REAL_SCANS",
+    "INDEPENDENT_VISIBILITY",
+    "CONTACT_REGIONS",
+    "REAL_MOUNTING",
+    "WINDOWS",
+    "GPU",
+    "AI",
+    "FULL_DESIGN_AROUND"
+  ],
+  "project_audit": "PASS",
+  "result": "SYNTHETIC_LINUX_SOURCE_MODE_PASS",
+  "source_points": 3986,
+  "source_sha256": "d8a93d59d0187f2b969c94bf19e0c025a292e9839a9a70286d75b058c801c60d",
+  "status": "BUILT_UNVERIFIED",
+  "sweep_method": "EXACT_CONTINUOUS_AXIS_Z_AABB_SWEEP_OF_FOUR_PRISMS",
+  "user_approval": "SIMULATED_ONLY_BY_TEST_HARNESS"
+}

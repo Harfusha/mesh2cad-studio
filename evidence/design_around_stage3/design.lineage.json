@@ -1,0 +1,29 @@
+{
+  "coverage_status": "UNKNOWN",
+  "design_id": "design-55d08faf519fb62bf0f5cc2d",
+  "design_proposal_id": "dprop-a595831881227f4a902cf1ec",
+  "design_proposal_sha256": "c2c3c0939394ac642fdc5dcefddec5cb6e84f609844b4aa5c620c7c9f285d64c",
+  "incomplete_scan_acknowledged": true,
+  "mounting_points": [
+    {
+      "x_mm": -42.3,
+      "y_mm": -22.3
+    },
+    {
+      "x_mm": -42.3,
+      "y_mm": 22.3
+    },
+    {
+      "x_mm": 42.3,
+      "y_mm": -22.3
+    },
+    {
+      "x_mm": 42.3,
+      "y_mm": 22.3
+    }
+  ],
+  "schema_version": 1,
+  "source_asset_id": "asset-5c09fde34dc55703d27aa8cb",
+  "source_sha256": "d8a93d59d0187f2b969c94bf19e0c025a292e9839a9a70286d75b058c801c60d",
+  "status": "USER_CONFIRMED"
+}

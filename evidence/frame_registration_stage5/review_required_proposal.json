@@ -1,0 +1,98 @@
+{
+  "proposal_id": "proposal-befa3c5c66d1476e4864ab40",
+  "source_asset_id": "asset-cc4441ceef6d2bf1927a4b43",
+  "family": "PLATE_FOUR_HOLES",
+  "frame_id": "PART_LOCAL",
+  "parameter_origin": {
+    "hole_diameter": "MEASURED",
+    "length": "MEASURED",
+    "pitch_x": "MEASURED",
+    "pitch_y": "MEASURED",
+    "thickness": "MEASURED",
+    "width": "MEASURED"
+  },
+  "parameters": {
+    "hole_diameter": 5.000000000004624,
+    "length": 80.00000000008788,
+    "pitch_x": 59.99999999998957,
+    "pitch_y": 19.999999999992905,
+    "thickness": 5.0,
+    "width": 40.000000000068425
+  },
+  "quality": {
+    "bounds_max_mm": [
+      40.00000000004394,
+      20.000000000034213,
+      5.0
+    ],
+    "bounds_min_mm": [
+      -40.00000000004394,
+      -20.000000000034213,
+      0.0
+    ],
+    "hole_circles": [
+      {
+        "angular_coverage_deg": 354.3749999980228,
+        "axial_coverage_mm": 2.5,
+        "cx": -29.999999999995175,
+        "cy": -10.000000000000934,
+        "p95": 5.084554999257307e-11,
+        "radius": 2.5000000000025095,
+        "rms": 3.0745714602254505e-11,
+        "sample_count": 320
+      },
+      {
+        "angular_coverage_deg": 354.3749999982096,
+        "axial_coverage_mm": 2.5,
+        "cx": 29.999999999994397,
+        "cy": -9.999999999991957,
+        "p95": 5.6194160436007223e-11,
+        "radius": 2.500000000002319,
+        "rms": 3.2245936215410554e-11,
+        "sample_count": 320
+      },
+      {
+        "angular_coverage_deg": 354.37499999820966,
+        "axial_coverage_mm": 2.5,
+        "cx": -29.99999999999441,
+        "cy": 9.999999999991978,
+        "p95": 5.611644482428346e-11,
+        "radius": 2.5000000000022227,
+        "rms": 3.224650079084667e-11,
+        "sample_count": 320
+      },
+      {
+        "angular_coverage_deg": 354.3749999980228,
+        "axial_coverage_mm": 2.5,
+        "cx": 29.99999999999515,
+        "cy": 10.000000000000941,
+        "p95": 5.118572232731822e-11,
+        "radius": 2.500000000002197,
+        "rms": 3.074660343328169e-11,
+        "sample_count": 320
+      }
+    ],
+    "point_count": 3986
+  },
+  "sampling_provenance": {
+    "count": 3986,
+    "method": "PLY_INPUT_POINTS"
+  },
+  "source_frame_id": "PART_LOCAL",
+  "status": "REVIEW_REQUIRED",
+  "topology": "FOUR_THROUGH_HOLES_HYPOTHESIS",
+  "uncertainty": {
+    "reason": "CALIBRATION_AND_SPATIAL_BOOTSTRAP_UNAVAILABLE",
+    "status": "UNKNOWN"
+  },
+  "warnings": [
+    "PATTERN_TOPOLOGY_REQUIRES_USER_CONFIRMATION",
+    "NO_INDEPENDENT_VISIBILITY_MAP"
+  ],
+  "source_sha256": "3bd15ee1e3884cc56d2c7d8384dbf6806e29f2dc686175981e9d02a2bcaec3b7",
+  "scale_mm_per_source_unit": 1.0,
+  "calibration_reference": "synthetic-mm-fixture",
+  "registration_sha256": "8f93dbd3109255db57cabb65ef5cae21e485a2c4907340019122cc98b829c1f9",
+  "sha256": "68f796237c5f8757e33edb1ab890226545f99c611b7c5e0b9d558f6edb244572",
+  "revision": 4
+}

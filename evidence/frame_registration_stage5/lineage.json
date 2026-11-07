@@ -1,0 +1,21 @@
+{
+  "candidate_id": "cad-95ea4de5befa20c0a28cd612",
+  "changed_parameters": {},
+  "parent_candidate_id": null,
+  "proposal_id": "proposal-befa3c5c66d1476e4864ab40",
+  "proposal_sha256": "68f796237c5f8757e33edb1ab890226545f99c611b7c5e0b9d558f6edb244572",
+  "registration_sha256": "8f93dbd3109255db57cabb65ef5cae21e485a2c4907340019122cc98b829c1f9",
+  "relocked_parameters": [
+    "hole_diameter",
+    "length",
+    "pitch_x",
+    "pitch_y",
+    "thickness",
+    "width"
+  ],
+  "schema_version": 1,
+  "source_asset_id": "asset-cc4441ceef6d2bf1927a4b43",
+  "source_sha256": "3bd15ee1e3884cc56d2c7d8384dbf6806e29f2dc686175981e9d02a2bcaec3b7",
+  "status": "USER_CONFIRMED",
+  "validation_status": "INSUFFICIENT_DATA"
+}

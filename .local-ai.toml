@@ -1,0 +1,25 @@
+# Local AI Hub project configuration
+project_type = "python"
+model_profile = "balanced"
+pinned_context = ["README.md", "pyproject.toml", "specifikace.md"]
+entry_points = ["scan2cad_recovery"]
+exclude_paths = [
+    ".pytest_cache/**",
+    "**/*.egg-info/**",
+    "temp_test/**",
+    "**/__pycache__/**",
+]
+
+[preprocess]
+exclude_paths = [
+    ".pytest_cache/**",
+    "**/*.egg-info/**",
+    "temp_test/**",
+]
+
+[commands.test]
+argv = ["python", "-m", "pytest", "-q"]
+description = "Run Scan2Cad pytest suite"
+
+[verification_rules]
+tests = ["test"]

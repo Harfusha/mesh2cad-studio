@@ -1,0 +1,20 @@
+{
+  "assembly_sweep": {
+    "collisions": [],
+    "path_end_offset_z_mm": 0.0,
+    "path_start_offset_z_mm": 25.0,
+    "segments_checked": "EXACT_CONTINUOUS_AXIS_Z_AABB_SWEEP"
+  },
+  "brep_valid": true,
+  "expected_volume_mm3": 8168.269035095134,
+  "not_metrological_certification": true,
+  "reference_coverage": "UNKNOWN",
+  "solid_count": 1,
+  "status": "UNKNOWN_DUE_TO_INCOMPLETE_SCAN",
+  "step_reimport": true,
+  "step_volume_mm3": 8168.2690350945895,
+  "warnings": [
+    "NO_INDEPENDENT_VISIBILITY_MAP",
+    "MOUNTING_POSITIONS_USER_CONFIRMED_NOT_SCAN_INFERRED"
+  ]
+}

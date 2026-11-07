@@ -1,0 +1,12 @@
+{
+  "status": "INSUFFICIENT_DATA",
+  "reason": "OBSERVABILITY_MASK_NOT_AVAILABLE",
+  "brep_valid": true,
+  "solids": 1,
+  "step_roundtrip": true,
+  "volume_mm3": 10659.423873635678,
+  "expected_analytic_volume_mm3": 10659.42387363568,
+  "critical_feature_count": 2,
+  "family": "COAXIAL_THROUGH_BORE_SLEEVE",
+  "not_metrological_certification": true
+}

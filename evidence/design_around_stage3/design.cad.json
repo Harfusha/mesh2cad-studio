@@ -1,0 +1,79 @@
+{
+  "features": [
+    {
+      "height_mm": 8.0,
+      "id": "frame",
+      "inner_length_mm": 80.6,
+      "inner_width_mm": 40.6,
+      "operation": "EXTRUDED_RECTANGULAR_RING",
+      "outer_length_mm": 88.6,
+      "outer_width_mm": 48.6,
+      "source": "USER_CONFIRMED"
+    },
+    {
+      "depends_on": [
+        "frame"
+      ],
+      "depth_mode": "THROUGH",
+      "diameter_mm": 2.0,
+      "id": "mounting_holes",
+      "operation": "HOLE_PATTERN",
+      "positions_xy_mm": [
+        {
+          "x_mm": -42.3,
+          "y_mm": -22.3
+        },
+        {
+          "x_mm": -42.3,
+          "y_mm": 22.3
+        },
+        {
+          "x_mm": 42.3,
+          "y_mm": -22.3
+        },
+        {
+          "x_mm": 42.3,
+          "y_mm": 22.3
+        }
+      ]
+    }
+  ],
+  "frame_id": "PART_LOCAL",
+  "parameters": {
+    "assembly_travel_mm": 25.0,
+    "base_z_mm": 0.0,
+    "center_x_mm": 0.0,
+    "center_y_mm": 0.0,
+    "guard_height_mm": 8.0,
+    "hole_diameter_mm": 2.0,
+    "inner_length_mm": 80.6,
+    "inner_width_mm": 40.6,
+    "mounting_points": [
+      {
+        "x_mm": -42.3,
+        "y_mm": -22.3
+      },
+      {
+        "x_mm": -42.3,
+        "y_mm": 22.3
+      },
+      {
+        "x_mm": 42.3,
+        "y_mm": -22.3
+      },
+      {
+        "x_mm": 42.3,
+        "y_mm": 22.3
+      }
+    ],
+    "outer_length_mm": 88.6,
+    "outer_width_mm": 48.6,
+    "reference_envelope_lateral_clearance_mm": 0.29999999999999716,
+    "wall_mm": 4.0
+  },
+  "result_feature_id": "mounting_holes",
+  "schema_version": 1,
+  "source_scan_coverage": "UNKNOWN",
+  "template": "NON_CONTACT_RECTANGULAR_GUARD_V1",
+  "units": "mm"
+}

@@ -1,0 +1,39 @@
+{
+  "evidence": "SYNTHETIC_ONLY",
+  "status": "PASSED_LINUX_LOCAL_PREVIEW",
+  "calibration_method": "WEIGHTED_MULTI_DISTANCE_V1",
+  "scale_mm_per_source_unit": 1.0,
+  "reference_count": 3,
+  "conditional_scale_sigma": 0.001336306209562122,
+  "original_candidate_id": "cad-cf0abe03dcf7ff5a3f01b68d",
+  "rebuilt_candidate_id": "cad-2e44dd196ccb81b3306d4f27",
+  "changed_parameter": "thickness",
+  "original_thickness_mm": 5.0,
+  "rebuilt_thickness_mm": 5.5,
+  "original_volume_mm3": 15607.300918299694,
+  "rebuilt_volume_mm3": 17168.03101012967,
+  "original_step_sha256": "055f01ebf1576fee48e3e4a42d108706c84dcd288332bc61a31c66c315796446",
+  "rebuilt_step_sha256": "d55b2b5717a42639256c5fe683f8512c2d36d72dabd67df548a380151b9548b1",
+  "original_solid_count": 1,
+  "rebuilt_solid_count": 1,
+  "observability": "NOT_AVAILABLE",
+  "validation": "INSUFFICIENT_DATA",
+  "sqlite_revision": 5,
+  "events": [
+    "PROJECT_CREATED",
+    "SCAN_IMPORTED",
+    "SCALE_CONFIRMED",
+    "CAD_PROPOSAL_CREATED",
+    "CAD_APPROVED_AND_BUILT",
+    "CAD_REBUILT"
+  ],
+  "workspace_integrity_audit": "PASS",
+  "human_confirmation": "TEST_HARNESS_ONLY",
+  "not_tested": [
+    "WINDOWS",
+    "PHYSICAL_SCANS",
+    "TAURI_INSTALLER",
+    "MCP_OPENCODE",
+    "LLAMA_CUDA"
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "assembly_direction": "APPROACH_NEG_Z",
+  "assembly_sweep": {
+    "collisions": [],
+    "path_end_offset_z_mm": 0.0,
+    "path_start_offset_z_mm": 25.0,
+    "segments_checked": "EXACT_CONTINUOUS_AXIS_Z_AABB_SWEEP"
+  },
+  "collision_result": "UNKNOWN_DUE_TO_INCOMPLETE_SCAN",
+  "constraints": {
+    "clearance_mm": 0.3,
+    "forbidden_volumes": []
+  },
+  "contact_regions": [],
+  "frame_id": "USER_CONFIRMED_PART_LOCAL",
+  "geometry": {
+    "assembly_travel_mm": 25.0,
+    "base_z_mm": 0.0,
+    "center_x_mm": 0.0,
+    "center_y_mm": 0.0,
+    "guard_height_mm": 8.0,
+    "hole_diameter_mm": 2.0,
+    "inner_length_mm": 80.60000000008787,
+    "inner_width_mm": 40.60000000006843,
+    "outer_length_mm": 88.60000000008787,
+    "outer_width_mm": 48.60000000006843,
+    "reference_envelope_lateral_clearance_mm": 0.29999999999999716,
+    "wall_mm": 4.0
+  },
+  "observed_points": 3986,
+  "reference_bbox_mm": {
+    "max": [
+      40.00000000004394,
+      20.000000000034213,
+      5.0
+    ],
+    "min": [
+      -40.00000000004394,
+      -20.000000000034213,
+      0.0
+    ]
+  },
+  "reference_surface_coverage": "UNKNOWN",
+  "schema_version": 1,
+  "source_frame_id": "PART_LOCAL",
+  "source_kind": "CALIBRATED_SCAN",
+  "status": "REVIEW_REQUIRED",
+  "suggested_mounting_points": [
+    {
+      "x_mm": -42.30000000004394,
+      "y_mm": -22.300000000034213
+    },
+    {
+      "x_mm": -42.30000000004394,
+      "y_mm": 22.300000000034213
+    },
+    {
+      "x_mm": 42.30000000004394,
+      "y_mm": -22.300000000034213
+    },
+    {
+      "x_mm": 42.30000000004394,
+      "y_mm": 22.300000000034213
+    }
+  ],
+  "template": "NON_CONTACT_RECTANGULAR_GUARD_V1",
+  "warnings": [
+    "NO_INDEPENDENT_SURFACE_OBSERVABILITY",
+    "NO_CONTACT_REGIONS_SPECIFIED",
+    "MOUNTING_POINTS_ARE_UNVERIFIED_SUGGESTIONS",
+    "ONLY_AXIS_ALIGNED_VERTICAL_ASSEMBLY_PATH_SUPPORTED",
+    "NUMERIC_POLICY_UNAPPROVED",
+    "NO_FORBIDDEN_VOLUMES_DECLARED"
+  ],
+  "design_proposal_id": "dprop-3fefe099029a463afe72c9bc",
+  "source_asset_id": "asset-cc4441ceef6d2bf1927a4b43",
+  "source_sha256": "3bd15ee1e3884cc56d2c7d8384dbf6806e29f2dc686175981e9d02a2bcaec3b7",
+  "scale_mm_per_source_unit": 1.0,
+  "calibration_reference": "synthetic-mm-fixture",
+  "source_sampling": {
+    "count": 3986,
+    "method": "PLY_INPUT_POINTS",
+    "reference_aabb_source": "ALL_RAW_PLY_POINTS"
+  },
+  "explicit_user_frame_confirmation": true,
+  "registration_sha256": "8f93dbd3109255db57cabb65ef5cae21e485a2c4907340019122cc98b829c1f9",
+  "sha256": "a41bad61703e4136e98875be81467bd54cbcf0c07ccd9c092c9deb253550381d",
+  "revision": 6
+}

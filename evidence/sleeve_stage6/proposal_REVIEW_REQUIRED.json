@@ -1,0 +1,84 @@
+{
+  "proposal_id": "proposal-8fb7810fd3298932ed5da67a",
+  "source_asset_id": "asset-d6938e5af35607c82b0c7b7c",
+  "family": "COAXIAL_THROUGH_BORE_SLEEVE",
+  "frame_id": "PART_LOCAL",
+  "parameter_origin": {
+    "bore_radius": "MEASURED",
+    "height": "MEASURED",
+    "outer_radius": "MEASURED"
+  },
+  "parameters": {
+    "bore_radius": 5.999999999990863,
+    "height": 16.0,
+    "outer_radius": 14.999999999995637
+  },
+  "quality": {
+    "bounds_max_mm": [
+      15.0,
+      15.0,
+      16.0
+    ],
+    "bounds_min_mm": [
+      -15.0,
+      -15.0,
+      0.0
+    ],
+    "cylinders": {
+      "inner": {
+        "angular_coverage_deg": 356.24999999930435,
+        "axial_coverage_mm": 9.1428571428,
+        "cx": 2.848833609461469e-17,
+        "cy": 3.552713678800501e-15,
+        "p95": 4.2578385262004304e-11,
+        "radius": 5.999999999990863,
+        "rms": 2.3504886230814755e-11,
+        "sample_count": 864
+      },
+      "outer": {
+        "angular_coverage_deg": 356.2499999998225,
+        "axial_coverage_mm": 9.1428571428,
+        "cx": -4.5581337751327355e-17,
+        "cy": 0.0,
+        "p95": 5.134204172918544e-11,
+        "radius": 14.999999999995637,
+        "rms": 2.967183719354861e-11,
+        "sample_count": 864
+      }
+    },
+    "observed_ends": [
+      {
+        "angular_bins_covered": 24,
+        "count": 576,
+        "z_mm": 0.0
+      },
+      {
+        "angular_bins_covered": 24,
+        "count": 576,
+        "z_mm": 16.0
+      }
+    ],
+    "point_count": 4800
+  },
+  "sampling_provenance": {
+    "count": 4800,
+    "method": "PLY_INPUT_POINTS"
+  },
+  "source_frame_id": "PART_LOCAL",
+  "status": "REVIEW_REQUIRED",
+  "topology": "THROUGH_BORE_CANDIDATE_NOT_INDEPENDENTLY_VERIFIED",
+  "uncertainty": {
+    "reason": "NO_SPATIAL_BOOTSTRAP_OR_VISIBILITY_MAP",
+    "status": "UNKNOWN"
+  },
+  "warnings": [
+    "TOPOLOGY_REQUIRES_USER_CONFIRMATION",
+    "NO_INDEPENDENT_VISIBILITY_MAP"
+  ],
+  "source_sha256": "116ce9c4ae8a5d048076908890ca545229d1517bac82bc562f43d03cb015b83d",
+  "scale_mm_per_source_unit": 1.0,
+  "calibration_reference": "synthetic-reference",
+  "registration_sha256": "291c0506520a684b5fd736bb26308aff4925eaa84afb3300754bd158b9fd51dd",
+  "sha256": "63cbeec5f8f42beb852c408f42e42c16aaabbf4fb73b45fe3c790f72cd5d121f",
+  "revision": 4
+}

@@ -1,0 +1,63 @@
+{
+  "features": [
+    {
+      "id": "base",
+      "operation": "EXTRUDED_RECTANGLE",
+      "parameters": {
+        "height": "thickness",
+        "length": "length",
+        "width": "width"
+      }
+    },
+    {
+      "columns": 2,
+      "depends_on": [
+        "base"
+      ],
+      "depth_mode": "THROUGH",
+      "diameter": "hole_diameter",
+      "id": "holes",
+      "operation": "HOLE_PATTERN",
+      "pitch_x": "pitch_x",
+      "pitch_y": "pitch_y",
+      "rows": 2,
+      "target": "base"
+    }
+  ],
+  "frame_id": "PART_LOCAL",
+  "parameters": {
+    "hole_diameter": {
+      "locked": true,
+      "source": "USER_CONFIRMED",
+      "value": 5.000000000004624
+    },
+    "length": {
+      "locked": true,
+      "source": "USER_CONFIRMED",
+      "value": 80.00000000008788
+    },
+    "pitch_x": {
+      "locked": true,
+      "source": "USER_CONFIRMED",
+      "value": 59.99999999998957
+    },
+    "pitch_y": {
+      "locked": true,
+      "source": "USER_CONFIRMED",
+      "value": 19.999999999992905
+    },
+    "thickness": {
+      "locked": true,
+      "source": "USER_CONFIRMED",
+      "value": 5.0
+    },
+    "width": {
+      "locked": true,
+      "source": "USER_CONFIRMED",
+      "value": 40.000000000068425
+    }
+  },
+  "result_feature_id": "holes",
+  "schema_version": 1,
+  "units": "mm"
+}

@@ -1,0 +1,22 @@
+{
+  "mcp": {
+    "servers": {
+      "scan2cad": {
+        "type": "local",
+        "command": [
+          "C:\\Users\\Adam\\.local-ai-hub\\.venv\\Scripts\\python.exe",
+          "-m",
+          "scan2cad_recovery.mcp_server",
+          "--data-dir",
+          "C:\\Ostatní\\Scan2Cad\\.local-workspace"
+        ],
+        "cwd": "C:\\Ostatní\\Scan2Cad",
+        "environment": {
+          "SCAN2CAD_DATA_DIR": "C:\\Ostatní\\Scan2Cad\\.local-workspace",
+          "PYTHONPATH": "C:\\Ostatní\\Scan2Cad"
+        },
+        "codemode": false
+      }
+    }
+  }
+}

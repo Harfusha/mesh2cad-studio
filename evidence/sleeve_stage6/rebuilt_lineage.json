@@ -1,0 +1,22 @@
+{
+  "candidate_id": "cad-3766fdc6e8c2ee47d0b79297",
+  "changed_parameters": {
+    "outer_radius": 15.75
+  },
+  "family": "COAXIAL_THROUGH_BORE_SLEEVE",
+  "parent_candidate_id": "cad-244b79d681b404b4e8787ec2",
+  "parent_lineage_sha256": "178403e29273f4e1b1c286e1f6b5440b66bf91b2bdc76033ef0d90ae7014efa4",
+  "proposal_id": "proposal-8fb7810fd3298932ed5da67a",
+  "proposal_sha256": "63cbeec5f8f42beb852c408f42e42c16aaabbf4fb73b45fe3c790f72cd5d121f",
+  "registration_sha256": "291c0506520a684b5fd736bb26308aff4925eaa84afb3300754bd158b9fd51dd",
+  "relocked_parameters": [
+    "bore_radius",
+    "height",
+    "outer_radius"
+  ],
+  "schema_version": 1,
+  "source_asset_id": "asset-d6938e5af35607c82b0c7b7c",
+  "source_sha256": "116ce9c4ae8a5d048076908890ca545229d1517bac82bc562f43d03cb015b83d",
+  "status": "USER_CONFIRMED",
+  "validation_status": "INSUFFICIENT_DATA"
+}

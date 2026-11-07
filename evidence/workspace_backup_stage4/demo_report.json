@@ -1,0 +1,29 @@
+{
+  "archive_sha256": "6281144911fd5696f4fa7ae5a33b9ae2609166cebe1484d7c31ecf10fe95b8ef",
+  "archive_size_bytes": 88654,
+  "cad_approval": "SIMULATED_BY_TEST_HARNESS",
+  "cad_step_sha256": "79eed1a1ad28d54ba2ac39806ff01f64bf63fe235f7d9e5c056c15bc1f6f0685",
+  "calibration_confirmation": "SIMULATED_BY_TEST_HARNESS",
+  "design_step_sha256": "1c8c476e59d2c9dfc9d266083e799e40d775f24ec4120c8bb9f439eab19aed64",
+  "not_tested": [
+    "WINDOWS",
+    "PHYSICAL_SCANS",
+    "PRODUCTION_AI",
+    "SIGNED_BACKUP",
+    "ENCRYPTED_BACKUP"
+  ],
+  "projects": 2,
+  "restored_audit": {
+    "errors": [],
+    "project_count": 2,
+    "referenced_files": 16,
+    "status": "PASS",
+    "verified_files": 16,
+    "warnings": []
+  },
+  "scan_type": "SYNTHETIC_ONLY",
+  "source_sha256": "d8a93d59d0187f2b969c94bf19e0c025a292e9839a9a70286d75b058c801c60d",
+  "status": "PASS_SYNTHETIC_SOURCE_MODE",
+  "validation_status": "INSUFFICIENT_DATA",
+  "verified_file_count": 17
+}

@@ -1,0 +1,50 @@
+{
+  "product": "Scan2CAD Studio",
+  "status": "NOT_RELEASED",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "native_windows": false,
+  "runtime_module_imports": {
+    "cadquery": true,
+    "OCP": true,
+    "numpy": true,
+    "scipy": true,
+    "trimesh": true,
+    "fastapi": true,
+    "uvicorn": true,
+    "open3d": false
+  },
+  "runtime_executables": {
+    "cargo": false,
+    "rustc": false,
+    "node": true,
+    "npm": true,
+    "opencode": false,
+    "llama-server": false,
+    "nvidia-smi": false
+  },
+  "real_scan_acceptance_count": 0,
+  "required_real_scans": 15,
+  "gates": {
+    "GATE_2_WINDOWS_CAD_PACKAGING": {
+      "status": "BLOCKED",
+      "reason": "No verified frozen CadQuery/OCCT runtime and Tauri start/stop on clean Windows"
+    },
+    "GATE_3_DETERMINISTIC_PROTOTYPE": {
+      "status": "SOURCE_TESTED",
+      "reason": "Python PLY/OBJ/STL-to-STEP slice; source mode only, not original complete v10.0 repo"
+    },
+    "GATE_4_DETERMINISTIC_MVP": {
+      "status": "BLOCKED",
+      "reason": "Missing broad geometry/Feature Graph/constraint variants/complete desktop GUI"
+    },
+    "GATE_5_AI_OPENCODE": {
+      "status": "BLOCKED",
+      "reason": "No verified offline GGUF llama.cpp CUDA, OpenCode/ConPTY/MCP integration"
+    },
+    "GATE_6_RELEASE_V1": {
+      "status": "BLOCKED",
+      "reason": "No clean Windows NSIS installation, independent physical-scans acceptance (0/15), GPU and offline tests"
+    }
+  },
+  "note": "This report is a preflight assessment, not proof of target-platform compliance."
+}

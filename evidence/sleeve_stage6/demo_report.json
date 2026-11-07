@@ -1,0 +1,30 @@
+{
+  "status": "PASS_SYNTHETIC_ONLY",
+  "synthetic_points": 4800,
+  "source_sha256": "116ce9c4ae8a5d048076908890ca545229d1517bac82bc562f43d03cb015b83d",
+  "initial_parameters": {
+    "bore_radius": 5.999999999990863,
+    "height": 16.0,
+    "outer_radius": 14.999999999995637
+  },
+  "rebuilt_outer_radius_mm": 15.75,
+  "initial_volume_mm3": 9500.176184455142,
+  "rebuilt_volume_mm3": 10659.423873635833,
+  "formula": "pi*(outer_radius**2-bore_radius**2)*height",
+  "cad_status": "INSUFFICIENT_DATA",
+  "scale_and_frame_approval": "SIMULATED_TEST_HARNESS_NOT_A_HUMAN",
+  "cad_approval": "SIMULATED_TEST_HARNESS_NOT_A_HUMAN",
+  "raw_unchanged": true,
+  "project_revision": 6,
+  "immutable_cad_parent_id": "cad-244b79d681b404b4e8787ec2",
+  "rebuilt_cad_id": "cad-3766fdc6e8c2ee47d0b79297",
+  "snapshot_backup_restored_and_audited": true,
+  "backup_sha256": "1cf05168236706d9dc5ca7f5352422427b827ea7ece86b458960abd37ff4a4ae",
+  "unverified": [
+    "Windows native installer",
+    "physical scans",
+    "independent observability",
+    "AI OpenCode MCP GPU",
+    "full v10.0 feature coverage"
+  ]
+}

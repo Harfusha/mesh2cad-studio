@@ -1,0 +1,36 @@
+{
+  "family": "COAXIAL_THROUGH_BORE_SLEEVE",
+  "features": [
+    {
+      "axis": "Z",
+      "bore_depth_mode": "THROUGH",
+      "height": "height",
+      "id": "sleeve_profile",
+      "inner_radius": "bore_radius",
+      "operation": "REVOLVE",
+      "outer_radius": "outer_radius",
+      "profile": "ANNULAR_SECTION"
+    }
+  ],
+  "frame_id": "PART_LOCAL",
+  "parameters": {
+    "bore_radius": {
+      "locked": true,
+      "source": "USER_CONFIRMED",
+      "value": 5.999999999990863
+    },
+    "height": {
+      "locked": true,
+      "source": "USER_CONFIRMED",
+      "value": 16.0
+    },
+    "outer_radius": {
+      "locked": true,
+      "source": "USER_CONFIRMED",
+      "value": 14.999999999995637
+    }
+  },
+  "result_feature_id": "sleeve_profile",
+  "schema_version": 1,
+  "units": "mm"
+}

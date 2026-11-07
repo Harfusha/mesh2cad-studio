@@ -1,0 +1,105 @@
+{
+  "assembly_direction": "APPROACH_NEG_Z",
+  "assembly_sweep": {
+    "collisions": [
+      {
+        "min_swept_distance_mm": 0.0,
+        "name": "cable-during-assembly",
+        "reason": "FORBIDDEN_VOLUME_NEAR_OR_INTERSECTS_ASSEMBLY_SWEEP"
+      }
+    ],
+    "path_end_offset_z_mm": 0.0,
+    "path_start_offset_z_mm": 25.0,
+    "segments_checked": "EXACT_CONTINUOUS_AXIS_Z_AABB_SWEEP"
+  },
+  "calibration_reference": "SYNTHETIC_STANDARD",
+  "collision_result": "POSSIBLE_COLLISION",
+  "constraints": {
+    "clearance_mm": 0.3,
+    "forbidden_volumes": [
+      {
+        "max_xyz_mm": [
+          43.0,
+          1.0,
+          16.0
+        ],
+        "min_xyz_mm": [
+          42.0,
+          -1.0,
+          14.0
+        ],
+        "name": "cable-during-assembly"
+      }
+    ]
+  },
+  "contact_regions": [],
+  "design_proposal_id": "dprop-8fee87caf18ae3e870f68c8a",
+  "explicit_user_frame_confirmation": true,
+  "frame_id": "USER_CONFIRMED_PART_LOCAL",
+  "geometry": {
+    "assembly_travel_mm": 25.0,
+    "base_z_mm": 0.0,
+    "center_x_mm": 0.0,
+    "center_y_mm": 0.0,
+    "guard_height_mm": 8.0,
+    "hole_diameter_mm": 2.0,
+    "inner_length_mm": 80.6,
+    "inner_width_mm": 40.6,
+    "outer_length_mm": 88.6,
+    "outer_width_mm": 48.6,
+    "reference_envelope_lateral_clearance_mm": 0.29999999999999716,
+    "wall_mm": 4.0
+  },
+  "observed_points": 3986,
+  "reference_bbox_mm": {
+    "max": [
+      40.0,
+      20.0,
+      5.0
+    ],
+    "min": [
+      -40.0,
+      -20.0,
+      0.0
+    ]
+  },
+  "reference_surface_coverage": "UNKNOWN",
+  "revision": 5,
+  "scale_mm_per_source_unit": 1.0,
+  "schema_version": 1,
+  "sha256": "e18913a5b291be74fa6ef0913921e993a8901a2789d761b5c589988da246f4c4",
+  "source_asset_id": "asset-5c09fde34dc55703d27aa8cb",
+  "source_kind": "CALIBRATED_SCAN",
+  "source_sampling": {
+    "count": 3986,
+    "method": "PLY_INPUT_POINTS"
+  },
+  "source_sha256": "d8a93d59d0187f2b969c94bf19e0c025a292e9839a9a70286d75b058c801c60d",
+  "status": "REVIEW_REQUIRED",
+  "suggested_mounting_points": [
+    {
+      "x_mm": -42.3,
+      "y_mm": -22.3
+    },
+    {
+      "x_mm": -42.3,
+      "y_mm": 22.3
+    },
+    {
+      "x_mm": 42.3,
+      "y_mm": -22.3
+    },
+    {
+      "x_mm": 42.3,
+      "y_mm": 22.3
+    }
+  ],
+  "template": "NON_CONTACT_RECTANGULAR_GUARD_V1",
+  "warnings": [
+    "NO_INDEPENDENT_SURFACE_OBSERVABILITY",
+    "NO_CONTACT_REGIONS_SPECIFIED",
+    "MOUNTING_POINTS_ARE_UNVERIFIED_SUGGESTIONS",
+    "ONLY_AXIS_ALIGNED_VERTICAL_ASSEMBLY_PATH_SUPPORTED",
+    "NUMERIC_POLICY_UNAPPROVED"
+  ]
+}

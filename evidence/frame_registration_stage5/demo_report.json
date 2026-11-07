@@ -1,0 +1,27 @@
+{
+  "status": "PASS_SYNTHETIC_ONLY",
+  "points": 3986,
+  "source_sha256": "3bd15ee1e3884cc56d2c7d8384dbf6806e29f2dc686175981e9d02a2bcaec3b7",
+  "scale_confirmation": "SIMULATED_BY_TEST_HARNESS",
+  "frame_confirmation": "SIMULATED_BY_TEST_HARNESS",
+  "cad_confirmation": "SIMULATED_BY_TEST_HARNESS",
+  "frame_sha256": "8f93dbd3109255db57cabb65ef5cae21e485a2c4907340019122cc98b829c1f9",
+  "frame_id": "PART_LOCAL",
+  "source_frame_id": "SCAN_CALIBRATED",
+  "cad_volume_mm3": 15607.300918343033,
+  "guard_volume_mm3": 8168.2690350945895,
+  "cad_status": "INSUFFICIENT_DATA",
+  "design_status": "UNKNOWN_DUE_TO_INCOMPLETE_SCAN",
+  "solid_count": [
+    1,
+    1
+  ],
+  "backup_status": "CREATED",
+  "backup_restored_and_audited": true,
+  "untested": [
+    "physical scans",
+    "Windows Tauri installer",
+    "automated ICP",
+    "OpenCode/MCP/GPU"
+  ]
+}

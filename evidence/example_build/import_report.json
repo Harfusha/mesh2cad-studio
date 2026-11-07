@@ -1,0 +1,13 @@
+{
+  "status": "IMPORTED",
+  "source_sha256": "d8a93d59d0187f2b969c94bf19e0c025a292e9839a9a70286d75b058c801c60d",
+  "source_path": "synthetic_four_hole_plate.ply",
+  "point_count": 3986,
+  "scale_mm_per_source_unit": 1.0,
+  "scale_reference_id": "synthetic-reference",
+  "scale_status": "USER_CONFIRMED",
+  "sampling": {
+    "method": "PLY_INPUT_POINTS",
+    "count": 3986
+  }
+}

@@ -1,0 +1,90 @@
+[
+  {
+    "file": "test_api_flow.py",
+    "exit": 0,
+    "passed": 8,
+    "skipped": 0,
+    "elapsed_s": 11.9,
+    "summary": "8 passed in 8.42s"
+  },
+  {
+    "file": "test_atomic_store.py",
+    "exit": 0,
+    "passed": 3,
+    "skipped": 0,
+    "elapsed_s": 2.4,
+    "summary": "3 passed in 0.09s"
+  },
+  {
+    "file": "test_audit_recovery.py",
+    "exit": 0,
+    "passed": 7,
+    "skipped": 0,
+    "elapsed_s": 2.9,
+    "summary": "7 passed in 0.38s"
+  },
+  {
+    "file": "test_browser_gui.py",
+    "exit": 0,
+    "passed": 1,
+    "skipped": 0,
+    "elapsed_s": 18.7,
+    "summary": "1 passed in 15.17s"
+  },
+  {
+    "file": "test_geometry.py",
+    "exit": 0,
+    "passed": 5,
+    "skipped": 0,
+    "elapsed_s": 5.2,
+    "summary": "5 passed in 1.79s"
+  },
+  {
+    "file": "test_live_http.py",
+    "exit": 0,
+    "passed": 1,
+    "skipped": 0,
+    "elapsed_s": 6.7,
+    "summary": "1 passed in 4.20s"
+  },
+  {
+    "file": "test_mesh_cli.py",
+    "exit": 0,
+    "passed": 4,
+    "skipped": 0,
+    "elapsed_s": 13.3,
+    "summary": "4 passed in 9.19s"
+  },
+  {
+    "file": "test_multi_reference_calibration.py",
+    "exit": 0,
+    "passed": 6,
+    "skipped": 0,
+    "elapsed_s": 8.5,
+    "summary": "6 passed in 5.05s"
+  },
+  {
+    "file": "test_parametric_rebuild.py",
+    "exit": 0,
+    "passed": 5,
+    "skipped": 0,
+    "elapsed_s": 34.9,
+    "summary": "5 passed in 31.42s"
+  },
+  {
+    "file": "test_release_gate.py",
+    "exit": 0,
+    "passed": 1,
+    "skipped": 0,
+    "elapsed_s": 2.7,
+    "summary": "1 passed in 0.04s"
+  },
+  {
+    "file": "test_server_handshake.py",
+    "exit": 0,
+    "passed": 1,
+    "skipped": 0,
+    "elapsed_s": 3.4,
+    "summary": "1 passed in 0.96s"
+  }
+]

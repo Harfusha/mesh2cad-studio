@@ -1,0 +1,130 @@
+"""SQLite revision CAS and immutable project file ownership."""
+from __future__ import annotations
+from contextlib import contextmanager
+from pathlib import Path
+import hashlib,json,secrets,sqlite3,os,tempfile
+from datetime import datetime,timezone
+
+
+def utc():return datetime.now(timezone.utc).isoformat()
+def sha(data:bytes):return hashlib.sha256(data).hexdigest()
+def ident(prefix:str):return prefix+'-'+secrets.token_hex(12)
+
+class Conflict(ValueError):pass
+class Corrupt(ValueError):pass
+
+class Store:
+    def __init__(self,root:Path):
+        self.root=root.resolve();self.root.mkdir(parents=True,exist_ok=True)
+        self.db=self.root/'project.sqlite'
+        with self.connect() as c:
+            c.execute('PRAGMA journal_mode=WAL')
+            c.executescript('''
+            CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,kind TEXT NOT NULL,
+                relative_path TEXT NOT NULL,sha256 TEXT NOT NULL,original_name TEXT NOT NULL,created_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id));
+            CREATE TABLE IF NOT EXISTS calibrations(asset_id TEXT PRIMARY KEY REFERENCES assets(id),project_id TEXT NOT NULL REFERENCES projects(id),scale REAL NOT NULL,reference_id TEXT NOT NULL,created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS design_proposals(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,asset_id TEXT NOT NULL,relative_path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,source_sha256 TEXT NOT NULL,scale REAL NOT NULL,created_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id),FOREIGN KEY(asset_id) REFERENCES assets(id));
+            CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,asset_id TEXT NOT NULL,relative_path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,source_sha256 TEXT NOT NULL,scale REAL NOT NULL,created_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id),FOREIGN KEY(asset_id) REFERENCES assets(id));
+            CREATE TABLE IF NOT EXISTS registrations(asset_id TEXT PRIMARY KEY REFERENCES assets(id),id TEXT NOT NULL UNIQUE,
+                project_id TEXT NOT NULL REFERENCES projects(id),relative_path TEXT NOT NULL,sha256 TEXT NOT NULL,
+                source_sha256 TEXT NOT NULL,scale REAL NOT NULL,reference_id TEXT NOT NULL,created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,candidate_id TEXT NOT NULL,kind TEXT NOT NULL,relative_path TEXT NOT NULL,sha256 TEXT NOT NULL,created_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id));
+            CREATE TABLE IF NOT EXISTS events(sequence INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT NOT NULL,type TEXT NOT NULL,payload TEXT NOT NULL,created_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id));
+            CREATE INDEX IF NOT EXISTS idx_events_project_seq ON events(project_id,sequence);
+            CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id);
+            CREATE INDEX IF NOT EXISTS idx_artifacts_candidate ON artifacts(project_id,candidate_id);
+            ''')
+            # Backward-compatible additive migration; old calibrations remain
+            # identifiable as direct-scale entries with unknown uncertainty.
+            columns={r['name'] for r in c.execute('PRAGMA table_info(calibrations)')}
+            if 'evidence_json' not in columns:
+                c.execute("""ALTER TABLE calibrations ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '{"method":"USER_DIRECT_SCALE","uncertainty":"UNKNOWN"}'""")
+    @contextmanager
+    def connect(self):
+        c=sqlite3.connect(self.db,timeout=5)
+        c.row_factory=sqlite3.Row
+        c.execute('PRAGMA foreign_keys=ON');c.execute('PRAGMA busy_timeout=5000')
+        try:yield c; c.commit()
+        except: c.rollback(); raise
+        finally:c.close()
+    @contextmanager
+    def transaction(self):
+        # Reserve the SQLite write lock BEFORE checking expected_revision.
+        # Concurrent updates must fail via revision CAS, not SQLITE_BUSY.
+        with self.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            yield c
+
+    def project(self,c,id):
+        r=c.execute('SELECT * FROM projects WHERE id=?',(id,)).fetchone()
+        if r is None:raise KeyError('PROJECT_NOT_FOUND')
+        return dict(r)
+    def check(self,c,id,expected):
+        project=self.project(c,id)
+        if project['revision']!=expected:raise Conflict('PROJECT_REVISION_CONFLICT')
+        return project
+    def bump(self,c,id,rev):
+        result=c.execute('UPDATE projects SET revision=revision+1 WHERE id=? AND revision=?',(id,rev))
+        if result.rowcount!=1:raise Conflict('PROJECT_REVISION_CONFLICT')
+        return rev+1
+    def event(self,c,project_id,kind,detail):
+        c.execute('INSERT INTO events(project_id,type,payload,created_at) VALUES(?,?,?,?)',
+            (project_id,kind,json.dumps(detail,sort_keys=True),utc()))
+    def row(self,c,table,id,project_id):
+        if table not in ('assets','proposals','design_proposals','artifacts'):raise ValueError('BAD_TABLE')
+        item=c.execute(f'SELECT * FROM {table} WHERE id=? AND project_id=?',(id,project_id)).fetchone()
+        if item is None:raise KeyError('NOT_FOUND')
+        return dict(item)
+    def path(self,project_id,relative):
+        # Asset names and path components are *generated IDs*, not user-supplied paths.
+        import re
+        if not re.fullmatch(r'(?:raw/asset-[a-f0-9]{24}\.(?:ply|obj|stl)|registrations/reg-[a-f0-9]{24}\.json|proposals/proposal-[a-f0-9]{24}\.json|design_proposals/dprop-[a-f0-9]{24}\.json|designs/design-[a-f0-9]{24}/(?:guard\.step|guard\.stl|guard\.py|design\.cad\.json|collision_report\.json|design\.lineage\.json)|cad/cad-[a-f0-9]{24}/(?:model\.step|model\.stl|model\.cad\.json|model\.py|validation\.json|lineage\.json))',relative):
+            raise Corrupt('UNSAFE_STORED_PATH')
+        if not re.fullmatch(r'project-[a-f0-9]{24}',project_id):raise Corrupt('UNSAFE_PROJECT_ID')
+        root=self.root/'project_files'/project_id
+        target=root/relative
+        current=self.root
+        for part in target.relative_to(self.root).parts:
+            current=current/part
+            if current.is_symlink():raise Corrupt('SYMLINKED_WORKSPACE_PATH')
+        if not target.resolve(strict=False).is_relative_to(root.resolve(strict=False)):
+            raise Corrupt('UNSAFE_WORKSPACE_ESCAPE')
+        return target
+    def read_checked(self,project_id,relative,digest):
+        path=self.path(project_id,relative)
+        if not path.is_file():raise Corrupt('REFERENCED_FILE_MISSING')
+        # An externally modified project file must not trigger an unbounded
+        # read into the API's address space before SHA verification.
+        ceiling=25_000_000 if relative.startswith('raw/') else 10_000_000
+        with path.open('rb') as f:raw=f.read(ceiling+1)
+        if len(raw)>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
+        if sha(raw)!=digest:raise Corrupt('REFERENCED_FILE_HASH_MISMATCH')
+        return raw
+    def publish(self,project_id,relative,raw):
+        # Write a private same-filesystem temporary file first, fsync, then
+        # link it into the final *unique* name (no accidental overwrite).
+        # A crash before publication cannot expose a partial final artifact.
+        # An orphan temp/link after an abrupt power loss is reported by audit.
+        path=self.path(project_id,relative)
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path=self.path(project_id,relative)  # recheck after directory creation
+        ceiling=25_000_000 if relative.startswith('raw/') else 10_000_000
+        if len(raw)>ceiling:raise Corrupt('ARTIFACT_SIZE_LIMIT')
+        fd,staged=tempfile.mkstemp(prefix='.s2c-pending-',dir=path.parent)
+        try:
+            with os.fdopen(fd,'wb') as f:
+                f.write(raw);f.flush();os.fsync(f.fileno())
+            # NTFS hardlinks need target and stage on the same filesystem.
+            # Link must FAIL rather than replace an existing destination.
+            os.link(staged,path)
+        finally:
+            Path(staged).unlink(missing_ok=True)
+        return sha(raw)

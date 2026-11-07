@@ -1,0 +1,11 @@
+{
+  "status": "INSUFFICIENT_DATA",
+  "reason": "OBSERVABILITY_MASK_NOT_AVAILABLE",
+  "brep_valid": true,
+  "solids": 1,
+  "step_roundtrip": true,
+  "volume_mm3": 17168.031010129678,
+  "expected_analytic_volume_mm3": 17168.031010129678,
+  "critical_feature_count": 4,
+  "not_metrological_certification": true
+}

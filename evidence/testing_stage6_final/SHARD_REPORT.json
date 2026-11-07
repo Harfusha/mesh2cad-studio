@@ -1,0 +1,216 @@
+{
+  "failed": 0,
+  "files": [
+    {
+      "elapsed_seconds": 3.17,
+      "failed": 0,
+      "final_line": "3 passed in 0.98s",
+      "passed": 3,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_analysis_worker_isolation.py"
+    },
+    {
+      "elapsed_seconds": 11.39,
+      "failed": 0,
+      "final_line": "8 passed in 8.35s",
+      "passed": 8,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_api_flow.py"
+    },
+    {
+      "elapsed_seconds": 2.05,
+      "failed": 0,
+      "final_line": "3 passed in 0.07s",
+      "passed": 3,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_atomic_store.py"
+    },
+    {
+      "elapsed_seconds": 3.82,
+      "failed": 0,
+      "final_line": "7 passed in 1.74s",
+      "passed": 7,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_audit_recovery.py"
+    },
+    {
+      "elapsed_seconds": 4.96,
+      "failed": 0,
+      "final_line": "1 passed in 2.91s",
+      "passed": 1,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_backup_browser_gui.py"
+    },
+    {
+      "elapsed_seconds": 18.15,
+      "failed": 0,
+      "final_line": "1 passed in 15.01s",
+      "passed": 1,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_browser_gui.py"
+    },
+    {
+      "elapsed_seconds": 17.43,
+      "failed": 0,
+      "final_line": "11 passed in 13.95s",
+      "passed": 11,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_design_around.py"
+    },
+    {
+      "elapsed_seconds": 10.43,
+      "failed": 0,
+      "final_line": "1 passed in 7.36s",
+      "passed": 1,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_design_browser_gui.py"
+    },
+    {
+      "elapsed_seconds": 9.1,
+      "failed": 0,
+      "final_line": "1 passed in 6.08s",
+      "passed": 1,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_design_live_http.py"
+    },
+    {
+      "elapsed_seconds": 10.85,
+      "failed": 0,
+      "final_line": "1 passed in 7.73s",
+      "passed": 1,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_frame_browser_gui.py"
+    },
+    {
+      "elapsed_seconds": 21.81,
+      "failed": 0,
+      "final_line": "13 passed in 18.69s",
+      "passed": 13,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_frame_registration.py"
+    },
+    {
+      "elapsed_seconds": 4.52,
+      "failed": 0,
+      "final_line": "5 passed in 1.43s",
+      "passed": 5,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_geometry.py"
+    },
+    {
+      "elapsed_seconds": 6.31,
+      "failed": 0,
+      "final_line": "1 passed in 4.35s",
+      "passed": 1,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_live_http.py"
+    },
+    {
+      "elapsed_seconds": 10.58,
+      "failed": 0,
+      "final_line": "4 passed in 7.25s",
+      "passed": 4,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_mesh_cli.py"
+    },
+    {
+      "elapsed_seconds": 8.12,
+      "failed": 0,
+      "final_line": "6 passed in 4.98s",
+      "passed": 6,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_multi_reference_calibration.py"
+    },
+    {
+      "elapsed_seconds": 36.74,
+      "failed": 0,
+      "final_line": "5 passed in 33.54s",
+      "passed": 5,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_parametric_rebuild.py"
+    },
+    {
+      "elapsed_seconds": 2.31,
+      "failed": 0,
+      "final_line": "1 passed in 0.04s",
+      "passed": 1,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_release_gate.py"
+    },
+    {
+      "elapsed_seconds": 4.62,
+      "failed": 0,
+      "final_line": "5 passed in 2.10s",
+      "passed": 5,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_scan_preview.py"
+    },
+    {
+      "elapsed_seconds": 2.91,
+      "failed": 0,
+      "final_line": "1 passed in 0.82s",
+      "passed": 1,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_server_handshake.py"
+    },
+    {
+      "elapsed_seconds": 11.1,
+      "failed": 0,
+      "final_line": "1 passed in 9.01s",
+      "passed": 1,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_sleeve_browser_gui.py"
+    },
+    {
+      "elapsed_seconds": 21.68,
+      "failed": 0,
+      "final_line": "13 passed in 18.72s",
+      "passed": 13,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_sleeve_reconstruction.py"
+    },
+    {
+      "elapsed_seconds": 9.57,
+      "failed": 0,
+      "final_line": "13 passed in 7.48s",
+      "passed": 13,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_workspace_backup.py"
+    },
+    {
+      "elapsed_seconds": 2.18,
+      "failed": 0,
+      "final_line": "2 passed in 0.18s",
+      "passed": 2,
+      "return_code": 0,
+      "skipped": 0,
+      "test_file": "test_workspace_backup_http.py"
+    }
+  ],
+  "method": "INDIVIDUAL_COMPLETE_PYTEST_PROCESSES_NOT_MONOLITHIC_CI",
+  "passed": 107,
+  "skipped": 0,
+  "status": "PASS"
+}

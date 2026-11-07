@@ -1,0 +1,15 @@
+test_api_flow.py 8 PASS 0 SKIP 0 FAIL
+test_atomic_store.py 3 PASS 0 SKIP 0 FAIL
+test_audit_recovery.py 7 PASS 0 SKIP 0 FAIL
+test_browser_gui.py 1 PASS 0 SKIP 0 FAIL
+test_design_around.py 11 PASS 0 SKIP 0 FAIL
+test_design_browser_gui.py 1 PASS 0 SKIP 0 FAIL
+test_design_live_http.py 1 PASS 0 SKIP 0 FAIL
+test_geometry.py 5 PASS 0 SKIP 0 FAIL
+test_live_http.py 1 PASS 0 SKIP 0 FAIL
+test_mesh_cli.py 4 PASS 0 SKIP 0 FAIL
+test_multi_reference_calibration.py 6 PASS 0 SKIP 0 FAIL
+test_parametric_rebuild.py 5 PASS 0 SKIP 0 FAIL
+test_release_gate.py 1 PASS 0 SKIP 0 FAIL
+test_server_handshake.py 1 PASS 0 SKIP 0 FAIL
+FINAL {"status": "PASS", "passed": 55, "skipped": 0, "failed": 0}

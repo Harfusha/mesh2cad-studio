@@ -1,0 +1,81 @@
+{
+  "status": "REVIEW_REQUIRED",
+  "frame_id": "PART_LOCAL",
+  "family": "PLATE_FOUR_HOLES",
+  "parameters": {
+    "length": 80.0,
+    "width": 40.0,
+    "thickness": 5.0,
+    "hole_diameter": 5.000000000009979,
+    "pitch_x": 59.99999999999987,
+    "pitch_y": 20.000000000000338
+  },
+  "parameter_origin": {
+    "length": "MEASURED",
+    "width": "MEASURED",
+    "thickness": "MEASURED",
+    "hole_diameter": "MEASURED",
+    "pitch_x": "MEASURED",
+    "pitch_y": "MEASURED"
+  },
+  "topology": "FOUR_THROUGH_HOLES_HYPOTHESIS",
+  "warnings": [
+    "PATTERN_TOPOLOGY_REQUIRES_USER_CONFIRMATION",
+    "NO_INDEPENDENT_VISIBILITY_MAP"
+  ],
+  "quality": {
+    "hole_circles": [
+      {
+        "cx": -29.999999999999932,
+        "cy": -10.000000000000178,
+        "radius": 2.5000000000049623,
+        "rms": 2.5633660207252076e-11,
+        "p95": 4.467848313538525e-11,
+        "angular_coverage_deg": 354.37499999857215,
+        "axial_coverage_mm": 2.5,
+        "sample_count": 320
+      },
+      {
+        "cx": 29.999999999999943,
+        "cy": -10.00000000000017,
+        "radius": 2.500000000005025,
+        "rms": 2.5633330725649042e-11,
+        "p95": 4.473266201898696e-11,
+        "angular_coverage_deg": 354.37499999857215,
+        "axial_coverage_mm": 2.5,
+        "sample_count": 320
+      },
+      {
+        "cx": 29.99999999999994,
+        "cy": 10.00000000000015,
+        "radius": 2.5000000000049853,
+        "rms": 2.5633422283673453e-11,
+        "p95": 4.4702908041927e-11,
+        "angular_coverage_deg": 354.3749999985722,
+        "axial_coverage_mm": 2.5,
+        "sample_count": 320
+      },
+      {
+        "cx": -29.99999999999993,
+        "cy": 10.000000000000178,
+        "radius": 2.5000000000049853,
+        "rms": 2.563354943468513e-11,
+        "p95": 4.4704684398766403e-11,
+        "angular_coverage_deg": 354.37499999857215,
+        "axial_coverage_mm": 2.5,
+        "sample_count": 320
+      }
+    ],
+    "point_count": 3986,
+    "bounds_min_mm": [
+      -40.0,
+      -20.0,
+      0.0
+    ],
+    "bounds_max_mm": [
+      40.0,
+      20.0,
+      5.0
+    ]
+  }
+}
