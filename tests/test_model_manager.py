@@ -54,6 +54,20 @@ def test_hypothesis_generator():
     assert hyps[0]["confidence"] == 0.95
 
 
+def test_hypothesis_generator_does_not_invent_family_without_observations():
+    assert HypothesisGenerator.generate_hypotheses([]) == []
+    assert HypothesisGenerator.generate_hypotheses([{"type": "UNRELATED"}]) == []
+
+
+def test_hypothesis_generator_keeps_missing_confidence_unknown():
+    hypotheses = HypothesisGenerator.generate_hypotheses([
+        {"type": "DETECTED_FAMILY", "family": "PLATE_FOUR_HOLES", "details": {"length": 80}},
+    ])
+
+    assert len(hypotheses) == 1
+    assert hypotheses[0]["confidence"] is None
+
+
 def test_cad_ir_generator():
     ir_plate = CadIrGenerator.generate_ir("PLATE_FOUR_HOLES", {"length": 80, "width": 40, "thickness": 5, "hole_diameter": 5, "pitch_x": 50, "pitch_y": 24})
     assert ir_plate["family"] == "PLATE_FOUR_HOLES"
@@ -77,6 +91,27 @@ def test_repair_loop():
     bad_sleeve = {"outer_radius": 10.0, "bore_radius": 12.0, "height": 15.0}
     repaired_s = RepairLoop.repair_parameters("COAXIAL_THROUGH_BORE_SLEEVE", bad_sleeve)
     assert repaired_s["repaired_parameters"]["bore_radius"] < repaired_s["repaired_parameters"]["outer_radius"]
+
+
+def test_repair_loop_never_fills_missing_dimensions_from_defaults():
+    incomplete = {"length": 80.0}
+
+    repaired = RepairLoop.repair_parameters("PLATE_FOUR_HOLES", incomplete)
+
+    assert repaired["status"] == "NEEDS_USER_INPUT"
+    assert repaired["missing_parameters"] == [
+        "width", "thickness", "hole_diameter", "pitch_x", "pitch_y",
+    ]
+    assert repaired["repaired_parameters"] == incomplete
+    assert repaired["corrections_made"] == []
+
+
+def test_repair_loop_rejects_unsupported_family_without_plate_fallback():
+    repaired = RepairLoop.repair_parameters("UNKNOWN_FAMILY", {"length": 80.0})
+
+    assert repaired["status"] == "UNSUPPORTED_FAMILY"
+    assert repaired["repaired_parameters"] == {"length": 80.0}
+    assert repaired["corrections_made"] == []
 
 
 def test_model_registry_probe_and_query():

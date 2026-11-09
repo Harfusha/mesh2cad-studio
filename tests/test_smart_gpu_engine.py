@@ -10,9 +10,129 @@ from scan2cad_recovery.gpu_pointcloud import GPUPointCloud, get_torch_device
 from scan2cad_recovery.gpu_ransac import GPUMultiPrimitiveRANSAC
 from scan2cad_recovery.gpu_metrology import GPUMetrologyInspector
 from scan2cad_recovery.vision_assistant import VisionDesignAssistant, snap_to_nominal_dimension
-from scan2cad_recovery.smart_cad_engine import SmartGPUEngine, HAS_OCP
+from scan2cad_recovery.smart_cad_engine import SmartGPUEngine, HAS_OCP, sample_analysis_points, validate_step_roundtrip, mesh_surface_topology
 
 FANDISK = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans" / "fandisk.ply"
+
+
+def test_open_mesh_is_not_eligible_for_solid():
+    import trimesh
+    box = trimesh.creation.box()
+    closed = mesh_surface_topology(box.vertices, box.faces)
+    opened = mesh_surface_topology(box.vertices, box.faces[:-1])
+    assert closed["can_form_solid"] is True
+    assert closed["boundary_edges"] == 0
+    assert opened["can_form_solid"] is False
+    assert opened["boundary_edges"] == 3
+    assert len(opened["boundary_preview_mm"]) == 3
+    assert all(len(point) == 3 for point in opened["boundary_preview_mm"])
+
+
+def test_point_cloud_does_not_invent_a_convex_solid(tmp_path):
+    import trimesh
+    points = np.array([[0,0,0], [5,0,0], [0,5,0], [0,0,5], [5,5,5]], dtype=float)
+    source = tmp_path / 'points.ply'
+    trimesh.points.PointCloud(points).export(source)
+    out = tmp_path / 'out'
+    result = SmartGPUEngine(device=torch.device('cpu')).process_and_reconstruct(source, out)
+    assert result['status'] == 'SURFACE_TOPOLOGY_REQUIRED'
+    assert result['question']
+    assert not (out / 'model.step').exists()
+
+
+def test_api_point_cloud_explains_missing_surface(fixture_client):
+    import trimesh
+    client, root = fixture_client
+    pid = client.post('/api/v1/projects', json={'name':'Points'}).json()['id']
+    cloud = trimesh.points.PointCloud(trimesh.creation.icosphere(subdivisions=2).vertices).export(file_type='ply')
+    upload = client.post(f'/api/v1/projects/{pid}/upload?expected_revision=0&filename=points.ply',
+                         content=cloud, headers={'Content-Type':'application/octet-stream'})
+    aid = upload.json()['asset_id']
+    cal = client.post(f'/api/v1/projects/{pid}/calibrate', json={
+        'expected_revision':1, 'asset_id':aid, 'scale_mm_per_source_unit':1.,
+        'reference_id':'scanner units', 'user_confirmed':True})
+    assert cal.status_code == 200
+    response = client.post(f'/api/v1/projects/{pid}/smart-gpu/reconstruct', json={
+        'expected_revision':2, 'asset_id':aid, 'user_confirmed':True})
+    assert response.status_code == 422
+    assert response.json()['detail']['code'] == 'SURFACE_TOPOLOGY_REQUIRED'
+    from scan2cad_recovery.store import Store
+    with Store(root).connect() as connection:
+        assert connection.execute('SELECT COUNT(*) FROM artifacts WHERE project_id=?',(pid,)).fetchone()[0] == 0
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for STEP export")
+def test_step_roundtrip_rejects_corrupt_nonempty_file(tmp_path):
+    import cadquery as cq
+    valid = tmp_path / "valid.step"
+    broken = tmp_path / "broken.step"
+    cq.Workplane("XY").box(4, 5, 6).val().exportStep(str(valid))
+    broken.write_text("not a STEP model", encoding="utf-8")
+    assert validate_step_roundtrip(valid) is True
+    assert validate_step_roundtrip(broken) is False
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for STEP export")
+def test_step_roundtrip_rejects_multiple_solids_and_loose_faces(tmp_path):
+    import cadquery as cq
+    first = cq.Workplane("XY").box(4, 5, 6).val()
+    second = cq.Workplane("XY").transformed(offset=(20, 0, 0)).box(2, 2, 2).val()
+    loose_face = cq.Workplane("XY").transformed(offset=(40, 0, 0)).rect(2, 2).val()
+    loose_face = cq.Face.makeFromWires(loose_face)
+    for name, shapes in (("multiple", [first, second]), ("loose", [first, loose_face])):
+        path = tmp_path / (name + ".step")
+        cq.Compound.makeCompound(shapes).exportStep(str(path))
+        assert validate_step_roundtrip(path) is False
+
+
+def test_analysis_point_sample_is_bounded_and_repeatable():
+    points = np.arange(30_000 * 3, dtype=np.float64).reshape(30_000, 3)
+
+    first = sample_analysis_points(points, max_points=4_096, seed=12345)
+    second = sample_analysis_points(points, max_points=4_096, seed=12345)
+
+    assert first.shape == (4_096, 3)
+    assert np.array_equal(first, second)
+    assert len(np.unique(first[:, 0])) == 4_096
+
+
+def test_multi_primitive_segmentation_uses_requested_candidate_budget(monkeypatch):
+    ransac = GPUMultiPrimitiveRANSAC(device=torch.device("cpu"))
+    observed = []
+
+    def record_fit(points, normals=None, *, num_candidates=None, **kwargs):
+        observed.append(num_candidates)
+        return None
+
+    monkeypatch.setattr(ransac, "fit_plane_batch", record_fit)
+    monkeypatch.setattr(ransac, "fit_cylinder_batch", record_fit)
+    monkeypatch.setattr(ransac, "fit_sphere_batch", record_fit)
+
+    result = ransac.segment_all_primitives(
+        torch.zeros((256, 3)),
+        torch.zeros((256, 3)),
+        min_inliers=8,
+        max_primitives=1,
+        num_candidates=64,
+    )
+
+    assert result == []
+    assert observed == [64, 64, 32]
+
+
+def test_multi_primitive_segmentation_keeps_positional_distance_threshold(monkeypatch):
+    ransac = GPUMultiPrimitiveRANSAC(device=torch.device("cpu"))
+    thresholds = []
+
+    def record_fit(points, normals=None, **kwargs):
+        thresholds.append(kwargs["dist_thresh"])
+        return None
+
+    monkeypatch.setattr(ransac, "fit_plane_batch", record_fit)
+    monkeypatch.setattr(ransac, "fit_cylinder_batch", record_fit)
+    monkeypatch.setattr(ransac, "fit_sphere_batch", record_fit)
+    ransac.segment_all_primitives(torch.zeros((256, 3)), None, 8, 1, 0.25)
+    assert thresholds == [0.25, 0.25, 0.25]
 
 
 def test_gpu_pointcloud_processing():
@@ -72,6 +192,35 @@ def test_gpu_ransac_plane_and_cylinder():
     assert abs(cyl["radius"] - 10.0) < 0.5
 
 
+def test_cylinder_fit_avoids_per_candidate_syncs_for_realistic_cloud(monkeypatch):
+    device = get_torch_device()
+    ransac = GPUMultiPrimitiveRANSAC(device=device)
+    theta = np.linspace(0, 2 * np.pi, 120, endpoint=False, dtype=np.float32)
+    z = np.linspace(0, 70, 100, dtype=np.float32)
+    grid_theta, grid_z = np.meshgrid(theta, z)
+    flat_theta = grid_theta.ravel()
+    points = np.stack((10 * np.cos(flat_theta), 10 * np.sin(flat_theta), grid_z.ravel()), axis=1)
+    normals = np.stack((np.cos(flat_theta), np.sin(flat_theta), np.zeros_like(flat_theta)), axis=1)
+    tensor_points = torch.from_numpy(points.astype(np.float32)).to(device)
+    tensor_normals = torch.from_numpy(normals.astype(np.float32)).to(device)
+
+    original_item = torch.Tensor.item
+    item_calls = 0
+
+    def count_item(tensor):
+        nonlocal item_calls
+        item_calls += 1
+        return original_item(tensor)
+
+    monkeypatch.setattr(torch.Tensor, "item", count_item)
+    result = ransac.fit_cylinder_batch(tensor_points, tensor_normals, dist_thresh=0.2)
+
+    assert result is not None
+    assert result["inlier_count"] == 12_000
+    assert result["radius"] == pytest.approx(10.0, abs=0.1)
+    assert item_calls <= 20
+
+
 def test_vision_assistant_nominal_snapping():
     assert snap_to_nominal_dimension(19.96) == 20.0
     assert snap_to_nominal_dimension(4.98) == 5.0
@@ -102,10 +251,13 @@ def test_gpu_metrology_inspector(tmp_path):
     scan_p = np.array([[0, 0, 0.02], [5, 5, 0.02], [-5, -5, 0.02]], dtype=np.float32)
 
     res = inspector.compute_deviation(scan_p, cad_v, cad_f)
-    assert res["status"] == "CMM_INSPECTED_SUCCESS"
+    assert res["status"] == "DEVIATION_ESTIMATE"
+    assert res["result_kind"] == "GEOMETRIC_DEVIATION_ESTIMATE"
+    assert res["calibrated"] is False
+    assert res["certified"] is False
+    assert res["metrological_grade"] is None
     assert res["rms_deviation_mm"] < 0.05
     assert res["within_tolerance_50um_percent"] == 100.0
-    assert "GRADE_A" in res["metrological_grade"]
 
     ply_path = tmp_path / "test_heatmap.ply"
     inspector.export_colored_deviation_ply(scan_p, res["colors_rgb"], ply_path)
@@ -133,5 +285,118 @@ def test_smart_gpu_pipeline_fandisk(tmp_path):
 
     dev_data = json.loads((out / "deviation_report.json").read_text(encoding="utf-8"))
     assert "rms_deviation_mm" in dev_data
-    assert "metrological_grade" in dev_data
+    assert dev_data["metrological_grade"] is None
+    assert dev_data["calibrated"] is False
+    assert dev_data["certified"] is False
     assert dev_data["point_count"] > 0
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for STEP export")
+def test_api_open_surface_reports_reason_without_publishing(fixture_client, monkeypatch):
+    if not FANDISK.is_file():
+        pytest.skip("Fandisk scan fixture not downloaded")
+    client, root = fixture_client
+    pid = client.post('/api/v1/projects', json={'name': 'Open surface'}).json()['id']
+    upload = client.post(f'/api/v1/projects/{pid}/upload?expected_revision=0&filename=fandisk.ply',
+                         content=FANDISK.read_bytes(), headers={'Content-Type': 'application/octet-stream'})
+    aid = upload.json()['asset_id']
+    cal = client.post(f'/api/v1/projects/{pid}/calibrate', json={
+        'expected_revision': 1, 'asset_id': aid, 'scale_mm_per_source_unit': 1.0,
+        'reference_id': 'measured reference', 'user_confirmed': True})
+    assert cal.status_code == 200
+
+    class OpenEngine:
+        def process_and_reconstruct(self, source, output, **kwargs):
+            output.mkdir(parents=True)
+            (output / 'validation.json').write_text(json.dumps({'surface_topology': {'boundary_edges': 12, 'boundary_preview_mm': [[1, 2, 3]]}}))
+            return {'status': 'OPEN_SURFACE'}
+
+    monkeypatch.setattr('scan2cad_recovery.smart_cad_engine.SmartGPUEngine', OpenEngine)
+    response = client.post(f'/api/v1/projects/{pid}/smart-gpu/reconstruct', json={
+        'expected_revision': 2, 'asset_id': aid, 'user_confirmed': True})
+    assert response.status_code == 422
+    assert response.json()['detail']['code'] == 'OPEN_SURFACE'
+    assert response.json()['detail']['surface_topology']['boundary_edges'] == 12
+    assert response.json()['detail']['surface_topology']['boundary_preview_mm'] == [[1, 2, 3]]
+    assert response.json()['detail']['scale_mm_per_source_unit'] == 1.0
+    from scan2cad_recovery.store import Store
+    with Store(root).connect() as connection:
+        assert connection.execute('SELECT revision FROM projects WHERE id=?', (pid,)).fetchone()['revision'] == 2
+        assert connection.execute('SELECT COUNT(*) FROM artifacts WHERE project_id=?', (pid,)).fetchone()[0] == 0
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for STEP export")
+def test_api_smart_gpu_reconstruct_endpoint(fixture_client):
+    if not FANDISK.is_file():
+        pytest.skip("Fandisk scan fixture not downloaded")
+
+    client, root = fixture_client
+    # 1. Create project
+    proj_resp = client.post("/api/v1/projects", json={"name": "Smart GPU API Test"})
+    assert proj_resp.status_code == 201, proj_resp.text
+    pid = proj_resp.json()["id"]
+
+    # 2. Upload real fandisk PLY
+    upload_resp = client.post(
+        f"/api/v1/projects/{pid}/upload?expected_revision=0&filename=fandisk.ply",
+        content=FANDISK.read_bytes(),
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    assert upload_resp.status_code == 201, upload_resp.text
+    aid = upload_resp.json()["asset_id"]
+
+    # 3. Calibrate
+    cal_resp = client.post(
+        f"/api/v1/projects/{pid}/calibrate",
+        json={
+            "expected_revision": 1,
+            "asset_id": aid,
+            "scale_mm_per_source_unit": 1.0,
+            "reference_id": "fandisk-mm-direct",
+            "user_confirmed": True,
+        },
+    )
+    assert cal_resp.status_code == 200, cal_resp.text
+
+    # 4. Trigger Smart GPU Reconstruction & Metrology
+    smart_resp = client.post(
+        f"/api/v1/projects/{pid}/smart-gpu/reconstruct",
+        json={
+            "expected_revision": 2,
+            "asset_id": aid,
+            "user_confirmed": True,
+            "enable_design_intent": True,
+        },
+    )
+    assert smart_resp.status_code == 201, smart_resp.text
+    data = smart_resp.json()
+    assert "candidate_id" in data
+    assert "model.step" in data["artifacts"]
+    assert "model.stl" in data["artifacts"]
+    assert "deviation_heatmap.ply" in data["artifacts"]
+    assert "metrology" in data
+    assert "metrological_grade" in data["metrology"]
+
+    # 5. Download STEP and Heatmap artifacts
+    step_resp = client.get(data["artifacts"]["model.step"]["url"])
+    assert step_resp.status_code == 200
+    assert len(step_resp.content) > 10_000
+
+    heatmap_resp = client.get(data["artifacts"]["deviation_heatmap.ply"]["url"])
+    assert heatmap_resp.status_code == 200
+    assert len(heatmap_resp.content) > 5_000
+
+    # 6. Test all-in-one ZIP bundle export
+    cid = data["candidate_id"]
+    zip_resp = client.get(f"/api/v1/projects/{pid}/cad/candidates/{cid}/bundle.zip")
+    assert zip_resp.status_code == 200
+    assert zip_resp.headers["content-type"] == "application/zip"
+    import io, zipfile
+    with zipfile.ZipFile(io.BytesIO(zip_resp.content)) as zf:
+        namelist = zf.namelist()
+        assert "model.step" in namelist
+        assert "model.stl" in namelist
+        assert "model.cad.json" in namelist
+        assert "deviation_report.json" in namelist
+        assert "deviation_heatmap.ply" in namelist
+        assert zf.getinfo("model.step").file_size > 10_000

@@ -27,7 +27,6 @@ class Calibrate(Strict):
             raise ValueError('NON_FINITE_SCALE')
         return v
 
-
 class Analyze(Strict):
     expected_revision: int = Field(ge=0)
     asset_id: str
@@ -110,6 +109,13 @@ class ApprovedGeneralArbitrary(Strict):
     def finite(cls, v: float):
         if not math.isfinite(v): raise ValueError('NON_FINITE_PARAMETER')
         return v
+
+
+class SmartGpuReconstructRequest(Strict):
+    expected_revision: int = Field(ge=0)
+    asset_id: str
+    user_confirmed: bool = True
+    enable_design_intent: bool = True
 
 
 class RebuildPlate(Strict):
@@ -203,6 +209,13 @@ def validate_bracket_dimensions(p: dict):
 
 class AiInterpretRequest(Strict):
     text: str = Field(min_length=1, max_length=2000)
+
+
+class AiCopilotRequest(Strict):
+    message: str = Field(min_length=1, max_length=4000)
+    candidate_id: str | None = None
+    asset_id: str | None = None
+    expected_revision: int | None = None
 
 
 class AiHypothesesRequest(Strict):

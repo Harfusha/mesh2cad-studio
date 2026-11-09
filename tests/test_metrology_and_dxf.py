@@ -60,11 +60,13 @@ def test_iso_evaluation_and_html_certificate():
     assert eval_coarse["features"]["length"]["passes"]["m"] is False
     assert eval_coarse["achieved_class"] in ("c", "v", "FAILED")
 
-    # Generate HTML certificate
+    # The generated comparison report must not claim physical CMM inspection.
     html = generate_html_certificate("part-123", "PLATE_FOUR_HOLES", eval_fine)
     assert "<!DOCTYPE html>" in html
-    assert "INSPECTION CERTIFICATE" in html
+    assert "KONTROLA ROZMĚRŮ" in html
     assert "ISO 2768" in html
+    assert "nikoli o fyzické měření nebo ISO certifikát" in html
+    assert "Zeiss Contura" not in html
     assert "part-123" in html
     assert "PLATE_FOUR_HOLES" in html
 
@@ -129,7 +131,9 @@ def test_cli_dxf_and_report_html_flags(tmp_path):
     assert (target / "model.step").is_file()
     assert (target / "model.dxf").is_file()
     assert (target / "metrology_certificate.html").is_file()
-    assert "INSPECTION CERTIFICATE" in (target / "metrology_certificate.html").read_text(encoding="utf-8")
+    report = (target / "metrology_certificate.html").read_text(encoding="utf-8")
+    assert "KONTROLA ROZMĚRŮ" in report
+    assert "nikoli o fyzické měření nebo ISO certifikát" in report
 
 
 def test_api_dxf_and_metrology_endpoints(fixture_client):
@@ -156,9 +160,10 @@ def test_api_dxf_and_metrology_endpoints(fixture_client):
     assert "SECTION" in r_dxf.text
     assert "OUTLINE" in r_dxf.text
 
-    # Test GET /metrology/certificate
+    # Endpoint returns a computed review, not a fabricated CMM certificate.
     r_cert = client.get(f"{base}/metrology/certificate")
     assert r_cert.status_code == 200
     assert "text/html" in r_cert.headers["content-type"]
-    assert "INSPECTION CERTIFICATE" in r_cert.text
+    assert "KONTROLA ROZMĚRŮ" in r_cert.text
     assert "ISO 2768" in r_cert.text
+    assert "nikoli o fyzické měření nebo ISO certifikát" in r_cert.text

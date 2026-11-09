@@ -1,0 +1,198 @@
+from __future__ import annotations
+
+import numpy as np
+import trimesh
+import pytest
+from pathlib import Path
+
+from scan2cad_recovery import general_reconstruction as reconstruction
+from scan2cad_recovery import gpu_implicit
+
+
+def test_dense_mesh_reducer_uses_mesh_decimator_and_rejects_topology_loss(monkeypatch):
+    reducer = getattr(reconstruction, "reduce_triangle_mesh", None)
+    assert callable(reducer), "dense meshes need a topology-aware reducer"
+
+    source = trimesh.creation.icosphere(subdivisions=2)
+    expected = trimesh.creation.icosphere(subdivisions=1)
+    calls = []
+
+    def simplify(vertices, faces, max_faces):
+        calls.append(max_faces)
+        return expected.vertices.copy(), expected.faces.copy()
+
+    monkeypatch.setattr(reconstruction, "_simplify_mesh_pymeshlab", simplify)
+    vertices, faces = reducer(source.vertices, source.faces, max_faces=len(expected.faces))
+
+    assert calls == [len(expected.faces)]
+    assert len(faces) == len(expected.faces)
+    assert len(vertices) == len(expected.vertices)
+    assert trimesh.Trimesh(vertices=vertices, faces=faces, process=False).is_watertight
+
+
+def test_dense_mesh_reducer_fails_closed_if_decimator_breaks_closed_shell(monkeypatch):
+    reducer = getattr(reconstruction, "reduce_triangle_mesh", None)
+    assert callable(reducer), "dense meshes need a topology-aware reducer"
+
+    source = trimesh.creation.icosphere(subdivisions=2)
+    opened = trimesh.creation.icosphere(subdivisions=1)
+    mask = np.ones(len(opened.faces), dtype=bool)
+    mask[-1] = False
+    opened.update_faces(mask)
+
+    def simplify(vertices, faces, max_faces):
+        return opened.vertices.copy(), opened.faces.copy()
+
+    monkeypatch.setattr(reconstruction, "_simplify_mesh_pymeshlab", simplify)
+    try:
+        reducer(source.vertices, source.faces, max_faces=len(opened.faces))
+    except reconstruction.GeneralReconstructionError as exc:
+        assert "topology" in str(exc).lower()
+    else:
+        raise AssertionError("reducer accepted a simplification that opened a watertight shell")
+
+
+def test_dense_mesh_reducer_refuses_stride_fallback_when_backend_is_missing(monkeypatch):
+    reducer = getattr(reconstruction, "reduce_triangle_mesh", None)
+    assert callable(reducer), "dense meshes need a topology-aware reducer"
+
+    source = trimesh.creation.icosphere(subdivisions=2)
+
+    def unavailable(vertices, faces, max_faces):
+        raise ModuleNotFoundError("pymeshlab")
+
+    monkeypatch.setattr(reconstruction, "_simplify_mesh_pymeshlab", unavailable)
+    try:
+        reducer(source.vertices, source.faces, max_faces=100)
+    except reconstruction.GeneralReconstructionError as exc:
+        assert "no faces were discarded" in str(exc)
+    else:
+        raise AssertionError("dense mesh was accepted without topology-aware decimation")
+
+
+def test_repair_can_leave_unobserved_holes_unknown(monkeypatch):
+    import inspect
+
+    params = inspect.signature(gpu_implicit.repair_and_remesh_gpu).parameters
+    assert "fill_holes" in params, "mesh repair must let callers preserve unknown surfaces"
+
+    def unexpected_fill(mesh):
+        raise AssertionError("unobserved scan area was filled")
+
+    monkeypatch.setattr(trimesh.repair, "fill_holes", unexpected_fill)
+    mesh = trimesh.creation.icosphere(subdivisions=1)
+    mask = np.ones(len(mesh.faces), dtype=bool)
+    mask[-1] = False
+    mesh.update_faces(mask)
+
+    vertices, faces = gpu_implicit.repair_and_remesh_gpu(
+        mesh.vertices, mesh.faces, fill_holes=False
+    )
+    repaired = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    assert not repaired.is_watertight
+
+
+def test_real_quadric_reduction_keeps_tunnel_topology():
+    source = trimesh.creation.torus(major_radius=10.0, minor_radius=3.0, major_sections=48, minor_sections=24)
+    original_euler = source.euler_number
+
+    vertices, faces = reconstruction.reduce_triangle_mesh(
+        source.vertices, source.faces, max_faces=700
+    )
+    result = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+
+    assert len(faces) <= 700
+    assert result.is_watertight
+    assert result.euler_number == original_euler == 0
+
+
+@pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE / CadQuery required")
+def test_open_scan_exports_valid_surface_step_without_claiming_a_solid(tmp_path):
+    scan = trimesh.creation.box()
+    mask = np.ones(len(scan.faces), dtype=bool)
+    mask[-1] = False
+    scan.update_faces(mask)
+    source = tmp_path / "open_scan.stl"
+    scan.export(source)
+
+    result = reconstruction.reconstruct_arbitrary_scan(
+        source, tmp_path / "candidate", scale_mm=1.0
+    )
+
+    assert result["status"] == "SUCCESS"
+    assert result["is_valid"] is True
+    assert result["candidate_kind"] == "OPEN_SURFACE"
+    assert result["solid_count"] == 0
+    assert result["volume_mm3"] is None
+    validation = __import__("json").loads(
+        Path(result["files"]["validation"]).read_text(encoding="utf-8")
+    )
+    assert validation["step_roundtrip_valid"] is True
+
+
+@pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE / CadQuery required")
+def test_disconnected_open_components_are_all_preserved_in_step(tmp_path):
+    import cadquery as cq
+    first = trimesh.creation.box()
+    first.update_faces(np.arange(len(first.faces)) != 0)
+    second = first.copy()
+    second.apply_translation([5, 0, 0])
+    combined = trimesh.util.concatenate([first, second])
+    source = tmp_path / 'disconnected.stl'
+    combined.export(source)
+    result = reconstruction.reconstruct_arbitrary_scan(source, tmp_path / 'out', scale_mm=1.0)
+    shape = cq.importers.importStep(result['files']['step']).val()
+    assert shape.isValid()
+    assert len(shape.Solids()) == 0
+    assert len(shape.Faces()) == len(combined.faces)
+    assert shape.BoundingBox().xlen == pytest.approx(6.0, abs=1e-4)
+
+
+@pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE / CadQuery required")
+def test_point_cloud_does_not_create_an_unsupported_convex_hull(tmp_path):
+    from scan2cad_recovery.importers import write_binary_ply
+    source = tmp_path / 'cloud.ply'
+    write_binary_ply(source, np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.],
+                                       [0., 0., 1.], [1., 1., 0.], [0., 1., 1.]]))
+    with pytest.raises(reconstruction.GeneralReconstructionError, match='TOPOLOGY_REQUIRED'):
+        reconstruction.reconstruct_arbitrary_scan(source, tmp_path / 'out')
+    assert not (tmp_path / 'out' / 'model.step').exists()
+
+
+@pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE / CadQuery required")
+def test_step_sewing_does_not_hide_a_narrow_open_gap(tmp_path):
+    import cadquery as cq
+    from collections import Counter
+    vertices = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.],
+                         [1.005, 0., 0.], [1.005, 1., 0.], [.005, 1., 0.]])
+    scan = trimesh.Trimesh(vertices=vertices, faces=[[0,1,2],[3,4,5]], process=False)
+    source = tmp_path / 'gap.stl'; scan.export(source)
+    try:
+        result = reconstruction.reconstruct_arbitrary_scan(source, tmp_path / 'out', sewing_tolerance=.01)
+    except reconstruction.GeneralReconstructionError:
+        return
+    shape = cq.importers.importStep(result['files']['step']).val()
+    counts = Counter(edge.hashCode() for face in shape.Faces() for edge in face.Edges())
+    assert sum(count == 1 for count in counts.values()) == 6
+
+
+@pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE / CadQuery required")
+def test_invalid_step_roundtrip_does_not_leave_a_downloadable_candidate(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    scan = trimesh.creation.box()
+    source = tmp_path / 'box.stl'; scan.export(source)
+    invalid_shape = SimpleNamespace(isValid=lambda: False)
+    monkeypatch.setattr(reconstruction.cq.importers, 'importStep', lambda _path: SimpleNamespace(val=lambda: invalid_shape))
+    with pytest.raises(reconstruction.GeneralReconstructionError, match='STEP_ROUNDTRIP_INVALID'):
+        reconstruction.reconstruct_arbitrary_scan(source, tmp_path / 'out', sewing_tolerance=1e-6)
+    assert not (tmp_path / 'out' / 'model.step').exists()
+
+
+@pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE / CadQuery required")
+def test_general_export_never_overwrites_previous_output(tmp_path):
+    source = tmp_path / 'box.stl'; trimesh.creation.box().export(source)
+    out = tmp_path / 'out'; out.mkdir()
+    previous = out / 'model.step'; previous.write_bytes(b'previous candidate')
+    with pytest.raises(reconstruction.GeneralReconstructionError, match='OUTPUT_ALREADY_EXISTS'):
+        reconstruction.reconstruct_arbitrary_scan(source, out)
+    assert previous.read_bytes() == b'previous candidate'

@@ -1,0 +1,79 @@
+import numpy as np
+import pytest
+
+from scan2cad_recovery.scan_cleaning import propose_mirror_cross
+
+
+def rectangle_cloud(angle=0., shift=(0., 0., 0.)):
+    # Four quadrants of a distinctly non-square object: mirror symmetry does
+    # not imply that a 90-degree rotation maps the part to itself.
+    points = np.array([[sx*x, sy*y, z] for x in np.linspace(1, 6, 9)
+                        for y in np.linspace(.5, 2.5, 7) for z in (-.3, .3)
+                        for sx in (-1, 1) for sy in (-1, 1)])
+    a = np.radians(angle)
+    rotation = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    return points @ rotation.T + np.asarray(shift), rotation
+
+
+def test_cross_detects_two_reflection_planes_on_nonsquare_rotated_part():
+    cloud, rotation = rectangle_cloud(17, (4., -2., .4))
+    old = cloud.copy()
+    result = propose_mirror_cross(cloud)
+    assert result['status'] == 'REVIEW_REQUIRED'
+    assert result['kind'] == 'MIRROR_CROSS'
+    assert np.linalg.norm(np.asarray(result['cross']['origin']) - [4, -2, .4]) < .1
+    normals = np.asarray(result['cross']['normals'])
+    assert abs(normals[0] @ normals[1]) < 1e-8
+    assert abs(normals[0] @ rotation[:, 0]) > .98 or abs(normals[1] @ rotation[:, 0]) > .98
+    assert min(result['quadrant_similarity']) > .95
+    assert result['candidate_created'] is False
+    assert np.array_equal(cloud, old)
+
+
+def test_missing_quadrant_requires_a_specific_question():
+    cloud, _ = rectangle_cloud()
+    missing = cloud[~((cloud[:, 0] > 0) & (cloud[:, 1] > 0))]
+    result = propose_mirror_cross(missing)
+    assert result['status'] == 'NEEDS_CLARIFICATION'
+    assert result['reason'] in ('FOUR_QUADRANT_IMBALANCE', 'CROSS_SYMMETRY_WEAK')
+    assert '?' in result['question']
+    assert result['candidate_created'] is False
+
+
+def test_explicit_cross_is_not_silently_moved_and_exclusions_protect_asymmetry():
+    cloud, _ = rectangle_cloud()
+    anomaly = np.array([[8., 1.4, .3], [8., 1.45, .3], [8., 1.5, .3]])
+    cloud = np.vstack((cloud, anomaly))
+    origin = [0., 0., 0.]
+    result = propose_mirror_cross(cloud, cross_origin=origin, normal_u=[1, 0, 0], normal_v=[0, 1, 0],
+                                  excluded_regions=[{'center': [8., 1.45, .3], 'radius': .2}])
+    assert result['cross']['origin'] == pytest.approx(origin)
+    assert result['protected_count'] == len(anomaly)
+    assert min(result['quadrant_similarity']) > .95
+
+
+def test_nonorthogonal_cross_planes_are_rejected():
+    cloud, _ = rectangle_cloud()
+    with pytest.raises(ValueError):
+        propose_mirror_cross(cloud, cross_origin=[0, 0, 0], normal_u=[1, 0, 0], normal_v=[1, 1, 0])
+
+
+def test_cross_comparison_does_not_alias_an_ordered_large_scan():
+    cloud, _ = rectangle_cloud()
+    ordered = np.tile(cloud, (13, 1))[:6397]
+    result = propose_mirror_cross(ordered, cross_origin=[0, 0, 0], normal_u=[1, 0, 0], normal_v=[0, 1, 0])
+    assert result['status'] == 'REVIEW_REQUIRED'
+    assert min(result['quadrant_counts']) > 1000
+    assert min(result['quadrant_similarity']) > .95
+
+
+def test_points_near_axes_do_not_match_themselves_across_quadrants():
+    # Each quadrant occupies a different height range, so no reflected point
+    # has a counterpart there even though its own reflection is very close.
+    points = np.array([[sx * .001, sy * .001, 10 * q + z]
+                       for q, (sx, sy) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1)))
+                       for z in range(8)], dtype=float)
+    result = propose_mirror_cross(points, cross_origin=[0, 0, 0],
+                                  normal_u=[1, 0, 0], normal_v=[0, 1, 0])
+    assert result['status'] == 'NEEDS_CLARIFICATION'
+    assert result['quadrant_similarity'] == pytest.approx([0, 0, 0, 0])

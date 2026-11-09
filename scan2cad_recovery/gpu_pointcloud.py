@@ -9,12 +9,21 @@ def get_torch_device() -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def gpu_pairwise_dist(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+def gpu_pairwise_dist(x: torch.Tensor, y: torch.Tensor, chunk_cols: int = 2048) -> torch.Tensor:
     """Robust, tensor-core accelerated pairwise Euclidean distance on GPU without host instruction faults."""
     x_norm = (x**2).sum(dim=1, keepdim=True)
-    y_norm = (y**2).sum(dim=1, keepdim=True)
-    dist_sq = (x_norm + y_norm.T - 2.0 * torch.matmul(x, y.T)).clamp(min=0.0)
-    return torch.sqrt(dist_sq)
+    if y.shape[0] <= chunk_cols:
+        y_norm = (y**2).sum(dim=1, keepdim=True)
+        dist_sq = (x_norm + y_norm.T - 2.0 * torch.matmul(x, y.T)).clamp(min=0.0)
+        return torch.sqrt(dist_sq)
+
+    dists = []
+    for j in range(0, y.shape[0], chunk_cols):
+        y_sub = y[j : j + chunk_cols]
+        y_norm = (y_sub**2).sum(dim=1, keepdim=True)
+        d_sq = (x_norm + y_norm.T - 2.0 * torch.matmul(x, y_sub.T)).clamp(min=0.0)
+        dists.append(torch.sqrt(d_sq))
+    return torch.cat(dists, dim=1)
 
 
 class GPUPointCloud:

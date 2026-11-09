@@ -38,7 +38,7 @@ def test_constraint_and_compiler_browser_gui_flow(tmp_path):
             else:
                 raise AssertionError("Uvicorn did not start")
 
-            html = (ROOT / "web/index.html").read_text(encoding="utf-8").replace('<script src="/studio/app.js"></script>', '').replace('<script src="/studio/viewer.js"></script>', '')
+            html = client.get("/studio/").text.replace('<script src="/studio/app.js"></script>', '').replace('<script src="/studio/viewer.js"></script>', '')
             js = (ROOT / "web/app.js").read_text(encoding="utf-8")
             viewer = (ROOT / "web/viewer.js").read_text(encoding="utf-8")
 
@@ -69,12 +69,13 @@ def test_constraint_and_compiler_browser_gui_flow(tmp_path):
                 page.set_default_timeout(50_000)
                 page.expose_function("bridgeFetch", bridge)
                 page.set_content(html)
+                page.locator("#advanced-tools-section > summary").click()
                 page.add_script_tag(content=viewer)
                 page.add_script_tag(content=shim)
                 page.add_script_tag(content=js)
 
-                # 1. Fill token and create project
-                page.locator("#token").fill(token)
+                # 1. Session security is handled by the app; users never enter a local token.
+                assert page.locator("#token").count() == 0
                 page.locator("#create").click()
                 page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
 
@@ -93,6 +94,7 @@ def test_constraint_and_compiler_browser_gui_flow(tmp_path):
                 page.wait_for_function("document.querySelector('#const-report').textContent.includes('CONSTRAINTS_SATISFIED')")
 
                 # 5. Compile CAD IR via UI
+                page.locator("#cad-compiler-panel > summary").click()
                 page.locator("#compiler-confirm").check()
                 page.locator("#compiler-build").click()
                 page.wait_for_function("document.querySelector('#compiler-downloads a') !== null")

@@ -26,7 +26,7 @@ def rotated_ply():
     return ('\n'.join(header+[' '.join(f'{v:.10f}' for v in row) for row in p])+'\n').encode()
 
 
-def setup(fixture_client):
+def setup(fixture_client, scale=1.0):
     client,root=fixture_client
     p=client.post('/api/v1/projects',json={'name':'Known rigid registration'}).json()['id']
     base=f'/api/v1/projects/{p}'
@@ -36,7 +36,7 @@ def setup(fixture_client):
     assert uploaded.status_code==201,uploaded.text
     aid=uploaded.json()['asset_id']
     cal=client.post(base+'/calibrate',json={'expected_revision':1,'asset_id':aid,
-        'scale_mm_per_source_unit':1.0,'reference_id':'synthetic-known-physical-mm',
+        'scale_mm_per_source_unit':scale,'reference_id':'synthetic-known-physical-mm',
         'user_confirmed':True})
     assert cal.status_code==200,cal.text
     rotation=np.asarray(rigid_matrix((0.,0.,-30.),(0.,0.,0.)))[:3,:3]
@@ -74,6 +74,20 @@ def test_unconfirmed_stale_and_immutability(fixture_client):
     assert c.post(b+'/frame/register',json={**valid,'expected_revision':3}).status_code==409
     assert c.get(b).json()['revision']==3
     assert hashlib.sha256((root/'project_files'/p/'raw'/(a+'.ply')).read_bytes()).hexdigest()==hashlib.sha256(raw).hexdigest()
+
+
+def test_cleaning_preview_uses_scan_frame_even_after_registration(fixture_client):
+    c,root,p,b,a,raw,valid=setup(fixture_client, scale=2.0)
+    before=c.get(b+f'/assets/{a}/preview?max_points=200').json()
+    assert c.post(b+'/frame/register',json=valid).status_code == 201
+    normal=c.get(b+f'/assets/{a}/preview?max_points=200').json()
+    cleaning=c.get(b+f'/assets/{a}/preview?max_points=200&scan_frame=true').json()
+    assert normal['frame_id'] == 'PART_LOCAL'
+    assert cleaning['frame_id'] == 'SCAN_CALIBRATED'
+    assert cleaning['scale_mm_per_source_unit'] == 2.0
+    assert cleaning['registration_sha256'] is None
+    assert cleaning['display_points'] == before['display_points']
+    assert cleaning['bounds'] == before['bounds']
 
 
 def test_rotated_scan_analyze_build_preview_and_full_backup(fixture_client,tmp_path):

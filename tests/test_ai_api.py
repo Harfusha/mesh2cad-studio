@@ -46,18 +46,16 @@ def test_ai_interpret(client_env):
     assert data3["parameters"]["width"] == 45.0
 
 
-def test_ai_hypotheses(client_env):
+def test_ai_hypotheses_without_scan_evidence_returns_no_hypotheses(client_env):
     c, headers, _ = client_env
     # Create project
     pr = c.post("/api/v1/projects", json={"name": "AI Hypo Test"}, headers=headers)
     pid = pr.json()["id"]
 
-    # Request hypotheses without asset
+    # An empty project is not evidence for a specific part family.
     r = c.post(f"/api/v1/projects/{pid}/ai/hypotheses", json={}, headers=headers)
     assert r.status_code == 200, r.text
-    hypos = r.json()
-    assert len(hypos) >= 1
-    assert hypos[0]["family"] == "PLATE_FOUR_HOLES"
+    assert r.json() == []
 
 
 def test_ai_repair(client_env):
@@ -91,6 +89,22 @@ def test_ai_repair(client_env):
     assert res2["repaired_parameters"]["outer_radius"] >= res2["repaired_parameters"]["bore_radius"] + 1.0
 
 
+def test_ai_repair_requires_missing_dimensions_instead_of_defaults(client_env):
+    c, headers, _ = client_env
+    response = c.post(
+        "/api/v1/ai/repair",
+        json={"family": "PLATE_FOUR_HOLES", "parameters": {"length": 80.0}},
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "NEEDS_USER_INPUT"
+    assert response.json()["missing_parameters"] == [
+        "width", "thickness", "hole_diameter", "pitch_x", "pitch_y",
+    ]
+    assert response.json()["repaired_parameters"] == {"length": 80.0}
+
+
 def test_ai_models_and_mcp_status(client_env):
     c, headers, _ = client_env
     # Models endpoint
@@ -107,8 +121,24 @@ def test_ai_models_and_mcp_status(client_env):
     assert rc.status_code == 200, rc.text
     cdata = rc.json()
     assert cdata["mcp_server"] == "scan2cad"
-    assert cdata["tools_count"] == 16
+    from scan2cad_recovery.mcp_server import mcp
+    import asyncio
+    assert cdata["tools_count"] == len(asyncio.run(mcp.list_tools()))
+    assert cdata["status"] == "SERVER_TOOLS_AVAILABLE"
+    assert cdata["client_connection"] == "NOT_CHECKED"
     assert cdata["offline_mode"] is True
+
+
+def test_mcp_status_does_not_register_or_change_config(client_env, monkeypatch):
+    c, headers, _ = client_env
+    import scan2cad_recovery.opencode_bridge as bridge
+    def forbidden(*args, **kwargs):
+        raise AssertionError('status check must not register anything')
+    monkeypatch.setattr(bridge, 'verify_agent_integration', forbidden)
+    monkeypatch.setattr(bridge, 'get_opencode_config_path', forbidden)
+    response = c.get('/api/v1/mcp/status', headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()['client_connection'] == 'NOT_CHECKED'
 
 
 def test_cad_candidate_preview(client_env):

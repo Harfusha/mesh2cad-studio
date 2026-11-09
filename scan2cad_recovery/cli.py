@@ -24,6 +24,7 @@ def main(argv=None):
     parser.add_argument('--binary-ply',action='store_true',help='Also export points to binary little-endian PLY format')
     parser.add_argument('--dxf',action='store_true',help='Export 2D manufacturing DXF drawing (model.dxf)')
     parser.add_argument('--report-html',action='store_true',help='Export ISO 2768 metrology inspection certificate')
+    parser.add_argument('--smart-gpu',action='store_true',help='Use GPU-accelerated RANSAC, design intent, and CMM metrology')
     parser.add_argument('--confirm-scale',action='store_true')
     parser.add_argument('--confirm-cad',action='store_true')
     args=parser.parse_args(argv)
@@ -51,9 +52,9 @@ def main(argv=None):
                     return 2
             else:
                 env={k:v for k,v in os.environ.items() if k.lower() in ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
-                env['PYTHONPATH']=str(Path(__file__).resolve().parent.parent)
+                env['PYTHONPATH']='.'
                 result=subprocess.run([sys.executable,'-m','scan2cad_recovery.cad_worker','--ir',str(args.input),
-                                       '--output',str(stage/'cad')],env=env,capture_output=True,text=True,timeout=75)
+                                       '--output',str(stage/'cad')],cwd=Path(__file__).resolve().parent.parent,env=env,capture_output=True,text=True,timeout=75)
                 if result.returncode!=0:
                     print(result.stdout[-1000:],file=sys.stderr)
                     return 2
@@ -67,6 +68,20 @@ def main(argv=None):
             return 0
         finally:
             if stage is not None and stage.exists():shutil.rmtree(stage)
+    if args.smart_gpu:
+        from .smart_cad_engine import SmartGPUEngine
+        engine = SmartGPUEngine()
+        res = engine.process_and_reconstruct(args.input, args.output, scale_mm=args.scale_mm_per_source_unit)
+        step_bytes = (args.output / 'model.step').read_bytes()
+        print(json.dumps({
+            'status': res['status'],
+            'output': str(args.output),
+            'step_sha256': hashlib.sha256(step_bytes).hexdigest(),
+            'solid_status': res['solid_status'],
+            'volume_mm3': res['volume_mm3'],
+            'metrology': res['metrology'],
+        }))
+        return 0
     if args.family == 'GENERAL_ARBITRARY':
         from .general_reconstruction import reconstruct_arbitrary_scan
         res = reconstruct_arbitrary_scan(args.input, args.output, scale_mm=args.scale_mm_per_source_unit)
@@ -109,9 +124,9 @@ def main(argv=None):
                 return 2
         else:
             env={k:v for k,v in os.environ.items() if k.lower() in ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
-            env['PYTHONPATH']=str(Path(__file__).resolve().parent.parent)
+            env['PYTHONPATH']='.'
             result=subprocess.run([sys.executable,'-m','scan2cad_recovery.cad_worker','--params',str(param_path),
-                                   '--output',str(stage/'cad'),'--family',args.family],env=env,capture_output=True,text=True,timeout=75)
+                                   '--output',str(stage/'cad'),'--family',args.family],cwd=Path(__file__).resolve().parent.parent,env=env,capture_output=True,text=True,timeout=75)
             if result.returncode!=0:
                 print(result.stdout[-1000:],file=sys.stderr)
                 return 2

@@ -25,13 +25,12 @@ def main(argv=None):
         sock.bind(('127.0.0.1',args.port));sock.listen(128)
         port=sock.getsockname()[1]
         print(json.dumps({'status':'LISTEN_SOCKET_BOUND','listening_host':'127.0.0.1','port':port}),flush=True)
-        print('Local preview token (do not share): '+token,flush=True)
         print(f'Open http://127.0.0.1:{port}/studio/',flush=True)
         if args.browser or args.desktop:
             def _open():
                 import time
                 time.sleep(0.4)
-                webbrowser.open(f'http://127.0.0.1:{port}/studio/?token={token}')
+                webbrowser.open(f'http://127.0.0.1:{port}/studio/')
             threading.Thread(target=_open,daemon=True).start()
         server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=port,access_log=False))
         server.run(sockets=[sock])

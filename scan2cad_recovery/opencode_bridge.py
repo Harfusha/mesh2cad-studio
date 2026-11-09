@@ -4,7 +4,7 @@ Generates and registers Scan2CAD Studio MCP server into OpenCode configuration,
 and validates executable presence, permissions, and tool contracts.
 """
 from __future__ import annotations
-import argparse, json, os, platform, shutil, subprocess, sys
+import argparse, json, os, platform, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 
@@ -25,12 +25,46 @@ def find_opencode() -> str | None:
 
 def get_opencode_config_path() -> Path:
     config_dir = Path(os.environ.get("USERPROFILE", ".")) / ".config" / "opencode"
-    config_dir.mkdir(parents=True, exist_ok=True)
     return config_dir / "opencode.json"
 
 
+def _write_config_entry(path: Path, section: tuple[str, ...], entry: dict) -> None:
+    """Fail closed on invalid files and existing, different server settings."""
+    if path.is_symlink():
+        raise ValueError("CONFIG_SYMLINK_NOT_SUPPORTED")
+    if path.exists():
+        try:
+            config = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError("INVALID_EXISTING_CONFIG") from exc
+    else:
+        config = {}
+    if not isinstance(config, dict):
+        raise ValueError("INVALID_EXISTING_CONFIG")
+    node = config
+    for key in section:
+        node = node.setdefault(key, {})
+        if not isinstance(node, dict):
+            raise ValueError("INVALID_EXISTING_CONFIG")
+    if 'scan2cad' in node:
+        if node['scan2cad'] != entry:
+            raise ValueError("EXISTING_SCAN2CAD_CONFIG")
+        return
+    node['scan2cad'] = entry
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False) as temp:
+            temp_name = temp.name
+            temp.write(json.dumps(config, indent=2, ensure_ascii=False) + '\n')
+        os.replace(temp_name, path)
+    finally:
+        if temp_name and os.path.exists(temp_name):
+            os.unlink(temp_name)
+
+
 def ensure_opencode_mcp_registered(workspace_root: Path, data_dir: Path | None = None) -> dict:
-    """Register scan2cad MCP server into workspace and global opencode.json."""
+    """Write a project-local proposal; do not change global configuration."""
     data_path = (data_dir or (workspace_root / ".local-workspace")).resolve()
     python_exe = sys.executable
 
@@ -53,44 +87,26 @@ def ensure_opencode_mcp_registered(workspace_root: Path, data_dir: Path | None =
 
     # 1. Project local opencode.json
     local_cfg_path = workspace_root / "opencode.json"
-    local_cfg = {}
-    if local_cfg_path.is_file():
-        try:
-            local_cfg = json.loads(local_cfg_path.read_text(encoding="utf-8"))
-        except Exception:
-            local_cfg = {}
-    local_cfg.setdefault("mcp", {}).setdefault("servers", {})["scan2cad"] = mcp_config
-    local_cfg_path.write_text(json.dumps(local_cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-    # 2. Global opencode.json if available
-    global_cfg_path = get_opencode_config_path()
-    if global_cfg_path.is_file():
-        try:
-            g_cfg = json.loads(global_cfg_path.read_text(encoding="utf-8"))
-            g_cfg.setdefault("mcp", {}).setdefault("servers", {})["scan2cad"] = mcp_config
-            global_cfg_path.write_text(json.dumps(g_cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        except Exception:
-            pass
+    _write_config_entry(local_cfg_path, ('mcp', 'servers'), mcp_config)
 
     return {
-        "status": "REGISTERED",
+        "status": "CONFIG_WRITTEN_NOT_VERIFIED",
         "local_config": str(local_cfg_path),
-        "global_config": str(global_cfg_path),
+        "global_config": None,
         "server_name": "scan2cad",
         "data_dir": str(data_path),
     }
 
 
 def verify_opencode_integration(workspace_root: Path) -> dict:
-    """Audit OpenCode integration status against §33 requirements."""
+    """Report executable presence without modifying or claiming client setup."""
     exe = find_opencode()
-    registered = ensure_opencode_mcp_registered(workspace_root)
     return {
-        "status": "VERIFIED" if exe else "CONFIGURED_WITHOUT_EXE",
+        "status": "NOT_VERIFIED",
         "opencode_executable": exe,
         "conpty_supported": platform.system() == "Windows",
-        "mcp_server_registered": True,
-        "registration_details": registered,
+        "mcp_server_registered": None,
+        "client_connection": "NOT_CHECKED",
     }
 
 
@@ -117,17 +133,11 @@ def ensure_antigravity_mcp_registered(workspace_root: Path, data_dir: Path | Non
 
     # 1. Project local .gemini/antigravity/mcp.json
     local_dir = workspace_root / ".gemini" / "antigravity"
-    local_dir.mkdir(parents=True, exist_ok=True)
     local_file = local_dir / "mcp.json"
-    cfg = {}
-    if local_file.is_file():
-        try: cfg = json.loads(local_file.read_text(encoding="utf-8"))
-        except Exception: cfg = {}
-    cfg.setdefault("mcpServers", {})["scan2cad"] = mcp_entry
-    local_file.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _write_config_entry(local_file, ('mcpServers',), mcp_entry)
 
     return {
-        "status": "REGISTERED",
+        "status": "CONFIG_WRITTEN_NOT_VERIFIED",
         "agent": "Antigravity",
         "config_path": str(local_file),
         "server_name": "scan2cad",
@@ -135,59 +145,32 @@ def ensure_antigravity_mcp_registered(workspace_root: Path, data_dir: Path | Non
 
 
 def ensure_codex_mcp_registered(workspace_root: Path, data_dir: Path | None = None) -> dict:
-    """Register scan2cad MCP server for OpenAI Codex / Claude / Cursor."""
+    """Return connection parameters without writing an unsupported config file."""
     data_path = (data_dir or (workspace_root / ".local-workspace")).resolve()
-    python_exe = sys.executable
-
-    mcp_entry = {
-        "command": python_exe,
-        "args": [
-            "-m",
-            "scan2cad_recovery.mcp_server",
-            "--data-dir",
-            str(data_path),
-        ],
-        "env": {
-            "SCAN2CAD_DATA_DIR": str(data_path),
-            "PYTHONPATH": str(workspace_root.resolve()),
-        },
-    }
-
-    # Project codex.json / .codex/mcp.json
-    codex_dir = workspace_root / ".codex"
-    codex_dir.mkdir(parents=True, exist_ok=True)
-    codex_file = codex_dir / "mcp.json"
-    cfg = {}
-    if codex_file.is_file():
-        try: cfg = json.loads(codex_file.read_text(encoding="utf-8"))
-        except Exception: cfg = {}
-    cfg.setdefault("mcpServers", {})["scan2cad"] = mcp_entry
-    codex_file.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
     return {
-        "status": "REGISTERED",
+        "status": "MANUAL_SETUP_REQUIRED",
         "agent": "Codex",
-        "config_path": str(codex_file),
         "server_name": "scan2cad",
+        "command": sys.executable,
+        "args": ["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_path)],
+        "env": {"SCAN2CAD_DATA_DIR": str(data_path), "PYTHONPATH": str(workspace_root.resolve())},
     }
 
 
 def verify_agent_integration(workspace_root: Path) -> dict:
-    """Audit OpenCode, Antigravity, and Codex MCP integrations."""
+    """Read-only report; installed client configuration is not runtime proof."""
     opencode_status = verify_opencode_integration(workspace_root)
-    antigravity_status = ensure_antigravity_mcp_registered(workspace_root)
-    codex_status = ensure_codex_mcp_registered(workspace_root)
     return {
-        "status": "READY",
-        "antigravity": antigravity_status,
-        "codex": codex_status,
+        "status": "NOT_VERIFIED",
+        "antigravity": {"status": "NOT_CHECKED"},
+        "codex": {"status": "NOT_CHECKED"},
         "opencode": opencode_status,
-        "tools_count": 16,
+        "tools_count": None,
     }
 
 def main():
     p = argparse.ArgumentParser(description="Scan2CAD OpenCode Bridge")
-    p.add_argument("--verify", action="store_true", help="Verify and register OpenCode MCP integration")
+    p.add_argument("--verify", action="store_true", help="Report integration status without changing configuration")
     p.add_argument("--root", type=Path, default=Path.cwd())
     args = p.parse_args()
     report = verify_opencode_integration(args.root)

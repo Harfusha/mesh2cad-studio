@@ -28,7 +28,7 @@ def test_sleeve_gui_project_registration_analysis_step_rebuild(tmp_path):
                 except httpx.TransportError:pass
                 time.sleep(.12)
             else:raise AssertionError('Uvicorn did not start')
-            html=(ROOT/'web/index.html').read_text().replace('<script src="/studio/app.js"></script>','').replace('<script src="/studio/viewer.js"></script>','')
+            html=client.get('/studio/').text.replace('<script src="/studio/app.js"></script>','').replace('<script src="/studio/viewer.js"></script>','')
             js=(ROOT/'web/app.js').read_text();viewer=(ROOT/'web/viewer.js').read_text()
             def bridge(req):
                 raw=base64.b64decode(req['data']) if req.get('data') else None
@@ -51,7 +51,7 @@ def test_sleeve_gui_project_registration_analysis_step_rebuild(tmp_path):
                 page.expose_function('bridgeFetch',bridge)
                 page.set_content(html);page.add_script_tag(content=viewer)
                 page.add_script_tag(content=shim);page.add_script_tag(content=js)
-                page.locator('#token').fill(token)
+                page.locator('#advanced-tools-section > summary').click()
                 page.locator('#create').click()
                 page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
                 file=ROOT/'fixtures/synthetic_annular_sleeve.ply'
@@ -71,7 +71,7 @@ def test_sleeve_gui_project_registration_analysis_step_rebuild(tmp_path):
                 assert 'souosé pouzdro' in page.locator('#cad-confirm-label').inner_text()
                 page.locator('#cad-confirm').check();page.locator('#build').click()
                 page.wait_for_function("document.querySelector('#project').textContent.includes('revize 5')",timeout=90_000)
-                assert 'INSUFFICIENT_DATA' in page.locator('#validation').inner_text()
+                assert 'INSUFFICIENT_DATA' in page.locator('#validation').text_content()
                 page.locator('#refresh-candidates').click()
                 page.locator('#candidate-list').select_option(index=1)
                 page.locator('#load-candidate').click()

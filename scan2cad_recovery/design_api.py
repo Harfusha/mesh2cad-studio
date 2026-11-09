@@ -90,6 +90,7 @@ def install_routes(app,store,auth):
             asset=store.row(c,'assets',body.asset_id,pid)
             calibration=c.execute('SELECT * FROM calibrations WHERE asset_id=? AND project_id=?',(body.asset_id,pid)).fetchone()
             if calibration is None:raise Conflict('CALIBRATION_REQUIRED')
+            if calibration['reference_id']=='CAD_EXPORT_MM':raise Conflict('DERIVED_SOURCE_NOT_PHYSICAL_SCAN')
             raw=store.read_checked(pid,asset['relative_path'],asset['sha256'])
             scale=float(calibration['scale'])
             reference=calibration['reference_id']
@@ -109,7 +110,7 @@ def install_routes(app,store,auth):
                 allow_nan=False,sort_keys=True),encoding='utf-8')
             env={k:v for k,v in os.environ.items() if k.lower() in
                  ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
-            env['PYTHONPATH']=str(ROOT)
+            env['PYTHONPATH']='.'
             cmd=[sys.executable,'-m','scan2cad_recovery.design_geometry_worker',
                  '--source',str(source),'--kind',asset['kind'],'--scale',str(scale),
                  '--config',str(parameters),'--output',str(output)]
@@ -162,7 +163,7 @@ def install_routes(app,store,auth):
     def list_design_proposals(pid:str,asset_id:str):
         with store.connect() as c:
             store.row(c,'assets',asset_id,pid)
-            rows=c.execute('SELECT id FROM design_proposals WHERE project_id=? AND asset_id=? ORDER BY created_at,id DESC LIMIT 20',
+            rows=c.execute('SELECT id FROM design_proposals WHERE project_id=? AND asset_id=? ORDER BY created_at DESC,id DESC LIMIT 20',
                            (pid,asset_id)).fetchall()
             result=[]
             for row in rows:
@@ -198,7 +199,7 @@ def install_routes(app,store,auth):
             folder=Path(t);payload=folder/'input.json';out=folder/'output'
             payload.write_text(json.dumps({'plan':doc,'mounting_points':points},sort_keys=True,allow_nan=False))
             env={k:v for k,v in os.environ.items() if k.lower() in ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
-            env['PYTHONPATH']=str(ROOT)
+            env['PYTHONPATH']='.'
             cmd=[sys.executable,'-m','scan2cad_recovery.design_worker','--input',str(payload),'--output',str(out)]
             try:run=subprocess.run(cmd,cwd=str(ROOT),env=env,capture_output=True,text=True,timeout=75)
             except subprocess.TimeoutExpired as exc:raise HTTPException(504,detail={'code':'DESIGN_WORKER_TIMEOUT'}) from exc

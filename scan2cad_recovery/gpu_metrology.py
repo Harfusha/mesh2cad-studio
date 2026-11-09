@@ -1,11 +1,11 @@
-"""GPU-accelerated CMM (Coordinate Measuring Machine) inspection & Deviation Heatmap."""
+"""GPU-accelerated geometric deviation estimate and review heatmap."""
 from __future__ import annotations
 import math
 from typing import Dict, Tuple, Optional, Any
 from pathlib import Path
 import numpy as np
 import torch
-from .gpu_pointcloud import get_torch_device
+from .gpu_pointcloud import get_torch_device, gpu_pairwise_dist
 
 
 class GPUMetrologyInspector:
@@ -20,7 +20,7 @@ class GPUMetrologyInspector:
         sample_density_per_face: int = 5,
         chunk_size: int = 8192,
     ) -> Dict[str, Any]:
-        """Compute point-to-CAD surface distance on GPU tenzors."""
+        """Estimate point-to-CAD surface distance numerically; no calibrated measurement."""
         if isinstance(scan_points, np.ndarray):
             pts = torch.from_numpy(scan_points.astype(np.float32)).to(self.device)
         else:
@@ -36,26 +36,56 @@ class GPUMetrologyInspector:
         else:
             f = cad_faces.to(device=self.device, dtype=torch.int64)
 
-        # Sample points on CAD triangles for dense distance query
+        # Triangle vertices and centroids
         v0 = v[f[:, 0]]
         v1 = v[f[:, 1]]
         v2 = v[f[:, 2]]
-
-        # Center and vertex samples
-        cad_samples = [v0, v1, v2, (v0 + v1 + v2) / 3.0]
-        if sample_density_per_face > 4:
-            cad_samples.extend([(v0 + v1) / 2.0, (v1 + v2) / 2.0, (v2 + v0) / 2.0])
-        all_cad_pts = torch.cat(cad_samples, dim=0)
+        centroids = (v0 + v1 + v2) / 3.0
 
         n = len(pts)
         distances = torch.empty(n, dtype=torch.float32, device=self.device)
 
-        # Chunked k-NN query (nearest neighbor distance on CAD surface)
+        m_candidates = min(len(f), 8)
+
+        # Chunked exact point-to-triangle distance query on GPU
         for i in range(0, n, chunk_size):
             chunk = pts[i : i + chunk_size]
-            dist_matrix = torch.cdist(chunk, all_cad_pts)
-            min_dists, _ = torch.min(dist_matrix, dim=1)
-            distances[i : i + chunk_size] = min_dists
+            dist_to_centers = gpu_pairwise_dist(chunk, centroids)
+            _, top_f = torch.topk(dist_to_centers, m_candidates, largest=False)
+
+            chunk_v0 = v0[top_f]  # [chunk_len, m_candidates, 3]
+            chunk_v1 = v1[top_f]
+            chunk_v2 = v2[top_f]
+
+            e0 = chunk_v1 - chunk_v0
+            e1 = chunk_v2 - chunk_v0
+            cross_n = torch.cross(e0, e1, dim=-1)
+            n_len = torch.norm(cross_n, dim=-1, keepdim=True).clamp(min=1e-8)
+            n_unit = cross_n / n_len
+
+            diff = chunk.unsqueeze(1) - chunk_v0
+            d_plane = (diff * n_unit).sum(dim=-1).abs()
+
+            p_proj = chunk.unsqueeze(1) - (diff * n_unit).sum(dim=-1, keepdim=True) * n_unit
+            w = p_proj - chunk_v0
+            d00 = (e0 * e0).sum(dim=-1)
+            d01 = (e0 * e1).sum(dim=-1)
+            d11 = (e1 * e1).sum(dim=-1)
+            d20 = (w * e0).sum(dim=-1)
+            d21 = (w * e1).sum(dim=-1)
+            denom = (d00 * d11 - d01 * d01).clamp(min=1e-8)
+            coord_v = (d11 * d20 - d01 * d21) / denom
+            coord_w = (d00 * d21 - d01 * d20) / denom
+            coord_u = 1.0 - coord_v - coord_w
+            inside = (coord_u >= -0.01) & (coord_v >= -0.01) & (coord_w >= -0.01)
+
+            d_v0 = torch.norm(chunk.unsqueeze(1) - chunk_v0, dim=-1)
+            d_v1 = torch.norm(chunk.unsqueeze(1) - chunk_v1, dim=-1)
+            d_v2 = torch.norm(chunk.unsqueeze(1) - chunk_v2, dim=-1)
+            d_edge = torch.minimum(torch.minimum(d_v0, d_v1), d_v2)
+
+            exact_dist = torch.where(inside, d_plane, d_edge).min(dim=-1).values
+            distances[i : i + chunk_size] = exact_dist
 
         dist_np = distances.cpu().numpy()
         rms = float(np.sqrt(np.mean(dist_np**2)))
@@ -64,16 +94,6 @@ class GPUMetrologyInspector:
         std_err = float(np.std(dist_np))
         in_100um = float(np.mean(dist_np <= 0.100) * 100.0)
         in_50um = float(np.mean(dist_np <= 0.050) * 100.0)
-
-        # ISO Metrological Grade
-        if rms < 0.05:
-            grade = "ISO_10360_PRECISION_GRADE_A"
-        elif rms < 0.10:
-            grade = "ISO_10360_STANDARD_GRADE_B"
-        elif rms < 0.25:
-            grade = "WORKSHOP_TOLERANCE_GRADE_C"
-        else:
-            grade = "ROUGH_SCAN_GRADE_D"
 
         # Color mapping (Jet colormap: Blue = 0 deviation, Green = 0.05, Yellow = 0.1, Red >= 0.2)
         norm_d = np.clip(dist_np / 0.2, 0.0, 1.0)
@@ -86,7 +106,12 @@ class GPUMetrologyInspector:
         colors[:, 2] = np.clip(255 * (0.5 - 2.0 * norm_d), 0, 255).astype(np.uint8)
 
         return {
-            "status": "CMM_INSPECTED_SUCCESS",
+            "status": "DEVIATION_ESTIMATE",
+            "result_kind": "GEOMETRIC_DEVIATION_ESTIMATE",
+            "calibrated": False,
+            "certified": False,
+            "metrological_grade": None,
+            "measurement_note": "Numerical point-to-mesh estimate only; no calibration or certification.",
             "point_count": int(n),
             "rms_deviation_mm": round(rms, 4),
             "mean_deviation_mm": round(mean_err, 4),
@@ -94,7 +119,6 @@ class GPUMetrologyInspector:
             "std_deviation_mm": round(std_err, 4),
             "within_tolerance_100um_percent": round(in_100um, 2),
             "within_tolerance_50um_percent": round(in_50um, 2),
-            "metrological_grade": grade,
             "distances": dist_np,
             "colors_rgb": colors,
         }
@@ -105,7 +129,7 @@ class GPUMetrologyInspector:
         colors_rgb: np.ndarray,
         output_path: Path,
     ) -> Path:
-        """Export inspected point cloud with RGB vertex deviation colors for 3D Studio inspection."""
+        """Export point cloud with RGB deviation estimate colors for visual review."""
         output_path.parent.mkdir(parents=True, exist_ok=True)
         n = len(points)
         header = [

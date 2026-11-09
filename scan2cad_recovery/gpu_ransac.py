@@ -121,37 +121,65 @@ class GPUMultiPrimitiveRANSAC:
 
         # For each candidate axis, compute distance of sub_pts to axis line:
         # dist = ||(p - p0) - ((p - p0).axis) axis||
+        # Score promising axes as one tensor batch. The old Python loop called
+        # .item() for every candidate, forcing thousands of GPU synchronizations
+        # on realistic scans and making scan_to_cad exceed its MCP deadline.
+        promising_idx = torch.where(valid_axis)[0][:256]
+        if promising_idx.numel() == 0:
+            return None
+
+        axes = cand_axis[promising_idx]
+        pa = p0[promising_idx]
+        pb = points[idx[promising_idx, 1]]
+        na = n0[promising_idx]
+        nb = n1[promising_idx]
+
+        pa_proj = pa - (pa * axes).sum(dim=1, keepdim=True) * axes
+        pb_proj = pb - (pb * axes).sum(dim=1, keepdim=True) * axes
+        na_proj = na - (na * axes).sum(dim=1, keepdim=True) * axes
+        nb_proj = nb - (nb * axes).sum(dim=1, keepdim=True) * axes
+        na_len = torch.norm(na_proj, dim=1)
+        nb_len = torch.norm(nb_proj, dim=1)
+        na_proj = na_proj / na_len.clamp(min=1e-8).unsqueeze(1)
+        nb_proj = nb_proj / nb_len.clamp(min=1e-8).unsqueeze(1)
+        diff_n_norm = torch.norm(na_proj - nb_proj, dim=1)
+        diff_p_norm = torch.norm(pa_proj - pb_proj, dim=1)
+        radii = diff_p_norm / diff_n_norm.clamp(min=1e-8)
+        valid = (na_len >= 0.1) & (nb_len >= 0.1) & (diff_n_norm >= 0.1)
+        valid &= torch.isfinite(radii) & (radii >= 0.5) & (radii <= 5000.0)
+        if not valid.any():
+            return None
+
+        axes = axes[valid]
+        radii = radii[valid]
+        na_proj = na_proj[valid]
+        pa_proj = pa_proj[valid]
+        origins = torch.stack((pa_proj - radii.unsqueeze(1) * na_proj,
+                               pa_proj + radii.unsqueeze(1) * na_proj), dim=0)
+
+        # Bound score memory even if this fitter's limits change later.
+        point_sq = (sub_pts * sub_pts).sum(dim=1, keepdim=True)
         best_count = 0
         best_cand = None
         best_r = 0.0
-
-        # Test batch of promising axes (top 256 valid)
-        promising_idx = torch.where(valid_axis)[0][:256]
-        if len(promising_idx) == 0:
-            return None
-
-        for c_i in promising_idx:
-            axis = cand_axis[c_i]
-            origin = p0[c_i]
-
-            diff = sub_pts - origin
-            proj = (diff * axis).sum(dim=1, keepdim=True) * axis
-            rad_vec = diff - proj
-            rads = torch.norm(rad_vec, dim=1)
-
-            # Estimated radius is median of radial distances
-            r_est = torch.median(rads).item()
-            if r_est < 1.0 or r_est > 5000.0:
-                continue
-
-            err = (rads - r_est).abs()
-            inliers = err <= dist_thresh
-            cnt = inliers.sum().item()
-
-            if cnt > best_count:
-                best_count = cnt
-                best_cand = (axis, origin)
-                best_r = r_est
+        for start in range(0, len(axes), 128):
+            stop = min(start + 128, len(axes))
+            axis_batch = axes[start:stop]
+            radius_batch = radii[start:stop]
+            origin_batch = origins[:, start:stop]
+            for sign_index in range(2):
+                origin_batch_sign = origin_batch[sign_index]
+                radial_sq = (point_sq + (origin_batch_sign * origin_batch_sign).sum(dim=1).unsqueeze(0)
+                             - 2.0 * torch.matmul(sub_pts, origin_batch_sign.T)).clamp(min=0.0)
+                axial = torch.matmul(sub_pts, axis_batch.T) - (origin_batch_sign * axis_batch).sum(dim=1).unsqueeze(0)
+                radius_distance = torch.sqrt((radial_sq - axial.square()).clamp(min=0.0))
+                counts = ((radius_distance - radius_batch.unsqueeze(0)).abs() <= dist_thresh).sum(dim=0)
+                local_best = int(counts.argmax().item())
+                local_count = int(counts[local_best].item())
+                if local_count > best_count:
+                    best_count = local_count
+                    best_cand = (axis_batch[local_best], origin_batch_sign[local_best])
+                    best_r = float(radius_batch[local_best].item())
 
         if best_cand is None or best_count < 15:
             return None
@@ -219,7 +247,7 @@ class GPUMultiPrimitiveRANSAC:
         sub_pts = points[s_idx]
 
         # Evaluate candidate spheres
-        dists = torch.cdist(cand_center, sub_pts)  # [num_cand, sample_size]
+        dists = gpu_pairwise_dist(cand_center, sub_pts)  # [num_cand, sample_size]
         errs = (dists - cand_radius.unsqueeze(1)).abs()
         inlier_counts = (errs <= dist_thresh).sum(dim=1)
 
@@ -260,8 +288,10 @@ class GPUMultiPrimitiveRANSAC:
         min_inliers: int = 50,
         max_primitives: int = 25,
         dist_thresh: float = 0.5,
+        num_candidates: int = 4096,
     ) -> List[Dict[str, Any]]:
         """Iterative greedy multi-primitive segmentation on GPU."""
+        candidate_count = max(1, int(num_candidates))
         remaining_mask = torch.ones(len(points), dtype=torch.bool, device=self.device)
         primitives: List[Dict[str, Any]] = []
 
@@ -274,11 +304,17 @@ class GPUMultiPrimitiveRANSAC:
             current_norms = normals[remaining_mask] if normals is not None else None
 
             # Test Plane
-            plane = self.fit_plane_batch(current_pts, current_norms, dist_thresh=dist_thresh)
+            plane = self.fit_plane_batch(
+                current_pts, current_norms, num_candidates=candidate_count, dist_thresh=dist_thresh
+            )
             # Test Cylinder
-            cylinder = self.fit_cylinder_batch(current_pts, current_norms, dist_thresh=dist_thresh)
+            cylinder = self.fit_cylinder_batch(
+                current_pts, current_norms, num_candidates=candidate_count, dist_thresh=dist_thresh
+            )
             # Test Sphere
-            sphere = self.fit_sphere_batch(current_pts, dist_thresh=dist_thresh)
+            sphere = self.fit_sphere_batch(
+                current_pts, num_candidates=max(1, candidate_count // 2), dist_thresh=dist_thresh
+            )
 
             candidates = [c for c in (plane, cylinder, sphere) if c is not None]
             if not candidates:

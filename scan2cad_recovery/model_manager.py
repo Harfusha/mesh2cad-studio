@@ -650,8 +650,20 @@ class HypothesisGenerator:
         for obs in observations:
             if obs.get("type") == "DETECTED_FAMILY":
                 fam = obs.get("family")
+                if not isinstance(fam, str) or not fam.strip():
+                    continue
                 details = obs.get("details", {})
-                confidence = float(obs.get("confidence", 0.8))
+                if not isinstance(details, dict):
+                    details = {}
+                confidence = None
+                raw_confidence = obs.get("confidence")
+                if raw_confidence is not None:
+                    try:
+                        parsed_confidence = float(raw_confidence)
+                    except (TypeError, ValueError):
+                        parsed_confidence = math.nan
+                    if math.isfinite(parsed_confidence) and 0.0 <= parsed_confidence <= 1.0:
+                        confidence = parsed_confidence
                 hypotheses.append({
                     "hypothesis_id": f"hyp-{fam.lower()}",
                     "family": fam,
@@ -660,16 +672,11 @@ class HypothesisGenerator:
                     "status": "PROPOSED",
                     "requires_confirmation": True,
                 })
-        if not hypotheses:
-            hypotheses.append({
-                "hypothesis_id": "hyp-plate-default",
-                "family": "PLATE_FOUR_HOLES",
-                "confidence": 0.6,
-                "parameters": {"length": 80.0, "width": 40.0, "thickness": 5.0, "hole_diameter": 5.0, "pitch_x": 50.0, "pitch_y": 24.0},
-                "status": "PROPOSED",
-                "requires_confirmation": True,
-            })
-        return sorted(hypotheses, key=lambda h: h["confidence"], reverse=True)
+        return sorted(
+            hypotheses,
+            key=lambda hypothesis: -1.0 if hypothesis["confidence"] is None else hypothesis["confidence"],
+            reverse=True,
+        )
 
 
 class CadIrGenerator:
@@ -746,30 +753,71 @@ class RepairLoop:
     """Iterative parameter and constraint repair loop (§32.5)."""
 
     MAX_ATTEMPTS = 5
+    REQUIRED_PARAMETERS = {
+        "PLATE_FOUR_HOLES": ("length", "width", "thickness", "hole_diameter", "pitch_x", "pitch_y"),
+        "FOUR_HOLE_PLATE": ("length", "width", "thickness", "hole_diameter", "pitch_x", "pitch_y"),
+        "COAXIAL_THROUGH_BORE_SLEEVE": ("outer_radius", "bore_radius", "height"),
+        "ANGLE_BRACKET_L": ("arm_length_x", "arm_length_z", "width", "thickness", "hole_diameter"),
+    }
 
     @classmethod
     def repair_parameters(cls, family: str, parameters: dict[str, float]) -> dict[str, Any]:
-        p = dict(parameters)
+        required = cls.REQUIRED_PARAMETERS.get(family)
+        original = dict(parameters) if isinstance(parameters, dict) else {}
+        if required is None:
+            return {
+                "status": "UNSUPPORTED_FAMILY",
+                "family": family,
+                "repaired_parameters": original,
+                "corrections_made": [],
+                "valid": False,
+                "requires_confirmation": False,
+            }
+
+        missing = [name for name in required if name not in original]
+        invalid = []
+        p: dict[str, float] = {}
+        for name in required:
+            if name not in original:
+                continue
+            try:
+                value = float(original[name])
+            except (TypeError, ValueError):
+                invalid.append(name)
+                continue
+            if not math.isfinite(value) or value <= 0 or value > 5000:
+                invalid.append(name)
+                continue
+            p[name] = value
+        if missing or invalid:
+            return {
+                "status": "NEEDS_USER_INPUT",
+                "family": family,
+                "missing_parameters": missing,
+                "invalid_parameters": invalid,
+                "repaired_parameters": original,
+                "corrections_made": [],
+                "valid": False,
+                "requires_confirmation": False,
+                "message": "Doplňte platné rozměry. Chybějící hodnoty nelze odhadnout.",
+            }
+
         corrections = []
         if family == "COAXIAL_THROUGH_BORE_SLEEVE":
-            r_out = p.get("outer_radius", 15.0)
-            r_bore = p.get("bore_radius", 6.0)
-            h = p.get("height", 16.0)
+            r_out = p["outer_radius"]
+            r_bore = p["bore_radius"]
             if r_bore >= r_out:
                 p["bore_radius"] = r_out * 0.5
                 corrections.append("Enforced bore_radius < outer_radius")
             if (r_out - p["bore_radius"]) < 1.0:
                 p["outer_radius"] = p["bore_radius"] + 2.0
                 corrections.append("Enforced minimum wall thickness >= 1.0 mm")
-            if h <= 0:
-                p["height"] = 10.0
-                corrections.append("Corrected non-positive height")
         elif family == "ANGLE_BRACKET_L":
-            lx = p.get("arm_length_x", 50.0)
-            lz = p.get("arm_length_z", 40.0)
-            w = p.get("width", 30.0)
-            t_val = p.get("thickness", 5.0)
-            d = p.get("hole_diameter", 4.0)
+            lx = p["arm_length_x"]
+            lz = p["arm_length_z"]
+            w = p["width"]
+            t_val = p["thickness"]
+            d = p["hole_diameter"]
             if t_val >= min(lx, lz):
                 p["thickness"] = min(lx, lz) * 0.2
                 corrections.append("Reduced thickness below arm lengths")
@@ -777,11 +825,11 @@ class RepairLoop:
                 p["hole_diameter"] = min(w, lx - p["thickness"]) * 0.4
                 corrections.append("Reduced hole diameter to fit arm geometry")
         else:
-            l = p.get("length", 80.0)
-            w = p.get("width", 40.0)
-            d = p.get("hole_diameter", 5.0)
-            px = p.get("pitch_x", 50.0)
-            py = p.get("pitch_y", 24.0)
+            l = p["length"]
+            w = p["width"]
+            d = p["hole_diameter"]
+            px = p["pitch_x"]
+            py = p["pitch_y"]
             if px + d >= l:
                 p["pitch_x"] = l - 2 * d - 2.0
                 corrections.append("Adjusted pitch_x to keep holes within body")
@@ -791,8 +839,24 @@ class RepairLoop:
             if d >= min(px, py):
                 p["hole_diameter"] = min(px, py) * 0.5
                 corrections.append("Reduced hole_diameter to prevent overlapping holes")
+        if any(not math.isfinite(value) or value <= 0 or value > 5000 for value in p.values()):
+            return {
+                "status": "NEEDS_USER_INPUT",
+                "family": family,
+                "missing_parameters": [],
+                "invalid_parameters": [name for name, value in p.items() if not math.isfinite(value) or value <= 0 or value > 5000],
+                "repaired_parameters": original,
+                "corrections_made": [],
+                "valid": False,
+                "requires_confirmation": False,
+                "message": "Bezpečnou opravu z těchto rozměrů nelze určit. Upravte je ručně.",
+            }
+        status = "PROPOSAL" if corrections else "NO_CHANGES"
         return {
+            "status": status,
+            "family": family,
             "repaired_parameters": p,
             "corrections_made": corrections,
             "valid": len(corrections) == 0,
+            "requires_confirmation": bool(corrections),
         }

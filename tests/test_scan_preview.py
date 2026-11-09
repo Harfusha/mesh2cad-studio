@@ -66,6 +66,39 @@ def test_stl_preview_reports_exact_mesh_vertex_extrema(tmp_path):
     assert doc['display_point_count']==300
 
 
+def test_stl_preview_marks_open_edges_in_its_coordinate_space(tmp_path):
+    import trimesh
+    mesh=trimesh.creation.box(extents=(80,40,5))
+    mesh.update_faces(np.arange(len(mesh.faces)-1))
+    path=tmp_path/'open.stl';mesh.export(path)
+    raw=preview(path,'stl',1.,300)
+    scaled=preview(path,'stl',2.,300)
+    assert raw['open_boundary']['edge_count']==3
+    assert len(raw['open_boundary']['display_points'])==3
+    assert np.asarray(scaled['open_boundary']['display_points']) == pytest.approx(
+        np.asarray(raw['open_boundary']['display_points'])*2)
+
+
+def test_stl_preview_accepts_mesh_larger_than_legacy_vertex_limit(tmp_path,monkeypatch):
+    import trimesh
+    from scan2cad_recovery import preview_worker
+
+    class LargeMesh:
+        vertices=np.zeros((500_001,3),dtype=np.float64)
+    monkeypatch.setattr(preview_worker,'load_scan',lambda *_: np.array([[0.,0.,0.],[1.,1.,1.]]))
+    calls=[]
+    def load_mesh(*args,**kwargs):
+        calls.append(kwargs)
+        return LargeMesh()
+    monkeypatch.setattr(trimesh,'load',load_mesh)
+    path=tmp_path/'large.stl';path.write_bytes(b'unit-test-mesh')
+    doc=preview(path,'stl',1.,300)
+    assert doc['status']=='PREVIEW_ONLY'
+    assert calls[0]['process'] is True
+    assert doc['bounds']['source']=='EXACT_MESH_VERTEX_ENVELOPE'
+    assert doc['display_point_count']==2
+
+
 def test_viewer_dom_and_script_are_local_not_cdn(fixture_client):
     c,root=fixture_client
     html=c.get('/studio/').text

@@ -8,6 +8,36 @@ from fastapi.testclient import TestClient
 from conftest import PLY,project_and_import
 
 
+def test_upload_uses_only_explicit_file_unit_metadata(fixture_client):
+    client, _ = fixture_client
+    project = client.post('/api/v1/projects', json={'name': 'Metadata units'}).json()
+    source = PLY.read_bytes()
+    header_end = source.lower().find(b'end_header')
+    assert header_end >= 0
+    payload = source[:header_end] + b'comment units: mm\n' + source[header_end:]
+
+    response = client.post(
+        f"/api/v1/projects/{project['id']}/upload?expected_revision=0&filename=units.ply",
+        content=payload,
+        headers={'Content-Type': 'application/octet-stream'},
+    )
+
+    assert response.status_code == 201, response.text
+    uploaded = response.json()
+    assert uploaded['unit_metadata'] == {
+        'unit': 'mm',
+        'scale_mm_per_source_unit': 1.0,
+        'declaration': 'comment units: mm',
+        'source': 'PLY header',
+    }
+    assert uploaded['calibrated'] is True
+    preview = client.get(
+        f"/api/v1/projects/{project['id']}/assets/{uploaded['asset_id']}/preview"
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()['units'] == 'mm'
+
+
 def test_full_http_cad_roundtrip(fixture_client):
     c,root=fixture_client
     pid,aid=project_and_import(c); base=f'/api/v1/projects/{pid}'
@@ -56,6 +86,21 @@ def test_unconfirmed_calibration_and_stale_revision(fixture_client):
     assert c.post(base+'/calibrate',json={**body,'user_confirmed':True}).status_code==409
     assert c.post(base+'/calibrate',json={**body,'user_confirmed':True,'expected_revision':2}).status_code==409
     assert c.get(base).json()['revision']==2
+
+
+def test_approximate_reference_cannot_be_saved_as_calibration(fixture_client):
+    c,root=fixture_client;pid,aid=project_and_import(c);base=f'/api/v1/projects/{pid}'
+    response=c.post(base+'/calibrate',json={
+        'expected_revision':1,'asset_id':aid,'scale_mm_per_source_unit':1.,
+        'reference_id':'user-stated-approximate-overall-dimensions-138x58x11-mm',
+        'user_confirmed':True})
+    assert response.status_code==409
+    assert response.json()['error']['code']=='APPROXIMATE_REFERENCE_IS_NOT_CALIBRATION'
+    assert c.get(base).json()['revision']==1
+    accepted=c.post(base+'/calibrate',json={
+        'expected_revision':1,'asset_id':aid,'scale_mm_per_source_unit':1.,
+        'reference_id':'průměr změřený posuvným měřítkem 8 mm','user_confirmed':True})
+    assert accepted.status_code==200
 
 
 def test_reopen_persistent_project(fixture_client):
@@ -124,3 +169,24 @@ def test_download_requires_exact_stored_artifact_sha(fixture_client):
     response=c.get(built['artifacts']['model.step']['url'])
     assert response.status_code==409
     assert response.json()['error']['code']=='REFERENCED_FILE_HASH_MISMATCH'
+
+
+def test_studio_uses_http_only_browser_session(fixture_client):
+    _,root=fixture_client
+    token='B'*48
+    app=create_app(root,token=token)
+    with TestClient(app,base_url='http://127.0.0.1:8765') as browser:
+        page=browser.get('/studio/')
+        assert page.status_code==200
+        assert b'id="token"' not in page.content
+        app_script=browser.get('/studio/app.js')
+        assert app_script.status_code==200
+        assert 'no-store' in app_script.headers.get('cache-control','')
+        cookie=page.cookies.get('scan2cad_session')
+        assert cookie==token
+        set_cookie=page.headers['set-cookie'].lower()
+        assert 'httponly' in set_cookie and 'samesite=strict' in set_cookie and 'path=/api/v1' in set_cookie
+        assert browser.get('/api/v1/projects').status_code==200
+        assert browser.get('/api/v1/projects',headers={'Origin':'http://evil.example'}).status_code==403
+    with TestClient(app,base_url='http://127.0.0.1:8765') as anonymous:
+        assert anonymous.get('/api/v1/projects').status_code==401

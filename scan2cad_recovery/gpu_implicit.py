@@ -126,13 +126,16 @@ class GPUImplicitReconstruction:
 def repair_and_remesh_gpu(
     vertices: np.ndarray,
     faces: np.ndarray,
+    *,
+    fill_holes: bool = True,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Clean degeneracies, duplicate vertices and ensure 2-manifold triangle mesh."""
     import trimesh
     mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=True)
-    mesh.remove_duplicate_faces()
-    mesh.remove_degenerate_faces()
+    mesh.update_faces(mesh.unique_faces())
+    mesh.update_faces(mesh.nondegenerate_faces())
     mesh.remove_unreferenced_vertices()
-    trimesh.repair.fill_holes(mesh)
+    if fill_holes:
+        trimesh.repair.fill_holes(mesh)
     trimesh.repair.fix_normals(mesh)
     return mesh.vertices, mesh.faces

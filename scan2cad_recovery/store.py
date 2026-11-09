@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import hashlib,json,secrets,sqlite3,os,tempfile
 from datetime import datetime,timezone
+from .importers import MAX_BYTES
 
 
 def utc():return datetime.now(timezone.utc).isoformat()
@@ -23,6 +24,11 @@ class Store:
             CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,kind TEXT NOT NULL,
                 relative_path TEXT NOT NULL,sha256 TEXT NOT NULL,original_name TEXT NOT NULL,created_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id));
+            CREATE TABLE IF NOT EXISTS reference_photos(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,
+                relative_path TEXT NOT NULL,sha256 TEXT NOT NULL,original_name TEXT NOT NULL,
+                media_type TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,created_at TEXT NOT NULL,
+                UNIQUE(project_id,sha256),
                 FOREIGN KEY(project_id) REFERENCES projects(id));
             CREATE TABLE IF NOT EXISTS calibrations(asset_id TEXT PRIMARY KEY REFERENCES assets(id),project_id TEXT NOT NULL REFERENCES projects(id),scale REAL NOT NULL,reference_id TEXT NOT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS design_proposals(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,asset_id TEXT NOT NULL,relative_path TEXT NOT NULL,
@@ -95,7 +101,7 @@ class Store:
     def path(self,project_id,relative):
         # Asset names and path components are *generated IDs*, not user-supplied paths.
         import re
-        if not re.fullmatch(r'(?:raw/asset-[a-f0-9]{24}\.(?:ply|obj|stl)|registrations/reg-[a-f0-9]{24}\.json|proposals/proposal-[a-f0-9]{24}\.json|design_proposals/dprop-[a-f0-9]{24}\.json|designs/design-[a-f0-9]{24}/(?:guard\.step|guard\.stl|guard\.py|design\.cad\.json|collision_report\.json|design\.lineage\.json)|cad/cad-[a-f0-9]{24}/(?:model\.step|model\.stl|model\.cad\.json|model\.py|validation\.json|lineage\.json))',relative):
+        if not re.fullmatch(r'(?:raw/asset-[a-f0-9]{24}\.(?:ply|obj|stl)|reference_photos/photo-[a-f0-9]{24}\.(?:jpg|jpeg|png|webp)|registrations/reg-[a-f0-9]{24}\.json|proposals/proposal-[a-f0-9]{24}\.json|design_proposals/dprop-[a-f0-9]{24}\.json|designs/design-[a-f0-9]{24}/(?:guard\.step|guard\.stl|guard\.py|design\.cad\.json|collision_report\.json|design\.lineage\.json)|cad/cad-[a-f0-9]{24}/(?:model\.step|model\.stl|model\.cad\.json|model\.py|validation\.json|lineage\.json|deviation_report\.json|deviation_heatmap\.ply|model\.dxf|candidate\.zip|metrology-report\.html))',relative):
             raise Corrupt('UNSAFE_STORED_PATH')
         if not re.fullmatch(r'project-[a-f0-9]{24}',project_id):raise Corrupt('UNSAFE_PROJECT_ID')
         root=self.root/'project_files'/project_id
@@ -112,7 +118,7 @@ class Store:
         if not path.is_file():raise Corrupt('REFERENCED_FILE_MISSING')
         # An externally modified project file must not trigger an unbounded
         # read into the API's address space before SHA verification.
-        ceiling=25_000_000 if relative.startswith('raw/') else 10_000_000
+        ceiling=MAX_BYTES if relative.startswith('raw/') else (100_000_000 if relative.startswith(('cad/','designs/')) else 10 * 1024 * 1024 if relative.startswith('reference_photos/') else 10_000_000)
         with path.open('rb') as f:raw=f.read(ceiling+1)
         if len(raw)>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
         if sha(raw)!=digest:raise Corrupt('REFERENCED_FILE_HASH_MISMATCH')
@@ -125,15 +131,29 @@ class Store:
         path=self.path(project_id,relative)
         path.parent.mkdir(parents=True,exist_ok=True)
         path=self.path(project_id,relative)  # recheck after directory creation
-        ceiling=25_000_000 if relative.startswith('raw/') else 10_000_000
-        if len(raw)>ceiling:raise Corrupt('ARTIFACT_SIZE_LIMIT')
+        ceiling=MAX_BYTES if relative.startswith('raw/') else (100_000_000 if relative.startswith(('cad/','designs/')) else 10 * 1024 * 1024 if relative.startswith('reference_photos/') else 10_000_000)
+        source=Path(raw) if isinstance(raw,(str,os.PathLike)) else None
+        if source is not None:
+            if not source.is_file() or source.stat().st_size>ceiling:raise Corrupt('ARTIFACT_SIZE_LIMIT')
+        elif len(raw)>ceiling:raise Corrupt('ARTIFACT_SIZE_LIMIT')
         fd,staged=tempfile.mkstemp(prefix='.s2c-pending-',dir=path.parent)
+        digest=hashlib.sha256()
         try:
             with os.fdopen(fd,'wb') as f:
-                f.write(raw);f.flush();os.fsync(f.fileno())
+                if source is None:
+                    f.write(raw);digest.update(raw)
+                else:
+                    copied=0
+                    with source.open('rb') as src:
+                        for chunk in iter(lambda:src.read(1024*1024),b''):
+                            copied+=len(chunk)
+                            if copied>ceiling:raise Corrupt('ARTIFACT_SIZE_LIMIT')
+                            f.write(chunk);digest.update(chunk)
+                    if copied!=source.stat().st_size:raise Corrupt('ARTIFACT_SOURCE_CHANGED')
+                f.flush();os.fsync(f.fileno())
             # NTFS hardlinks need target and stage on the same filesystem.
             # Link must FAIL rather than replace an existing destination.
             os.link(staged,path)
         finally:
             Path(staged).unlink(missing_ok=True)
-        return sha(raw)
+        return digest.hexdigest()

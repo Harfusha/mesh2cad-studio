@@ -121,19 +121,24 @@ def generate_html_certificate(
     part_id: str,
     family: str,
     evaluation: dict[str, Any],
-    instrument: str = "Zeiss Contura CMM (ISO 10360-2)",
+    instrument: str | None = None,
     certificate_id: str | None = None,
 ) -> str:
-    """Generate self-contained, professional HTML metrology certificate with CSS styling."""
-    cert_id = certificate_id or f"S2C-METROLOGY-{part_id[:12].upper()}"
+    """Generate a computed dimensional comparison report; never imply physical certification."""
+    from html import escape
+
+    cert_id = escape(certificate_id or f"S2C-REVIEW-{part_id[:12].upper()}")
+    part_label = escape(str(part_id))
+    family_label = escape(str(family))
+    instrument_label = escape(instrument) if instrument else "Not recorded"
     status = evaluation.get("status", "UNKNOWN")
-    achieved = evaluation.get("achieved_class_name", "N/A")
+    achieved = escape(str(evaluation.get("achieved_class_name", "N/A")))
     max_dev = evaluation.get("max_absolute_deviation_mm", 0.0)
     mean_dev = evaluation.get("mean_absolute_deviation_mm", 0.0)
     features = evaluation.get("features", {})
 
     status_color = "#10b981" if status == "CONFORMING" else "#ef4444"
-    status_badge = f'<span style="background:{status_color};color:#fff;padding:4px 12px;border-radius:12px;font-weight:bold;">{status}</span>'
+    status_badge = f'<span style="background:{status_color};color:#fff;padding:4px 12px;border-radius:12px;font-weight:bold;">{escape(str(status))}</span>'
 
     rows = []
     for k, v in features.items():
@@ -146,7 +151,7 @@ def generate_html_certificate(
 
         rows.append(f"""
         <tr>
-          <td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:600;">{k}</td>
+          <td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:600;">{escape(str(k))}</td>
           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;">{v['nominal_mm']:.3f} mm</td>
           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;">{v['measured_mm']:.3f} mm</td>
           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:600;">{dev:.4f} mm</td>
@@ -158,10 +163,10 @@ def generate_html_certificate(
     table_body = "\n".join(rows)
 
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="cs">
 <head>
 <meta charset="utf-8">
-<title>Scan2CAD Metrology Certificate - {cert_id}</title>
+<title>Scan2CAD · Kontrola rozměrů - {cert_id}</title>
 <style>
   body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #1e293b; margin: 0; padding: 24px; }}
   .cert-container {{ max-width: 850px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); padding: 32px; }}
@@ -179,33 +184,33 @@ def generate_html_certificate(
 <div class="cert-container">
   <div class="header">
     <div>
-      <div class="title">INSPECTION CERTIFICATE</div>
-      <div style="font-size:13px;color:#64748b;">Dimensional Metrology & ISO 2768 Conformance Protocol</div>
+      <div class="title">KONTROLA ROZMĚRŮ</div>
+      <div style="font-size:13px;color:#64748b;">Výpočtové porovnání · tolerance dle ISO 2768-1</div>
     </div>
     <div>{status_badge}</div>
   </div>
 
   <div class="meta-grid">
-    <div class="meta-item"><span class="meta-label">Certificate ID:</span>{cert_id}</div>
-    <div class="meta-item"><span class="meta-label">Standard:</span>ISO 2768-1 / ISO 286</div>
-    <div class="meta-item"><span class="meta-label">Part ID / File:</span>{part_id}</div>
-    <div class="meta-item"><span class="meta-label">CAD Family:</span>{family}</div>
-    <div class="meta-item"><span class="meta-label">Inspection Instrument:</span>{instrument}</div>
-    <div class="meta-item"><span class="meta-label">Achieved Tolerance Class:</span><strong>{achieved}</strong></div>
-    <div class="meta-item"><span class="meta-label">Max Absolute Deviation:</span><strong>{max_dev:.4f} mm</strong></div>
-    <div class="meta-item"><span class="meta-label">Mean Absolute Deviation:</span><strong>{mean_dev:.4f} mm</strong></div>
+    <div class="meta-item"><span class="meta-label">ID přehledu:</span>{cert_id}</div>
+    <div class="meta-item"><span class="meta-label">Tolerance:</span>ISO 2768-1</div>
+    <div class="meta-item"><span class="meta-label">Projekt / soubor:</span>{part_label}</div>
+    <div class="meta-item"><span class="meta-label">Typ CAD:</span>{family_label}</div>
+    <div class="meta-item"><span class="meta-label">Přístroj:</span>{instrument_label}</div>
+    <div class="meta-item"><span class="meta-label">Vypočtená třída tolerance:</span><strong>{achieved}</strong></div>
+    <div class="meta-item"><span class="meta-label">Největší odchylka:</span><strong>{max_dev:.4f} mm</strong></div>
+    <div class="meta-item"><span class="meta-label">Průměrná odchylka:</span><strong>{mean_dev:.4f} mm</strong></div>
   </div>
 
-  <h3 style="margin-top:24px;margin-bottom:8px;font-size:16px;">Feature Measurement Breakdown</h3>
+  <h3 style="margin-top:24px;margin-bottom:8px;font-size:16px;">Porovnání rozměrů</h3>
   <table>
     <thead>
       <tr>
-        <th>Feature Parameter</th>
-        <th style="text-align:right;">Nominal</th>
-        <th style="text-align:right;">Measured CMM</th>
-        <th style="text-align:right;">Deviation</th>
+        <th>Rozměr</th>
+        <th style="text-align:right;">Nominální</th>
+        <th style="text-align:right;">Porovnávaná hodnota</th>
+        <th style="text-align:right;">Odchylka</th>
         <th style="text-align:right;">Tolerance (ISO-m)</th>
-        <th style="text-align:center;">Evaluation</th>
+        <th style="text-align:center;">Výsledek</th>
       </tr>
     </thead>
     <tbody>
@@ -214,7 +219,7 @@ def generate_html_certificate(
   </table>
 
   <div class="footer">
-    Scan2CAD Studio Metrology Engine &bull; Conforms to ISO 2768-1 &bull; Deterministic Non-Simulated Verification Protocol
+    Jde o výpočtové porovnání skenu a CAD modelu, nikoli o fyzické měření nebo ISO certifikát.
   </div>
 </div>
 </body>

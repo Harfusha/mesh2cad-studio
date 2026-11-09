@@ -35,7 +35,7 @@ def test_chromium_workspace_download_confirmation_and_restorable_zip(tmp_path):
                 except httpx.TransportError:pass
                 time.sleep(.15)
             else:raise AssertionError('Server not listening')
-            html=(ROOT/'web/index.html').read_text().replace('<script src="/studio/app.js"></script>','').replace('<script src="/studio/viewer.js"></script>','')
+            html=client.get('/studio/').text.replace('<script src="/studio/app.js"></script>','').replace('<script src="/studio/viewer.js"></script>','').replace('<script src="/studio/error-copy.js"></script>','')
             js=(ROOT/'web/app.js').read_text()
             viewer=(ROOT/'web/viewer.js').read_text()
             def bridge(req):
@@ -57,8 +57,8 @@ def test_chromium_workspace_download_confirmation_and_restorable_zip(tmp_path):
                     args=['--no-sandbox','--disable-dev-shm-usage'])
                 context=browser.new_context(accept_downloads=True)
                 page=context.new_page();page.expose_function('pythonFetch',bridge)
-                page.set_content(html);page.add_script_tag(content=viewer);page.add_script_tag(content=shim);page.add_script_tag(content=js)
-                page.locator('#token').fill(token)
+                page.set_content(html);page.add_script_tag(content=(ROOT/'web/error-copy.js').read_text());page.add_script_tag(content=viewer);page.add_script_tag(content=shim);page.add_script_tag(content=js)
+                page.locator('#advanced-tools-section > summary').click()
                 page.locator('#create').click()
                 page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
                 page.locator('#file').set_input_files(str(PLY))
@@ -68,7 +68,7 @@ def test_chromium_workspace_download_confirmation_and_restorable_zip(tmp_path):
                 page.wait_for_function("document.querySelector('#scan-viewport-status').textContent.includes('PREVIEW_ONLY')")
                 assert page.evaluate('window.scan2cadViewer.displayedCount')==3000
                 page.locator('#backup-export').click()
-                page.wait_for_function("document.querySelector('#log').textContent.includes('ODMÍTNUTO')")
+                page.wait_for_function("document.querySelector('#log').textContent.includes('export není šifrovaný')")
                 page.locator('#backup-confirm').check()
                 with page.expect_download(timeout=40_000) as result:
                     page.locator('#backup-export').click()

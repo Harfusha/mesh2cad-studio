@@ -8,12 +8,14 @@ from typing import Dict, List, Optional, Any, Tuple
 import numpy as np
 import torch
 
-from .importers import load_scan
+from .importers import file_sha256, load_scan
 from .gpu_pointcloud import GPUPointCloud, get_torch_device
 from .gpu_ransac import GPUMultiPrimitiveRANSAC
 from .gpu_implicit import repair_and_remesh_gpu
 from .gpu_metrology import GPUMetrologyInspector
 from .vision_assistant import VisionDesignAssistant
+
+OPEN_SURFACE_PREFLIGHT_BYTES = 32 * 1024 * 1024
 
 try:
     import cadquery as cq
@@ -30,6 +32,50 @@ try:
     HAS_OCP = True
 except ImportError:
     HAS_OCP = False
+
+
+def sample_analysis_points(points: np.ndarray, max_points: int, seed: int) -> np.ndarray:
+    """Select a deterministic bounded subset for primitive analysis only."""
+    if max_points < 1:
+        raise ValueError("max_points must be positive")
+    if len(points) <= max_points:
+        return points
+    rng = np.random.default_rng(seed)
+    return points[rng.choice(len(points), max_points, replace=False)]
+
+
+def validate_step_roundtrip(path: Path) -> bool:
+    """Reopen the exported STEP and validate its solid geometry."""
+    if not HAS_OCP or not path.is_file() or path.stat().st_size == 0:
+        return False
+    try:
+        shape = cq.importers.importStep(str(path)).val()
+        solids = shape.Solids()
+        if not shape.isValid() or len(solids) != 1:
+            return False
+        solid = solids[0]
+        volume = float(solid.Volume())
+        return (solid.isValid() and len(shape.Faces()) == len(solid.Faces())
+                and math.isfinite(volume) and volume > 0)
+    except Exception:
+        return False
+
+
+def mesh_surface_topology(vertices: np.ndarray, faces: np.ndarray) -> dict:
+    """Identify open or non-manifold boundaries before making a solid."""
+    import trimesh
+    mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    if len(mesh.faces) == 0:
+        return {"boundary_edges": 0, "nonmanifold_edges": 0, "can_form_solid": False, "boundary_preview_mm": []}
+    counts = np.bincount(mesh.edges_unique_inverse)
+    boundary_edges = int((counts == 1).sum())
+    nonmanifold_edges = int((counts > 2).sum())
+    open_edges = mesh.edges_unique[counts == 1]
+    if len(open_edges) > 256:
+        open_edges = open_edges[np.linspace(0, len(open_edges) - 1, 256, dtype=int)]
+    preview = np.asarray(mesh.vertices)[open_edges].mean(axis=1).tolist()
+    return {"boundary_edges": boundary_edges, "nonmanifold_edges": nonmanifold_edges, "boundary_preview_mm": preview,
+            "can_form_solid": bool(mesh.is_watertight and mesh.is_winding_consistent and mesh.body_count == 1)}
 
 
 class SmartGPUEngine:
@@ -54,21 +100,74 @@ class SmartGPUEngine:
         # 1. Load scan points (and faces if mesh)
         suffix = input_path.suffix.lower().lstrip(".")
         kind = "ply" if "ply" in suffix else ("obj" if "obj" in suffix else "stl")
-        raw_pts = load_scan(input_path, kind) * scale_mm
 
-        # 2. GPU Point Cloud Processing: Outlier removal & Normal Estimation
-        gpu_pc = GPUPointCloud(raw_pts, device=self.device)
-        if len(gpu_pc) > 100:
-            gpu_pc = gpu_pc.filter_statistical_outliers(nb_neighbors=20, std_ratio=2.5)
+        # Dense triangle soups are expensive to merge and fit as analytic primitives.
+        # If the source already has an open boundary, preserve it as an explicitly
+        # unknown open-surface draft before entering the much heavier GPU pipeline.
+        if kind in ("stl", "obj", "ply") and input_path.stat().st_size >= OPEN_SURFACE_PREFLIGHT_BYTES:
+            from .general_reconstruction import prepare_open_surface_draft, GeneralReconstructionError
+            try:
+                draft = prepare_open_surface_draft(input_path.read_bytes(), kind, scale_mm, output_dir)
+            except GeneralReconstructionError as exc:
+                if str(exc) != "SOURCE_NOT_OPEN_SURFACE":
+                    status = "SURFACE_TOPOLOGY_REQUIRED" if str(exc) == "TOPOLOGY_REQUIRED" else "INVALID_GEOMETRY"
+                    return {
+                        "status": status,
+                        "question": "Zkontrolujte síť nebo dodejte sken s jednoznačnějším povrchem.",
+                        "message": str(exc),
+                    }
+            else:
+                return {
+                    "status": "OPEN_SURFACE_DRAFT",
+                    "metrology": {},
+                    "unknown_regions": draft["unknown_regions"],
+                    "simplification_deviation": draft["simplification_deviation"],
+                    "reconstruction_seconds": round(time.perf_counter() - start_time, 3),
+                }
+
+        raw_pts = load_scan(input_path, kind) * scale_mm
+        clean_pts = raw_pts
+
+        mesh_vertices = None
+        faces_to_sew = None
+        if kind in ("stl", "obj", "ply"):
+            try:
+                import trimesh
+                tm = trimesh.load(str(input_path), file_type=kind, process=True)
+                if hasattr(tm, "faces") and len(tm.faces) > 0:
+                    mesh_vertices = np.asarray(tm.vertices, dtype=np.float64) * scale_mm
+                    faces_to_sew = np.asarray(tm.faces, dtype=np.int64)
+            except Exception as exc:
+                if kind in ("stl", "obj"):
+                    raise ValueError(
+                        "Unable to preserve input mesh topology; reconstruction stopped"
+                    ) from exc
+
+        if faces_to_sew is None or len(faces_to_sew) == 0:
+            return {
+                "status": "SURFACE_TOPOLOGY_REQUIRED",
+                "question": "Můžete dodat sken s povrchovou sítí ve formátu STL, OBJ nebo PLY?",
+                "message": "Samotné body neurčují průběh povrchu ani jeho otvory.",
+            }
+
+        # 2. Bounded point processing. Keep the complete sampled surface for
+        # reconstruction; use a deterministic analysis subset for quadratic k-NN/RANSAC.
+        analysis_points = sample_analysis_points(
+            clean_pts,
+            max_points=4_096,
+            seed=int.from_bytes(file_sha256(input_path)[:8], "big"),
+        )
+
+        gpu_pc = GPUPointCloud(analysis_points, device=self.device)
         normals, curvatures = gpu_pc.estimate_normals(k_neighbors=25)
-        clean_pts = gpu_pc.cpu_points()
 
         # 3. GPU Multi-Primitive Parallel RANSAC
         raw_primitives = self.ransac.segment_all_primitives(
             gpu_pc.points,
             normals=gpu_pc.normals,
-            min_inliers=max(30, int(len(clean_pts) * 0.02)),
-            max_primitives=20,
+            min_inliers=max(30, int(len(analysis_points) * 0.02)),
+            max_primitives=6,
+            num_candidates=1_024,
             dist_thresh=dist_thresh_mm,
         )
 
@@ -86,25 +185,15 @@ class SmartGPUEngine:
         step_path = output_dir / "model.step"
         stl_path = output_dir / "model.stl"
 
-        # Check if input already had mesh triangles or if we construct via triangulation/primitive sewing
-        faces_to_sew = None
-        if kind == "ply":
-            try:
-                import trimesh
-                tm = trimesh.load(str(input_path), file_type="ply", process=False)
-                if hasattr(tm, "faces") and len(tm.faces) > 0:
-                    faces_to_sew = np.asarray(tm.faces)
-            except Exception:
-                faces_to_sew = None
+        from .general_reconstruction import reduce_triangle_mesh
+        mesh_vertices, faces_to_sew = reduce_triangle_mesh(
+            mesh_vertices, faces_to_sew, max_faces=25_000
+        )
+        clean_vertices, clean_faces = repair_and_remesh_gpu(
+            mesh_vertices, faces_to_sew, fill_holes=False
+        )
 
-        if faces_to_sew is None or len(faces_to_sew) == 0:
-            # Triangulate via Convex Hull / Alpha Shape for point clouds
-            import trimesh
-            hull = trimesh.convex.convex_hull(clean_pts)
-            clean_vertices, clean_faces = repair_and_remesh_gpu(hull.vertices, hull.faces)
-        else:
-            clean_vertices, clean_faces = repair_and_remesh_gpu(clean_pts, faces_to_sew)
-
+        topology = mesh_surface_topology(clean_vertices, clean_faces)
         if HAS_OCP:
             # OpenCASCADE sewing into TopoDS_Solid
             from OCP.gp import gp_Pnt
@@ -121,21 +210,24 @@ class SmartGPUEngine:
 
             sewing.Perform()
             sewed_shape = sewing.SewedShape()
-            solid_maker = BRepBuilderAPI_MakeSolid()
+
+            from OCP.TopoDS import TopoDS
             from OCP.TopExp import TopExp_Explorer
             from OCP.TopAbs import TopAbs_SHELL
-            exp = TopExp_Explorer(sewed_shape, TopAbs_SHELL)
-            while exp.More():
-                solid_maker.Add(exp.Current())
-                exp.Next()
+            explorer = TopExp_Explorer(sewed_shape, TopAbs_SHELL)
+            solid_obj = None
+            if topology["can_form_solid"] and explorer.More():
+                shell = TopoDS.Shell_s(explorer.Current())
+                solid_maker = BRepBuilderAPI_MakeSolid(shell)
+                if solid_maker.IsDone():
+                    solid_obj = solid_maker.Solid()
 
-            if solid_maker.IsDone():
-                solid_shape = solid_maker.Solid()
-                solid = cq.Shape(solid_shape)
+            if solid_obj is not None:
+                solid = cq.Shape(solid_obj)
                 solid_status = "SOLID_WATERTIGHT"
             else:
                 solid = cq.Shape(sewed_shape)
-                solid_status = "SHELL_SEWED"
+                solid_status = "OPEN_SURFACE" if not topology["can_form_solid"] else "SHELL_SEWED"
 
             from OCP.GProp import GProp_GProps
             from OCP.BRepGProp import BRepGProp
@@ -143,14 +235,9 @@ class SmartGPUEngine:
             BRepGProp.VolumeProperties_s(solid.wrapped, props)
             volume_mm3 = float(props.Mass())
 
-            # Export STEP AP214
-            writer = STEPControl_Writer()
-            writer.Transfer(solid.wrapped, STEPControl_AsIs)
-            writer.Write(str(step_path))
-
-            # Export STL
-            stl_writer = StlAPI_Writer()
-            stl_writer.Write(solid.wrapped, str(stl_path))
+            # Export STEP & STL via CadQuery Shape exporters
+            solid.exportStep(str(step_path))
+            solid.exportStl(str(stl_path))
 
         # 6. GPU Real-time CMM Metrology Deviation Inspection
         metrology_report = self.metrology.compute_deviation(
@@ -200,13 +287,20 @@ class SmartGPUEngine:
         }
         (output_dir / "model.cad.json").write_text(json.dumps(cad_ir, indent=2), encoding="utf-8")
 
+        step_roundtrip = validate_step_roundtrip(step_path)
+        if not step_roundtrip and solid_status != "OPEN_SURFACE":
+            solid_status = "INVALID_GEOMETRY"
         val_report = {
-            "status": "VALID",
+            "status": "VALID" if step_roundtrip else ("INSUFFICIENT_DATA" if solid_status == "OPEN_SURFACE" else "INVALID"),
             "solid_status": solid_status,
+            "surface_topology": topology,
             "volume_mm3": round(volume_mm3, 4),
-            "step_roundtrip": step_path.is_file() and step_path.stat().st_size > 0,
+            "step_roundtrip": step_roundtrip,
             "primitives_count": len(refined_primitives),
             "metrological_grade": serializable_metrology["metrological_grade"],
+            "metrology_status": serializable_metrology["status"],
+            "metrology_calibrated": serializable_metrology["calibrated"],
+            "metrology_certified": serializable_metrology["certified"],
             "rms_deviation_mm": serializable_metrology["rms_deviation_mm"],
             "execution_time_seconds": round(time.perf_counter() - start_time, 3),
         }
@@ -222,7 +316,7 @@ class SmartGPUEngine:
         )
 
         return {
-            "status": "SUCCESS",
+            "status": "SUCCESS" if step_roundtrip else ("OPEN_SURFACE" if solid_status == "OPEN_SURFACE" else "INVALID_GEOMETRY"),
             "solid_status": solid_status,
             "volume_mm3": volume_mm3,
             "primitives": refined_primitives,

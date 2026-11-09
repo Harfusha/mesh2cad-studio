@@ -1,0 +1,119 @@
+"""Browser checks for the fixture review's actual controls."""
+import os
+import socket
+import subprocess
+import sys
+import time
+
+import httpx
+import pytest
+
+from conftest import ROOT, PLY, find_chrome
+
+
+def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
+    playwright = pytest.importorskip('playwright.sync_api')
+    chrome = find_chrome()
+    if chrome is None:
+        pytest.skip('Chromium unavailable')
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    env = {**os.environ, 'SCAN2CAD_SESSION_TOKEN': 'fixture-ui-' + 'x' * 40, 'PYTHONPATH': str(ROOT)}
+    server = subprocess.Popen([sys.executable, '-m', 'scan2cad_recovery.server', '--data-dir', str(tmp_path), '--port', str(port)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        url = f'http://127.0.0.1:{port}'
+        for _ in range(100):
+            try:
+                if httpx.get(url + '/health', timeout=1, trust_env=False).status_code == 200:
+                    break
+            except httpx.TransportError:
+                pass
+            time.sleep(.1)
+        else:
+            pytest.fail('server did not start')
+        with playwright.sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=chrome, headless=True)
+            page = browser.new_page()
+            page.goto(url + '/studio/')
+            page.locator('#advanced-tools-section > summary').click()
+            page.locator('#name').fill('fixture review')
+            page.locator('#create').click()
+            page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
+            page.locator('#scan-cleaning-panel > summary').click()
+            page.evaluate("""() => renderCleaningReview({
+                kind:'FIXTURE_REMOVAL', status:'REVIEW_REQUIRED', workflow_id:'test', revision:0,
+                coordinate_space:'MM', confidence:.9, removed_count:2,
+                removed_preview:[{index:0,point:[1,2,3]},{index:1,point:[4,5,6]}],
+                mesh_review:{status:'REVIEW_ONLY',mask_sha256:'a'.repeat(64),after_preview:{display_points:[[0,0,0]],new_boundary_preview:[]}},
+                unknown_regions:[]
+            })""")
+            assert page.locator('#clean-comparison').is_visible()
+            assert page.locator('#clean-mask-controls input').count() == 0
+            page.locator('#clean-confirm').check()
+            assert page.locator('#clean-accept').is_disabled()
+            page.locator('#clean-confirm-faces').check()
+            page.locator('#clean-confirm').check()
+            assert page.locator('#clean-accept').is_enabled()
+            page.locator('#clean-confirm-faces').uncheck()
+            assert page.locator('#clean-accept').is_disabled()
+            page.evaluate("""() => renderCleaningReview({
+                kind:'FIXTURE_REMOVAL', status:'REVIEW_REQUIRED', workflow_id:'test', revision:0,
+                coordinate_space:'MM', confidence:.9, removed_count:2,
+                removed_preview:[{index:0,point:[1,2,3]}], unknown_regions:[]
+            })""")
+            assert not page.locator('#clean-comparison').is_visible()
+            assert 'nelze vytvořit CAD model' in page.locator('#clean-review').inner_text()
+            page.locator('#clean-confirm').check()
+            assert page.locator('#clean-accept').is_disabled()
+            page.evaluate("""() => renderCleaningReview({
+                kind:'ROTATIONAL_AXIS', status:'NEEDS_REVIEW', reason:'CALIBRATION_CHANGED',
+                question:'Měřítko se změnilo. Vytvořte nový návrh.', workflow_id:'test', revision:0
+            })""")
+            assert 'Vytvořte nový návrh' in page.locator('#clean-review').inner_text()
+            assert not page.locator('#clean-adjust').is_visible()
+            page.locator('#wizard-file-input').set_input_files(str(PLY))
+            page.wait_for_function("name => document.querySelector('#asset').textContent.includes(name)", arg=PLY.name)
+            page.evaluate("""() => renderCleaningReview({
+                kind:'MIRROR_PLANE', status:'REVIEW_REQUIRED', workflow_id:'test', revision:state.project.revision,
+                asset_id:state.asset.asset_id, coordinate_space:'SOURCE_UNITS', plane:{point:[0,0,0],normal:[1,0,0]},
+                added_count:1, added_preview:[[1,0,0]], unknown_regions:[],
+                mesh_review:{status:'PREVIEW_ONLY',added_face_count:2,added_preview:[[1,0,0]],symmetry_evidence:'NOT_EVALUATED'}
+            })""")
+            assert page.locator('#clean-adjust').is_visible()
+            assert '2 ploch' in page.locator('#clean-review').inner_text()
+            assert 'zatím nelze vytvořit CAD' in page.locator('#clean-review').inner_text()
+            page.locator('#clean-confirm').check()
+            assert page.locator('#clean-accept').is_disabled()
+            page.evaluate("""() => renderCleaningReview({
+                kind:'MIRROR_PLANE', status:'REVIEW_REQUIRED', workflow_id:'test', revision:state.project.revision,
+                asset_id:state.asset.asset_id, coordinate_space:'SOURCE_UNITS', plane:{point:[0,0,0],normal:[1,0,0]},
+                added_count:1, added_preview:[[1,0,0]], unknown_regions:[], mesh_review:{status:'REVIEW_REQUIRED',
+                  added_face_count:2, added_preview:[[-1,0,0]],support_ratio:.9,mask_sha256:'b'.repeat(64),
+                  original_face_count:50000, original_support_ratio:.8,
+                  original_overlap_face_count:3,
+                  simplification_deviation:{kind:'SAMPLED_ESTIMATE',max_source_units:.05,certified:false},
+                  after_preview:{display_points:[[0,0,0]],new_boundary_preview:[],added_preview:[[-1,0,0]]}}
+            })""")
+            assert page.locator('#clean-comparison').is_visible()
+            assert '2 ploch' in page.locator('#clean-review').inner_text()
+            assert '1 bodů' not in page.locator('#clean-review').inner_text()
+            assert 'neurčeno' not in page.locator('#clean-review').inner_text()
+            assert '0,05' in page.locator('#clean-review').inner_text()
+            assert 'odhad' in page.locator('#clean-review').inner_text().lower()
+            assert '3 ploch' in page.locator('#clean-review').inner_text()
+            page.locator('#clean-confirm').check()
+            assert page.locator('#clean-accept').is_disabled()
+            page.locator('#clean-confirm-faces').check()
+            page.locator('#clean-confirm').check()
+            assert page.locator('#clean-accept').is_enabled()
+            page.locator('#reference').fill('measured test reference')
+            page.locator('#cal-confirm').check()
+            page.locator('#calibrate').click()
+            page.wait_for_function("document.querySelector('#log').textContent.includes('Měřítko potvrzeno')")
+            assert not page.locator('#clean-adjust').is_visible()
+            assert 'nový návrh' in page.locator('#clean-review').inner_text()
+            browser.close()
+    finally:
+        server.terminate()
+        server.wait(timeout=10)

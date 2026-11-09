@@ -38,7 +38,7 @@ def test_general_arbitrary_browser_gui_flow(tmp_path):
             else:
                 raise AssertionError('local server did not start')
 
-            html = (ROOT / 'web/index.html').read_text(encoding='utf-8').replace('<script src="/studio/app.js"></script>', '').replace('<script src="/studio/viewer.js"></script>', '')
+            html = client.get('/studio/').text.replace('<script src="/studio/app.js"></script>', '').replace('<script src="/studio/viewer.js"></script>', '')
             js = (ROOT / 'web/app.js').read_text(encoding='utf-8')
             viewer = (ROOT / 'web/viewer.js').read_text(encoding='utf-8')
 
@@ -62,11 +62,11 @@ def test_general_arbitrary_browser_gui_flow(tmp_path):
                 page = browser.new_page(accept_downloads=True)
                 page.expose_function('pythonFetch', bridge)
                 page.set_content(html)
+                page.locator('#advanced-tools-section > summary').click()
                 page.add_script_tag(content=viewer)
                 page.add_script_tag(content=shim)
                 page.add_script_tag(content=js)
 
-                page.locator('#token').fill(token)
                 page.locator('#create').click()
                 page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
 

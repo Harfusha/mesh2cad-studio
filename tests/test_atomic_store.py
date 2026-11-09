@@ -26,9 +26,10 @@ def test_failed_atomic_link_cannot_expose_partial_final_file(tmp_path,monkeypatc
     assert not list(store.path(pid,rel).parent.glob('.s2c-pending-*'))
 
 
-def test_bounded_read_rejects_externally_expanded_asset(tmp_path):
+def test_bounded_read_rejects_externally_expanded_asset(tmp_path,monkeypatch):
     store=Store(tmp_path/'workspace');pid=ident('project');rel='raw/'+ident('asset')+'.ply'
+    monkeypatch.setattr('scan2cad_recovery.store.MAX_BYTES',24)
     store.publish(pid,rel,b'OK')
-    with store.path(pid,rel).open('wb') as f:f.truncate(25_000_001)
+    with store.path(pid,rel).open('wb') as f:f.truncate(25)
     with pytest.raises(Corrupt,match='REFERENCED_FILE_SIZE_LIMIT'):
         store.read_checked(pid,rel,sha(b'OK'))

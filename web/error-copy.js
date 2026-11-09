@@ -1,0 +1,104 @@
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.Scan2CADErrorCopy = api;
+})(typeof globalThis !== 'undefined' ? globalThis : null, function () {
+  const CODE_MESSAGES = {
+    UNSAFE_FILENAME: 'Název souboru není podporovaný. Přejmenujte ho a zkuste nahrání znovu.',
+    UNSUPPORTED_SCAN_TYPE: 'Tento typ souboru zatím nepodporujeme. Vyberte PLY, OBJ nebo STL.',
+    FILE_SIZE_LIMIT: 'Sken je příliš velký. Zkuste export s menším počtem bodů.',
+    EMPTY_SCAN: 'Soubor je prázdný. Vyberte jiný sken.',
+    UNAUTHORIZED: 'Přístup k pracovní relaci vypršel. Obnovte stránku a zkuste to znovu.',
+    REQUEST_VALIDATION_FAILED: 'Některé údaje nejsou platné. Zkontrolujte je a zkuste to znovu.',
+    CALIBRATION_CONFIRMATION_REQUIRED: 'Potvrďte měřítko podle ověřené jednotky nebo známého rozměru.',
+    APPROXIMATE_REFERENCE_IS_NOT_CALIBRATION: 'Přibližný rozměr není kalibrace. Použijte fyzicky ověřenou referenci.',
+    CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED: 'Sken už má uložené měřítko. Pro změnu nahrajte původní sken znovu.',
+    CALIBRATION_REFERENCE_CONFLICT: 'Zadané rozměry si odporují. Ověřte reference a zkuste to znovu.',
+    OPEN_SURFACE: 'Sken má otevřená místa. Doplňte sken zakrytých částí nebo nejprve zkontrolujte a opravte povrch.',
+    SURFACE_TOPOLOGY_REQUIRED: 'Sken obsahuje pouze body. Nahrajte také povrchovou síť ve formátu STL, OBJ nebo PLY.',
+    INVALID_GEOMETRY: 'Model se nepodařilo ověřit jako těleso. Zkontrolujte sken nebo doplňte další podklad.',
+    DOWNLOAD_CHECKSUM_MISSING: 'Stažení zastaveno: k souboru chybí ověřovací údaj. Obnovte seznam výstupů a zkuste to znovu.',
+    DOWNLOAD_CHECKSUM_INVALID: 'Stažení zastaveno: ověřovací údaj souboru není platný. Obnovte seznam výstupů a zkuste to znovu.',
+    DOWNLOAD_CHECKSUM_MISMATCH: 'Stažený soubor neodpovídá uloženému výstupu. Soubor nebyl uložen; obnovte seznam a zkuste to znovu.',
+    DOWNLOAD_CHECK_UNAVAILABLE: 'Soubor nelze bezpečně ověřit v tomto prohlížeči. Obnovte stránku a zkuste to znovu.',
+  };
+
+  function errorCode(error) {
+    const data = error && error.data;
+    const candidates = [error?.code, data?.error?.code, data?.detail?.code, data?.code, data?.detail, data?.error];
+    for (const value of candidates) {
+      if (typeof value === 'string' && /^[A-Z][A-Z0-9_]{1,100}$/.test(value)) return value;
+    }
+    return '';
+  }
+
+  function friendlyErrorMessage(error) {
+    const code = errorCode(error);
+    if (CODE_MESSAGES[code]) return CODE_MESSAGES[code];
+
+    const status = Number(error?.status || 0);
+    if (status === 401) return CODE_MESSAGES.UNAUTHORIZED;
+    if (status === 409) return 'Projekt se mezitím změnil. Obnovte data a zkuste poslední krok znovu.';
+    if (status === 413) return CODE_MESSAGES.FILE_SIZE_LIMIT;
+    if (status === 422) return 'Soubor se nepodařilo přečíst. Ověřte, že jde o platný PLY, OBJ nebo STL.';
+    if (status >= 500) return 'Zpracování se nepodařilo. Zkuste akci znovu.';
+
+    const message = String(error?.message || error || '').trim();
+    if (/failed to fetch|networkerror|load failed/i.test(message)) {
+      return 'Spojení s místním serverem se přerušilo. Zkontrolujte, zda Scan2CAD běží, a zkuste to znovu.';
+    }
+    if (message && !/^(?:HTTP\s+\d|\{.*\}|[A-Z][A-Z0-9_]{2,})/.test(message)) return message;
+    return 'Nepodařilo se dokončit tento krok. Zkuste to znovu.';
+  }
+
+  function cleaningConfirmationOutcome(result) {
+    const verified = result?.validation?.status === 'VALID' ||
+      (result?.validation?.status === 'OPEN_SURFACE' && result.validation.brep_valid === true);
+    const valid = result?.status === 'REVIEW_REQUIRED' && !!result.candidate_id && verified && !!result.artifacts?.['model.step']?.id;
+    if (valid && result.validation.status === 'OPEN_SURFACE') return {valid: true,
+      message: 'Kandidát je otevřený povrch, nikoli uzavřené těleso. Chybějící místa zůstávají neznámá.'};
+    if (valid) return {valid: true, message: 'Nový kandidát prošel kontrolou geometrie. Zakrytá místa zůstávají neznámá; rozměry ověřte samostatně.'};
+    if (result?.reason === 'SURFACE_TOPOLOGY_REQUIRED') return {valid: false,
+      message: 'Model zatím nelze bezpečně vytvořit. Doplňte sken chybějícího povrchu; návrh zůstává k dispozici.'};
+    return {valid: false, message: typeof result?.question === 'string' && result.question.trim()
+      ? result.question : 'Model se nepodařilo bezpečně ověřit. Zkontrolujte návrh nebo doplňte podklad.'};
+  }
+
+  function cleaningScoreLabel(score) {
+    return typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 1
+      ? `Orientační skóre shody: ${Math.round(score * 100)} %`
+      : 'Orientační skóre shody: neurčeno';
+  }
+
+  function metrologyStatusLabel(metrology) {
+    const grade = metrology?.metrological_grade;
+    if (metrology?.calibrated === true && metrology?.certified === true) {
+      const labels = {
+        ISO_10360_PRECISION_GRADE_A: 'Velmi vysoká shoda · A',
+        ISO_10360_STANDARD_GRADE_B: 'Vysoká shoda · B',
+        WORKSHOP_TOLERANCE_GRADE_C: 'Dílenská přesnost · C',
+        ROUGH_SCAN_GRADE_D: 'Hrubý sken · D',
+        'Grade A': 'Velmi vysoká shoda · A',
+        'Grade B': 'Vysoká shoda · B',
+      };
+      return labels[grade] || (grade ? 'Vyhodnocení vyžaduje kontrolu' : 'Neověřeno');
+    }
+    return typeof metrology?.rms_deviation_mm === 'number' && Number.isFinite(metrology.rms_deviation_mm)
+      ? 'Orientační odhad · bez ověřeného měřicího protokolu'
+      : 'Neověřeno';
+  }
+
+  function fixtureMeshReviewLabel(review) {
+    if (review?.status === 'UNAVAILABLE') return ' Náhled ploch nelze bezpečně připravit. Zkuste upravit chráněné oblasti nebo použít jiný sken.';
+    if (review?.status !== 'REVIEW_ONLY') return '';
+    const cuts = review.after_preview ? ` Nových otevřených hran: ${review.after_preview.new_boundary_edge_count}.` : '';
+    const deviation = review.after_preview?.deviation;
+    const estimate = deviation?.kind === 'SAMPLED_ESTIMATE' && Number.isFinite(deviation.max_mm)
+      ? ` Odhad největší odchylky ze vzorku: ${deviation.max_mm.toLocaleString('cs-CZ',{maximumFractionDigits:4})} mm; nejde o kalibrované měření.` : '';
+    return ` Kontrola ploch: ${review.proposed_face_count} možných shod, ${review.uncertain_face_count} nejistých z ${review.face_count}. ` +
+      `Chráněno ploch: ${review.protected_face_count || 0}.${cuts}${estimate} ` +
+      'Jde o orientační kontrolu; plochy lze použít jen po samostatném potvrzení.';
+  }
+
+  return { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel };
+});

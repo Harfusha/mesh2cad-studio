@@ -49,8 +49,9 @@ def test_terminal_websocket_roundtrip(tmp_path):
     token = "conpty-test-token-" + ("Y" * 40)
     app = create_app(ws_dir, token)
     client = TestClient(app)
+    client.cookies.set("scan2cad_session", token)
 
-    with client.websocket_connect(f"/api/v1/terminal/ws?token={token}") as ws:
+    with client.websocket_connect("/api/v1/terminal/ws") as ws:
         # Resize message
         ws.send_text('{"resize": {"cols": 100, "rows": 30}}')
         # Command
