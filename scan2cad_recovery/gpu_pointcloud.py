@@ -26,6 +26,77 @@ def gpu_pairwise_dist(x: torch.Tensor, y: torch.Tensor, chunk_cols: int = 2048) 
     return torch.cat(dists, dim=1)
 
 
+def gpu_knn(
+    points: torch.Tensor,
+    k: int,
+    *,
+    reference_points: Optional[torch.Tensor] = None,
+    query_indices: Optional[torch.Tensor] = None,
+    query_chunk_size: int = 2048,
+    reference_chunk_size: int = 4096,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Find exact nearest neighbors while bounding each distance tile's memory."""
+    if points.ndim != 2 or points.shape[1] != 3:
+        raise ValueError("Points must be an N by 3 tensor")
+    reference_points = points if reference_points is None else reference_points
+    if reference_points.ndim != 2 or reference_points.shape[1] != 3:
+        raise ValueError("Reference points must be an N by 3 tensor")
+    if reference_points.device != points.device:
+        raise ValueError("Query and reference points must use the same device")
+    if not isinstance(k, int) or k < 1 or k > len(reference_points):
+        raise ValueError("k must be between 1 and the reference point count")
+    if query_chunk_size < 1 or reference_chunk_size < 1:
+        raise ValueError("Nearest-neighbor chunk sizes must be positive")
+    if query_indices is None and reference_points is points:
+        query_indices = torch.arange(len(points), device=points.device)
+    if query_indices is not None and (
+        query_indices.ndim != 1
+        or len(query_indices) != len(points)
+        or query_indices.device != points.device
+        or (len(query_indices) and (query_indices.min() < 0 or query_indices.max() >= len(reference_points)))
+    ):
+        raise ValueError("Query indices must map each query to a reference point")
+
+    count = len(points)
+    reference_count = len(reference_points)
+    distances = torch.empty((count, k), dtype=points.dtype, device=points.device)
+    indices = torch.empty((count, k), dtype=torch.long, device=points.device)
+
+    for query_start in range(0, count, query_chunk_size):
+        query = points[query_start : query_start + query_chunk_size]
+        best_distances = torch.empty((len(query), 0), dtype=points.dtype, device=points.device)
+        best_indices = torch.empty((len(query), 0), dtype=torch.long, device=points.device)
+
+        query_end = min(query_start + len(query), count)
+        self_indices = query_indices[query_start:query_end] if query_indices is not None else None
+        for reference_start in range(0, reference_count, reference_chunk_size):
+            reference_end = min(reference_start + reference_chunk_size, reference_count)
+            reference = reference_points[reference_start:reference_end]
+            tile_distances = gpu_pairwise_dist(query, reference)
+            if self_indices is not None:
+                reference_indices = torch.arange(
+                    reference_start, reference_end, dtype=torch.long, device=points.device
+                )
+                is_self = self_indices[:, None] == reference_indices[None, :]
+                tile_distances = torch.where(is_self, 0.0, tile_distances)
+            tile_indices = torch.arange(
+                reference_start, reference_end, dtype=torch.long, device=points.device
+            ).expand(len(query), -1)
+
+            candidate_distances = torch.cat((best_distances, tile_distances), dim=1)
+            candidate_indices = torch.cat((best_indices, tile_indices), dim=1)
+            keep = min(k, candidate_distances.shape[1])
+            best_distances, order = torch.topk(
+                candidate_distances, keep, dim=1, largest=False, sorted=True
+            )
+            best_indices = torch.gather(candidate_indices, 1, order)
+
+        distances[query_start:query_end] = best_distances
+        indices[query_start:query_end] = best_indices
+
+    return distances, indices
+
+
 class GPUPointCloud:
     def __init__(self, points: np.ndarray | torch.Tensor, device: Optional[torch.device] = None):
         if device is None:
@@ -68,8 +139,14 @@ class GPUPointCloud:
 
         for i in range(0, n, chunk_size):
             chunk = self.points[i : i + chunk_size]
-            dists = gpu_pairwise_dist(chunk, self.points)
-            topk_dists, _ = torch.topk(dists, k, largest=False)
+            topk_dists, _ = gpu_knn(
+                chunk,
+                k,
+                reference_points=self.points,
+                query_indices=torch.arange(i, i + len(chunk), device=self.device),
+                query_chunk_size=len(chunk),
+                reference_chunk_size=min(4096, n),
+            )
             # Exclude self distance (index 0)
             mean_dists[i : i + chunk_size] = topk_dists[:, 1:].mean(dim=1)
 
@@ -90,8 +167,14 @@ class GPUPointCloud:
 
         for i in range(0, n, chunk_size):
             chunk = self.points[i : i + chunk_size]
-            dists = gpu_pairwise_dist(chunk, self.points)
-            _, idx = torch.topk(dists, k, largest=False)  # [chunk_len, k]
+            _, idx = gpu_knn(
+                chunk,
+                k,
+                reference_points=self.points,
+                query_indices=torch.arange(i, i + len(chunk), device=self.device),
+                query_chunk_size=len(chunk),
+                reference_chunk_size=min(4096, n),
+            )  # [chunk_len, k]
 
             # Gather neighbors: [chunk_len, k, 3]
             neighbors = self.points[idx]

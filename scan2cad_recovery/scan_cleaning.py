@@ -254,6 +254,129 @@ def propose_fixture_removal(part_points, fixture_points, *, part_scale: float,
             "source_unchanged": True, "candidate_created": False}
 
 
+def propose_manual_region_mask(part_triangles, *, remove_strokes, keep_strokes,
+                               max_faces: int = 2_000_000,
+                               max_strokes: int = 128,
+                               max_faces_per_stroke: int = 250_000) -> dict:
+    """Create a review-only face mask from user-painted 3D brush strokes.
+
+    Coordinates and radii are millimetres. A face is removable only when its
+    full bounding sphere lies inside a removal stroke. Boundary-crossing faces
+    remain unknown; keep strokes protect every intersected face. This function
+    never infers fixture identity, fills occluded geometry, or mutates a scan.
+    """
+    triangles = np.asarray(part_triangles, dtype=np.float64)
+    if (triangles.ndim != 3 or triangles.shape[1:] != (3, 3) or
+            not 0 < len(triangles) <= max_faces or not np.isfinite(triangles).all()):
+        raise ValueError("INVALID_PART_TRIANGLES")
+    if (not isinstance(max_strokes, int) or not 1 <= max_strokes <= 128 or
+            not isinstance(max_faces_per_stroke, int) or not 1 <= max_faces_per_stroke <= 250_000):
+        raise ValueError("INVALID_SELECTION_BUDGET")
+
+    def normalize_strokes(value, name):
+        if not isinstance(value, (list, tuple)) or len(value) > max_strokes:
+            raise ValueError(f"{name.upper()}_STROKES_INVALID")
+        result = []
+        for stroke in value:
+            if not isinstance(stroke, dict):
+                raise ValueError(f"{name.upper()}_STROKE_INVALID")
+            center = np.asarray(stroke.get("center"), dtype=np.float64)
+            radius = stroke.get("radius")
+            if (center.shape != (3,) or not np.isfinite(center).all() or
+                    not isinstance(radius, (int, float)) or not math.isfinite(radius) or radius <= 0):
+                raise ValueError(f"{name.upper()}_STROKE_INVALID")
+            result.append((center, float(radius)))
+        return result
+
+    remove = normalize_strokes(remove_strokes, "remove")
+    keep = normalize_strokes(keep_strokes, "keep")
+    if not remove:
+        raise ValueError("REMOVE_STROKES_REQUIRED")
+
+    centers = triangles.mean(axis=1)
+    radii = np.linalg.norm(triangles - centers[:, None, :], axis=2).max(axis=1)
+    tree = cKDTree(centers)
+    max_radius = float(radii.max())
+    removed = set()
+    uncertain = set()
+    protected = set()
+    conflicts = set()
+    unsupported = []
+
+    def apply_strokes(strokes, *, removal):
+        nonlocal removed, uncertain, protected, conflicts
+        for center, radius in strokes:
+            candidates = tree.query_ball_point(center, radius + max_radius, workers=1)
+            if len(candidates) > max_faces_per_stroke:
+                return "BRUSH_TOO_BROAD"
+            if not candidates:
+                unsupported.append({"center": center.tolist(), "radius": radius})
+                continue
+            indices = np.asarray(candidates, dtype=np.int64)
+            distance = np.linalg.norm(centers[indices] - center, axis=1)
+            reach = radii[indices]
+            intersects = distance - reach <= radius
+            full = distance + reach <= radius
+            if removal:
+                for index in indices[full]:
+                    if int(index) in protected:
+                        conflicts.add(int(index))
+                    else:
+                        removed.add(int(index))
+                uncertain.update(int(index) for index in indices[intersects & ~full])
+            else:
+                for index in indices[intersects]:
+                    if int(index) in removed:
+                        conflicts.add(int(index))
+                    protected.add(int(index))
+                    removed.discard(int(index))
+                    uncertain.discard(int(index))
+        return None
+
+    error = apply_strokes(keep, removal=False)
+    if error is None:
+        error = apply_strokes(remove, removal=True)
+    if error:
+        return {"status": "NEEDS_CLARIFICATION", "reason": error,
+                "removed_faces": np.empty(0, dtype=np.int64),
+                "protected_faces": np.asarray(sorted(protected), dtype=np.int64),
+                "uncertain_faces": np.empty(0, dtype=np.int64),
+                "candidate_created": False, "source_unchanged": True}
+    if unsupported:
+        return {"status": "NEEDS_CLARIFICATION", "reason": "NO_SURFACE_SUPPORT",
+                "unsupported_strokes": unsupported, "removed_faces": np.empty(0, dtype=np.int64),
+                "protected_faces": np.asarray(sorted(protected), dtype=np.int64),
+                "uncertain_faces": np.empty(0, dtype=np.int64),
+                "candidate_created": False, "source_unchanged": True}
+    if conflicts:
+        return {"status": "NEEDS_CLARIFICATION", "reason": "CONFLICTING_USER_SELECTION",
+                "conflict_faces": np.asarray(sorted(conflicts), dtype=np.int64),
+                "removed_faces": np.empty(0, dtype=np.int64),
+                "protected_faces": np.asarray(sorted(protected), dtype=np.int64),
+                "uncertain_faces": np.asarray(sorted(uncertain), dtype=np.int64),
+                "candidate_created": False, "source_unchanged": True}
+    if not removed:
+        return {"status": "NEEDS_CLARIFICATION", "reason": "NO_FACE_FULLY_SELECTED",
+                "removed_faces": np.empty(0, dtype=np.int64),
+                "protected_faces": np.asarray(sorted(protected), dtype=np.int64),
+                "uncertain_faces": np.asarray(sorted(uncertain), dtype=np.int64),
+                "candidate_created": False, "source_unchanged": True}
+
+    removed_faces = np.asarray(sorted(removed), dtype=np.int64)
+    bounds = []
+    for center, radius in remove:
+        bounds.append({"min": (center - radius).tolist(), "max": (center + radius).tolist(),
+                       "reason": "Možný zakrytý povrch pod ručně označenou oblastí; není doplněn."})
+    return {"status": "REVIEW_REQUIRED", "reason": "USER_SELECTION_REVIEW",
+            "removed_faces": removed_faces,
+            "protected_faces": np.asarray(sorted(protected), dtype=np.int64),
+            "uncertain_faces": np.asarray(sorted(uncertain), dtype=np.int64),
+            "unknown_regions": bounds, "selection_basis": "USER_MARKED_SURFACE_BRUSHES",
+            "fixture_identity_confirmed": False, "confidence": None,
+            "confidence_basis": "USER_SELECTION_NOT_CLASSIFIER",
+            "candidate_created": False, "source_unchanged": True}
+
+
 def review_fixture_mesh_faces(part_triangles, fixture_triangles, *, tolerance: float,
                               min_normal_alignment: float = 0.9, chunk_size: int = 2048,
                               respect_orientation: bool = False) -> dict:
@@ -319,36 +442,73 @@ def review_fixture_mesh_faces(part_triangles, fixture_triangles, *, tolerance: f
 
 
 def suggest_manual_fixture_cut(points):
-    """Suggest an end boundary from a thickened end; never classify geometry as fixture."""
+    """Suggest a uniquely supported thickened end; never classify it as fixture."""
     cloud = _points(points, 'scan', minimum=200)
     center = cloud.mean(axis=0)
     values, vectors = np.linalg.eigh(np.cov((cloud - center).T))
     vectors = vectors[:, np.argsort(values)[::-1]]
     local = (cloud - center) @ vectors
-    lower, upper = np.quantile(local[:, 0], [.01, .99])
-    edges = np.linspace(lower, upper, 21)
-    widths = []
-    for lo, hi in zip(edges[:-1], edges[1:]):
-        section = local[(local[:, 0] >= lo) & (local[:, 0] < hi), 2]
-        widths.append(float(np.quantile(section, .95) - np.quantile(section, .05)) if len(section) >= 30 else np.nan)
-    widths = np.asarray(widths)
-    baseline = float(np.nanmedian(widths[4:16]))
     def failure(reason):
         return {'status': 'NEEDS_CLARIFICATION', 'reason': reason,
-                'question': 'Který konec skenu patří stojanu nebo přípravku?', 'candidate_created': False}
-    if not np.isfinite(baseline) or baseline <= 1e-9:
-        return failure('INSUFFICIENT_BODY_EVIDENCE')
-    thick = np.isfinite(widths) & (widths > baseline * 2.5)
-    left = next((i for i in range(20) if not thick[i]), 20)
-    right = next((i for i in range(20) if not thick[19-i]), 20)
-    left_valid, right_valid = 1 <= left <= 6, 1 <= right <= 6
-    if left_valid == right_valid:
+                'question': 'Který konec skenu patří stojanu nebo přípravku?', 'candidate_created': False,
+                'source_unchanged': True}
+
+    candidates = []
+    bins = 24
+    for axis_index in range(3):
+        lower, upper = np.quantile(local[:, axis_index], [.01, .99])
+        if upper - lower <= 1e-9:
+            continue
+        edges = np.linspace(lower, upper, bins + 1)
+        cross_section_area = []
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            section = local[(local[:, axis_index] >= lo) & (local[:, axis_index] < hi)]
+            if len(section) < 30:
+                cross_section_area.append(np.nan)
+                continue
+            transverse = [j for j in range(3) if j != axis_index]
+            spans = [float(np.quantile(section[:, j], .95) - np.quantile(section[:, j], .05))
+                     for j in transverse]
+            cross_section_area.append(spans[0] * spans[1])
+        profile = np.asarray(cross_section_area)
+        baseline = float(np.nanmedian(profile[6:18]))
+        if not np.isfinite(baseline) or baseline <= 1e-9:
+            continue
+        thick = np.isfinite(profile) & (profile > baseline * 2.5)
+        left = next((i for i in range(bins) if not thick[i]), bins)
+        right = next((i for i in range(bins) if not thick[bins - 1 - i]), bins)
+        for at_low_end, run in ((True, left), (False, right)):
+            if not 1 <= run <= 5:
+                continue
+            boundary = edges[run] if at_low_end else edges[bins - run]
+            neighboring_body = (profile[run:run + 3] if at_low_end else profile[bins - run - 3:bins - run])
+            if not len(neighboring_body) or not np.isfinite(neighboring_body).all():
+                continue
+            contrast = float(np.nanmedian(profile[:run] if at_low_end else profile[bins - run:]) / baseline)
+            isolation = float(np.nanmedian(neighboring_body) / baseline)
+            if contrast < 3.0 or isolation > 1.8:
+                continue
+            confidence = float(np.clip(.55 + (contrast - 3.0) / 12.0, .55, .9))
+            candidates.append({
+                'axis_index': axis_index, 'boundary': float(boundary), 'point': (center + vectors[:, axis_index] * boundary),
+                'normal': vectors[:, axis_index], 'removed_side': -1 if at_low_end else 1,
+                'margin': float((upper - lower) * .006), 'profile_confidence': confidence,
+                'profile_contrast': contrast,
+            })
+
+    if not candidates:
+        return failure('NO_UNIQUE_TERMINAL_PROFILE_CHANGE')
+    candidates.sort(key=lambda item: item['profile_confidence'], reverse=True)
+    if len(candidates) > 1 and candidates[0]['profile_confidence'] - candidates[1]['profile_confidence'] < .12:
         return failure('FIXTURE_END_AMBIGUOUS')
-    boundary = edges[left] if left_valid else edges[20-right]
-    point = center + vectors[:, 0] * boundary
-    return {'status': 'REVIEW_REQUIRED', 'point': point.tolist(), 'normal': vectors[:, 0].tolist(),
-            'removed_side': -1 if left_valid else 1, 'margin': float((upper - lower) * .006),
-            'uncertainty': ['Zesílený konec může být součástí dílu. Zkontrolujte celý náhled i zakryté oblasti.'],
+    best = candidates[0]
+    return {'status': 'REVIEW_REQUIRED', 'reason': 'UNIQUE_TERMINAL_PROFILE_CHANGE',
+            'point': best['point'].tolist(), 'normal': best['normal'].tolist(),
+            'removed_side': best['removed_side'], 'margin': best['margin'],
+            'confidence': .55, 'profile_confidence': best['profile_confidence'],
+            'confidence_basis': 'GEOMETRIC_PROFILE_ONLY_FIXTURE_IDENTITY_UNKNOWN',
+            'fixture_identified': False, 'profile_contrast': best['profile_contrast'],
+            'uncertainty': ['Jde o geometrický odhad zesíleného konce, nikoli rozpoznání stojanu. Zkontrolujte celý náhled i zakryté oblasti.'],
             'candidate_created': False, 'source_unchanged': True}
 
 
@@ -470,7 +630,79 @@ def protected_mesh_face_mask(triangles, regions):
     return protected
 
 
-def prepare_reviewed_mesh(vertices, faces, *, max_faces=25_000, excluded_regions=None):
+def _closest_surface_distances(
+    points,
+    triangles,
+    *,
+    initial_neighbors: int = 8,
+    max_neighbors: int = 2048,
+):
+    """Return conservative point-to-triangle distances with a bounded exact search.
+
+    A centroid k-nearest lookup alone can miss a long triangle whose centroid is
+    far away even when the triangle itself contains the query point. Expand the
+    candidate set until every unvisited triangle is provably farther, using the
+    largest centroid-to-vertex radius as a lower-bound correction. The returned
+    completeness mask distinguishes exact results from conservative upper bounds
+    when the configured work cap is reached.
+    """
+    from trimesh.triangles import closest_point
+
+    points = np.asarray(points, dtype=np.float64)
+    triangles = np.asarray(triangles, dtype=np.float64)
+    if (points.ndim != 2 or points.shape[1:] != (3,) or not np.isfinite(points).all()
+            or triangles.ndim != 3 or triangles.shape[1:] != (3, 3)
+            or not len(triangles) or not np.isfinite(triangles).all()):
+        raise ValueError("MESH_SAMPLING_GEOMETRY_INVALID")
+    if (isinstance(initial_neighbors, bool) or not isinstance(initial_neighbors, int)
+            or isinstance(max_neighbors, bool) or not isinstance(max_neighbors, int)
+            or initial_neighbors < 1 or max_neighbors < initial_neighbors):
+        raise ValueError("MESH_SAMPLING_BUDGET_INVALID")
+
+    centers = triangles.mean(axis=1)
+    radii = np.linalg.norm(triangles - centers[:, None, :], axis=2).max(axis=1)
+    maximum_radius = float(radii.max(initial=0.0))
+    tree = cKDTree(centers)
+    result = np.full(len(points), np.inf, dtype=np.float64)
+    complete = np.zeros(len(points), dtype=bool)
+    active = np.arange(len(points), dtype=np.int64)
+    face_count = len(triangles)
+    search_limit = min(face_count, max_neighbors)
+    neighbors = min(face_count, initial_neighbors)
+
+    while len(active):
+        center_distances, face_ids = tree.query(points[active], k=neighbors, workers=1)
+        center_distances = np.asarray(center_distances, dtype=np.float64).reshape(len(active), neighbors)
+        face_ids = np.asarray(face_ids, dtype=np.int64).reshape(len(active), neighbors)
+        candidates = triangles[face_ids].reshape(-1, 3, 3)
+        repeated_points = np.repeat(points[active], neighbors, axis=0)
+        nearest = closest_point(candidates, repeated_points)
+        candidate_distances = np.linalg.norm(nearest - repeated_points, axis=1).reshape(len(active), neighbors)
+        best = candidate_distances.min(axis=1)
+        result[active] = best
+
+        # Any unvisited triangle has centroid distance >= the last returned
+        # centroid. Its surface is no closer than centroid distance - radius.
+        proved = center_distances[:, -1] - maximum_radius >= best - 1e-12
+        if neighbors == face_count:
+            proved[:] = True
+        complete[active[proved]] = True
+        active = active[~proved]
+        if not len(active) or neighbors >= search_limit:
+            break
+        neighbors = min(search_limit, neighbors * 2)
+
+    return result, complete
+
+
+def prepare_reviewed_mesh(
+    vertices,
+    faces,
+    *,
+    max_faces=25_000,
+    excluded_regions=None,
+    all_vertices_referenced=False,
+):
     """Bound CAD complexity without changing protected faces or open boundaries.
 
     Surface distances are sampled estimates, never calibration or certification.
@@ -478,8 +710,7 @@ def prepare_reviewed_mesh(vertices, faces, *, max_faces=25_000, excluded_regions
     cannot be shown unchanged, or if the sampled discrepancy is too large.
     """
     import trimesh
-    from trimesh.triangles import closest_point
-    from scan2cad_recovery.general_reconstruction import reduce_triangle_mesh
+    from scan2cad_recovery.general_reconstruction import reduce_triangle_mesh, _count_face_components
     vertices = np.asarray(vertices, dtype=np.float64)
     faces = np.asarray(faces, dtype=np.int64)
     if vertices.ndim != 2 or vertices.shape[1:] != (3,) or not np.isfinite(vertices).all() or faces.ndim != 2 or faces.shape[1:] != (3,) or not len(faces) or np.any(faces < 0) or np.any(faces >= len(vertices)):
@@ -488,10 +719,12 @@ def prepare_reviewed_mesh(vertices, faces, *, max_faces=25_000, excluded_regions
         raise ValueError('INVALID_MESH_BUDGET')
     _validated_protected_regions(excluded_regions)
     # Removed components can leave orphan vertices far from the part. They must
-    # not affect the extent used to bound the simplification error.
-    used, inverse = np.unique(faces, return_inverse=True)
-    vertices = vertices[used]
-    faces = inverse.reshape(faces.shape)
+    # not affect the extent used to bound the simplification error. STL input
+    # can skip this scan after the caller deduplicates the actual triangle corners.
+    from scan2cad_recovery.mesh_acceleration import compact_referenced_vertices
+    vertices, faces = compact_referenced_vertices(
+        vertices, faces, all_vertices_referenced=all_vertices_referenced
+    )
     if len(faces) <= max_faces:
         return {'vertices': vertices.copy(), 'faces': faces.copy(), 'deviation': None}
     source = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
@@ -529,32 +762,123 @@ def prepare_reviewed_mesh(vertices, faces, *, max_faces=25_000, excluded_regions
     if not np.array_equal(boundary_keys(source), boundary_keys(reduced)):
         raise ValueError('BOUNDARY_GEOMETRY_CHANGED')
     if (source.euler_number != reduced.euler_number or
-            len(source.split(only_watertight=False)) != len(reduced.split(only_watertight=False)) or
+            _count_face_components(source) != _count_face_components(reduced) or
             (source.is_watertight and not reduced.is_watertight)):
         raise ValueError('MESH_TOPOLOGY_CHANGED')
 
-    def sampled_error(from_mesh, to_mesh, seed):
-        count = min(2048, max(256, len(from_mesh.faces)))
-        points, _ = trimesh.sample.sample_surface(from_mesh, count, seed=seed)
-        triangles = np.asarray(to_mesh.triangles)
-        k = min(8, len(triangles))
-        neighbors = cKDTree(triangles.mean(axis=1)).query(points, k=k, workers=1)[1]
-        neighbors = np.asarray(neighbors).reshape(len(points), k)
-        candidates = triangles[neighbors].reshape(-1, 3, 3)
-        repeated = np.repeat(points, k, axis=0)
-        nearest = closest_point(candidates, repeated)
-        return np.linalg.norm(nearest - repeated, axis=1).reshape(-1, k).min(axis=1)
+    def feature_probe_points(mesh, maximum_edges=512):
+        """Boundedly probe sharp features that area-weighted samples can miss."""
+        angles = np.asarray(mesh.face_adjacency_angles, dtype=np.float64)
+        edges = np.asarray(mesh.face_adjacency_edges, dtype=np.int64)
+        valid = np.isfinite(angles)
+        if not valid.any() or edges.ndim != 2 or edges.shape[1:] != (2,):
+            return np.empty((0, 3), dtype=np.float64)
+        finite_angles = angles[valid]
+        median = float(np.median(finite_angles))
+        mad = float(np.median(np.abs(finite_angles - median)))
+        threshold = max(median * 1.5, median + 4.0 * mad, math.radians(10.0))
+        candidates = np.flatnonzero(valid & (angles >= threshold))
+        if not len(candidates):
+            return np.empty((0, 3), dtype=np.float64)
+        if len(candidates) > maximum_edges:
+            local = np.argpartition(angles[candidates], -maximum_edges)[-maximum_edges:]
+            candidates = candidates[local]
+        # Stable tie-breaking keeps the probe set repeatable for the same mesh.
+        order = np.lexsort((candidates, -angles[candidates]))
+        edges = edges[candidates[order]]
+        vertex_ids = np.unique(edges.reshape(-1))
+        if len(vertex_ids) > maximum_edges * 2:
+            vertex_ids = vertex_ids[np.linspace(
+                0, len(vertex_ids) - 1, maximum_edges * 2, dtype=np.int64
+            )]
+        return np.asarray(mesh.vertices[vertex_ids], dtype=np.float64)
 
-    distances = np.concatenate((sampled_error(source, reduced, 137), sampled_error(reduced, source, 271)))
+    source_feature_points = feature_probe_points(source)
+    reduced_feature_points = feature_probe_points(reduced)
+
+    def sampled_error(from_mesh, to_mesh, seed, feature_points):
+        count = min(2048, max(256, len(from_mesh.faces)))
+        points, face_indices = trimesh.sample.sample_surface(from_mesh, count, seed=seed)
+        sampled_triangles = np.asarray(from_mesh.vertices)[
+            np.asarray(from_mesh.faces)[np.asarray(face_indices, dtype=np.int64)]
+        ]
+        edge_vectors = np.stack((
+            sampled_triangles[:, 1] - sampled_triangles[:, 0],
+            sampled_triangles[:, 2] - sampled_triangles[:, 1],
+            sampled_triangles[:, 0] - sampled_triangles[:, 2],
+        ), axis=1)
+        sampled_edge_lengths = np.linalg.norm(edge_vectors, axis=2).reshape(-1)
+        sampled_edge_lengths = sampled_edge_lengths[
+            np.isfinite(sampled_edge_lengths) & (sampled_edge_lengths > 1e-12)
+        ]
+        if not len(sampled_edge_lengths):
+            raise ValueError('MESH_SAMPLING_DENSITY_UNAVAILABLE')
+        if len(feature_points):
+            points = np.concatenate((points, feature_points), axis=0)
+        triangles = np.asarray(to_mesh.triangles)
+        distances, search_complete = _closest_surface_distances(points, triangles)
+        return distances, sampled_edge_lengths, search_complete, points
+
+    feature_sample_count = len(source_feature_points) + len(reduced_feature_points)
+    forward_distances, source_edge_lengths, forward_search_complete, forward_points = sampled_error(
+        source, reduced, 137, source_feature_points
+    )
+    reverse_distances, _, reverse_search_complete, reverse_points = sampled_error(
+        reduced, source, 271, reduced_feature_points
+    )
+    distances = np.concatenate((forward_distances, reverse_distances))
+    nearest_search_complete = bool(
+        forward_search_complete.all() and reverse_search_complete.all()
+    )
+    nearest_search_incomplete_count = int(
+        np.count_nonzero(~forward_search_complete)
+        + np.count_nonzero(~reverse_search_complete)
+    )
+    source_to_candidate_maximum = float(np.max(forward_distances))
+    candidate_to_source_maximum = float(np.max(reverse_distances))
     maximum = float(np.max(distances))
+    if source_to_candidate_maximum >= candidate_to_source_maximum:
+        max_direction = 'SOURCE_TO_CANDIDATE'
+        max_location = forward_points[int(np.argmax(forward_distances))]
+    else:
+        max_direction = 'CANDIDATE_TO_SOURCE'
+        max_location = reverse_points[int(np.argmax(reverse_distances))]
     diagonal = float(np.linalg.norm(np.ptp(vertices, axis=0)))
-    if not math.isfinite(maximum) or diagonal <= 0 or maximum > diagonal * .005:
+    sampling_spacing = float(np.quantile(source_edge_lengths, .25))
+    allowed_deviation = min(diagonal * .005, sampling_spacing * .5)
+    if (not math.isfinite(maximum) or diagonal <= 0 or
+            not math.isfinite(sampling_spacing) or sampling_spacing <= 0):
         raise ValueError('SIMPLIFICATION_DEVIATION_TOO_HIGH')
+    deviation = {'kind': 'SAMPLED_ESTIMATE', 'max_mm': maximum,
+                 'p95_mm': float(np.quantile(distances, .95)),
+                 'p99_mm': float(np.quantile(distances, .99)),
+                 'source_to_candidate_max_mm': source_to_candidate_maximum,
+                 'source_to_candidate_p95_mm': float(np.quantile(forward_distances, .95)),
+                 'candidate_to_source_max_mm': candidate_to_source_maximum,
+                 'candidate_to_source_p95_mm': float(np.quantile(reverse_distances, .95)),
+                 'max_direction': max_direction,
+                 'max_location_mm': np.asarray(max_location, dtype=np.float64).tolist(),
+                 'max_location_basis': 'SAMPLED_POINT',
+                 'sample_count': len(distances),
+                 'feature_sample_count': feature_sample_count,
+                 'nearest_search_complete': nearest_search_complete,
+                 'nearest_search_incomplete_count': nearest_search_incomplete_count,
+                 'sampling_spacing_mm': sampling_spacing,
+                 'allowed_deviation_mm': allowed_deviation,
+                 'within_limit': maximum <= allowed_deviation,
+                 'certified': False,
+                 'note': 'Odhad ze vzorku, nikoli kalibrované měření.'}
+    if maximum > allowed_deviation:
+        error = ValueError('SIMPLIFICATION_DEVIATION_TOO_HIGH')
+        error.best_effort = {
+            'vertices': np.asarray(reduced_vertices, dtype=np.float64),
+            'faces': np.asarray(reduced_faces, dtype=np.int64),
+            'deviation': deviation,
+        }
+        raise error
     return {'vertices': np.asarray(reduced_vertices, dtype=np.float64),
             'faces': np.asarray(reduced_faces, dtype=np.int64),
-            'deviation': {'kind': 'SAMPLED_ESTIMATE', 'max_mm': maximum,
-                          'sample_count': len(distances), 'certified': False,
-                          'note': 'Odhad ze vzorku, nikoli kalibrované měření.'}}
+            'deviation': deviation}
 
 
 def _validated_protected_regions(regions):

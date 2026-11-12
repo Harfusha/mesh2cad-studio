@@ -6,6 +6,16 @@ import hashlib,json,secrets,sqlite3,os,tempfile
 from datetime import datetime,timezone
 from .importers import MAX_BYTES
 
+CAD_ARTIFACT_MAX_BYTES=100_000_000
+STEP_ARTIFACT_MAX_BYTES=256 * 1024 * 1024
+
+def _artifact_size_ceiling(relative):
+    if relative.startswith('raw/'): return MAX_BYTES
+    if relative.startswith('cad/') and Path(relative).suffix.lower()=='.step': return STEP_ARTIFACT_MAX_BYTES
+    if relative.startswith(('cad/','designs/')): return CAD_ARTIFACT_MAX_BYTES
+    if relative.startswith('reference_photos/'): return 10 * 1024 * 1024
+    return 10_000_000
+
 
 def utc():return datetime.now(timezone.utc).isoformat()
 def sha(data:bytes):return hashlib.sha256(data).hexdigest()
@@ -30,6 +40,10 @@ class Store:
                 media_type TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,created_at TEXT NOT NULL,
                 UNIQUE(project_id,sha256),
                 FOREIGN KEY(project_id) REFERENCES projects(id));
+            CREATE TABLE IF NOT EXISTS photo_annotations(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,
+                photo_id TEXT NOT NULL,revision INTEGER NOT NULL,document TEXT NOT NULL,created_at TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id),
+                FOREIGN KEY(photo_id) REFERENCES reference_photos(id));
             CREATE TABLE IF NOT EXISTS calibrations(asset_id TEXT PRIMARY KEY REFERENCES assets(id),project_id TEXT NOT NULL REFERENCES projects(id),scale REAL NOT NULL,reference_id TEXT NOT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS design_proposals(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,asset_id TEXT NOT NULL,relative_path TEXT NOT NULL,
                 sha256 TEXT NOT NULL,source_sha256 TEXT NOT NULL,scale REAL NOT NULL,created_at TEXT NOT NULL,
@@ -56,6 +70,7 @@ class Store:
             CREATE INDEX IF NOT EXISTS idx_constraints_project ON constraints(project_id);
             CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id);
             CREATE INDEX IF NOT EXISTS idx_artifacts_candidate ON artifacts(project_id,candidate_id);
+            CREATE INDEX IF NOT EXISTS idx_photo_annotations_photo ON photo_annotations(project_id,photo_id,revision);
             ''')
             # Backward-compatible additive migration; old calibrations remain
             # identifiable as direct-scale entries with unknown uncertainty.
@@ -118,11 +133,27 @@ class Store:
         if not path.is_file():raise Corrupt('REFERENCED_FILE_MISSING')
         # An externally modified project file must not trigger an unbounded
         # read into the API's address space before SHA verification.
-        ceiling=MAX_BYTES if relative.startswith('raw/') else (100_000_000 if relative.startswith(('cad/','designs/')) else 10 * 1024 * 1024 if relative.startswith('reference_photos/') else 10_000_000)
+        ceiling=_artifact_size_ceiling(relative)
         with path.open('rb') as f:raw=f.read(ceiling+1)
         if len(raw)>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
         if sha(raw)!=digest:raise Corrupt('REFERENCED_FILE_HASH_MISMATCH')
         return raw
+    def verify_checked(self,project_id,relative,digest):
+        """Verify a stored artifact without loading its full payload into memory."""
+        path=self.path(project_id,relative)
+        if not path.is_file():raise Corrupt('REFERENCED_FILE_MISSING')
+        ceiling=_artifact_size_ceiling(relative)
+        if path.stat().st_size>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
+        hasher=hashlib.sha256();total=0
+        with path.open('rb') as f:
+            while True:
+                chunk=f.read(1024*1024)
+                if not chunk:break
+                total+=len(chunk)
+                if total>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
+                hasher.update(chunk)
+        if hasher.hexdigest()!=digest:raise Corrupt('REFERENCED_FILE_HASH_MISMATCH')
+        return total
     def publish(self,project_id,relative,raw):
         # Write a private same-filesystem temporary file first, fsync, then
         # link it into the final *unique* name (no accidental overwrite).
@@ -131,7 +162,7 @@ class Store:
         path=self.path(project_id,relative)
         path.parent.mkdir(parents=True,exist_ok=True)
         path=self.path(project_id,relative)  # recheck after directory creation
-        ceiling=MAX_BYTES if relative.startswith('raw/') else (100_000_000 if relative.startswith(('cad/','designs/')) else 10 * 1024 * 1024 if relative.startswith('reference_photos/') else 10_000_000)
+        ceiling=_artifact_size_ceiling(relative)
         source=Path(raw) if isinstance(raw,(str,os.PathLike)) else None
         if source is not None:
             if not source.is_file() or source.stat().st_size>ceiling:raise Corrupt('ARTIFACT_SIZE_LIMIT')

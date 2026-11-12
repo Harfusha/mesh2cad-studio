@@ -1,8 +1,8 @@
 # Scan2CAD: dostupnost funkcí přes MCP
 
-Stav k 9. listopadu 2026. MCP je rozhraní pro hlavní tok práce s projektem; není zrcadlem všech REST endpointů ani náhradou vizuálního Studia.
+Stav inventáře ověřen 12. listopadu 2026. MCP je rozhraní pro hlavní tok práce s projektem; není zrcadlem všech REST endpointů ani náhradou vizuálního Studia. Expozice nástroje v této relaci sama o sobě nedokládá úspěšný celý tok.
 
-Aktuálně připojený server v této relaci poskytuje starší rozhraní: chybí mu `scan_boundary_preview`, `cad_candidate_to_scan`, `manual_fixture_cut_suggest` a `manual_fixture_cut_propose`; `scan_cleaning_confirm` navíc nenabízí `mesh_mask_sha256`, `scan_cleaning_resume` nenabízí nastavení kříže a `fixture_removal_propose` nenabízí chráněné oblasti při založení návrhu. Proto z tohoto připojení nelze potvrdit nové síťové opravy ani dokončit uvedené toky. Čerstvě spuštěný server ze současného pracovního stromu tyto nástroje a parametry nabízí. Připojení klienta k nové instanci je nutné ověřit samostatně; pouhá přítomnost nástrojů v kódu to nedokazuje.
+Inventář této relace nyní obsahuje také `multiscan_propose`, `multiscan_status`, `multiscan_preview`, `multiscan_adjust`, `multiscan_confirm`, `manual_fixture_region_propose`, `fixture_removal_propose`, `symmetry_repair_propose` a `scan_cleaning_*`. Jejich samostatné volání i navazující tok přes potvrzení, kandidáta a validaci je nutné ověřit před tvrzením, že je funkce plně dostupná agentovi.
 
 ## Hlavní tok
 
@@ -16,11 +16,13 @@ Aktuálně připojený server v této relaci poskytuje starší rozhraní: chyb�
 | Projekt a obnova práce | Ano | Ano | `project_list`, `project_get_context`, `project_get_events` | MCP vrací nedávné události v dávce, nikoli živý stream. |
 | Otázky a odpovědi | Ano | Ano | `scan_to_cad`, `question_get_pending`, `question_resolve` | Otázka obsahuje ID, projekt i sken. Odpověď zůstává ve stejném projektu a připraví revizi pro obnovení práce. |
 | Návrh a registrace rámce | Pokročilé | Ano | `frame_propose_alignment`, `frame_register`, `frame_get` | PCA návrh může být nejednoznačný. Zápis vyžaduje potvrzení a aktuální revizi. |
+| Registrace více skenů | Pokročilé | Ano | `multiscan_propose`, `multiscan_status`, `multiscan_preview`, `multiscan_adjust`, `multiscan_confirm` | Inventář nástrojů je dostupný v této relaci; úplné zarovnání, práce s nejistotou, potvrzení a vznik odvozeného skenu zůstávají k end-to-end ověření. |
 | Tvorba a úprava kandidáta | Ano | Ano | `scan_to_cad`, `cad_copilot_propose`, `cad_rebuild`, `cad_set_parameter`, `cad_compile_ir` | Copilot je v MCP vázaný na výslovně zvoleného kandidáta a vrací pouze návrh. `cad_rebuild` volejte až po potvrzení uživatelem. |
+| Rozpoznání opakovaného výstupu | Ano | Ano, `GET .../cad/candidates` | Zdroj rozšiřuje `cad_list_candidates` o `geometry_comparisons` | Porovnává pouze přesnou shodu SHA-256 `model.stl`; jiný hash nedokazuje změnu tvaru. Tato relace MCP stále vrací starou odpověď bez pole `geometry_comparisons`; nasazení ani živý tok nejsou ověřené. |
 | Geometrické podmínky | Pokročilé | Ano | `project_list_constraints`, `project_add_constraint`, `constraint_solve` | Omezení neověřují úplnost skenu ani fyzickou vůli. |
 | Validace kandidáta | Ano | Ano | `cad_validate` | Ověřuje CAD geometrii; není to schválení k výrobě. |
 | Soubory a exporty | Ano | Ano | `cad_get_artifact`, `cad_export_bundle`, `cad_export_dxf`, `cad_export_metrology_report` | Výstup je místní cesta. Metrologický přehled vyžaduje uložená data odchylek a není certifikát. |
-| Bezpečné čištění skenu | Ano, volitelné | Ano | `project_add_scan`, `fixture_removal_propose`, `symmetry_repair_propose`, `scan_cleaning_resume`, `scan_cleaning_status`, `scan_cleaning_confirm` | Odstranění stojanu a podložený zrcadlový či rotační návrh pro STL/OBJ mohou po výslovném potvrzení masky vytvořit nový kandidát. Rotační doplnění vyžaduje tři vzájemně odpovídající plochy; podporuje i přesné rozdělení plochy na čtyři, pokud není síť zjednodušená. Obecnou rekonstrukci rotačního profilu zatím neřeší. Při zjednodušení sítě je uváděná odchylka pouze odhad ze vzorku. Otevřený STEP je označen `OPEN_SURFACE`, není to těleso. Samotná mračna bodů zatím CAD kandidáta nevytvoří. Původní skeny i předchozí kandidáti zůstanou zachované. |
+| Bezpečné čištění skenu a souměrnost | Ano, volitelné | Ano | `manual_fixture_region_propose`, `fixture_removal_propose`, `scan_cleaning_resume`, `scan_cleaning_status`, `scan_cleaning_confirm`, `symmetry_repair_propose` | Nástroje jsou v inventáři této relace. Návrh stojanu a souměrnosti, neznámé oblasti, uživatelské potvrzení a nový ověřený kandidát se stále musí ověřit jako celý živý tok. |
 
 První návrh z otevřené sítě se může uložit jako `OPEN_SURFACE`: hranice a topologie se ověřují a díry se automaticky neuzavírají. Odchylka po případném zjednodušení je vzorkovaný odhad. Pokud bezpečné zachování podkladu nelze ověřit, návrh se nepublikuje. Fotografie se při výpočtu povrchu automaticky nevyhodnocují.
 

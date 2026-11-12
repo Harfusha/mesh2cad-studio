@@ -183,7 +183,7 @@ def test_invalid_step_roundtrip_does_not_leave_a_downloadable_candidate(tmp_path
     source = tmp_path / 'box.stl'; scan.export(source)
     invalid_shape = SimpleNamespace(isValid=lambda: False)
     monkeypatch.setattr(reconstruction.cq.importers, 'importStep', lambda _path: SimpleNamespace(val=lambda: invalid_shape))
-    with pytest.raises(reconstruction.GeneralReconstructionError, match='STEP_ROUNDTRIP_INVALID'):
+    with pytest.raises(reconstruction.GeneralReconstructionError, match='STEP_ROUNDTRIP_SHAPE_INVALID'):
         reconstruction.reconstruct_arbitrary_scan(source, tmp_path / 'out', sewing_tolerance=1e-6)
     assert not (tmp_path / 'out' / 'model.step').exists()
 

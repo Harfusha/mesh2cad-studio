@@ -14,6 +14,7 @@ from .gpu_ransac import GPUMultiPrimitiveRANSAC
 from .gpu_implicit import repair_and_remesh_gpu
 from .gpu_metrology import GPUMetrologyInspector
 from .vision_assistant import VisionDesignAssistant
+from .result_quality import classify_reconstruction_result
 
 OPEN_SURFACE_PREFLIGHT_BYTES = 32 * 1024 * 1024
 
@@ -44,21 +45,83 @@ def sample_analysis_points(points: np.ndarray, max_points: int, seed: int) -> np
     return points[rng.choice(len(points), max_points, replace=False)]
 
 
+def _prepare_with_adaptive_detail(vertices, faces, *, prepare):
+    """Retry mesh simplification at higher detail when its sampled error is high."""
+    from .mesh_quality_budget import prepare_with_adaptive_face_budget
+
+    return prepare_with_adaptive_face_budget(
+        prepare,
+        vertices,
+        faces,
+        initial_faces=25_000,
+        maximum_faces=80_000,
+    )
+
+
 def validate_step_roundtrip(path: Path) -> bool:
-    """Reopen the exported STEP and validate its solid geometry."""
+    """Reopen STEP and validate every closed solid represented in the shape."""
     if not HAS_OCP or not path.is_file() or path.stat().st_size == 0:
         return False
     try:
         shape = cq.importers.importStep(str(path)).val()
         solids = shape.Solids()
-        if not shape.isValid() or len(solids) != 1:
+        if not shape.isValid() or not solids:
             return False
-        solid = solids[0]
-        volume = float(solid.Volume())
-        return (solid.isValid() and len(shape.Faces()) == len(solid.Faces())
-                and math.isfinite(volume) and volume > 0)
+        volumes = [float(solid.Volume()) for solid in solids]
+        represented_faces = sum(len(solid.Faces()) for solid in solids)
+        return (all(solid.isValid() for solid in solids)
+                and len(shape.Faces()) == represented_faces
+                and all(math.isfinite(volume) and volume > 0 for volume in volumes))
     except Exception:
         return False
+
+
+def _closed_solid_compound(sewed_shape, expected_count: int):
+    """Convert every checked closed shell to a solid without dropping siblings."""
+    if not HAS_OCP or expected_count < 1:
+        return None
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
+    from OCP.TopAbs import TopAbs_SHELL
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS, TopoDS_Compound
+
+    explorer = TopExp_Explorer(sewed_shape, TopAbs_SHELL)
+    solids = []
+    while explorer.More():
+        shell = TopoDS.Shell_s(explorer.Current())
+        maker = BRepBuilderAPI_MakeSolid(shell)
+        if not maker.IsDone():
+            return None
+        candidate = maker.Solid()
+        checked = cq.Shape(candidate)
+        if not checked.isValid() or len(checked.Solids()) != 1:
+            return None
+        solids.append(candidate)
+        explorer.Next()
+    if len(solids) != expected_count:
+        return None
+    if len(solids) == 1:
+        return cq.Shape(solids[0]), 1
+
+    compound = TopoDS_Compound()
+    builder = BRep_Builder()
+    builder.MakeCompound(compound)
+    for solid in solids:
+        builder.Add(compound, solid)
+    shape = cq.Shape(compound)
+    if not shape.isValid() or len(shape.Solids()) != expected_count:
+        return None
+    return shape, expected_count
+
+
+def _validated_volume_mm3(volume_mm3: float, solid_status: str, step_roundtrip: bool) -> Optional[float]:
+    """Only report volume when the exported STEP contains a validated closed solid."""
+    if solid_status != "SOLID_WATERTIGHT" or not step_roundtrip:
+        return None
+    if not math.isfinite(volume_mm3) or volume_mm3 <= 0:
+        return None
+    return float(volume_mm3)
 
 
 def mesh_surface_topology(vertices: np.ndarray, faces: np.ndarray) -> dict:
@@ -66,7 +129,9 @@ def mesh_surface_topology(vertices: np.ndarray, faces: np.ndarray) -> dict:
     import trimesh
     mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
     if len(mesh.faces) == 0:
-        return {"boundary_edges": 0, "nonmanifold_edges": 0, "can_form_solid": False, "boundary_preview_mm": []}
+        return {"boundary_edges": 0, "nonmanifold_edges": 0, "can_form_solid": False,
+                "component_count": 0, "closed_component_count": 0,
+                "all_components_watertight": False, "boundary_preview_mm": []}
     counts = np.bincount(mesh.edges_unique_inverse)
     boundary_edges = int((counts == 1).sum())
     nonmanifold_edges = int((counts > 2).sum())
@@ -74,8 +139,18 @@ def mesh_surface_topology(vertices: np.ndarray, faces: np.ndarray) -> dict:
     if len(open_edges) > 256:
         open_edges = open_edges[np.linspace(0, len(open_edges) - 1, 256, dtype=int)]
     preview = np.asarray(mesh.vertices)[open_edges].mean(axis=1).tolist()
+    components = mesh.split(only_watertight=False)
+    closed_component_count = 0
+    if boundary_edges == 0 and nonmanifold_edges == 0:
+        closed_component_count = sum(
+            bool(component.is_watertight and component.is_winding_consistent)
+            for component in components
+        )
+    all_components_watertight = bool(components and closed_component_count == len(components))
     return {"boundary_edges": boundary_edges, "nonmanifold_edges": nonmanifold_edges, "boundary_preview_mm": preview,
-            "can_form_solid": bool(mesh.is_watertight and mesh.is_winding_consistent and mesh.body_count == 1)}
+            "component_count": len(components), "closed_component_count": closed_component_count,
+            "all_components_watertight": all_components_watertight,
+            "can_form_solid": bool(all_components_watertight and len(components) == 1)}
 
 
 class SmartGPUEngine:
@@ -102,27 +177,76 @@ class SmartGPUEngine:
         kind = "ply" if "ply" in suffix else ("obj" if "obj" in suffix else "stl")
 
         # Dense triangle soups are expensive to merge and fit as analytic primitives.
-        # If the source already has an open boundary, preserve it as an explicitly
-        # unknown open-surface draft before entering the much heavier GPU pipeline.
-        if kind in ("stl", "obj", "ply") and input_path.stat().st_size >= OPEN_SURFACE_PREFLIGHT_BYTES:
+        # Large inputs get a direct topology check. Smaller inputs use the loaded
+        # mesh topology too; byte size must not decide whether open geometry survives.
+        topology_probe = None
+        needs_open_surface_preflight = False
+        if kind in ("stl", "obj", "ply"):
+            needs_open_surface_preflight = (
+                input_path.stat().st_size >= OPEN_SURFACE_PREFLIGHT_BYTES
+            )
+            if not needs_open_surface_preflight:
+                try:
+                    import trimesh
+                    topology_probe = trimesh.load(
+                        str(input_path), file_type=kind, process=True
+                    )
+                    needs_open_surface_preflight = bool(
+                        hasattr(topology_probe, "faces")
+                        and len(topology_probe.faces) > 0
+                        and not topology_probe.is_watertight
+                    )
+                except Exception:
+                    topology_probe = None
+        if needs_open_surface_preflight:
             from .general_reconstruction import prepare_open_surface_draft, GeneralReconstructionError
             try:
                 draft = prepare_open_surface_draft(input_path.read_bytes(), kind, scale_mm, output_dir)
             except GeneralReconstructionError as exc:
                 if str(exc) != "SOURCE_NOT_OPEN_SURFACE":
                     status = "SURFACE_TOPOLOGY_REQUIRED" if str(exc) == "TOPOLOGY_REQUIRED" else "INVALID_GEOMETRY"
+                    reason_code = str(exc)
+                    surface_topology = getattr(exc, "details", {})
+                    if reason_code == "NONMANIFOLD_MESH":
+                        message = "Některé hrany spojují tři nebo více trojúhelníků. Opravu proto zastavuji."
+                        next_step = "Dodejte čistší sken těchto míst nebo opravte zdrojovou síť."
+                    else:
+                        message = reason_code
+                        next_step = "Zkontrolujte síť nebo dodejte sken s jednoznačnějším povrchem."
                     return {
                         "status": status,
-                        "question": "Zkontrolujte síť nebo dodejte sken s jednoznačnějším povrchem.",
-                        "message": str(exc),
+                        "reason_code": reason_code,
+                        "surface_topology": surface_topology,
+                        "question": next_step,
+                        "message": message,
+                        "next_step": next_step,
                     }
             else:
+                preprocessing = draft.get("mesh_preprocessing") or {}
+                accelerated_stages = [
+                    stage for stage, backend in preprocessing.items()
+                    if str(backend).lower() == "cuda"
+                ]
+                execution_device = "CUDA+CPU" if accelerated_stages else "CPU"
+                elapsed = round(time.perf_counter() - start_time, 3)
                 return {
                     "status": "OPEN_SURFACE_DRAFT",
                     "metrology": {},
                     "unknown_regions": draft["unknown_regions"],
+                    "observed_open_boundaries": draft.get("observed_open_boundaries", []),
                     "simplification_deviation": draft["simplification_deviation"],
-                    "reconstruction_seconds": round(time.perf_counter() - start_time, 3),
+                    "simplification_face_budget": draft.get("simplification_face_budget"),
+                    "planar_patch_aggregation": draft.get("planar_patch_aggregation"),
+                    "mesh_preprocessing": draft.get("mesh_preprocessing"),
+                    "stage_timings_seconds": draft.get("stage_timings_seconds") or {},
+                    "execution": {
+                        "mode": "OPEN_SURFACE_PREFLIGHT",
+                        "device": execution_device,
+                        "accelerated_stages": accelerated_stages,
+                        "reason": "OPEN_SURFACE_REQUIRES_REVIEW",
+                        "reconstruction_seconds": elapsed,
+                    },
+                    "reconstruction_seconds": elapsed,
                 }
 
         raw_pts = load_scan(input_path, kind) * scale_mm
@@ -133,7 +257,9 @@ class SmartGPUEngine:
         if kind in ("stl", "obj", "ply"):
             try:
                 import trimesh
-                tm = trimesh.load(str(input_path), file_type=kind, process=True)
+                tm = topology_probe if topology_probe is not None else trimesh.load(
+                    str(input_path), file_type=kind, process=True
+                )
                 if hasattr(tm, "faces") and len(tm.faces) > 0:
                     mesh_vertices = np.asarray(tm.vertices, dtype=np.float64) * scale_mm
                     faces_to_sew = np.asarray(tm.faces, dtype=np.int64)
@@ -144,10 +270,39 @@ class SmartGPUEngine:
                     ) from exc
 
         if faces_to_sew is None or len(faces_to_sew) == 0:
+            from .general_reconstruction import GeneralReconstructionError, reconstruct_arbitrary_scan
+
+            try:
+                point_cloud_candidate = reconstruct_arbitrary_scan(
+                    input_path, output_dir, scale_mm=scale_mm
+                )
+            except GeneralReconstructionError as exc:
+                reason_code = str(exc)
+                point_cloud_failure = reason_code.startswith("POINT_CLOUD_TOPOLOGY_REQUIRED:")
+                message = (
+                    "Z bodů nelze bezpečně určit souvislou plochu. Návrh jsem zastavil, abych nevytvořil falešnou geometrii."
+                    if point_cloud_failure else reason_code
+                )
+                question = (
+                    "Můžete přidat další sken stejného dílu z jiné strany, aby šlo ověřit zachycené plochy?"
+                    if point_cloud_failure else
+                    "Můžete dodat sken s vytvořenou povrchovou sítí ve formátu STL, OBJ nebo PLY?"
+                )
+                return {
+                    "status": "SURFACE_TOPOLOGY_REQUIRED" if point_cloud_failure else "INVALID_GEOMETRY",
+                    "reason_code": reason_code,
+                    "surface_topology": getattr(exc, "details", {}),
+                    "question": question,
+                    "message": message,
+                    "next_step": question,
+                }
             return {
-                "status": "SURFACE_TOPOLOGY_REQUIRED",
-                "question": "Můžete dodat sken s povrchovou sítí ve formátu STL, OBJ nebo PLY?",
-                "message": "Samotné body neurčují průběh povrchu ani jeho otvory.",
+                **point_cloud_candidate,
+                "execution": {
+                    "mode": "CPU_POINT_CLOUD_SURFACE_RECONSTRUCTION",
+                    "device": "CPU",
+                    "fallback_reason": "POINT_CLOUD_REQUIRES_LOCAL_SURFACE_TRIANGULATION",
+                },
             }
 
         # 2. Bounded point processing. Keep the complete sampled surface for
@@ -181,14 +336,30 @@ class SmartGPUEngine:
 
         # 5. CAD Solid Construction (Analytic B-Rep or Watertight Manifold Sewing)
         solid_status = "UNKNOWN"
+        solid_count = 0
         volume_mm3 = 0.0
         step_path = output_dir / "model.step"
         stl_path = output_dir / "model.stl"
 
-        from .general_reconstruction import reduce_triangle_mesh
-        mesh_vertices, faces_to_sew = reduce_triangle_mesh(
-            mesh_vertices, faces_to_sew, max_faces=25_000
-        )
+        from .mesh_quality_budget import FaceBudgetExhausted
+        from .scan_cleaning import prepare_reviewed_mesh
+        try:
+            prepared_mesh = _prepare_with_adaptive_detail(
+                mesh_vertices, faces_to_sew, prepare=prepare_reviewed_mesh
+            )
+        except FaceBudgetExhausted as exc:
+            return {
+                "status": "REVIEW_REQUIRED",
+                "question": "Sken obsahuje více detailů, než lze bezpečně zachovat v aktuálním rozpočtu. Dodejte podrobnější sken, nebo výslovně změňte limit odchylky.",
+                "message": str(exc),
+                "maximum_faces": exc.maximum_faces,
+            }
+        mesh_vertices = prepared_mesh["vertices"]
+        faces_to_sew = prepared_mesh["faces"]
+        mesh_simplification = {
+            "deviation": prepared_mesh["deviation"],
+            "face_budget": prepared_mesh["face_budget"],
+        }
         clean_vertices, clean_faces = repair_and_remesh_gpu(
             mesh_vertices, faces_to_sew, fill_holes=False
         )
@@ -211,23 +382,23 @@ class SmartGPUEngine:
             sewing.Perform()
             sewed_shape = sewing.SewedShape()
 
-            from OCP.TopoDS import TopoDS
-            from OCP.TopExp import TopExp_Explorer
-            from OCP.TopAbs import TopAbs_SHELL
-            explorer = TopExp_Explorer(sewed_shape, TopAbs_SHELL)
-            solid_obj = None
-            if topology["can_form_solid"] and explorer.More():
-                shell = TopoDS.Shell_s(explorer.Current())
-                solid_maker = BRepBuilderAPI_MakeSolid(shell)
-                if solid_maker.IsDone():
-                    solid_obj = solid_maker.Solid()
+            solid_result = None
+            if topology["all_components_watertight"]:
+                solid_result = _closed_solid_compound(
+                    sewed_shape, expected_count=topology["closed_component_count"]
+                )
 
-            if solid_obj is not None:
-                solid = cq.Shape(solid_obj)
+            if solid_result is not None:
+                solid, solid_count = solid_result
                 solid_status = "SOLID_WATERTIGHT"
             else:
                 solid = cq.Shape(sewed_shape)
-                solid_status = "OPEN_SURFACE" if not topology["can_form_solid"] else "SHELL_SEWED"
+                if topology["nonmanifold_edges"] > 0:
+                    solid_status = "INVALID_GEOMETRY"
+                elif topology["boundary_edges"] > 0:
+                    solid_status = "OPEN_SURFACE"
+                else:
+                    solid_status = "INVALID_GEOMETRY"
 
             from OCP.GProp import GProp_GProps
             from OCP.BRepGProp import BRepGProp
@@ -279,6 +450,7 @@ class SmartGPUEngine:
                 "bbox_z": {"value": round(extents[2], 3), "source": "GPU_INSPECTED", "locked": True},
                 "point_count": {"value": float(len(clean_pts)), "source": "GPU_INSPECTED", "locked": True},
             },
+            "mesh_simplification": mesh_simplification,
             "primitives_detected": [
                 {k: v for k, v in p.items() if not isinstance(v, torch.Tensor)}
                 for p in refined_primitives
@@ -290,11 +462,15 @@ class SmartGPUEngine:
         step_roundtrip = validate_step_roundtrip(step_path)
         if not step_roundtrip and solid_status != "OPEN_SURFACE":
             solid_status = "INVALID_GEOMETRY"
+        result_quality = classify_reconstruction_result(solid_status, step_roundtrip)
+        reported_volume_mm3 = _validated_volume_mm3(volume_mm3, solid_status, step_roundtrip)
         val_report = {
-            "status": "VALID" if step_roundtrip else ("INSUFFICIENT_DATA" if solid_status == "OPEN_SURFACE" else "INVALID"),
+            "status": result_quality["validation_status"],
             "solid_status": solid_status,
+            "solid_count": solid_count,
             "surface_topology": topology,
-            "volume_mm3": round(volume_mm3, 4),
+            "mesh_simplification": mesh_simplification,
+            "volume_mm3": round(reported_volume_mm3, 4) if reported_volume_mm3 is not None else None,
             "step_roundtrip": step_roundtrip,
             "primitives_count": len(refined_primitives),
             "metrological_grade": serializable_metrology["metrological_grade"],
@@ -316,11 +492,13 @@ class SmartGPUEngine:
         )
 
         return {
-            "status": "SUCCESS" if step_roundtrip else ("OPEN_SURFACE" if solid_status == "OPEN_SURFACE" else "INVALID_GEOMETRY"),
+            "status": result_quality["status"],
             "solid_status": solid_status,
-            "volume_mm3": volume_mm3,
+            "solid_count": solid_count,
+            "volume_mm3": reported_volume_mm3,
             "primitives": refined_primitives,
             "metrology": serializable_metrology,
+            "mesh_simplification": mesh_simplification,
             "artifacts": {
                 "step": str(step_path),
                 "stl": str(stl_path),

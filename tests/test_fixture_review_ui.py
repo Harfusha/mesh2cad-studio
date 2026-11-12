@@ -36,12 +36,13 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             browser = pw.chromium.launch(executable_path=chrome, headless=True)
             page = browser.new_page()
             page.goto(url + '/studio/')
+            page.evaluate("""async () => { window.__scan2cadTestModule = await import('/studio/app.js') }""")
             page.locator('#advanced-tools-section > summary').click()
             page.locator('#name').fill('fixture review')
             page.locator('#create').click()
             page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
             page.locator('#scan-cleaning-panel > summary').click()
-            page.evaluate("""() => renderCleaningReview({
+            page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
                 kind:'FIXTURE_REMOVAL', status:'REVIEW_REQUIRED', workflow_id:'test', revision:0,
                 coordinate_space:'MM', confidence:.9, removed_count:2,
                 removed_preview:[{index:0,point:[1,2,3]},{index:1,point:[4,5,6]}],
@@ -57,7 +58,7 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             assert page.locator('#clean-accept').is_enabled()
             page.locator('#clean-confirm-faces').uncheck()
             assert page.locator('#clean-accept').is_disabled()
-            page.evaluate("""() => renderCleaningReview({
+            page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
                 kind:'FIXTURE_REMOVAL', status:'REVIEW_REQUIRED', workflow_id:'test', revision:0,
                 coordinate_space:'MM', confidence:.9, removed_count:2,
                 removed_preview:[{index:0,point:[1,2,3]}], unknown_regions:[]
@@ -66,7 +67,7 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             assert 'nelze vytvořit CAD model' in page.locator('#clean-review').inner_text()
             page.locator('#clean-confirm').check()
             assert page.locator('#clean-accept').is_disabled()
-            page.evaluate("""() => renderCleaningReview({
+            page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
                 kind:'ROTATIONAL_AXIS', status:'NEEDS_REVIEW', reason:'CALIBRATION_CHANGED',
                 question:'Měřítko se změnilo. Vytvořte nový návrh.', workflow_id:'test', revision:0
             })""")
@@ -74,9 +75,9 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             assert not page.locator('#clean-adjust').is_visible()
             page.locator('#wizard-file-input').set_input_files(str(PLY))
             page.wait_for_function("name => document.querySelector('#asset').textContent.includes(name)", arg=PLY.name)
-            page.evaluate("""() => renderCleaningReview({
-                kind:'MIRROR_PLANE', status:'REVIEW_REQUIRED', workflow_id:'test', revision:state.project.revision,
-                asset_id:state.asset.asset_id, coordinate_space:'SOURCE_UNITS', plane:{point:[0,0,0],normal:[1,0,0]},
+            page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
+                kind:'MIRROR_PLANE', status:'REVIEW_REQUIRED', workflow_id:'test', revision:window.__scan2cadTestModule.state.project.revision,
+                asset_id:window.__scan2cadTestModule.state.asset.asset_id, coordinate_space:'SOURCE_UNITS', plane:{point:[0,0,0],normal:[1,0,0]},
                 added_count:1, added_preview:[[1,0,0]], unknown_regions:[],
                 mesh_review:{status:'PREVIEW_ONLY',added_face_count:2,added_preview:[[1,0,0]],symmetry_evidence:'NOT_EVALUATED'}
             })""")
@@ -85,9 +86,9 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             assert 'zatím nelze vytvořit CAD' in page.locator('#clean-review').inner_text()
             page.locator('#clean-confirm').check()
             assert page.locator('#clean-accept').is_disabled()
-            page.evaluate("""() => renderCleaningReview({
-                kind:'MIRROR_PLANE', status:'REVIEW_REQUIRED', workflow_id:'test', revision:state.project.revision,
-                asset_id:state.asset.asset_id, coordinate_space:'SOURCE_UNITS', plane:{point:[0,0,0],normal:[1,0,0]},
+            page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
+                kind:'MIRROR_PLANE', status:'REVIEW_REQUIRED', workflow_id:'test', revision:window.__scan2cadTestModule.state.project.revision,
+                asset_id:window.__scan2cadTestModule.state.asset.asset_id, coordinate_space:'SOURCE_UNITS', plane:{point:[0,0,0],normal:[1,0,0]},
                 added_count:1, added_preview:[[1,0,0]], unknown_regions:[], mesh_review:{status:'REVIEW_REQUIRED',
                   added_face_count:2, added_preview:[[-1,0,0]],support_ratio:.9,mask_sha256:'b'.repeat(64),
                   original_face_count:50000, original_support_ratio:.8,
@@ -113,6 +114,30 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             page.wait_for_function("document.querySelector('#log').textContent.includes('Měřítko potvrzeno')")
             assert not page.locator('#clean-adjust').is_visible()
             assert 'nový návrh' in page.locator('#clean-review').inner_text()
+            page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
+              kind:'MANUAL_FIXTURE_CUT', status:'REVIEW_REQUIRED', reason:'UNIQUE_TERMINAL_PROFILE_CHANGE',
+              message:'Zjednodušení překročilo bezpečný limit, proto zůstaly zachovány všechny zbývající naskenované plochy.',
+              question:'Jsou oranžové plochy pouze spodní přípravek, bez části svislého dílu?',
+              next_step:'Původní sken zůstává zachovaný; kandidát vznikne až po potvrzení.',
+              workflow_id:'over-budget-preview', revision:window.__scan2cadTestModule.state.project.revision,
+              removed_preview:[[1,2,3]], uncertain_preview:[[4,5,6]], unknown_regions:[],
+              mesh_review:{status:'NEEDS_CLARIFICATION', removed_face_count:25, uncertain_face_count:8,
+                removed_preview:[[1,2,3]], uncertain_preview:[[4,5,6]], mask_sha256:'c'.repeat(64),
+                remaining_geometry_preserved:true, simplification_face_budget:{strategy:'SOURCE_PRESERVED'},
+                after_preview:{display_points:[[0,0,0]],new_boundary_preview:[],
+                  deviation:null}}
+            })""")
+            assert page.locator('#clean-comparison').is_visible()
+            review = page.locator('#clean-review').inner_text()
+            assert 'všechny zbývající naskenované plochy' in review
+            assert 'Jsou oranžové plochy pouze spodní přípravek' in review
+            page.locator('#clean-confirm').check()
+            assert page.locator('#clean-accept').is_disabled()
+            page.locator('#clean-confirm-faces').check()
+            page.locator('#clean-confirm').check()
+            assert page.locator('#clean-accept').is_enabled()
+            assert page.locator('#clean-confirm-wrap').is_visible()
+            assert page.locator('#clean-accept').is_enabled()
             browser.close()
     finally:
         server.terminate()

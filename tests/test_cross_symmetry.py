@@ -40,6 +40,23 @@ def test_missing_quadrant_requires_a_specific_question():
     assert result['candidate_created'] is False
 
 
+def test_auto_cross_adjusts_rotation_and_translation_but_keeps_missing_quadrant_unconfirmed():
+    cloud, _ = rectangle_cloud()
+    missing = cloud[~((cloud[:, 0] > 0) & (cloud[:, 1] > 0))]
+    result = propose_mirror_cross(missing)
+    adjustment = result['suggested_adjustment']
+    initial = result['initial_cross']
+
+    assert result['status'] == 'NEEDS_CLARIFICATION'
+    assert len(result['quadrant_counts']) == len(result['quadrant_similarity']) == 4
+    assert np.linalg.norm(adjustment['translation']) > .1
+    assert adjustment['in_plane_rotation_degrees'] != 0
+    assert np.asarray(result['cross']['origin']) == pytest.approx(
+        np.asarray(initial['origin']) + np.asarray(adjustment['translation']))
+    assert '?' in result['question']
+    assert result['candidate_created'] is False
+
+
 def test_explicit_cross_is_not_silently_moved_and_exclusions_protect_asymmetry():
     cloud, _ = rectangle_cloud()
     anomaly = np.array([[8., 1.4, .3], [8., 1.45, .3], [8., 1.5, .3]])

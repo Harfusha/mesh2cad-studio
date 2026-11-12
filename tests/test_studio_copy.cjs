@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
+const vm = require('node:vm');
 
 const studio = readFileSync(join(__dirname, '..', 'web', 'index.html'), 'utf8');
 const app = readFileSync(join(__dirname, '..', 'web', 'app.js'), 'utf8');
@@ -23,6 +24,80 @@ test('symmetry review labels coordinates from calibration and proposal metadata'
 
 test('reference photo copy does not claim image analysis', () => {
   assert.match(studio, /Zatím samy nemění geometrii modelu/);
+});
+
+test('manual cut copy explains that thickened geometry does not identify a fixture', () => {
+  assert.match(studio, /Aplikace nepozná, zda zesílený konec patří stojanu, nebo dílu/);
+  assert.match(studio, /Odhadnout hranici zesíleného konce/);
+});
+
+test('startup status tells a beginner what to do instead of exposing server capability', () => {
+  assert.ok(app.includes("report('Aplikace připravena. Vyberte sken nebo projekt.'"));
+  assert.ok(!app.includes("report('Server podporuje zarovnání více skenů.'"));
+});
+
+test('additional scans reuse a shared confirmed scale only after explicit user confirmation', () => {
+  assert.match(studio, /id=\"wizard-multiscan-scale-confirm\"/);
+  assert.match(studio, /Potvrzuji stejn\u00e9 m\u011b\u0159\u00edtko pro nov\u00e9 skeny/);
+
+  const multiscanReview = require('../web/multiscan-review.js');
+  const result = [
+    multiscanReview.confirmedCommonScanScale([
+      {asset_id:'scan-a', calibrated:true, source_kind:'SCAN', scale_mm_per_source_unit:1, scale_reference_id:'Creality Ferret'},
+      {asset_id:'cad-a', calibrated:false, source_kind:'DERIVED_CAD'},
+    ], ['scan-a'], 'scan-a'),
+    multiscanReview.confirmedCommonScanScale([
+      {asset_id:'scan-a', calibrated:true, source_kind:'SCAN', scale_mm_per_source_unit:1, scale_reference_id:'Ferret'},
+      {asset_id:'scan-b', calibrated:false, source_kind:'SCAN'},
+    ], ['scan-a','scan-b'], 'scan-a'),
+    multiscanReview.confirmedCommonScanScale([
+      {asset_id:'scan-a', calibrated:true, source_kind:'SCAN', scale_mm_per_source_unit:1, scale_reference_id:'Ferret'},
+      {asset_id:'scan-b', calibrated:true, source_kind:'SCAN', scale_mm_per_source_unit:2, scale_reference_id:'Other'},
+    ], ['scan-a','scan-b'], 'scan-a'),
+  ];
+  assert.deepEqual(result, [
+    {scale_mm_per_source_unit:1, reference_id:'Creality Ferret', source_asset_id:'scan-a'}, null, null,
+  ]);
+
+  const uploadStart = app.indexOf('async function uploadMultipleScans');
+  const uploadEnd = app.indexOf("if($('wizard-multiscan-confirm'))", uploadStart);
+  const upload = app.slice(uploadStart, uploadEnd);
+  assert.match(upload, /wizard-multiscan-scale-confirm/);
+  assert.match(upload, /\/calibrate/);
+  assert.match(upload, /USER_CONFIRMED_SAME_SCALE_AS/);
+
+  const api = readFileSync(join(__dirname, '..', 'scan2cad_recovery', 'api.py'), 'utf8');
+  assert.match(api, /'scale_mm_per_source_unit':float\(r\['scale'\]\)/);
+  assert.match(api, /'scale_reference_id':r\['reference_id'\]/);
+});
+
+test('cleaning plane inputs show useful precision without inventing missing values', () => {
+  const line = app.split(/\r?\n/).find(item => item.startsWith('function cleaningInputValue('));
+  assert.ok(line);
+  const sandbox = {};
+  vm.runInNewContext(`${line}; result=[cleaningInputValue(37.7956886), cleaningInputValue(-43.4401588), cleaningInputValue(0.7461326, 4), cleaningInputValue(null)]`, sandbox);
+  assert.deepEqual(JSON.parse(JSON.stringify(sandbox.result)), ['37.796', '-43.440', '0.7461', '']);
+});
+
+test('resuming a workflow refreshes the selected project revision label', () => {
+  const sourceStart = app.indexOf('function updateRevision(');
+  const sourceEnd = app.indexOf('async function api(', sourceStart);
+  assert.notEqual(sourceStart, -1);
+  assert.notEqual(sourceEnd, -1);
+  const project = { id: 'project-test', name: 'Testovací projekt', revision: 12 };
+  const option = { textContent: 'Testovací projekt · rev 12' };
+  const nodes = {
+    project: { textContent: '' },
+    'project-list': { value: 'project-test', selectedOptions: [option] },
+  };
+  vm.runInNewContext(`${app.slice(sourceStart, sourceEnd)}; updateRevision(13)`, {
+    state: { project },
+    $: id => nodes[id],
+    projectChoiceLabel: value => `${value.name} · rev ${value.revision}`,
+  });
+  assert.equal(project.revision, 13);
+  assert.equal(nodes.project.textContent, 'Testovací projekt · revize 13');
+  assert.equal(option.textContent, 'Testovací projekt · rev 13');
 });
 
 test('scale step explains the scan based draft without promising automatic measurements', () => {
@@ -70,8 +145,25 @@ test('viewer does not present a missing scan as a valid zero point comparison', 
 });
 
 test('opening a saved model loads its source scan for a real visual comparison', () => {
-  assert.match(app, /const sourceAssetId=doc\.lineage\?\.source_asset_id/);
-  assert.match(app, /if\(sourceAssetId\)\{try\{await loadAssetPreview\(sourceAssetId\)/);
+  assert.match(app, /candidateSourceAssetId\(doc,state\.project\?\.assets\)/);
+  assert.match(app, /sourceAssetId\?loadAssetPreview\(sourceAssetId\):Promise\.resolve\(null\)/);
+});
+
+test('candidate review shows planar fit deviation separately from mesh simplification', () => {
+  const start = app.indexOf('function renderCandidate(doc)');
+  const end = app.indexOf('function showDownloads', start);
+  const render = app.slice(start, end);
+  assert.match(render, /planar_patch_aggregation\?\.max_projection_mm/);
+  assert.match(render, /Odhad odchylky fitu ploch/);
+});
+
+test('saved model opens from its stored validation without blocking on preview generation', () => {
+  const start = app.indexOf("if($('wizard-open-model'))");
+  const end = app.indexOf('function renderCandidate(doc)', start);
+  const handler = app.slice(start, end);
+  assert.match(handler, /savedCandidateValidation\(doc\)/);
+  assert.doesNotMatch(handler, /cad\/candidates\/\$\{id\}\/validate/);
+  assert.match(handler, /void loadSavedCandidatePreviews\(doc,projectId,id,generation\)/);
 });
 
 test('advanced Studio controls use plain Czech instead of implementation labels', () => {
@@ -111,4 +203,30 @@ test('mirror cross uses the actual two plane normals instead of an arbitrary bas
   assert.ok(Math.abs(segments[0][1][0] - 2*a) < 1e-10);
   assert.ok(Math.abs(segments[0][1][1] - 2*a) < 1e-10);
   assert.ok(Math.abs(segments[1][1][0] + 2*a) < 1e-10);
+});
+
+test('saved-candidate API requests abort and report a timeout', async () => {
+  const start = app.indexOf('async function api(');
+  const end = app.indexOf('async function run(', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  let aborted = false;
+  const sandbox = {
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    fetch: (_url, options) => new Promise((_resolve, reject) => {
+      options.signal.addEventListener('abort', () => {
+        aborted = true;
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      }, { once: true });
+    }),
+  };
+  vm.runInNewContext(`${app.slice(start, end)}; result=api('/projects/test/cad/candidates/test','GET',null,false,10).catch(error=>({name:error.name}))`, sandbox);
+  const outcome = await Promise.race([
+    sandbox.result,
+    new Promise(resolve => setTimeout(() => resolve({ name: 'Still waiting' }), 100)),
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(outcome)), { name: 'TimeoutError' });
+  assert.equal(aborted, true);
 });

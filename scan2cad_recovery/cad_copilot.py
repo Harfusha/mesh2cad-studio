@@ -111,12 +111,17 @@ class CadCopilot:
             if json_match:
                 try:
                     parsed = json.loads(json_match.group(1))
-                    if parsed.get("action") == "UPDATE_PARAMETERS" and "parameters" in parsed:
+                    llm_parameters = parsed.get("parameters")
+                    if (
+                        parsed.get("action") == "UPDATE_PARAMETERS"
+                        and isinstance(llm_parameters, dict)
+                        and set(llm_parameters) == set(clean_params)
+                    ):
                         reply_text = re.sub(r"```(?:json)?\s*\{.*?\}\s*```", "", llm_response, flags=re.DOTALL).strip()
                         return {
                             "action": "UPDATE_PARAMETERS",
                             "reply": reply_text or parsed.get("explanation", "Parametry modelu byly upraveny podle zadání."),
-                            "parameters": parsed["parameters"],
+                            "parameters": llm_parameters,
                         }
                 except Exception:
                     pass
@@ -213,14 +218,14 @@ class CadCopilot:
                     new_params["hole_diameter"] = round(target_d, 2)
                     return {
                         "action": "UPDATE_PARAMETERS",
-                        "reply": f"🔩 Upravil jsem průměr všech montážních otvorů na nominální hodnotu **Ø{target_d:.1f} mm** (vhodné pro normalizované spojovací šrouby). Model byl znovu zkompilován do STEP.",
+                        "reply": f"Návrh: průměr montážních otvorů **Ø{target_d:.1f} mm**. Model zatím zůstává beze změny.",
                         "parameters": new_params,
                     }
                 elif "bore_radius" in new_params:
                     new_params["bore_radius"] = round(target_d / 2.0, 2)
                     return {
                         "action": "UPDATE_PARAMETERS",
-                        "reply": f"🔩 Upravil jsem vnitřní průměr pouzdra na **Ø{target_d:.1f} mm** (poloměr r = {target_d/2:.2f} mm). Model byl přepočítán.",
+                        "reply": f"Návrh: vnitřní průměr pouzdra **Ø{target_d:.1f} mm**. Model zatím zůstává beze změny.",
                         "parameters": new_params,
                     }
 
@@ -240,7 +245,7 @@ class CadCopilot:
                 new_params["thickness"] = round(new_val, 2)
                 return {
                     "action": "UPDATE_PARAMETERS",
-                    "reply": f"📏 Upravil jsem tloušťku dílu na **{new_val:.2f} mm**. STEP AP214 a STL byly zaktualizovány s novým objemem.",
+                    "reply": f"Návrh: tloušťka dílu **{new_val:.2f} mm**. Model zatím zůstává beze změny.",
                     "parameters": new_params,
                 }
             elif "height" in new_params:
@@ -267,7 +272,7 @@ class CadCopilot:
                 new_params[target_key] = round(max(2.0, new_val), 2)
                 return {
                     "action": "UPDATE_PARAMETERS",
-                    "reply": f"📐 Upravil jsem rozměr `{target_key}` na **{new_val:.2f} mm**. Všechny návazné vazby a rozteče byly přepočítány.",
+                    "reply": f"Návrh: rozměr **{target_key}** na **{new_val:.2f} mm**. Model zatím zůstává beze změny.",
                     "parameters": new_params,
                 }
 

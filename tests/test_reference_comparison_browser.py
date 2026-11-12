@@ -57,6 +57,16 @@ def test_reference_comparison_in_browser(tmp_path):
             selected = page.locator('#reference-compare-image')
             assert selected.get_attribute('alt') == 'Referenční fotka: rear.jpg'
             page.wait_for_function("document.querySelector('#reference-compare-image').naturalWidth === 80")
+            canvas = page.locator('#photo-annotation-canvas')
+            page.wait_for_function("document.querySelector('#photo-annotation-canvas').width > 0")
+            bounds = canvas.bounding_box()
+            for x, y in ((.2, .2), (.8, .2), (.8, .8), (.2, .8)):
+                canvas.click(position={'x': bounds['width'] * x, 'y': bounds['height'] * y})
+            page.locator('#photo-annotation-type').select_option('target_part')
+            page.locator('#photo-annotation-note').fill('Svislý díl')
+            page.locator('#photo-annotation-save').click()
+            page.wait_for_function("document.querySelector('#photo-annotation-status').textContent.includes('geometrie se nezměnila')")
+            assert 'Díl k zachování: Svislý díl' in page.locator('#photo-annotation-list').text_content()
             assert page.locator('#scan-viewport').is_visible()
             page.reload()
             page.locator('#wizard-saved-projects > summary').click()

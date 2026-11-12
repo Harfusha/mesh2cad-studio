@@ -16,6 +16,7 @@
     CALIBRATION_REFERENCE_CONFLICT: 'Zadané rozměry si odporují. Ověřte reference a zkuste to znovu.',
     OPEN_SURFACE: 'Sken má otevřená místa. Doplňte sken zakrytých částí nebo nejprve zkontrolujte a opravte povrch.',
     SURFACE_TOPOLOGY_REQUIRED: 'Sken obsahuje pouze body. Nahrajte také povrchovou síť ve formátu STL, OBJ nebo PLY.',
+    SIMPLIFICATION_DEVIATION_TOO_HIGH: 'I při maximálním bezpečném detailu zůstává odhad zjednodušení příliš velký. Přidejte překrývající se sken, nebo pokračujte s kandidátem jako otevřeným povrchem.',
     INVALID_GEOMETRY: 'Model se nepodařilo ověřit jako těleso. Zkontrolujte sken nebo doplňte další podklad.',
     DOWNLOAD_CHECKSUM_MISSING: 'Stažení zastaveno: k souboru chybí ověřovací údaj. Obnovte seznam výstupů a zkuste to znovu.',
     DOWNLOAD_CHECKSUM_INVALID: 'Stažení zastaveno: ověřovací údaj souboru není platný. Obnovte seznam výstupů a zkuste to znovu.',
@@ -35,6 +36,11 @@
   function friendlyErrorMessage(error) {
     const code = errorCode(error);
     if (CODE_MESSAGES[code]) return CODE_MESSAGES[code];
+
+    const detail = error?.data?.detail;
+    if (typeof detail === 'string' && /Smart reconstruction requires PyTorch/i.test(detail)) {
+      return 'Tvorba modelu teď není dostupná. Sken zůstává bezpečně uložený a můžete ho dál prohlížet.';
+    }
 
     const status = Number(error?.status || 0);
     if (status === 401) return CODE_MESSAGES.UNAUTHORIZED;
@@ -88,6 +94,52 @@
       : 'Neověřeno';
   }
 
+  function candidateResultCopy(candidate) {
+    const validation = candidate?.validation || {};
+    const solidCount = Number.isInteger(validation.solid_count) ? validation.solid_count
+      : Number.isInteger(validation.solids_count) ? validation.solids_count : null;
+    const openSurface = validation.status === 'OPEN_SURFACE' || solidCount === 0;
+    if (!openSurface) return {
+      state: 'candidate',
+      title: 'Model připraven ke kontrole',
+      description: 'Výstup je kandidát. Kvalitu geometrie a rozměry zkontrolujte; tento přehled není certifikace ani výrobní schválení.',
+    };
+    const unknown = [
+      ...(Array.isArray(candidate?.unknown_regions) ? candidate.unknown_regions : []),
+      ...(Array.isArray(validation.unknown_regions) ? validation.unknown_regions : []),
+      ...(Array.isArray(candidate?.lineage?.unknown_regions) ? candidate.lineage.unknown_regions : []),
+    ];
+    const qualityReview = validation.simplification_quality_review || candidate?.simplification_quality_review;
+    const qualityWarning = qualityReview?.status === 'REVIEW_REQUIRED'
+      ? ' Odhad odchylky překročil limit zjednodušení. Zkontrolujte náhled před použitím.' : '';
+    const removedOrOccluded = unknown.some(region => region?.reason === 'REMOVED_OR_OCCLUDED_SURFACE_UNKNOWN');
+    const count = solidCount === null ? '' : ` · ${solidCount} uzavřených těles`;
+    return {
+      state: 'open_surface',
+      title: `Otevřený povrch${count}`,
+      description: removedOrOccluded
+        ? 'Jde o otevřený povrch, ne uzavřené těleso. Odstraněná nebo zakrytá oblast zůstává neznámá.' + qualityWarning
+        : 'Jde o otevřený povrch, ne uzavřené těleso. Chybějící místa zůstávají neznámá.' + qualityWarning,
+    };
+  }
+
+  function candidateSourceAssetId(candidate, projectAssets = []) {
+    const lineage = candidate?.lineage || {};
+    if (typeof lineage.source_asset_id === 'string' && lineage.source_asset_id) return lineage.source_asset_id;
+    const source = Array.isArray(lineage.source_assets) ? lineage.source_assets[0] : null;
+    if (typeof source?.asset_id === 'string' && source.asset_id) return source.asset_id;
+    return Array.isArray(projectAssets) && projectAssets.length === 1 && typeof projectAssets[0]?.asset_id === 'string'
+      ? projectAssets[0].asset_id : '';
+  }
+
+  function savedCandidateValidation(candidate) {
+    const validation = candidate?.validation;
+    if (validation?.step_roundtrip_valid !== true && validation?.brep_valid !== true) return null;
+    if (validation.status === 'VALID') return validation;
+    const solidCount = Number.isInteger(validation.solid_count) ? validation.solid_count : validation.solids_count;
+    return validation.status === 'OPEN_SURFACE' && solidCount === 0 ? validation : null;
+  }
+
   function fixtureMeshReviewLabel(review) {
     if (review?.status === 'UNAVAILABLE') return ' Náhled ploch nelze bezpečně připravit. Zkuste upravit chráněné oblasti nebo použít jiný sken.';
     if (review?.status !== 'REVIEW_ONLY') return '';
@@ -100,5 +152,5 @@
       'Jde o orientační kontrolu; plochy lze použít jen po samostatném potvrzení.';
   }
 
-  return { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel };
+  return { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, savedCandidateValidation };
 });

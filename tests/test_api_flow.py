@@ -171,6 +171,56 @@ def test_download_requires_exact_stored_artifact_sha(fixture_client):
     assert response.json()['error']['code']=='REFERENCED_FILE_HASH_MISMATCH'
 
 
+def test_tessellated_open_surface_candidate_can_be_reopened(fixture_client):
+    from scan2cad_recovery.store import Store, ident, utc
+
+    client, root = fixture_client
+    project = client.post('/api/v1/projects', json={'name': 'Open surface candidate'}).json()
+    project_id = project['id']
+    candidate_id = 'cad-' + 'a' * 24
+    family = 'GENERAL_ARBITRARY_TESSELLATED_SURFACE'
+    documents = {
+        'model.cad.json': {'family': family, 'schema_version': 1},
+        'validation.json': {
+            'status': 'OPEN_SURFACE',
+            'validation_kind': 'TESSELLATED_EXCHANGE_FORMAT',
+            'surface_representation': 'TESSELLATED_AP242',
+            'step_roundtrip_valid': True,
+        },
+        'lineage.json': {
+            'candidate_id': candidate_id,
+            'family': family,
+            'status': 'CANDIDATE_REQUIRES_REVIEW',
+            'schema_version': 1,
+            'engine': 'VERIFIED_SOURCE_OPEN_SURFACE',
+        },
+    }
+    artifacts = {
+        'model.step': b'ISO-10303-21; open surface fixture',
+        'model.stl': b'stored triangle mesh fixture',
+        'model.py': b'# tessellated open surface candidate\n',
+        **{name: (json.dumps(document, sort_keys=True) + '\n').encode()
+           for name, document in documents.items()},
+    }
+    store = Store(root)
+    with store.transaction() as connection:
+        for name, raw in artifacts.items():
+            relative_path = f'cad/{candidate_id}/{name}'
+            digest = store.publish(project_id, relative_path, raw)
+            connection.execute(
+                'INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) '
+                'VALUES(?,?,?,?,?,?,?)',
+                (ident('artifact'), project_id, candidate_id, name, relative_path, digest, utc()),
+            )
+
+    response = client.get(
+        f'/api/v1/projects/{project_id}/cad/candidates/{candidate_id}'
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()['lineage']['family'] == family
+    assert response.json()['validation']['surface_representation'] == 'TESSELLATED_AP242'
+
+
 def test_studio_uses_http_only_browser_session(fixture_client):
     _,root=fixture_client
     token='B'*48

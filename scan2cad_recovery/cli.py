@@ -12,6 +12,7 @@ from .bracket_geometry import bracket_proposal
 from .spline_fitting import fit_spline_profile, SplineFittingError
 from .shaft_geometry import shaft_proposal, ShaftGeometryError
 from .importers import load_scan,ScanError,sampling_provenance,write_binary_ply
+from .worker_environment import sanitized_worker_environment
 
 
 def main(argv=None):
@@ -51,8 +52,7 @@ def main(argv=None):
                 if ret != 0:
                     return 2
             else:
-                env={k:v for k,v in os.environ.items() if k.lower() in ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
-                env['PYTHONPATH']='.'
+                env=sanitized_worker_environment()
                 result=subprocess.run([sys.executable,'-m','scan2cad_recovery.cad_worker','--ir',str(args.input),
                                        '--output',str(stage/'cad')],cwd=Path(__file__).resolve().parent.parent,env=env,capture_output=True,text=True,timeout=75)
                 if result.returncode!=0:
@@ -123,8 +123,7 @@ def main(argv=None):
             if ret != 0:
                 return 2
         else:
-            env={k:v for k,v in os.environ.items() if k.lower() in ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
-            env['PYTHONPATH']='.'
+            env=sanitized_worker_environment()
             result=subprocess.run([sys.executable,'-m','scan2cad_recovery.cad_worker','--params',str(param_path),
                                    '--output',str(stage/'cad'),'--family',args.family],cwd=Path(__file__).resolve().parent.parent,env=env,capture_output=True,text=True,timeout=75)
             if result.returncode!=0:

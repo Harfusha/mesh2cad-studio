@@ -10,9 +10,37 @@ from scan2cad_recovery.gpu_pointcloud import GPUPointCloud, get_torch_device
 from scan2cad_recovery.gpu_ransac import GPUMultiPrimitiveRANSAC
 from scan2cad_recovery.gpu_metrology import GPUMetrologyInspector
 from scan2cad_recovery.vision_assistant import VisionDesignAssistant, snap_to_nominal_dimension
-from scan2cad_recovery.smart_cad_engine import SmartGPUEngine, HAS_OCP, sample_analysis_points, validate_step_roundtrip, mesh_surface_topology
+from scan2cad_recovery.smart_cad_engine import SmartGPUEngine, HAS_OCP, sample_analysis_points, validate_step_roundtrip, mesh_surface_topology, _prepare_with_adaptive_detail
 
 FANDISK = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans" / "fandisk.ply"
+
+
+def test_closed_mesh_detail_retries_from_original_until_deviation_passes():
+    vertices = np.arange(18, dtype=np.float64).reshape(6, 3)
+    faces = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64)
+    attempts = []
+
+    def prepare(received_vertices, received_faces, *, max_faces):
+        attempts.append((received_vertices, received_faces, max_faces))
+        if max_faces < 80_000:
+            raise ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
+        return {
+            "vertices": received_vertices.copy(),
+            "faces": received_faces.copy(),
+            "deviation": {"kind": "SAMPLED_ESTIMATE", "max_mm": 0.02, "certified": False},
+        }
+
+    result = _prepare_with_adaptive_detail(vertices, faces, prepare=prepare)
+
+    assert [attempt[2] for attempt in attempts] == [25_000, 50_000, 80_000]
+    assert all(attempt[0] is vertices and attempt[1] is faces for attempt in attempts)
+    assert result["face_budget"] == {
+        "initial": 25_000,
+        "used": 80_000,
+        "maximum": 80_000,
+        "refinements": 2,
+    }
+    assert result["deviation"]["certified"] is False
 
 
 def test_open_mesh_is_not_eligible_for_solid():
@@ -26,6 +54,54 @@ def test_open_mesh_is_not_eligible_for_solid():
     assert opened["boundary_edges"] == 3
     assert len(opened["boundary_preview_mm"]) == 3
     assert all(len(point) == 3 for point in opened["boundary_preview_mm"])
+
+
+def test_disconnected_closed_meshes_are_not_mislabeled_as_open_surface():
+    import trimesh
+
+    first = trimesh.creation.box()
+    second = trimesh.creation.box(
+        transform=trimesh.transformations.translation_matrix([3.0, 0.0, 0.0])
+    )
+    combined = trimesh.util.concatenate([first, second])
+
+    topology = mesh_surface_topology(combined.vertices, combined.faces)
+
+    assert topology["boundary_edges"] == 0
+    assert topology["component_count"] == 2
+    assert topology["closed_component_count"] == 2
+    assert topology["all_components_watertight"] is True
+    assert topology["can_form_solid"] is False
+
+
+def test_step_roundtrip_accepts_valid_multi_solid_compound(tmp_path):
+    cq = pytest.importorskip("cadquery")
+    first = cq.Workplane("XY").box(1.0, 1.0, 1.0).val()
+    second = cq.Workplane("XY").box(1.0, 1.0, 1.0).val().translate((3.0, 0.0, 0.0))
+    compound = cq.Compound.makeCompound([first, second])
+    path = tmp_path / "two-solids.step"
+
+    compound.exportStep(str(path))
+
+    assert len(cq.importers.importStep(str(path)).val().Solids()) == 2
+    assert validate_step_roundtrip(path) is True
+
+
+def test_closed_shell_compound_is_converted_to_all_solids():
+    cq = pytest.importorskip("cadquery")
+    from scan2cad_recovery.smart_cad_engine import _closed_solid_compound
+
+    first = cq.Workplane("XY").box(1.0, 1.0, 1.0).val().Shells()[0]
+    second = cq.Workplane("XY").box(1.0, 1.0, 1.0).val().translate((3.0, 0.0, 0.0)).Shells()[0]
+    shells = cq.Compound.makeCompound([first, second])
+
+    result = _closed_solid_compound(shells.wrapped, expected_count=2)
+
+    assert result is not None
+    shape, solid_count = result
+    assert solid_count == 2
+    assert len(shape.Solids()) == 2
+    assert shape.isValid()
 
 
 def test_point_cloud_does_not_invent_a_convex_solid(tmp_path):
@@ -73,16 +149,20 @@ def test_step_roundtrip_rejects_corrupt_nonempty_file(tmp_path):
 
 
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for STEP export")
-def test_step_roundtrip_rejects_multiple_solids_and_loose_faces(tmp_path):
+def test_step_roundtrip_accepts_multiple_solids_and_rejects_loose_faces(tmp_path):
     import cadquery as cq
     first = cq.Workplane("XY").box(4, 5, 6).val()
     second = cq.Workplane("XY").transformed(offset=(20, 0, 0)).box(2, 2, 2).val()
     loose_face = cq.Workplane("XY").transformed(offset=(40, 0, 0)).rect(2, 2).val()
     loose_face = cq.Face.makeFromWires(loose_face)
-    for name, shapes in (("multiple", [first, second]), ("loose", [first, loose_face])):
-        path = tmp_path / (name + ".step")
-        cq.Compound.makeCompound(shapes).exportStep(str(path))
-        assert validate_step_roundtrip(path) is False
+
+    multiple_path = tmp_path / "multiple.step"
+    cq.Compound.makeCompound([first, second]).exportStep(str(multiple_path))
+    assert validate_step_roundtrip(multiple_path) is True
+
+    loose_path = tmp_path / "loose.step"
+    cq.Compound.makeCompound([first, loose_face]).exportStep(str(loose_path))
+    assert validate_step_roundtrip(loose_path) is False
 
 
 def test_analysis_point_sample_is_bounded_and_repeatable():
@@ -263,6 +343,15 @@ def test_gpu_metrology_inspector(tmp_path):
     inspector.export_colored_deviation_ply(scan_p, res["colors_rgb"], ply_path)
     assert ply_path.is_file()
     assert ply_path.stat().st_size > 50
+
+
+def test_only_roundtripped_watertight_solid_reports_volume():
+    from scan2cad_recovery.smart_cad_engine import _validated_volume_mm3
+
+    assert _validated_volume_mm3(12.5, "SOLID_WATERTIGHT", True) == 12.5
+    assert _validated_volume_mm3(12.5, "OPEN_SURFACE", True) is None
+    assert _validated_volume_mm3(12.5, "SHELL_SEWED", True) is None
+    assert _validated_volume_mm3(12.5, "SOLID_WATERTIGHT", False) is None
 
 
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for STEP export")

@@ -1,6 +1,6 @@
 import numpy as np
 
-from scan2cad_recovery.multiscan_registration import propose_pairwise_alignment
+from scan2cad_recovery.multiscan_registration import _points, propose_pairwise_alignment
 
 
 def _asymmetric_cloud(seed=7, count=1800):
@@ -42,7 +42,9 @@ def test_scale_conflict_is_not_absorbed_by_similarity_registration():
     cloud = _asymmetric_cloud(count=600)
     proposal = propose_pairwise_alignment(cloud, cloud * 1.08)
     assert proposal["status"] != "ALIGNED"
-    assert proposal["reason"] in {"LOW_OVERLAP", "SCALE_CONFLICT", "AMBIGUOUS_ALIGNMENT"}
+    assert proposal["reason"] in {
+        "LOW_OVERLAP", "SCALE_CONFLICT", "ALIGNMENT_RESIDUAL_HIGH", "AMBIGUOUS_ALIGNMENT"
+    }
 
 
 def test_low_overlap_fails_closed():
@@ -51,7 +53,9 @@ def test_low_overlap_fails_closed():
     right = rng.normal(size=(500, 3)) * [7.0, 3.0, 2.0] + [80.0, 0.0, 0.0]
     proposal = propose_pairwise_alignment(left, right)
     assert proposal["status"] == "NEEDS_REVIEW"
-    assert proposal["reason"] in {"LOW_OVERLAP", "AMBIGUOUS_ALIGNMENT", "SCALE_CONFLICT"}
+    assert proposal["reason"] in {
+        "LOW_OVERLAP", "AMBIGUOUS_ALIGNMENT", "SCALE_CONFLICT", "ALIGNMENT_RESIDUAL_HIGH"
+    }
 
 
 def test_insufficient_input_is_rejected():
@@ -71,3 +75,35 @@ def test_repetitive_spherical_geometry_is_not_given_a_confident_pose():
     proposal = propose_pairwise_alignment(reference, moving)
     assert proposal["status"] == "NEEDS_REVIEW"
     assert proposal["reason"] == "AMBIGUOUS_ALIGNMENT"
+
+
+def test_registration_sampling_keeps_similarly_sized_sparse_view_regions():
+    x, y = np.meshgrid(np.linspace(-10.0, 10.0, 300), np.linspace(-10.0, 10.0, 300))
+    dense_surface = np.column_stack((x.ravel(), y.ravel(), np.zeros(x.size)))
+    sx, sy = np.meshgrid(np.linspace(-10.0, 10.0, 30), np.linspace(-10.0, 10.0, 30))
+    sparse_surface = np.column_stack((sx.ravel(), sy.ravel(), np.full(sx.size, 15.0)))
+
+    sampled = _points(np.vstack((dense_surface, sparse_surface)))
+
+    assert len(sampled) <= 1200
+    assert np.count_nonzero(sampled[:, 2] > 10.0) >= 100
+
+
+def test_same_scale_partial_surfaces_with_bad_fit_are_not_mislabeled_as_scale_conflict():
+    rng = np.random.default_rng(90210)
+    uv = rng.uniform(-1.0, 1.0, (30_000, 2))
+    x, y = uv.T
+    z = .31 * x * x + .19 * np.sin(2.7 * y) + .07 * np.sin(3.1 * x * y) + .025 * x * y * y
+    full = np.column_stack((x, y, z))
+    reference = full[x < .55]
+    moving = full[y > -.65]
+    angle = .31
+    cosine, sine = np.cos(angle), np.sin(angle)
+    rotation = np.array([[cosine, -sine, 0.0], [sine, cosine, 0.0], [0.0, 0.0, 1.0]])
+    moving = moving @ rotation.T + np.array([.37, -.21, .14])
+
+    proposal = propose_pairwise_alignment(reference, moving)
+
+    assert proposal["status"] == "NEEDS_REVIEW"
+    assert proposal["reason"] == "ALIGNMENT_RESIDUAL_HIGH"
+    assert "SCALE_CONFLICT" in proposal["possible_causes"]

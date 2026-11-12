@@ -242,6 +242,7 @@ def test_manual_fixture_cut_review_and_status_over_stdio_mcp(tmp_path, monkeypat
                 await client.initialize()
                 available = {item.name for item in (await client.list_tools()).tools}
                 assert {'manual_fixture_cut_suggest', 'manual_fixture_cut_propose',
+                        'manual_fixture_region_propose',
                         'scan_cleaning_status', 'scan_cleaning_confirm'} <= available
                 response = await client.call_tool('manual_fixture_cut_propose', {
                     'project_id': project, 'asset_id': asset, 'expected_revision': 3,
@@ -260,12 +261,39 @@ def test_manual_fixture_cut_review_and_status_over_stdio_mcp(tmp_path, monkeypat
                 status = json.loads(status_response.content[0].text)
                 assert status['proposal']['kind'] == 'MANUAL_FIXTURE_CUT'
                 assert status['proposal']['mesh_review']['removed_face_count'] > 0
+                region_response = await client.call_tool('manual_fixture_region_propose', {
+                    'project_id': project, 'asset_id': asset, 'expected_revision': proposal['revision'],
+                    'remove_strokes': [{'center': [0, 0, -3], 'radius': 3.0}],
+                    'keep_strokes': [{'center': [0, 0, 3], 'radius': 2.0}],
+                })
+                assert not region_response.isError
+                region = json.loads(region_response.content[0].text)
+                assert region['status'] == 'REVIEW_REQUIRED'
+                assert region['candidate_created'] is False
+                resumed_response = await client.call_tool('scan_cleaning_resume', {
+                    'project_id': project, 'workflow_id': region['workflow_id'],
+                    'expected_revision': region['revision'],
+                    'remove_strokes': [{'center': [0, 0, -3.1], 'radius': 3.1}],
+                    'keep_strokes': [{'center': [0, 0, 3], 'radius': 2.0}],
+                })
+                assert not resumed_response.isError
+                resumed = json.loads(resumed_response.content[0].text)
+                assert resumed['revision'] == region['revision'] + 1
+                confirm_response = await client.call_tool('scan_cleaning_confirm', {
+                    'project_id': project, 'workflow_id': region['workflow_id'],
+                    'expected_revision': resumed['revision'], 'confirmed': True,
+                    'mesh_mask_sha256': resumed['mesh_review']['mask_sha256'],
+                })
+                assert not confirm_response.isError
+                confirmed = json.loads(confirm_response.content[0].text)
+                assert confirmed['validation']['status'] == 'VALID'
+                assert confirmed['step_path'] and confirmed['candidate_created'] is True
     anyio.run(run)
     with mcp_server.get_store().connect() as connection:
-        assert connection.execute('SELECT revision FROM projects WHERE id=?', (project,)).fetchone()[0] == 4
+        assert connection.execute('SELECT revision FROM projects WHERE id=?', (project,)).fetchone()[0] == 7
         assert connection.execute('SELECT sha256 FROM assets WHERE id=?', (asset,)).fetchone()[0] == original[1]
         assert connection.execute("SELECT COUNT(*) FROM artifacts WHERE project_id=? AND kind='model.step'",
-                                  (project,)).fetchone()[0] == 1
+                                  (project,)).fetchone()[0] == 2
 
 
 def test_fixture_confirm_propagates_revision_conflict_during_build(tmp_path, monkeypatch):
@@ -398,7 +426,7 @@ def test_mcp_fixture_proposal_resume_confirm_and_candidate_history(tmp_path, mon
             (output / "validation.json").write_text("{}")
             return {"metrology": {"calibrated": False}, "primitives": []}
 
-    monkeypatch.setattr("scan2cad_recovery.smart_cad_engine.SmartGPUEngine", FakeEngine)
+    monkeypatch.setattr(mcp_server, "_new_smart_gpu_engine", FakeEngine)
     monkeypatch.setattr(mcp_server, "_validate_cleaning_candidate",
                         lambda *_: {"status": "VALID", "solid_count": 1})
     built = mcp_server.scan_cleaning_confirm(
@@ -423,7 +451,7 @@ def test_fixture_confirmation_does_not_invent_hidden_surface(tmp_path, monkeypat
         def process_and_reconstruct(self, *args, **kwargs):
             raise AssertionError('Unobserved surface must not be filled by a convex hull')
 
-    monkeypatch.setattr('scan2cad_recovery.smart_cad_engine.SmartGPUEngine', ForbiddenHullEngine)
+    monkeypatch.setattr(mcp_server, '_new_smart_gpu_engine', ForbiddenHullEngine)
     result = mcp_server.scan_cleaning_confirm(project_id, proposal['workflow_id'], proposal['revision'], True)
     assert result['status'] == 'NEEDS_CLARIFICATION'
     assert result['reason'] == 'SURFACE_TOPOLOGY_REQUIRED'
@@ -454,6 +482,27 @@ def test_mirror_mcp_proposal_returns_only_the_bounded_viewer_preview(tmp_path, m
     assert resumed["kind"] == "MIRROR_PLANE"
     assert resumed["asset_id"] == part_id
     assert "added_points_preview" not in resumed
+
+
+def test_api_resume_forwards_clarification_answer(tmp_path, monkeypatch):
+    token = "scan-cleaning-api-test-token-0123456789"
+    captured = {}
+
+    def resume(*args, **kwargs):
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        return {"status": "NEEDS_CLARIFICATION", "question": "Which features are intentional?"}
+
+    monkeypatch.setattr(mcp_server, "_scan_cleaning_resume_impl", resume)
+    with TestClient(create_app(tmp_path, token=token)) as client:
+        response = client.post(
+            "/api/v1/projects/project-test/scan-cleaning/workflow-test/resume",
+            json={"expected_revision": 4, "clarification_answer": "Otvory jsou záměrné."},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["question"] == "Which features are intentional?"
+    assert captured["kwargs"]["clarification_answer"] == "Otvory jsou záměrné."
 
 
 def test_api_exposes_the_same_project_bound_proposal_and_status(tmp_path):
@@ -790,3 +839,306 @@ def test_stdio_mcp_rejects_symmetry_preview_after_scale_confirmation(tmp_path):
                 assert blocked['candidate_created'] is False
 
     anyio.run(run)
+
+
+def test_symmetry_clarification_and_answer_persist_on_workflow(tmp_path, monkeypatch):
+    from scan2cad_recovery import scan_cleaning
+
+    store, project, part_id, _, _ = _project_with_scans(tmp_path)
+    monkeypatch.setattr(mcp_server, '_data_dir', tmp_path)
+    monkeypatch.setattr(mcp_server, '_store_instance', store)
+
+    question = 'Odpovídají obě navržené osy souměrnosti dílu?'
+
+    def weak_cross(points, cross_origin=None, normal_u=None, normal_v=None, excluded_regions=None):
+        return {
+            'status': 'NEEDS_CLARIFICATION',
+            'reason': 'CROSS_SYMMETRY_WEAK',
+            'question': question,
+            'cross': {'origin': [0., 0., 0.], 'normals': [[1., 0., 0.], [0., 1., 0.]]},
+            'confidence': .2,
+            'unknown_regions': [{'reason': 'UNOBSERVED_SOURCE_SURFACE', 'status': 'UNKNOWN'}],
+            'repair_available': False,
+        }
+
+    monkeypatch.setattr(scan_cleaning, 'propose_mirror_cross', weak_cross)
+    monkeypatch.setattr(mcp_server, '_cross_mesh_review', lambda *args, **kwargs: None)
+
+    proposal = mcp_server.symmetry_repair_propose(project, part_id, 'MIRROR_CROSS', 3)
+    assert proposal['status'] == 'NEEDS_CLARIFICATION'
+    assert proposal['candidate_created'] is False
+    with store.connect() as connection:
+        source_sha = store.row(connection, 'assets', part_id, project)['sha256']
+    status = mcp_server.scan_cleaning_status(project, proposal['workflow_id'])
+    assert status['proposal']['question'] == question
+    assert status['artifacts'] == []
+
+    invalid = mcp_server.scan_cleaning_resume(
+        project, proposal['workflow_id'], proposal['revision'], clarification_answer='  ',
+    )
+    assert invalid['status'] == 'INVALID_ANSWER'
+    oversized = mcp_server.scan_cleaning_resume(
+        project, proposal['workflow_id'], proposal['revision'], clarification_answer='x' * 2001,
+    )
+    assert oversized['status'] == 'INVALID_ANSWER'
+    assert oversized['reason'] == 'ANSWER_TOO_LONG'
+
+    answer = 'Osy sedí; oblast záměrně nesouměrného zámku vyloučit.'
+    resumed = mcp_server.scan_cleaning_resume(
+        project, proposal['workflow_id'], proposal['revision'],
+        cross_origin=[0., 0., 0.], normal_u=[1., 0., 0.], normal_v=[0., 1., 0.],
+        clarification_answer=answer,
+    )
+    assert resumed['workflow_id'] == proposal['workflow_id']
+    assert resumed['candidate_created'] is False
+    status = mcp_server.scan_cleaning_status(project, proposal['workflow_id'])
+    assert status['proposal']['clarification_answer'] == answer
+    assert status['proposal']['question'] == question
+    assert status['artifacts'] == []
+    with store.connect() as connection:
+        assert store.row(connection, 'assets', part_id, project)['sha256'] == source_sha
+
+
+def test_symmetry_clarification_answer_roundtrips_over_mcp_stdio(tmp_path):
+    import anyio
+    import json
+    import sys
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    store, project, part_id, _, _ = _project_with_scans(tmp_path)
+    with store.connect() as connection:
+        source_sha = store.row(connection, 'assets', part_id, project)['sha256']
+    child = """import sys,types
+sys.modules['cadquery']=types.ModuleType('cadquery')
+from scan2cad_recovery import mcp_server,scan_cleaning
+def weak(*args,**kwargs):
+    return {'status':'NEEDS_CLARIFICATION','reason':'CROSS_SYMMETRY_WEAK',
+        'question':'Odpovídají obě navržené osy souměrnosti dílu?',
+        'cross':{'origin':[0.,0.,0.],'normals':[[1.,0.,0.],[0.,1.,0.]]},
+        'confidence':0.2,'unknown_regions':[{'reason':'UNOBSERVED_SOURCE_SURFACE','status':'UNKNOWN'}],
+        'repair_available':False}
+scan_cleaning.propose_mirror_cross=weak
+mcp_server._cross_mesh_review=lambda *args,**kwargs:None
+mcp_server._prime_scan_runtime=lambda:None
+mcp_server.main()
+"""
+    server = StdioServerParameters(command=sys.executable,
+        args=['-c', child, '--data-dir', str(tmp_path)])
+
+    async def run():
+        async with stdio_client(server) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+
+                async def call(name, args):
+                    result = await session.call_tool(name, args)
+                    assert not result.isError
+                    return json.loads(result.content[0].text)
+
+                proposal = await call('symmetry_repair_propose', {
+                    'project_id': project, 'asset_id': part_id,
+                    'mode': 'MIRROR_CROSS', 'expected_revision': 3,
+                })
+                assert proposal['status'] == 'NEEDS_CLARIFICATION'
+                status = await call('scan_cleaning_status', {
+                    'project_id': project, 'workflow_id': proposal['workflow_id'],
+                })
+                assert status['proposal']['question'] == proposal['question']
+
+                answer = 'Osy sedí; zámek záměrně nesouměrný.'
+                resumed = await call('scan_cleaning_resume', {
+                    'project_id': project, 'workflow_id': proposal['workflow_id'],
+                    'expected_revision': proposal['revision'],
+                    'cross_origin': [0., 0., 0.],
+                    'normal_u': [1., 0., 0.], 'normal_v': [0., 1., 0.],
+                    'clarification_answer': answer,
+                })
+                assert resumed['workflow_id'] == proposal['workflow_id']
+                assert resumed['candidate_created'] is False
+                status = await call('scan_cleaning_status', {
+                    'project_id': project, 'workflow_id': proposal['workflow_id'],
+                })
+                assert status['proposal']['clarification_answer'] == answer
+                assert status['artifacts'] == []
+                assert status['revision'] == resumed['revision']
+
+    anyio.run(run)
+
+
+def test_mirror_cross_confirm_creates_reviewed_candidate_only_for_preview_mask(tmp_path, monkeypatch):
+    import trimesh
+    from scan2cad_recovery import scan_cleaning
+
+    store, project, _, _, _ = _project_with_scans(tmp_path)
+    monkeypatch.setattr(mcp_server, '_data_dir', tmp_path)
+    monkeypatch.setattr(mcp_server, '_store_instance', None)
+
+    source_mesh = trimesh.creation.icosphere(subdivisions=1)
+    source_path = tmp_path / 'cross-source.stl'
+    source_mesh.export(source_path)
+    added = mcp_server.project_add_scan(project, str(source_path), expected_revision=3)
+    calibrated = mcp_server.scan_set_scale(
+        project, added['asset_id'], added['revision'], 1.0, 'measured test reference',
+    )
+    with store.connect() as connection:
+        source_sha = store.row(connection, 'assets', added['asset_id'], project)['sha256']
+
+    cross = {'origin': [0., 0., 0.], 'normals': [[1., 0., 0.], [0., 1., 0.]]}
+
+    def strong_cross(*args, **kwargs):
+        return {
+            'status': 'REVIEW_REQUIRED', 'cross': cross, 'confidence': .96,
+            'unknown_regions': [{'reason': 'UNOBSERVED_SOURCE_SURFACE', 'status': 'UNKNOWN'}],
+            'repair_available': True,
+        }
+
+    mask = 'a' * 64
+    reviewed_mesh = trimesh.creation.box(extents=[2., 2., 2.])
+    derived = {
+        'vertices': np.asarray(reviewed_mesh.vertices), 'faces': np.asarray(reviewed_mesh.faces),
+        'nonmanifold_edge_count': 0, 'boundary_edge_count': 0,
+        'new_boundary_edge_count': 0, 'simplification_deviation': None,
+    }
+
+    def mesh_review(*args, include_geometry=False, **kwargs):
+        result = {
+            'status': 'REVIEW_REQUIRED', 'mask_sha256': mask,
+            'added_face_count': 4, 'support_ratio': .96,
+            'original_support_ratio': .96,
+            'unknown_regions': [{'reason': 'UNOBSERVED_SOURCE_SURFACE', 'status': 'UNKNOWN'}],
+            'after_preview': {'added_faces': 4},
+        }
+        if include_geometry:
+            result['_derived_mesh'] = derived
+        return result
+
+    monkeypatch.setattr(scan_cleaning, 'propose_mirror_cross', strong_cross)
+    monkeypatch.setattr(mcp_server, '_cross_mesh_review', mesh_review)
+
+    proposal = mcp_server.symmetry_repair_propose(
+        project, added['asset_id'], 'MIRROR_CROSS', calibrated['revision'],
+    )
+    assert proposal['status'] == 'REVIEW_REQUIRED'
+    assert proposal['mesh_review']['mask_sha256'] == mask
+    assert proposal['unknown_regions'][0]['status'] == 'UNKNOWN'
+    assert proposal['candidate_created'] is False
+
+    wrong_mask = mcp_server.scan_cleaning_confirm(
+        project, proposal['workflow_id'], proposal['revision'], True,
+        mesh_mask_sha256='b' * 64,
+    )
+    assert wrong_mask['status'] == 'NEEDS_REVIEW'
+    assert wrong_mask['candidate_created'] is False
+
+    confirmed = mcp_server.scan_cleaning_confirm(
+        project, proposal['workflow_id'], proposal['revision'], True,
+        mesh_mask_sha256=mask,
+    )
+    assert confirmed['candidate_created'] is True
+    assert confirmed['candidate_id']
+    assert confirmed['status'] == 'REVIEW_REQUIRED'
+    assert confirmed['validation']['status'] in ('VALID', 'OPEN_SURFACE')
+    assert confirmed['artifacts']['model.step']['path']
+    assert Path(confirmed['artifacts']['model.step']['path']).is_file()
+    assert confirmed['unknown_regions'][0]['status'] == 'UNKNOWN'
+    with store.connect() as connection:
+        assert store.row(connection, 'assets', added['asset_id'], project)['sha256'] == source_sha
+        status = mcp_server.scan_cleaning_status(project, proposal['workflow_id'])
+        assert status['proposal']['candidate_id'] == confirmed['candidate_id']
+        assert len(status['artifacts']) == 6
+
+
+def test_mirror_cross_candidate_roundtrips_over_mcp_stdio(tmp_path, monkeypatch):
+    import anyio
+    import json
+    import sys
+    import trimesh
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    store, project, _, _, _ = _project_with_scans(tmp_path)
+    monkeypatch.setattr(mcp_server, '_data_dir', tmp_path)
+    monkeypatch.setattr(mcp_server, '_store_instance', None)
+    source_path = tmp_path / 'stdio-cross-source.stl'
+    trimesh.creation.icosphere(subdivisions=1).export(source_path)
+    added = mcp_server.project_add_scan(project, str(source_path), expected_revision=3)
+    calibrated = mcp_server.scan_set_scale(
+        project, added['asset_id'], added['revision'], 1.0, 'measured test reference',
+    )
+    with store.connect() as connection:
+        source_sha = store.row(connection, 'assets', added['asset_id'], project)['sha256']
+
+    child = """import numpy as np, trimesh
+from scan2cad_recovery import mcp_server, scan_cleaning
+cross={'origin':[0.,0.,0.],'normals':[[1.,0.,0.],[0.,1.,0.]]}
+mask='a'*64
+mesh=trimesh.creation.box(extents=[2.,2.,2.])
+derived={'vertices':np.asarray(mesh.vertices),'faces':np.asarray(mesh.faces),
+    'nonmanifold_edge_count':0,'boundary_edge_count':0,
+    'new_boundary_edge_count':0,'simplification_deviation':None}
+def strong(*args,**kwargs):
+    return {'status':'REVIEW_REQUIRED','cross':cross,'confidence':0.96,
+        'unknown_regions':[{'reason':'UNOBSERVED_SOURCE_SURFACE','status':'UNKNOWN'}],
+        'repair_available':True}
+def review(*args,include_geometry=False,**kwargs):
+    result={'status':'REVIEW_REQUIRED','mask_sha256':mask,'added_face_count':4,
+        'support_ratio':0.96,'original_support_ratio':0.96,
+        'unknown_regions':[{'reason':'UNOBSERVED_SOURCE_SURFACE','status':'UNKNOWN'}],
+        'after_preview':{'added_faces':4}}
+    if include_geometry: result['_derived_mesh']=derived
+    return result
+scan_cleaning.propose_mirror_cross=strong
+mcp_server._cross_mesh_review=review
+mcp_server._prime_scan_runtime=lambda:None
+mcp_server.main()
+"""
+    server = StdioServerParameters(command=sys.executable,
+        args=['-c', child, '--data-dir', str(tmp_path)])
+
+    async def run():
+        async with stdio_client(server) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+
+                async def call(name, args):
+                    result = await session.call_tool(name, args)
+                    assert not result.isError
+                    return json.loads(result.content[0].text)
+
+                proposal = await call('symmetry_repair_propose', {
+                    'project_id': project, 'asset_id': added['asset_id'],
+                    'mode': 'MIRROR_CROSS', 'expected_revision': calibrated['revision'],
+                })
+                assert proposal['status'] == 'REVIEW_REQUIRED'
+                assert proposal['candidate_created'] is False
+                assert proposal['mesh_review']['mask_sha256'] == 'a' * 64
+
+                wrong = await call('scan_cleaning_confirm', {
+                    'project_id': project, 'workflow_id': proposal['workflow_id'],
+                    'expected_revision': proposal['revision'], 'confirmed': True,
+                    'mesh_mask_sha256': 'b' * 64,
+                })
+                assert wrong['status'] == 'NEEDS_REVIEW'
+                assert wrong['candidate_created'] is False
+
+                confirmed = await call('scan_cleaning_confirm', {
+                    'project_id': project, 'workflow_id': proposal['workflow_id'],
+                    'expected_revision': proposal['revision'], 'confirmed': True,
+                    'mesh_mask_sha256': 'a' * 64,
+                })
+                assert confirmed['candidate_created'] is True
+                assert confirmed['status'] == 'REVIEW_REQUIRED'
+                assert confirmed['validation']['status'] in ('VALID', 'OPEN_SURFACE')
+                assert Path(confirmed['step_path']).is_file()
+                assert confirmed['unknown_regions'][0]['status'] == 'UNKNOWN'
+
+                status = await call('scan_cleaning_status', {
+                    'project_id': project, 'workflow_id': proposal['workflow_id'],
+                })
+                assert status['proposal']['candidate_id'] == confirmed['candidate_id']
+                assert len(status['artifacts']) == 6
+
+    anyio.run(run)
+    with store.connect() as connection:
+        assert store.row(connection, 'assets', added['asset_id'], project)['sha256'] == source_sha

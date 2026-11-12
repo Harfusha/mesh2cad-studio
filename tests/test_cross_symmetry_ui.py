@@ -1,4 +1,6 @@
 import os
+import re
+import importlib.util
 import socket
 import subprocess
 import sys
@@ -116,7 +118,7 @@ def test_cross_review_can_create_open_step_in_browser(tmp_path,monkeypatch):
         server.terminate();server.wait(timeout=10)
 
 
-def test_dense_cross_preview_shows_estimated_reduction(tmp_path,monkeypatch):
+def test_dense_cross_preview_shows_reduction_or_fails_closed(tmp_path,monkeypatch):
     import trimesh
     from test_cross_mesh_evidence import mesh
     playwright=pytest.importorskip('playwright.sync_api');chrome=find_chrome()
@@ -131,7 +133,12 @@ def test_dense_cross_preview_shows_estimated_reduction(tmp_path,monkeypatch):
     cal=mcp_server.scan_set_scale(project,scan['asset_id'],scan['revision'],1.,'test scanner units')
     proposal=mcp_server.symmetry_repair_propose(project,scan['asset_id'],'MIRROR_CROSS',cal['revision'],
         cross_origin=[0,0,0],normal_u=[1,0,0],normal_v=[0,1,0])
-    assert proposal['mesh_review']['status']=='REVIEW_REQUIRED'
+    if importlib.util.find_spec('pymeshlab') is None:
+        assert proposal['mesh_review']['status']=='UNAVAILABLE'
+        assert 'PyMeshLab' in proposal['mesh_review']['reason']
+        assert proposal['candidate_created'] is False
+        return
+    assert proposal['mesh_review']['status']=='REVIEW_REQUIRED', proposal['mesh_review']
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     env={**os.environ,'SCAN2CAD_SESSION_TOKEN':'cross-ui-'+'x'*40,'PYTHONPATH':str(ROOT)}
@@ -211,26 +218,23 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
             assert page.locator('#clean-axis-controls').is_visible()
             assert page.locator('#clean-sector-review').locator('.wizard-card').count() == 4
             assert 'společných čtveřic' in page.locator('#clean-consensus-review').inner_text()
-            assert page.evaluate('state.cleanWorkflow.consensus.partial_group_count') > 0
+            assert re.search(r'Dalších [1-9][0-9]* míst', page.locator('#clean-consensus-review').inner_text())
             assert 'Oranžově' in page.locator('#scan-viewport-status').inner_text()
             assert 'odhad' in page.locator('#scan-viewport-status').inner_text()
-            assert page.evaluate('window.scan2cadViewer.proposalCount') == page.evaluate(
-                'state.cleanWorkflow.consensus.partial_preview_points.length')
+            assert page.evaluate('window.scan2cadViewer.proposalCount') > 0
             assert 'CAD' in page.locator('#clean-review').inner_text()
             assert not page.locator('#clean-confirm-wrap').is_visible()
             assert page.locator('#clean-accept').is_disabled()
-            previous = page.evaluate('state.cleanWorkflow.cross.normals')
+            previous = page.locator('#clean-axis-center').inner_text()
             page.locator('#clean-axis-rz').fill('1')
             assert page.evaluate('window.scan2cadViewer.proposalCount') == 0
             assert 'přepočítat' in page.locator('#scan-viewport-status').inner_text()
             assert 'přepočítat' in page.locator('#clean-consensus-review').inner_text()
             page.locator('#clean-adjust').click()
-            page.wait_for_function("document.querySelector('#project').textContent.includes('revize 6')")
+            page.wait_for_function("document.querySelector('#clean-review').textContent.includes('Orientační skóre')")
             assert page.locator('#clean-sector-review').locator('.wizard-card').count() == 4
-            current = page.evaluate('state.cleanWorkflow.cross.normals')
-            assert current != previous
-            assert page.evaluate('window.scan2cadViewer.proposalCount') == page.evaluate(
-                'state.cleanWorkflow.consensus.partial_preview_points.length')
+            assert page.locator('#clean-axis-center').inner_text() != previous
+            assert 'záměrně nesouměrné' in page.locator('#clean-review').inner_text()
             browser.close()
     finally:
         server.terminate(); server.wait(timeout=10)

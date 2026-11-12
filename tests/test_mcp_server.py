@@ -17,11 +17,15 @@ def test_mcp_server_explains_scan_first_agent_workflow():
     assert "project_list" in instructions
     assert "project_get_context" in instructions
     assert "project_read_reference_photo" in instructions
+    assert "project_annotate_reference_photo" in instructions
+    assert "project_list_photo_annotations" in instructions
     assert "never infer physical scale" in instructions
     assert "do not analyze photos automatically" in instructions
     assert "cad_repair_propose" in instructions
     assert "cad_rebuild" in instructions
     assert "preserve earlier candidates" in instructions
+    assert "multiscan_adjust" in instructions
+    assert "needs_user_input is false" in instructions
     assert "cad_validate" in instructions
     assert "exact step artifact paths" in instructions
 
@@ -55,16 +59,77 @@ def test_scan_to_cad_imports_and_asks_only_for_unknown_scale(tmp_path):
     assert result["bounds_source_units"]
 
 
-def test_scan_to_cad_point_cloud_stops_without_fabricating_solid(tmp_path):
+def test_scan_to_cad_point_cloud_stops_without_fabricating_solid(tmp_path, monkeypatch):
     import trimesh
     ms._data_dir = tmp_path / 'scan-to-cad-points'
     ms._store_instance = Store(ms._data_dir)
     path = tmp_path / 'points.ply'
     trimesh.points.PointCloud(trimesh.creation.icosphere(subdivisions=2).vertices).export(path)
+
+    class PointCloudEngine:
+        def process_and_reconstruct(self, source, output, *, scale_mm, enable_design_intent):
+            return {
+                'status': 'SURFACE_TOPOLOGY_REQUIRED',
+                'question': 'Sken obsahuje body bez ověřené plochy.',
+            }
+
+    monkeypatch.setattr(ms, '_new_smart_gpu_engine', PointCloudEngine)
     result = ms.scan_to_cad(input_path=str(path), scale_mm_per_source_unit=1., reference_id='scanner units')
     assert result['status'] == 'SURFACE_TOPOLOGY_REQUIRED'
     assert result['question'] and result['revision'] == 2
     assert ms.project_get_context(result['project_id'])['artifacts'] == []
+
+
+def test_scan_to_cad_uses_cpu_draft_when_smart_engine_lacks_torch(tmp_path, monkeypatch):
+    import trimesh
+
+    store = Store(tmp_path / 'cpu-fallback-store')
+    monkeypatch.setattr(ms, '_store_instance', store)
+    source = tmp_path / 'open-scan.stl'
+    trimesh.creation.box().export(source)
+
+    def missing_torch_engine():
+        raise ModuleNotFoundError("No module named 'torch'", name='torch')
+
+    monkeypatch.setattr(ms, '_new_smart_gpu_engine', missing_torch_engine)
+    from scan2cad_recovery import general_reconstruction
+
+    cpu_calls = []
+
+    def cpu_reconstruction(input_path, output_dir, *, scale_mm):
+        cpu_calls.append((Path(input_path).read_bytes(), scale_mm))
+        output_dir.mkdir(parents=True)
+        (output_dir / 'model.step').write_bytes(b'checked-open-surface-step')
+        (output_dir / 'model.cad.json').write_text(json.dumps({'family': 'TEST_OPEN_SURFACE'}))
+        (output_dir / 'validation.json').write_text(json.dumps({
+            'status': 'OPEN_SURFACE', 'candidate_kind': 'OPEN_SURFACE',
+            'surface_representation': 'TESSELLATED_AP242', 'solid_count': 0,
+            'volume_mm3': None, 'unknown_regions': [{'status': 'UNKNOWN'}],
+        }))
+        return {
+            'status': 'SUCCESS', 'candidate_kind': 'OPEN_SURFACE',
+            'surface_representation': 'TESSELLATED_AP242',
+            'unknown_regions': [{'status': 'UNKNOWN'}],
+        }
+
+    monkeypatch.setattr(general_reconstruction, 'reconstruct_arbitrary_scan', cpu_reconstruction)
+    monkeypatch.setattr(ms, 'cad_validate', lambda *_args: {
+        'status': 'OPEN_SURFACE', 'brep_valid': True, 'solids_count': 0,
+        'volume_mm3': None, 'unknown_regions': [{'status': 'UNKNOWN'}],
+    })
+
+    result = ms.scan_to_cad(
+        input_path=str(source), scale_mm_per_source_unit=1.0,
+        reference_id='Creality Ferret user-confirmed scale',
+    )
+
+    assert result['status'] == 'REVIEW_REQUIRED', result
+    assert result['execution']['mode'] == 'CPU_GENERAL_RECONSTRUCTION_FALLBACK'
+    assert result['execution']['fallback_reason'] == 'SMART_ENGINE_TORCH_MISSING'
+    assert cpu_calls and cpu_calls[0][1] == 1.0
+    assert result['validation']['status'] == 'OPEN_SURFACE'
+    assert result['validation']['volume_mm3'] is None
+    assert result['artifacts']['model.step']['path']
 
 
 @pytest.mark.parametrize('tamper_before', [True, False])
@@ -87,7 +152,7 @@ def test_scan_to_cad_uses_verified_source_snapshot(tmp_path, monkeypatch, tamper
             original.write_bytes(b'changed during processing')
             assert path.read_bytes() == raw
             return {'status':'SURFACE_TOPOLOGY_REQUIRED'}
-    monkeypatch.setattr('scan2cad_recovery.smart_cad_engine.SmartGPUEngine', Engine)
+    monkeypatch.setattr(ms, '_new_smart_gpu_engine', Engine)
     if tamper_before:
         original.write_bytes(b'changed before processing')
     result = ms.scan_to_cad(project_id=pid, asset_id=aid, expected_revision=revision,
@@ -97,14 +162,11 @@ def test_scan_to_cad_uses_verified_source_snapshot(tmp_path, monkeypatch, tamper
     assert not ms.project_get_context(pid)['artifacts']
 
 
-def test_point_cloud_stop_over_mcp_stdio(tmp_path):
+def test_scan_to_cad_tool_available_over_mcp_stdio(tmp_path):
     import anyio
     import sys
-    import trimesh
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
-    path = tmp_path / 'points.ply'
-    trimesh.points.PointCloud(trimesh.creation.icosphere(subdivisions=2).vertices).export(path)
 
     async def run():
         params = StdioServerParameters(command=sys.executable, args=[
@@ -114,12 +176,53 @@ def test_point_cloud_stop_over_mcp_stdio(tmp_path):
                 await session.initialize()
                 advertised = await session.list_tools()
                 assert {tool.name for tool in advertised.tools} == {tool.name for tool in await ms.mcp.list_tools()}
-                response = await session.call_tool('scan_to_cad', {
-                    'input_path':str(path), 'scale_mm_per_source_unit':1., 'reference_id':'scanner units'})
+                response = await session.call_tool('scan_to_cad', {'confirm_reconstruction':False})
                 assert not response.isError
                 result = json.loads(response.content[0].text)
-                assert result['status'] == 'SURFACE_TOPOLOGY_REQUIRED'
-                assert result['question'] and not result.get('candidate_id')
+                assert result['status'] == 'NEEDS_CONFIRMATION'
+                assert result['question']
+    anyio.run(run)
+
+
+def test_photo_annotation_tools_work_over_mcp_stdio(tmp_path):
+    import anyio
+    import sys
+    from PIL import Image as PillowImage
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    photo = tmp_path / "reference.png"
+    PillowImage.new("RGB", (32, 24), (20, 40, 60)).save(photo)
+
+    async def run():
+        params = StdioServerParameters(command=sys.executable, args=[
+            '-m','scan2cad_recovery.mcp_server','--data-dir',str(tmp_path / 'photo-store')])
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                tools = {tool.name for tool in (await session.list_tools()).tools}
+                assert 'project_annotate_reference_photo' in tools
+                assert 'project_list_photo_annotations' in tools
+                imported = json.loads((await session.call_tool('scan_import', {'input_path': str(PLY)})).content[0].text)
+                assert imported['status'] in {'IMPORTED', 'NEEDS_USER_INPUT'}
+                photo_result = json.loads((await session.call_tool('project_add_reference_photo', {
+                    'project_id': imported['project_id'], 'input_path': str(photo),
+                    'expected_revision': imported['revision'],
+                })).content[0].text)
+                assert photo_result['status'] == 'ATTACHED'
+                created = json.loads((await session.call_tool('project_annotate_reference_photo', {
+                    'project_id': imported['project_id'], 'photo_id': photo_result['photo_id'],
+                    'expected_revision': photo_result['revision'], 'region_type': 'fixture',
+                    'polygon': [[0.1, 0.1], [0.9, 0.1], [0.5, 0.9]], 'note': 'Přípravek',
+                })).content[0].text)
+                assert created['status'] == 'ANNOTATED'
+                assert created['projection_status'] == 'NOT_REGISTERED'
+                listed = json.loads((await session.call_tool('project_list_photo_annotations', {
+                    'project_id': imported['project_id'], 'photo_id': photo_result['photo_id'],
+                })).content[0].text)
+                assert listed['status'] == 'OK'
+                assert listed['geometry_changed'] is False
+                assert listed['annotations'][0]['note'] == 'Přípravek'
     anyio.run(run)
 
 
@@ -178,7 +281,7 @@ def test_scan_to_cad_uses_explicit_file_units_without_a_question(tmp_path, monke
             (output / "validation.json").write_text('{"brep_valid":true,"solids_count":1}', encoding="utf-8")
             return {"primitives": [], "metrology": {}}
 
-    monkeypatch.setattr("scan2cad_recovery.smart_cad_engine.SmartGPUEngine", FakeEngine)
+    monkeypatch.setattr(ms, "_new_smart_gpu_engine", FakeEngine)
     monkeypatch.setattr(ms, "cad_validate", lambda pid, cid: {"status": "VALID", "candidate_id": cid})
 
     result = ms.scan_to_cad(input_path=str(scan), confirm_reconstruction=True)
@@ -209,7 +312,7 @@ def test_scan_to_cad_persists_candidate_and_reports_review(tmp_path, monkeypatch
             (output / "validation.json").write_text('{"brep_valid":true,"solids_count":1}', encoding="utf-8")
             return {"primitives": [], "metrology": {"rms_deviation_mm": 0.02}}
 
-    monkeypatch.setattr("scan2cad_recovery.smart_cad_engine.SmartGPUEngine", FakeEngine)
+    monkeypatch.setattr(ms, "_new_smart_gpu_engine", FakeEngine)
     monkeypatch.setattr(ms, "cad_validate", lambda pid, cid: {"status": "VALID", "candidate_id": cid})
     result = ms.scan_to_cad(
         project_id=pending["project_id"],
@@ -252,6 +355,30 @@ def mcp_env(tmp_path):
     yield pid, aid, ws
 
 
+def test_manual_fixture_cut_mcp_preview_is_bounded_and_not_duplicated(mcp_env, tmp_path):
+    import trimesh
+
+    scan = tmp_path / "cut-preview.stl"
+    trimesh.creation.icosphere(subdivisions=4, radius=10).export(scan)
+    imported = ms.scan_import(str(scan), "Cut preview")
+    calibrated = ms.scan_set_scale(imported["project_id"], imported["asset_id"], imported["revision"],
+                                   1.0, "synthetic test scale")
+    result = ms.manual_fixture_cut_propose(
+        imported["project_id"], imported["asset_id"], calibrated["revision"],
+        [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], -1, 0.0,
+    )
+
+    assert result["candidate_created"] is False
+    assert result["mesh_review"]["candidate_created"] is False
+    assert len(result["mesh_review"]["removed_preview"]) <= 256
+    assert len(result["mesh_review"]["uncertain_preview"]) <= 256
+    assert len(result["mesh_review"]["after_preview"]["display_points"]) <= 256
+    assert "removed_preview" not in result
+    assert "uncertain_preview" not in result
+    assert "after_preview" not in result
+    assert len(json.dumps(result, separators=(",", ":")).encode("utf-8")) < 100_000
+
+
 def test_scan_to_cad_reports_open_surface_without_publishing_candidate(mcp_env, monkeypatch):
     pid, aid, _ = mcp_env
 
@@ -266,7 +393,7 @@ def test_scan_to_cad_reports_open_surface_without_publishing_candidate(mcp_env, 
             }), encoding="utf-8")
             return {"status": "OPEN_SURFACE"}
 
-    monkeypatch.setattr("scan2cad_recovery.smart_cad_engine.SmartGPUEngine", OpenEngine)
+    monkeypatch.setattr(ms, "_new_smart_gpu_engine", OpenEngine)
     result = ms.scan_to_cad(project_id=pid, asset_id=aid, expected_revision=1)
     assert result["status"] == "OPEN_SURFACE"
     assert result["surface_topology"]["boundary_edges"] == 12
@@ -274,6 +401,96 @@ def test_scan_to_cad_reports_open_surface_without_publishing_candidate(mcp_env, 
     assert result["question"]
     assert result["revision"] == 1
     assert ms.project_get_context(pid)["artifacts"] == []
+
+
+def test_scan_to_cad_candidate_keeps_observed_open_boundaries_in_mcp_lineage(mcp_env, tmp_path, monkeypatch):
+    from scan2cad_recovery import general_reconstruction
+
+    pid, aid, _ = mcp_env
+    boundaries = [{'status':'OBSERVED_BOUNDARY','kind':'OPEN_BOUNDARY_ENVELOPE','edge_count':12,
+                   'min':[0.,0.,0.],'max':[1.,1.,0.]}]
+
+    class OpenEngine:
+        def process_and_reconstruct(self, source, output, *, scale_mm, enable_design_intent):
+            output.mkdir(parents=True, exist_ok=True)
+            return {'status':'OPEN_SURFACE'}
+
+    def prepare(_raw, _kind, _scale, output_dir):
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir/'model.step').write_bytes(b'step')
+        (output_dir/'model.cad.json').write_text(json.dumps({'family':'GENERAL_ARBITRARY_BREP'}))
+        (output_dir/'validation.json').write_text(json.dumps({
+            'status':'OPEN_SURFACE','certified':False,'volume_mm3':None,
+            'unknown_regions':[{'status':'UNKNOWN','reason':'UNOBSERVED_SOURCE_SURFACE'}],
+            'observed_open_boundaries':boundaries,
+        }))
+        return {'status':'OPEN_SURFACE_DRAFT',
+                'unknown_regions':[{'status':'UNKNOWN','reason':'UNOBSERVED_SOURCE_SURFACE'}],
+                'simplification_deviation':{'kind':'SAMPLED_ESTIMATE','max_mm':0.01,'certified':False}}
+
+    monkeypatch.setattr(ms, '_new_smart_gpu_engine', OpenEngine)
+    monkeypatch.setattr(general_reconstruction, 'prepare_open_surface_draft', prepare)
+    monkeypatch.setattr(ms, 'cad_validate', lambda *_args, **_kwargs: {'status':'OPEN_SURFACE'})
+
+    result = ms.scan_to_cad(project_id=pid, asset_id=aid, expected_revision=1)
+
+    assert result['status'] == 'REVIEW_REQUIRED', result
+    lineage_path = Path(result['artifacts']['lineage.json']['path'])
+    assert json.loads(lineage_path.read_text())['observed_open_boundaries'] == boundaries
+
+
+def test_scan_to_cad_candidate_preserves_planar_patch_report_from_open_surface_preflight(
+        mcp_env, tmp_path, monkeypatch):
+    pid, aid, _ = mcp_env
+    planar_aggregation = {
+        'kind': 'SAMPLED_ESTIMATE',
+        'patch_count': 3,
+        'merged_face_count': 17,
+        'exported_face_count': 4,
+        'max_projection_mm': 0.012,
+        'tolerance_mm': 0.02,
+        'certified': False,
+    }
+    boundaries = [{'status': 'OBSERVED_BOUNDARY', 'kind': 'OPEN_BOUNDARY_ENVELOPE', 'edge_count': 8}]
+
+    class PreflightEngine:
+        def process_and_reconstruct(self, source, output, *, scale_mm, enable_design_intent):
+            output.mkdir(parents=True, exist_ok=True)
+            (output / 'model.step').write_bytes(b'step')
+            (output / 'model.cad.json').write_text(json.dumps({'family': 'GENERAL_ARBITRARY_BREP'}))
+            (output / 'validation.json').write_text(json.dumps({
+                'status': 'OPEN_SURFACE', 'certified': False, 'volume_mm3': None,
+                'unknown_regions': [{'status': 'UNKNOWN', 'reason': 'UNOBSERVED_SOURCE_SURFACE'}],
+                'observed_open_boundaries': boundaries,
+            }))
+            return {
+                'status': 'OPEN_SURFACE_DRAFT',
+                'metrology': {},
+                'unknown_regions': [{'status': 'UNKNOWN', 'reason': 'UNOBSERVED_SOURCE_SURFACE'}],
+                'observed_open_boundaries': boundaries,
+                'planar_patch_aggregation': planar_aggregation,
+                'mesh_preprocessing': {'edge_topology_backend': 'cuda'},
+                'execution': {'mode': 'OPEN_SURFACE_PREFLIGHT', 'device': 'CPU'},
+            }
+
+    monkeypatch.setattr(ms, '_new_smart_gpu_engine', PreflightEngine)
+    monkeypatch.setattr(ms, 'cad_validate', lambda *_args, **_kwargs: {'status': 'OPEN_SURFACE'})
+
+    result = ms.scan_to_cad(project_id=pid, asset_id=aid, expected_revision=1)
+
+    assert result['status'] == 'REVIEW_REQUIRED', result
+    assert result['planar_patch_aggregation'] == planar_aggregation
+    assert result['execution'] == {'mode': 'OPEN_SURFACE_PREFLIGHT', 'device': 'CPU'}
+    lineage_path = Path(result['artifacts']['lineage.json']['path'])
+    lineage = json.loads(lineage_path.read_text())
+    assert lineage['planar_patch_aggregation'] == planar_aggregation
+    assert lineage['execution'] == {'mode': 'OPEN_SURFACE_PREFLIGHT', 'device': 'CPU'}
+    assert lineage['observed_open_boundaries'] == boundaries
+    validation_path = Path(result['artifacts']['validation.json']['path'])
+    validation = json.loads(validation_path.read_text())
+    assert validation['planar_patch_aggregation'] == planar_aggregation
+    assert validation['mesh_preprocessing'] == {'edge_topology_backend': 'cuda'}
+    assert validation['execution'] == {'mode': 'OPEN_SURFACE_PREFLIGHT', 'device': 'CPU'}
 
 
 def test_mcp_boundary_preview_uses_source_units_and_checks_integrity(mcp_env, tmp_path):
@@ -404,6 +621,85 @@ def test_mcp_geometry_tools(mcp_env):
     assert plane["status"] == "OK"
     assert plane["inlier_count"] > 0
     assert len(plane["normal"]) == 3
+
+
+def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch):
+    regions = [{"min": [1, 2, 3], "max": [4, 5, 6], "reason": "REMOVED_OR_OCCLUDED_SURFACE_UNKNOWN"}]
+
+    class Cursor:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, query, _params):
+            if "kind='model.step'" in query:
+                return Cursor({"candidate_id": "cad-test"})
+            if "kind='lineage.json'" in query:
+                return Cursor({"relative_path": "cad/cad-test/lineage.json", "sha256": "lineage-sha"})
+            raise AssertionError(f"Unexpected query: {query}")
+
+    class FakeStore:
+        def connect(self):
+            return Connection()
+
+        def read_checked(self, project_id, relative_path, sha256):
+            assert (project_id, relative_path, sha256) == ("project-test", "cad/cad-test/lineage.json", "lineage-sha")
+            return json.dumps({"unknown_regions": regions}).encode("utf-8")
+
+    monkeypatch.setattr(ms, "get_store", FakeStore)
+    monkeypatch.setattr(ms, "_validate_cleaning_candidate", lambda *_: {"status": "OPEN_SURFACE", "solid_count": 0})
+
+    result = ms.cad_validate("project-test", "cad-test")
+
+    assert result["unknown_regions"] == regions
+    assert result["unknown_regions_status"] == "AVAILABLE"
+
+
+def test_mcp_cad_validate_does_not_infer_no_unknown_regions_from_missing_lineage(monkeypatch):
+    class Cursor:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, query, _params):
+            if "kind='model.step'" in query:
+                return Cursor({"candidate_id": "cad-test"})
+            if "kind='lineage.json'" in query:
+                return Cursor(None)
+            raise AssertionError(f"Unexpected query: {query}")
+
+    class FakeStore:
+        def connect(self):
+            return Connection()
+
+        def read_checked(self, *_):
+            raise AssertionError("Missing lineage must not be read")
+
+    monkeypatch.setattr(ms, "get_store", FakeStore)
+    monkeypatch.setattr(ms, "_validate_cleaning_candidate", lambda *_: {"status": "OPEN_SURFACE", "solid_count": 0})
+
+    result = ms.cad_validate("project-test", "cad-test")
+
+    assert result["unknown_regions"] is None
+    assert result["unknown_regions_status"] == "UNKNOWN"
 
 
 def test_mcp_cad_tools(mcp_env):
@@ -578,6 +874,49 @@ def test_mcp_workflow_and_questions(mcp_env):
     assert ms.workflow_resume(pid)["status"] == "RUNNING"
     assert ms.workflow_cancel(pid)["status"] == "CANCELLED"
     assert ms.workflow_get_status(pid)["workflows"][0]["status"] == "CANCELLED"
+
+
+def test_mcp_workflow_status_bounds_saved_preview_without_losing_review_state(mcp_env):
+    pid, _, _ = mcp_env
+    store = ms.get_store()
+    points = [[float(index), float(index + 1), float(index + 2)] for index in range(2400)]
+    payload = {
+        "mesh_review": {
+            "status": "REVIEW_REQUIRED",
+            "after_preview": {"display_points": points},
+            "removed_preview": points,
+            "unknown_regions": [{"reason": "occluded surface", "bounds": [[0, 0, 0], [1, 1, 1]]}],
+        },
+        "next_action": "ASK_USER",
+    }
+    with store.transaction() as c:
+        c.execute(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            ("wf-large-preview", pid, "CLEANING", "REVIEW_REQUIRED", "REVIEW",
+             json.dumps(payload), "now", "now"),
+        )
+
+    response = ms.workflow_get_status(pid)
+    workflow = next(item for item in response["workflows"] if item["id"] == "wf-large-preview")
+    review = workflow["payload"]["mesh_review"]
+    display = review["after_preview"]["display_points"]
+
+    assert workflow["status"] == "REVIEW_REQUIRED"
+    assert workflow["payload"]["next_action"] == "ASK_USER"
+    assert review["status"] == "REVIEW_REQUIRED"
+    assert len(display) == 64
+    assert review["after_preview"]["display_points_original_count"] == 2400
+    assert review["after_preview"]["display_points_truncated"] is True
+    assert len(review["removed_preview"]) == 64
+    assert review["removed_preview_original_count"] == 2400
+    assert review["unknown_regions"] == payload["mesh_review"]["unknown_regions"]
+
+    with store.connect() as c:
+        saved = json.loads(c.execute(
+            "SELECT payload FROM workflows WHERE id=?", ("wf-large-preview",)
+        ).fetchone()[0])
+    assert len(saved["mesh_review"]["after_preview"]["display_points"]) == 2400
 
 
 def test_mcp_can_create_project_bound_workflows(mcp_env):
@@ -780,7 +1119,7 @@ def test_mcp_cad_repair_propose_is_safe_and_does_not_build(mcp_env):
     assert after == before
 
 
-def test_scan_to_cad_persists_scale_question_and_resumes_same_project(mcp_env):
+def test_scan_to_cad_persists_scale_question_and_resumes_same_project(mcp_env, monkeypatch):
     started = ms.scan_to_cad(
         input_path=str(PLY), confirm_reconstruction=True, enable_design_intent=False,
     )
@@ -795,6 +1134,12 @@ def test_scan_to_cad_persists_scale_question_and_resumes_same_project(mcp_env):
         json.dumps({"scale_mm_per_source_unit": 1.0, "reference_id": "synthetic-test-reference"}),
     )
     assert resolved["status"] == "RESOLVED"
+
+    class SurfaceRequiredEngine:
+        def process_and_reconstruct(self, source, output, *, scale_mm, enable_design_intent):
+            return {"status": "SURFACE_TOPOLOGY_REQUIRED", "question": "Doplňte geometrii povrchu."}
+
+    monkeypatch.setattr(ms, "_new_smart_gpu_engine", SurfaceRequiredEngine)
 
     resumed = ms.scan_to_cad(
         project_id=started["project_id"], asset_id=started["asset_id"],
@@ -816,7 +1161,7 @@ def test_scan_to_cad_persists_scale_question_and_resumes_same_project(mcp_env):
     assert hashlib.sha256(Path(step["path"]).read_bytes()).hexdigest() == step["sha256"]
 
 
-def test_scan_assess_requires_user_input_when_calibrated_geometry_is_unknown(mcp_env, tmp_path):
+def test_scan_assess_allows_draft_when_calibrated_geometry_is_unclassified(mcp_env, tmp_path):
     import trimesh
 
     path = tmp_path / "unknown-family.stl"
@@ -831,12 +1176,15 @@ def test_scan_assess_requires_user_input_when_calibrated_geometry_is_unknown(mcp
 
     assessment = ms.scan_assess(imported["project_id"], imported["asset_id"])
 
-    assert assessment["geometry_review"]["status"] == "NEEDS_USER_INPUT"
-    assert assessment["needs_user_input"] is True
-    assert assessment["question"]
+    assert assessment["geometry_review"]["status"] == "UNCLASSIFIED_MESH_DRAFT_AVAILABLE"
+    assert assessment["draft_available"] is True
+    assert assessment["recommended_action"] == "scan_to_cad"
+    assert assessment["needs_user_input"] is False
+    assert assessment["question"] is None
+    assert assessment["geometry_review"]["optional_question"]
 
 
-def test_unknown_geometry_input_flag_over_mcp_stdio(tmp_path):
+def test_freeform_draft_available_over_mcp_stdio(tmp_path):
     import anyio
     import sys
     import trimesh
@@ -867,9 +1215,12 @@ def test_unknown_geometry_input_flag_over_mcp_stdio(tmp_path):
                     "project_id": imported["project_id"], "asset_id": imported["asset_id"],
                 })
                 assessment = json.loads(response.content[0].text)
-                assert assessment["geometry_review"]["status"] == "NEEDS_USER_INPUT"
-                assert assessment["needs_user_input"] is True
-                assert assessment["question"]
+                assert assessment["geometry_review"]["status"] == "UNCLASSIFIED_MESH_DRAFT_AVAILABLE"
+                assert assessment["draft_available"] is True
+                assert assessment["recommended_action"] == "scan_to_cad"
+                assert assessment["needs_user_input"] is False
+                assert assessment["question"] is None
+                assert assessment["geometry_review"]["optional_question"]
                 assert assessment["mesh_topology"]["status"] == "ASSESSED"
                 assert assessment["mesh_topology"]["connected_component_count"] == 1
                 assert assessment["mesh_topology"]["source_unchanged"] is True
@@ -906,3 +1257,185 @@ def test_scan_assess_reports_components_and_degenerate_fragments_without_removin
     assert [component["triangle_count"] for component in topology["components"]] == [80, 1]
     assert all(component["classification"] == "UNCLASSIFIED" for component in topology["components"])
     assert all(component["automatic_removal"] is False for component in topology["components"])
+
+
+def test_mcp_stdio_imports_registers_reviews_and_confirms_multiple_scans(tmp_path):
+    import anyio
+    import numpy as np
+    import sys
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+    from scan2cad_recovery.importers import write_binary_ply
+
+    rng = np.random.default_rng(17)
+    points = rng.normal(size=(900, 3)) * [13.0, 5.0, 2.0]
+    points[:120] += [8.0, -2.0, 1.0]
+    angle = 0.8
+    rotation = np.array([[np.cos(angle), -np.sin(angle), 0.0],
+                         [np.sin(angle), np.cos(angle), 0.0], [0.0, 0.0, 1.0]])
+    moving = (points[100:850] - [24.0, -11.0, 6.0]) @ rotation
+    first_path = tmp_path / "front-view.ply"
+    second_path = tmp_path / "side-view.ply"
+    write_binary_ply(first_path, points[:760].astype(np.float32))
+    write_binary_ply(second_path, moving.astype(np.float32))
+    workspace = tmp_path / "stdio-workspace"
+
+    async def flow():
+        params = StdioServerParameters(command=sys.executable, args=[
+            "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(workspace)
+        ])
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                listed = await session.list_tools()
+                tool_names = {tool.name for tool in listed.tools}
+                assert {"project_add_scan", "multiscan_propose", "multiscan_status",
+                        "multiscan_confirm"} <= tool_names
+
+                first_response = await session.call_tool("scan_import", {
+                    "input_path": str(first_path), "project_name": "MCP multiscan test"
+                })
+                first = json.loads(first_response.content[0].text)
+                assert first["status"] == "IMPORTED"
+                first_scale_response = await session.call_tool("scan_set_scale", {
+                    "project_id": first["project_id"], "asset_id": first["asset_id"],
+                    "expected_revision": first["revision"],
+                    "scale_mm_per_source_unit": 1.0, "reference_id": "synthetic MCP test",
+                })
+                first_scale = json.loads(first_scale_response.content[0].text)
+                assert first_scale["status"] == "CALIBRATED"
+
+                second_response = await session.call_tool("project_add_scan", {
+                    "project_id": first["project_id"], "input_path": str(second_path),
+                    "expected_revision": first_scale["revision"],
+                })
+                second = json.loads(second_response.content[0].text)
+                assert second["status"] == "IMPORTED"
+                second_scale_response = await session.call_tool("scan_set_scale", {
+                    "project_id": first["project_id"], "asset_id": second["asset_id"],
+                    "expected_revision": second["revision"],
+                    "scale_mm_per_source_unit": 1.0, "reference_id": "synthetic MCP test",
+                })
+                second_scale = json.loads(second_scale_response.content[0].text)
+                assert second_scale["status"] == "CALIBRATED"
+
+                before_response = await session.call_tool("project_get_context", {
+                    "project_id": first["project_id"]
+                })
+                before = json.loads(before_response.content[0].text)
+                original_hashes = {asset["id"]: asset["sha256"] for asset in before["assets"]}
+                asset_ids = [first["asset_id"], second["asset_id"]]
+                proposal_response = await session.call_tool("multiscan_propose", {
+                    "project_id": first["project_id"], "asset_ids": asset_ids,
+                    "expected_revision": second_scale["revision"],
+                })
+                proposal = json.loads(proposal_response.content[0].text)
+                assert proposal["status"] == "REVIEW_REQUIRED"
+                assert proposal["candidate_created"] is False
+
+                status_response = await session.call_tool("multiscan_status", {
+                    "project_id": first["project_id"], "workflow_id": proposal["workflow_id"]
+                })
+                status = json.loads(status_response.content[0].text)
+                assert status["status"] == "REVIEW_REQUIRED"
+
+                preview_response = await session.call_tool("multiscan_preview", {
+                    "project_id": first["project_id"], "workflow_id": proposal["workflow_id"]
+                })
+                preview = json.loads(preview_response.content[0].text)
+                assert preview["status"] == "REVIEW_REQUIRED"
+                preview_data = preview["preview"]
+                assert preview_data["status"] == "PREVIEW_ONLY"
+                assert preview_data["display_point_count"] == 128
+                assert preview_data["display_point_count_before_compaction"] > 128
+
+                adjust_response = await session.call_tool("multiscan_adjust", {
+                    "project_id": first["project_id"], "workflow_id": proposal["workflow_id"],
+                    "expected_revision": status["revision"], "asset_id": second["asset_id"],
+                    "rotation_delta_deg": [0.0, 0.0, 0.0], "translation_delta": [0.0, 0.0, 0.0],
+                })
+                adjusted = json.loads(adjust_response.content[0].text)
+                assert adjusted["status"] == "REVIEW_REQUIRED"
+                assert adjusted["alignment_state"] == "USER_ADJUSTED"
+                assert adjusted["candidate_created"] is False
+
+                confirmed_response = await session.call_tool("multiscan_confirm", {
+                    "project_id": first["project_id"], "workflow_id": proposal["workflow_id"],
+                    "expected_revision": adjusted["revision"], "confirmed": True,
+                })
+                confirmed = json.loads(confirmed_response.content[0].text)
+                assert confirmed["status"] == "CONFIRMED"
+                assert confirmed["candidate_created"] is False
+                assert confirmed["derived_asset_id"]
+
+                after_response = await session.call_tool("project_get_context", {
+                    "project_id": first["project_id"]
+                })
+                after = json.loads(after_response.content[0].text)
+                after_hashes = {asset["id"]: asset["sha256"] for asset in after["assets"]}
+                assert all(after_hashes[asset_id] == original_hashes[asset_id]
+                           for asset_id in asset_ids)
+                assert confirmed["derived_asset_id"] in after_hashes
+                assert len(after_hashes) == 3
+
+    anyio.run(flow)
+
+
+def test_smart_gpu_mcp_handler_returns_open_surface_stage_timings(tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    import trimesh
+    from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
+    import torch
+    monkeypatch.setattr(
+        ms, "_new_smart_gpu_engine",
+        lambda: SmartGPUEngine(device=torch.device("cpu")),
+    )
+
+    mesh = trimesh.creation.icosphere(subdivisions=1, radius=5.0)
+    mesh.update_faces(range(len(mesh.faces) - 1))
+    source = tmp_path / "open-scan.stl"
+    mesh.export(source)
+    output = tmp_path / "candidate"
+
+    result = ms.smart_gpu_reconstruct_scan(
+        str(source), str(output), scale_mm=1.0, enable_design_intent=False
+    )
+
+    assert result["status"] == "OPEN_SURFACE_DRAFT"
+    assert result["stage_timings_seconds"]["total"] > 0
+    assert result["stage_timings_seconds"]["cad_surface_candidate"] > 0
+
+
+def test_smart_gpu_stage_timings_are_available_over_mcp_stdio(tmp_path):
+    pytest.importorskip("torch")
+    import anyio
+    import sys
+    import trimesh
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    mesh = trimesh.creation.icosphere(subdivisions=1, radius=5.0)
+    mesh.update_faces(range(len(mesh.faces) - 1))
+    source = tmp_path / "open-scan.stl"
+    mesh.export(source)
+
+    async def run():
+        params = StdioServerParameters(command=sys.executable, args=[
+            "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(tmp_path / "store")
+        ])
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                response = await session.call_tool("smart_gpu_reconstruct_scan", {
+                    "input_path": str(source),
+                    "output_dir": str(tmp_path / "candidate"),
+                    "scale_mm": 1.0,
+                    "enable_design_intent": False,
+                })
+                assert not response.isError
+                result = json.loads(response.content[0].text)
+                assert result["status"] == "OPEN_SURFACE_DRAFT"
+                assert result["stage_timings_seconds"]["total"] > 0
+                assert result["mesh_preprocessing"]["vertex_deduplication_backend"] in {"cpu", "cuda"}
+
+    anyio.run(run)

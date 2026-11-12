@@ -6,6 +6,7 @@ scale factor. Confidence values are screening heuristics, not metrology.
 from __future__ import annotations
 
 from itertools import product
+import logging
 import math
 
 import numpy as np
@@ -14,19 +15,100 @@ from scipy.spatial import cKDTree
 
 MAX_REGISTRATION_POINTS = 1200
 MIN_REGISTRATION_POINTS = 40
+MIN_GPU_VOXEL_POINTS = 250_000
+logger = logging.getLogger(__name__)
 
 
 def _points(value) -> np.ndarray:
     points = np.asarray(value, dtype=np.float64)
     if points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all():
         raise ValueError("INVALID_SCAN_POINTS")
-    points = np.unique(points, axis=0)
+    if len(points) <= MAX_REGISTRATION_POINTS * 2:
+        points = np.unique(points, axis=0)
     if len(points) < MIN_REGISTRATION_POINTS:
         raise ValueError("INSUFFICIENT_GEOMETRY")
     if len(points) > MAX_REGISTRATION_POINTS:
-        indices = np.linspace(0, len(points) - 1, MAX_REGISTRATION_POINTS, dtype=np.int64)
-        points = points[indices]
+        if len(points) <= MAX_REGISTRATION_POINTS * 2:
+            indices = np.linspace(0, len(points) - 1, MAX_REGISTRATION_POINTS, dtype=np.int64)
+            points = points[indices]
+        else:
+            minimum = points.min(axis=0)
+            diagonal = float(np.linalg.norm(np.ptp(points, axis=0)))
+            if not math.isfinite(diagonal) or diagonal <= 1e-9:
+                raise ValueError("INSUFFICIENT_GEOMETRY")
+            # Scan clouds mostly occupy thin surfaces, not the volume of their
+            # bounding box. A 2x cube-root grid under-samples those surfaces.
+            cells_per_axis = max(2, int(math.ceil(MAX_REGISTRATION_POINTS ** (1.0 / 3.0) * 5)))
+            cell_size = diagonal / cells_per_axis
+            points, _ = _voxel_grid_representatives(
+                points, minimum, diagonal, cells_per_axis
+            )
+            if len(points) > MAX_REGISTRATION_POINTS:
+                points = _farthest_point_sample(points, MAX_REGISTRATION_POINTS)
+    if len(points) < MIN_REGISTRATION_POINTS:
+        raise ValueError("INSUFFICIENT_GEOMETRY")
     return points
+
+
+def _farthest_point_sample(points: np.ndarray, count: int) -> np.ndarray:
+    """Cap voxel representatives while keeping broad spatial coverage."""
+    center = np.mean(points, axis=0)
+    nearest_sq = np.einsum("ij,ij->i", points - center, points - center)
+    selected = np.empty(count, dtype=np.int64)
+    current = int(np.argmax(nearest_sq))
+    for index in range(count):
+        selected[index] = current
+        delta = points - points[current]
+        nearest_sq = np.minimum(nearest_sq, np.einsum("ij,ij->i", delta, delta))
+        current = int(np.argmax(nearest_sq))
+    return points[selected]
+
+
+def _voxel_grid_representatives(
+    points: np.ndarray,
+    minimum: np.ndarray,
+    diagonal: float,
+    cells_per_axis: int,
+    *,
+    prefer_gpu: bool = True,
+    min_gpu_points: int = MIN_GPU_VOXEL_POINTS,
+) -> tuple[np.ndarray, str]:
+    """Pick one original point per voxel; CUDA accelerates only key grouping."""
+    if prefer_gpu and len(points) >= min_gpu_points:
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                normalized = np.ascontiguousarray((points - minimum) / diagonal, dtype=np.float32)
+                cloud = torch.from_numpy(normalized).to("cuda")
+                coords = torch.floor(cloud * cells_per_axis).to(torch.int32)
+                coords.clamp_(min=0, max=cells_per_axis - 1)
+                keys = (coords[:, 0].to(torch.int64) * cells_per_axis + coords[:, 1].to(torch.int64))
+                keys = keys * cells_per_axis + coords[:, 2].to(torch.int64)
+                unique_keys, inverse = torch.unique(keys, sorted=True, return_inverse=True)
+                first = torch.full(
+                    (len(unique_keys),),
+                    len(points),
+                    dtype=torch.int64,
+                    device=cloud.device,
+                )
+                first.scatter_reduce_(
+                    0,
+                    inverse,
+                    torch.arange(len(points), dtype=torch.int64, device=cloud.device),
+                    reduce="amin",
+                    include_self=True,
+                )
+                torch.cuda.synchronize()
+                indices = first.cpu().numpy()
+                return points[np.sort(indices)], "cuda"
+        except Exception as exc:
+            logger.warning("CUDA voxel sampling failed; using CPU fallback: %s", exc)
+
+    cell_size = diagonal / cells_per_axis
+    voxel_keys = np.floor((points - minimum) / cell_size).astype(np.int32)
+    _, representatives = np.unique(voxel_keys, axis=0, return_index=True)
+    return points[np.sort(representatives)], "cpu"
 
 
 def _principal_axes(points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -153,9 +235,10 @@ def propose_pairwise_alignment(reference_points, moving_points) -> dict:
                 "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
                 "scale_applied": False, "confidence": 0.0}
     if not math.isfinite(best["rms"]) or best["rms"] > diagonal * 0.008:
-        return {"status": "NEEDS_REVIEW", "reason": "SCALE_CONFLICT", "matrix": None,
+        return {"status": "NEEDS_REVIEW", "reason": "ALIGNMENT_RESIDUAL_HIGH", "matrix": None,
                 "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
-                "scale_applied": False, "confidence": 0.0}
+                "scale_applied": False, "confidence": 0.0,
+                "possible_causes": ["SCALE_CONFLICT", "WEAK_OVERLAP", "INCOMPATIBLE_GEOMETRY"]}
     if second and second["score"] >= best["score"] - max(0.015, abs(best["score"]) * 0.04):
         return {"status": "NEEDS_REVIEW", "reason": "AMBIGUOUS_ALIGNMENT", "matrix": None,
                 "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],

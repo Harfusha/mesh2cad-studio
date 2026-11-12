@@ -13,6 +13,7 @@ from .contracts import Strict
 from .design_around import DesignError,validate_mounting_points
 from .store import Conflict,Corrupt,ident,sha,utc
 from .frame_registration import registered_document
+from .worker_environment import sanitized_worker_environment
 
 ROOT=Path(__file__).resolve().parent.parent
 
@@ -108,9 +109,7 @@ def install_routes(app,store,auth):
                 'forbidden_volumes':[f.model_dump() for f in body.forbidden_volumes],
                 'registration':reg},
                 allow_nan=False,sort_keys=True),encoding='utf-8')
-            env={k:v for k,v in os.environ.items() if k.lower() in
-                 ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
-            env['PYTHONPATH']='.'
+            env=sanitized_worker_environment()
             cmd=[sys.executable,'-m','scan2cad_recovery.design_geometry_worker',
                  '--source',str(source),'--kind',asset['kind'],'--scale',str(scale),
                  '--config',str(parameters),'--output',str(output)]

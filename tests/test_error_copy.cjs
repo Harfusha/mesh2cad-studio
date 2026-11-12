@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel } = require('../web/error-copy.js');
+const { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, savedCandidateValidation } = require('../web/error-copy.js');
 
 test('keeps an estimated deviation separate from the confirmed scan scale', () => {
   const label = metrologyStatusLabel({calibrated:true, certified:false, rms_deviation_mm:0.037});
@@ -18,6 +18,13 @@ test('explains why a point cloud needs a surface mesh', () => {
   assert.match(text, /pouze body/);
   assert.match(text, /STL, OBJ nebo PLY/);
   assert.doesNotMatch(text, /SURFACE_TOPOLOGY_REQUIRED/);
+});
+
+test('explains when scan detail remains too coarse at the safe limit', () => {
+  const text = friendlyErrorMessage({data:{detail:'SIMPLIFICATION_DEVIATION_TOO_HIGH'}});
+  assert.match(text, /maximálním bezpečném detailu/);
+  assert.match(text, /překrývající se sken/);
+  assert.doesNotMatch(text, /SIMPLIFICATION_DEVIATION_TOO_HIGH/);
 });
 
 test('face evidence is described as advisory rather than an applied removal mask', () => {
@@ -63,6 +70,65 @@ test('a verified open surface is usable but clearly identified', () => {
   assert.match(outcome.message, /neznámá/i);
   result.validation.brep_valid = false;
   assert.equal(cleaningConfirmationOutcome(result).valid, false);
+});
+
+test('an open candidate is not presented as a finished solid and names unknown removed areas', () => {
+  const copy = candidateResultCopy({
+    validation: {status:'OPEN_SURFACE',solid_count:0},
+    lineage:{unknown_regions:[{reason:'REMOVED_OR_OCCLUDED_SURFACE_UNKNOWN'}]},
+  });
+  assert.equal(copy.state,'open_surface');
+  assert.match(copy.title,/otevřený povrch/i);
+  assert.match(copy.title,/0 uzavřených těles/i);
+  assert.match(copy.description,/odstraněná nebo zakrytá oblast zůstává neznámá/i);
+  assert.doesNotMatch(copy.description,/doplněn|zrekonstruován/i);
+});
+
+test('an open candidate warns when simplification exceeds its review limit', () => {
+  const copy = candidateResultCopy({
+    validation: {
+      status:'OPEN_SURFACE',
+      solid_count:0,
+      simplification_quality_review:{status:'REVIEW_REQUIRED'},
+    },
+  });
+  assert.match(copy.description,/odhad odchylky překročil limit/i);
+  assert.match(copy.description,/zkontrolujte náhled před použitím/i);
+});
+
+test('finds the source scan in the persisted lineage source list', () => {
+  assert.equal(candidateSourceAssetId({lineage:{source_assets:[{asset_id:'asset-source'}]}}), 'asset-source');
+});
+
+test('uses the sole project scan only when saved lineage omits its source link', () => {
+  const projectAssets = [{asset_id:'asset-only'}];
+  assert.equal(candidateSourceAssetId({lineage:{}}, projectAssets), 'asset-only');
+  assert.equal(candidateSourceAssetId({lineage:{}}, [...projectAssets, {asset_id:'asset-other'}]), '');
+});
+
+test('opens a saved candidate only from its integrity-checked stored validation', () => {
+  assert.equal(savedCandidateValidation({validation:{status:'VALID',step_roundtrip_valid:true}}).status, 'VALID');
+  assert.equal(savedCandidateValidation({validation:{status:'OPEN_SURFACE',solid_count:0,step_roundtrip_valid:true}}).status, 'OPEN_SURFACE');
+  assert.equal(savedCandidateValidation({validation:{status:'VALID',brep_valid:true}}).status, 'VALID');
+  assert.equal(savedCandidateValidation({validation:{status:'OPEN_SURFACE',solid_count:0,brep_valid:true}}).status, 'OPEN_SURFACE');
+  assert.equal(savedCandidateValidation({validation:{status:'OPEN_SURFACE',solid_count:0,brep_valid:false}}), null);
+  assert.equal(savedCandidateValidation({validation:{status:'OPEN_SURFACE',solid_count:0,step_roundtrip_valid:false}}), null);
+  assert.equal(savedCandidateValidation({validation:{status:'UNKNOWN'}}), null);
+});
+
+test('a validated solid remains a reviewable CAD candidate', () => {
+  const copy = candidateResultCopy({validation:{status:'VALID',solid_count:1}});
+  assert.equal(copy.state,'candidate');
+  assert.equal(copy.title,'Model připraven ke kontrole');
+});
+
+test('warns when an open-surface draft exceeds its sampled simplification limit', () => {
+  const copy = candidateResultCopy({validation:{
+    status:'OPEN_SURFACE', solid_count:0,
+    simplification_quality_review:{status:'REVIEW_REQUIRED',reason:'SIMPLIFICATION_DEVIATION_TOO_HIGH'},
+  }});
+  assert.match(copy.description,/odhad odchylky překročil limit zjednodušení/i);
+  assert.match(copy.description,/zkontrolujte náhled/i);
 });
 
 test('explains unsupported scan types in plain Czech', () => {
@@ -120,6 +186,17 @@ test('does not expose unknown internal errors', () => {
 
   assert.doesNotMatch(message, /INTERNAL_ENGINE_STATE_42|500/);
   assert.match(message, /Zkuste akci znovu/);
+});
+
+test('explains when the smart reconstruction engine is unavailable', () => {
+  const message = friendlyErrorMessage({
+    status: 503,
+    data: { detail: 'Smart reconstruction requires PyTorch. Install the optional dependency with: python -m pip install "[smart-gpu]".' },
+  });
+
+  assert.match(message, /tvorba modelu.*není dostupná/i);
+  assert.match(message, /sken.*uložen/i);
+  assert.doesNotMatch(message, /PyTorch|pip install|smart-gpu/);
 });
 
 test('preserves clear local validation messages', () => {
