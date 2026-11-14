@@ -1,0 +1,14 @@
+"""Fail-closed CUDA availability checks for optional acceleration paths."""
+from __future__ import annotations
+
+
+def cuda_is_usable(torch_module=None) -> bool:
+    """Return true only when CUDA reports at least one visible device."""
+    try:
+        if torch_module is None:
+            import torch as torch_module
+        cuda = torch_module.cuda
+        return bool(cuda.is_available() and cuda.device_count() > 0)
+    except Exception:
+        # Missing libraries, hidden devices, and driver/probe failures use CPU.
+        return False

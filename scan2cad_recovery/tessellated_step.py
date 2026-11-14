@@ -37,6 +37,14 @@ _TRIANGULATED_SURFACE_SET_NO_NORMALS_RE = re.compile(
     r"\((?P<triangles>(?:\s*\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)\s*,?)*)\)\s*\);",
     re.DOTALL,
 )
+_COORDINATES_LIST_HEADER_RE = re.compile(
+    r"#(?P<id>\d+)\s*=\s*COORDINATES_LIST\('',\s*"
+    r"(?P<count>\d+),\s*\(\("
+)
+_TRIANGULATED_SURFACE_SET_NO_NORMALS_HEADER_RE = re.compile(
+    r"#(?P<id>\d+)\s*=\s*TRIANGULATED_SURFACE_SET\('',\s*"
+    r"#(?P<coordinates_id>\d+),\s*0,\s*\(\s*\),\s*\(\s*\),\s*\("
+)
 _STEP_PARENS_TRANSLATION = str.maketrans({"(": None, ")": None})
 _DIRECT_AP242_FACE_THRESHOLD = 250_000
 
@@ -182,9 +190,13 @@ def _export_streamed_ap242(
     staged_path = Path(staged_name)
     try:
         write_start = time.perf_counter()
+        coordinate_serialization_seconds = 0.0
+        triangle_serialization_seconds = 0.0
         with staged_path.open("w", encoding="ascii", newline="\n") as stream:
             stream.write(prefix)
             def write_coordinates() -> None:
+                nonlocal coordinate_serialization_seconds
+                serialization_start = time.perf_counter()
                 stream.write(
                     f"#{coordinate_id} = COORDINATES_LIST('', {len(points)}, (("
                 )
@@ -194,14 +206,22 @@ def _export_streamed_ap242(
                     stream.write(",\n")
                     _write_p21_rows(stream, points[1:], "(%.17g,%.17g,%.17g)")
                 stream.write("));\n")
+                coordinate_serialization_seconds += (
+                    time.perf_counter() - serialization_start
+                )
 
             def write_surface() -> None:
+                nonlocal triangle_serialization_seconds
+                serialization_start = time.perf_counter()
                 stream.write(
                     f"#{surface_id} = TRIANGULATED_SURFACE_SET('', #{coordinate_id}, "
                     "0, (), (), (\n"
                 )
                 _write_p21_rows(stream, triangles, "(%d,%d,%d)", one_based=True)
                 stream.write("));\n")
+                triangle_serialization_seconds += (
+                    time.perf_counter() - serialization_start
+                )
 
             if coordinate_first:
                 write_coordinates()
@@ -216,8 +236,11 @@ def _export_streamed_ap242(
 
         read_start = time.perf_counter()
         text = staged_path.read_text(encoding="ascii", errors="strict")
+        step_file_read_seconds = time.perf_counter() - read_start
+        geometry_import_start = time.perf_counter()
         imported_vertices, imported_faces = _read_tessellation(staged_path, text=text)
-        read_seconds = time.perf_counter() - read_start
+        geometry_import_seconds = time.perf_counter() - geometry_import_start
+        read_seconds = step_file_read_seconds + geometry_import_seconds
         validation_start = time.perf_counter()
         if (len(imported_vertices) != len(points)
                 or len(imported_faces) != len(triangles)):
@@ -234,6 +257,10 @@ def _export_streamed_ap242(
         stage_timings_seconds = {
             "template_generation": template_seconds,
             "step_file_write": file_write_seconds,
+            "coordinate_serialization": coordinate_serialization_seconds,
+            "triangle_serialization": triangle_serialization_seconds,
+            "step_file_read": step_file_read_seconds,
+            "step_geometry_import": geometry_import_seconds,
             "step_roundtrip_read": read_seconds,
             "roundtrip_validation": time.perf_counter() - validation_start,
             "total": time.perf_counter() - pipeline_start,
@@ -259,6 +286,44 @@ def _parse_ap242_tessellation(text: str) -> tuple[np.ndarray, np.ndarray]:
     if ("TESSELLATED_SHAPE_REPRESENTATION" not in text
             or "TRIANGULATED_SURFACE_SET" not in text):
         raise TessellatedStepError("STEP_TESSELLATED_ENTITIES_MISSING")
+
+    # Our streamed writer emits one no-normal surface and one coordinate list.
+    # Parse only their short headers with regex, then slice to the entity
+    # terminators. Matching a regex over every triangle row dominates roundtrip
+    # time on dense scans even though the entity layout is already known.
+    if (text.count("COORDINATES_LIST(") == 1
+            and text.count("TRIANGULATED_SURFACE_SET(") == 1):
+        coordinates_match = _COORDINATES_LIST_HEADER_RE.search(text)
+        surface_match = _TRIANGULATED_SURFACE_SET_NO_NORMALS_HEADER_RE.search(text)
+        if coordinates_match is not None and surface_match is not None:
+            coordinate_end = text.find("));", coordinates_match.end())
+            triangle_end = text.find("));", surface_match.end())
+            if (coordinate_end < 0 or triangle_end < 0
+                    or surface_match.group("coordinates_id") != coordinates_match.group("id")):
+                raise TessellatedStepError("TESSELLATED_STEP_MESH_COUNT_MISMATCH")
+            try:
+                vertices = np.fromstring(
+                    text[coordinates_match.end():coordinate_end].translate(
+                        _STEP_PARENS_TRANSLATION
+                    ),
+                    sep=",",
+                    dtype=np.float64,
+                ).reshape(-1, 3)
+                faces = np.fromstring(
+                    text[surface_match.end():triangle_end].translate(
+                        _STEP_PARENS_TRANSLATION
+                    ),
+                    sep=",",
+                    dtype=_step_face_index_dtype(int(coordinates_match.group("count"))),
+                ).reshape(-1, 3) - 1
+            except (ValueError, OverflowError) as exc:
+                raise TessellatedStepError("TESSELLATED_STEP_PARSE_FAILED") from exc
+            if (len(vertices) != int(coordinates_match.group("count"))
+                    or not len(vertices) or not len(faces)
+                    or not np.isfinite(vertices).all()
+                    or np.any(faces < 0) or np.any(faces >= len(vertices))):
+                raise TessellatedStepError("TESSELLATED_STEP_MESH_COUNT_MISMATCH")
+            return vertices, faces
 
     coordinates_matches = list(_COORDINATES_LIST_RE.finditer(text))
     if text.count("TRIANGULATED_SURFACE_SET(") == 1:

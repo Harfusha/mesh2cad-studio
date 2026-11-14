@@ -104,6 +104,11 @@ def test_cmm_template_generation_and_validation(tmp_path):
     template = generate_cmm_template(template_file)
     assert template_file.is_file()
     assert len(template["scenarios"]) == 15
+    assert template["dataset_class"] == "real-unmeasured"
+    assert all(item["cmm_measurements"]["calibration_certificate_id"] is None
+               for item in template["scenarios"])
+    assert all(item["cmm_measurements"]["calibrated_scale_factor"] is None
+               for item in template["scenarios"])
 
     scans_dir = tmp_path / "scans"
     scans_dir.mkdir()
@@ -113,4 +118,6 @@ def test_cmm_template_generation_and_validation(tmp_path):
     assert val_report["all_accepted"] is False
     assert val_report["accepted_count"] == 0
     assert val_report["rejected_count"] == 15
+    assert val_report["physical_evidence_status"] == "UNVERIFIED"
+    assert val_report["real_scan_acceptance_count"] == 0
     assert len(val_report["results"]) == 15

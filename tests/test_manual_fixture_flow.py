@@ -145,7 +145,7 @@ def test_manual_cut_preserves_exact_geometry_when_simplification_exceeds_limit(
             proposal['workflow_id'],
             proposal['revision'],
             True,
-            mesh_mask_sha256=review['mask_sha256'],
+            mesh_mask_sha256=review['mask_sha256'], proposal_sha256=proposal['proposal_sha256'],
         )
         assert built['candidate_created'] is True
         assert built['validation']['status'] == 'VALID'
@@ -229,7 +229,7 @@ def test_manual_cut_preserves_dense_reviewed_mesh_when_reduction_cap_would_lose_
             proposal['workflow_id'],
             proposal['revision'],
             True,
-            mesh_mask_sha256=review['mask_sha256'],
+            mesh_mask_sha256=review['mask_sha256'], proposal_sha256=proposal['proposal_sha256'],
         )
         assert built['candidate_created'] is True
         assert built['validation']['status'] == 'VALID'
@@ -246,17 +246,17 @@ def test_manual_cut_preview_resume_confirm_and_preserve_candidates(tmp_path, mon
     assert proposal['mesh_review']['removed_face_count'] == 12
     assert proposal['unknown_regions'] and proposal['candidate_created'] is False
     assert proposal['mesh_review']['after_preview']
-    rejected = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], False)
+    rejected = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], False, proposal_sha256=proposal['proposal_sha256'])
     assert rejected['status'] == 'NEEDS_CONFIRMATION'
     changed = mcp_server.scan_cleaning_resume(project, proposal['workflow_id'], proposal['revision'],
                                                plane_point=[0, 0, .1])
     assert changed['revision'] == proposal['revision'] + 1
     assert changed['mesh_review']['mask_sha256'] != proposal['mesh_review']['mask_sha256']
     stale = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], changed['revision'], True,
-        mesh_mask_sha256=proposal['mesh_review']['mask_sha256'])
+        mesh_mask_sha256=proposal['mesh_review']['mask_sha256'], proposal_sha256=changed['proposal_sha256'])
     assert stale['reason'] == 'MESH_REVIEW_MISMATCH' and stale['candidate_created'] is False
     built = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], changed['revision'], True,
-        mesh_mask_sha256=changed['mesh_review']['mask_sha256'])
+        mesh_mask_sha256=changed['mesh_review']['mask_sha256'], proposal_sha256=changed['proposal_sha256'])
     assert built['validation']['status'] == 'VALID'
     assert built['step_path'] and built['candidate_created'] is True
     assert store.read_checked(project, original[0], original[1]) == original[4]
@@ -285,7 +285,7 @@ def test_manual_region_brush_review_resume_confirm_preserves_source_and_candidat
     assert proposal['mesh_review']['mask_sha256']
 
     stale = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], True,
-        mesh_mask_sha256='0' * 64)
+        mesh_mask_sha256='0' * 64, proposal_sha256=proposal['proposal_sha256'])
     assert stale['status'] == 'NEEDS_REVIEW'
     assert stale['candidate_created'] is False
 
@@ -296,7 +296,7 @@ def test_manual_region_brush_review_resume_confirm_preserves_source_and_candidat
     assert changed['mesh_review']['mask_sha256'] != proposal['mesh_review']['mask_sha256']
 
     built = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], changed['revision'], True,
-        mesh_mask_sha256=changed['mesh_review']['mask_sha256'])
+        mesh_mask_sha256=changed['mesh_review']['mask_sha256'], proposal_sha256=changed['proposal_sha256'])
     assert built['validation']['status'] == 'VALID'
     assert built['step_path'] and built['candidate_created'] is True
     assert store.read_checked(project, original[0], original[1]) == original[4]
@@ -330,7 +330,7 @@ def test_manual_cut_keeps_a_hidden_surface_open_and_marked_unknown(tmp_path, mon
     proposal = mcp_server.manual_fixture_cut_propose(project, asset, 3, [0, 0, 2], [0, 0, 1], -1)
     assert proposal['mesh_review']['after_preview']['new_boundary_edge_count'] > 0
     result = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], True,
-        mesh_mask_sha256=proposal['mesh_review']['mask_sha256'])
+        mesh_mask_sha256=proposal['mesh_review']['mask_sha256'], proposal_sha256=proposal['proposal_sha256'])
     assert result['validation']['status'] == 'OPEN_SURFACE'
     assert result['unknown_regions'] and result['step_path']
     assert len(cq.importers.importStep(result['step_path']).val().Solids()) == 0
@@ -345,8 +345,8 @@ def test_manual_cut_invalidated_when_calibration_changes(tmp_path, monkeypatch):
     resumed = mcp_server.scan_cleaning_resume(project, proposal['workflow_id'], revision)
     assert resumed['reason'] == 'CALIBRATION_CHANGED'
     refused = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], revision, True,
-        mesh_mask_sha256=proposal['mesh_review']['mask_sha256'])
-    assert refused['reason'] == 'CALIBRATION_CHANGED' and refused['candidate_created'] is False
+        mesh_mask_sha256=proposal['mesh_review']['mask_sha256'], proposal_sha256=proposal['proposal_sha256'])
+    assert refused['status'] == 'PROPOSAL_HASH_MISMATCH' and refused['candidate_created'] is False
 
 
 def test_manual_cut_exclusion_reduces_selected_faces(tmp_path, monkeypatch):
@@ -383,7 +383,7 @@ def test_manual_cut_http_auth_and_revision(tmp_path, monkeypatch):
     url = f'/api/v1/projects/{project}/scan-cleaning/manual-cut/propose'
     body = {'asset_id': asset, 'expected_revision': 3, 'point': [0, 0, 0],
             'normal': [0, 0, 1], 'removed_side': -1}
-    with TestClient(create_app(tmp_path, token=token)) as client:
+    with TestClient(create_app(tmp_path, token=token), base_url='http://127.0.0.1') as client:
         assert client.post(url, json=body).status_code == 401
         headers = {'Authorization': f'Bearer {token}'}
         assert client.post(url, json={**body, 'expected_revision': 2}, headers=headers).status_code == 409
@@ -420,7 +420,8 @@ def test_manual_cut_over_fresh_stdio_mcp(tmp_path, monkeypatch):
                 assert updated['revision'] == result['revision'] + 1
                 built = await client.call_tool('scan_cleaning_confirm', {'project_id': project,
                     'workflow_id': result['workflow_id'], 'expected_revision': updated['revision'], 'confirmed': True,
-                    'mesh_mask_sha256': updated['mesh_review']['mask_sha256']})
+                    'mesh_mask_sha256': updated['mesh_review']['mask_sha256'],
+                    'proposal_sha256': updated['proposal_sha256']})
                 assert not built.isError
                 output = json.loads(built.content[0].text)
                 assert output['validation']['status'] == 'VALID' and output['step_path']

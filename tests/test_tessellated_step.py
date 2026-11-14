@@ -60,11 +60,55 @@ def test_streamed_ap242_writer_roundtrips_exact_mesh_through_parser_and_occt(tmp
     occt_vertices, occt_faces = tessellated_step._read_tessellation_with_ocp(path)
 
     assert report["writer_backend"] == "streamed_ap242"
+    timings = report["stage_timings_seconds"]
+    assert {
+        "coordinate_serialization",
+        "triangle_serialization",
+        "step_file_read",
+        "step_geometry_import",
+    } <= timings.keys()
+    assert timings["step_roundtrip_read"] == pytest.approx(
+        timings["step_file_read"] + timings["step_geometry_import"]
+    )
+    assert (timings["coordinate_serialization"]
+            + timings["triangle_serialization"] <= timings["step_file_write"])
     assert tessellated_step._TRIANGULATED_SURFACE_SET_NO_NORMALS_RE.search(text)
     np.testing.assert_array_equal(parsed_vertices, vertices)
     np.testing.assert_array_equal(parsed_faces, faces)
     np.testing.assert_array_equal(occt_vertices, vertices)
     np.testing.assert_array_equal(occt_faces, faces)
+
+
+def test_streamed_ap242_reports_separate_write_and_read_stages(tmp_path, monkeypatch):
+    vertices = np.asarray([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    faces = np.asarray([[0, 1, 2]], dtype=np.int64)
+    monkeypatch.setattr(
+        tessellated_step,
+        "_ap242_template",
+        lambda _output_dir: ("PREFIX\n", "MIDDLE\n", "SUFFIX\n", "1", "2", True),
+    )
+    monkeypatch.setattr(
+        tessellated_step,
+        "_read_tessellation",
+        lambda _path, *, text=None: (vertices.copy(), faces.copy()),
+    )
+
+    report = tessellated_step._export_streamed_ap242(
+        vertices, faces, tmp_path / "timings.step", 0.0
+    )
+
+    timings = report["stage_timings_seconds"]
+    assert {
+        "coordinate_serialization",
+        "triangle_serialization",
+        "step_file_read",
+        "step_geometry_import",
+    } <= timings.keys()
+    assert timings["step_roundtrip_read"] == pytest.approx(
+        timings["step_file_read"] + timings["step_geometry_import"]
+    )
+    assert (timings["coordinate_serialization"]
+            + timings["triangle_serialization"] <= timings["step_file_write"])
 
 
 def test_ap242_parser_preserves_coordinate_and_face_order(tmp_path: Path):
@@ -103,6 +147,30 @@ END-ISO-10303-21;
 """
     with patch.object(tessellated_step, "_TRIANGULATED_SURFACE_SET_RE", None):
         vertices, faces = _parse_ap242_tessellation(text)
+
+    np.testing.assert_array_equal(
+        vertices,
+        [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 1.0, 0.25], [0.0, 1.0, 0.0]],
+    )
+    np.testing.assert_array_equal(faces, [[0, 1, 2], [0, 2, 3]])
+
+
+def test_ap242_parser_fast_path_does_not_use_full_entity_regexes(monkeypatch):
+    text = """ISO-10303-21;
+DATA;
+#15 = TRIANGULATED_SURFACE_SET('',#16,0,(),(),(
+    (1,2,3)
+    ,(1,3,4)));
+#16 = COORDINATES_LIST('',4,((0.,0.,0.),(2.,0.,0.),(2.,1.,0.25),(0.,1.,0.)));
+#23 = TESSELLATED_SHAPE_REPRESENTATION('',(#15),#24);
+ENDSEC;
+END-ISO-10303-21;
+"""
+    monkeypatch.setattr(tessellated_step, "_COORDINATES_LIST_RE", None)
+    monkeypatch.setattr(tessellated_step, "_TRIANGULATED_SURFACE_SET_RE", None)
+    monkeypatch.setattr(tessellated_step, "_TRIANGULATED_SURFACE_SET_NO_NORMALS_RE", None)
+
+    vertices, faces = _parse_ap242_tessellation(text)
 
     np.testing.assert_array_equal(
         vertices,

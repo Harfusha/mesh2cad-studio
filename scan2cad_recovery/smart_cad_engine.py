@@ -115,9 +115,11 @@ def _closed_solid_compound(sewed_shape, expected_count: int):
     return shape, expected_count
 
 
-def _validated_volume_mm3(volume_mm3: float, solid_status: str, step_roundtrip: bool) -> Optional[float]:
+def _validated_volume_mm3(
+    volume_mm3: float, solid_status: str, step_roundtrip: bool, solid_count: int
+) -> Optional[float]:
     """Only report volume when the exported STEP contains a validated closed solid."""
-    if solid_status != "SOLID_WATERTIGHT" or not step_roundtrip:
+    if solid_status != "SOLID_WATERTIGHT" or not step_roundtrip or solid_count < 1:
         return None
     if not math.isfinite(volume_mm3) or volume_mm3 <= 0:
         return None
@@ -325,6 +327,7 @@ class SmartGPUEngine:
             num_candidates=1_024,
             dist_thresh=dist_thresh_mm,
         )
+        raw_primitives = gpu_pc.to_world_primitives(raw_primitives)
 
         # 4. Local Vision-LLM Assistant: Design Intent & Nominal Snapping
         refined_primitives = self.vision.infer_design_intent(
@@ -443,6 +446,18 @@ class SmartGPUEngine:
             "device": str(self.device),
             "units": "mm",
             "frame_id": "PART_LOCAL",
+            "coordinate_precision": {
+                "world_transform_dtype": "float64",
+                "gpu_coordinate_dtype": "float32",
+                "gpu_origin_mm": gpu_pc.world_origin.tolist(),
+                "maximum_quantization_bound_mm": gpu_pc.max_coordinate_precision_loss_mm,
+            },
+            "normal_orientation": {
+                "method": gpu_pc.normal_orientation,
+                "uncertainty": gpu_pc.normal_orientation_uncertainty,
+                "minimum_alignment_confidence": float(gpu_pc.normal_orientation_confidence.min().item()),
+                "mean_alignment_confidence": float(gpu_pc.normal_orientation_confidence.mean().item()),
+            },
             "family": "GENERAL_ARBITRARY",
             "parameters": {
                 "bbox_x": {"value": round(extents[0], 3), "source": "GPU_INSPECTED", "locked": True},
@@ -462,10 +477,20 @@ class SmartGPUEngine:
         step_roundtrip = validate_step_roundtrip(step_path)
         if not step_roundtrip and solid_status != "OPEN_SURFACE":
             solid_status = "INVALID_GEOMETRY"
-        result_quality = classify_reconstruction_result(solid_status, step_roundtrip)
-        reported_volume_mm3 = _validated_volume_mm3(volume_mm3, solid_status, step_roundtrip)
+        result_quality = classify_reconstruction_result(
+            solid_status,
+            step_roundtrip,
+            solid_count=solid_count,
+            volume_mm3=volume_mm3,
+        )
+        reported_volume_mm3 = _validated_volume_mm3(
+            volume_mm3, solid_status, step_roundtrip, solid_count
+        )
+        if result_quality["status"] != "SUCCESS":
+            reported_volume_mm3 = None
         val_report = {
             "status": result_quality["validation_status"],
+            "reason": result_quality["reason"],
             "solid_status": solid_status,
             "solid_count": solid_count,
             "surface_topology": topology,
@@ -475,6 +500,7 @@ class SmartGPUEngine:
             "primitives_count": len(refined_primitives),
             "metrological_grade": serializable_metrology["metrological_grade"],
             "metrology_status": serializable_metrology["status"],
+            "coordinate_precision": cad_ir["coordinate_precision"],
             "metrology_calibrated": serializable_metrology["calibrated"],
             "metrology_certified": serializable_metrology["certified"],
             "rms_deviation_mm": serializable_metrology["rms_deviation_mm"],
@@ -493,12 +519,15 @@ class SmartGPUEngine:
 
         return {
             "status": result_quality["status"],
+            "validation_status": result_quality["validation_status"],
+            "validation_reason": result_quality["reason"],
             "solid_status": solid_status,
             "solid_count": solid_count,
             "volume_mm3": reported_volume_mm3,
             "primitives": refined_primitives,
             "metrology": serializable_metrology,
             "mesh_simplification": mesh_simplification,
+            "coordinate_precision": cad_ir["coordinate_precision"],
             "artifacts": {
                 "step": str(step_path),
                 "stl": str(stl_path),

@@ -133,16 +133,43 @@ def test_api_copilot_tune_endpoint(tmp_path):
     r_tune = c.post(f"/api/v1/projects/{pid}/ai/copilot-tune", json={
         "message": "Zvětši tloušťku tělesa o 2 mm",
         "candidate_id": cid,
+        "expected_revision": 4,
     }, headers=headers)
     assert r_tune.status_code == 200, r_tune.text
     d_tune = r_tune.json()
-    assert d_tune["action"] == "MODEL_UPDATED"
+    assert d_tune["action"] == "PROPOSAL"
     assert d_tune["parameters"]["thickness"] == 7.0
-    assert d_tune["candidate_id"] != cid  # New candidate created
-    assert "model.step" in d_tune["artifacts"]
+    assert d_tune["candidate_id"] == cid
+    assert d_tune["requires_confirmation"] is True
+
+    # Review the exact persisted proposal before any CAD build occurs.
+    preview = c.get(
+        f"/api/v1/projects/{pid}/candidate-changes/{d_tune['proposal_id']}?expected_revision={d_tune['revision']}",
+        headers=headers,
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["proposal_sha"] == d_tune["proposal_sha"]
+    assert preview.json()["diff"]["thickness"] == {"before": 5.0, "after": 7.0}
+
+    # Only the explicit confirmation creates a new immutable candidate.
+    confirmed = c.post(
+        f"/api/v1/projects/{pid}/candidate-changes/{d_tune['proposal_id']}/confirm",
+        json={
+            "confirmed": True,
+            "candidate_id": cid,
+            "expected_revision": d_tune["revision"],
+            "proposal_sha": d_tune["proposal_sha"],
+        },
+        headers=headers,
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    d_confirmed = confirmed.json()
+    assert d_confirmed["action"] == "CONFIRMED"
+    assert d_confirmed["candidate_id"] != cid
+    assert "model.step" in d_confirmed["artifacts"]
 
     # 4. Verify new STEP model was created with updated volume
-    step_resp = c.get(d_tune["artifacts"]["model.step"]["url"], headers=headers)
+    step_resp = c.get(d_confirmed["artifacts"]["model.step"]["url"], headers=headers)
     assert step_resp.status_code == 200
     assert len(step_resp.content) > 1000
 

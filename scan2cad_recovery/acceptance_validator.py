@@ -1,7 +1,6 @@
-"""Physical Acceptance Scans & CMM Verification Suite conforming to Master Spec v10.0 (§38–41).
+"""Geometry comparisons for acceptance datasets; no independent metrology provenance is verified here.
 
-Provides automated ingestion, geometric verification, CMM metrological deviation analysis,
-and official acceptance reporting for physical scanned workpieces.
+Reports classify their dataset source. Passing a geometric comparison alone is not physical acceptance.
 """
 from __future__ import annotations
 import csv
@@ -65,9 +64,9 @@ def generate_cmm_template(output_path: Path) -> dict[str, Any]:
             "family": fam,
             "description": desc,
             "cmm_measurements": {
-                "calibrated_scale_factor": 1.0,
-                "inspection_instrument": "Zeiss Contura CMM / Mitutoyo Euro-C",
-                "calibration_certificate_id": f"CAL-CERT-2026-{idx:04d}",
+                "calibrated_scale_factor": None,
+                "inspection_instrument": None,
+                "calibration_certificate_id": None,
                 "nominal_parameters": {},
                 "measured_parameters": {},
                 "tolerances": DEFAULT_TOLERANCES,
@@ -76,8 +75,9 @@ def generate_cmm_template(output_path: Path) -> dict[str, Any]:
 
     template = {
         "schema_version": 1,
+        "dataset_class": "real-unmeasured",
         "standard": "Master Spec v10.0 Section 38-41",
-        "description": "Physical Scan Acceptance & CMM Metrology Ingestion Template",
+        "description": "Blank intake template; no physical measurement or metrology evidence is present.",
         "scenarios": scenarios,
     }
 
@@ -91,7 +91,7 @@ def validate_physical_acceptance_dataset(
     cmm_report_path: Path,
     tolerances: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Validate 15 physical scans against CMM reference measurement sheets.
+    """Compare 15 scans against supplied references; this function does not authenticate metrology.
 
     Evaluates:
     1. Presence of physical scan point cloud files.
@@ -126,6 +126,7 @@ def validate_physical_acceptance_dataset(
         family = item.get("family")
         cmm_m = item.get("cmm_measurements", {})
         cert = cmm_m.get("calibration_certificate_id")
+        dataset_class = cmm_data.get("dataset_class", "unclassified")
 
         scan_path = scans_dir / fname
         if not scan_path.is_file():
@@ -139,7 +140,21 @@ def validate_physical_acceptance_dataset(
             rejected_count += 1
             continue
 
-        if not cert or cert.startswith("CAL-CERT-BLANK"):
+        scale_value = cmm_m.get("calibrated_scale_factor")
+        if (dataset_class in {"real-unmeasured", "real-measured-independent"} and
+                (isinstance(scale_value, bool) or not isinstance(scale_value, (int, float)) or
+                 not math.isfinite(scale_value) or scale_value <= 0)):
+            results.append({
+                "scenario_id": sid,
+                "filename": fname,
+                "status": "BLOCKED_SCALE_UNVERIFIED",
+                "reason": "A positive, measured scale factor is required for physical evidence.",
+                "accepted": False,
+            })
+            rejected_count += 1
+            continue
+
+        if dataset_class != "synthetic" and (not cert or cert.startswith("CAL-CERT-BLANK")):
             results.append({
                 "scenario_id": sid,
                 "filename": fname,
@@ -150,7 +165,9 @@ def validate_physical_acceptance_dataset(
             rejected_count += 1
             continue
 
-        measured = cmm_m.get("measured_parameters", {})
+        measured = (cmm_m.get("synthetic_reference_parameters", {})
+                    if dataset_class == "synthetic"
+                    else cmm_m.get("measured_parameters", {}))
         if not measured:
             results.append({
                 "scenario_id": sid,
@@ -246,9 +263,13 @@ def validate_physical_acceptance_dataset(
 
     report = {
         "schema_version": 1,
+        "dataset_class": cmm_data.get("dataset_class", "unclassified"),
+        "physical_evidence_status": "UNVERIFIED",
         "standard": "Master Spec v10.0 Section 38-41",
         "total_required": REQUIRED_PHYSICAL_SCENARIOS,
         "accepted_count": accepted_count,
+        "geometry_pass_count": accepted_count,
+        "real_scan_acceptance_count": 0,
         "rejected_count": rejected_count,
         "all_accepted": accepted_count == REQUIRED_PHYSICAL_SCENARIOS,
         "results": results,

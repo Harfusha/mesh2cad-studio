@@ -29,11 +29,11 @@ def test_cross_can_be_adjusted_in_same_project_without_creating_a_candidate(tmp_
     assert updated['asset_id'] == scan['asset_id']
     assert updated['cross']['origin'] == cross['origin']
     assert updated['revision'] == result['revision'] + 1
-    confirmed = mcp_server.scan_cleaning_confirm(project, result['workflow_id'], updated['revision'], True)
+    confirmed = mcp_server.scan_cleaning_confirm(project, result['workflow_id'], updated['revision'], True, proposal_sha256=updated['proposal_sha256'])
     assert confirmed['candidate_created'] is False
     calibrated = mcp_server.scan_set_scale(project, scan['asset_id'], updated['revision'], 1., 'measured reference')
     new_proposal = mcp_server.symmetry_repair_propose(project, scan['asset_id'], 'MIRROR_CROSS', calibrated['revision'])
-    confirmed = mcp_server.scan_cleaning_confirm(project, new_proposal['workflow_id'], new_proposal['revision'], True)
+    confirmed = mcp_server.scan_cleaning_confirm(project, new_proposal['workflow_id'], new_proposal['revision'], True, proposal_sha256=new_proposal['proposal_sha256'])
     assert confirmed['status'] == 'NEEDS_CLARIFICATION'
     assert confirmed['reason'] == 'CROSS_MESH_REVIEW_REQUIRED'
     assert confirmed['candidate_created'] is False
@@ -118,7 +118,7 @@ def test_cross_http_respects_authentication_and_project_revision(tmp_path, monke
     scan = mcp_server.project_add_scan(project, str(path), 3)
     token = 'cross-test-token-' + 'x' * 32
     body = {'asset_id': scan['asset_id'], 'mode': 'MIRROR_CROSS', 'expected_revision': scan['revision']}
-    with TestClient(create_app(tmp_path, token=token)) as client:
+    with TestClient(create_app(tmp_path, token=token), base_url="http://127.0.0.1") as client:
         url = f'/api/v1/projects/{project}/scan-cleaning/symmetry/propose'
         assert client.post(url, json=body).status_code == 401
         response = client.post(url, json={**body, 'expected_revision': scan['revision'] - 1},

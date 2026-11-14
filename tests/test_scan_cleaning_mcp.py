@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery import mcp_server
-from scan2cad_recovery.importers import write_binary_ply
+from scan2cad_recovery.importers import ScanError, write_binary_ply
 from scan2cad_recovery.store import Store, ident, utc
 
 
@@ -97,7 +97,7 @@ def test_cleaning_http_explains_changed_source(tmp_path):
         source = store.path(project, asset['relative_path'])
     write_binary_ply(source, scans[part] + np.array([1., 0., 0.]))
     token = 'integrity-' + 'x' * 40
-    with TestClient(create_app(tmp_path, token=token)) as client:
+    with TestClient(create_app(tmp_path, token=token), base_url="http://127.0.0.1") as client:
         result = client.post(f'/api/v1/projects/{project}/scan-cleaning/fixture/propose',
             json={'part_asset_id':part,'fixture_asset_id':fixture,'expected_revision':3},
             headers={'Authorization':f'Bearer {token}'}).json()
@@ -115,7 +115,7 @@ def test_confirmation_rejects_source_changed_after_review(tmp_path, monkeypatch)
         asset = store.row(c, 'assets', fixture, project)
         source = store.path(project, asset['relative_path'])
     write_binary_ply(source, scans[fixture] + np.array([2., 0., 0.]))
-    result = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], True)
+    result = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], True, proposal_sha256=proposal['proposal_sha256'])
     assert result['status'] == 'INTEGRITY_ERROR'
     assert result['candidate_created'] is False
     with store.connect() as c:
@@ -153,7 +153,7 @@ def test_fixture_and_resume_http_reject_stale_project_revision(tmp_path):
     token = 'fixture-test-' + 'x' * 40
     headers = {'Authorization': f'Bearer {token}'}
     base = f'/api/v1/projects/{project}/scan-cleaning'
-    with TestClient(create_app(tmp_path, token=token)) as client:
+    with TestClient(create_app(tmp_path, token=token), base_url="http://127.0.0.1") as client:
         body = {'part_asset_id': part, 'fixture_asset_id': fixture, 'expected_revision': 2}
         assert client.post(base + '/fixture/propose', json=body, headers=headers).status_code == 409
         with store.connect() as c:
@@ -174,7 +174,7 @@ def test_fixture_rejects_revision_changed_during_geometry_analysis(tmp_path, mon
     token = 'fixture-race-' + 'x' * 40
     headers = {'Authorization': f'Bearer {token}'}
     base = f'/api/v1/projects/{project}/scan-cleaning'
-    with TestClient(create_app(tmp_path, token=token)) as client:
+    with TestClient(create_app(tmp_path, token=token), base_url="http://127.0.0.1") as client:
         body = {'part_asset_id': part, 'fixture_asset_id': fixture, 'expected_revision': 3}
         if during_resume:
             first = client.post(base + '/fixture/propose', json=body, headers=headers).json()
@@ -282,6 +282,7 @@ def test_manual_fixture_cut_review_and_status_over_stdio_mcp(tmp_path, monkeypat
                 confirm_response = await client.call_tool('scan_cleaning_confirm', {
                     'project_id': project, 'workflow_id': region['workflow_id'],
                     'expected_revision': resumed['revision'], 'confirmed': True,
+                    'proposal_sha256': resumed['proposal_sha256'],
                     'mesh_mask_sha256': resumed['mesh_review']['mask_sha256'],
                 })
                 assert not confirm_response.isError
@@ -302,14 +303,15 @@ def test_fixture_confirm_propagates_revision_conflict_during_build(tmp_path, mon
     token = 'fixture-confirm-race-' + 'x' * 40
     headers = {'Authorization': f'Bearer {token}'}
     base = f'/api/v1/projects/{project}/scan-cleaning'
-    with TestClient(create_app(tmp_path, token=token)) as client:
+    with TestClient(create_app(tmp_path, token=token), base_url="http://127.0.0.1") as client:
         proposal = client.post(base + '/fixture/propose', headers=headers,
             json={'part_asset_id': part, 'fixture_asset_id': fixture, 'expected_revision': 3}).json()
         def revision_conflict(*args, **kwargs):
             raise Conflict('REVISION_CONFLICT')
         monkeypatch.setattr(mcp_server, '_build_reviewed_fixture_mesh_candidate', revision_conflict)
         response = client.post(f"{base}/{proposal['workflow_id']}/confirm", headers=headers,
-            json={'expected_revision': proposal['revision'], 'confirmed': True, 'mesh_mask_sha256': 'reviewed'})
+            json={'expected_revision': proposal['revision'], 'confirmed': True,
+                  'proposal_sha256': proposal['proposal_sha256'], 'mesh_mask_sha256': 'reviewed'})
         assert response.status_code == 409
         with store.connect() as c:
             assert c.execute('SELECT COUNT(*) FROM artifacts WHERE project_id=?', (project,)).fetchone()[0] == 0
@@ -333,7 +335,7 @@ def test_fixture_protected_region_survives_resume_and_confirmation(tmp_path, mon
         selected.extend(selected_indices)
         return original_apply(points, proposal, selected_indices)
     monkeypatch.setattr(cleaning, 'apply_fixture_removal', capture)
-    result = mcp_server.scan_cleaning_confirm(project, first['workflow_id'], revised['revision'], True)
+    result = mcp_server.scan_cleaning_confirm(project, first['workflow_id'], revised['revision'], True, proposal_sha256=revised['proposal_sha256'])
     assert result['reason'] == 'SURFACE_TOPOLOGY_REQUIRED'
     protected_indices = {i for i, point in enumerate(scans[part])
                          if np.linalg.norm(point - np.asarray(protected['center'])) <= protected['radius']}
@@ -430,7 +432,7 @@ def test_mcp_fixture_proposal_resume_confirm_and_candidate_history(tmp_path, mon
     monkeypatch.setattr(mcp_server, "_validate_cleaning_candidate",
                         lambda *_: {"status": "VALID", "solid_count": 1})
     built = mcp_server.scan_cleaning_confirm(
-        project_id, proposal["workflow_id"], proposal["revision"], True,
+        project_id, proposal["workflow_id"], proposal["revision"], True, proposal_sha256=proposal['proposal_sha256'],
     )
     assert built["status"] == "NEEDS_CLARIFICATION"
     assert built["reason"] == "SURFACE_TOPOLOGY_REQUIRED"
@@ -452,7 +454,7 @@ def test_fixture_confirmation_does_not_invent_hidden_surface(tmp_path, monkeypat
             raise AssertionError('Unobserved surface must not be filled by a convex hull')
 
     monkeypatch.setattr(mcp_server, '_new_smart_gpu_engine', ForbiddenHullEngine)
-    result = mcp_server.scan_cleaning_confirm(project_id, proposal['workflow_id'], proposal['revision'], True)
+    result = mcp_server.scan_cleaning_confirm(project_id, proposal['workflow_id'], proposal['revision'], True, proposal_sha256=proposal['proposal_sha256'])
     assert result['status'] == 'NEEDS_CLARIFICATION'
     assert result['reason'] == 'SURFACE_TOPOLOGY_REQUIRED'
     assert result['candidate_created'] is False
@@ -494,7 +496,7 @@ def test_api_resume_forwards_clarification_answer(tmp_path, monkeypatch):
         return {"status": "NEEDS_CLARIFICATION", "question": "Which features are intentional?"}
 
     monkeypatch.setattr(mcp_server, "_scan_cleaning_resume_impl", resume)
-    with TestClient(create_app(tmp_path, token=token)) as client:
+    with TestClient(create_app(tmp_path, token=token), base_url="http://127.0.0.1") as client:
         response = client.post(
             "/api/v1/projects/project-test/scan-cleaning/workflow-test/resume",
             json={"expected_revision": 4, "clarification_answer": "Otvory jsou záměrné."},
@@ -508,7 +510,7 @@ def test_api_resume_forwards_clarification_answer(tmp_path, monkeypatch):
 def test_api_exposes_the_same_project_bound_proposal_and_status(tmp_path):
     _, project_id, part_id, fixture_id, _ = _project_with_scans(tmp_path)
     token = "scan-cleaning-api-test-token-0123456789"
-    with TestClient(create_app(tmp_path, token=token)) as client:
+    with TestClient(create_app(tmp_path, token=token), base_url="http://127.0.0.1") as client:
         body = {"part_asset_id": part_id, "fixture_asset_id": fixture_id,
                 "expected_revision": 3}
         denied = client.post(f"/api/v1/projects/{project_id}/scan-cleaning/fixture/propose", json=body)
@@ -556,8 +558,35 @@ def test_mcp_add_scan_attaches_second_scan_to_existing_project_with_revision_che
     assert proposal["removed_count"] > 0
 
 
+def test_mcp_scan_staging_rejects_handle_rerouted_outside_allowed_root(tmp_path, monkeypatch):
+    import os
+    if os.name != "nt":
+        pytest.skip("Windows handle path verification")
+    source = tmp_path / "allowed.ply"
+    source.write_bytes(b"scan")
+    destination = tmp_path / "staged.ply"
+    outside = tmp_path.parent / "outside.ply"
+    monkeypatch.setattr(mcp_server, "_data_dir", tmp_path)
+    monkeypatch.setattr("scan2cad_recovery.path_policy._windows_handle_path", lambda fd: outside)
+
+    with pytest.raises(Exception, match="UNAPPROVED_LOCAL_PATH"):
+        mcp_server._stage_approved_scan(source, destination)
+    assert not destination.exists()
+
+
+def test_mcp_scan_staging_rejects_archived_payload_before_mesh_parser(tmp_path, monkeypatch):
+    source = tmp_path / "archive.ply"
+    source.write_bytes(bytes.fromhex("504b0304") + b"zip payload")
+    destination = tmp_path / "stage.ply"
+    monkeypatch.setattr(mcp_server, "_data_dir", tmp_path)
+
+    with pytest.raises(ScanError, match="COMPRESSED_OR_ARCHIVE_INPUT"):
+        mcp_server._stage_approved_scan(source, destination)
+    assert not destination.exists()
+
+
 def test_rotational_proposal_excludes_protected_source_sectors(tmp_path, monkeypatch):
-    _, project_id, _, _, _ = _project_with_scans(tmp_path)
+    store, project_id, _, _, _ = _project_with_scans(tmp_path)
     cylinder = np.array([[np.cos(a), np.sin(a), z]
                          for z in np.linspace(-2,2,17)
                          for a in np.linspace(0,2*np.pi,24,endpoint=False)
@@ -567,6 +596,8 @@ def test_rotational_proposal_excludes_protected_source_sectors(tmp_path, monkeyp
     monkeypatch.setattr(mcp_server, '_data_dir', tmp_path)
     monkeypatch.setattr(mcp_server, '_store_instance', None)
     added = mcp_server.project_add_scan(project_id, str(source), expected_revision=3)
+    raw_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
+    raw_before = store.read_checked(project_id, f"raw/{added['asset_id']}.ply", raw_sha256)
     calibrated = mcp_server.scan_set_scale(project_id, added['asset_id'], added['revision'], 1., 'scanner units')
     proposal = mcp_server.symmetry_repair_propose(project_id, added['asset_id'], 'ROTATIONAL_AXIS',
         calibrated['revision'], gizmo='line', axis_origin=[0,0,0], axis_direction=[0,0,1])
@@ -576,6 +607,7 @@ def test_rotational_proposal_excludes_protected_source_sectors(tmp_path, monkeyp
     assert changed['status'] == 'REVIEW_REQUIRED'
     assert changed['added_count'] < proposal['added_count']
     assert not changed['candidate_created']
+    assert store.read_checked(project_id, f"raw/{added['asset_id']}.ply", raw_sha256) == raw_before
 
 
 def test_rotational_protected_sector_over_mcp_stdio(tmp_path):
@@ -639,7 +671,7 @@ def test_rotational_cross_can_be_adjusted_after_review_proposal(tmp_path, monkey
     assert proposal["status"] == "REVIEW_REQUIRED"
     assert proposal["repair_available"] is False
     blocked = mcp_server.scan_cleaning_confirm(
-        project_id, proposal["workflow_id"], proposal["revision"], True,
+        project_id, proposal["workflow_id"], proposal["revision"], True, proposal_sha256=proposal['proposal_sha256'],
     )
     assert blocked["status"] == "NEEDS_REVIEW"
     assert blocked["candidate_created"] is False
@@ -690,7 +722,7 @@ def test_symmetry_axis_can_be_proposed_without_scale_but_candidate_cannot(tmp_pa
     assert adjusted["status"] == "REVIEW_REQUIRED"
 
     blocked = mcp_server.scan_cleaning_confirm(
-        project_id, proposal["workflow_id"], adjusted["revision"], True,
+        project_id, proposal["workflow_id"], adjusted["revision"], True, proposal_sha256=adjusted['proposal_sha256'],
     )
     assert blocked["status"] == "NEEDS_CLARIFICATION"
     assert blocked["reason"] == "CALIBRATION_REQUIRED"
@@ -793,9 +825,8 @@ def test_symmetry_preview_cannot_cross_calibration_change(tmp_path, monkeypatch,
     resumed = mcp_server.scan_cleaning_resume(project, proposal['workflow_id'], rev)
     assert resumed['status'] == 'NEEDS_REVIEW'
     assert resumed['reason'] == 'CALIBRATION_CHANGED'
-    confirmed = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], rev, True)
-    assert confirmed['status'] == 'NEEDS_REVIEW'
-    assert confirmed['reason'] == 'CALIBRATION_CHANGED'
+    confirmed = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], rev, True, proposal_sha256=proposal['proposal_sha256'])
+    assert confirmed['status'] == 'PROPOSAL_HASH_MISMATCH'
     assert confirmed['candidate_created'] is False
     with store.connect() as c:
         assert store.project(c, project)['revision'] == rev
@@ -828,14 +859,14 @@ def test_stdio_mcp_rejects_symmetry_preview_after_scale_confirmation(tmp_path):
                     'plane_point': [0, 0, 0], 'plane_normal': [1, 0, 0]})
                 assert proposal['status'] == 'REVIEW_REQUIRED'
                 calibrated = await call('scan_set_scale', {'project_id': project, 'asset_id': added['asset_id'],
-                    'expected_revision': proposal['revision'], 'scale_mm_per_source_unit': 1,
+                    'expected_revision': proposal['revision'], 'scale_mm_per_source_unit': 2,
                     'reference_id': 'measured test reference'})
                 blocked = await call('scan_cleaning_resume', {'project_id': project,
                     'workflow_id': proposal['workflow_id'], 'expected_revision': calibrated['revision']})
                 assert blocked['reason'] == 'CALIBRATION_CHANGED'
                 blocked = await call('scan_cleaning_confirm', {'project_id': project,
-                    'workflow_id': proposal['workflow_id'], 'expected_revision': calibrated['revision'], 'confirmed': True})
-                assert blocked['reason'] == 'CALIBRATION_CHANGED'
+                    'workflow_id': proposal['workflow_id'], 'expected_revision': calibrated['revision'], 'confirmed': True, "proposal_sha256": proposal['proposal_sha256']})
+                assert blocked['status'] == 'PROPOSAL_HASH_MISMATCH'
                 assert blocked['candidate_created'] is False
 
     anyio.run(run)
@@ -1026,14 +1057,14 @@ def test_mirror_cross_confirm_creates_reviewed_candidate_only_for_preview_mask(t
 
     wrong_mask = mcp_server.scan_cleaning_confirm(
         project, proposal['workflow_id'], proposal['revision'], True,
-        mesh_mask_sha256='b' * 64,
+        mesh_mask_sha256='b' * 64, proposal_sha256=proposal['proposal_sha256'],
     )
     assert wrong_mask['status'] == 'NEEDS_REVIEW'
     assert wrong_mask['candidate_created'] is False
 
     confirmed = mcp_server.scan_cleaning_confirm(
         project, proposal['workflow_id'], proposal['revision'], True,
-        mesh_mask_sha256=mask,
+        mesh_mask_sha256=mask, proposal_sha256=proposal['proposal_sha256'],
     )
     assert confirmed['candidate_created'] is True
     assert confirmed['candidate_id']
@@ -1117,7 +1148,7 @@ mcp_server.main()
                 wrong = await call('scan_cleaning_confirm', {
                     'project_id': project, 'workflow_id': proposal['workflow_id'],
                     'expected_revision': proposal['revision'], 'confirmed': True,
-                    'mesh_mask_sha256': 'b' * 64,
+                    'mesh_mask_sha256': 'b' * 64, "proposal_sha256": proposal['proposal_sha256'],
                 })
                 assert wrong['status'] == 'NEEDS_REVIEW'
                 assert wrong['candidate_created'] is False
@@ -1125,7 +1156,7 @@ mcp_server.main()
                 confirmed = await call('scan_cleaning_confirm', {
                     'project_id': project, 'workflow_id': proposal['workflow_id'],
                     'expected_revision': proposal['revision'], 'confirmed': True,
-                    'mesh_mask_sha256': 'a' * 64,
+                    'mesh_mask_sha256': 'a' * 64, "proposal_sha256": proposal['proposal_sha256'],
                 })
                 assert confirmed['candidate_created'] is True
                 assert confirmed['status'] == 'REVIEW_REQUIRED'

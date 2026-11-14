@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from conftest import ROOT, PLY, find_chrome
+from test_browser_gui import wait_for_browser_condition
 
 
 def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
@@ -40,7 +41,7 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             page.locator('#advanced-tools-section > summary').click()
             page.locator('#name').fill('fixture review')
             page.locator('#create').click()
-            page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
+            wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 0')")
             page.locator('#scan-cleaning-panel > summary').click()
             page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
                 kind:'FIXTURE_REMOVAL', status:'REVIEW_REQUIRED', workflow_id:'test', revision:0,
@@ -74,7 +75,7 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             assert 'Vytvořte nový návrh' in page.locator('#clean-review').inner_text()
             assert not page.locator('#clean-adjust').is_visible()
             page.locator('#wizard-file-input').set_input_files(str(PLY))
-            page.wait_for_function("name => document.querySelector('#asset').textContent.includes(name)", arg=PLY.name)
+            wait_for_browser_condition(page, "name => document.querySelector('#asset').textContent.includes(name)", arg=PLY.name)
             page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
                 kind:'MIRROR_PLANE', status:'REVIEW_REQUIRED', workflow_id:'test', revision:window.__scan2cadTestModule.state.project.revision,
                 asset_id:window.__scan2cadTestModule.state.asset.asset_id, coordinate_space:'SOURCE_UNITS', plane:{point:[0,0,0],normal:[1,0,0]},
@@ -111,7 +112,7 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             page.locator('#reference').fill('measured test reference')
             page.locator('#cal-confirm').check()
             page.locator('#calibrate').click()
-            page.wait_for_function("document.querySelector('#log').textContent.includes('Měřítko potvrzeno')")
+            wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Měřítko potvrzeno')")
             assert not page.locator('#clean-adjust').is_visible()
             assert 'nový návrh' in page.locator('#clean-review').inner_text()
             page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({

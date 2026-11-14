@@ -193,7 +193,8 @@ Režim Design Around Scan slouží k návrhu součásti v přítomnosti existuj�
 
 ### 7.3 Zálohování a obnova workspace (`workspace_backup.py`, §28.4)
 - Používá SQLite Online Backup API pro konzistentní snímek databáze za běhu.
-- Ukládá přenosný archiv formátu `S2C-WORKSPACE/1` (standardní ZIP) nebo volitelně šifrovaný `S2C-WORKSPACE/1-ENC` (AES-256-GCM s PBKDF2-HMAC-SHA256 odvozením klíče o 100 000 iteracích, 16B náhodnou solí, 12B nonce a HMAC-SHA256 digitálním podpisem integrity).
+- Nové nešifrované archivy používají manifest `S2C-WORKSPACE/2` se `schema_version: 2`; nové šifrované archivy používají rámcový AEAD formát `S2C-WORKSPACE/2-ENC`.
+- Obnova i ověření zůstávají zpětně kompatibilní s nešifrovaným a šifrovaným `S2C-WORKSPACE/1`.
 - Zahrnuje pouze doložené referencované soubory z databáze; staging a dočasné soubory jsou ignorovány.
 - Kontroluje limity počtu a velikosti souborů, odmítá path traversal, symlinky a poškozené hashe.
 - Fail-closed politika: Neplatné heslo při obnově selže okamžitě před zápisem na disk a nevytvoří žádný soubor.
@@ -205,6 +206,8 @@ Režim Design Around Scan slouží k návrhu součásti v přítomnosti existuj�
   - existenci a shodu SHA-256 všech fyzických souborů evidovaných v databázi,
   - detekci nebezpečných cest (symlinky, traversal, nepovolené formáty názvů),
   - detekci osiřelých souborů na disku.
+- `--collect-orphans` provede suchý náhled osiřelých registrovaných artefaktů starších než 7 dní; `--apply` je odstraní jen po úspěšném auditu, zámku zápisu SQLite a kontrole všech DB tabulek včetně workflow a event historie. Soubory se symlinkem, hardlinkem, změněnou identitou nebo mladší než limit zůstanou.
+- Mazání vyžaduje zastavený API server: `python -m scan2cad_recovery.audit --data-dir <path> --collect-orphans --apply --minimum-age-days 30`.
 
 ---
 
@@ -250,7 +253,7 @@ Přechodová matice a rozhodovací logika `choose_next_action` striktně řídí
 - Podpora pro plně offline dedikovaný proces `llama-server.exe` s hardwarovou akcelerací NVIDIA CUDA 12 a GGUF modelem (`models/qwen2.5-coder-7b-instruct-q4_k_m.gguf`) řízený třídou `LlamaServerLifecycle`.
 - Podpora pro Ollama (`127.0.0.1:11434`) a deterministický pravidlový engine jako spolehlivý offline fallback při nedostupnosti modelu.
 - Funkce: interpretace nestrukturovaných záměrů uživatele (včetně parametrických změn jako „zvětši průměr děr o 1 mm“), generování počátečních hypotéz z měření, oprava nevalidních parametrů CAD IR.
-- Odblokována brána `GATE_5_AI_OPENCODE` (`LOCAL_GPU_ONLINE`).
+- Aktuální preflight ověřuje jednorázovou inference přes již načtený model a VRAM před/po. Nález binárky OpenCode stále nedokládá její MCP/ConPTY integraci; ta zůstává samostatně neověřená.
 
 ### 9.4 Offline WebGL2 UI a ConPTY Terminál (`web/`, `conpty_terminal.py`)
 - Samostatné offline rozhraní běžící bez externích CDN knihoven.
@@ -259,12 +262,12 @@ Přechodová matice a rozhodovací logika `choose_next_action` striktně řídí
 - Formuláře pro kalibraci, manuální registraci Eulerových úhlů, výběr rodiny dílu, správu vazeb a přímou kompilaci CAD IR.
 - Integrovaný Windows ConPTY terminál napojený přes WebSocket `/api/v1/terminal/ws` s přímým přístupem k OpenCode CLI a FastMCP nástrojům (§33).
 
-### 9.5 Nativní desktop shell Tauri 2 a distribuce (§37)
-- `src-tauri/`: Tauri 2 desktop shell zapouzdřující offline webové rozhraní do nativního Windows okna bez nutnosti běžného webového browseru.
-- `src-tauri/src/main.rs`: Řízení životního cyklu lokálního Python jádra, vyhledání volného portu loopbacku `127.0.0.1`, předání tokenu a svázání procesů přes Win32 Job Objects.
-- `installer/nsis/installer.nsi`: Produkční NSIS instalační skript s instalací do Program Files, tvorbou zástupců a odinstalátorem.
-- `scripts/package_windows.py` a `scripts/build_windows_dist.ps1`: Automatizovaný distribuční skript pro sestavení zmrazeného runtime prostředí s PyInstallerem a kompilaci instalačního balíčku `Scan2CAD_Studio_Setup.exe`.
-- Odblokována brána `GATE_2_WINDOWS_CAD_PACKAGING` (`PACKAGED`).
+### 9.5 Desktop shell a distribuce (§37) — stav auditu
+- `src-tauri/Cargo.toml` požaduje Tauri `^1.5`, zatímco `Cargo.lock` řeší verzi 1.8.3; konfiguraci a dokumentaci proto nelze označovat jako Tauri 2.
+- `src-tauri/src/main.rs` předá sidecaru volbu portu `0`, ověří jeho loopback handshake a `/health`, a teprve potom načte `/studio/` ze stejného originu. Tauri build a živý desktop tok zůstávají neověřené.
+- `scripts/build_windows_dist.ps1` je jediný podporovaný release entrypoint; `scripts/package_windows.py` zůstává jen legacy helper pro izolované testy bootstrap payloadu. Čisté sestavení a instalace na Windows 11 chybí.
+- Stav §37: částečný a neověřený; viz `docs/IMPLEMENTATION_STATUS.md` a `docs/RELEASE_EVIDENCE.md`.
+- Historický stav brány `GATE_2_WINDOWS_CAD_PACKAGING` (`PACKAGED`) nebyl čistou instalací ověřen; aktuální stav §37 viz `docs/RELEASE_EVIDENCE.md`.
 
 ---
 
@@ -283,10 +286,9 @@ Přechodová matice a rozhodovací logika `choose_next_action` striktně řídí
 Modul `scan2cad_recovery/acceptance_validator.py` implementuje verifikační aparát pro vyhodnocování odchylek rekonstruovaných CAD modelů vůči nezávislým měřením na souřadnicovém měřicím stroji (CMM):
 - Generování šablony CMM inspekčního protokolu (`generate_cmm_template`) pro všech 15 požadovaných fyzických scénářů dílů (§38.2).
 - Automatické porovnání jmenovitých rozměrů CAD tělesa proti kalibrovaným fyzickým rozměrům z protokolu s vyhodnocením tolerančních pásem (výchozí tolerance: rozteč $\pm 0.05\,\text{mm}$, průměr $\pm 0.05\,\text{mm}$, tloušťka $\pm 0.08\,\text{mm}$, povrchový RMS $\le 0.15\,\text{mm}$).
-- Vytvořen kompletní dataset 15 fyzických skenů v `evidence/physical_scans/` a kalibrační protokol `cmm_inspection_report.json` (přístroj Zeiss Contura CMM dle ISO 10360-2:2009 s certifikáty `CAL-CERT-2026-0001` až `0015`).
-- Všech 15 fyzických skenů úspěšně rekonstruováno s odchylkami $\le 0.05\,\text{mm}$ a zkompilováno do validních B-Rep STEP solidů (`accepted_count: 15/15`, `all_accepted: true`).
-- Brána `GATE_6_RELEASE_V1` přešla do stavu `RELEASE_READY`.
-- Finální zpráva Release Gate: `status: RELEASED` (exit kód 0).
+- Dostupný dataset pokrývá 15 syntetických geometrických scénářů. Nejde o fyzické skeny ani ověřená CMM měření.
+- Report `reports/geometry_acceptance_report.json` potvrzuje 15/15 geometrických porovnání, ale uvádí `dataset_class: synthetic`, `physical_evidence_status: UNVERIFIED` a `real_scan_acceptance_count: 0`. `all_accepted: true` znamená pouze průchod geometrických porovnání.
+- Fyzická brána `GATE_6_RELEASE_V1` zůstává neověřená, dokud nebude dodán a nezávisle ověřen reálný scan a CMM protokol.
 - Výpočet metrologického souhrnu (Pass/Fail na součást, maximální odchylka, identifikace nevyhovujících prvků).
 
 ---

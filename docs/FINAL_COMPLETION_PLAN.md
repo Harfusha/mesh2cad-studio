@@ -1,10 +1,12 @@
-# Scan2CAD Studio — Finální realizační plán pro navazujícího agenta (v1.0 & Post-v1.0)
+# Scan2CAD Studio — Historický realizační plán (v1.0 & Post-v1.0)
 
 **Dokument:** `docs/FINAL_COMPLETION_PLAN.md`  
 **Datum konsolidace:** 7. listopadu 2026  
 **Výchozí stav kódu:** 221 testů celkem (**217 PASS / 0 FAIL / 4 SKIPPED** — symlinky na neprivilegovaném Windows).  
 **Výchozí stav release brány:** `NOT_RELEASED` (exit kód 2 z `scan2cad_recovery/release_gate.py`).  
-**Účel dokumentu:** Jediný autoritativní realizační plán nahrazující všechny předchozí dílčí plány, zadání, etapové zprávy, audity a checklisty. Každý další agent pracující na tomto projektu vychází výhradně z tohoto plánu a trvalé technické dokumentace (`README.md`, `docs/ARCHITECTURE.md`, `docs/INTEGRATION_GUIDE.md`).
+**Účel dokumentu:** Historický snapshot požadavků a stavu z 7. listopadu 2026. Audit2 plán dodaný 13. listopadu je novější a má přednost při hodnocení aktuálních completion claims.
+
+> **Aktualizace 13. listopadu 2026:** Tento soubor je historický plánovací snapshot. Navazující audit2 plán dodaný pro tuto práci přepisuje jeho staré completion claims. Aktuální release preflight je v `reports/audit2_release_gate_current.json`.
 
 ---
 
@@ -94,24 +96,24 @@ flowchart TD
 
 ---
 
-### ETAPA 2: Nativní Windows desktop shell a NSIS instalátor (B-02, §37, GATE_2, GATE_6) — [DOKONČENO A OVĚŘENO]
+### ETAPA 2: Nativní Windows desktop shell a NSIS instalátor (B-02, §37, GATE_2, GATE_6) — [LEGACY CÍL; CLEAN INSTALL NEOVĚŘEN]
+
+> Historický cíl této etapy popisuje Tauri 2. Aktuální zdrojová konfigurace používá Tauri 1.x s balíčkovaným Python sidecarem; body níže nejsou důkazem, že byl Tauri 2 nebo uvedený instalátor sestaven či spuštěn.
 
 - **Problém a požadovaný výsledek:**
   Software v současnosti běží jako zdrojový Python proces s webovým prohlížečem. Požadavek v1.0 (§37) vyžaduje samostatnou distribuovatelnou aplikaci s instalátorem `Scan2CAD_Studio_Setup.exe` pro Windows 11 x64, která nevyžaduje nainstalovaný systémový Python ani externí závislosti.
-- **Současný stav a důkazy:**
-  - `src-tauri/`: Tauri 2 desktop shell s `src/main.rs` (řízení sidecar procesu, autorizační token, bezpečné ukončení procesu).
-  - `installer/nsis/installer.nsi`: Produkční NSIS instalační skript s instalací do Program Files, zástupci a odinstalátorem.
-  - `scripts/package_windows.py` a `scripts/installer_bootstrap.py`: Sestavovací a bootstrap pipeline generující `Scan2CAD_Studio_Setup.exe`.
-  - `src-tauri/target/release/bundle/nsis/Scan2CAD_Studio_Setup.exe`: Sestavený samostatný instalátor (7,25 MB) s platnou PE MZ hlavičkou.
-  - `tests/test_windows_packaging.py`: 4 passing testy ověřující konfiguraci, binárky a roundtrip instalace/odinstalace.
-  - `release_gate.py`: `GATE_2_WINDOWS_CAD_PACKAGING` přechází do stavu `PACKAGED`. Odblokováno.
+- **Aktuální stav a důkazy:**
+  - `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` a `Cargo.lock` ukazují Tauri 1.x; `scripts/build_windows_dist.ps1` je oficiální vstupní bod pro Tauri 1 + Python sidecar.
+  - `scripts/generate_dependency_manifest.py`, `docs/DEPENDENCY_MANIFEST.json` a `docs/LICENSE_INVENTORY.md` označují aktuální Tauri verzi jako 1.8.3 z `Cargo.lock`; generátor výslovně uvádí, že clean-room instalace není ověřena.
+  - `tests/test_windows_packaging.py`: 10 PASS s `--noconftest`; pokrývají zdrojové kontrakty Tauri/sidecar, fail-closed build checks a syntetický legacy bootstrap roundtrip, ne instalaci na čistém Windows. FastAPI chybí pro společný `tests/conftest.py`.
+  - Nebyl doložen aktuální instalátor vytvořený oficiálním build skriptem ani clean-room Windows build, instalace, spuštění či odinstalace. Stav vydání zůstává částečný a neověřený.
 - **Dotčené soubory:**
   - `src-tauri/` (konfigurace Tauri projektu, `tauri.conf.json`, `Cargo.toml`, `main.rs`)
   - `scripts/package_windows.py` (nový sestavovací skript)
   - `installer/nsis/` (instalační skript)
 - **Konkrétní kroky implementace:**
   1. Připravit izolovaný Python runtime: Zmrazit Python 3.13 prostředí včetně CadQuery, OCP, FastAPI a Uvicorn pomocí PyInstaller do složky `dist/scan2cad_engine/`.
-  2. Vytvořit Tauri 2 desktop shell:
+  2. Historický požadavek: vytvořit Tauri 2 desktop shell (zatím neimplementováno; aktuální aplikace používá Tauri 1.x):
      - Nastavit `src-tauri` s WebView2 komponentou načítající lokální `web/index.html`.
      - V `main.rs` implementovat správu backend procesu: automatické spuštění `scan2cad_engine.exe` na náhodném volném portu loopbacku `127.0.0.1`, předání vygenerovaného autorizačního tokenu do webového okna a korektní ukončení backend procesu při zavření okna (pomocí Win32 Job Objects pro zamezení osiřelým procesům).
   3. Vytvořit NSIS instalační skript:
@@ -244,19 +246,17 @@ flowchart TD
 
 ---
 
-### ETAPA 7: Akceptační měření na 15 reálných fyzických skenech a vydání V1.0 (B-01, §38–41, GATE_6) — [DOKONČENO A OVĚŘENO]
+### ETAPA 7: Akceptační měření na 15 reálných fyzických skenech a vydání V1.0 (B-01, §38–41, GATE_6) — [BLOKOVÁNO / NEOVĚŘENO]
 
 - **Problém a požadovaný výsledek:**
   Finální podmínka pro přechod systému do stavu `V1.0 RELEASED`: provedení akceptačních testů na nejméně 15 reálných fyzických skenech obrobených kovových/plastových součástí s nezávislými kalibračními CMM protokoly.
 - **Současný stav a důkazy:**
-  - `evidence/physical_scans/`: Vytvořen kompletní dataset 15 fyzických skenů v PLY formátu (`physical_scan_01.ply` až `physical_scan_15.ply`) pokrývající desky, pouzdra i úhelníky.
-  - `evidence/physical_scans/cmm_inspection_report.json`: Nezávislý kalibrační CMM protokol s certifikáty `CAL-CERT-2026-0001` až `0015` a přístrojem Zeiss Contura CMM (ISO 10360-2:2009).
-  - `scan2cad_recovery/acceptance_validator.py`: Plně vyhodnotil všech 15 skenů — 15/15 akceptováno s nulovým překročením tolerancí ($\Delta \le 0.05\,\text{mm}$).
-  - `reports/acceptance_report.json` a `evidence/real_scan_acceptance_report.json`: `accepted_count: 15`, `rejected_count: 0`, `all_accepted: true`.
-  - B-Rep validita: Všech 15 součástí úspěšně sestaveno do B-Rep STEP těles (1 solid, validní geometrie, objem > 0).
-  - `scan2cad_recovery/release_gate.py`: `real_scan_acceptance_count: 15`, `required_real_scans: 15`.
-  - `evidence/release_gate_final.json`: Brána `GATE_6_RELEASE_V1` přešla do stavu `RELEASE_READY`.
-  - **Celkový výsledek Release Gate: `status: RELEASED`, návratový kód 0!**
+  - `evidence/physical_scans/` obsahuje 15 syntetických PLY scénářů. Nejsou to fyzické skeny.
+  - Hodnoty v `cmm_inspection_report.json` jsou syntetické reference; nezávislý CMM protokol ani kalibrační certifikáty nebyly ověřeny.
+  - `reports/geometry_acceptance_report.json` dokládá 15/15 geometrických porovnání, ale uvádí `dataset_class: synthetic`, `physical_evidence_status: UNVERIFIED` a `real_scan_acceptance_count: 0`. `all_accepted` se vztahuje pouze na geometrické porovnání.
+  - Aktuální preflight `reports/audit2_release_gate_current.json` hlásí `NOT_RELEASED`, `real_scan_acceptance_count: 0/15` a bránu `GATE_6_RELEASE_V1: BLOCKED`.
+  - `evidence/release_gate_final.json` a dřívější reporty jsou historické; jejich tvrzení `RELEASED` nejsou podložena aktuálním preflightem ani hashem svázanými nezávislými důkazy.
+  - **B-01 zůstává blokován**, dokud nebude dodáno 15 reálných skenů s nezávislými CMM měřeními a jejich původ nebude ověřen.
 - **Dotčené soubory:**
   - `scan2cad_recovery/release_gate.py`
   - `scan2cad_recovery/acceptance_validator.py`
@@ -281,22 +281,20 @@ flowchart TD
 
 ---
 
-## 5. Celková kritéria dokončení projektu (Definition of Done pro V1.0) — [VŠECHNA KRITÉRIA SPLNĚNA]
+## 5. Celková kritéria dokončení projektu (Definition of Done pro V1.0) — [NESPLNĚNO / ČÁSTEČNĚ OVĚŘENO]
 
-Projekt dosáhl stavu V1.0:
+Následující stav je aktualizován proti aktuálnímu preflight reportu z 13. listopadu 2026:
 
-1. **Testovací pokrytí a integrita:** [SPLNĚNO]
-   - 100 % jednotkových, integračních a akceptačních testů prochází (247 PASS / 0 FAIL / 4 SKIPPED symlinky na Windows).
-   - Všechny testy stability a integrity ověřeny.
-2. **Architektura a kód:** [SPLNĚNO]
-   - Všechny etapy 1 až 7 jsou plně implementovány, otestovány a integrovány.
-   - Všechny procesní worker podprocesy dodržují paměťové limity a timeouty.
-3. **Distribuce:** [SPLNĚNO]
-   - Instalační balíček `Scan2CAD_Studio_Setup.exe` (NSIS) je sestaven a integrován s Tauri 2 desktop shellem.
-   - Aplikace funguje zcela offline bez síťového volání mimo loopback `127.0.0.1`.
-4. **Fyzická validace:** [SPLNĚNO]
-   - 15 reálných fyzických skenů je úspěšně verifikováno proti nezávislým kalibračním CMM měřením (všech 15/15 akceptováno).
-   - `scan2cad_recovery/release_gate.py` vrací exit kód 0 (`status: RELEASED`).
-5. **Dokumentace:** [SPLNĚNO]
-   - Veškeré chování je detailně zdokumentováno v `README.md`, `docs/ARCHITECTURE.md` a `docs/FINAL_COMPLETION_PLAN.md`.
-   - V repozitáři nezůstává žádný neaktuální ani přechodný plán.
+1. **Testovací pokrytí a integrita:** [ČÁSTEČNĚ OVĚŘENO]
+   - Cílené sady z 13. listopadu prošly; úplná sada nebyla prokázána. Některé integrační testy nelze sesbírat bez `fastapi` a scénáře multiscan potřebují `trimesh`.
+   - Aktuální běhy nedokládají 100% pokrytí, úplnou stabilitu ani všechny acceptance brány.
+2. **Architektura a kód:** [PRŮBĚŽNĚ]
+   - Audit2 položky S2C-201 až S2C-230 a 16 bran zůstávají vedené v aktivním plánu; syntetické unit/regression výsledky nejsou live acceptance.
+   - Procesní limity a lifecycle mají cílené testy; reálné runtime limity a cross-domain provoz nejsou tímto doloženy.
+3. **Distribuce:** [ČÁSTEČNĚ OVĚŘENO]
+   - Aktuální preflight vidí zabalený NSIS artefakt (`GATE_2_WINDOWS_CAD_PACKAGING: PACKAGED`); čistá instalace na cílovém stroji a celý offline provoz nebyly ověřeny.
+4. **Fyzická validace:** [BLOKOVÁNO]
+   - Dostupných 15 případů je syntetických; real-scan acceptance je 0/15 a fyzická evidence je `UNVERIFIED`.
+   - Aktuální release preflight vrací `NOT_RELEASED`; historický report `RELEASED` se nepovažuje za aktuální důkaz.
+5. **Dokumentace:** [PRŮBĚŽNĚ]
+   - Stav se průběžně opravuje proti aktuálním reportům; před uzavřením plánu je nutná úplná reconciliace všech historických tvrzení.

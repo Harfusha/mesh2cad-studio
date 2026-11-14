@@ -23,16 +23,16 @@ def test_rotational_mesh_creates_reviewed_step_without_changing_source(tmp_path,
     assert review['status']=='REVIEW_REQUIRED' and review['added_face_count']==1
     assert review['mask_sha256'] and review['after_preview'] and review['unknown_regions']
     denied = mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision'],False,
-                                               mesh_mask_sha256=review['mask_sha256'])
+                                               mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
     assert denied['status']=='NEEDS_CONFIRMATION'
     mismatch = mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision'],True,
-                                                 mesh_mask_sha256='wrong')
+                                                 mesh_mask_sha256='wrong', proposal_sha256=preview['proposal_sha256'])
     assert mismatch['reason']=='MESH_REVIEW_MISMATCH' and not mismatch['candidate_created']
     changed = mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision'],True,
-        axis_origin=[1,0,0],mesh_mask_sha256=review['mask_sha256'])
+        axis_origin=[1,0,0],mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
     assert changed['reason']=='AXIS_CHANGE_REQUIRES_NEW_PREVIEW'
     result = mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision'],True,
-                                               mesh_mask_sha256=review['mask_sha256'])
+                                               mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
     assert result['candidate_created'] and result['validation']['status']=='OPEN_SURFACE'
     assert result['step_path'] and result['unknown_regions']
     with store.connect() as c:
@@ -44,7 +44,7 @@ def test_rotational_mesh_creates_reviewed_step_without_changing_source(tmp_path,
         assert lineage['engine']=='REVIEWED_ROTATIONAL_MESH'
     from fastapi.testclient import TestClient
     from scan2cad_recovery.api import create_app
-    with TestClient(create_app(tmp_path,token='T'*48),headers={'Authorization':'Bearer '+'T'*48}) as client:
+    with TestClient(create_app(tmp_path,token='T'*48),base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'T'*48}) as client:
         detail=client.get(f"/api/v1/projects/{project}/cad/candidates/{result['candidate_id']}")
         assert detail.status_code==200,detail.text
         assert detail.json()['validation']['status']=='OPEN_SURFACE'
@@ -66,7 +66,7 @@ def test_rotational_mesh_protected_source_invalidates_old_review(tmp_path,monkey
         excluded_regions=[{'center':center,'radius':.05}])
     assert not updated.get('mesh_review',{}).get('mask_sha256')
     result=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],updated['revision'],True,
-        mesh_mask_sha256=preview['mesh_review']['mask_sha256'])
+        mesh_mask_sha256=preview['mesh_review']['mask_sha256'], proposal_sha256=updated['proposal_sha256'])
     assert not result['candidate_created']
 
 
@@ -84,7 +84,7 @@ def test_rotational_subdivided_support_creates_reviewed_step(tmp_path,monkeypatc
     review=preview['mesh_review']
     assert review['requires_full_resolution'] and review['added_face_count']==1 and review['mask_sha256']
     result=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision'],True,
-                                             mesh_mask_sha256=review['mask_sha256'])
+                                             mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
     assert result['candidate_created'] and result['validation']['status']=='OPEN_SURFACE'
     assert result['step_path'] and result['unknown_regions']
 
@@ -106,7 +106,7 @@ def test_subdivided_support_after_reduction_cannot_be_confirmed(tmp_path,monkeyp
         gizmo='line',axis_origin=[0,0,0],axis_direction=[0,0,1])
     review=preview['mesh_review']
     assert review['reason']=='FULL_RESOLUTION_SUPPORT_REQUIRED' and review['mask_sha256'] is None
-    result=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision'],True)
+    result=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision'],True, proposal_sha256=preview['proposal_sha256'])
     assert not result['candidate_created']
 
 
@@ -139,7 +139,8 @@ def test_rotational_candidate_over_real_mcp_stdio(tmp_path, fixture):
                     'axis_origin':[0,0,0],'axis_direction':[0,0,1]})
                 assert preview['mesh_review']['requires_full_resolution']
                 args={'project_id':project,'workflow_id':preview['workflow_id'],'expected_revision':preview['revision'],
-                      'mesh_mask_sha256':preview['mesh_review']['mask_sha256']}
+                      'mesh_mask_sha256':preview['mesh_review']['mask_sha256'],
+                      'proposal_sha256':preview['proposal_sha256']}
                 assert (await call('scan_cleaning_confirm',{**args,'confirmed':False}))['status']=='NEEDS_CONFIRMATION'
                 result=await call('scan_cleaning_confirm',{**args,'confirmed':True})
                 assert result['candidate_created'] and result['validation']['status']=='OPEN_SURFACE'
@@ -187,15 +188,16 @@ def test_rotational_review_and_step_in_browser(tmp_path, monkeypatch, fixture):
             time.sleep(.1)
         else:pytest.fail('server did not start')
         with playwright.sync_playwright() as pw:
+            from test_browser_gui import wait_for_browser_condition
             browser=pw.chromium.launch(executable_path=chrome,headless=True)
             page=browser.new_page(accept_downloads=True);page.goto(base+'/studio/')
             page.locator('#advanced-tools-section > summary').click();page.locator('#refresh-projects').click()
             page.locator('#project-list').select_option(project)
-            page.wait_for_function("document.querySelector('#asset-list').options.length > 1")
+            wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#scan-cleaning-panel > summary').click()
             page.get_by_text('Pokračovat v rozpracovaném návrhu',exact=True).click()
             page.locator('#clean-history-refresh').click()
-            page.wait_for_function("document.querySelector('#clean-history').options.length > 1")
+            wait_for_browser_condition(page, "document.querySelector('#clean-history').options.length > 1")
             page.locator('#clean-history').select_option(proposal['workflow_id']);page.locator('#clean-history-load').click()
             page.locator('#clean-comparison').wait_for(state='visible',timeout=20000)
             assert page.locator('#clean-axis-gizmo').input_value()=='line'
@@ -205,7 +207,7 @@ def test_rotational_review_and_step_in_browser(tmp_path, monkeypatch, fixture):
             page.locator('#clean-show-after').click()
             page.locator('#clean-confirm-faces').check();page.locator('#clean-confirm').check()
             page.locator('#clean-accept').click()
-            page.wait_for_function("document.querySelector('#clean-download').textContent.includes('otevřený povrch')",timeout=30000)
+            wait_for_browser_condition(page, "document.querySelector('#clean-download').textContent.includes('otevřený povrch')",timeout=30000)
             with page.expect_download() as downloaded:page.locator('#clean-download a').click()
             step=tmp_path/'rotational-result.step';downloaded.value.save_as(step)
             import cadquery as cq

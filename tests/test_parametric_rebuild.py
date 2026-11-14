@@ -19,7 +19,7 @@ def prepared(fixture_client):
         'scale_mm_per_source_unit':1.,'reference_id':'independent-fixture-measurement',
         'user_confirmed':True})
     assert scale.status_code==200,scale.text
-    proposal=c.post(base+'/analyze',json={'expected_revision':2,'asset_id':aid})
+    proposal=c.post(base+'/analyze',json={'expected_revision':2,'asset_id':aid,'family':'PLATE_FOUR_HOLES'})
     assert proposal.status_code==201,proposal.text
     doc=proposal.json()
     built=c.post(base+'/cad/build',json={'expected_revision':3,'asset_id':aid,
@@ -93,7 +93,7 @@ def test_parent_remains_accessible_and_multi_generation_lineage_is_persistent(fi
     child=second.json()['candidate_id']
     assert len(c.get(base+'/cad/candidates').json())==3
     project2=create_app(root,token='R'*40)
-    with TestClient(project2,headers={'Authorization':'Bearer '+'R'*40}) as again:
+    with TestClient(project2,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'R'*40}) as again:
         assert again.get(base).json()['revision']==6
         root_info=again.get(base+'/cad/candidates/'+parent_id).json()['cad_ir']
         assert root_info['parameters']['thickness']['value']==pytest.approx(5)

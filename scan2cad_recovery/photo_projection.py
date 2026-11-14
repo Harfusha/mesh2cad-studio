@@ -1,0 +1,456 @@
+"""Conservative, read-only projection of photo regions onto observed mesh faces."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+
+_MIN_CONFIDENCE = 0.7
+_MAX_ANNOTATIONS = 64
+_MAX_FACES = 2_000_000
+_MAX_IMAGE_DIMENSION = 16_000
+_MAX_OUTPUT_FACES_PER_REGION = 10_000
+_FACE_CHUNK_SIZE = 100_000
+_DEPTH_TILE_PIXELS = 16
+
+
+def _valid_projection_inputs(vertices, faces, pose, image_width, image_height):
+    try:
+        points = np.asarray(vertices, dtype=np.float64)
+        triangles = np.asarray(faces)
+    except (TypeError, ValueError):
+        raise ValueError("INVALID_PHOTO_PROJECTION_MESH") from None
+
+    if (points.ndim != 2 or points.shape[1] != 3 or not len(points)
+            or not np.isfinite(points).all()):
+        raise ValueError("INVALID_PHOTO_PROJECTION_VERTICES")
+    if (triangles.ndim != 2 or triangles.shape[1] != 3 or not len(triangles)
+            or not np.issubdtype(triangles.dtype, np.integer)
+            or len(triangles) > _MAX_FACES
+            or triangles.min() < 0 or triangles.max() >= len(points)):
+        raise ValueError("INVALID_PHOTO_PROJECTION_FACES")
+    if (isinstance(image_width, bool) or isinstance(image_height, bool)
+            or not isinstance(image_width, int) or not isinstance(image_height, int)
+            or not 1 <= image_width <= _MAX_IMAGE_DIMENSION
+            or not 1 <= image_height <= _MAX_IMAGE_DIMENSION):
+        raise ValueError("INVALID_PHOTO_PROJECTION_IMAGE_SIZE")
+    if not isinstance(pose, dict):
+        raise ValueError("INVALID_PHOTO_CAMERA_POSE")
+    try:
+        projection = np.asarray(pose.get("projection_matrix"), dtype=np.float64)
+        rotation = np.asarray(pose.get("rotation_world_to_camera"), dtype=np.float64)
+        translation = np.asarray(pose.get("translation_world_to_camera_mm"), dtype=np.float64)
+        confidence = pose.get("confidence")
+    except (TypeError, ValueError):
+        raise ValueError("INVALID_PHOTO_CAMERA_POSE") from None
+    if (projection.shape != (3, 4) or rotation.shape != (3, 3) or translation.shape != (3,)
+            or not np.isfinite(projection).all() or not np.isfinite(rotation).all()
+            or not np.isfinite(translation).all()
+            or not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5, rtol=0)
+            or not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-5, rtol=0)
+            or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+            or not math.isfinite(float(confidence)) or not 0.0 <= float(confidence) <= 1.0):
+        raise ValueError("INVALID_PHOTO_CAMERA_POSE")
+    return points, triangles.astype(np.int64, copy=False), projection, rotation, translation
+
+
+def _project_face_centroids(vertices, faces, projection, rotation, translation):
+    count = len(faces)
+    uv = np.full((count, 2), np.nan, dtype=np.float64)
+    depth = np.full(count, np.nan, dtype=np.float64)
+    valid = np.zeros(count, dtype=bool)
+    for start in range(0, count, _FACE_CHUNK_SIZE):
+        end = min(count, start + _FACE_CHUNK_SIZE)
+        centers = vertices[faces[start:end]].mean(axis=1)
+        camera = (rotation @ centers.T).T + translation
+        projected = (projection @ np.column_stack((centers, np.ones(len(centers)))).T).T
+        denominator = projected[:, 2]
+        good = (np.isfinite(camera).all(axis=1) & np.isfinite(projected).all(axis=1)
+                & (camera[:, 2] > 1e-9) & (np.abs(denominator) > 1e-12))
+        rows = np.flatnonzero(good)
+        if len(rows):
+            uv[start + rows] = projected[rows, :2] / denominator[rows, None]
+            depth[start + rows] = camera[rows, 2]
+            valid[start + rows] = np.isfinite(uv[start + rows]).all(axis=1)
+    return uv, depth, valid
+
+
+def _inside_polygon(points, polygon):
+    x, y = points[:, 0], points[:, 1]
+    inside = np.zeros(len(points), dtype=bool)
+    previous = polygon[-1]
+    for current in polygon:
+        x1, y1 = current
+        x2, y2 = previous
+        crosses = (y1 > y) != (y2 > y)
+        intersection = (x2 - x1) * (y - y1) / (y2 - y1 + 1e-300) + x1
+        inside ^= crosses & (x < intersection)
+        previous = current
+    return inside
+
+
+def _neighbor_grid(grid, *, operation):
+    height, width = grid.shape
+    if operation == "minimum":
+        result = np.full_like(grid, np.inf)
+        reducer = np.minimum
+    else:
+        result = np.zeros_like(grid)
+        reducer = np.add
+    for dy in (-1, 0, 1):
+        target_y = slice(max(0, -dy), min(height, height - dy))
+        source_y = slice(max(0, dy), min(height, height + dy))
+        for dx in (-1, 0, 1):
+            target_x = slice(max(0, -dx), min(width, width - dx))
+            source_x = slice(max(0, dx), min(width, width + dx))
+            reducer(result[target_y, target_x], grid[source_y, source_x],
+                    out=result[target_y, target_x])
+    return result
+
+
+def _annotation_polygon(annotation):
+    from .photo_annotations import validate_photo_annotation
+
+    if not isinstance(annotation, dict):
+        raise ValueError("INVALID_PHOTO_PROJECTION_ANNOTATION")
+    polygon = annotation.get("polygon")
+    if isinstance(polygon, (list, tuple)) and polygon and all(
+            isinstance(point, dict) and set(point) == {"x", "y"} for point in polygon):
+        polygon = [[point["x"], point["y"]] for point in polygon]
+    normalized = validate_photo_annotation(
+        annotation.get("region_type"), polygon, annotation.get("note", ""),
+    )
+    return normalized["region_type"], np.asarray(
+        [[point["x"], point["y"]] for point in normalized["polygon"]], dtype=np.float64,
+    )
+
+
+def propose_photo_region_projection(
+    vertices,
+    faces,
+    annotations,
+    pose,
+    *,
+    image_width: int,
+    image_height: int,
+) -> dict:
+    """Return review-only face IDs visible inside annotated photo regions.
+
+    A coarse depth grid deliberately errs toward hiding/uncertainty. It never edits
+    vertices, faces, annotations, scan assets, or candidate history.
+    """
+    points, triangles, projection, rotation, translation = _valid_projection_inputs(
+        vertices, faces, pose, image_width, image_height,
+    )
+    if not isinstance(annotations, (list, tuple)) or len(annotations) > _MAX_ANNOTATIONS:
+        raise ValueError("INVALID_PHOTO_PROJECTION_ANNOTATIONS")
+    if (pose.get("status") != "READY_FOR_REVIEW"
+            or float(pose["confidence"]) < _MIN_CONFIDENCE):
+        return {
+            "status": "NEEDS_POSE_REVIEW",
+            "regions": [],
+            "geometry_changed": False,
+            "needs_user_confirmation": True,
+            "unknown_regions": len(annotations),
+        }
+
+    normalized_annotations = [
+        (annotation, *_annotation_polygon(annotation)) for annotation in annotations
+    ]
+    face_uv, depth, projectable = _project_face_centroids(
+        points, triangles, projection, rotation, translation,
+    )
+    in_image = (projectable & (face_uv[:, 0] >= 0.0) & (face_uv[:, 0] <= 1.0)
+                & (face_uv[:, 1] >= 0.0) & (face_uv[:, 1] <= 1.0))
+    grid_width = (image_width + _DEPTH_TILE_PIXELS - 1) // _DEPTH_TILE_PIXELS
+    grid_height = (image_height + _DEPTH_TILE_PIXELS - 1) // _DEPTH_TILE_PIXELS
+    cell_count = grid_width * grid_height
+    if cell_count > 1_000_000:
+        raise ValueError("PHOTO_PROJECTION_GRID_TOO_LARGE")
+    cell = np.full(len(faces), -1, dtype=np.int64)
+    if np.any(in_image):
+        pixel_x = np.minimum((face_uv[in_image, 0] * image_width).astype(np.int64), image_width - 1)
+        pixel_y = np.minimum((face_uv[in_image, 1] * image_height).astype(np.int64), image_height - 1)
+        cell[in_image] = (pixel_y // _DEPTH_TILE_PIXELS) * grid_width + pixel_x // _DEPTH_TILE_PIXELS
+    z_min = np.full(cell_count, np.inf, dtype=np.float64)
+    np.minimum.at(z_min, cell[in_image], depth[in_image])
+    z_min_neighborhood = _neighbor_grid(
+        z_min.reshape(grid_height, grid_width), operation="minimum",
+    ).reshape(-1)
+    visible_count = np.zeros(cell_count, dtype=np.int32)
+    depth_tolerance = np.maximum(1e-4, z_min_neighborhood * 1e-4)
+    safe_cell = np.maximum(cell, 0)
+    near = in_image & (depth <= z_min_neighborhood[safe_cell] + depth_tolerance[safe_cell])
+    np.add.at(visible_count, cell[near], 1)
+    visible_count_neighborhood = _neighbor_grid(
+        visible_count.reshape(grid_height, grid_width), operation="sum",
+    ).reshape(-1)
+
+    regions = []
+    for annotation, region_type, polygon in normalized_annotations:
+        inside = in_image & _inside_polygon(face_uv, polygon)
+        candidate_indices = np.flatnonzero(inside)
+        candidate_cells = cell[candidate_indices]
+        nearest = z_min_neighborhood[candidate_cells]
+        tolerance = np.maximum(1e-4, nearest * 1e-4)
+        visible = depth[candidate_indices] <= nearest + tolerance
+        tied = visible & (visible_count_neighborhood[candidate_cells] > 1)
+        occluded = ~visible
+        safe_indices = candidate_indices[visible & ~tied]
+        uncertain_indices = candidate_indices[tied]
+        hidden_indices = candidate_indices[occluded]
+        regions.append({
+            "annotation_id": annotation.get("annotation_id"),
+            "region_type": region_type,
+            "visible_face_indices": safe_indices[:_MAX_OUTPUT_FACES_PER_REGION].tolist(),
+            "visible_face_count": int(len(safe_indices)),
+            "visible_indices_truncated": len(safe_indices) > _MAX_OUTPUT_FACES_PER_REGION,
+            "ambiguous_face_indices": uncertain_indices[:_MAX_OUTPUT_FACES_PER_REGION].tolist(),
+            "ambiguous_face_count": int(len(uncertain_indices)),
+            "occluded_face_indices": hidden_indices[:_MAX_OUTPUT_FACES_PER_REGION].tolist(),
+            "occluded_face_count": int(len(hidden_indices)),
+            "unprojectable_face_count": int(np.count_nonzero(~projectable)),
+            "outside_image_face_count": int(np.count_nonzero(projectable & ~in_image)),
+            "confidence": float(pose["confidence"]),
+            "visibility_method": "COARSE_FACE_CENTROID_DEPTH_GRID",
+            "visibility_is_approximate": True,
+            "coverage_status": "OBSERVED_FACE_CENTROIDS_ONLY",
+            "unobserved_polygon_area_is_unknown": True,
+        })
+    return {
+        "status": "READY_FOR_REVIEW",
+        "regions": regions,
+        "confidence": float(pose["confidence"]),
+        "unknown_regions": len(regions),
+        "unprojectable_face_count": int(np.count_nonzero(~projectable)),
+        "outside_image_face_count": int(np.count_nonzero(projectable & ~in_image)),
+        "geometry_changed": False,
+        "needs_user_confirmation": True,
+        "limitations": [
+            "Projekce vychází z odhadnuté kamery bez korekce zkreslení objektivu.",
+            "Viditelnost je přibližná a vyhodnocuje středy trojúhelníků v hrubé hloubkové mřížce.",
+            "Návrh označuje jen pozorované plochy; zakryté a nepromítnutelné plochy zůstávají neznámé.",
+            "Geometrie se nezměnila; před navazující úpravou musí uživatel návrh potvrdit.",
+        ],
+    }
+
+
+def propose_project_photo_regions(
+    store,
+    project_id: str,
+    photo_id: str,
+    *,
+    expected_revision: int,
+    asset_id: str | None = None,
+    registration_workflow_id: str | None = None,
+) -> dict:
+    """Project saved photo regions onto verified project meshes without mutation."""
+    import io
+    import trimesh
+
+    from .photo_annotations import list_photo_annotations
+    from .photo_pose import _validated_rigid_transform, estimate_project_photo_pose
+    from .store import Conflict
+
+    if (isinstance(expected_revision, bool) or not isinstance(expected_revision, int)
+            or expected_revision < 0):
+        raise ValueError("INVALID_PROJECT_REVISION")
+    with store.connect() as connection:
+        store.check(connection, project_id, expected_revision)
+        photo = connection.execute(
+            "SELECT id,relative_path,sha256,width,height FROM reference_photos "
+            "WHERE id=? AND project_id=?", (photo_id, project_id),
+        ).fetchone()
+    if photo is None:
+        raise KeyError("REFERENCE_PHOTO_NOT_FOUND")
+
+    pose = estimate_project_photo_pose(
+        store, project_id, photo_id, expected_revision=expected_revision,
+        asset_id=asset_id, registration_workflow_id=registration_workflow_id,
+    )
+    if (pose.get("status") != "READY_FOR_REVIEW"
+            or isinstance(pose.get("confidence"), bool)
+            or not isinstance(pose.get("confidence"), (int, float))
+            or not math.isfinite(float(pose["confidence"]))
+            or float(pose["confidence"]) < _MIN_CONFIDENCE):
+        return {
+            "status": pose.get("status", "NEEDS_POSE_REVIEW"),
+            "question": pose.get("question") or "Zkontrolujte polohu kamery a označené body.",
+            "project_id": project_id,
+            "photo_id": photo_id,
+            "geometry_changed": False,
+            "candidate_created": False,
+        }
+    if (pose.get("project_id") != project_id or pose.get("photo_id") != photo_id
+            or pose.get("project_revision") != expected_revision
+            or pose.get("photo_sha256") != photo["sha256"]):
+        raise Conflict("PHOTO_PROJECTION_BINDING_CHANGED")
+
+    source_docs = pose.get("source_assets")
+    if not isinstance(source_docs, list) or not source_docs or len(source_docs) > _MAX_ANNOTATIONS:
+        return {
+            "status": "NEEDS_ASSET_BINDING",
+            "question": "Přiřaďte kameru k ověřeným scanům.",
+            "project_id": project_id,
+            "photo_id": photo_id,
+            "geometry_changed": False,
+            "candidate_created": False,
+        }
+    annotations = list_photo_annotations(store, project_id, photo_id)
+    annotated_asset_ids = {
+        item.get("geometry_link", {}).get("asset_id")
+        for item in annotations if item.get("scan_correspondences")
+    }
+    source_asset_ids = [item.get("asset_id") for item in source_docs]
+    if (any(not isinstance(item, str) or not item for item in source_asset_ids)
+            or len(set(source_asset_ids)) != len(source_asset_ids)
+            or not set(source_asset_ids).issubset(annotated_asset_ids)):
+        raise Conflict("PHOTO_PROJECTION_ASSET_BINDING_INVALID")
+
+    vertices_by_asset = []
+    faces_by_asset = []
+    verified_sources = []
+    source_face_ranges = []
+    face_offset = 0
+    total_faces = 0
+    asset_bindings = {}
+    with store.connect() as connection:
+        store.check(connection, project_id, expected_revision)
+        for source in source_docs:
+            current_asset_id = source["asset_id"]
+            asset = connection.execute(
+                "SELECT a.id,a.kind,a.relative_path,a.sha256,c.scale,c.reference_id,c.created_at,c.evidence_json "
+                "FROM assets a JOIN calibrations c ON c.asset_id=a.id AND c.project_id=a.project_id "
+                "WHERE a.id=? AND a.project_id=?", (current_asset_id, project_id),
+            ).fetchone()
+            binding = source.get("calibration_binding")
+            if (asset is None or not isinstance(binding, dict)
+                    or asset["sha256"] != source.get("sha256")
+                    or binding.get("calibration_reference") != asset["reference_id"]
+                    or binding.get("calibration_created_at") != asset["created_at"]
+                    or isinstance(binding.get("scale_mm_per_source_unit"), bool)
+                    or not isinstance(binding.get("scale_mm_per_source_unit"), (int, float))
+                    or not math.isclose(float(binding["scale_mm_per_source_unit"]), float(asset["scale"]),
+                                        rel_tol=1e-12, abs_tol=1e-12)):
+                raise Conflict("PHOTO_PROJECTION_SCAN_BINDING_CHANGED")
+            if asset["kind"] not in {"stl", "obj", "ply"}:
+                return {
+                    "status": "TRIANGLE_MESH_REQUIRED",
+                    "project_id": project_id,
+                    "photo_id": photo_id,
+                    "asset_id": current_asset_id,
+                    "geometry_changed": False,
+                    "candidate_created": False,
+                }
+            raw = store.read_checked(project_id, asset["relative_path"], asset["sha256"])
+            try:
+                mesh = trimesh.load(
+                    io.BytesIO(raw), file_type=asset["kind"], force="mesh", process=False,
+                )
+            except Exception as exc:
+                return {
+                    "status": "MESH_READ_FAILED",
+                    "project_id": project_id,
+                    "photo_id": photo_id,
+                    "asset_id": current_asset_id,
+                    "reason": type(exc).__name__,
+                    "geometry_changed": False,
+                    "candidate_created": False,
+                }
+            if (not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0
+                    or len(mesh.faces) > _MAX_FACES):
+                return {
+                    "status": "TRIANGLE_MESH_REQUIRED",
+                    "project_id": project_id,
+                    "photo_id": photo_id,
+                    "asset_id": current_asset_id,
+                    "geometry_changed": False,
+                    "candidate_created": False,
+                }
+            scale = float(asset["scale"])
+            source_vertices = np.asarray(mesh.vertices, dtype=np.float64) * scale
+            transform = source.get("transform_to_world_4x4")
+            if transform is not None:
+                matrix = _validated_rigid_transform(transform)
+                if matrix is None:
+                    raise Conflict("PHOTO_PROJECTION_TRANSFORM_INVALID")
+                homogeneous = np.column_stack((source_vertices, np.ones(len(source_vertices))))
+                source_vertices = (matrix @ homogeneous.T).T[:, :3]
+            source_faces = np.asarray(mesh.faces, dtype=np.int64)
+            total_faces += len(source_faces)
+            if total_faces > _MAX_FACES:
+                return {
+                    "status": "TOO_COMPLEX",
+                    "project_id": project_id,
+                    "photo_id": photo_id,
+                    "source_face_count": total_faces,
+                    "geometry_changed": False,
+                    "candidate_created": False,
+                }
+            vertices_by_asset.append(source_vertices)
+            faces_by_asset.append(source_faces + face_offset)
+            source_face_ranges.append({
+                "asset_id": current_asset_id,
+                "sha256": asset["sha256"],
+                "face_start": face_offset,
+                "face_end_exclusive": face_offset + len(source_faces),
+                "face_count": len(source_faces),
+            })
+            face_offset += len(source_vertices)
+            verified_sources.append({
+                "asset_id": current_asset_id,
+                "sha256": asset["sha256"],
+                "scale_mm_per_source_unit": scale,
+                "transform_to_world_4x4": transform,
+            })
+            asset_bindings[current_asset_id] = asset
+
+    selected_annotations = [
+        item for item in annotations
+        if item.get("geometry_link", {}).get("asset_id") in asset_bindings
+    ]
+    result = propose_photo_region_projection(
+        np.concatenate(vertices_by_asset, axis=0),
+        np.concatenate(faces_by_asset, axis=0),
+        selected_annotations,
+        pose,
+        image_width=int(photo["width"]),
+        image_height=int(photo["height"]),
+    )
+    with store.connect() as connection:
+        store.check(connection, project_id, expected_revision)
+        current_photo = connection.execute(
+            "SELECT sha256 FROM reference_photos WHERE id=? AND project_id=?",
+            (photo_id, project_id),
+        ).fetchone()
+        if current_photo is None or current_photo["sha256"] != photo["sha256"]:
+            raise Conflict("PHOTO_PROJECTION_BINDING_CHANGED")
+        for source in verified_sources:
+            current_asset = connection.execute(
+                "SELECT sha256 FROM assets WHERE id=? AND project_id=?",
+                (source["asset_id"], project_id),
+            ).fetchone()
+            if current_asset is None or current_asset["sha256"] != source["sha256"]:
+                raise Conflict("PHOTO_PROJECTION_SCAN_BINDING_CHANGED")
+    store.verify_checked(project_id, photo["relative_path"], photo["sha256"])
+    for source in verified_sources:
+        asset = asset_bindings[source["asset_id"]]
+        store.verify_checked(project_id, asset["relative_path"], source["sha256"])
+    return {
+        **result,
+        "project_id": project_id,
+        "project_revision": expected_revision,
+        "photo_id": photo_id,
+        "photo_sha256": photo["sha256"],
+        "coordinate_frame": pose.get("coordinate_frame"),
+        "registration_workflow_id": registration_workflow_id,
+        "registration_confidence_estimate": pose.get("registration_confidence_estimate"),
+        "source_assets": verified_sources,
+        "source_face_ranges": source_face_ranges,
+        "pose_confidence": float(pose["confidence"]),
+        "geometry_changed": False,
+        "candidate_created": False,
+        "requires_user_confirmation": True,
+    }

@@ -20,11 +20,16 @@ def prepare(client):
     base=f'/api/v1/projects/{pid}'
     assert client.post(base+'/calibrate',json={'asset_id':asset,'expected_revision':1,
       'scale_mm_per_source_unit':1.,'reference_id':'measured-reference','user_confirmed':True}).status_code==200
-    draft=client.post(base+'/analyze',json={'asset_id':asset,'expected_revision':2})
-    assert draft.status_code==201,draft.text
-    measured=draft.json()
-    cad=client.post(base+'/cad/build',json={'asset_id':asset,'expected_revision':3,
-        'proposal_id':measured['proposal_id'],'user_confirmed':True,**measured['parameters']})
+    proposal=client.post(base+'/design-around/propose',json={'asset_id':asset,'expected_revision':2,
+        'reference_frame_confirmed':True,'clearance_mm':.3,'wall_mm':4.,
+        'guard_height_mm':8.,'hole_diameter_mm':2.,'assembly_travel_mm':25.,
+        'assembly_direction':'APPROACH_NEG_Z','forbidden_volumes':[]})
+    assert proposal.status_code==201,proposal.text
+    proposed=proposal.json()
+    cad=client.post(base+'/design-around/build',json={'asset_id':asset,'expected_revision':3,
+        'design_proposal_id':proposed['design_proposal_id'],
+        'mounting_points':proposed['suggested_mounting_points'],
+        'user_confirmed':True,'acknowledge_incomplete_scan':True})
     assert cad.status_code==201,cad.text
     return pid,asset,cad.json()
 
@@ -42,7 +47,7 @@ def test_create_verify_restore_and_reopen_with_actual_cad(fixture_client,tmp_pat
     assert not (new/'staging').exists()
     assert audit_workspace(new)['status']=='PASS'
     app=create_app(new,token='Z'*48)
-    with TestClient(app,headers={'Authorization':'Bearer '+'Z'*48}) as c:
+    with TestClient(app,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'Z'*48}) as c:
         assert c.get(f'/api/v1/projects/{pid}').json()['revision']==4
         for item in cad['artifacts'].values():
             r=c.get(item['url'])
@@ -50,6 +55,38 @@ def test_create_verify_restore_and_reopen_with_actual_cad(fixture_client,tmp_pat
             assert hashlib.sha256(r.content).hexdigest()==item['sha256']
         assert c.get(f'/api/v1/projects/{pid}/events').status_code==200
     assert verify(pack)['projects']==1
+
+
+def test_new_unencrypted_backup_uses_versioned_manifest_and_roundtrips(fixture_client,tmp_path):
+    from scan2cad_recovery.workspace_backup import FORMAT_V2
+    client,root=fixture_client
+    project_and_import(client)
+    pack=tmp_path/'versioned.s2cbak';destination=tmp_path/'versioned-restore'
+    record=create(root,pack)
+    with zipfile.ZipFile(pack) as archive:
+        manifest=json.loads(archive.read('manifest.json'))
+    assert record['format']==FORMAT_V2
+    assert manifest['format']==FORMAT_V2
+    assert manifest['schema_version']==2
+    assert verify(pack)['format']==FORMAT_V2
+    assert restore(pack,destination)['format']==FORMAT_V2
+
+
+def test_versioned_manifest_rejects_invalid_schema_version(fixture_client,tmp_path):
+    client,root=fixture_client
+    project_and_import(client)
+    pack=tmp_path/'versioned.s2cbak';invalid=tmp_path/'invalid-schema.s2cbak'
+    create(root,pack)
+    with zipfile.ZipFile(pack) as source:
+        entries={name:source.read(name) for name in source.namelist()}
+    manifest=json.loads(entries['manifest.json'])
+    manifest['schema_version']=1
+    entries['manifest.json']=json.dumps(manifest).encode()
+    with zipfile.ZipFile(invalid,'w') as archive:
+        for name,content in entries.items():
+            archive.writestr(name,content)
+    with pytest.raises(BackupError,match='INVALID_MANIFEST_SCHEMA_VERSION'):
+        verify(invalid)
 
 
 def test_backup_contains_all_design_around_assets_and_lineage(fixture_client,tmp_path):
@@ -71,7 +108,7 @@ def test_backup_contains_all_design_around_assets_and_lineage(fixture_client,tmp
     assert restore(target,dest)['status']=='RESTORED'
     assert audit_workspace(dest)['status']=='PASS'
     app=create_app(dest,token='U'*48)
-    with TestClient(app,headers={'Authorization':'Bearer '+'U'*48}) as client:
+    with TestClient(app,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'U'*48}) as client:
         for item in built.json()['artifacts'].values():
             r=client.get(item['url']);assert r.status_code==200
             assert hashlib.sha256(r.content).hexdigest()==item['sha256']
@@ -225,13 +262,13 @@ def test_encrypted_backup_roundtrip_and_fail_closed_validation(fixture_client, t
     # Create encrypted archive
     record = create(root, enc_pack, passphrase=key_phrase)
     assert record['status'] == 'CREATED'
-    assert record['format'] == 'S2C-WORKSPACE/1-ENC'
+    assert record['format'] == 'S2C-WORKSPACE/2-ENC'
     assert record['encrypted'] is True
     assert record['projects'] == 1
 
     # Verify not readable by standard zipfile
     raw_content = enc_pack.read_bytes()
-    assert raw_content.startswith(b'S2C-WORKSPACE/1-ENC\n')
+    assert raw_content.startswith(b'S2C-WORKSPACE/2-ENC\n')
     assert not raw_content.startswith(b'PK')
     with pytest.raises(zipfile.BadZipFile):
         with zipfile.ZipFile(enc_pack) as z:
@@ -248,7 +285,7 @@ def test_encrypted_backup_roundtrip_and_fail_closed_validation(fixture_client, t
     # Verify with correct passphrase -> succeeds
     v = verify(enc_pack, passphrase=key_phrase)
     assert v['status'] == 'VERIFIED'
-    assert v['format'] == 'S2C-WORKSPACE/1-ENC'
+    assert v['format'] == 'S2C-WORKSPACE/2-ENC'
     assert v['encrypted'] is True
     assert v['projects'] == 1
 
@@ -267,7 +304,7 @@ def test_encrypted_backup_roundtrip_and_fail_closed_validation(fixture_client, t
     good_dest = tmp_path / 'good_restored'
     r = restore(enc_pack, good_dest, passphrase=key_phrase)
     assert r['status'] == 'RESTORED'
-    assert r['format'] == 'S2C-WORKSPACE/1-ENC'
+    assert r['format'] == 'S2C-WORKSPACE/2-ENC'
     assert r['encrypted'] is True
     assert audit_workspace(good_dest)['status'] == 'PASS'
 

@@ -10,6 +10,8 @@ from .store import Conflict, ident, utc
 
 _REGION_TYPES = {"target_part", "fixture", "intentional_feature", "unknown"}
 _MAX_POLYGON_POINTS = 128
+_MIN_SCAN_CORRESPONDENCES = 6
+_MAX_SCAN_CORRESPONDENCES = 64
 _MAX_NOTE_LENGTH = 500
 _EPSILON = 1e-10
 
@@ -85,8 +87,48 @@ def _validate_polygon(polygon):
     return points
 
 
-def validate_photo_annotation(region_type, polygon, note=""):
-    """Normalize one user-drawn image region without claiming 3D correspondence."""
+def _validate_scan_correspondences(correspondences):
+    if correspondences is None:
+        return []
+    if not isinstance(correspondences, (list, tuple)):
+        raise ValueError("INVALID_PHOTO_CORRESPONDENCES")
+    if len(correspondences) < _MIN_SCAN_CORRESPONDENCES:
+        raise ValueError("PHOTO_CORRESPONDENCES_INSUFFICIENT")
+    if len(correspondences) > _MAX_SCAN_CORRESPONDENCES:
+        raise ValueError("PHOTO_CORRESPONDENCES_TOO_MANY")
+
+    normalized = []
+    image_points = set()
+    scan_points = set()
+    for item in correspondences:
+        if not isinstance(item, dict) or set(item) != {"image_point", "scan_point_mm"}:
+            raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
+        image_point = item["image_point"]
+        scan_point = item["scan_point_mm"]
+        if not isinstance(image_point, (list, tuple)) or len(image_point) != 2:
+            raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
+        if not isinstance(scan_point, (list, tuple)) or len(scan_point) != 3:
+            raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
+        values = (*image_point, *scan_point)
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
+            raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
+        image_x, image_y, scan_x, scan_y, scan_z = map(float, values)
+        if not all(math.isfinite(value) for value in (image_x, image_y, scan_x, scan_y, scan_z)):
+            raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
+        if not (0.0 <= image_x <= 1.0 and 0.0 <= image_y <= 1.0):
+            raise ValueError("PHOTO_CORRESPONDENCE_COORDINATE_OUT_OF_RANGE")
+        image_key = (image_x, image_y)
+        scan_key = (scan_x, scan_y, scan_z)
+        if image_key in image_points or scan_key in scan_points:
+            raise ValueError("DUPLICATE_PHOTO_CORRESPONDENCE")
+        image_points.add(image_key)
+        scan_points.add(scan_key)
+        normalized.append({"image_point": list(image_key), "scan_point_mm": list(scan_key)})
+    return normalized
+
+
+def validate_photo_annotation(region_type, polygon, note="", scan_correspondences=None):
+    """Normalize an image region and optional explicit 2D-to-scan tie points."""
     if not isinstance(region_type, str) or region_type not in _REGION_TYPES:
         raise ValueError("INVALID_PHOTO_REGION_TYPE")
     if not isinstance(note, str):
@@ -96,6 +138,7 @@ def validate_photo_annotation(region_type, polygon, note=""):
         raise ValueError("PHOTO_ANNOTATION_NOTE_TOO_LONG")
 
     points = _validate_polygon(polygon)
+    correspondences = _validate_scan_correspondences(scan_correspondences)
     return {
         "region_type": region_type,
         "polygon": [{"x": x, "y": y} for x, y in points],
@@ -103,14 +146,23 @@ def validate_photo_annotation(region_type, polygon, note=""):
         "coordinate_space": "NORMALIZED_IMAGE",
         "image_only": True,
         "projection_status": "NOT_REGISTERED",
+        "scan_correspondences": correspondences,
+        "geometry_link_status": "PENDING_CAMERA_POSE" if correspondences else "NOT_LINKED",
     }
 
 
-def create_photo_annotation(store, project_id, photo_id, expected_revision, region_type, polygon, note=""):
+def create_photo_annotation(
+    store, project_id, photo_id, expected_revision, region_type, polygon, note="", *,
+    scan_correspondences=None, asset_id=None,
+):
     """Persist one immutable annotation after project and revision checks."""
     if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:
         raise ValueError("INVALID_PROJECT_REVISION")
-    normalized = validate_photo_annotation(region_type, polygon, note)
+    normalized = validate_photo_annotation(region_type, polygon, note, scan_correspondences)
+    if normalized["scan_correspondences"] and (not isinstance(asset_id, str) or not asset_id.strip()):
+        raise ValueError("PHOTO_ASSET_REQUIRED_FOR_CORRESPONDENCES")
+    if not normalized["scan_correspondences"] and asset_id is not None:
+        raise ValueError("PHOTO_ASSET_WITHOUT_CORRESPONDENCES")
     annotation_id = ident("pann")
     created_at = utc()
     with store.transaction() as connection:
@@ -121,7 +173,29 @@ def create_photo_annotation(store, project_id, photo_id, expected_revision, regi
         ).fetchone()
         if photo is None:
             raise KeyError("REFERENCE_PHOTO_NOT_FOUND")
+        if asset_id is not None:
+            asset = connection.execute(
+                "SELECT id,sha256 FROM assets WHERE id=? AND project_id=?", (asset_id, project_id)
+            ).fetchone()
+            if asset is None:
+                raise KeyError("PHOTO_ASSET_NOT_FOUND")
+            calibration = connection.execute(
+                "SELECT scale,reference_id,created_at FROM calibrations WHERE asset_id=? AND project_id=?",
+                (asset_id, project_id),
+            ).fetchone()
+            if calibration is None:
+                raise ValueError("PHOTO_ASSET_SCALE_UNVERIFIED")
         revision = expected_revision + 1
+        if asset_id is not None:
+            normalized["geometry_link"] = {
+                "asset_id": asset_id,
+                "asset_sha256": asset["sha256"],
+                "scale_mm_per_source_unit": float(calibration["scale"]),
+                "calibration_reference": calibration["reference_id"],
+                "calibration_created_at": calibration["created_at"],
+                "status": "PENDING_CAMERA_POSE",
+                "projection_status": "NOT_REGISTERED",
+            }
         document = {
             "annotation_id": annotation_id,
             "project_id": project_id,
@@ -140,6 +214,8 @@ def create_photo_annotation(store, project_id, photo_id, expected_revision, regi
             "annotation_id": annotation_id,
             "photo_id": photo_id,
             "region_type": region_type,
+            "asset_id": asset_id,
+            "correspondence_count": len(normalized["scan_correspondences"]),
             "revision": revision,
             "projection_status": "NOT_REGISTERED",
         })

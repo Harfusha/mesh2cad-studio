@@ -26,7 +26,7 @@ def test_mirror_mesh_review_is_bounded_and_follows_exclusions(tmp_path, monkeypa
     assert 'added_triangles' not in review
     assert preview['candidate_created'] is False
     refused = mcp_server.scan_cleaning_confirm(project, preview['workflow_id'], preview['revision'], True,
-                                                mesh_mask_sha256='0' * 64)
+                                                mesh_mask_sha256='0' * 64, proposal_sha256=preview['proposal_sha256'])
     assert refused['reason'] == 'MESH_REVIEW_MISMATCH'
     assert refused['candidate_created'] is False
     revised = mcp_server.scan_cleaning_resume(project, preview['workflow_id'], preview['revision'],
@@ -96,13 +96,13 @@ def test_supported_reviewed_mirror_mesh_can_create_new_open_step(tmp_path, monke
     assert review['after_preview']['display_points']
     assert review['mask_sha256']
     unconfirmed = mcp_server.scan_cleaning_confirm(project, preview['workflow_id'], preview['revision'], False,
-                                                    mesh_mask_sha256=review['mask_sha256'])
+                                                    mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
     assert unconfirmed['status'] == 'NEEDS_CONFIRMATION'
     refused = mcp_server.scan_cleaning_confirm(project, preview['workflow_id'], preview['revision'], True,
-                                                mesh_mask_sha256='0' * 64)
+                                                mesh_mask_sha256='0' * 64, proposal_sha256=preview['proposal_sha256'])
     assert refused['reason'] == 'MESH_REVIEW_MISMATCH'
     result = mcp_server.scan_cleaning_confirm(project, preview['workflow_id'], preview['revision'], True,
-                                               mesh_mask_sha256=review['mask_sha256'])
+                                               mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
     assert result['status'] == 'REVIEW_REQUIRED'
     assert result['validation']['status'] == 'OPEN_SURFACE'
     assert result['candidate_created'] is True
@@ -138,7 +138,7 @@ def test_protected_asymmetry_invalidates_reviewed_mirror_mask(tmp_path, monkeypa
     assert updated['mesh_review']['protected_face_count'] == 1
     assert updated['mesh_review']['added_face_count'] == 0
     rejected = mcp_server.scan_cleaning_confirm(project, preview['workflow_id'], updated['revision'], True,
-                                                 mesh_mask_sha256=old_mask)
+                                                 mesh_mask_sha256=old_mask, proposal_sha256=updated['proposal_sha256'])
     assert rejected['candidate_created'] is False
     with store.connect() as c:
         assert not c.execute('SELECT 1 FROM artifacts WHERE project_id=? AND kind=?', (project, 'model.step')).fetchone()
@@ -177,7 +177,7 @@ def test_supported_mirror_confirmation_through_stdio(tmp_path):
                 assert preview['mesh_review']['status'] == 'REVIEW_REQUIRED'
                 built = await call('scan_cleaning_confirm', {'project_id': project, 'workflow_id': preview['workflow_id'],
                     'expected_revision': preview['revision'], 'confirmed': True,
-                    'mesh_mask_sha256': preview['mesh_review']['mask_sha256']})
+                    'mesh_mask_sha256': preview['mesh_review']['mask_sha256'], "proposal_sha256": preview['proposal_sha256']})
                 assert built['status'] == 'REVIEW_REQUIRED' and built['candidate_created']
                 verified = await call('cad_validate', {'project_id': project, 'candidate_id': built['candidate_id']})
                 assert verified['status'] == 'OPEN_SURFACE' and verified['brep_valid']
@@ -207,7 +207,7 @@ def test_dense_mesh_preview_preserves_boundaries_and_reports_estimate(tmp_path, 
     assert review['original_support_ratio'] >= .7
     assert review['mask_sha256']
     result = mcp_server.scan_cleaning_confirm(project, preview['workflow_id'], preview['revision'], True,
-                                               mesh_mask_sha256=review['mask_sha256'])
+                                               mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
     assert result['status'] == 'REVIEW_REQUIRED'
     assert result['validation']['status'] == 'OPEN_SURFACE'
     assert result['simplification_deviation']['kind'] == 'SAMPLED_ESTIMATE'
@@ -247,7 +247,7 @@ def test_dense_mirror_export_over_stdio_mcp(tmp_path):
                 assert review['status'] == 'REVIEW_REQUIRED'
                 assert review['simplification_deviation']['kind'] == 'SAMPLED_ESTIMATE'
                 candidate = await call('scan_cleaning_confirm', {'project_id': project, 'workflow_id': proposal['workflow_id'],
-                    'expected_revision': proposal['revision'], 'confirmed': True, 'mesh_mask_sha256': review['mask_sha256']})
+                    'expected_revision': proposal['revision'], 'confirmed': True, 'mesh_mask_sha256': review['mask_sha256'], "proposal_sha256": proposal['proposal_sha256']})
                 assert candidate['status'] == 'REVIEW_REQUIRED' and candidate['step_path']
                 checked = await call('cad_validate', {'project_id': project, 'candidate_id': candidate['candidate_id']})
                 assert checked['status'] == 'OPEN_SURFACE' and checked['brep_valid']

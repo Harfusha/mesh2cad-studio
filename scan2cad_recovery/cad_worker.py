@@ -198,35 +198,13 @@ def build_spline_profile(p: dict, directory: Path):
     return val_report
 
 def build_general_arbitrary(p: dict, directory: Path):
+    from .contracts import require_explicit_cad_ir
+    try:
+        cad_ir = require_explicit_cad_ir(p)
+    except ValueError as exc:
+        raise BuildError(str(exc)) from exc
     from .cad_compiler import CadCompiler
-    cad_ir = p.get('cad_ir')
-    if not cad_ir:
-        bx = float(p.get('bbox_x', 20.0))
-        by = float(p.get('bbox_y', 20.0))
-        bz = float(p.get('bbox_z', 20.0))
-        pt_cnt = float(p.get('point_count', 1.0))
-        cad_ir = {
-            'schema_version': 1,
-            'units': 'mm',
-            'frame_id': 'PART_LOCAL',
-            'family': 'GENERAL_ARBITRARY',
-            'parameters': {
-                'bbox_x': {'value': bx, 'source': 'USER_CONFIRMED', 'locked': True},
-                'bbox_y': {'value': by, 'source': 'USER_CONFIRMED', 'locked': True},
-                'bbox_z': {'value': bz, 'source': 'USER_CONFIRMED', 'locked': True},
-                'point_count': {'value': pt_cnt, 'source': 'USER_CONFIRMED', 'locked': True},
-            },
-            'features': [{
-                'id': 'general_solid',
-                'operation': 'GENERAL_BREP_SOLID',
-                'parameters': {
-                    'bbox_x': 'bbox_x',
-                    'bbox_y': 'bbox_y',
-                    'bbox_z': 'bbox_z',
-                }
-            }],
-            'result_feature_id': 'general_solid',
-        }
+
     compiler = CadCompiler(cad_ir)
     res = compiler.export_all(directory)
     val_report = {
@@ -247,8 +225,10 @@ def main(argv=None):
     ap.add_argument('--params',type=Path,required=False)
     ap.add_argument('--ir',type=Path,required=False)
     ap.add_argument('--output',type=Path,required=True)
-    ap.add_argument('--family',choices=['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','GENERAL_ARBITRARY'],default='PLATE_FOUR_HOLES')
+    ap.add_argument('--family',choices=['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','GENERAL_ARBITRARY'])
     args=ap.parse_args(argv)
+    if args.params and not args.ir and args.family is None:
+        ap.error('--family is required when --params is used')
     try:
         if args.ir:
             from .cad_compiler import CadCompiler, CompilerError

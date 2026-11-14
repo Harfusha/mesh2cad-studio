@@ -6,8 +6,11 @@ import math
 
 import numpy as np
 
+from .mesh_components import connected_face_components
+
 
 DEFAULT_MINIMUM_EXPORT_REDUCTION_RATIO = 0.1
+MAX_ADAPTIVE_NORMAL_ANGLE_DEGREES = 15.0
 
 
 def _boundary_loops(faces: np.ndarray) -> list[list[int]] | None:
@@ -52,6 +55,9 @@ def _boundary_loops(faces: np.ndarray) -> list[list[int]] | None:
             return None
         loops.append(loop)
     return loops
+
+
+MAX_PLANAR_PATCH_CANDIDATES = 4096
 
 
 def group_coplanar_triangle_patches(
@@ -102,30 +108,7 @@ def group_coplanar_triangle_patches(
     starts = np.r_[0, np.flatnonzero(np.any(edges[1:] != edges[:-1], axis=1)) + 1]
     ends = np.r_[starts[1:], len(edges)]
 
-    parent = np.arange(len(triangles), dtype=np.int64)
-    rank = np.zeros(len(triangles), dtype=np.uint8)
-
-    def find(item: int) -> int:
-        root = item
-        while parent[root] != root:
-            root = int(parent[root])
-        while parent[item] != item:
-            next_item = int(parent[item])
-            parent[item] = root
-            item = next_item
-        return root
-
-    def union(left: int, right: int) -> None:
-        left_root, right_root = find(left), find(right)
-        if left_root == right_root:
-            return
-        if rank[left_root] < rank[right_root]:
-            left_root, right_root = right_root, left_root
-        parent[right_root] = left_root
-        if rank[left_root] == rank[right_root]:
-            rank[left_root] += 1
-
-    min_alignment = math.cos(math.radians(angular_tolerance_degrees))
+    candidate_pairs = np.empty((0, 2), dtype=np.int64)
     paired_edges = np.flatnonzero((ends - starts) == 2)
     if len(paired_edges):
         pair_starts = starts[paired_edges]
@@ -133,40 +116,72 @@ def group_coplanar_triangle_patches(
         right_faces = face_ids[pair_starts + 1]
         shared_edges = edges[pair_starts]
         candidate = valid_faces[left_faces] & valid_faces[right_faces]
-        alignments = np.abs(np.sum(normals[left_faces] * normals[right_faces], axis=1))
-        candidate &= alignments >= min_alignment
+        signed_alignments = np.sum(normals[left_faces] * normals[right_faces], axis=1)
+        alignments = np.abs(signed_alignments)
+        edge_lengths = np.linalg.norm(
+            points[shared_edges[:, 1]] - points[shared_edges[:, 0]], axis=1
+        )
+        min_altitudes = np.minimum(lengths[left_faces], lengths[right_faces]) / np.maximum(
+            edge_lengths, np.finfo(np.float64).eps
+        )
+        # Triangle normals amplify vertex noise by the altitude opposite the shared edge.
+        adaptive_angles = np.degrees(
+            np.arctan2(4.0 * tolerance, np.maximum(min_altitudes, np.finfo(np.float64).eps))
+        )
+        allowed_angles = np.maximum(
+            angular_tolerance_degrees,
+            np.minimum(MAX_ADAPTIVE_NORMAL_ANGLE_DEGREES, adaptive_angles),
+        )
+        candidate &= alignments >= np.cos(np.radians(allowed_angles))
 
-        origins = points[shared_edges[:, 0]]
         left_tips = triangles[left_faces].sum(axis=1) - shared_edges.sum(axis=1)
         right_tips = triangles[right_faces].sum(axis=1) - shared_edges.sum(axis=1)
-        left_residuals = np.abs(np.sum(
-            (points[left_tips] - origins) * normals[left_faces], axis=1
+        pair_normals = normals[left_faces] + normals[right_faces] * np.where(
+            signed_alignments < 0, -1.0, 1.0
+        )[:, None]
+        pair_normal_lengths = np.linalg.norm(pair_normals, axis=1)
+        candidate &= pair_normal_lengths > np.finfo(np.float64).eps
+        pair_normals /= np.maximum(pair_normal_lengths[:, None], np.finfo(np.float64).eps)
+        pair_points = np.stack((
+            points[shared_edges[:, 0]], points[shared_edges[:, 1]],
+            points[left_tips], points[right_tips],
+        ), axis=1)
+        pair_origins = np.mean(pair_points, axis=1)
+        pair_residuals = np.abs(np.sum(
+            (pair_points - pair_origins[:, None, :]) * pair_normals[:, None, :], axis=2
         ))
-        right_residuals = np.abs(np.sum(
-            (points[right_tips] - origins) * normals[left_faces], axis=1
-        ))
-        candidate &= (left_residuals <= tolerance) & (right_residuals <= tolerance)
-        for left, right in zip(left_faces[candidate], right_faces[candidate]):
-            union(int(left), int(right))
+        candidate &= np.max(pair_residuals, axis=1) <= tolerance
+        candidate_pairs = np.column_stack((left_faces[candidate], right_faces[candidate]))
 
-    groups: dict[int, list[int]] = {}
-    for face_index in range(len(triangles)):
-        if valid_faces[face_index]:
-            groups.setdefault(find(face_index), []).append(face_index)
+    component_count, component_labels = connected_face_components(len(triangles), candidate_pairs)
+    valid_face_indices = np.flatnonzero(valid_faces)
+    label_order = np.argsort(component_labels[valid_face_indices], kind="stable")
+    ordered_faces = valid_face_indices[label_order]
+    ordered_labels = component_labels[ordered_faces]
+    group_starts = np.r_[0, np.flatnonzero(ordered_labels[1:] != ordered_labels[:-1]) + 1]
+    group_ends = np.r_[group_starts[1:], len(ordered_faces)]
+    group_sizes = group_ends - group_starts
 
     if minimum_export_reduction_ratio:
-        maximum_possible_reduction = sum(
-            len(group) - 1 for group in groups.values()
-            if len(group) >= minimum_faces
-        )
+        eligible_sizes = group_sizes[group_sizes >= minimum_faces]
+        maximum_possible_reduction = int(np.sum(eligible_sizes - 1))
         if maximum_possible_reduction < len(triangles) * minimum_export_reduction_ratio:
             return []
 
+    edge_labels = component_labels[candidate_pairs[:, 0]] if len(candidate_pairs) else np.empty(0, dtype=np.int32)
+    edge_order = np.argsort(edge_labels, kind="stable")
+    ordered_edges = candidate_pairs[edge_order]
+    ordered_edge_labels = edge_labels[edge_order]
     patches = []
-    for group in groups.values():
-        if len(group) < minimum_faces:
-            continue
-        face_indices = np.asarray(group, dtype=np.int64)
+    split_budget = MAX_PLANAR_PATCH_CANDIDATES
+
+    def emit_or_split(face_indices: np.ndarray, edges: np.ndarray, depth: int = 0) -> None:
+        nonlocal split_budget
+        if len(patches) >= MAX_PLANAR_PATCH_CANDIDATES:
+            return
+        if len(face_indices) < minimum_faces:
+            return
+
         patch_faces = triangles[face_indices]
         used_vertices = np.unique(patch_faces)
         patch_points = points[used_vertices]
@@ -176,10 +191,61 @@ def group_coplanar_triangle_patches(
         residuals = np.abs((patch_points - origin) @ normal)
         max_deviation = float(np.max(residuals))
         if max_deviation > tolerance:
-            continue
+            if split_budget <= 0 or depth >= 32 or len(face_indices) < 2 * minimum_faces:
+                return
+            face_centers = tri_points[face_indices].mean(axis=1)
+            projections = (face_centers - origin) @ right_vectors[0]
+            spatial_order = np.argsort(projections, kind="stable")
+            middle = len(face_indices) // 2
+            if middle == 0 or middle == len(face_indices):
+                return
+            split_budget -= 1
+            rank = np.empty(len(face_indices), dtype=np.int64)
+            rank[spatial_order] = np.arange(len(face_indices), dtype=np.int64)
+            local_edges = np.searchsorted(face_indices, edges) if len(edges) else np.empty((0, 2), dtype=np.int64)
+            edge_ranks = rank[local_edges] if len(local_edges) else local_edges
+            left_edge_mask = np.all(edge_ranks < middle, axis=1) if len(edge_ranks) else np.zeros(0, dtype=bool)
+            right_edge_mask = np.all(edge_ranks >= middle, axis=1) if len(edge_ranks) else np.zeros(0, dtype=bool)
+            children = (
+                (np.sort(face_indices[spatial_order[:middle]]), edges[left_edge_mask]),
+                (np.sort(face_indices[spatial_order[middle:]]), edges[right_edge_mask]),
+            )
+            for child_indices, child_edges in children:
+                if not len(child_indices):
+                    continue
+                child_pairs = np.searchsorted(child_indices, child_edges) if len(child_edges) else np.empty((0, 2), dtype=np.int64)
+                child_count, child_labels = connected_face_components(len(child_indices), child_pairs)
+                if child_count == 1:
+                    emit_or_split(child_indices, child_edges, depth + 1)
+                    continue
+                local_child_labels = child_labels
+                child_order = np.argsort(local_child_labels, kind="stable")
+                child_indices = child_indices[child_order]
+                ordered_child_labels = local_child_labels[child_order]
+                starts = np.r_[0, np.flatnonzero(ordered_child_labels[1:] != ordered_child_labels[:-1]) + 1]
+                ends = np.r_[starts[1:], len(child_indices)]
+                if len(child_edges):
+                    child_edge_labels = local_child_labels[child_pairs[:, 0]]
+                    child_edge_order = np.argsort(child_edge_labels, kind="stable")
+                    sorted_child_edges = child_edges[child_edge_order]
+                    sorted_child_edge_labels = child_edge_labels[child_edge_order]
+                else:
+                    sorted_child_edges = child_edges
+                    sorted_child_edge_labels = np.empty(0, dtype=np.int32)
+                for start, end in zip(starts, ends):
+                    label = ordered_child_labels[start]
+                    edge_start = np.searchsorted(sorted_child_edge_labels, label, side="left")
+                    edge_end = np.searchsorted(sorted_child_edge_labels, label, side="right")
+                    emit_or_split(
+                        np.sort(child_indices[start:end]),
+                        sorted_child_edges[edge_start:edge_end],
+                        depth + 1,
+                    )
+            return
+
         loops = _boundary_loops(patch_faces)
         if loops is None:
-            continue
+            return
         patches.append({
             "face_indices": face_indices.tolist(),
             "vertex_indices": used_vertices.tolist(),
@@ -187,7 +253,21 @@ def group_coplanar_triangle_patches(
             "origin": origin.tolist(),
             "normal": normal.tolist(),
             "max_deviation": max_deviation,
+            "rms_deviation": float(np.sqrt(np.mean(np.square(residuals)))),
         })
+
+    group_order = np.argsort(-group_sizes, kind="stable")
+    for group_index in group_order:
+        group_start = group_starts[group_index]
+        group_end = group_ends[group_index]
+        if len(patches) >= MAX_PLANAR_PATCH_CANDIDATES:
+            break
+        if group_end - group_start < minimum_faces:
+            continue
+        label = ordered_labels[group_start]
+        edge_start = np.searchsorted(ordered_edge_labels, label, side="left")
+        edge_end = np.searchsorted(ordered_edge_labels, label, side="right")
+        emit_or_split(ordered_faces[group_start:group_end], ordered_edges[edge_start:edge_end])
 
     patches.sort(key=lambda patch: (-len(patch["face_indices"]), patch["face_indices"][0]))
     return patches

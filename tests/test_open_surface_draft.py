@@ -9,6 +9,15 @@ from scan2cad_recovery import general_reconstruction, scan_cleaning
 from scan2cad_recovery import api
 
 
+def test_dense_open_mesh_budget_allows_one_bounded_detail_refinement():
+    assert general_reconstruction._maximum_open_surface_face_budget(
+        1_677_518, 320_000
+    ) == 640_000
+    assert general_reconstruction._maximum_open_surface_face_budget(
+        500_000, 320_000
+    ) == 640_000
+
+
 def open_mesh():
     mesh=trimesh.creation.icosphere(subdivisions=1,radius=5.)
     mesh.update_faces(np.arange(len(mesh.faces)-1))
@@ -26,21 +35,123 @@ def test_over_budget_best_effort_uses_separate_fit_budget_and_stays_review_only(
         raise error
 
     captured={}
-    def fake_reconstruct(path,output_dir,**kwargs):
-        captured.update(kwargs)
+    def fake_write(vertices,faces,output_dir,**kwargs):
+        captured['face_count']=len(faces)
+        captured['face_budget']=kwargs['simplification_face_budget']
         output_dir.mkdir(parents=True,exist_ok=True)
         (output_dir/'validation.json').write_text(json.dumps(
             {'status':'OPEN_SURFACE','certified':False,'volume_mm3':None}))
         return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE'}
 
+    monkeypatch.setattr(general_reconstruction,'_initial_open_surface_face_budget',lambda _count:4)
+    monkeypatch.setattr(general_reconstruction,'_maximum_open_surface_face_budget',lambda *_args:128)
+    monkeypatch.setattr(general_reconstruction,'_TESSELLATED_STEP_FACE_THRESHOLD',1)
     monkeypatch.setattr(scan_cleaning,'prepare_reviewed_mesh',over_budget)
-    monkeypatch.setattr(general_reconstruction,'reconstruct_arbitrary_scan',fake_reconstruct)
+    monkeypatch.setattr(general_reconstruction,'_write_tessellated_open_surface_draft',fake_write)
     result=prepare_open_surface_draft(source,'stl',1.,tmp_path/'candidate')
 
-    assert captured['planar_patch_tolerance_mm']==pytest.approx(.08)
+    assert captured['face_count']==len(mesh.faces)
+    assert captured['face_budget']['strategy']=='SOURCE_PRESERVED_AFTER_QUALITY_FAILURE'
     assert result['simplification_quality_review']=={
         'status':'REVIEW_REQUIRED','reason':'SIMPLIFICATION_DEVIATION_TOO_HIGH'}
-    assert result['validation']['simplification_deviation']['within_limit'] is False
+    assert result['simplification_deviation'] is None
+    assert result['validation']['simplification_fallback']['rejected_simplification_deviation']['max_mm']==pytest.approx(.46)
+
+
+def test_dense_source_keeps_full_geometry_without_running_cpu_reducer(tmp_path, monkeypatch):
+    mesh = open_mesh()
+    source = tmp_path / 'over-cap-open-scan.stl'
+    mesh.export(source)
+    captured = {}
+    reducer_calls = []
+
+    def unexpected_reduction(*args, **kwargs):
+        reducer_calls.append(True)
+        raise AssertionError('dense source should bypass CPU mesh reduction')
+
+    def write_tessellated(vertices, faces, output_dir, **kwargs):
+        captured['face_count'] = len(faces)
+        captured['face_budget'] = kwargs['simplification_face_budget']
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / 'validation.json').write_text(json.dumps({
+            'status': 'OPEN_SURFACE', 'candidate_kind': 'OPEN_SURFACE',
+            'certified': False, 'volume_mm3': None,
+        }))
+        return {'status': 'SUCCESS', 'candidate_kind': 'OPEN_SURFACE'}
+
+    monkeypatch.setattr(general_reconstruction, '_OPEN_SURFACE_CANDIDATE_FACE_LIMIT', 8)
+    monkeypatch.setattr(general_reconstruction, '_initial_open_surface_face_budget', lambda _count: 4)
+    monkeypatch.setattr(general_reconstruction, '_maximum_open_surface_face_budget', lambda *_args: 16)
+    monkeypatch.setattr(general_reconstruction, '_TESSELLATED_STEP_FACE_THRESHOLD', 1)
+    monkeypatch.setattr(general_reconstruction, '_planar_patch_fit_tolerance', lambda *_args: 0.0)
+    monkeypatch.setattr(general_reconstruction, 'prepare_with_adaptive_face_budget', unexpected_reduction)
+    monkeypatch.setattr(general_reconstruction, '_write_tessellated_open_surface_draft', write_tessellated)
+
+    result = prepare_open_surface_draft(
+        source.read_bytes(), 'stl', 1.0, tmp_path / 'over-cap-candidate'
+    )
+
+    assert reducer_calls == []
+    assert captured['face_count'] == len(mesh.faces)
+    assert captured['face_budget']['strategy'] == 'SOURCE_PRESERVED_DENSE_INPUT'
+    assert captured['face_budget']['reduction_ceiling'] == 16
+    assert result['simplification_quality_review']['status'] == 'REVIEW_REQUIRED'
+    assert result['simplification_deviation'] is None
+    assert result['validation']['source_geometry_preserved'] is True
+    assert result['validation']['simplification_fallback']['reason'] == 'SOURCE_EXCEEDS_REDUCTION_BUDGET'
+
+
+def test_rejected_best_effort_mesh_keeps_source_geometry(tmp_path, monkeypatch):
+    mesh = open_mesh()
+    source = tmp_path / 'rejected-best-effort.stl'
+    mesh.export(source)
+    candidate_faces = np.asarray(mesh.faces[:12], dtype=np.int64)
+    deviation = {
+        'kind': 'SAMPLED_ESTIMATE', 'max_mm': 0.5,
+        'allowed_deviation_mm': 0.1, 'sampling_spacing_mm': 0.2,
+        'within_limit': False, 'certified': False,
+    }
+    budgets = []
+    captured = {}
+
+    def over_budget(vertices, faces, *, max_faces, **kwargs):
+        budgets.append(max_faces)
+        error = ValueError('SIMPLIFICATION_DEVIATION_TOO_HIGH')
+        error.best_effort = {
+            'vertices': vertices,
+            'faces': candidate_faces,
+            'deviation': deviation,
+            'face_budget': {'used': len(candidate_faces)},
+        }
+        raise error
+
+    def write_tessellated(vertices, faces, output_dir, **kwargs):
+        captured['face_count'] = len(faces)
+        captured['face_budget'] = kwargs['simplification_face_budget']
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / 'validation.json').write_text(json.dumps({
+            'status': 'OPEN_SURFACE', 'candidate_kind': 'OPEN_SURFACE',
+            'certified': False, 'volume_mm3': None,
+        }))
+        return {'status': 'SUCCESS', 'candidate_kind': 'OPEN_SURFACE'}
+
+    monkeypatch.setattr(general_reconstruction, '_initial_open_surface_face_budget', lambda _count: 4)
+    monkeypatch.setattr(general_reconstruction, '_maximum_open_surface_face_budget', lambda *_args: 128)
+    monkeypatch.setattr(general_reconstruction, '_TESSELLATED_STEP_FACE_THRESHOLD', 1)
+    monkeypatch.setattr(general_reconstruction, '_planar_patch_fit_tolerance', lambda *_args: 0.0)
+    monkeypatch.setattr(scan_cleaning, 'prepare_reviewed_mesh', over_budget)
+    monkeypatch.setattr(general_reconstruction, '_write_tessellated_open_surface_draft', write_tessellated)
+
+    result = prepare_open_surface_draft(
+        source.read_bytes(), 'stl', 1.0, tmp_path / 'rejected-candidate'
+    )
+
+    assert budgets[0] == 4 and budgets[-1] == 128
+    assert captured['face_count'] == len(mesh.faces)
+    assert captured['face_budget']['strategy'] == 'SOURCE_PRESERVED_AFTER_QUALITY_FAILURE'
+    assert result['simplification_deviation'] is None
+    assert result['validation']['simplification_fallback']['rejected_candidate_face_count'] == 12
+    assert result['validation']['simplification_fallback']['reason'] == 'SIMPLIFICATION_DEVIATION_TOO_HIGH'
 
 
 def test_draft_preserves_open_mesh_and_labels_unknowns(tmp_path):
@@ -78,6 +189,60 @@ def test_open_surface_draft_reports_stage_timings_for_bottleneck_analysis(tmp_pa
     assert all(np.isfinite(value) and value>=0 for value in timings.values())
     assert result['validation']['stage_timings_seconds']==timings
     assert timings['total']>=timings['cad_surface_candidate']
+
+
+def test_over_tolerance_reduction_keeps_source_mesh_in_candidate(tmp_path, monkeypatch):
+    mesh=open_mesh()
+    raw=mesh.export(file_type='stl')
+    out=tmp_path/'quality-limit-fallback'
+    expected={}
+    captured={}
+
+    def reject_reduction(vertices,faces,*,max_faces,**kwargs):
+        expected['vertices']=vertices.copy()
+        expected['faces']=faces.copy()
+        deviation={
+            'kind':'SAMPLED_ESTIMATE',
+            'max_mm':.461,
+            'allowed_deviation_mm':.08,
+            'within_limit':False,
+            'certified':False,
+        }
+        error=ValueError('SIMPLIFICATION_DEVIATION_TOO_HIGH')
+        error.best_effort={
+            'vertices':vertices[:3].copy(),
+            'faces':np.array([[0,1,2]],dtype=np.int64),
+            'deviation':deviation,
+        }
+        raise error
+
+    def capture_tessellated(vertices,faces,output_dir,**kwargs):
+        captured['vertices']=np.asarray(vertices).copy()
+        captured['faces']=np.asarray(faces).copy()
+        output_dir.mkdir(parents=True,exist_ok=True)
+        (output_dir/'validation.json').write_text(json.dumps(
+            {'status':'OPEN_SURFACE','certified':False,'volume_mm3':None}))
+        return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE'}
+
+    monkeypatch.setattr(general_reconstruction,'_OPEN_SURFACE_CANDIDATE_FACE_LIMIT',4)
+    monkeypatch.setattr(general_reconstruction,'_initial_open_surface_face_budget',lambda _count:4)
+    monkeypatch.setattr(general_reconstruction,'_maximum_open_surface_face_budget',lambda *_args:128)
+    monkeypatch.setattr(general_reconstruction,'_TESSELLATED_STEP_FACE_THRESHOLD',1)
+    monkeypatch.setattr(scan_cleaning,'prepare_reviewed_mesh',reject_reduction)
+    monkeypatch.setattr(general_reconstruction,'_write_tessellated_open_surface_draft',capture_tessellated)
+
+    result=prepare_open_surface_draft(raw,'stl',1.,out)
+
+    assert expected, result
+    assert np.array_equal(captured['vertices'],expected['vertices'])
+    assert np.array_equal(captured['faces'],expected['faces'])
+    validation=json.loads((out/'validation.json').read_text())
+    assert validation['source_geometry_preserved'] is True
+    assert validation['simplification_quality_review']=={
+        'status':'REVIEW_REQUIRED','reason':'SIMPLIFICATION_DEVIATION_TOO_HIGH'}
+    assert result['simplification_deviation'] is None
+    assert validation['simplification_fallback']['rejected_simplification_deviation']['max_mm']==pytest.approx(.461)
+    assert validation['simplification_fallback']['reason']=='SIMPLIFICATION_DEVIATION_TOO_HIGH'
 
 
 def test_api_keeps_open_surface_stage_timings_in_response_and_lineage(
@@ -161,7 +326,9 @@ def test_over_budget_surface_preserves_source_without_running_lossy_reduction(tm
     assert np.allclose(candidate_triangles,source_triangles,rtol=0,atol=1e-6)
     assert result['simplification_deviation'] is None
     assert result['simplification_face_budget']['reduction_applied'] is False
-    assert result['simplification_face_budget']['strategy']=='SOURCE_PRESERVED'
+    assert result['simplification_face_budget']['strategy']=='SOURCE_PRESERVED_DENSE_INPUT'
+    assert result['simplification_face_budget']['maximum']==len(mesh.faces)
+    assert result['simplification_face_budget']['reduction_ceiling']==40
     assert result['validation']['source_geometry_preserved'] is True
 
 
@@ -197,7 +364,7 @@ def test_dense_open_surface_uses_quality_gated_candidate_and_keeps_source(tmp_pa
     assert result['surface_representation']=='TESSELLATED_AP242'
     assert calls and calls[0][0] is scan_cleaning.prepare_reviewed_mesh
     assert calls[0][1]['initial_faces']==20_000
-    assert calls[0][1]['maximum_faces']==320_000
+    assert calls[0][1]['maximum_faces']==640_000
     assert validation['surface_representation']=='TESSELLATED_AP242'
     assert validation['validation_kind']=='TESSELLATED_EXCHANGE_FORMAT'
     assert validation['step_geometry_match']['matches'] is True
@@ -222,6 +389,12 @@ def test_dense_open_surface_uses_supported_analytic_patches_and_keeps_unknown_si
     mesh.remove_unreferenced_vertices()
     source=mesh.export(file_type='stl')
     out=tmp_path/'analytic-open-surface'
+    load_calls=[]
+    original_load=trimesh.load
+    def track_load(*args,**kwargs):
+        load_calls.append((args,kwargs))
+        return original_load(*args,**kwargs)
+    monkeypatch.setattr(general_reconstruction.trimesh,'load',track_load)
 
     result=prepare_open_surface_draft(source,'stl',1.,out)
 
@@ -233,6 +406,8 @@ def test_dense_open_surface_uses_supported_analytic_patches_and_keeps_unknown_si
     assert validation['solid_count']==0 and validation['volume_mm3'] is None
     assert validation['unknown_regions']
     assert validation['open_boundary_loop_count']==1
+    assert result['stage_timings_seconds']['stl_roundtrip']==0.0
+    assert len(load_calls)==1  # in-memory mesh avoids serializing and reloading an intermediate STL
     assert mesh.export(file_type='stl')==source
 
 
@@ -313,14 +488,14 @@ def test_open_surface_draft_retries_with_more_detail_and_records_budget(tmp_path
     assert result['status']=='OPEN_SURFACE'
     assert result['unknown_regions']==[{'reason':'UNOBSERVED_SOURCE_SURFACE','status':'UNKNOWN'}]
     assert result['simplification_face_budget']=={
-        'initial':20_000,'used':40_000,'maximum':320_000,'refinements':1,
+        'initial':20_000,'used':40_000,'maximum':640_000,'refinements':1,
         'candidate_face_count':len(mesh.faces),'reduction_applied':False,
     }
     assert result['validation']['simplification_face_budget']==result['simplification_face_budget']
     assert raw==mesh.export(file_type='stl')
 
 
-def test_open_surface_draft_keeps_best_effort_and_marks_quality_review_at_cap(tmp_path, monkeypatch):
+def test_open_surface_draft_preserves_source_and_marks_quality_review_at_cap(tmp_path, monkeypatch):
     mesh=open_mesh()
     raw=mesh.export(file_type='stl')
     reconstruction_budgets=[]
@@ -346,15 +521,20 @@ def test_open_surface_draft_keeps_best_effort_and_marks_quality_review_at_cap(tm
     result=prepare_open_surface_draft(raw,'stl',1.,tmp_path/'candidate')
 
     assert result['simplification_face_budget']=={
-        'initial':20_000,'used':40_000,'maximum':320_000,'refinements':4,'ceiling_reached':True,
+        'initial':20_000,'used':len(mesh.faces),'maximum':len(mesh.faces),
+        'reduction_ceiling':640_000,'refinements':5,
+        'ceiling_reached':True,'strategy':'SOURCE_PRESERVED_AFTER_QUALITY_FAILURE',
+        'best_effort_candidate_face_count':len(mesh.faces),
         'candidate_face_count':len(mesh.faces),'reduction_applied':False,
     }
     assert result['simplification_quality_review']=={
         'status':'REVIEW_REQUIRED','reason':'SIMPLIFICATION_DEVIATION_TOO_HIGH',
     }
-    assert result['simplification_deviation']['within_limit'] is False
+    assert result['simplification_deviation'] is None
     assert result['validation']['simplification_quality_review']==result['simplification_quality_review']
-    assert reconstruction_budgets==[40_000]
+    assert result['validation']['simplification_fallback']['reason']=='SIMPLIFICATION_DEVIATION_TOO_HIGH'
+    assert result['validation']['simplification_fallback']['rejected_simplification_deviation']['max_mm']==pytest.approx(.4)
+    assert reconstruction_budgets==[]
 
 
 def test_draft_rejects_point_cloud_without_filling_holes(tmp_path):
@@ -571,8 +751,8 @@ def test_smart_gpu_endpoint_uses_reviewable_general_cpu_fallback(fixture_client,
     assert data['validation']['status']=='OPEN_SURFACE'
     assert data['validation']['unknown_regions']
     assert data['execution']['device']=='CPU'
-    assert data['execution']['mode']=='CPU_GENERAL_RECONSTRUCTION'
-    assert data['execution']['fallback_reason']=='SMART_RECONSTRUCTION_UNAVAILABLE'
+    assert data['execution']['mode']=='CPU_OPEN_SURFACE_FALLBACK'
+    assert data['execution']['fallback_reason']=='OPEN_SURFACE_REQUIRES_REVIEW'
     assert data['execution']['duration_seconds']>=0
     detail=client.get(f"/api/v1/projects/{pid}/cad/candidates/{data['candidate_id']}").json()
     assert detail['lineage']['engine']=='VERIFIED_SOURCE_OPEN_SURFACE'
@@ -622,13 +802,15 @@ def test_version_reports_smart_engine_and_cuda_separately(fixture_client,monkeyp
 def test_open_surface_draft_over_real_mcp_stdio(tmp_path):
     pytest.importorskip('torch')
     import anyio
+    import os
     import sys
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
     path=tmp_path/'open.stl';open_mesh().export(path); original=path.read_bytes()
     async def run():
         params=StdioServerParameters(command=sys.executable,args=['-m','scan2cad_recovery.mcp_server',
-                                                                    '--data-dir',str(tmp_path/'store')])
+                                                                    '--data-dir',str(tmp_path/'store')],
+                                     env={**os.environ,'SCAN2CAD_ALLOWED_FILE_ROOTS':str(tmp_path)})
         async with stdio_client(params) as (reader,writer):
             async with ClientSession(reader,writer) as session:
                 await session.initialize()
@@ -679,22 +861,45 @@ def test_open_surface_draft_in_browser(tmp_path):
         with playwright.sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=chrome,headless=True)
             page=browser.new_page(accept_downloads=True);page.goto(base+'/studio/')
-            validation_responses=[];page_errors=[];console_errors=[]
-            page.on('response',lambda response:validation_responses.append((response.status,response.url)) if '/validate' in response.url else None)
+            validation_responses=[];page_errors=[];console_errors=[];failed_requests=[];network_responses=[]
+            page.on('response',lambda response:network_responses.append((response.status,response.url)))
+            def capture_validation_response(response):
+                if '/validate' not in response.url:
+                    return
+                try:
+                    payload=response.json()
+                    assessment=payload.get('result_assessment') if isinstance(payload,dict) else None
+                    summary={key:payload.get(key) for key in ('status','reason','assessment_status','validation_kind','surface_representation','step_roundtrip_valid','solid_count','solids_count','volume_mm3','brep_valid') if isinstance(payload,dict)}
+                    if isinstance(payload,dict) and isinstance(payload.get('step_geometry_match'),dict):
+                        summary['step_geometry_match']={key:payload['step_geometry_match'].get(key) for key in ('matches','representation','triangle_count','vertex_count','solid_count','max_roundtrip_deviation_mm')}
+                    if isinstance(assessment,dict):
+                        summary['result_assessment']={key:assessment.get(key) for key in ('geometry_status','validation_status','transport_status','candidate_sha256','source_sha256')}
+                except Exception as exc:
+                    summary={'body_error':str(exc),'text':response.text()[:1200]}
+                validation_responses.append({'status':response.status,'url':response.url,'body':summary})
+            page.on('response',capture_validation_response)
             page.on('pageerror',lambda error:page_errors.append(str(error)))
-            page.on('console',lambda message:console_errors.append(message.text) if message.type=='warning' else None)
+            page.on('console',lambda message:console_errors.append(f'{message.type}: {message.text}'))
+            page.on('requestfailed',lambda request:failed_requests.append((request.url,request.failure)))
             page.locator('#wizard-file-input').set_input_files(str(source))
-            page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+            try:
+                page.locator('#wizard-step-2').wait_for(state='visible',timeout=10000)
+            except Exception as exc:
+                raise AssertionError(
+                    f"Upload did not reach step 2: body={page.locator('body').inner_text()[-600:]!r}; "
+                    f"page_errors={page_errors}; console={console_errors}; "
+                    f"failed_requests={failed_requests}; responses={network_responses}"
+                ) from exc
             page.reload();page.locator('#wizard-saved-projects > summary').click()
-            page.wait_for_function("document.querySelector('#wizard-project-select').options.length > 1")
+            page.locator('#wizard-project-select option:nth-child(2)').wait_for(state='attached')
             page.locator('#wizard-project-select').select_option(index=1)
-            page.wait_for_function("document.querySelector('#wizard-scan-select').options.length > 1")
+            page.locator('#wizard-scan-select option:nth-child(2)').wait_for(state='attached')
             page.locator('#wizard-scan-select').select_option(index=1);page.locator('#wizard-open-scan').click()
-            page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+            page.locator('#wizard-step-2').wait_for(state='visible')
             page.locator('.scale-preset-btn[data-unit="mm"]').click()
-            page.wait_for_function("document.querySelector('#wizard-run-btn').disabled===false")
+            page.locator('#wizard-run-btn:not(:disabled)').wait_for(state='attached')
             page.locator('#wizard-run-btn').click()
-            page.wait_for_function("document.querySelector('#wizard-step-4').style.display!=='none'",timeout=90000)
+            page.locator('#wizard-step-4').wait_for(state='visible',timeout=90000)
             assert 'otevřený povrch' in page.locator('#wizard-success-desc').inner_text()
             assert 'neznámá' in page.locator('#wizard-success-desc').inner_text()
             assert page.get_by_role('button',name='2D DXF Výkres (.dxf)').count()==0
@@ -706,43 +911,53 @@ def test_open_surface_draft_in_browser(tmp_path):
             shape=cq.importers.importStep(str(step)).val()
             assert shape.isValid() and len(shape.Solids())==0 and len(shape.Faces())==len(open_mesh().faces)
             page.reload();page.locator('#wizard-saved-projects > summary').click()
-            page.wait_for_function("document.querySelector('#wizard-project-select').options.length > 1")
+            page.locator('#wizard-project-select option:nth-child(2)').wait_for(state='attached')
             page.locator('#wizard-project-select').select_option(index=1)
-            page.wait_for_function("document.querySelector('#wizard-scan-select').options.length > 1")
+            page.locator('#wizard-scan-select option:nth-child(2)').wait_for(state='attached')
             page.locator('#wizard-scan-select').select_option(index=1);page.locator('#wizard-open-scan').click()
-            page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+            page.locator('#wizard-step-2').wait_for(state='visible')
             assert page.locator('#wizard-scale-entry').count()==1 and page.locator('#wizard-scale-entry').is_hidden()
             assert 'Měřítko je uložené' in page.locator('#calibration-report').text_content()
             assert page.locator('#wizard-run-btn').is_enabled()
             source2=tmp_path/'other-open.stl';source2.write_bytes(source.read_bytes())
             page.locator('#wizard-change-file-btn').click()
             page.locator('#wizard-file-input').set_input_files(str(source2))
-            page.wait_for_function("document.querySelector('#wizard-scale-entry') && !document.querySelector('#wizard-scale-entry').hidden")
+            page.locator('#wizard-scale-entry:not([hidden])').wait_for(state='visible')
             assert page.locator('#wizard-run-btn').is_disabled()
             assert page.locator('.scale-preset-btn[aria-pressed="true"]').count()==0
             page.reload()
             page.locator('#wizard-saved-projects > summary').click()
-            page.wait_for_function("document.querySelector('#wizard-project-select').options.length > 1")
+            page.locator('#wizard-project-select option:nth-child(2)').wait_for(state='attached')
             page.locator('#wizard-project-select').select_option(index=1)
-            page.wait_for_function("document.querySelector('#wizard-model-select').options.length > 1")
+            page.locator('#wizard-model-select option:nth-child(2)').wait_for(state='attached')
             page.locator('#wizard-model-select').select_option(index=1)
             page.route('**/validate',lambda route:route.fulfill(status=200,content_type='application/json',body='{"status":"INVALID"}'))
             page.locator('#wizard-open-model').click()
-            page.wait_for_function("document.querySelector('#wizard-saved-status').textContent.includes('nepodařilo načíst nebo ověřit')")
+            page.get_by_text('nepodařilo načíst nebo ověřit').wait_for(state='visible')
             assert page.locator('#wizard-step-1').is_visible()
             page.unroute('**/validate')
             page.locator('#wizard-open-model').click()
-            page.wait_for_function("document.querySelector('#wizard-step-4').style.display!=='none' || !document.querySelector('#wizard-saved-status').textContent.includes('Načítám uložený model')",timeout=15000)
+            page.locator('#wizard-step-4').wait_for(state='visible',timeout=15000)
             assert page.locator('#wizard-step-4').is_visible(),f"{page.locator('#wizard-saved-status').inner_text()} responses={validation_responses} errors={page_errors} console={console_errors}"
             assert 'otevřený povrch' in page.locator('#wizard-success-desc').inner_text()
             assert page.get_by_role('button',name='Otevřený povrch (STEP)').count()==1
             page.locator('#advanced-tools-section > summary').click()
             page.locator('#refresh-candidates').click()
-            page.wait_for_function("document.querySelector('#candidate-list').options.length > 1")
+            page.locator('#candidate-list option:nth-child(2)').wait_for(state='attached')
             page.locator('#candidate-list').select_option(index=1)
             page.locator('#load-candidate').click()
-            page.wait_for_function("document.querySelector('#lineage').textContent.includes('otevřený povrch')")
-            assert 'CANDIDATE_REQUIRES_REVIEW' not in page.locator('#lineage').inner_text()
+            page.locator('#lineage').wait_for(state='visible')
+            lineage=page.locator('#lineage').inner_text()
+            validation_body=validation_responses[-1]['body']
+            validation_assessment=validation_body.get('result_assessment') or {}
+            assert validation_assessment.get('geometry_status')=='OPEN_SURFACE', {
+                key:validation_body.get(key) for key in ('status','reason','validation_kind','surface_representation','step_roundtrip_valid','solid_count','solids_count','volume_mm3','brep_valid','step_geometry_match')
+            }|{'result_assessment':validation_assessment}
+            assert 'otevřený povrch' in lineage, (
+                f'lineage={lineage!r}; saved_status={page.locator("#wizard-saved-status").inner_text()!r}; '
+                f'validation_responses={validation_responses}; errors={page_errors}; console={console_errors}'
+            )
+            assert 'CANDIDATE_REQUIRES_REVIEW' not in lineage
             assert page.locator('#rebuild').is_disabled()
             browser.close()
     finally:

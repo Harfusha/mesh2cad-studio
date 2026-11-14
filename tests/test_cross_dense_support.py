@@ -57,7 +57,7 @@ def test_dense_cross_mesh_can_be_reviewed_after_safe_reduction(tmp_path,monkeypa
         asset=store.row(c,'assets',scan['asset_id'],project)
         assert store.read_checked(project,asset['relative_path'],asset['sha256'])==original
     result=mcp_server.scan_cleaning_confirm(project,proposal['workflow_id'],proposal['revision'],True,
-        mesh_mask_sha256=review['mask_sha256'])
+        mesh_mask_sha256=review['mask_sha256'], proposal_sha256=proposal['proposal_sha256'])
     assert result['candidate_created'] and result['validation']['status']=='OPEN_SURFACE'
     assert result['step_path'] and result['unknown_regions']
     assert result['simplification_deviation']['kind']=='SAMPLED_ESTIMATE'
@@ -114,7 +114,8 @@ def test_dense_cross_candidate_over_real_mcp_stdio(tmp_path):
                 assert preview['mesh_review']['original_face_count']==len(source.faces)
                 assert preview['mesh_review']['simplification_deviation']['kind']=='SAMPLED_ESTIMATE'
                 args={'project_id':project,'workflow_id':preview['workflow_id'],'expected_revision':preview['revision'],
-                      'mesh_mask_sha256':preview['mesh_review']['mask_sha256']}
+                      'mesh_mask_sha256':preview['mesh_review']['mask_sha256'],
+                      'proposal_sha256':preview['proposal_sha256']}
                 assert (await call('scan_cleaning_confirm',{**args,'confirmed':False}))['status']=='NEEDS_CONFIRMATION'
                 result=await call('scan_cleaning_confirm',{**args,'confirmed':True})
                 assert result['candidate_created'] and result['validation']['status']=='OPEN_SURFACE'

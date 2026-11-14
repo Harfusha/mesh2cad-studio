@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from scan2cad_recovery.cad_compiler import CadCompiler, CompilerError
 from scan2cad_recovery.api import create_app
+from scan2cad_recovery.model_manager import CadIrGenerator
 
 
 def _execute_python_and_get_volume(py_code: str) -> float:
@@ -181,6 +182,31 @@ def test_cad_compiler_revolve(tmp_path):
     assert "# Operation" not in py_code
     py_vol = _execute_python_and_get_volume(py_code)
     assert abs(py_vol - report["volume_mm3"]) < 1e-4
+
+
+def test_cad_ir_angle_bracket_compiles_orthogonal_arm_holes(tmp_path):
+    parameters = {
+        "arm_length_x": 40.0,
+        "arm_length_z": 30.0,
+        "thickness": 4.0,
+        "width": 12.0,
+        "hole_diameter": 5.0,
+    }
+    cad_ir = CadIrGenerator.generate_ir("ANGLE_BRACKET_L", parameters)
+
+    report = CadCompiler(cad_ir).export_all(tmp_path / "angle_bracket")
+
+    expected_volume = (
+        (parameters["arm_length_x"] + parameters["arm_length_z"] - parameters["thickness"])
+        * parameters["thickness"]
+        * parameters["width"]
+        - 2 * 3.141592653589793 * (parameters["hole_diameter"] / 2) ** 2
+        * parameters["thickness"]
+    )
+    assert report["brep_valid"] is True
+    assert report["solids"] == 1
+    assert report["step_roundtrip"] is True
+    assert report["volume_mm3"] == pytest.approx(expected_volume, rel=1e-6)
 
 
 def test_cad_compiler_mirror(tmp_path):

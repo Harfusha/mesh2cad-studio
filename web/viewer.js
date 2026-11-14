@@ -4,6 +4,7 @@
 (()=>{
  const canvas=document.getElementById('scan-viewport');
  if(!canvas)return;
+ const selectionOverlay=document.getElementById('scan-selection-overlay');
  const status=document.getElementById('scan-viewport-status');
  const axisOverlay=document.getElementById('scan-axis-overlay');
  const axisSegments=document.getElementById('scan-axis-segments');
@@ -12,20 +13,24 @@
  const unknownOverlay=document.getElementById('scan-unknown-regions');
  const layerVisibility={scan:true,cad:true,proposal:true,uncertainty:true,unknown:true,protected:true,axis:true};
  const layerControls=[...document.querySelectorAll('[data-view-layer]')];
- let protectedRegions=[],unknownRegions=[],unknownRegionCount=0,observedOpenBoundaries=[];
+ let protectedRegions=[],unknownRegions=[],unknownRegionCount=0,observedOpenBoundaries=[],geometryEvidence=null;
  let points=[],cadPoints=[],proposalPoints=[],uncertaintyPoints=[],center=[0,0,0],extent=1,yaw=.65,pitch=.38,zoom=1;
  let scanUnits='source_units',cadUnits='source_units';
+ let scanSourceKind='SCAN_POINT_CLOUD',cadSourceKind='CAD_PREVIEW';
+ let scanSamplingResolution=null,cadSamplingResolution=null;
  let axisGizmo=null,axisGizmoMove=null,axisPointer=null;
  let dragging=false,last=null,pointerStart=null,pointerMoved=false;
  let pickCallback=null,selectedPoint=null,fixtureComparison=null;
- let gl=null,software=null,program=null,buffer=null,cadBuffer=null,proposalBuffer=null,uncertaintyBuffer=null,selectionBuffer=null,u={};
- try {gl=canvas.getContext('webgl2',{antialias:true,alpha:false});}catch(_){gl=null}
- if(gl){
-   const vertex=`#version 300 es
+ let areaSelectionCallback=null,areaSelectionMode='',areaSelectionStart=null,areaSelectionPointerId=null,areaSelectionPath=[],areaSelectionLimit=256;
+  let gl=null,software=null,contextLost=false,statusBeforeContextLoss='',program=null,buffer=null,cadBuffer=null,cadSurfaceBuffer=null,cadIndexBuffer=null,proposalBuffer=null,uncertaintyBuffer=null,selectionBuffer=null,u={};
+  const contextLossMessage='WebGL kontext ztracen; čekám na obnovení.';
+ let cadMeshVertices=[],cadMeshFaces=[],cadTriangles=[];
+  const vertex=`#version 300 es
      in vec3 a_position;
      uniform vec3 u_center;
      uniform float u_scale,u_yaw,u_pitch,u_zoom,u_point_size;
      out float v_depth;
+     out vec3 v_view_position;
      void main(){
        vec3 p=(a_position-u_center)*u_scale;
        float sy=sin(u_yaw),cy=cos(u_yaw),sp=sin(u_pitch),cp=cos(u_pitch);
@@ -33,34 +38,51 @@
        vec3 v=vec3(y.x,cp*y.y-sp*y.z,sp*y.y+cp*y.z);
        float distance=3.4/u_zoom;
        float denom=max(.2,distance-v.z);
-       gl_Position=vec4(v.xy*2.0,0.0,denom);
+       // OpenGL depth range: near points map to -1, far points approach +1.
+       // The prior constant z disabled depth ordering for overlapping samples.
+       gl_Position=vec4(v.xy*2.0,denom-0.4,denom);
        gl_PointSize=clamp(u_point_size/denom,1.5,16.0);
        v_depth=v.z;
-     }`;
-   const fragment=`#version 300 es
+       v_view_position=v;
+      }`;
+  const fragment=`#version 300 es
      precision highp float;
      in float v_depth;
+     in vec3 v_view_position;
      uniform vec3 u_color;
+     uniform int u_surface_mode;
      out vec4 pixel;
      void main(){
-       vec2 d=gl_PointCoord-vec2(.5);
-       if(dot(d,d)>.25)discard;
-       float t=clamp(v_depth*.42+.55,0.,1.);
-       pixel=vec4(mix(u_color*0.75,min(vec3(1.0),u_color*1.25),t),1.);
-     }`;
-   const compile=(type,source)=>{const sh=gl.createShader(type);gl.shaderSource(sh,source);
-      gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;};
+       if(u_surface_mode==1){
+         vec3 normal=normalize(cross(dFdx(v_view_position),dFdy(v_view_position)));
+         float light=max(.22,abs(dot(normal,normalize(vec3(.35,.55,.76)))));
+         pixel=vec4(u_color*light,1.);
+       }else{
+         vec2 d=gl_PointCoord-vec2(.5);
+         if(dot(d,d)>.25)discard;
+         float t=clamp(v_depth*.42+.55,0.,1.);
+         pixel=vec4(mix(u_color*0.75,min(vec3(1.0),u_color*1.25),t),1.);
+       }
+      }`;
+  function initializeWebGL(){
+    try {gl=canvas.getContext('webgl2',{antialias:true,alpha:false});}catch(_){gl=null}
+    if(!gl)return false;
+    const compile=(type,source)=>{const sh=gl.createShader(type);gl.shaderSource(sh,source);
+       gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;};
    try{
      program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vertex));
      gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);
      if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
-     buffer=gl.createBuffer();cadBuffer=gl.createBuffer();proposalBuffer=gl.createBuffer();uncertaintyBuffer=gl.createBuffer();selectionBuffer=gl.createBuffer();u.center=gl.getUniformLocation(program,'u_center');
+     buffer=gl.createBuffer();cadBuffer=gl.createBuffer();cadSurfaceBuffer=gl.createBuffer();cadIndexBuffer=gl.createBuffer();proposalBuffer=gl.createBuffer();uncertaintyBuffer=gl.createBuffer();selectionBuffer=gl.createBuffer();u.center=gl.getUniformLocation(program,'u_center');
      u.scale=gl.getUniformLocation(program,'u_scale');u.yaw=gl.getUniformLocation(program,'u_yaw');
      u.pitch=gl.getUniformLocation(program,'u_pitch');u.zoom=gl.getUniformLocation(program,'u_zoom');
      u.pointSize=gl.getUniformLocation(program,'u_point_size');
      u.color=gl.getUniformLocation(program,'u_color');
-   }catch(error){status.textContent='WebGL shader nelze inicializovat: '+String(error);gl=null;}
+     u.surfaceMode=gl.getUniformLocation(program,'u_surface_mode');
+      return true;
+    }catch(error){status.textContent='WebGL shader nelze inicializovat: '+String(error);gl=null;return false;}
  }
+  initializeWebGL();
  if(!gl)software=canvas.getContext('2d');
  function projection(p){
    const a=(p[0]-center[0])*2/extent,b=(p[1]-center[1])*2/extent,c=(p[2]-center[2])*2/extent;
@@ -77,10 +99,10 @@
  function renderProtectedRegions(){
    if(!protectedOverlay)return;
    protectedOverlay.replaceChildren();
-   if(!layerVisibility.protected||!protectedRegions.length||!points.length){protectedOverlay.style.display='none';return}
+   if(!layerVisibility.protected||!protectedRegions.length||!points.length){protectedOverlay.classList.remove('is-visible');return}
    const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
    protectedOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
-   protectedOverlay.style.display='block';
+   protectedOverlay.classList.add('is-visible');
    for(const region of protectedRegions){
      for(const [a,b] of [[0,1],[0,2],[1,2]]){
        const line=document.createElementNS('http://www.w3.org/2000/svg','polyline');
@@ -97,15 +119,25 @@
  function renderUnknownRegions(){
    if(!unknownOverlay)return;
    unknownOverlay.replaceChildren();
-   if(!layerVisibility.unknown||(!unknownRegionCount&&!observedOpenBoundaries.length)||(!points.length&&!cadPoints.length)){
-     unknownOverlay.style.display='none';return;
+   if(!layerVisibility.unknown||(!unknownRegionCount&&!observedOpenBoundaries.length&&!geometryEvidence)||(!points.length&&!cadPoints.length)){
+     unknownOverlay.classList.remove('is-visible');return;
    }
    const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
    unknownOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
-   unknownOverlay.style.display='block';
+   unknownOverlay.classList.add('is-visible');
+   if(geometryEvidence){
+     const observedPoints=geometryEvidence.observed_regions.reduce((sum,region)=>sum+(region.point_count||0),0);
+     const observedTriangles=geometryEvidence.observed_regions.reduce((sum,region)=>sum+(region.triangle_count||0),0);
+     const observed=observedPoints?`${observedPoints} bodů`:`${observedTriangles} trojúhelníků`;
+     const legend=document.createElementNS('http://www.w3.org/2000/svg','text');
+     legend.setAttribute('x','12');legend.setAttribute('y','18');legend.setAttribute('fill','#cbd5e1');
+     legend.setAttribute('font-size','11');
+     legend.textContent=`Pozorováno: ${observed} · odhady: ${geometryEvidence.inferred_regions.length} · neznámé: ${geometryEvidence.unknown_regions.length} · zakryté: nezjištěno · doplněno: ${geometryEvidence.completed_regions.length}`;
+     unknownOverlay.appendChild(legend);
+   }
    if(!unknownRegions.length&&unknownRegionCount){
      const label=document.createElementNS('http://www.w3.org/2000/svg','text');
-     label.setAttribute('x','12');label.setAttribute('y','22');label.setAttribute('fill','#94a3b8');
+     label.setAttribute('x','12');label.setAttribute('y',geometryEvidence?'38':'22');label.setAttribute('fill','#94a3b8');
      label.setAttribute('font-size','12');label.textContent=observedOpenBoundaries.length
        ?'Okraje ukazují konec pozorovaného skenu; chybějící plocha zůstává neznámá.'
        :'Neznámý povrch; jeho hranice nebyla určena.';
@@ -136,7 +168,7 @@
        const a=projectToCanvas(start,width,height),b=projectToCanvas(end,width,height);
        line.setAttribute('x1',a[0]);line.setAttribute('y1',a[1]);
        line.setAttribute('x2',b[0]);line.setAttribute('y2',b[1]);
-       line.style.stroke='#38bdf8';line.style.strokeDasharray='4 3';line.style.strokeWidth='1.5';
+       line.setAttribute('stroke','#38bdf8');line.setAttribute('stroke-dasharray','4 3');line.setAttribute('stroke-width','1.5');
        group.appendChild(line);
      }
      unknownOverlay.appendChild(group);
@@ -145,11 +177,11 @@
  function renderAxisOverlay(){
    if(!axisOverlay)return;
    if(!layerVisibility.axis||!axisGizmo||(!points.length&&!cadPoints.length)){
-     axisOverlay.style.display='none';return;
+     axisOverlay.classList.remove('is-visible');return;
    }
    const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
    axisOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
-   axisOverlay.style.display='block';axisSegments.replaceChildren();
+   axisOverlay.classList.add('is-visible');axisSegments.replaceChildren();
    const radius=Math.max(extent*.34,1e-6);
    const segments=window.Scan2CADSymmetryGizmo.buildAxisGizmoSegments(
      axisGizmo.origin,axisGizmo.direction,axisGizmo.gizmo,radius,axisGizmo.directions);
@@ -187,10 +219,13 @@
    if(canvas.width!==Math.ceil(w*dpr)||canvas.height!==Math.ceil(h*dpr)){
      canvas.width=Math.ceil(w*dpr);canvas.height=Math.ceil(h*dpr);
    }
-   if(gl&&program){
-     gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.055,.093,.15,1);gl.clear(gl.COLOR_BUFFER_BIT);
+    if(gl&&program&&!contextLost){
+     gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.055,.093,.15,1);
+     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.clearDepth(1.0);
+     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
      gl.useProgram(program);gl.uniform3fv(u.center,center);gl.uniform1f(u.scale,2/extent);
      gl.uniform1f(u.yaw,yaw);gl.uniform1f(u.pitch,pitch);gl.uniform1f(u.zoom,zoom);
+     gl.uniform1i(u.surfaceMode,0);
      const a=gl.getAttribLocation(program,'a_position');gl.enableVertexAttribArray(a);
      if(layerVisibility.scan&&points.length>0&&buffer){
        gl.uniform1f(u.pointSize,8.0);
@@ -198,7 +233,15 @@
        gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
        gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.POINTS,0,points.length);
      }
-     if(layerVisibility.cad&&cadPoints.length>0&&cadBuffer){
+     if(layerVisibility.cad&&cadMeshFaces.length>0&&cadSurfaceBuffer&&cadIndexBuffer){
+       gl.uniform3f(u.color,0.20,0.83,0.60);
+       gl.uniform1i(u.surfaceMode,1);
+       gl.bindBuffer(gl.ARRAY_BUFFER,cadSurfaceBuffer);
+       gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);
+       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,cadIndexBuffer);
+       gl.drawElements(gl.TRIANGLES,cadMeshFaces.length*3,gl.UNSIGNED_INT,0);
+       gl.uniform1i(u.surfaceMode,0);
+     }else if(layerVisibility.cad&&cadPoints.length>0&&cadBuffer){
        gl.uniform1f(u.pointSize,8.0);
        gl.uniform3f(u.color,0.20,0.83,0.60);
        gl.bindBuffer(gl.ARRAY_BUFFER,cadBuffer);
@@ -222,22 +265,17 @@
      }
    }else if(software){
      software.fillStyle='#0e1827';software.fillRect(0,0,canvas.width,canvas.height);
-     if(layerVisibility.scan){software.fillStyle='#7fc6fb';
-       for(const point of points){const [x,y,z,d]=projection(point);
-         const px=(x*2/d*.5+.5)*canvas.width,py=(.5-y*2/d*.5)*canvas.height;
-         software.beginPath();software.arc(px,py,Math.max(1,3/d*dpr),0,Math.PI*2);software.fill();}}
-     if(layerVisibility.cad){software.fillStyle='#34d399';
-       for(const point of cadPoints){const [x,y,z,d]=projection(point);
-         const px=(x*2/d*.5+.5)*canvas.width,py=(.5-y*2/d*.5)*canvas.height;
-         software.beginPath();software.arc(px,py,Math.max(1,3/d*dpr),0,Math.PI*2);software.fill();}}
-     if(layerVisibility.proposal){software.fillStyle='#ff7340';
-       for(const point of proposalPoints){const [x,y,z,d]=projection(point);
-         const px=(x*2/d*.5+.5)*canvas.width,py=(.5-y*2/d*.5)*canvas.height;
-         software.beginPath();software.arc(px,py,Math.max(3,10/d*dpr),0,Math.PI*2);software.fill();}}
-     if(layerVisibility.uncertainty){software.fillStyle='#facc15';
-       for(const point of uncertaintyPoints){const [x,y,z,d]=projection(point);
-         const px=(x*2/d*.5+.5)*canvas.width,py=(.5-y*2/d*.5)*canvas.height;
-         software.beginPath();software.arc(px,py,Math.max(3,9/d*dpr),0,Math.PI*2);software.fill();}}
+     const visiblePoints=[];
+     if(layerVisibility.scan)for(const point of points)visiblePoints.push({point,color:'#7fc6fb',size:3});
+     if(layerVisibility.cad)for(const point of cadPoints)visiblePoints.push({point,color:'#34d399',size:3});
+     if(layerVisibility.proposal)for(const point of proposalPoints)visiblePoints.push({point,color:'#ff7340',size:10});
+     if(layerVisibility.uncertainty)for(const point of uncertaintyPoints)visiblePoints.push({point,color:'#facc15',size:9});
+     // Painter's order gives the 2D fallback the same front-most point behavior.
+     visiblePoints.map(item=>({...item,view:projection(item.point)})).sort((a,b)=>b.view[3]-a.view[3])
+       .forEach(({point,color,size,view:[x,y,z,d]})=>{
+         const px=(x/d+.5)*canvas.width,py=(.5-y/d)*canvas.height;
+         software.fillStyle=color;software.beginPath();software.arc(px,py,Math.max(1,size/d*dpr),0,Math.PI*2);software.fill();
+       });
      if(layerVisibility.scan&&selectedPoint){const [x,y,z,d]=projection(selectedPoint);
        const px=(x/d+.5)*canvas.width,py=(.5-y/d)*canvas.height;
        software.fillStyle='#ffe626';software.beginPath();software.arc(px,py,Math.max(4,12/d*dpr),0,Math.PI*2);software.fill();}
@@ -249,6 +287,8 @@
      throw Error('Neplatný návrh náhledu');
    const clean=data.display_points.map(p=>{if(!Array.isArray(p)||p.length!==3||p.some(v=>!Number.isFinite(v)))throw Error('Neplatné 3D body');return p;});
    points=clean;
+   scanSourceKind=typeof data.source_kind==='string'?data.source_kind:'SCAN_POINT_CLOUD';
+   scanSamplingResolution=Number.isFinite(data.sampling_resolution_mm)?data.sampling_resolution_mm:null;
    pickCallback=null;selectedPoint=null;fixtureComparison=null;unknownRegions=[];unknownRegionCount=0;
    scanUnits=data.units;
    axisGizmo=null;axisGizmoMove=null;
@@ -349,29 +389,89 @@
    });
  }
  function setCadPreview(data){
-   if(data.status!=='PREVIEW_ONLY'||!Array.isArray(data.display_points))throw Error('Neplatný CAD náhled');
+   const hasMesh=data&&Array.isArray(data.display_vertices)&&Array.isArray(data.display_faces);
+   if(data.status!=='PREVIEW_ONLY'||(!Array.isArray(data.display_points)&&!hasMesh))throw Error('Neplatný CAD náhled');
+   if(Array.isArray(data.display_points)&&data.display_points.length>5000)throw Error('CAD náhled je příliš velký');
+   cadMeshVertices=[];cadMeshFaces=[];cadTriangles=[];
+   if(hasMesh){
+     if(data.display_vertices.length>30000||data.display_faces.length>20000||!data.display_faces.length)
+       throw Error('CAD povrchový náhled je příliš velký');
+     cadMeshVertices=data.display_vertices.map(p=>{
+       if(!Array.isArray(p)||p.length!==3||p.some(v=>!Number.isFinite(v)))throw Error('Neplatné vrcholy CAD povrchu');
+       return [...p];
+     });
+     cadMeshFaces=data.display_faces.map(face=>{
+       if(!Array.isArray(face)||face.length!==3||face.some(i=>!Number.isSafeInteger(i)||i<0||i>=cadMeshVertices.length))
+         throw Error('Neplatné trojúhelníky CAD povrchu');
+       return [...face];
+     });
+     cadTriangles=cadMeshFaces.map(face=>face.map(index=>cadMeshVertices[index]));
+   }
    cadUnits=data.units;
-   cadPoints=data.display_points.filter(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite));
+   cadSourceKind=typeof data.source_kind==='string'?data.source_kind:'CAD_PREVIEW';
+   cadSamplingResolution=Number.isFinite(data.sampling_resolution_mm_estimate)
+     ?data.sampling_resolution_mm_estimate:Number.isFinite(data.sampling_resolution_mm)?data.sampling_resolution_mm:null;
+   cadPoints=Array.isArray(data.display_points)?data.display_points.map(p=>{
+     if(!Array.isArray(p)||p.length!==3||p.some(v=>!Number.isFinite(v)))throw Error('Neplatné body CAD náhledu');
+     return [...p];
+   }):cadMeshVertices.map(p=>[...p]);
    if(points.length===0&&data.bounds){
      const lo=data.bounds.min,hi=data.bounds.max;
      center=lo.map((v,i)=>(v+hi[i])/2);extent=Math.max(1e-9,...hi.map((v,i)=>v-lo[i]));
    }
    if(gl&&cadBuffer){gl.bindBuffer(gl.ARRAY_BUFFER,cadBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cadPoints.flat()),gl.STATIC_DRAW);}
+   if(gl&&cadSurfaceBuffer&&cadIndexBuffer&&hasMesh){
+     gl.bindBuffer(gl.ARRAY_BUFFER,cadSurfaceBuffer);
+     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cadMeshVertices.flat()),gl.STATIC_DRAW);
+     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,cadIndexBuffer);
+     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(cadMeshFaces.flat()),gl.STATIC_DRAW);
+   }
    const unitLabel=data.units === 'mm' ? 'mm' : 'jednotky skenu';
    status.textContent=points.length===0
      ? 'Porovnání není k dispozici: sken není načten.'
-     : cadPoints.length===0
+       : cadPoints.length===0&&cadMeshFaces.length===0
        ? 'Porovnání není k dispozici: model neobsahuje zobrazitelné body.'
-       : `Porovnání: sken ${points.length} bodů (modře), model ${cadPoints.length} bodů (zeleně) · ${unitLabel}`;
+       : cadMeshFaces.length&&gl
+         ? `3D povrch modelu: ${cadMeshFaces.length} vzorkovaných zdrojových trojúhelníků se z-bufferem · ${unitLabel}`
+       : cadMeshFaces.length
+         ? `WebGL není dostupný; model je zobrazen pouze vzorkovanými body. Povrchové měření je vypnuto · ${unitLabel}`
+         : `Porovnání: sken ${points.length} bodů (modře), model ${cadPoints.length} bodů (zeleně) · ${unitLabel}`;
    draw();
  }
- canvas.addEventListener('pointerdown',e=>{dragging=true;last=[e.clientX,e.clientY];pointerStart=last;pointerMoved=false;canvas.setPointerCapture(e.pointerId)});
- canvas.addEventListener('pointerup',()=>{dragging=false;last=null});
- canvas.addEventListener('pointercancel',()=>{dragging=false;last=null});
- canvas.addEventListener('pointermove',e=>{if(!dragging||!last)return;
+ canvas.addEventListener('pointerdown',e=>{
+   if(areaSelectionCallback){
+     e.preventDefault();dragging=false;areaSelectionPointerId=e.pointerId;areaSelectionStart=selectionPosition(e);areaSelectionPath=[areaSelectionStart];
+     canvas.setPointerCapture(e.pointerId);renderAreaSelection(areaSelectionPath);return;
+   }
+   dragging=true;last=[e.clientX,e.clientY];pointerStart=last;pointerMoved=false;canvas.setPointerCapture(e.pointerId);
+ });
+ canvas.addEventListener('pointerup',e=>{
+   if(finishAreaSelection(e))return;
+   dragging=false;last=null;
+ });
+ canvas.addEventListener('pointercancel',e=>{
+   if(finishAreaSelection(e,true))return;
+   dragging=false;last=null;
+ });
+ canvas.addEventListener('pointermove',e=>{
+   if(areaSelectionCallback&&areaSelectionPointerId===e.pointerId){
+     const point=selectionPosition(e);
+     if(areaSelectionMode==='lasso'){
+       const previous=areaSelectionPath[areaSelectionPath.length-1];
+       if(!previous||Math.hypot(point[0]-previous[0],point[1]-previous[1])>=4){
+         if(areaSelectionPath.length<512)areaSelectionPath.push(point);
+         renderAreaSelection(areaSelectionPath);
+       }
+     }else if(areaSelectionStart){
+       renderAreaSelection([areaSelectionStart,[point[0],areaSelectionStart[1]],point,[areaSelectionStart[0],point[1]]],true);
+     }
+     return;
+   }
+   if(!dragging||!last)return;
    if(pointerStart&&Math.hypot(e.clientX-pointerStart[0],e.clientY-pointerStart[1])>5)pointerMoved=true;
    yaw+=(e.clientX-last[0])*.008;pitch=Math.max(-1.5,Math.min(1.5,pitch+(e.clientY-last[1])*.008));
-   last=[e.clientX,e.clientY];draw();});
+   last=[e.clientX,e.clientY];draw();
+ });
  canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(.2,Math.min(6,zoom*Math.exp(-e.deltaY*.002)));draw();},{passive:false});
  canvas.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')yaw-=.1;
    else if(e.key==='ArrowRight')yaw+=.1;
@@ -386,30 +486,112 @@
     caliperBtn.addEventListener('click',()=>{
       pickCallback=null;
       caliperMode=!caliperMode;caliperPoints=[];
-      caliperBtn.style.background=caliperMode?'#0284c7':'';
+      caliperBtn.classList.toggle('is-active',caliperMode);
       caliperBtn.textContent=caliperMode?'Měření aktivní (klikněte 2 body)':'Měření vzdálenosti (Caliper)';
       if(!caliperMode)status.textContent='Měření ukončeno.';
     });
   }
+  function restoreWebGL(){
+    contextLost=false;
+    if(!initializeWebGL()){
+      contextLost=true;
+      status.textContent='WebGL se po obnovení kontextu nepodařilo inicializovat.';
+      return;
+    }
+    if(status.textContent===contextLossMessage)status.textContent=statusBeforeContextLoss;
+    const upload=(target,data)=>{gl.bindBuffer(gl.ARRAY_BUFFER,target);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data.flat()),gl.STATIC_DRAW);};
+    upload(buffer,points);upload(cadBuffer,cadPoints);upload(proposalBuffer,proposalPoints);upload(uncertaintyBuffer,uncertaintyPoints);
+    if(cadMeshVertices.length&&cadMeshFaces.length){
+      upload(cadSurfaceBuffer,cadMeshVertices);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,cadIndexBuffer);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(cadMeshFaces.flat()),gl.STATIC_DRAW);
+    }
+    if(selectedPoint)upload(selectionBuffer,[selectedPoint]);
+    draw();
+  }
+  window.Scan2CADViewerLifecycle?.attachViewerLifecycle(canvas,draw,
+    ()=>{contextLost=true;statusBeforeContextLoss=status.textContent;status.textContent=contextLossMessage;},restoreWebGL,window);
 
   function pickPoint(clientX,clientY){
     const rect=canvas.getBoundingClientRect();
     const dpr=Math.min(2,window.devicePixelRatio||1);
     const mx=(clientX-rect.left)*dpr,my=(clientY-rect.top)*dpr;
-    let closest=null,minDist=45*dpr;
-    const pool=points.length>0?points:cadPoints;
-    for(const pt of pool){
-      const [x,y,z,d]=projection(pt);
-      const px=(x*2/d*.5+.5)*canvas.width,py=(.5-y*2/d*.5)*canvas.height;
-      const dist=Math.hypot(mx-px,my-py);
-      if(dist<minDist){minDist=dist;closest=pt;}
+    const pool=[];
+    if(layerVisibility.scan)for(const point of points)
+      pool.push({point,source_kind:scanSourceKind,sampling_resolution_mm:scanSamplingResolution,units:scanUnits});
+    if(layerVisibility.cad)for(const point of cadPoints)
+      pool.push({point,source_kind:cadSourceKind,sampling_resolution_mm:cadSamplingResolution,units:cadUnits});
+    const pointPick=window.Scan2CADViewerPicking.pickProjectedPoint(pool,item=>{
+      const [x,y,z,d]=projection(item.point);
+      return [(x/d+.5)*canvas.clientWidth,(.5-y/d)*canvas.clientHeight,d];
+    },clientX-rect.left,clientY-rect.top,12);
+    let best=pointPick?{...pointPick,depth:projection(pointPick.point)[3]}:null;
+    if(gl&&layerVisibility.cad&&cadTriangles.length){
+      const surfacePick=window.Scan2CADViewerPicking.pickProjectedTriangles(cadTriangles,point=>{
+        const [x,y,z,d]=projection(point);
+        return [(x/d+.5)*canvas.clientWidth,(.5-y/d)*canvas.clientHeight,d];
+      },clientX-rect.left,clientY-rect.top);
+      if(surfacePick&&(!best||surfacePick.depth<best.depth))best={
+        ...surfacePick,source_kind:cadSourceKind,
+        sampling_resolution_mm:cadSamplingResolution,units:cadUnits,
+      };
     }
-    return closest;
+    return best;
   }
+
+  function selectionPosition(event){
+    const rect=canvas.getBoundingClientRect();
+    return [event.clientX-rect.left,event.clientY-rect.top];
+  }
+  function renderAreaSelection(pointsToDraw,closed=false){
+    if(!selectionOverlay)return;
+    selectionOverlay.replaceChildren();
+    if(!pointsToDraw.length)return;
+    const width=canvas.clientWidth||960,height=canvas.clientHeight||480;
+    selectionOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
+    const shape=document.createElementNS('http://www.w3.org/2000/svg',closed?'polygon':'polyline');
+    shape.setAttribute('points',pointsToDraw.map(point=>point.join(',')).join(' '));
+    shape.setAttribute('fill',closed?'rgba(255,209,102,.12)':'none');
+    shape.setAttribute('stroke','#ffd166');shape.setAttribute('stroke-width','2');
+    shape.setAttribute('stroke-dasharray','5 3');shape.setAttribute('vector-effect','non-scaling-stroke');
+    selectionOverlay.appendChild(shape);
+  }
+  function clearAreaSelection(){
+    areaSelectionCallback=null;areaSelectionMode='';areaSelectionStart=null;areaSelectionPointerId=null;areaSelectionPath=[];
+    renderAreaSelection([]);
+  }
+  function finishAreaSelection(event,cancelled=false){
+    if(!areaSelectionCallback||areaSelectionPointerId!==event.pointerId)return false;
+    const callback=areaSelectionCallback,mode=areaSelectionMode;
+    let polygon=areaSelectionPath;
+    if(mode==='rectangle'&&areaSelectionStart){
+      const end=selectionPosition(event),start=areaSelectionStart;
+      polygon=[start,[end[0],start[1]],end,[start[0],end[1]]];
+    }else if(mode==='lasso'&&areaSelectionPath.length<512){
+      const end=selectionPosition(event),previous=areaSelectionPath[areaSelectionPath.length-1];
+      if(!previous||Math.hypot(end[0]-previous[0],end[1]-previous[1])>1)polygon=[...areaSelectionPath,end];
+    }
+    clearAreaSelection();
+    if(cancelled||polygon.length<3){draw();return true;}
+    const rect=canvas.getBoundingClientRect(),width=canvas.clientWidth||rect.width,height=canvas.clientHeight||rect.height;
+    const selected=window.Scan2CADViewerPicking.pickProjectedPointsInPolygon(points,point=>{
+      const [x,y,z,depth]=projection(point);
+      return [(x/depth+.5)*width,(.5-y/depth)*height,depth];
+    },polygon,areaSelectionLimit,8);
+    callback(selected);draw();return true;
+  }
+  function startAreaSelection(mode,callback,limit=256){
+    if(!['rectangle','lasso'].includes(mode)||typeof callback!=='function'||!points.length||!layerVisibility.scan||
+       !Number.isSafeInteger(limit)||limit<1||limit>512)return false;
+    clearAreaSelection();window.scan2cadViewer?.cancelPointSelection();caliperMode=false;
+    areaSelectionMode=mode;areaSelectionCallback=callback;areaSelectionLimit=limit;draw();return true;
+  }
+  function cancelAreaSelection(){clearAreaSelection();draw();}
 
   canvas.addEventListener('click',e=>{
     if(pickCallback){
       if(pointerMoved)return;
+      if(!layerVisibility.scan){status.textContent='Sken je skrytý; zapněte vrstvu skenu pro výběr bodu.';return;}
       const rect=canvas.getBoundingClientRect();
       const picked=window.Scan2CADViewerPicking.pickProjectedPoint(points,p=>{
         const [x,y,z,d]=projection(p);return [(x/d+.5)*rect.width,(.5-y/d)*rect.height,d];
@@ -427,22 +609,36 @@
     if(caliperPoints.length===1){
       status.textContent='První bod vybrán. Klikněte na druhý bod pro odhad vzdálenosti.';
     }else if(caliperPoints.length>=2){
-      const [p1,p2]=caliperPoints;
+      const [first,second]=caliperPoints;
+      const p1=first.point,p2=second.point;
       const d=Math.hypot(p1[0]-p2[0],p1[1]-p2[1],p1[2]-p2[2]);
       const dx=Math.abs(p1[0]-p2[0]),dy=Math.abs(p1[1]-p2[1]),dz=Math.abs(p1[2]-p2[2]);
-      const units=points.length>0?scanUnits:cadUnits;
-      status.textContent=window.Scan2CADCleaningUnits.formatCaliperResult(d,[dx,dy,dz],units);
+      const units=first.units;
+      const sampling=[first.sampling_resolution_mm,second.sampling_resolution_mm].filter(Number.isFinite);
+      const resolution=sampling.length?` · odhad rozlišení vzorku ~${Math.max(...sampling).toFixed(3)} mm`:' · rozlišení vzorku neznámé';
+      status.textContent=window.Scan2CADCleaningUnits.formatCaliperResult(d,[dx,dy,dz],units)+
+        ` · zdroj ${first.source_kind} → ${second.source_kind}${resolution}`;
       caliperPoints=[];
     }
   });
 
  document.getElementById('scan-view-reset')?.addEventListener('click',()=>{yaw=.65;pitch=.38;zoom=1;draw()});
  window.scan2cadViewer={setPreview,setCadPreview,setProposalPreview,setUncertaintyPreview,setBoundaryPreview,setAxisGizmo,setFixtureComparison,showFixtureComparison,
+   startAreaSelection,cancelAreaSelection,
  setProtectedRegions(regions){
    if(!Array.isArray(regions)||regions.length>32||regions.some(r=>!Array.isArray(r.center)||r.center.length!==3||!r.center.every(Number.isFinite)||!Number.isFinite(r.radius)||r.radius<=0))throw Error('Neplatné chráněné oblasti');
    protectedRegions=regions.map(r=>({center:[...r.center],radius:r.radius}));draw();
  },
- setUnknownRegions(regions){
+   setGeometryEvidence(record){
+   if(record===null||record===undefined){geometryEvidence=null;draw();return}
+   if(record.schema_version!==1||!Array.isArray(record.observed_regions)||!Array.isArray(record.inferred_regions)||!Array.isArray(record.unknown_regions)||!Array.isArray(record.completed_regions))throw Error('Neplatné důkazy geometrie');
+   if(record.observed_regions.some(region=>
+    !(Number.isSafeInteger(region?.triangle_count)&&region.triangle_count>=0)&&
+    !(Number.isSafeInteger(region?.point_count)&&region.point_count>0)))throw Error('Neplatné důkazy geometrie');
+   geometryEvidence={observed_regions:record.observed_regions.map(region=>({triangle_count:region.triangle_count||0,point_count:region.point_count||0})),
+    inferred_regions:record.inferred_regions.map(()=>({})),unknown_regions:record.unknown_regions.map(()=>({})),completed_regions:record.completed_regions.map(()=>({}))};draw();
+  },
+  setUnknownRegions(regions){
    if(!Array.isArray(regions)||regions.length>32)throw Error('Neplatné neznámé oblasti');
    unknownRegionCount=regions.length;
    unknownRegions=regions.filter(region=>{
@@ -463,9 +659,9 @@
      return {min:[...region.min],max:[...region.max],edge_count:region.edge_count};
    });draw();
   },
- startPointSelection(callback){if(!points.length||typeof callback!=='function')return false;caliperMode=false;caliperPoints=[];if(caliperBtn){caliperBtn.style.background='';caliperBtn.textContent='Měřit vzdálenost';}pickCallback=callback;status.textContent='Klikněte na bod skenu. Vybraný bod je pouze vzorek; ověřte jeho polohu.';return true},
+ startPointSelection(callback){if(!points.length||typeof callback!=='function')return false;caliperMode=false;caliperPoints=[];if(caliperBtn){caliperBtn.classList.remove('is-active');caliperBtn.textContent='Měřit vzdálenost';}pickCallback=callback;status.textContent='Klikněte na bod skenu. Vybraný bod je pouze vzorek; ověřte jeho polohu.';return true},
  startMultiPointSelection(callback){if(typeof callback!=='function')return false;return this.startPointSelection(point=>callback(point)===false?false:true)},
  cancelPointSelection(){pickCallback=null;selectedPoint=null;draw()},
-  clearAxisGizmo(){axisGizmo=null;axisGizmoMove=null;draw()},clearProposalPreview(message){if(fixtureComparison)showFixtureComparison('before');proposalPoints=[];uncertaintyPoints=[];fixtureComparison=null;status.textContent=message||'Návrh odstraněn; původní sken zůstává zachován.';draw()},clear(){points=[];cadPoints=[];proposalPoints=[];uncertaintyPoints=[];unknownRegions=[];unknownRegionCount=0;observedOpenBoundaries=[];protectedRegions=[];pickCallback=null;selectedPoint=null;fixtureComparison=null;axisGizmo=null;axisGizmoMove=null;status.textContent='Náhled skenu není načten.';draw()},get scanUnits(){return scanUnits},get displayedCount(){return points.length},get cadCount(){return cadPoints.length},get proposalCount(){return proposalPoints.length},get uncertaintyCount(){return uncertaintyPoints.length},get unknownRegionCount(){return unknownRegionCount}};
+  clearAxisGizmo(){axisGizmo=null;axisGizmoMove=null;draw()},clearProposalPreview(message){if(fixtureComparison)showFixtureComparison('before');proposalPoints=[];uncertaintyPoints=[];fixtureComparison=null;status.textContent=message||'Návrh odstraněn; původní sken zůstává zachován.';draw()},clear(){points=[];cadPoints=[];proposalPoints=[];uncertaintyPoints=[];unknownRegions=[];unknownRegionCount=0;observedOpenBoundaries=[];geometryEvidence=null;protectedRegions=[];pickCallback=null;selectedPoint=null;fixtureComparison=null;axisGizmo=null;axisGizmoMove=null;status.textContent='Náhled skenu není načten.';draw()},get scanUnits(){return scanUnits},get displayedCount(){return points.length},get cadCount(){return cadPoints.length},get proposalCount(){return proposalPoints.length},get uncertaintyCount(){return uncertaintyPoints.length},get unknownRegionCount(){return unknownRegionCount}};
  draw();
 })();

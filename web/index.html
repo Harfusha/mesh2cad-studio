@@ -4,61 +4,39 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Scan2CAD Studio · Sken do CAD</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23152435'/%3E%3Cpath d='M32 8 53 20v24L32 56 11 44V20z' fill='none' stroke='%2360a5fa' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='m11 20 21 13 21-13M32 33v23' fill='none' stroke='%23e2e8f0' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
-<style>
-#scan-cleaning-panel [hidden]{display:none!important}
-:root{color-scheme:dark;font-family:system-ui,Segoe UI,Arial,sans-serif;background:#101823;color:#e8edf5}
-*{box-sizing:border-box}body{margin:0}header{background:#172435;padding:22px 24px;border-bottom:1px solid #304156}h1{margin:0;font-size:1.4rem}header p{margin:.5rem 0 0;color:#aec0d4}main{max-width:1120px;margin:auto;padding:20px;display:grid;grid-template-columns:1fr 1fr;gap:16px}.panel{background:#172333;border:1px solid #314154;border-radius:10px;padding:18px;min-width:0}h2{margin:0 0 12px;font-size:1.08rem}label{display:block;font-size:.88rem;color:#d0dfec;margin:10px 0}input{width:100%;padding:10px;background:#0d1724;border:1px solid #4c627d;border-radius:6px;color:#fff;margin-top:5px}input[type=checkbox]{width:auto;margin-right:8px}button{cursor:pointer;padding:10px 13px;border-radius:6px;background:#3f89d5;color:#fff;border:0;font-weight:600;margin:7px 5px 7px 0}button:hover{background:#63a3e5}button:disabled{opacity:.43;cursor:not-allowed}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1421;padding:12px;border-radius:7px;font-size:.83rem;max-height:300px;overflow:auto}.full{grid-column:1/-1}.status{padding:10px;border-left:3px solid #7eb3e9;background:#112136;overflow-wrap:anywhere}.muted{color:#9eb4cd}.downloads a{display:inline-block;color:#9fcfff;padding:8px 10px;margin:4px;border:1px solid #50719c;border-radius:5px}.warning{color:#f3bc7d}footer{max-width:1120px;margin:0 auto 25px;padding:16px;color:#c4ad85}@media(max-width:750px){main{display:block}.panel{margin-bottom:14px}}
-
-.wizard-stepper{display:flex;justify-content:space-between;margin:16px 0 20px;position:relative}
-.wizard-stepper::before{content:'';position:absolute;top:18px;left:40px;right:40px;height:3px;background:#24364d;z-index:1}
-.step-item{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;cursor:pointer;flex:1}
-.step-circle{width:36px;height:36px;border-radius:50%;background:#131f2f;border:2px solid #3b506d;display:flex;align-items:center;justify-content:center;font-weight:700;color:#94a3b8;transition:all .3s}
-.step-item.active .step-circle{background:#2563eb;border-color:#60a5fa;color:#fff;box-shadow:0 0 12px rgba(37,99,235,.7)}
-.step-item.completed .step-circle{background:#059669;border-color:#34d399;color:#fff}
-.step-label{margin-top:8px;font-size:.82rem;font-weight:600;color:#94a3b8;text-align:center}
-.step-item.active .step-label{color:#60a5fa}
-.step-item.completed .step-label{color:#34d399}
-.wizard-dropzone{display:block;width:100%;font:inherit;color:inherit;appearance:none;border:2px dashed #3b82f6;border-radius:12px;padding:34px 20px;text-align:center;background:#0d1827;cursor:pointer;transition:background .2s,border-color .2s}
-.wizard-dropzone:hover,.wizard-dropzone.dragover{background:#152842;border-color:#60a5fa}
-.wizard-dropzone:focus-visible{outline:3px solid #bfdbfe;outline-offset:3px}
-.wizard-card{background:#0f1a28;border:1px solid #293b52;border-radius:8px;padding:14px;margin:12px 0}
-.btn-primary-lg{background:#10b981;color:#fff;font-size:1.02rem;padding:12px 22px;border-radius:8px;border:0;font-weight:700;cursor:pointer;transition:background .2s;display:inline-flex;align-items:center;gap:8px}
-.btn-primary-lg:hover{background:#059669}
-.btn-primary-lg:disabled{background:#374151;cursor:not-allowed;opacity:.6}
-.download-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:14px}
-.dl-card{display:flex;align-items:center;gap:12px;width:100%;font:inherit;text-align:left;appearance:none;background:#152233;border:1px solid #3b82f6;border-radius:8px;padding:12px;color:#fff;text-decoration:none;cursor:pointer;transition:transform .15s,background .15s}
-.dl-card:hover{background:#1e324d;transform:translateY(-2px);border-color:#60a5fa}
-.dl-card:focus-visible{outline:3px solid #bfdbfe;outline-offset:3px}
-.dl-icon{font-size:1.6rem}
-.dl-title{font-weight:700;font-size:.92rem}
-.dl-desc{font-size:.75rem;color:#93c5fd}
-.pipeline-checklist{list-style:none;padding:0;margin:12px 0}
-.pipeline-checklist li{display:flex;align-items:center;gap:10px;padding:8px 12px;margin:4px 0;background:#0d1827;border-radius:6px;border-left:4px solid #334a66;font-size:.88rem;color:#94a3b8}
-.pipeline-checklist li.done{border-color:#10b981;color:#a7f3d0}
-.pipeline-checklist li.active{border-color:#f59e0b;color:#fde68a;animation:pulse 1.5s infinite}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.6}}
-.copilot-quick-btn{background:#17283c;border:1px solid #2d4563;color:#93c5fd;font-size:0.78rem;padding:6px 11px;border-radius:14px;cursor:pointer;transition:all .15s;font-weight:600}
-.copilot-quick-btn:hover{background:#233c5c;color:#fff;border-color:#60a5fa}
-</style>
+<link rel="stylesheet" href="/studio/studio.css">
+<link rel="stylesheet" href="/studio/csp-migration.css">
 </head>
 <body>
-<header><h1>Scan2CAD Studio</h1><p>Nahrajte sken. Připravíme návrh a ukážeme nejistá místa. Pokud bude chybět důležitý údaj, zeptáme se.</p></header>
+<header class="studio-header">
+  <div class="studio-brand">
+    <h1>Scan2CAD Studio</h1>
+    <p>Nahrajte sken. Připravíme návrh a ukážeme nejistá místa. Pokud bude chybět důležitý údaj, zeptáme se.</p>
+  </div>
+  <nav id="studio-primary-nav" class="studio-primary-nav" aria-label="Hlavní navigace">
+    <a href="#projects-panel">Projekty</a>
+    <a href="#pipeline-wizard">Nový model</a>
+    <a href="#editor-panel">Editor</a>
+    <a href="#studio-settings-panel">Nastavení</a>
+  </nav>
+  <button id="studio-mode-toggle" class="studio-mode-toggle" type="button" aria-controls="advanced-tools-section" aria-label="Přepnout pokročilý režim" aria-expanded="false" aria-pressed="false">Pokročilé nástroje</button>
+</header>
 <main>
-<section class="panel full" id="pipeline-wizard" style="background:#132032;border:2px solid #3b82f6;border-radius:12px;padding:22px;margin-bottom:8px">
-  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px">
+<section class="panel full pipeline-wizard" id="pipeline-wizard">
+  <div class="pipeline-heading-row">
     <div>
-      <h2 style="margin:0;font-size:1.25rem;color:#60a5fa">Model ze skenu</h2>
-      <p style="margin:4px 0 0;color:#93c5fd;font-size:0.88rem">Ze skenu připravíme návrh. Pokud nebude jasné měřítko nebo tvar, položíme konkrétní otázku.</p>
+      <h2 class="wizard-title">Model ze skenu</h2>
+      <p class="wizard-description">Ze skenu připravíme návrh. Pokud nebude jasné měřítko nebo tvar, položíme konkrétní otázku.</p>
     </div>
-    <span id="wizard-badge" class="status" style="border-left-color:#3b82f6;font-weight:600;padding:6px 12px">Krok 1 / 4: Sken</span>
+    <span id="wizard-badge" class="status wizard-badge">Krok 1 / 4: Sken</span>
   </div>
 
   <div class="wizard-stepper">
-    <div class="step-item active" id="step-node-1" onclick="jumpToWizardStep(1)">
+    <div class="step-item active" id="step-node-1">
       <div class="step-circle">1</div>
       <div class="step-label">Sken</div>
     </div>
-    <div class="step-item" id="step-node-2" onclick="jumpToWizardStep(2)">
+    <div class="step-item" id="step-node-2">
       <div class="step-circle">2</div>
       <div class="step-label">Měřítko</div>
     </div>
@@ -75,232 +53,260 @@
   <!-- Step 1 View: Dropzone -->
   <div id="wizard-step-1">
     <button type="button" class="wizard-dropzone" id="wizard-dropzone" aria-describedby="wizard-upload-hint">
-      <span aria-hidden="true" style="display:block;font-size:2.5rem;margin-bottom:8px">📁</span>
-      <span style="display:block;font-size:1.15rem;font-weight:700;color:#e2e8f0;margin-bottom:6px">Vyberte sken nebo jej sem přetáhněte</span>
+      <span aria-hidden="true" class="wizard-dropzone-icon">📁</span>
+      <span class="wizard-dropzone-label">Vyberte sken nebo jej sem přetáhněte</span>
     </button>
-    <p id="wizard-upload-hint" style="margin:8px 0 0;text-align:center;font-size:0.85rem;color:#94a3b8">Podporujeme .PLY, .OBJ a .STL. Přidejte více záběrů téhož dílu z různých stran.</p>
+    <p id="wizard-upload-hint" class="wizard-upload-hint">Podporujeme .PLY, .OBJ a .STL. Přidejte více záběrů téhož dílu z různých stran.</p>
     <p id="wizard-multiscan-capability" class="warning" role="status" hidden></p>
-    <details id="wizard-saved-projects" class="wizard-card" style="margin-top:16px">
+    <details id="wizard-saved-projects" class="wizard-card wizard-saved-projects">
       <summary>Pokračovat v uloženém projektu</summary>
       <p class="muted">Vyberte projekt a otevřete některý z jeho modelů nebo skenů.</p>
       <label for="wizard-project-select">Projekt</label>
       <select id="wizard-project-select"><option value="">Načítám projekty…</option></select>
-      <div id="wizard-saved-models" hidden style="margin-top:12px">
+      <div id="wizard-saved-models" class="wizard-saved-list" hidden>
         <label for="wizard-model-select">Uložený model</label>
         <select id="wizard-model-select"><option value="">Vyberte model…</option></select>
         <button type="button" id="wizard-open-model" disabled>Otevřít model</button>
       </div>
-      <div id="wizard-saved-scans" hidden style="margin-top:12px">
+      <div id="wizard-saved-scans" class="wizard-saved-list" hidden>
         <label for="wizard-scan-select">Uložený sken</label>
         <select id="wizard-scan-select"><option value="">Vyberte sken…</option></select>
         <button type="button" id="wizard-open-scan" disabled>Pokračovat se skenem</button>
       </div>
-      <div id="wizard-saved-cleaning" hidden style="margin-top:12px">
+      <div id="wizard-saved-cleaning" class="wizard-saved-list" hidden>
         <label for="wizard-cleaning-select">Rozpracovaná úprava</label>
         <select id="wizard-cleaning-select"><option value="">Vyberte úpravu…</option></select>
         <button type="button" id="wizard-open-cleaning" disabled>Pokračovat v úpravě</button>
       </div>
-      <div id="wizard-saved-multiscan" hidden style="margin-top:12px">
+      <div id="wizard-saved-multiscan" class="wizard-saved-list" hidden>
         <label for="wizard-multiscan-select">Rozpracované zarovnání skenů</label>
         <select id="wizard-multiscan-select"><option value="">Vyberte zarovnání…</option></select>
         <button type="button" id="wizard-open-multiscan" disabled>Zkontrolovat zarovnání</button>
         <p class="muted">Náhled lze obnovit později. Potvrzení vytvoří nový zdroj a zachová všechny původní skeny.</p>
       </div>
+      <section id="wizard-saved-questions" class="wizard-saved-list" hidden aria-labelledby="wizard-saved-questions-title">
+        <h3 id="wizard-saved-questions-title">Otázky k povrchu</h3>
+        <div id="wizard-saved-questions-list"></div>
+      </section>
       <p id="wizard-saved-status" class="muted" role="status"></p>
     </details>
-    <input type="file" id="wizard-file-input" accept=".ply,.obj,.stl" multiple style="display:none">
-    <div id="wizard-upload-progress" style="display:none;margin-top:14px">
-      <div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:0.85rem;color:#93c5fd">
+    <input type="file" id="wizard-file-input" class="wizard-file-input" accept=".ply,.obj,.stl" multiple>
+    <div id="wizard-upload-progress" class="wizard-upload-progress">
+      <div class="wizard-upload-progress-row">
         <span id="wizard-upload-filename">Nahrávám scan...</span>
         <span id="wizard-upload-percent">0%</span>
       </div>
-      <div style="width:100%;height:8px;background:#0d1827;border-radius:4px;overflow:hidden">
-        <div id="wizard-upload-bar" style="width:0%;height:100%;background:#3b82f6;transition:width .2s"></div>
+      <div class="wizard-upload-progress-track">
+        <progress id="wizard-upload-bar" class="wizard-upload-progress-bar" max="100" value="0" aria-label="Průběh nahrávání"></progress>
       </div>
     </div>
-    <section id="wizard-multiscan-review" class="wizard-card" hidden style="margin-top:14px">
-      <h3 style="margin-top:0">Kontrola zarovnání skenů</h3>
+    <section id="wizard-multiscan-review" class="wizard-card wizard-multiscan-review" hidden>
+      <h3 class="wizard-multiscan-review-title">Kontrola zarovnání skenů</h3>
       <p id="wizard-multiscan-summary" class="muted" role="status"></p>
       <p id="wizard-multiscan-pairs" class="muted"></p>
       <p id="wizard-multiscan-unknown" class="muted"></p>
       <p id="wizard-multiscan-question" class="warning" role="alert" hidden></p>
+      <button type="button" id="wizard-multiscan-preview-toggle" hidden>Porovnat s polohou před úpravou</button>
       <details id="wizard-multiscan-adjust" class="wizard-card" hidden>
-        <summary style="cursor:pointer;font-weight:700">Doladit polohu skenů</summary>
+        <summary class="wizard-multiscan-adjust-summary">Doladit polohu skenů</summary>
         <p id="wizard-multiscan-adjust-help" class="muted">Úpravy jsou relativní k aktuálnímu náhledu. Nezmění původní skeny.</p>
         <div id="wizard-multiscan-adjust-controls"></div>
         <button type="button" id="wizard-multiscan-adjust-apply">Aktualizovat náhled</button>
       </details>
       <button type="button" id="wizard-multiscan-confirm" disabled>Potvrdit zarovnání a vytvořit návrh</button>
-      <button type="button" id="wizard-multiscan-cancel">Zavřít návrh</button>
+      <button type="button" id="wizard-multiscan-cancel">Zrušit zarovnání</button>
+      <button type="button" id="wizard-multiscan-close">Zavřít návrh</button>
     </section>
   </div>
 
   <!-- Step 2 View: Inspection & Scale -->
-  <div id="wizard-step-2" style="display:none">
+  <div id="wizard-step-2" class="wizard-step-2" hidden>
     <div class="wizard-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <div class="wizard-stat-row">
         <div>
-          <div style="font-size:1.05rem;font-weight:700;color:#fff" id="wizard-stat-name">Soubor skenu načten</div>
-          <div style="font-size:0.85rem;color:#94a3b8" id="wizard-stat-details">Počet bodů: — · Rozměry obálky: —</div>
+          <div class="wizard-stat-name" id="wizard-stat-name">Soubor skenu načten</div>
+          <div class="wizard-stat-details" id="wizard-stat-details">Počet bodů: — · Rozměry obálky: —</div>
         </div>
-        <button id="wizard-change-file-btn" style="background:#273d58;padding:6px 12px;font-size:0.82rem">Změnit soubor</button>
+        <button id="wizard-change-file-btn" class="wizard-change-file">Změnit soubor</button>
       </div>
     </div>
 
-    <section class="wizard-card" aria-labelledby="wizard-photo-heading" style="margin-top:12px">
+    <details class="wizard-details-panel wizard-advanced-options" id="wizard-source-options">
+      <summary>Pokročilé možnosti: referenční fotky a další skeny</summary>
+    <section class="wizard-card wizard-section-spaced" aria-labelledby="wizard-photo-heading">
       <strong id="wizard-photo-heading">Fotky dílu (volitelné)</strong>
-      <p class="muted" style="margin:6px 0">Fotky se uloží jako vizuální podklad projektu. Zatím samy nemění geometrii modelu ani neurčují měřítko.</p>
+      <p class="muted wizard-section-description">Fotky se uloží jako vizuální podklad projektu. Zatím samy nemění geometrii modelu ani neurčují měřítko.</p>
       <label for="wizard-reference-photo-input" class="btn-secondary">Přidat referenční fotky</label>
-      <input type="file" id="wizard-reference-photo-input" accept=".jpg,.jpeg,.png,.webp" multiple style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">
-      <div id="wizard-reference-photos" aria-live="polite" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"></div>
+      <input type="file" id="wizard-reference-photo-input" class="wizard-photo-input" accept=".jpg,.jpeg,.png,.webp" multiple>
+      <div id="wizard-reference-photos" class="wizard-reference-photos" aria-live="polite"></div>
     </section>
 
-    <section class="wizard-card" aria-labelledby="wizard-add-scans-heading" style="margin-top:12px">
+    <section class="wizard-card wizard-section-spaced" aria-labelledby="wizard-add-scans-heading">
       <strong id="wizard-add-scans-heading">Další pohledy téhož dílu</strong>
-      <p class="muted" style="margin:6px 0">Přidejte samostatné skeny. Zarovnáme je se všemi skeny v tomto projektu; každý originál zůstane zachovaný.</p>
-      <label for="wizard-multiscan-scale-confirm" class="muted" style="display:flex;align-items:flex-start;gap:7px;margin:10px 0">
-        <input type="checkbox" id="wizard-multiscan-scale-confirm" style="flex:0 0 auto;margin-top:2px">
+      <p class="muted wizard-section-description">Přidejte samostatné skeny. Zarovnáme je se všemi skeny v tomto projektu; každý originál zůstane zachovaný.</p>
+      <label for="wizard-multiscan-scale-confirm" class="muted wizard-scale-confirm-label">
+        <input type="checkbox" id="wizard-multiscan-scale-confirm" class="wizard-scale-confirm-checkbox">
         <span>Potvrzuji stejné měřítko pro nové skeny</span>
       </label>
-      <p class="muted" style="margin:6px 0">Použijeme jen tehdy, když všechny dosavadní skeny mají shodné potvrzené měřítko. Jinak skeny nenahrajeme.</p>
+      <p class="muted wizard-section-description wizard-scale-confirm-help">Použijeme jen tehdy, když všechny dosavadní skeny mají shodné potvrzené měřítko. Jinak se nové skeny nahrají bez něj a měřítko potvrdíte zvlášť.</p>
       <label for="wizard-add-scans-input" class="btn-secondary">Přidat další skeny</label>
-      <input type="file" id="wizard-add-scans-input" accept=".ply,.obj,.stl" multiple style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">
+      <input type="file" id="wizard-add-scans-input" class="wizard-photo-input" accept=".ply,.obj,.stl" multiple>
     </section>
+    </details>
 
-    <div id="wizard-scale-entry" style="margin:14px 0">
-      <label id="wizard-scale-question" style="font-weight:600;color:#e2e8f0;margin-bottom:6px">Jaké jednotky jsou použité ve skenu?</label>
+    <div id="wizard-scale-entry" class="wizard-scale-entry">
+      <label id="wizard-scale-question" class="wizard-scale-question">Jaké jednotky jsou použité ve skenu?</label>
       <p class="muted">Použijte jednotky nastavené při exportu ze skeneru. Tvar navrhneme z dostupného povrchu; nejistá nebo zakrytá místa označíme a případně se doptáme.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-        <button type="button" class="scale-preset-btn" data-scale="1.0" data-unit="mm" style="background:#1e293b;padding:8px 14px">mm</button>
-        <button type="button" class="scale-preset-btn" data-scale="10.0" data-unit="cm" style="background:#1e293b;padding:8px 14px">cm</button>
-        <button type="button" class="scale-preset-btn" data-scale="1000.0" data-unit="m" style="background:#1e293b;padding:8px 14px">m</button>
-        <button type="button" class="scale-preset-btn" data-scale="25.4" data-unit="in" style="background:#1e293b;padding:8px 14px">in</button>
+      <details id="wizard-scale-help" class="wizard-help-details">
+        <summary>Co znamená měřítko a jak ho určit?</summary>
+        <p class="muted">Měřítko určuje přepočet jednotek skenu na skutečné milimetry. Zvolte jednotku nastavenou při exportu ze skeneru nebo zadejte ověřený fyzický rozměr. Přibližné odhady nelze použít jako kalibraci.</p>
+      </details>
+      <div class="wizard-scale-presets">
+        <button type="button" class="scale-preset-btn wizard-scale-preset" data-scale="1.0" data-unit="mm">mm</button>
+        <button type="button" class="scale-preset-btn wizard-scale-preset" data-scale="10.0" data-unit="cm">cm</button>
+        <button type="button" class="scale-preset-btn wizard-scale-preset" data-scale="1000.0" data-unit="m">m</button>
+        <button type="button" class="scale-preset-btn wizard-scale-preset" data-scale="25.4" data-unit="in">in</button>
       </div>
       <input type="hidden" id="wizard-scale-input">
       <input type="hidden" id="wizard-scale-reference">
       <button type="button" id="wizard-custom-scale-toggle" class="btn-secondary">Známý rozměr místo jednotek</button>
       <div id="wizard-custom-scale-panel" class="wizard-card" hidden>
-        <label style="display:block;font-size:0.9rem;color:#e2e8f0;margin-bottom:10px">Zadejte měřítko v mm na jednotku skenu
-          <input type="number" id="wizard-custom-scale-input" placeholder="Např. 1 pro sken v mm" step="any" min="0.000001" style="display:block;padding:7px;margin-top:4px">
+        <label class="wizard-custom-scale-label wizard-custom-scale-measure-label">Zadejte měřítko v mm na jednotku skenu
+          <input type="number" id="wizard-custom-scale-input" class="wizard-custom-scale-input" placeholder="Např. 1 pro sken v mm" step="any" min="0.000001">
         </label>
-        <label style="display:block;font-size:0.9rem;color:#e2e8f0">Který rozměr jste ověřili?
-          <input type="text" id="wizard-custom-scale-reference" placeholder="Např. průměr otvoru 8 mm" autocomplete="off" style="display:block;width:100%;max-width:420px;background:#08101a;border:1px solid #334a66;padding:8px;border-radius:6px;color:#fff;margin-top:4px">
+        <label class="wizard-custom-scale-label">Který rozměr jste ověřili?
+          <input type="text" id="wizard-custom-scale-reference" class="wizard-custom-scale-reference" placeholder="Např. průměr otvoru 8 mm" autocomplete="off">
         </label>
         <p id="wizard-scale-estimate-warning" class="muted" role="status" hidden>Přibližné rozměry nelze použít jako kalibraci. Zadejte fyzicky ověřený rozměr nebo zvolte jednotky uvedené ve skenu.</p>
       </div>
     </div>
 
-    <details style="margin:12px 0;background:#0d1827;border-radius:8px;padding:12px;border:1px solid #1e293b">
-      <summary>Upřesnit návrh (volitelné)</summary>
-      <label style="display:flex;align-items:center;gap:10px;margin:0 0 10px 0;cursor:pointer">
-        <input type="checkbox" id="wizard-design-intent" style="width:18px;height:18px">
+    <details class="wizard-details-panel wizard-advanced-options" id="wizard-design-options">
+      <summary>Pokročilé: upřesnit návrh</summary>
+      <label class="wizard-details-label">
+        <input type="checkbox" id="wizard-design-intent" class="wizard-design-checkbox">
         <span>
-          <strong style="color:#60a5fa">Zachovat běžné strojírenské rozměry</strong>
-          <span style="display:block;font-size:0.8rem;color:#94a3b8">Díry a hřídele přizpůsobit obvyklým rozměrům.</span>
+          <strong class="wizard-design-title">Zachovat běžné strojírenské rozměry</strong>
+          <span class="wizard-design-help">Díry a hřídele přizpůsobit obvyklým rozměrům.</span>
         </span>
       </label>
-      <label style="font-size:0.84rem;color:#cbd5e1;font-weight:600">Poznámka k modelu
-        <input type="text" id="wizard-ai-intent" placeholder="Např. zachovat otvory pro šrouby" style="background:#08101a;border:1px solid #334a66;padding:8px;border-radius:6px;color:#fff;margin-top:4px">
+      <label class="wizard-ai-intent-label">Poznámka k modelu
+        <input type="text" id="wizard-ai-intent" class="wizard-ai-intent-input" placeholder="Např. zachovat otvory pro šrouby">
       </label>
     </details>
 
     <p id="wizard-cad-capability" class="warning" role="status" hidden></p>
-    <div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <div class="wizard-run-row">
       <button id="wizard-run-btn" class="btn-primary-lg" disabled>
         <span>Vytvořit model</span>
       </button>
-      <span style="font-size:0.83rem;color:#94a3b8">Model připravíme a zkontrolujeme automaticky.</span>
+      <span class="wizard-run-note">Model připravíme a zkontrolujeme automaticky.</span>
     </div>
   </div>
 
-  <!-- Step 3 View: Live GPU Pipeline Execution -->
-  <div id="wizard-step-3" style="display:none">
-    <div style="text-align:center;padding:10px 0 16px">
-      <div style="font-size:1.15rem;font-weight:700;color:#60a5fa">Probíhá rekonstrukce skenu...</div>
-      <div style="font-size:0.85rem;color:#94a3b8">Postup a ověřené výstupy se řídí skutečnou odpovědí lokálního serveru.</div>
+  <!-- Step 3 View: server reconstruction request -->
+  <div id="wizard-step-3" class="wizard-step-3" hidden>
+    <div class="wizard-step-3-header">
+      <div class="wizard-step-3-title">Rekonstrukce skenu</div>
+      <div class="wizard-step-3-copy" id="wizard-reconstruction-status" role="status" aria-live="polite" aria-atomic="true">Připravuji požadavek na server.</div>
     </div>
     <ul class="pipeline-checklist">
       <li id="chk-pc" class="active"><span>⚡</span> <strong>1. Sken:</strong> Kontrola souboru a měřítka</li>
-      <li id="chk-ransac"><span>⏳</span> <strong>2. Tvar:</strong> Rozpoznání hlavních prvků</li>
-      <li id="chk-sdf"><span>⏳</span> <strong>3. Model:</strong> Tvorba upravitelného návrhu</li>
-      <li id="chk-vision"><span>⏳</span> <strong>Úpravy:</strong> Zachování běžných rozměrů</li>
-      <li id="chk-brep"><span>⏳</span> <strong>4. Kontrola:</strong> Ověření výsledného modelu</li>
-      <li id="chk-metrology"><span>⏳</span> <strong>Rozměry:</strong> Zobrazení dostupných měření</li>
+      <li id="chk-ransac"><span>⏳</span> <strong>2. Server:</strong> Čeká se na výsledek rekonstrukce</li>
     </ul>
+    <p class="muted">Server zatím neposkytuje živý průběh výpočtu ani jeho přerušení. Tento stav se změní až po odpovědi serveru.</p>
   </div>
 
   <!-- Step 4 View: Deliverables & Downloads -->
-  <div id="wizard-step-4" style="display:none">
-    <div id="wizard-success-banner" data-state="candidate" role="status" aria-live="polite" style="background:#422006;border:1px solid #d97706;border-radius:10px;padding:16px;margin-bottom:14px;display:flex;align-items:center;gap:14px">
-      <div id="wizard-success-icon" aria-hidden="true" style="font-size:2.2rem">✓</div>
+  <div id="wizard-step-4" class="wizard-step-4" hidden>
+    <div id="wizard-success-banner" class="wizard-success-banner" data-state="candidate" role="status" aria-live="polite">
+      <div id="wizard-success-icon" class="wizard-success-icon" aria-hidden="true">✓</div>
       <div>
-        <div id="wizard-success-title" style="font-size:1.15rem;font-weight:700;color:#fcd34d">Model je připraven ke kontrole</div>
-        <div style="font-size:0.86rem;color:#fde68a" id="wizard-success-desc">Výstup je kandidát. Kvalitu geometrie a metrologii zkontrolujte níže; tento přehled není certifikace ani výrobní schválení.</div>
+        <div id="wizard-success-title" class="wizard-success-title">Model je připraven ke kontrole</div>
+        <div class="wizard-success-desc" id="wizard-success-desc">Výstup je kandidát. Kvalitu geometrie a metrologii zkontrolujte níže; tento přehled není certifikace ani výrobní schválení.</div>
+      </div>
+    </div>
+    <details id="wizard-open-surface-help" class="wizard-help-details" hidden>
+      <summary>Co znamená otevřený povrch?</summary>
+      <p class="muted">Otevřený povrch znamená, že sken nezachycuje celý objekt ze všech stran nebo má mezery. Vzniklý model představuje povrchovou síť, nikoli plné uzavřené těleso. Zakrytá a chybějící místa zůstávají neznámá a model nelze schválit jako BREP solid pro výrobu.</p>
+    </details>
+
+    <div class="wizard-card wizard-metrology-summary" id="wizard-metrology-summary">
+      <div class="wizard-metric-card">
+        <div class="wizard-metric-label">Stav měření</div>
+        <div class="wizard-metric-status" id="m-stat-grade">Neověřeno</div>
+      </div>
+      <div class="wizard-metric-card">
+        <div class="wizard-metric-label">RMS odchylka</div>
+        <div class="wizard-metric-value wizard-metric-rms" id="m-stat-rms">0.024 mm</div>
+      </div>
+      <div class="wizard-metric-card">
+        <div class="wizard-metric-label">Objem tělesa</div>
+        <div class="wizard-metric-value" id="m-stat-volume">— mm³</div>
+      </div>
+      <div class="wizard-metric-card">
+        <div class="wizard-metric-label">Rozpoznané prvky</div>
+        <div class="wizard-metric-value" id="m-stat-prims">—</div>
       </div>
     </div>
 
-    <div class="wizard-card" id="wizard-metrology-summary" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;text-align:center">
-      <div style="background:#111c2a;padding:10px;border-radius:6px;border:1px solid #1e293b">
-        <div style="font-size:0.75rem;color:#94a3b8">Stav měření</div>
-        <div style="font-size:0.9rem;font-weight:700;color:#34d399;overflow-wrap:anywhere" id="m-stat-grade">Neověřeno</div>
-      </div>
-      <div style="background:#111c2a;padding:10px;border-radius:6px;border:1px solid #1e293b">
-        <div style="font-size:0.75rem;color:#94a3b8">RMS odchylka</div>
-        <div style="font-size:1.1rem;font-weight:700;color:#60a5fa" id="m-stat-rms">0.024 mm</div>
-      </div>
-      <div style="background:#111c2a;padding:10px;border-radius:6px;border:1px solid #1e293b">
-        <div style="font-size:0.75rem;color:#94a3b8">Objem tělesa</div>
-        <div style="font-size:1.1rem;font-weight:700;color:#e2e8f0" id="m-stat-volume">— mm³</div>
-      </div>
-      <div style="background:#111c2a;padding:10px;border-radius:6px;border:1px solid #1e293b">
-        <div style="font-size:0.75rem;color:#94a3b8">Rozpoznané prvky</div>
-        <div style="font-size:1.1rem;font-weight:700;color:#e2e8f0" id="m-stat-prims">—</div>
-      </div>
-    </div>
-
-    <details class="wizard-card" style="border:1px solid #3b82f6;background:#0d1c2e;margin:16px 0;padding:16px">
-      <summary style="cursor:pointer;font-weight:700;color:#93c5fd">Volitelná pomoc s úpravou modelu</summary>
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-        <div style="display:flex;align-items:center;gap:8px">
-          <span style="font-size:1.4rem">🧠</span>
+    <details class="wizard-card wizard-copilot-panel" id="wizard-copilot-panel">
+      <summary class="wizard-copilot-summary">Volitelná pomoc s úpravou modelu</summary>
+      <div class="wizard-copilot-heading-row">
+        <div class="wizard-copilot-heading-inner">
+          <span class="wizard-copilot-heading-icon">🧠</span>
           <div>
-            <div style="font-weight:700;font-size:1.02rem;color:#60a5fa">Návrh změny v běžném jazyce</div>
-            <div style="font-size:0.8rem;color:#93c5fd">Dostupnost asistenta závisí na místním modelu. Navržené změny vždy zkontrolujte před uložením.</div>
+            <div class="wizard-copilot-heading">Návrh změny v běžném jazyce</div>
+            <div class="wizard-copilot-description">Dostupnost asistenta závisí na místním modelu. Navržené změny vždy zkontrolujte před uložením.</div>
           </div>
         </div>
-        <span id="copilot-status-badge" style="background:#1e3a5f;color:#60a5fa;font-size:0.75rem;padding:4px 8px;border-radius:4px;font-weight:600">Stav AI neověřen</span>
+        <span id="copilot-status-badge" class="wizard-copilot-badge">Stav AI neověřen</span>
       </div>
 
-      <div id="copilot-chat-history" style="max-height:220px;min-height:90px;overflow-y:auto;background:#070d16;border:1px solid #1e2e42;border-radius:6px;padding:12px;margin-bottom:10px;font-size:0.88rem;display:flex;flex-direction:column;gap:8px">
-        <div style="background:#132338;padding:8px 12px;border-radius:6px;align-self:flex-start;max-width:90%;border-left:3px solid #3b82f6">
+      <div id="copilot-chat-history" class="wizard-copilot-chat-history">
+        <div class="wizard-copilot-initial-message">
           <strong>Scan2CAD:</strong> Model je připraven. Pokud chcete změnit jeho rozměry, napište požadavek a návrh před potvrzením zkontrolujte.
         </div>
       </div>
 
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+      <section id="copilot-change-review" class="wizard-card" aria-live="polite" hidden>
+        <h3 id="copilot-change-title">Návrh změny</h3>
+        <p id="copilot-change-summary"></p>
+        <ul id="copilot-change-diff"></ul>
+        <p id="copilot-change-warning" class="muted"></p>
+        <div class="wizard-run-row">
+          <button type="button" id="copilot-change-confirm" class="btn-primary-lg">Potvrdit a vytvořit nový kandidát</button>
+          <button type="button" id="copilot-change-reject" class="btn-secondary">Odmítnout návrh</button>
+        </div>
+      </section>
+
+      <div class="wizard-copilot-quick-actions">
         <button type="button" class="copilot-quick-btn" data-prompt="Zhodnoť metrologii a přesnost tohoto modelu">🔍 Zhodnotit metrologii</button>
         <button type="button" class="copilot-quick-btn" data-prompt="Uprav průměr všech otvorů na standardní ISO M6 (6.0 mm)">🔩 Zvětšit otvory na M6</button>
         <button type="button" class="copilot-quick-btn" data-prompt="Zvětši tloušťku tělesa o 2 mm">📏 Zvětšit tloušťku o 2 mm</button>
         <button type="button" class="copilot-quick-btn" data-prompt="Posuď vyrobitelnost dílu pro tříosé CNC frézování">🏭 CNC vyrobitelnost</button>
       </div>
 
-      <div style="display:flex;gap:8px">
-        <input type="text" id="copilot-input" placeholder="Např. zvětšit otvory na 6 mm" style="flex:1;background:#08101a;border:1px solid #334a66;padding:9px;color:#fff;border-radius:6px;margin:0">
-        <button id="copilot-send-btn" style="background:#2563eb;margin:0;padding:9px 18px;white-space:nowrap;font-weight:700">Navrhnout změnu</button>
+      <div class="wizard-copilot-input-row">
+        <input type="text" id="copilot-input" class="wizard-copilot-input" placeholder="Např. zvětšit otvory na 6 mm">
+        <button id="copilot-send-btn" class="wizard-copilot-send">Navrhnout změnu</button>
       </div>
     </details>
 
-    <div style="font-weight:700;color:#e2e8f0;margin:16px 0 8px;font-size:1rem">Stáhnout model pokud vám výsledek vyhovuje</div>
+    <div class="wizard-download-heading">Stáhnout model pokud vám výsledek vyhovuje</div>
     <div class="download-grid" id="wizard-downloads-grid"></div>
 
-    <div style="margin-top:20px;padding-top:14px;border-top:1px solid #24354a;display:flex;gap:10px;flex-wrap:wrap">
-      <button id="wizard-new-scan-btn" style="background:#2563eb;padding:10px 18px;font-weight:700">↺ Rekonstruovat další sken</button>
-      <button id="wizard-inspect-cad-btn" style="background:#334155;padding:10px 18px">👁️ Zobrazit v 3D prohlížeči</button>
+    <div class="wizard-new-scan-row">
+      <button id="wizard-new-scan-btn" class="wizard-new-scan-btn">↺ Rekonstruovat další sken</button>
+      <button id="wizard-inspect-cad-btn" class="wizard-inspect-cad-btn">👁️ Zobrazit v 3D prohlížeči</button>
     </div>
   </div>
 </section>
 
-<section class="panel full"><h2>Náhled skenu a modelu</h2>
+<section class="panel full" id="editor-panel"><h2>Náhled skenu a modelu</h2>
+<div id="editor-workspace" class="editor-workspace">
+<aside id="editor-sidebar" class="editor-sidebar" aria-label="Projektová struktura a historie"></aside>
+<div id="editor-main-column" class="editor-main-column">
 <p class="muted">Otočte náhled tažením a přibližte kolečkem myši.</p>
 <button id="scan-view-load" disabled>Načíst náhled skenu</button>
 <button id="cad-view-load" disabled>Načíst 3D náhled CAD modelu</button>
@@ -308,25 +314,51 @@
 <button id="caliper-toggle">Měřit vzdálenost</button>
 <button id="cad-dxf-export" disabled>Export 2D DXF</button>
 <button id="metrology-cert-view" disabled>Protokol rozměrů</button>
-<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
-<div id="scan-viewport-wrap" style="position:relative;flex:1 1 440px;min-width:0;height:330px">
-  <canvas id="scan-viewport" width="960" height="480" tabindex="0" role="img" aria-label="Interaktivní 3D náhled bodového skenu" style="display:block;width:100%;height:330px;background:#0e1827;border:1px solid #40546b;border-radius:8px;touch-action:none"></canvas>
-  <svg id="scan-protected-regions" role="img" aria-label="Orientační hranice chráněných oblastí" style="display:none;position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none" fill="none" stroke="#ba8cff" stroke-width="2" stroke-dasharray="5 3"></svg>
-  <svg id="scan-unknown-regions" role="img" aria-label="Přibližné ohraničení neznámých oblastí; nejde o povrch modelu" style="display:none;position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="3 5" vector-effect="non-scaling-stroke"></svg>
-  <svg id="scan-axis-overlay" role="group" aria-label="Upravitelná osa souměrnosti v náhledu skenu" viewBox="0 0 960 480" preserveAspectRatio="none" style="display:none;position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none">
+<div class="viewer-viewport-layout">
+<div id="scan-viewport-wrap" class="scan-viewport-wrap">
+  <canvas id="scan-viewport" class="scan-viewport" width="960" height="480" tabindex="0" role="img" aria-label="Interaktivní 3D náhled bodového skenu"></canvas>
+  <svg id="scan-selection-overlay" class="scan-overlay scan-selection-overlay" role="img" aria-label="Dočasný obrys výběru oblastí" pointer-events="none"></svg>
+  <svg id="scan-protected-regions" class="scan-overlay scan-protected-regions" role="img" aria-label="Orientační hranice chráněných oblastí" fill="none" stroke="#ba8cff" stroke-width="2" stroke-dasharray="5 3"></svg>
+  <svg id="scan-unknown-regions" class="scan-overlay scan-unknown-regions" role="img" aria-label="Přibližné ohraničení neznámých oblastí; nejde o povrch modelu" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="3 5" vector-effect="non-scaling-stroke"></svg>
+  <svg id="scan-axis-overlay" class="scan-overlay scan-axis-overlay" role="group" aria-label="Upravitelná osa souměrnosti v náhledu skenu" viewBox="0 0 960 480" preserveAspectRatio="none">
     <g id="scan-axis-segments" fill="none" stroke="#ffd166" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"></g>
-    <circle data-axis-drag-handle cx="0" cy="0" r="10" fill="#ffd166" stroke="#17202d" stroke-width="3" vector-effect="non-scaling-stroke" style="pointer-events:all;cursor:move" tabindex="0" role="button" aria-label="Přetáhnout střed osy souměrnosti"></circle>
+    <circle class="scan-axis-drag-handle" data-axis-drag-handle cx="0" cy="0" r="10" fill="#ffd166" stroke="#17202d" stroke-width="3" vector-effect="non-scaling-stroke" tabindex="0" role="button" aria-label="Přetáhnout střed osy souměrnosti"></circle>
   </svg>
 </div>
-<details id="reference-compare" hidden style="flex:1 1 280px;min-width:0">
+<details id="reference-compare" class="reference-compare-panel" hidden>
   <summary>Porovnat s fotkou dílu</summary>
   <p class="muted">Fotka slouží k vizuální kontrole; neurčuje měřítko ani tvar modelu.</p>
-  <div id="reference-compare-choices" style="display:flex;gap:6px;flex-wrap:wrap"></div>
-  <img id="reference-compare-image" alt="" style="display:block;width:100%;height:270px;object-fit:contain;margin-top:8px;background:#0e1827;border-radius:8px">
-  <section id="photo-annotation-panel" aria-label="Označení oblastí na fotce" style="margin-top:10px;border-top:1px solid #314154;padding-top:10px">
-    <p class="muted" style="margin:.2rem 0 .5rem">Označte díl nebo přípravek klikáním na fotku. Označení zůstává jen ve fotce; samo se nepřenáší do 3D.</p>
+  <div id="reference-compare-choices" class="reference-compare-choices"></div>
+  <img id="reference-compare-image" class="reference-compare-image" alt="">
+  <section id="photo-annotation-panel" class="photo-annotation-panel" aria-label="Označení oblastí na fotce">
+    <p class="muted photo-annotation-help">Obrys zůstává jen ve fotce. Z odpovídajících bodů lze zkusit odhadnout polohu kamery. Odhad je orientační a sken nemění.</p>
+    <label for="photo-annotation-input-mode">Režim klikání</label>
+    <select id="photo-annotation-input-mode" class="photo-annotation-select">
+      <option value="polygon">Obrys oblasti na fotce</option>
+      <option value="correspondence">Ručně svázat bod s 3D skenem</option>
+    </select>
+    <fieldset id="photo-correspondence-controls" class="photo-correspondence-controls" hidden>
+      <legend>Odpovídající bod ve skenu</legend>
+      <p class="muted">Vyberte kalibrovaný sken. Pak v 3D náhledu klikněte na bod a na fotce označte stejné místo. Pro odhad polohy kamery přidejte alespoň šest bodů z různých hloubek.</p>
+      <label for="photo-correspondence-asset">Kalibrovaný sken</label>
+      <select id="photo-correspondence-asset" class="photo-annotation-select"></select>
+      <div class="photo-correspondence-point-actions">
+        <button id="photo-correspondence-pick-point" type="button">Vybrat bod v 3D náhledu</button>
+        <button id="photo-correspondence-cancel-point" type="button" hidden>Zrušit výběr bodu</button>
+      </div>
+      <p id="photo-correspondence-point-status" class="muted" role="status" aria-live="polite">Nejprve načtěte vybraný sken do 3D náhledu.</p>
+      <details id="photo-correspondence-manual">
+        <summary>Zadat souřadnice ručně</summary>
+        <div class="photo-correspondence-coordinates">
+          <label for="photo-correspondence-x">X mm<input id="photo-correspondence-x" type="number" step="any"></label>
+          <label for="photo-correspondence-y">Y mm<input id="photo-correspondence-y" type="number" step="any"></label>
+          <label for="photo-correspondence-z">Z mm<input id="photo-correspondence-z" type="number" step="any"></label>
+        </div>
+      </details>
+      <span id="photo-correspondence-count" class="muted" aria-live="polite">0 z 6 bodů</span>
+    </fieldset>
     <label for="photo-annotation-type">Označuji</label>
-    <select id="photo-annotation-type" style="padding:8px;background:#0d1724;color:#fff;border:1px solid #4c627d;border-radius:6px">
+    <select id="photo-annotation-type" class="photo-annotation-select">
       <option value="target_part">Díl, který chci zachovat</option>
       <option value="fixture">Přípravek nebo stojan</option>
       <option value="intentional_feature">Záměrný detail dílu</option>
@@ -334,20 +366,28 @@
     </select>
     <input id="photo-annotation-note" type="text" maxlength="500" placeholder="Poznámka (nepovinná)" aria-label="Poznámka k označené oblasti">
     <canvas id="photo-annotation-canvas" tabindex="0" role="button" aria-label="Fotka. Klikáním přidejte body obrysu oblasti."></canvas>
-    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+    <div class="photo-annotation-actions">
       <button id="photo-annotation-undo" type="button">Vrátit bod</button>
       <button id="photo-annotation-clear" type="button">Zrušit obrys</button>
       <button id="photo-annotation-save" type="button" disabled>Uložit označení</button>
+      <button id="photo-camera-pose-estimate" type="button" hidden disabled aria-describedby="photo-camera-pose-help">Odhadnout polohu kamery</button>
+      <button id="photo-region-project" type="button" hidden disabled aria-describedby="photo-camera-pose-help">Promítnout označené oblasti na sken</button>
+      <label id="photo-camera-pose-registration-label" hidden for="photo-camera-pose-registration">Potvrzené společné zarovnání skenů
+        <select id="photo-camera-pose-registration"><option value="">Vyberte potvrzené zarovnání…</option></select>
+      </label>
       <span id="photo-annotation-status" class="muted" role="status">Vyberte oblast na fotce.</span>
     </div>
-    <div id="photo-annotation-list" aria-live="polite" class="muted" style="margin-top:6px"></div>
+    <p id="photo-camera-pose-help" class="muted">Odhad vychází z uložených bodů. Neurčuje měřítko ani nemění geometrii skenu.</p>
+    <div id="photo-camera-pose-result" hidden role="status" aria-live="polite" class="photo-camera-pose-result"></div>
+    <div id="photo-region-projection-result" hidden role="status" aria-live="polite" class="photo-camera-pose-result"></div>
+    <div id="photo-annotation-list" aria-live="polite" class="muted photo-annotation-list"></div>
   </section>
 </details>
 </div>
 <p id="scan-viewport-status" role="status" class="muted">Náhled skenu není načten.</p>
-<details id="viewer-layer-options" class="muted" style="margin-top:8px">
-  <summary style="cursor:pointer">Vrstvy náhledu</summary>
-  <fieldset aria-label="Zobrazované vrstvy 3D náhledu" style="display:flex;flex-wrap:wrap;gap:8px 18px;border:0;padding:8px 0;margin:0">
+<details id="viewer-layer-options" class="muted viewer-layer-options">
+  <summary class="viewer-layer-summary">Vrstvy náhledu</summary>
+  <fieldset class="viewer-layer-fieldset" aria-label="Zobrazované vrstvy 3D náhledu">
     <label><input type="checkbox" data-view-layer="scan" checked disabled> Sken · modře</label>
     <label><input type="checkbox" data-view-layer="cad" checked disabled> Model · zeleně</label>
     <label><input type="checkbox" data-view-layer="proposal" checked disabled> Navržená změna · oranžově</label>
@@ -356,20 +396,23 @@
     <label><input type="checkbox" data-view-layer="protected" checked disabled> Chráněná oblast · fialově</label>
     <label><input type="checkbox" data-view-layer="axis" checked disabled> Osa souměrnosti · žlutá linka</label>
   </fieldset>
-  <p class="muted" style="margin:0">Přepnutí skryje jen vrstvu v náhledu; data skenu ani modelu se nemění.</p>
+  <p class="muted viewer-layer-note">Přepnutí skryje jen vrstvu v náhledu; data skenu ani modelu se nemění.</p>
 </details>
+</div>
+<aside id="editor-inspector" class="editor-inspector" aria-label="Kontextová kontrola a návrh"></aside>
+</div>
 </section>
 
-<details class="panel full" id="advanced-tools-section" style="border:1px solid #334a66;background:#101a27;margin-top:8px">
-<summary style="cursor:pointer;font-weight:700;font-size:1.05rem;color:#93c5fd;padding:6px 0">
+<details class="panel full advanced-tools-section" id="advanced-tools-section">
+<summary class="advanced-tools-summary">
   Pokročilé nástroje
 </summary>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px">
-<section class="panel"><h2>Projekty</h2>
+<div class="advanced-tools-grid">
+<section class="panel" id="projects-panel"><h2>Projekty</h2>
 <label>Název projektu<input id="name" value="Ukázková rekonstrukce"></label>
 <button id="create">Vytvořit projekt</button>
 <button id="refresh-projects">Načíst uložené projekty</button>
-<label>Uložené projekty<select id="project-list" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:7px"><option value="">Vyberte projekt…</option></select></label>
+<label>Uložené projekty<select id="project-list" class="studio-select-spaced"><option value="">Vyberte projekt…</option></select></label>
 <p class="status" id="project">Projekt ještě nebyl vytvořen.</p>
 </section>
 <section class="panel"><h2>Záloha všech projektů</h2>
@@ -378,12 +421,12 @@
 <button id="backup-export">Stáhnout archiv všech projektů</button>
 <p class="muted">Obnovení je dostupné jen offline příkazem po zastavení serveru, nikdy přímo z běžící webové aplikace.</p>
 </section>
-<section class="panel full" id="ai-assistant-panel"><h2>AI pomocník</h2>
+<section class="panel full" id="studio-settings-panel"><h2>Nastavení: AI pomocník</h2>
 <p class="muted">Pomůže převést zadání na rozměry a upozorní na rozpory. Funguje po nastavení místního AI modelu.</p>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+<div class="ai-assistant-grid">
 <div>
   <label>Lokální AI model
-    <select id="ai-model-list" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:7px">
+    <select id="ai-model-list" class="studio-select-spaced">
       <option value="">Načítání modelů…</option>
     </select>
   </label>
@@ -392,7 +435,7 @@
 </div>
 <div>
   <label>Popište požadovaný díl a jeho rozměry
-    <textarea id="ai-intent-text" rows="3" style="display:block;width:100%;background:#0d1724;color:#fff;border:1px solid #4c627d;padding:9px" placeholder="Například destička 80 × 40 mm se čtyřmi otvory Ø5 mm"></textarea>
+    <textarea id="ai-intent-text" class="studio-textarea" rows="3" placeholder="Například destička 80 × 40 mm se čtyřmi otvory Ø5 mm"></textarea>
   </label>
   <button id="ai-interpret-btn">Navrhnout rozměry ze zadání</button>
   <button id="ai-hypotheses-btn">Navrhnout možné varianty</button>
@@ -404,7 +447,7 @@
 <section class="panel"><h2>2 · Import skenu</h2>
 <label>Vstupní soubor PLY / OBJ / STL<input type="file" id="file" accept=".ply,.obj,.stl"></label>
 <button id="upload" disabled>Importovat</button>
-<label>Uložené skeny<select id="asset-list" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:7px"><option value="">Vyberte sken…</option></select></label>
+<label>Uložené skeny<select id="asset-list" class="studio-select-spaced"><option value="">Vyberte sken…</option></select></label>
 <p class="status" id="asset">Dosud není importován žádný sken.</p>
 <p class="muted">Jednotky STL nejsou automaticky považovány za milimetry. Originální soubor se nemění.</p>
 </section>
@@ -414,7 +457,7 @@
 <label><input id="cal-confirm" type="checkbox">Výslovně potvrzuji měřítko podle fyzické reference.</label>
 <button id="calibrate" disabled>Potvrdit měřítko</button>
 <p class="muted">Alternativa: tři až dvanáct nezávisle změřených vzdáleností. Každý řádek: <code>ID,distance_scan_units,distance_mm,sigma_mm</code>. Neznámou nejistotu nevymýšlejte.</p>
-<label>Reference v jednotkách skenu a mm<textarea id="calibration-references" rows="4" placeholder="reference-A,10,20,0.05&#10;reference-B,20,40,0.05&#10;reference-C,30,60,0.05" style="display:block;width:100%;background:#0d1724;color:#fff;border:1px solid #4c627d;padding:9px"></textarea></label>
+<label>Reference v jednotkách skenu a mm<textarea id="calibration-references" class="studio-textarea" rows="4" placeholder="reference-A,10,20,0.05&#10;reference-B,20,40,0.05&#10;reference-C,30,60,0.05"></textarea></label>
 <label><input id="cal-multi-confirm" type="checkbox">Výslovně potvrzuji fyzická referenční měření a jejich zadané nejistoty.</label>
 <button id="calibrate-multi" disabled>Kalibrovat z více referencí</button>
 <button id="load-calibration" disabled>Načíst uloženou kalibraci</button>
@@ -422,7 +465,7 @@
 </section>
 <section class="panel" id="registration-panel"><h2>4 · Umístění a natočení skenu</h2>
 <p class="warning">Zadejte pouze hodnoty z ověřené reference. Osy se neurčují automaticky a změna nepotvrzuje přesnost měření. Po úpravě zkontrolujte náhled. Pro návrat k původnímu skenu ho nahrajte znovu.</p>
-<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<div class="registration-grid">
 <label>Rotace X [°]<input type="number" id="frame-rx" value="0" step="any"></label>
 <label>Rotace Y [°]<input type="number" id="frame-ry" value="0" step="any"></label>
 <label>Rotace Z [°]<input type="number" id="frame-rz" value="0" step="any"></label>
@@ -438,7 +481,7 @@
 </section>
 <section class="panel"><h2>4 · Měřený návrh</h2>
 <label>Typ modelu
-<select id="analysis-family" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin:7px 0">
+<select id="analysis-family" class="studio-select-analysis">
 <option value="PLATE_FOUR_HOLES">Pravoúhlá destička se čtyřmi otvory</option>
 <option value="COAXIAL_THROUGH_BORE_SLEEVE">Pouzdro s průchozím otvorem</option>
 <option value="ANGLE_BRACKET_L">Úhlový držák ve tvaru L</option>
@@ -452,23 +495,29 @@
 </section>
 <section class="panel full"><h2>5 · Potvrzení parametrů a CAD</h2>
 <p class="warning">Upravujte pouze podle známé reference. Rozměry z návrhu nejsou automaticky potvrzeny.</p>
-<div id="params" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px"></div>
+<div id="params" class="params-grid"></div>
 <label><input id="cad-confirm" type="checkbox"><span id="cad-confirm-label">Potvrzuji, že jsem zkontroloval navržený tvar a rozměry.</span></label>
 <button id="build" disabled>Vytvořit a ověřit STEP/STL</button>
-<button id="smart-gpu-build" style="background:#059669;color:#fff;margin-left:8px;font-weight:600" disabled>Spustit automatickou rekonstrukci</button>
+<button id="smart-gpu-build" class="smart-gpu-build" disabled>Spustit automatickou rekonstrukci</button>
 <details><summary>Podrobnosti kontroly</summary><pre id="validation">Výsledek kontroly se zobrazí po vytvoření modelu.</pre></details>
 <div class="downloads" id="downloads"></div><button id="load-exports" disabled>Načíst uložené exporty</button>
-<div style="border-top:1px solid #41536b;margin-top:16px;padding-top:12px">
+<div class="candidate-history-section">
 <h3>6 · Historie a úpravy modelů</h3>
 <p class="muted">Úprava vytvoří novou verzi modelu. Původní STEP i rozměry zůstanou zachované. Části, které sken neumožňuje ověřit, budou označené.</p>
 <label>Uložené CAD kandidáty
-<select id="candidate-list" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:7px"><option value="">Vyberte model…</option></select>
+<select id="candidate-list" class="studio-select-spaced"><option value="">Vyberte model…</option></select>
 </label>
 <button id="refresh-candidates" disabled>Načíst historii CAD</button>
 <button id="load-candidate" disabled>Vybrat model k úpravě</button>
 <button id="continue-candidate" disabled>Pokračovat v úpravě vybraného modelu</button>
 <pre id="lineage">Historie parametrického modelu není načtena.</pre>
-<div id="rebuild-params" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px"></div>
+<button id="candidate-confirm" type="button" hidden>Schválit tento ověřený BREP kandidát</button>
+<p id="candidate-cannot-confirm-reason" class="muted" role="status" hidden></p>
+<details id="editor-open-surface-help" class="wizard-help-details" hidden>
+  <summary>Co znamená otevřený povrch?</summary>
+  <p class="muted">Otevřený povrch znamená, že sken nezachycuje celý objekt ze všech stran nebo má mezery. Vzniklý model představuje povrchovou síť, nikoli plné uzavřené těleso. Zakrytá a chybějící místa zůstávají neznámá a model nelze schválit jako BREP solid pro výrobu.</p>
+</details>
+<div id="rebuild-params" class="params-grid"></div>
 <label><input type="checkbox" id="unlock-edited">Výslovně odemykám právě změněné parametry. Po přestavení se nové hodnoty znovu uzamknou.</label>
 <label><input type="checkbox" id="rebuild-confirm">Potvrzuji nový tvar a rozměry modelu.</label>
 <button id="rebuild" disabled>Potvrdit a znovu sestavit STEP</button>
@@ -476,7 +525,7 @@
 </section>
 <section class="panel full" id="design-around-panel"><h2>7 · Ochranný rám kolem skenu</h2>
 <p class="warning">Orientační šablona pro obdélníkový díl. Nastavte vůli podle ověřených rozměrů. Pokud sken nepokrývá celý povrch, vůli nelze potvrdit. Před výrobou a montáží ověřte tvar i rozměry.</p>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px">
+<div class="design-around-grid">
 <label>Požadovaná vůle [mm]<input id="da-clearance" type="number" min="0.05" max="20" step="any" value="0.3"></label>
 <label>Tloušťka stěny [mm]<input id="da-wall" type="number" min="2" max="30" step="any" value="4"></label>
 <label>Výška rámu [mm]<input id="da-height" type="number" min="0.1" max="500" step="any" value="8"></label>
@@ -484,14 +533,14 @@
 <label>Lineární montážní dráha z +Z [mm]<input id="da-travel" type="number" min="1" max="1000" step="any" value="25"></label>
 </div>
 <label>Zakázané oblasti v milimetrech (pokročilé)
-<textarea id="da-forbidden" rows="3" style="display:block;width:100%;background:#0d1724;color:#fff;border:1px solid #4c627d;padding:9px">[]</textarea></label>
+<textarea id="da-forbidden" class="studio-textarea" rows="3">[]</textarea></label>
 <p class="muted">Formát: <code>[{"name":"kabel","min_xyz_mm":[42,-1,14],"max_xyz_mm":[43,1,16]}]</code>. Hodnoty jsou v potvrzeném rámci dílu a v mm.</p>
 <label><input id="da-frame-confirm" type="checkbox">Potvrzuji správné měřítko a natočení skenu vůči dílu.</label>
 <button id="da-propose" disabled>Navrhnout ochranný rám a zkontrolovat montážní dráhu</button>
 <button id="da-load-proposal" disabled>Načíst poslední návrh rámu</button>
-<div id="da-report" class="wizard-card" role="status" style="white-space:pre-line">Návrh ještě nebyl vytvořen. Montážní body se nikdy nepotvrzují automaticky.</div>
+<div id="da-report" class="wizard-card da-report" role="status">Návrh ještě nebyl vytvořen. Montážní body se nikdy nepotvrzují automaticky.</div>
 <label>Potvrzené montážní body — 4 řádky X,Y v mm
-<textarea id="da-mounts" rows="4" style="display:block;width:100%;background:#0d1724;color:#fff;border:1px solid #4c627d;padding:9px" placeholder="-42.3,-22.3&#10;-42.3,22.3&#10;42.3,-22.3&#10;42.3,22.3"></textarea></label>
+<textarea id="da-mounts" class="studio-textarea" rows="4" placeholder="-42.3,-22.3&#10;-42.3,22.3&#10;42.3,-22.3&#10;42.3,22.3"></textarea></label>
 <label><input id="da-unknown-ack" type="checkbox">Beru na vědomí, že sken nemusí zachycovat celý povrch a vůli je nutné ověřit samostatně.</label>
 <label><input id="da-build-confirm" type="checkbox">Výslovně potvrzuji polohy montážních otvorů, vůli, zakázané oblasti a montážní dráhu.</label>
 <button id="da-build" disabled>Vytvořit neměnný CAD rám a STEP</button>
@@ -501,9 +550,9 @@
 </section>
 <section class="panel full" id="constraint-panel"><h2>Geometrické podmínky</h2>
 <p class="muted">Přidejte pravidla pro rozměry. Při rozporu aplikace upozorní, místo aby hodnoty zprůměrovala.</p>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+<div class="constraint-grid">
   <label>Typ vazby
-    <select id="const-type" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:5px">
+    <select id="const-type" class="studio-select-compact">
       <option value="HARD">Pevná hodnota</option>
       <option value="SOFT">Přibližná hodnota</option>
       <option value="RELATIONAL">Stejná jako jiný rozměr</option>
@@ -512,7 +561,7 @@
   </label>
   <label>Rozměr, kterého se podmínka týká<input id="const-target" value="length" placeholder="např. délka"></label>
   <label>Operátor
-    <select id="const-op" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:5px">
+    <select id="const-op" class="studio-select-compact">
       <option value="==">Má hodnotu</option>
       <option value="≈">Přibližně odpovídá</option>
       <option value="EQUALS">Odpovídá jinému rozměru</option>
@@ -538,17 +587,24 @@
   <button id="clean-history-load" type="button">Otevřít návrh</button>
 </details>
 <label>Co chcete udělat?
-  <select id="cleaning-kind" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px;margin-top:5px">
+  <select id="cleaning-kind" class="studio-select-compact">
     <option value="fixture">Odstranit skenovaný stojan nebo přípravek</option>
     <option value="manual">Označit stojan bez jeho samostatného skenu</option>
     <option value="region">Označit oblasti k odebrání nebo zachování</option>
+    <option value="outlier">Zobrazit statistické odlehlé body</option>
     <option value="symmetry">Opravit díl podle souměrnosti</option>
   </select>
 </label>
+<div id="cleaning-outlier-fields" hidden>
+  <p class="muted">Vzorek před a po návrhu. Oranžové body jsou pouze označené; původní sken se nemění.</p>
+  <p class="muted">Tenký detail chraňte štětcem „Zachovat“ v náhledu. Zachované body se při návrhu neoznačí k odebrání.</p>
+  <label>Počet sousedních bodů<input id="clean-outlier-neighbors" type="number" min="2" max="256" value="20"></label>
+  <label>Prahová odchylka<input id="clean-outlier-ratio" type="number" min="0" max="10" step="0.1" value="2"></label>
+</div>
 <div id="cleaning-fixture-fields">
   <p class="muted">Vyberte sken dílu se stojanem a samostatný sken stojanu ve stejné projektové soustavě.</p>
-  <label>Díl se stojanem<select id="clean-part" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px"></select></label>
-  <label>Samostatný sken stojanu<select id="clean-fixture" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px"></select></label>
+  <label>Díl se stojanem<select id="clean-part" class="studio-select"></select></label>
+  <label>Samostatný sken stojanu<select id="clean-fixture" class="studio-select"></select></label>
   <label>Nebo přidat sken stojanu<input id="clean-fixture-file" type="file" accept=".ply,.obj,.stl"></label>
   <button id="clean-fixture-upload" type="button" disabled>Importovat sken stojanu do projektu</button>
 </div>
@@ -558,7 +614,7 @@
   <p class="muted">Jde pouze o geometrický odhad. Aplikace nepozná, zda zesílený konec patří stojanu, nebo dílu. Vždy zkontrolujte náhled.</p>
   <p class="muted">Hranici lze po zobrazení návrhu posunout tažením jejího středu v náhledu. Potom návrh přepočítejte.</p>
   <button id="clean-cut-pick" type="button">Vybrat bod hranice ve skenu</button>
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px">
+  <div class="clean-cut-grid">
     <label>Bod X [mm]<input type="number" id="clean-cut-px" step="any"></label>
     <label>Bod Y [mm]<input type="number" id="clean-cut-py" step="any"></label>
     <label>Bod Z [mm]<input type="number" id="clean-cut-pz" step="any"></label>
@@ -570,25 +626,29 @@
   </div>
 </div>
 <div id="cleaning-region-fields" hidden>
-  <p class="muted">Klikáním do náhledu označte plochy k odebrání. Chraňte části dílu, které musí zůstat. Hranice i zakryté plochy zůstanou nejisté, dokud návrh nezkontrolujete.</p>
+  <p id="clean-region-mode-help" class="muted">Klikáním do náhledu označte plochy k odebrání. Chraňte části dílu, které musí zůstat. Hranice i zakryté plochy zůstanou nejisté, dokud návrh nezkontrolujete.</p>
+  <p class="muted">Štětec, obdélník i křivka fungují jen na původním surovém skenu typu SCAN. Odvozený CAD model nelze použít jako zdroj označených oblastí.</p>
   <label>Poloměr štětce (<span data-clean-unit>jednotky skenu</span>)<input id="clean-region-radius" type="number" min="0" step="any" value="5"></label>
   <label>Označení<select id="clean-region-role"><option value="remove">Odebrat</option><option value="keep">Zachovat</option></select></label>
   <button id="clean-region-pick" type="button">Označovat plochy v náhledu</button>
+  <button id="clean-region-rectangle" type="button">Vybrat obdélníkem</button>
+  <button id="clean-region-lasso" type="button">Vybrat křivkou</button>
   <button id="clean-region-stop" type="button">Ukončit označování</button>
+  <button id="clean-region-undo" type="button" disabled>Zpět o jeden krok</button>
   <button id="clean-region-clear" type="button">Vymazat všechna označení</button>
   <p id="clean-region-status" class="muted" aria-live="polite">Zatím nic neoznačeno.</p>
   <ul id="clean-region-strokes" aria-label="Označené oblasti"></ul>
 </div>
 <div id="cleaning-symmetry-fields" hidden>
   <label>Oprava souměrnosti
-    <select id="clean-symmetry-mode" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px">
+    <select id="clean-symmetry-mode" class="studio-select">
       <option value="MIRROR_PLANE">Zrcadlení přes rovinu</option>
       <option value="MIRROR_CROSS">Kříž: dvě kolmé roviny</option>
       <option value="ROTATIONAL_AXIS">Doplnění kolem rotační osy</option>
     </select>
   </label>
   <label id="clean-axis-gizmo-label">Rotační osa se zobrazí jako
-    <select id="clean-axis-gizmo" style="display:block;width:100%;background:#0d1724;color:#fff;padding:9px">
+    <select id="clean-axis-gizmo" class="studio-select">
       <option value="cross">Kříž se čtyřmi směry</option><option value="line">Přímka</option>
     </select>
   </label>
@@ -597,19 +657,19 @@
     <strong id="clean-axis-heading">Upravit polohu a natočení osy</strong>
     <p class="muted">Návrh uvidíte přímo na skenu. Přetáhněte jeho střed, nebo upravte posun a natočení. Změny nejdřív znovu přepočítáme.</p>
     <p id="clean-axis-center" class="muted"></p>
-    <svg id="clean-axis-cross-view" role="img" aria-label="Kříž rozděluje sken na čtyři porovnávané části" viewBox="0 0 120 120" width="120" height="120" style="display:block;margin:8px auto;color:#62b5ff">
+    <svg id="clean-axis-cross-view" class="clean-axis-cross-view" role="img" aria-label="Kříž rozděluje sken na čtyři porovnávané části" viewBox="0 0 120 120" width="120" height="120">
       <circle cx="60" cy="60" r="47" fill="none" stroke="currentColor" stroke-opacity=".3"></circle>
       <path d="M60 8v104M8 60h104" stroke="currentColor" stroke-width="3"></path>
       <circle cx="60" cy="60" r="5" fill="currentColor"></circle>
       <text x="76" y="43" fill="currentColor">1</text><text x="39" y="43" fill="currentColor">2</text>
       <text x="39" y="84" fill="currentColor">3</text><text x="76" y="84" fill="currentColor">4</text>
     </svg>
-    <svg id="clean-axis-line-view" role="img" aria-label="Přímka znázorňuje potvrzovanou osu souměrnosti" viewBox="0 0 120 64" width="180" height="96" style="display:none;margin:8px auto;color:#62b5ff">
+    <svg id="clean-axis-line-view" class="clean-axis-line-view" role="img" aria-label="Přímka znázorňuje potvrzovanou osu souměrnosti" viewBox="0 0 120 64" width="180" height="96">
       <line x1="12" y1="52" x2="108" y2="12" stroke="currentColor" stroke-width="4"></line>
       <circle cx="60" cy="32" r="5" fill="currentColor"></circle>
     </svg>
-    <div id="clean-sector-review" aria-label="Porovnání čtyř částí kolem osy" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0"></div>
-    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+    <div id="clean-sector-review" class="clean-sector-review" aria-label="Porovnání čtyř částí kolem osy"></div>
+    <div class="clean-axis-input-grid">
       <label>Posun X (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-axis-tx" value="0" step="any"></label>
       <label>Posun Y (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-axis-ty" value="0" step="any"></label>
       <label>Posun Z (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-axis-tz" value="0" step="any"></label>
@@ -621,7 +681,7 @@
   <div id="clean-plane-controls" class="wizard-card" hidden>
     <strong>Umístění roviny zrcadlení</strong>
     <p class="muted">Návrh roviny před potvrzením zkontrolujte. Souřadnice jsou v jednotkách uvedených ve stavu kalibrace výše.</p>
-    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+    <div class="clean-plane-input-grid">
       <label>Bod X<input type="number" id="clean-plane-px" step="any"></label>
       <label>Bod Y<input type="number" id="clean-plane-py" step="any"></label>
       <label>Bod Z<input type="number" id="clean-plane-pz" step="any"></label>
@@ -633,7 +693,7 @@
 </div>
   <details><summary>Chránit oblast dílu před úpravou</summary>
     <p class="muted">Zadejte střed a poloměr oblasti, která má zůstat beze změny. Po přidání oblastí návrh přepočítejte.</p>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px">
+    <div class="clean-exclusion-grid">
       <label>Střed X (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-ex-x" step="any"></label>
       <label>Střed Y (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-ex-y" step="any"></label>
       <label>Střed Z (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-ex-z" step="any"></label>
@@ -663,7 +723,7 @@
 <h2>Vlastní definice modelu</h2>
 <p class="muted">Pro pokročilé uživatele: sestavte model ze základních tvarů a stáhněte jej jako STEP nebo STL.</p>
 <label>Definice modelu (JSON)
-  <textarea id="compiler-ir-json" rows="6" style="display:block;width:100%;background:#0d1724;color:#fff;border:1px solid #4c627d;padding:9px;font-family:monospace;font-size:0.85rem">{
+  <textarea id="compiler-ir-json" class="compiler-ir-json" rows="6">{
   "schema_version": 1,
   "units": "mm",
   "parameters": {"length": 70.0, "width": 35.0, "height": 6.0},
@@ -680,30 +740,36 @@
 </details>
 <section class="panel full" id="conpty-terminal-panel"><h2>Terminál pro pokročilé</h2>
 <p class="muted">Příkazový řádek na tomto počítači pro technickou správu aplikace.</p>
-<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+<div class="terminal-toolbar">
   <button id="terminal-connect-btn">Připojit terminál</button>
   <button id="terminal-clear-btn">Vymazat obrazovku</button>
-  <span id="terminal-status" class="status" style="padding:6px 10px">Odpojeno</span>
+  <span id="terminal-status" class="status terminal-status">Odpojeno</span>
 </div>
-<div style="background:#060a10;border:1px solid #314154;border-radius:6px;padding:8px">
-  <pre id="terminal-screen" style="max-height:280px;height:240px;background:#060a10;color:#33ff66;font-family:Consolas,Courier New,monospace;font-size:0.86rem;margin:0;padding:8px;overflow-y:auto">Terminál není připojen. Klikněte na „Připojit terminál“.</pre>
-  <div style="display:flex;gap:6px;margin-top:6px">
-    <input id="terminal-input" type="text" placeholder="Zadejte příkaz" style="flex:1;background:#0d1724;border:1px solid #4c627d;color:#fff;padding:8px;font-family:monospace">
-    <button id="terminal-send-btn" style="margin:0">Odeslat</button>
+<div class="terminal-frame">
+  <pre id="terminal-screen" class="terminal-screen">Terminál není připojen. Klikněte na „Připojit terminál“.</pre>
+  <div class="terminal-input-row">
+    <input id="terminal-input" class="terminal-input" type="text" placeholder="Zadejte příkaz">
+    <button id="terminal-send-btn" class="terminal-send-btn">Odeslat</button>
   </div>
 </div>
 </section>
 </div>
 </details>
-<section class="panel full"><h2>Stav</h2><pre id="log" role="status" aria-live="polite">Připraveno k nahrání skenu. Ověřuji možnosti serveru.</pre></section>
+<details class="panel full jobs-diagnostics-drawer" id="jobs-diagnostics-drawer" open>
+  <summary>Úlohy a diagnostika</summary>
+  <pre id="log" role="status" aria-live="polite">Připraveno k nahrání skenu. Ověřuji možnosti serveru.</pre>
+</details>
 </main>
 <footer>Scan2CAD Studio · Skeny a projekty zůstávají v tomto počítači. Každý model před použitím zkontrolujte.</footer>
 <script src="/studio/symmetry-gizmo.js"></script>
 <script src="/studio/viewer-picking.js"></script>
+ <script src="/studio/viewer-lifecycle.js"></script>
 <script src="/studio/unknown-region-geometry.js"></script>
 <script src="/studio/viewer.js"></script>
 <script src="/studio/error-copy.js"></script>
 <script src="/studio/download-integrity.js"></script>
+<script src="/studio/cleaning-history.js"></script>
+<script src="/studio/cleaning-source.js"></script>
 <script src="/studio/cleaning-units.js"></script>
 <script src="/studio/multiscan-review.js"></script>
 <script type="module" src="/studio/app.js"></script>

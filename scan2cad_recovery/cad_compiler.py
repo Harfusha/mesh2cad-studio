@@ -131,6 +131,46 @@ class CadCompiler:
             return [self._resolve_val(x) for x in v]
         return v
 
+    def _hole_pattern_workplane(
+        self,
+        target: cq.Workplane,
+        specification: Any,
+    ) -> cq.Workplane:
+        if specification is None:
+            return target.faces(">Z").workplane()
+        if not isinstance(specification, dict) or set(specification) != {
+            "origin", "x_direction", "normal"
+        }:
+            raise CompilerError("INVALID_HOLE_WORKPLANE")
+
+        def vector(name: str) -> tuple[float, float, float]:
+            raw_values = specification[name]
+            if (not isinstance(raw_values, (list, tuple)) or len(raw_values) != 3
+                    or any(isinstance(value, bool) for value in raw_values)):
+                raise CompilerError("INVALID_HOLE_WORKPLANE")
+            values = self._resolve_val(raw_values)
+            if (not isinstance(values, (list, tuple)) or len(values) != 3
+                    or any(isinstance(value, bool) or not isinstance(value, (int, float))
+                           or not math.isfinite(value) for value in values)):
+                raise CompilerError("INVALID_HOLE_WORKPLANE")
+            return tuple(float(value) for value in values)
+
+        origin = vector("origin")
+        x_direction = vector("x_direction")
+        normal = vector("normal")
+        x_length = math.sqrt(sum(value * value for value in x_direction))
+        normal_length = math.sqrt(sum(value * value for value in normal))
+        dot = sum(x * n for x, n in zip(x_direction, normal))
+        if (x_length <= 1e-12 or normal_length <= 1e-12
+                or abs(dot) > x_length * normal_length * 1e-9):
+            raise CompilerError("INVALID_HOLE_WORKPLANE")
+
+        try:
+            plane = cq.Plane(origin=origin, xDir=x_direction, normal=normal)
+            return cq.Workplane(plane, obj=target.val())
+        except (TypeError, ValueError) as exc:
+            raise CompilerError("INVALID_HOLE_WORKPLANE") from exc
+
     def compile_geometry(self) -> cq.Workplane:
         """Step 5 & 6: Execute CadQuery construction and B-Rep validation."""
         self.validate_schema()
@@ -195,12 +235,13 @@ class CadCompiler:
                     py = self._resolve_val(f.get("pitch_y", params.get("pitch_y", 10.0)))
                     holes = [(x, y) for x in (-px / 2, px / 2) for y in (-py / 2, py / 2)]
 
+                workplane = self._hole_pattern_workplane(target, f.get("workplane"))
                 depth_mode = f.get("depth_mode", "THROUGH")
                 if depth_mode == "THROUGH":
-                    solid = target.faces(">Z").workplane().pushPoints(holes).hole(diameter)
+                    solid = workplane.pushPoints(holes).hole(diameter)
                 else:
                     depth = self._resolve_val(f.get("depth", 5.0))
-                    solid = target.faces(">Z").workplane().pushPoints(holes).hole(diameter, depth=depth)
+                    solid = workplane.pushPoints(holes).hole(diameter, depth=depth)
 
             elif op == "CUT":
                 target_id = f.get("target")

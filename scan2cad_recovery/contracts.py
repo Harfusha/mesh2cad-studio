@@ -1,12 +1,86 @@
 """Request contracts: explicit revision, scale, part frame, and approval semantics."""
 from __future__ import annotations
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 from typing import Literal, Any
 import math
 
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
+    schema_version: Literal[1] = 1
+
+
+def require_explicit_cad_ir(payload: Any) -> dict[str, Any]:
+    """Require a nonempty feature graph before arbitrary CAD compilation."""
+    if not isinstance(payload, dict):
+        raise ValueError('GENERAL_ARBITRARY_REQUIRES_EXPLICIT_CAD_IR')
+    cad_ir = payload.get('cad_ir')
+    if (
+        not isinstance(cad_ir, dict)
+        or not cad_ir
+        or not isinstance(cad_ir.get('features'), list)
+        or not cad_ir['features']
+    ):
+        raise ValueError('GENERAL_ARBITRARY_REQUIRES_EXPLICIT_CAD_IR')
+    return cad_ir
+
+
+class ReconstructionAssessment(Strict):
+    """Versioned geometry truth shared by API and candidate consumers."""
+
+    schema_version: Literal[1] = 1
+    artifact_kind: Literal[
+        'RAW_SCAN', 'ALIGNED_OBSERVATIONS', 'MESH_PREVIEW', 'OPEN_SURFACE_STEP',
+        'CLOSED_TESSELLATED_STEP', 'BREP_SOLID', 'PARAMETRIC_CAD',
+    ]
+    transport_status: Literal['STEP_ROUNDTRIP_VALID', 'STEP_ROUNDTRIP_FAILED', 'NOT_CHECKED']
+    geometry_status: Literal[
+        'VALID_BREP', 'OPEN_SURFACE', 'INSUFFICIENT_DATA', 'AMBIGUOUS', 'FAILED', 'REVIEW_REQUIRED',
+    ]
+    validation_status: Literal['VALID', 'INVALID', 'INSUFFICIENT_DATA', 'REVIEW_REQUIRED']
+    solid_count: int = Field(ge=0)
+    volume_mm3: float | None = Field(default=None, ge=0)
+    source_asset_id: str = Field(min_length=1)
+    source_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    candidate_id: str = Field(min_length=1)
+    candidate_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    user_confirmed: bool = False
+
+    @field_validator('volume_mm3')
+    @classmethod
+    def finite_volume(cls, value: float | None):
+        if value is not None and not math.isfinite(value):
+            raise ValueError('NON_FINITE_VOLUME')
+        return value
+
+    @model_validator(mode='after')
+    def consistent_geometry(self):
+        if self.validation_status == 'VALID' and self.geometry_status != 'VALID_BREP':
+            raise ValueError('VALIDATION_VALID_REQUIRES_VALID_BREP')
+        if self.geometry_status == 'VALID_BREP':
+            if self.artifact_kind != 'BREP_SOLID' or self.transport_status != 'STEP_ROUNDTRIP_VALID':
+                raise ValueError('VALID_BREP_REQUIRES_SOLID_STEP_ROUNDTRIP')
+            if self.solid_count < 1 or self.volume_mm3 is None or self.volume_mm3 <= 0:
+                raise ValueError('VALID_BREP_REQUIRES_POSITIVE_SOLID_METRICS')
+        if self.geometry_status == 'OPEN_SURFACE':
+            if self.artifact_kind != 'OPEN_SURFACE_STEP' or self.solid_count != 0:
+                raise ValueError('OPEN_SURFACE_CANNOT_BE_SOLID')
+            if self.volume_mm3 not in (None, 0):
+                raise ValueError('OPEN_SURFACE_VOLUME_MUST_BE_ZERO_OR_UNKNOWN')
+            if self.validation_status == 'VALID':
+                raise ValueError('OPEN_SURFACE_CANNOT_VALIDATE_AS_SOLID')
+        if self.user_confirmed and (
+            self.geometry_status != 'VALID_BREP' or self.validation_status != 'VALID'
+        ):
+            raise ValueError('ONLY_VALID_BREP_CANDIDATE_CAN_BE_CONFIRMED')
+        return self
+
+
+class ConfirmCandidate(Strict):
+    """Explicitly confirm one freshly validated, hash-bound candidate."""
+
+    expected_revision: int = Field(ge=0)
+    candidate_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
 
 
 class ProjectCreate(Strict):
@@ -19,6 +93,8 @@ class Calibrate(Strict):
     scale_mm_per_source_unit: float = Field(gt=0, le=1_000_000)
     reference_id: str = Field(min_length=3, max_length=160)
     user_confirmed: bool
+    source_coordinate_unit: Literal['mm', 'cm', 'm', 'inch', 'foot', 'unknown'] = 'unknown'
+    calibration_uncertainty_mm: float | None = Field(default=None, ge=0)
 
     @field_validator('scale_mm_per_source_unit')
     @classmethod
@@ -27,10 +103,32 @@ class Calibrate(Strict):
             raise ValueError('NON_FINITE_SCALE')
         return v
 
+    @field_validator('calibration_uncertainty_mm')
+    @classmethod
+    def finite_uncertainty(cls, value: float | None):
+        if value is not None and not math.isfinite(value):
+            raise ValueError('NON_FINITE_CALIBRATION_UNCERTAINTY')
+        return value
+
+
+class SharedScaleCalibration(Strict):
+    expected_revision: int = Field(ge=0)
+    source_asset_id: str
+    target_asset_ids: list[str] = Field(min_length=1, max_length=8)
+    user_confirmed: bool
+    confirmation_method: Literal['USER_CONFIRMED_SAME_SCALE_AS']
+
+    @field_validator('target_asset_ids')
+    @classmethod
+    def unique_targets(cls, values: list[str]):
+        if len(set(values)) != len(values):
+            raise ValueError('DUPLICATE_SHARED_SCALE_TARGET')
+        return values
+
 class Analyze(Strict):
     expected_revision: int = Field(ge=0)
     asset_id: str
-    family: Literal['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','GENERAL_ARBITRARY'] = 'PLATE_FOUR_HOLES'
+    family: Literal['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','GENERAL_ARBITRARY'] = 'GENERAL_ARBITRARY'
 
 
 class ApprovedPlate(Strict):
@@ -102,9 +200,9 @@ class ApprovedGeneralArbitrary(Strict):
     bbox_x: float = Field(gt=0, le=100_000)
     bbox_y: float = Field(gt=0, le=100_000)
     bbox_z: float = Field(gt=0, le=100_000)
-    point_count: float = Field(ge=1, le=100_000_000)
+    point_count: int = Field(ge=1, le=100_000_000)
 
-    @field_validator('bbox_x','bbox_y','bbox_z','point_count')
+    @field_validator('bbox_x','bbox_y','bbox_z')
     @classmethod
     def finite(cls, v: float):
         if not math.isfinite(v): raise ValueError('NON_FINITE_PARAMETER')
@@ -158,6 +256,7 @@ class MultiCalibrate(Strict):
     reference_id: str = Field(min_length=3,max_length=160)
     references: list[DistanceReference] = Field(min_length=3,max_length=12)
     user_confirmed: bool
+    source_coordinate_unit: Literal['mm', 'cm', 'm', 'inch', 'foot', 'unknown'] = 'unknown'
 
 
 class BackupExport(Strict):
@@ -225,6 +324,13 @@ class AiHypothesesRequest(Strict):
 class AiRepairRequest(Strict):
     family: str = Field(min_length=1, max_length=80)
     parameters: dict[str, float] = Field(min_length=1, max_length=20)
+
+    @field_validator('parameters')
+    @classmethod
+    def finite_parameters(cls, values: dict[str, float]):
+        if any(not math.isfinite(value) for value in values.values()):
+            raise ValueError('NON_FINITE_PARAMETER')
+        return values
 
 
 class WorkflowCreateRequest(Strict):

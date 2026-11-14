@@ -11,8 +11,12 @@ class FaceBudgetExhausted(ValueError):
 
     code = "SIMPLIFICATION_DEVIATION_TOO_HIGH"
 
-    def __init__(self, maximum_faces: int):
+    def __init__(self, maximum_faces: int, *, best_effort=None, refinements: int = 0,
+                 rejection_reason: str | None = None):
         self.maximum_faces = maximum_faces
+        self.best_effort = dict(best_effort) if isinstance(best_effort, dict) else None
+        self.refinements = refinements
+        self.rejection_reason = rejection_reason or self.code
         super().__init__(self.code)
 
 
@@ -41,6 +45,7 @@ def prepare_with_adaptive_face_budget(
     refinements = 0
     best_effort = None
     best_effort_budget = None
+    last_rejection_reason = None
     while True:
         try:
             prepared = prepare(
@@ -49,6 +54,7 @@ def prepare_with_adaptive_face_budget(
         except ValueError as exc:
             if str(exc) != "SIMPLIFICATION_DEVIATION_TOO_HIGH":
                 raise
+            last_rejection_reason = getattr(exc, "rejection_reason", None) or str(exc)
             candidate = getattr(exc, "best_effort", None)
             if isinstance(candidate, dict) and isinstance(candidate.get("deviation"), dict):
                 try:
@@ -76,7 +82,12 @@ def prepare_with_adaptive_face_budget(
                         "reason": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
                     }
                     return result
-                raise FaceBudgetExhausted(maximum_faces) from exc
+                raise FaceBudgetExhausted(
+                    maximum_faces,
+                    best_effort=best_effort,
+                    refinements=refinements,
+                    rejection_reason=last_rejection_reason,
+                ) from exc
             budget = min(maximum_faces, budget * 2)
             refinements += 1
             continue

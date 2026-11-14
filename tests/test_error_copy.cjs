@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, savedCandidateValidation } = require('../web/error-copy.js');
+const { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, savedCandidateValidation, mergeCandidateValidation } = require('../web/error-copy.js');
 
 test('keeps an estimated deviation separate from the confirmed scan scale', () => {
   const label = metrologyStatusLabel({calibrated:true, certified:false, rms_deviation_mm:0.037});
@@ -96,6 +96,20 @@ test('an open candidate warns when simplification exceeds its review limit', () 
   assert.match(copy.description,/zkontrolujte náhled před použitím/i);
 });
 
+test('saved-candidate validation keeps the stored simplification review warning', () => {
+  const stored = {
+    status:'OPEN_SURFACE',
+    simplification_quality_review:{status:'REVIEW_REQUIRED',reason:'SIMPLIFICATION_DEVIATION_TOO_HIGH'},
+    simplification_deviation:{kind:'SAMPLED_ESTIMATE',max_mm:0.24,within_limit:false},
+  };
+  const verified = {status:'OPEN_SURFACE',solid_count:0,step_roundtrip_valid:true};
+  const merged = mergeCandidateValidation(stored,verified);
+
+  assert.equal(merged.simplification_quality_review.status,'REVIEW_REQUIRED');
+  assert.equal(merged.simplification_deviation.max_mm,0.24);
+  assert.match(candidateResultCopy({validation:merged}).description,/odhad odchylky překročil limit/i);
+});
+
 test('finds the source scan in the persisted lineage source list', () => {
   assert.equal(candidateSourceAssetId({lineage:{source_assets:[{asset_id:'asset-source'}]}}), 'asset-source');
 });
@@ -159,6 +173,19 @@ test('explains that an approximate size cannot calibrate a scan', () => {
 
   assert.match(message, /Přibližný rozměr není kalibrace/);
   assert.doesNotMatch(message, /APPROXIMATE_REFERENCE_IS_NOT_CALIBRATION/);
+});
+
+test('explains shared-scale confirmation and source failures without exposing internal codes', () => {
+  const messages = [
+    ['SHARED_SCALE_CONFIRMATION_REQUIRED', /Potvrďte sdílení měřítka/],
+    ['SHARED_SCALE_SOURCE_NOT_CONFIRMED_SCAN', /již potvrzeného skenu/],
+    ['SHARED_SCALE_SOURCE_MUST_BE_DIFFERENT_ASSET', /jiný sken/],
+  ];
+  for (const [code, expected] of messages) {
+    const message = friendlyErrorMessage({status:409,data:{error:{code}}});
+    assert.match(message, expected);
+    assert.doesNotMatch(message, new RegExp(code));
+  }
 });
 
 test('maps malformed scans to a useful supported-format hint', () => {

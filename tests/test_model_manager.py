@@ -4,6 +4,7 @@ import pytest
 from scan2cad_recovery.model_manager import (
     ModelRegistry,
     ModelEntry,
+    LlamaServerLifecycle,
     IntentInterpreter,
     HypothesisGenerator,
     CadIrGenerator,
@@ -18,6 +19,25 @@ def test_model_registry_defaults():
     model = reg.get_verified_model()
     assert model.verified is True
     assert model.context_size >= 8192
+
+
+def test_llama_runtime_discovery_uses_portable_user_roots(tmp_path, monkeypatch):
+    home = tmp_path / "arbitrary-user" / ".local-ai-hub"
+    server = home / "state" / "runtime" / "llama.cpp-portable" / "bin" / "llama-server.exe"
+    model = home / "state" / "models" / "llama.cpp" / "nvfp4.gguf"
+    server.parent.mkdir(parents=True)
+    model.parent.mkdir(parents=True)
+    server.write_bytes(b"binary")
+    model.write_bytes(b"model")
+
+    monkeypatch.setenv("LOCAL_AI_HUB_HOME", str(home))
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr("scan2cad_recovery.model_manager.shutil.which", lambda _: None)
+
+    lifecycle = LlamaServerLifecycle(root=tmp_path / "portable-install")
+
+    assert lifecycle.server_bin == server.resolve()
+    assert lifecycle.model_path == model.resolve()
 
 
 def test_intent_interpreter_plate():
@@ -136,8 +156,9 @@ def test_model_registry_import_verify_switch_benchmark(tmp_path):
 
     # 2. Benchmark model
     bench = reg.benchmark_model("deterministic-rule-engine")
-    assert bench["success"] is True
-    assert bench["latency_ms"] >= 0.0
+    assert bench["success"] is False
+    assert bench["measured"] is False
+    assert bench["error_kind"] == "NON_LLM_RUNTIME"
 
     # 3. Import GGUF with SHA-256
     dummy_gguf = tmp_path / "test_model.gguf"
@@ -185,16 +206,50 @@ def test_intent_interpreter_parameter_edit():
     assert res2["parameters"]["delta_applied_mm"] == -0.5
 
 
-def test_vram_budget_and_16gb_hardware():
+def test_vram_budget_uses_occupied_and_reserved_memory():
     from scan2cad_recovery.model_manager import VramBudget
-    budget = VramBudget.query_hardware()
-    assert budget.total_vram_mb >= 8000
-    assert budget.gui_reserve_mb == 2560
-    assert budget.usable_budget_mb > 0
-    # Flagship 14B model takes ~9.5 GB, which must fit on 16 GB GPU
+    available = VramBudget(
+        total_vram_mb=16384,
+        gui_reserve_mb=2560,
+        usable_budget_mb=13824,
+        current_used_mb=1024,
+        reserved_worker_mb=1024,
+        device_name="test GPU",
+    )
+    assert available.can_fit_model(9500) is True
+    assert available.can_fit_model(25000) is False
+
+    occupied = VramBudget(
+        total_vram_mb=16384,
+        gui_reserve_mb=2560,
+        usable_budget_mb=13824,
+        current_used_mb=9000,
+        reserved_worker_mb=1024,
+        device_name="test GPU",
+    )
+    assert occupied.can_fit_model(9500) is False
+
+
+def test_vram_hardware_probe_respects_current_usage(monkeypatch):
+    from types import SimpleNamespace
+    import torch
+    import scan2cad_recovery.model_manager as model_manager
+
+    monkeypatch.setattr(
+        model_manager.subprocess, "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout="", stderr="nvidia-smi unavailable"),
+    )
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _index: SimpleNamespace(name="test GPU"))
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _index: (15 * 1024**3, 16 * 1024**3))
+
+    budget = model_manager.VramBudget.query_hardware()
+
+    assert budget.total_vram_mb == 16384
+    assert budget.current_used_mb == 1024
+    assert budget.usable_budget_mb == 13824
     assert budget.can_fit_model(9500) is True
-    # Unrealistically huge model > 20 GB should not fit
-    assert budget.can_fit_model(25000) is False
 
 
 def test_16gb_model_registry_profiles():
@@ -241,6 +296,8 @@ def test_dynamic_optimal_model_routing():
 
 
 def test_q4_kv_cache_and_nvfp4_support():
+    from scan2cad_recovery.model_manager import VramBudget
+
     reg = ModelRegistry()
     assert "qwen3.5-4b-nvfp4-local" in reg.models
     assert "qwen3.5-9b-nvfp4-local" in reg.models
@@ -249,7 +306,9 @@ def test_q4_kv_cache_and_nvfp4_support():
 
     # Fast intent chooses 4B NVFP4 if installed
     reg.list_installed_ollama_models = lambda: ["qwen3.5:4b-nvfp4:latest", "qwen3.5:9b-nvfp4:latest"]
-    m_fast = reg.get_optimal_model(task_type="FAST_INTENT")
+    m_fast = reg.get_optimal_model(
+        task_type="FAST_INTENT", vram_budget=VramBudget(usable_budget_mb=13743)
+    )
     assert m_fast.model_id == "qwen3.5-4b-nvfp4-local"
 
 

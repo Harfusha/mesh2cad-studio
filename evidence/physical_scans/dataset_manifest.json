@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "dataset_id": "legacy_synthetic_physical_scans",
+  "dataset_class": "synthetic",
+  "provenance": {
+    "status": "SYNTHETIC_NOT_INDEPENDENTLY_MEASURED",
+    "independent_measurement": false,
+    "source_record_available": false,
+    "note": "Legacy files live under evidence/physical_scans but their CMM-labelled values are unverified synthetic reference values, not physical measurements. No independent source records are present."
+  },
+  "scan_files": [
+    {
+      "path": "evidence/physical_scans/physical_scan_01.ply",
+      "sha256": "b8b1b34bcc7fe2b1c1c8f6917076285d0316db68984ce82b79f7365516dc087c"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_02.ply",
+      "sha256": "53fc183c406352ffeb15d725b9afd806db7676174ceb0da171a8ea0d681d1d32"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_03.ply",
+      "sha256": "52acf818c237adbe5b2db89c7924f9bf3e696edaf981adfaa870bcf70ed94943"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_04.ply",
+      "sha256": "93de66f0473d5d41a968e96bcaf2a8750938e31b3fbdf675ecd6ac927110f0cc"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_05.ply",
+      "sha256": "51cbbf07f32f4572213468b454b30aa4b38000d6758064da9d4e6e8bb0b59eca"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_06.ply",
+      "sha256": "414251d332215253470a0cc2191db737a205d1f2c7b5d0eade0026771e576e0b"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_07.ply",
+      "sha256": "12230ff8c2ec9bec41a1f760468d2801631ddc953cf82bbcc956a09ae73b8647"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_08.ply",
+      "sha256": "97386ccc2d701d4e562ea25e3eb0ae2cae67fa66cdc5278f36e2753b8b609b9e"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_09.ply",
+      "sha256": "240b78eb5b09a373c7819a00c34c79dae689fcc1e2ecaf73a0fd7d279c3cf369"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_10.ply",
+      "sha256": "b2fe78ba9ba6d393fc09f1a49cb595ed7bc5d1a545988bd6021bad348d9981d7"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_11.ply",
+      "sha256": "f610165342b0e3752c31498236e4aed7c43cf21e2811258d8027e81ea11b6810"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_12.ply",
+      "sha256": "dfbe096a0729fefde32643b9c25902f43d955101cef4dd9acd3fdd43d93ac399"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_13.ply",
+      "sha256": "d38da74edc5320bdca2028cda906499e8f1b0e9097c37d8925e2907916e26b17"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_14.ply",
+      "sha256": "6c1874f27041aeb878da32bf71cb1c1fea0b39781317cb13847dca439db77de0"
+    },
+    {
+      "path": "evidence/physical_scans/physical_scan_15.ply",
+      "sha256": "0a794a0bf072e50ecc75d71932c70855b59335a2e5fcd6af47ba4bdb26d62876"
+    }
+  ],
+  "reference_report": {
+    "path": "evidence/physical_scans/cmm_inspection_report.json",
+    "sha256": "f30e019db6d76f370c5266735fcb6c88566a204d72e32fcabdff8a8ced0c277c"
+  },
+  "geometry_acceptance_report": {
+    "path": "reports/acceptance_report.json",
+    "sha256": "1974a6076647f592164787379e0ef8803359c51841c357e46acbf4e1109ab341"
+  }
+}

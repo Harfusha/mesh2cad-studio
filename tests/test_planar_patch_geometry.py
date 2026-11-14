@@ -1,4 +1,7 @@
+import json
+
 import numpy as np
+import pytest
 import trimesh
 
 from scan2cad_recovery.general_reconstruction import (
@@ -29,6 +32,34 @@ def test_conflicting_planar_intersections_reject_only_the_affected_patches():
     assert np.allclose(projected[3], vertices[3])
 
 
+def test_near_parallel_conflict_keeps_larger_individually_supported_patch():
+    vertices = np.asarray([
+        [0.0, 0.0, 0.0], [0.0, 1.0, 0.0],
+        [1.0, 0.0, 0.0],
+    ])
+    angle = 0.001
+    larger = {
+        "origin": [0.0, 0.0, 0.0],
+        "normal": [0.0, 0.0, 1.0],
+        "vertex_indices": [0, 1],
+        "face_indices": list(range(100)),
+    }
+    near_parallel = {
+        "origin": [0.0, 0.0, 0.04],
+        "normal": [np.sin(angle), 0.0, np.cos(angle)],
+        "vertex_indices": [0, 2],
+        "face_indices": [100],
+    }
+
+    selected, rejected_count, projected = _filter_planar_patches_with_conflicting_projections(
+        vertices, [near_parallel, larger], max_projection_mm=0.05
+    )
+
+    assert selected == [larger]
+    assert rejected_count == 1
+    assert np.linalg.norm(projected[0] - vertices[0]) <= 0.05
+
+
 def test_nearby_planar_patches_share_their_fitted_plane_intersection():
     vertices = np.asarray([[0.03, 0.0, 0.02]])
     horizontal = {"origin": [0, 0, 0], "normal": [0, 0, 1], "vertex_indices": [0]}
@@ -43,7 +74,29 @@ def test_nearby_planar_patches_share_their_fitted_plane_intersection():
     assert np.allclose(projected[0], [0.0, 0.0, 0.0], atol=1e-10)
 
 
-def test_planar_intersection_snap_stops_when_source_movement_exceeds_tolerance():
+@pytest.mark.parametrize("scale", [0.1, 1.0, 1000.0])
+def test_smooth_curved_strip_splits_into_locally_planar_patches(scale):
+    vertices = []
+    faces = []
+    for x in range(14):
+        vertices.extend(([scale * x, 0.0, scale * 0.0005 * x * x],
+                         [scale * x, scale, scale * 0.0005 * x * x]))
+    for x in range(13):
+        left = 2 * x
+        right = left + 2
+        faces.extend(([left, right, right + 1], [left, right + 1, left + 1]))
+
+    patches = group_coplanar_triangle_patches(
+        np.asarray(vertices), np.asarray(faces), tolerance=0.01 * scale
+    )
+
+    covered = [face for patch in patches for face in patch["face_indices"]]
+    assert len(patches) >= 2
+    assert len(set(covered)) >= int(0.75 * len(faces))
+    assert all(patch["max_deviation"] <= 0.01 * scale for patch in patches)
+
+
+def test_planar_intersection_keeps_supported_plane_when_other_exceeds_tolerance():
     vertices = np.asarray([[0.0, 0.0, 1.0]])
     horizontal = {"origin": [0, 0, 0], "normal": [0, 0, 1], "vertex_indices": [0]}
     vertical = {"origin": [0, 0, 0], "normal": [1, 0, 0], "vertex_indices": [0]}
@@ -52,9 +105,9 @@ def test_planar_intersection_snap_stops_when_source_movement_exceeds_tolerance()
         vertices, [horizontal, vertical], max_projection_mm=0.05
     )
 
-    assert selected == []
-    assert rejected_count == 2
-    assert projected == {}
+    assert selected == [vertical]
+    assert rejected_count == 1
+    assert np.allclose(projected[0], vertices[0])
 
 
 def test_coplanar_grid_forms_one_patch_with_one_boundary_loop():
@@ -75,6 +128,78 @@ def test_coplanar_grid_forms_one_patch_with_one_boundary_loop():
     assert len(patches[0]["boundary_loops"]) == 1
     assert set(patches[0]["boundary_loops"][0]) == {0, 1, 2, 3, 5, 6, 7, 8}
     assert patches[0]["max_deviation"] <= 1e-8
+    assert patches[0]["rms_deviation"] == pytest.approx(0.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("scale", [0.01, 1.0, 100.0])
+def test_adaptive_normal_tolerance_joins_noisy_planar_grid_within_geometry_tolerance(scale):
+    vertices = []
+    for y in range(8):
+        for x in range(8):
+            height = (0.001 if (x + y) % 2 else -0.001) * scale
+            vertices.append([x * 0.1 * scale, y * 0.1 * scale, height])
+
+    faces = []
+    for y in range(7):
+        for x in range(7):
+            lower_left = y * 8 + x
+            lower_right = lower_left + 1
+            upper_left = lower_left + 8
+            upper_right = upper_left + 1
+            faces.extend(([lower_left, lower_right, upper_right],
+                          [lower_left, upper_right, upper_left]))
+
+    triangles = np.asarray(faces, dtype=np.int64)
+    patches = group_coplanar_triangle_patches(
+        np.asarray(vertices), triangles, tolerance=0.01 * scale,
+        angular_tolerance_degrees=1.0,
+    )
+
+    assert len(patches) == 1
+    assert len(patches[0]["face_indices"]) == len(triangles)
+    assert patches[0]["max_deviation"] <= 0.01 * scale
+
+
+def test_adaptive_normal_tolerance_keeps_curved_region_out_of_planar_patch():
+    vertices = []
+    for y in range(9):
+        for x in range(9):
+            px, py = x * 0.1, y * 0.1
+            vertices.append([px, py, 0.1 * (px * px + py * py)])
+
+    faces = []
+    for y in range(8):
+        for x in range(8):
+            lower_left = y * 9 + x
+            lower_right = lower_left + 1
+            upper_left = lower_left + 9
+            upper_right = upper_left + 1
+            faces.extend(([lower_left, lower_right, upper_right],
+                          [lower_left, upper_right, upper_left]))
+
+    patches = group_coplanar_triangle_patches(
+        np.asarray(vertices), np.asarray(faces), tolerance=0.01,
+        angular_tolerance_degrees=1.0,
+    )
+
+    assert all(patch["max_deviation"] <= 0.01 for patch in patches)
+    assert all(len(patch["face_indices"]) < 64 for patch in patches)
+
+
+def test_symmetric_pair_fit_joins_two_noisy_triangles_within_plane_tolerance():
+    vertices = np.asarray([
+        [0.0, 0.0, 0.02], [1.0, 0.0, -0.02],
+        [1.0, 1.0, 0.02], [0.0, 1.0, -0.02],
+    ])
+    faces = np.asarray([[0, 1, 2], [0, 2, 3]], dtype=np.int64)
+
+    patches = group_coplanar_triangle_patches(
+        vertices, faces, tolerance=0.025, angular_tolerance_degrees=1.0
+    )
+
+    assert len(patches) == 1
+    assert len(patches[0]["face_indices"]) == 2
+    assert patches[0]["max_deviation"] <= 0.025
 
 
 def test_planar_export_skips_patches_that_reduce_too_few_faces():
@@ -173,6 +298,7 @@ def test_step_export_merges_planar_ring_without_filling_hole_or_claiming_solid(t
         source_path, output, max_faces=100, planar_patch_tolerance_mm=1e-7
     )
 
+    cad_ir = json.loads((output / "model.cad.json").read_text(encoding="utf-8"))
     shape = cq.importers.importStep(str(output / "model.step")).val()
     assert shape.isValid()
     assert len(shape.Solids()) == 0
@@ -181,6 +307,7 @@ def test_step_export_merges_planar_ring_without_filling_hole_or_claiming_solid(t
     assert result["candidate_kind"] == "OPEN_SURFACE"
     assert result["planar_patch_aggregation"]["merged_face_count"] == 8
     assert result["planar_patch_aggregation"]["exported_face_count"] == 1
+    assert cad_ir["primitives"]["planar_faces"][0]["fit_tolerance_mm"] == pytest.approx(1e-7)
     assert source_path.read_bytes() == source
 
 

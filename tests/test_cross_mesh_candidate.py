@@ -32,17 +32,17 @@ def test_cross_preview_confirmation_creates_verified_new_candidate(tmp_path,monk
     assert review['status']=='REVIEW_REQUIRED' and review['mask_sha256']
     assert review['after_preview'] and preview['unknown_regions']
     refused=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision'],False,
-        mesh_mask_sha256=review['mask_sha256'])
+        mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
     assert refused['status']=='NEEDS_CONFIRMATION'
     stale=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision'],True,
-        mesh_mask_sha256='0'*64)
+        mesh_mask_sha256='0'*64, proposal_sha256=preview['proposal_sha256'])
     assert stale['reason']=='MESH_REVIEW_MISMATCH' and not stale['candidate_created']
     from scan2cad_recovery.store import Conflict
     with pytest.raises(Conflict):
         mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision']-1,True,
-            mesh_mask_sha256=review['mask_sha256'])
+            mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
     result=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],preview['revision'],True,
-        mesh_mask_sha256=review['mask_sha256'])
+        mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
     assert result['candidate_created'] and result['validation']['status']=='OPEN_SURFACE'
     assert result['unknown_regions'] and result['step_path']
     shape=cq.importers.importStep(result['step_path']).val()
@@ -69,7 +69,7 @@ def test_cross_protected_region_invalidates_previous_mask(tmp_path,monkeypatch):
     updated=mcp_server.scan_cleaning_resume(project,preview['workflow_id'],preview['revision'],
         excluded_regions=[{'center':[-5.1,-3.1,0],'radius':.03}])
     assert updated['mesh_review']['added_face_count']==0
-    result=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],updated['revision'],True,mesh_mask_sha256=old)
+    result=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],updated['revision'],True,mesh_mask_sha256=old, proposal_sha256=updated['proposal_sha256'])
     assert not result['candidate_created']
 
 
@@ -84,7 +84,7 @@ def test_cross_moving_planes_requires_fresh_preview(tmp_path,monkeypatch):
         cross_origin=[0,0,0],normal_u=[1,0,0],normal_v=[0,1,0])
     old=preview['mesh_review']['mask_sha256']
     updated=mcp_server.scan_cleaning_resume(project,preview['workflow_id'],preview['revision'],cross_origin=[.2,0,0])
-    result=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],updated['revision'],True,mesh_mask_sha256=old)
+    result=mcp_server.scan_cleaning_confirm(project,preview['workflow_id'],updated['revision'],True,mesh_mask_sha256=old, proposal_sha256=updated['proposal_sha256'])
     assert not result['candidate_created']
 
 
@@ -112,7 +112,8 @@ def test_cross_candidate_over_real_mcp_stdio(tmp_path):
                     'expected_revision':cal['revision'],'mode':'MIRROR_CROSS','cross_origin':[0,0,0],
                     'normal_u':[1,0,0],'normal_v':[0,1,0]})
                 args={'project_id':project,'workflow_id':preview['workflow_id'],'expected_revision':preview['revision'],
-                      'mesh_mask_sha256':preview['mesh_review']['mask_sha256']}
+                      'mesh_mask_sha256':preview['mesh_review']['mask_sha256'],
+                      'proposal_sha256':preview['proposal_sha256']}
                 refused=await call('scan_cleaning_confirm',{**args,'confirmed':False})
                 assert refused['status']=='NEEDS_CONFIRMATION'
                 result=await call('scan_cleaning_confirm',{**args,'confirmed':True})

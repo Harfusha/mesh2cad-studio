@@ -28,7 +28,7 @@ def test_http_export_requires_bearer_and_explicit_unencrypted_ack(fixture_client
     restored=tmp_path/'new';assert restore(archive,restored)['status']=='RESTORED'
     assert audit_workspace(restored)['status']=='PASS'
     app=create_app(restored,token='L'*48)
-    with TestClient(app,headers={'Authorization':'Bearer '+'L'*48}) as back:
+    with TestClient(app,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'L'*48}) as back:
         assert back.get('/api/v1/projects/'+project).json()['revision']==1
         assert back.get('/api/v1/projects/'+project+'/assets').json()[0]['asset_id']==asset
 
@@ -41,7 +41,7 @@ def test_html_offline_backup_cannot_restore_while_server_running(fixture_client)
     assert "'/api/v1/workspace/backup'" in js
     assert 'acknowledge_unencrypted:true' in js
     for endpoint in ('/api/v1/workspace/restore','/api/v1/workspace/import'):
-        r=c.post(endpoint,json={})
+        r=c.post(endpoint,json={},headers={'Origin':'http://127.0.0.1'})
         assert r.status_code==404
 
 
@@ -60,7 +60,7 @@ def test_http_export_with_passphrase(fixture_client, tmp_path):
     resp = c.post(url, json={'passphrase': valid_key})
     assert resp.status_code == 200
     assert resp.headers['content-type'] == 'application/octet-stream'
-    assert resp.content.startswith(b'S2C-WORKSPACE/1-ENC\n')
+    assert resp.content.startswith(b'S2C-WORKSPACE/2-ENC\n')
 
     enc_file = tmp_path / 'http_export.s2cenc'
     enc_file.write_bytes(resp.content)

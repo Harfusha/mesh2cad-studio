@@ -15,7 +15,7 @@ def client_env(tmp_path):
     ws = tmp_path / "workspace"
     token = "ai-test-token-" + ("A" * 40)
     app = create_app(ws, token)
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://127.0.0.1")
     headers = {"Authorization": f"Bearer {token}"}
     return c, headers, ws
 

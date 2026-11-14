@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.metadata
 import json
 from pathlib import Path
+import tomllib
 
 DEPENDENCIES = [
     {
@@ -94,12 +95,13 @@ DEPENDENCIES = [
         "notes": "Offline local mechanical intent and CAD IR code generation model."
     },
     {
-        "name": "Tauri 2",
+        "name": "Tauri 1.x",
         "package": "tauri",
         "category": "desktop_shell",
+        "version_source": "src-tauri/Cargo.lock",
         "license": "Apache-2.0 / MIT",
         "url": "https://tauri.app",
-        "notes": "Lightweight native Windows desktop shell and NSIS installer packaging."
+        "notes": "Current desktop shell uses Tauri 1.x with a bundled Python sidecar; clean-room Windows installation is not yet verified."
     }
 ]
 
@@ -116,11 +118,21 @@ def build_manifest(root: Path):
     for dep in DEPENDENCIES:
         pkg = dep["package"]
         ver = "bundled"
-        try:
-            dist = importlib.metadata.distribution(pkg)
-            ver = dist.version
-        except Exception:
-            pass
+        if dep.get("version_source"):
+            lock_data = tomllib.loads((root / dep["version_source"]).read_text(encoding="utf-8"))
+            locked = next(
+                (item["version"] for item in lock_data.get("package", []) if item.get("name") == pkg),
+                None,
+            )
+            if locked is None:
+                raise ValueError(f"{pkg} is missing from {dep['version_source']}")
+            ver = f"{locked} (Cargo.lock)"
+        else:
+            try:
+                dist = importlib.metadata.distribution(pkg)
+                ver = dist.version
+            except Exception:
+                pass
             
         entry = {
             "name": dep["name"],

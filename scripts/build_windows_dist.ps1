@@ -1,43 +1,155 @@
-# Scan2CAD Studio — Windows Standalone & NSIS Build Script (§37)
+# Scan2CAD Studio — Tauri 1.x NSIS Release Build Script (§37)
 param (
-    [string]$PythonExe = "C:\Users\Adam\.local-ai-hub\.venv\Scripts\python.exe",
+    [string]$PythonExe = "",
     [string]$OutputDir = "./dist/windows"
 )
 
 $ErrorActionPreference = "Stop"
 Write-Host "=== Scan2CAD Studio v1.0 Windows Packaging Pipeline ===" -ForegroundColor Cyan
 
-# 1. Verify Node and npm
-Write-Host "[1/4] Checking Node.js runtime..."
-$nodeVer = & node --version
-$npmVer = & npm --version
-Write-Host "Node: $nodeVer, npm: $npmVer" -ForegroundColor Green
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+. (Join-Path $PSScriptRoot "release_artifact_integrity.ps1")
+if (-not $PythonExe) {
+    $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
+    if (-not $pyLauncher) { throw "Python 3.11 is required; pass -PythonExe or add the py launcher to PATH." }
+    $PythonExe = & $pyLauncher.Source -3.11 -c "import sys; print(sys.executable)"
+    if ($LASTEXITCODE -ne 0 -or -not $PythonExe) { throw "Could not locate the Python 3.11 interpreter." }
+}
+if (-not (Get-Command $PythonExe -ErrorAction SilentlyContinue) -and -not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
+    throw "Python executable not found: $PythonExe"
+}
+$pythonVersion = & $PythonExe -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
+if ($LASTEXITCODE -ne 0 -or $pythonVersion -ne "3.11") {
+    throw "The release lock targets Python 3.11; found '$pythonVersion'."
+}
+$uvCommand = Get-Command uv -ErrorAction SilentlyContinue
+if (-not $uvCommand) { throw "uv 0.11.30 is required to sync the locked Windows release environment." }
+& $uvCommand.Source --version *> $null
+if ($LASTEXITCODE -ne 0) { throw "Could not run uv; version 0.11.30 is required." }
+$rootHasher = [System.Security.Cryptography.SHA256]::Create()
+try {
+    $rootHash = -join ($rootHasher.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($repoRoot.ToLowerInvariant())) | ForEach-Object { $_.ToString("x2") })
+} finally {
+    $rootHasher.Dispose()
+}
+$releaseEnvironment = Join-Path $env:TEMP ("scan2cad-release-" + $rootHash.Substring(0, 12) + "-py311")
+$previousProjectEnvironment = $env:UV_PROJECT_ENVIRONMENT
+$env:UV_PROJECT_ENVIRONMENT = $releaseEnvironment
 
-# 2. Check Rust/Cargo
-Write-Host "[2/4] Checking Rust/Cargo toolchain..."
+# 1. Use the single selected release strategy: Tauri 1.x plus a bundled Python sidecar.
+Write-Host "[1/3] Checking Tauri 1.x build availability..."
 $hasCargo = Get-Command cargo -ErrorAction SilentlyContinue
-if (-not $hasCargo) {
-    Write-Warning "Cargo is not detected in PATH. To build NSIS installer: install rustup via winget install Rustlang.Rustup"
-} else {
-    Write-Host "Cargo found: $(cargo --version)" -ForegroundColor Green
-}
+if (-not $hasCargo) { throw "Cargo with the Tauri CLI is required for the selected desktop release strategy." }
+$rustc = Get-Command rustc -ErrorAction SilentlyContinue
+if (-not $rustc) { throw "rustc is required to determine the bundled sidecar target triple." }
+& cargo tauri --version *> $null
+if ($LASTEXITCODE -ne 0) { throw "Tauri CLI is required; standalone bootstrap is not a release fallback." }
+$rustInfo = & $rustc.Source -vV
+if ($LASTEXITCODE -ne 0) { throw "Could not determine Rust host target triple." }
+$hostLine = $rustInfo | Where-Object { $_ -like "host:*" } | Select-Object -First 1
+$targetTriple = if ($hostLine) { $hostLine.Split(":", 2)[1].Trim() } else { "" }
+if ($targetTriple -ne "x86_64-pc-windows-msvc") { throw "Expected Windows x64 MSVC target, found '$targetTriple'." }
 
-# 3. Build standalone Python package wheel and frozen executable
-Write-Host "[3/4] Building Python backend wheel and standalone executable..."
-& $PythonExe -m pip install --upgrade build wheel pyinstaller
-& $PythonExe -m build --wheel --outdir $OutputDir
-& $PythonExe -m PyInstaller --noconfirm --onedir --paths . --name Scan2CAD_Studio scripts/run_cli.py --distpath $OutputDir
-Write-Host "Standalone executable generated in $OutputDir/Scan2CAD_Studio/Scan2CAD_Studio.exe" -ForegroundColor Green
-
-# 4. Packaging Tauri NSIS & Windows Installer
-if ($hasCargo) {
-    Write-Host "[4/4] Compiling Tauri native Windows desktop shell..."
-    Set-Location src-tauri
-    cargo tauri build
-    Set-Location ..
-    Write-Host "Build Complete! Installer generated in src-tauri/target/release/bundle/nsis/" -ForegroundColor Green
-} else {
-    Write-Host "[4/4] Cargo not in PATH; compiling standalone Windows installer Setup executable..."
-    & $PythonExe scripts/package_windows.py
-    Write-Host "Build Complete! Installer generated in src-tauri/target/release/bundle/nsis/Scan2CAD_Studio_Setup.exe" -ForegroundColor Green
+# 2. Build the Python package and self-contained backend sidecar
+Write-Host "[2/3] Building Python wheel and Tauri backend sidecar..."
+Push-Location $repoRoot
+try {
+    $outputPath = [System.IO.Path]::GetFullPath($OutputDir, $repoRoot)
+    New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
+    & $uvCommand.Source sync --locked --python $PythonExe --no-dev --extra release --extra gpu --no-install-project
+    if ($LASTEXITCODE -ne 0) { throw "Could not sync the hash-locked Windows release dependencies." }
+    $buildPython = Join-Path $releaseEnvironment "Scripts/python.exe"
+    if (-not (Test-Path -LiteralPath $buildPython -PathType Leaf)) { throw "Locked Python 3.11 build environment is missing: $buildPython" }
+    & $buildPython -c "import build, PyInstaller, setuptools"
+    if ($LASTEXITCODE -ne 0) { throw "Locked Python build tools are missing." }
+    $torchCudaVersion = & $buildPython -c "import torch; print(torch.version.cuda or '')"
+    if ($LASTEXITCODE -ne 0 -or $torchCudaVersion -ne "13.0") { throw "The release environment must contain the CUDA 13.0 PyTorch wheel; found CUDA runtime: '$torchCudaVersion'." }
+    & $buildPython -m build --no-isolation --wheel --outdir $outputPath
+    if ($LASTEXITCODE -ne 0) { throw "Python wheel build failed." }
+    $webData = "$(Join-Path $repoRoot 'web');web"
+    & $buildPython -m PyInstaller --noconfirm --onefile --paths $repoRoot --add-data $webData --name scan2cad-server scripts/run_cli.py --distpath $outputPath
+    if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
+    $sidecarDir = Join-Path $repoRoot "src-tauri/binaries"
+    New-Item -ItemType Directory -Path $sidecarDir -Force | Out-Null
+    $sidecarSource = Join-Path $outputPath "scan2cad-server.exe"
+    $sidecarTarget = Join-Path $sidecarDir "scan2cad-server-$targetTriple.exe"
+    if (-not (Test-Path -LiteralPath $sidecarSource -PathType Leaf)) { throw "Frozen backend sidecar is missing: $sidecarSource" }
+    Copy-Item -LiteralPath $sidecarSource -Destination $sidecarTarget -Force
+    $sidecarItem = Get-Item -LiteralPath $sidecarTarget
+    if ($sidecarItem.Length -le 0) { throw "Frozen backend sidecar is empty: $sidecarTarget" }
+    $sidecarHash = (Get-FileHash -LiteralPath $sidecarTarget -Algorithm SHA256).Hash.ToLowerInvariant()
+    $manifestPath = Join-Path $repoRoot "src-tauri/target/release/sidecar-manifest.json"
+    $sidecarManifest = [ordered]@{
+        schema_version = 1
+        sidecar = [ordered]@{
+            file = "scan2cad-server.exe"
+            size_bytes = $sidecarItem.Length
+            sha256 = $sidecarHash
+        }
+    }
+    $manifestJson = $sidecarManifest | ConvertTo-Json -Depth 4 -Compress
+    New-Item -ItemType Directory -Path (Split-Path -Parent $manifestPath) -Force | Out-Null
+    [System.IO.File]::WriteAllText($manifestPath, $manifestJson, [System.Text.UTF8Encoding]::new($false))
+    $manifestCheck = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    if ($manifestCheck.sidecar.sha256 -ne $sidecarHash -or $manifestCheck.sidecar.size_bytes -ne $sidecarItem.Length) {
+        throw "Sidecar payload manifest did not round-trip: $manifestPath"
+    }
+    $dependencySbomPath = Join-Path $outputPath "scan2cad-dependencies.cdx.json"
+    & $uvCommand.Source export --locked --no-dev --extra release --extra gpu --python $PythonExe --format cyclonedx1.5 --preview-features sbom-export --output-file $dependencySbomPath *> $null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $dependencySbomPath -PathType Leaf)) {
+        throw "Could not export the locked release dependency SBOM."
+    }
+} finally {
+    Pop-Location
+    if ($null -eq $previousProjectEnvironment) {
+        Remove-Item Env:UV_PROJECT_ENVIRONMENT -ErrorAction SilentlyContinue
+    } else {
+        $env:UV_PROJECT_ENVIRONMENT = $previousProjectEnvironment
+    }
 }
+Write-Host "Backend sidecar generated for Tauri: $sidecarTarget" -ForegroundColor Green
+
+# 3. Build the selected Tauri NSIS installer; never report standalone bootstrap as desktop release.
+Write-Host "[3/3] Compiling Tauri 1.x desktop shell and backend sidecar..."
+Push-Location (Join-Path $repoRoot "src-tauri")
+try {
+    $bundleDir = Join-Path $repoRoot "src-tauri/target/release/bundle/nsis"
+    $installerSnapshot = Get-InstallerArtifactSnapshot -BundleDir $bundleDir
+    $buildStartedUtc = [DateTime]::UtcNow
+    & cargo tauri build
+    if ($LASTEXITCODE -ne 0) { throw "Tauri NSIS build failed." }
+    try {
+        $installer = Get-FreshInstallerArtifact -BundleDir $bundleDir -BuildStartedUtc $buildStartedUtc -Snapshot $installerSnapshot
+    } catch {
+        throw "Tauri build did not produce a fresh NSIS installer: $bundleDir ($($_.Exception.Message))"
+    }
+    $installerHash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $releaseManifestPath = Join-Path $bundleDir "installer-release-manifest.json"
+    $releaseSbomPath = Join-Path $bundleDir "scan2cad-release.cdx.json"
+    & $buildPython (Join-Path $repoRoot "scripts/enrich_release_sbom.py") --input $dependencySbomPath --sidecar $sidecarTarget --sidecar-name "scan2cad-server.exe" --installer $installer.FullName --lock (Join-Path $repoRoot "uv.lock") --output $releaseSbomPath
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $releaseSbomPath -PathType Leaf)) { throw "Could not bind the SBOM to the release artifacts." }
+    $releaseSbom = Get-Item -LiteralPath $releaseSbomPath
+    $releaseSbomHash = (Get-FileHash -LiteralPath $releaseSbomPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $uvLockPath = Join-Path $repoRoot "uv.lock"
+    $uvLockHash = (Get-FileHash -LiteralPath $uvLockPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $releaseManifest = [ordered]@{
+        schema_version = 1
+        installer = [ordered]@{ file = $installer.Name; size_bytes = $installer.Length; sha256 = $installerHash }
+        sidecar = [ordered]@{ file = "scan2cad-server.exe"; size_bytes = $sidecarItem.Length; sha256 = $sidecarHash }
+        uv_lock_sha256 = $uvLockHash
+        sbom = [ordered]@{ file = $releaseSbom.Name; size_bytes = $releaseSbom.Length; sha256 = $releaseSbomHash }
+    }
+    $releaseManifestJson = $releaseManifest | ConvertTo-Json -Depth 4 -Compress
+    [System.IO.File]::WriteAllText($releaseManifestPath, $releaseManifestJson, [System.Text.UTF8Encoding]::new($false))
+    $releaseManifestCheck = Get-Content -LiteralPath $releaseManifestPath -Raw | ConvertFrom-Json
+    if ($releaseManifestCheck.installer.sha256 -ne $installerHash -or
+        $releaseManifestCheck.sidecar.sha256 -ne $sidecarHash -or
+        $releaseManifestCheck.uv_lock_sha256 -ne $uvLockHash -or
+        $releaseManifestCheck.sbom.sha256 -ne $releaseSbomHash) {
+        throw "Release manifest did not round-trip with the current installer, sidecar, lock, and SBOM."
+    }
+    Write-Host "Verified installer artifact: $($installer.Name), SHA-256 $installerHash" -ForegroundColor Green
+} finally {
+    Pop-Location
+}
+Write-Host "Build Complete! Installer generated in src-tauri/target/release/bundle/nsis/" -ForegroundColor Green

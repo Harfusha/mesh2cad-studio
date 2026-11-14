@@ -10,9 +10,11 @@ edition = "2021"
 tauri-build = { version = "1.5", features = [] }
 
 [dependencies]
-tauri = { version = "1.5", features = ["shell-sidecar", "fs-read-file", "fs-write-file"] }
+tauri = { version = "1.5", features = ["process-command-api", "shell-sidecar", "fs-read-file", "fs-write-file"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+getrandom = "0.2"
+sha2 = "0.10"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

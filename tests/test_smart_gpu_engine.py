@@ -116,7 +116,7 @@ def test_point_cloud_does_not_invent_a_convex_solid(tmp_path):
     assert not (out / 'model.step').exists()
 
 
-def test_api_point_cloud_explains_missing_surface(fixture_client):
+def test_api_point_cloud_candidate_is_reviewable_open_surface(fixture_client):
     import trimesh
     client, root = fixture_client
     pid = client.post('/api/v1/projects', json={'name':'Points'}).json()['id']
@@ -130,11 +130,22 @@ def test_api_point_cloud_explains_missing_surface(fixture_client):
     assert cal.status_code == 200
     response = client.post(f'/api/v1/projects/{pid}/smart-gpu/reconstruct', json={
         'expected_revision':2, 'asset_id':aid, 'user_confirmed':True})
-    assert response.status_code == 422
-    assert response.json()['detail']['code'] == 'SURFACE_TOPOLOGY_REQUIRED'
+    assert response.status_code == 201
+    candidate = response.json()
+    assert candidate['status'] == 'CANDIDATE_REQUIRES_REVIEW'
+    assert candidate['result_assessment']['geometry_status'] == 'OPEN_SURFACE'
+    assert candidate['result_assessment']['user_confirmed'] is False
+    validation = candidate['validation']
+    assert validation['candidate_kind'] == 'OPEN_SURFACE'
+    assert validation['solid_count'] == 0
+    reconstruction = validation['point_cloud_surface_reconstruction']
+    assert reconstruction['requires_review'] is True
+    assert reconstruction['boundary_edge_count'] > 0
+    assert reconstruction['nonmanifold_edge_count'] == 0
+    assert validation['geometry_evidence']['unknown_regions']
     from scan2cad_recovery.store import Store
     with Store(root).connect() as connection:
-        assert connection.execute('SELECT COUNT(*) FROM artifacts WHERE project_id=?',(pid,)).fetchone()[0] == 0
+        assert connection.execute('SELECT COUNT(*) FROM artifacts WHERE project_id=?',(pid,)).fetchone()[0] == 6
 
 
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for STEP export")
@@ -313,10 +324,15 @@ def test_vision_assistant_nominal_snapping():
         {"type": "PLANE", "normal": [0.02, 0.999, 0.0], "offset_d": 15.002},
     ]
     refined = va.infer_design_intent(prims, enable_nominal_snapping=True)
-    assert refined[0]["nominal_diameter_mm"] == 20.0
-    assert refined[0]["height"] == 50.0
-    assert refined[0]["axis"] == [0.0, 0.0, 1.0]
-    assert refined[1]["normal"] == [0.0, 1.0, 0.0]
+    assert refined[0]["observed_diameter_mm"] == pytest.approx(19.96)
+    assert refined[0]["nominal_diameter_proposal_mm"] == 20.0
+    assert refined[0]["radius"] == 9.98
+    assert refined[0]["observed_height_mm"] == 49.95
+    assert refined[0]["nominal_height_proposal_mm"] == 50.0
+    assert refined[0]["axis"] == [0.01, 0.0, 0.999]
+    assert refined[0]["nominal_axis_proposal"] == [0.0, 0.0, 1.0]
+    assert refined[1]["normal"] == [0.02, 0.999, 0.0]
+    assert refined[1]["nominal_axis_proposal"] == [0.0, 1.0, 0.0]
 
 
 def test_gpu_metrology_inspector(tmp_path):
@@ -348,10 +364,11 @@ def test_gpu_metrology_inspector(tmp_path):
 def test_only_roundtripped_watertight_solid_reports_volume():
     from scan2cad_recovery.smart_cad_engine import _validated_volume_mm3
 
-    assert _validated_volume_mm3(12.5, "SOLID_WATERTIGHT", True) == 12.5
-    assert _validated_volume_mm3(12.5, "OPEN_SURFACE", True) is None
-    assert _validated_volume_mm3(12.5, "SHELL_SEWED", True) is None
-    assert _validated_volume_mm3(12.5, "SOLID_WATERTIGHT", False) is None
+    assert _validated_volume_mm3(12.5, "SOLID_WATERTIGHT", True, 1) == 12.5
+    assert _validated_volume_mm3(12.5, "OPEN_SURFACE", True, 0) is None
+    assert _validated_volume_mm3(12.5, "SHELL_SEWED", True, 0) is None
+    assert _validated_volume_mm3(12.5, "SOLID_WATERTIGHT", False, 1) is None
+    assert _validated_volume_mm3(12.5, "SOLID_WATERTIGHT", True, 0) is None
 
 
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE required for STEP export")

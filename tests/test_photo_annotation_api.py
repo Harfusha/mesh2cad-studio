@@ -74,3 +74,30 @@ def test_photo_annotation_http_rejects_invalid_polygon(fixture_client):
     )
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "SELF_INTERSECTING_PHOTO_ANNOTATION_POLYGON"
+
+
+def test_photo_camera_pose_http_asks_for_ties_without_mutating_project(fixture_client):
+    client, _ = fixture_client
+    project_id, photo_id, revision = _project_with_photo(client)
+    endpoint = f"/api/v1/projects/{project_id}/reference-photos/{photo_id}/camera-pose"
+
+    first = client.post(endpoint, json={"expected_revision": revision})
+    second = client.post(endpoint, json={"expected_revision": revision})
+
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "NEEDS_CORRESPONDENCES"
+    assert first.json()["question"]
+    assert first.json()["geometry_changed"] is False
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == "NEEDS_CORRESPONDENCES"
+
+
+def test_multiscan_list_is_project_scoped_and_only_exposes_confirmed_workflows(fixture_client):
+    client, _ = fixture_client
+    project = client.post("/api/v1/projects", json={"name": "Registrace skenů"}).json()
+    response = client.get(f"/api/v1/projects/{project['id']}/multiscan")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"registrations": []}
+    foreign = client.get("/api/v1/projects/not-a-project/multiscan")
+    assert foreign.status_code == 404

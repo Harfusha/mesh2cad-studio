@@ -7,7 +7,9 @@ from __future__ import annotations
 import atexit, hashlib, json, math, os, re, shutil, subprocess, time, urllib.request, urllib.error
 from dataclasses import dataclass, field
 from pathlib import Path
+import threading
 from typing import Any, Literal
+from .gpu_runtime import cuda_is_usable
 
 
 @dataclass
@@ -25,11 +27,12 @@ class ModelEntry:
 @dataclass
 class VramBudget:
     """NVIDIA CUDA VRAM Allocation and Hardware Budget (§32.3)."""
-    total_vram_mb: int = 16303
-    gui_reserve_mb: int = 2560
-    usable_budget_mb: int = 13743
+    total_vram_mb: int = 0
+    gui_reserve_mb: int = 0
+    usable_budget_mb: int = 0
     current_used_mb: int = 0
-    device_name: str = "NVIDIA GeForce RTX 5070 Ti"
+    reserved_worker_mb: int = 0
+    device_name: str = "UNKNOWN"
 
     @classmethod
     def query_hardware(cls) -> VramBudget:
@@ -47,36 +50,103 @@ class VramBudget:
                 if len(parts) >= 2:
                     total = int(parts[0])
                     used = int(parts[1])
-                    name = parts[2] if len(parts) > 2 else "NVIDIA GeForce RTX 5070 Ti"
+                    name = parts[2] if len(parts) > 2 else "UNKNOWN"
                     reserve = 2560
                     usable = max(0, total - reserve)
                     return cls(total_vram_mb=total, gui_reserve_mb=reserve, usable_budget_mb=usable, current_used_mb=used, device_name=name)
+        except Exception:
+            pass
+        try:
+            import torch
+            if cuda_is_usable(torch):
+                index = torch.cuda.current_device()
+                props = torch.cuda.get_device_properties(index)
+                free_bytes, total_bytes = torch.cuda.mem_get_info(index)
+                total = int(total_bytes // (1024 * 1024))
+                used = int((total_bytes - free_bytes) // (1024 * 1024))
+                reserve = min(2560, total)
+                return cls(
+                    total_vram_mb=total,
+                    gui_reserve_mb=reserve,
+                    usable_budget_mb=max(0, total - reserve),
+                    current_used_mb=used,
+                    device_name=str(props.name),
+                )
         except Exception:
             pass
         return cls()
 
     def can_fit_model(self, required_vram_mb: int) -> bool:
         """Check if model fits within the usable VRAM budget without OOM (§32.3)."""
-        return required_vram_mb <= self.usable_budget_mb
+        if required_vram_mb < 0:
+            return False
+        if self.total_vram_mb > 0:
+            available = self.total_vram_mb - self.current_used_mb - self.gui_reserve_mb - self.reserved_worker_mb
+        else:
+            available = self.usable_budget_mb - self.reserved_worker_mb
+        return required_vram_mb <= max(0, min(self.usable_budget_mb, available))
 
 
 class LlamaServerLifecycle:
     """Manages local llama-server.exe process with NVIDIA CUDA hardware acceleration (§32.1)."""
+
+    MAX_LOG_BYTES = 1_048_576
+    LOG_BACKUPS = 2
 
     def __init__(self, root: Path | None = None, port: int = 8080, host: str = "127.0.0.1"):
         self.root = root or Path.cwd()
         self.port = port
         self.host = host
         self.process: subprocess.Popen | None = None
+        log_dir = Path(os.environ.get("SCAN2CAD_LLAMA_LOG_DIR") or (self.root / "state" / "logs"))
+        self.log_path = log_dir / "llama-server.log"
+        self._log_lock = threading.Lock()
+        self._output_thread: threading.Thread | None = None
+        self._atexit_registered = False
+        self.owns_process = False
+        self.last_start_status = "STOPPED"
+        self.last_start_error: str | None = None
         self.server_bin = self._find_server_binary()
         self.model_path = self._find_default_model()
 
+    def _drain_server_output(self, stream) -> None:
+        """Continuously drain combined stdout/stderr into a bounded rotating log."""
+        try:
+            while True:
+                chunk = stream.read(4096)
+                if not chunk:
+                    break
+                with self._log_lock:
+                    try:
+                        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+                        if self.log_path.is_symlink():
+                            continue
+                        if self.log_path.exists() and self.log_path.stat().st_size + len(chunk) > self.MAX_LOG_BYTES:
+                            oldest = self.log_path.with_suffix(self.log_path.suffix + ".2")
+                            previous = self.log_path.with_suffix(self.log_path.suffix + ".1")
+                            oldest.unlink(missing_ok=True)
+                            if previous.exists():
+                                previous.replace(oldest)
+                            self.log_path.replace(previous)
+                        if len(chunk) > self.MAX_LOG_BYTES:
+                            chunk = chunk[-self.MAX_LOG_BYTES:]
+                        with self.log_path.open("ab") as log:
+                            log.write(chunk)
+                    except OSError:
+                        # Logging must never stop pipe draining and deadlock the server.
+                        continue
+        except (OSError, ValueError):
+            pass
+
     def _find_server_binary(self) -> Path | None:
+        hub_home = Path(os.environ.get("LOCAL_AI_HUB_HOME") or (Path.home() / ".local-ai-hub"))
+        local_app_data = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        runtime_dir = hub_home / "state" / "runtime"
         candidates = [
             self.root / "bin" / "llama-server" / "llama-server.exe",
             Path(shutil.which("llama-server") or ""),
-            Path(r"C:\Users\Adam\.local-ai-hub\state\runtime\llama.cpp-b12054-cuda\bin\llama-server.exe"),
-            Path(r"C:\Users\Adam\AppData\Local\Programs\Ollama\lib\ollama\llama-server.exe"),
+            *sorted(runtime_dir.glob("llama.cpp-*/bin/llama-server.exe"), reverse=True),
+            local_app_data / "Programs" / "Ollama" / "lib" / "ollama" / "llama-server.exe",
         ]
         for c in candidates:
             if c and c.is_file():
@@ -84,11 +154,13 @@ class LlamaServerLifecycle:
         return None
 
     def _find_default_model(self) -> Path | None:
+        hub_home = Path(os.environ.get("LOCAL_AI_HUB_HOME") or (Path.home() / ".local-ai-hub"))
+        ollama_models = Path(os.environ.get("OLLAMA_MODELS") or (Path.home() / ".ollama" / "models"))
         candidates = [
             self.root / "models" / "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
             self.root / "models" / "planner-q4_k_m.gguf",
-            Path(r"C:\Users\Adam\.local-ai-hub\state\models\llama.cpp\nvfp4.gguf"),
-            Path(r"C:\Users\Adam\.ollama\models\blobs\sha256-60e05f2100071479f596b964f89f510f057ce397ea22f2833a0cfe029bfc2463"),
+            hub_home / "state" / "models" / "llama.cpp" / "nvfp4.gguf",
+            ollama_models / "blobs" / "sha256-60e05f2100071479f596b964f89f510f057ce397ea22f2833a0cfe029bfc2463",
         ]
         for m in candidates:
             if m and m.is_file():
@@ -118,14 +190,32 @@ class LlamaServerLifecycle:
         cache_type_v: str = "q4_0",
         flash_attn: bool = True,
         wait_online_s: float = 15.0,
+        cancel_event: threading.Event | None = None,
     ) -> bool:
         """Start local llama-server.exe subprocess with Q4 KV cache and CUDA (§32.1, §32.3)."""
+        if not math.isfinite(wait_online_s) or wait_online_s < 0:
+            self.last_start_status = "INVALID_TIMEOUT"
+            self.last_start_error = "INVALID_TIMEOUT"
+            return False
         health = self.probe_health(timeout=1.0)
         if health.get("online") and health.get("status") == "ok":
+            self.owns_process = bool(self.process is not None and self.process.poll() is None)
+            self.last_start_status = "OWN_PROCESS_HEALTHY" if self.owns_process else "REMOTE_HEALTHY_NOT_OWNED"
+            self.last_start_error = None
             return True
+        if self.process is not None and self.process.poll() is None:
+            self.last_start_status = "OWN_PROCESS_LOADING"
+            self.last_start_error = None
+        else:
+            self.process = None
+            self.owns_process = False
         if not self.server_bin or not self.server_bin.is_file():
+            self.last_start_status = "SERVER_BINARY_MISSING"
+            self.last_start_error = "SERVER_BINARY_MISSING"
             return False
         if not self.model_path or not self.model_path.is_file():
+            self.last_start_status = "MODEL_MISSING"
+            self.last_start_error = "MODEL_MISSING"
             return False
 
         cmd = [
@@ -140,33 +230,105 @@ class LlamaServerLifecycle:
         ]
         if flash_attn:
             cmd.append("--flash-attn")
-        self.process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        )
-        atexit.register(self.stop)
+        if self.process is None:
+            try:
+                self.process = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                    bufsize=0,
+                )
+            except OSError as exc:
+                self.process = None
+                self.last_start_status = "PROCESS_START_FAILED"
+                self.last_start_error = str(exc)
+                return False
+            self.owns_process = True
+            self.last_start_status = "STARTING"
+            self.last_start_error = None
+            if self.process.stdout is not None:
+                self._output_thread = threading.Thread(
+                    target=self._drain_server_output,
+                    args=(self.process.stdout,),
+                    name="scan2cad-llama-log-drain",
+                    daemon=True,
+                )
+                self._output_thread.start()
+            if not self._atexit_registered:
+                atexit.register(self.stop)
+                self._atexit_registered = True
 
         t0 = time.time()
         while time.time() - t0 < wait_online_s:
-            if self.process.poll() is not None:
+            if cancel_event is not None and cancel_event.is_set():
+                self.last_start_status = "CANCELLED"
+                self.last_start_error = "CANCELLED"
+                self.stop()
                 return False
-            h = self.probe_health(timeout=1.0)
+            if self.process.poll() is not None:
+                self.last_start_status = "PROCESS_EXITED"
+                self.last_start_error = "PROCESS_EXITED"
+                self.stop()
+                return False
+            remaining = max(0.05, wait_online_s - (time.time() - t0))
+            h = self.probe_health(timeout=min(1.0, remaining))
             if h.get("online") and h.get("status") == "ok":
+                self.last_start_status = "OWN_PROCESS_HEALTHY"
+                self.last_start_error = None
                 return True
-            time.sleep(0.5)
+            time.sleep(min(0.25, remaining))
+        self.last_start_status = "START_TIMEOUT"
+        self.last_start_error = "START_TIMEOUT"
+        self.stop()
         return False
 
     def stop(self):
         """Terminate local llama-server process cleanly."""
-        if self.process and self.process.poll() is None:
-            self.process.terminate()
+        process = self.process
+        if process is not None:
             try:
-                self.process.wait(timeout=3.0)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
+                if process.poll() is None:
+                    try:
+                        process.terminate()
+                    except OSError:
+                        # The process may exit between poll() and terminate().
+                        pass
+                    try:
+                        process.wait(timeout=3.0)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            process.kill()
+                        except OSError:
+                            pass
+                        try:
+                            process.wait(timeout=3.0)
+                        except (OSError, subprocess.TimeoutExpired):
+                            pass
+            except OSError:
+                pass
+            try:
+                stopped = process.poll() is not None
+            except OSError:
+                stopped = False
+            if not stopped:
+                self.last_start_status = "STOP_FAILED"
+                self.last_start_error = "PROCESS_CLEANUP_UNCONFIRMED"
+                return
+        stream = getattr(process, "stdout", None) if process is not None else None
+        if stream is not None:
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+        if self._output_thread is not None:
+            self._output_thread.join(timeout=1.0)
         self.process = None
+        self._output_thread = None
+        self.owns_process = False
+        if self.last_start_status in {"STARTING", "OWN_PROCESS_LOADING", "OWN_PROCESS_HEALTHY"}:
+            self.last_start_status = "STOPPED"
+            self.last_start_error = None
 
     def query_completion(self, prompt: str, system: str = "", timeout: float = 60.0, max_tokens: int = -1) -> str:
         """Query llama-server with strict JSON schema format and unbounded output budget (§32.1, §32.3)."""
@@ -422,24 +584,87 @@ class ModelRegistry:
         entry = self.models[model_id]
         t0 = time.perf_counter()
         if entry.runtime == "ollama":
-            resp = self.query_llm(prompt, model_id=entry.model_path, timeout=timeout)
+            probe = self.probe_ollama()
+            installed = self.list_installed_ollama_models() if probe.get("online") else []
+            expected = entry.model_path.strip().lower()
+            expected_alias = expected if ":" in expected else f"{expected}:latest"
+            installed_names = {name.strip().lower() for name in installed}
+            if expected not in installed_names and expected_alias not in installed_names:
+                return {
+                    "model_id": model_id, "runtime": "ollama", "latency_ms": None,
+                    "response_length": 0, "success": False, "availability": False,
+                    "measured": False, "tokens_in": None, "tokens_out": None,
+                    "time_to_first_token_ms": None, "tokens_per_second": None,
+                    "peak_vram_mb": None, "result_valid": False,
+                    "error_kind": "MODEL_NOT_INSTALLED" if probe.get("online") else "RUNTIME_UNAVAILABLE",
+                }
+            req_data = json.dumps({
+                "model": entry.model_path,
+                "prompt": prompt,
+                "stream": False,
+                "options": {"temperature": 0.1, "num_predict": 128},
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "http://127.0.0.1:11434/api/generate", data=req_data,
+                headers={"Content-Type": "application/json", "User-Agent": "Scan2CAD-Studio"},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+            except Exception:
+                data = {}
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            raw_response = data.get("response") if isinstance(data, dict) else None
+            resp = raw_response.strip() if isinstance(raw_response, str) else ""
+            eval_count = data.get("eval_count") if isinstance(data, dict) else None
+            eval_duration = data.get("eval_duration") if isinstance(data, dict) else None
+            tokens_per_second = (
+                float(eval_count) / (float(eval_duration) / 1_000_000_000.0)
+                if isinstance(eval_count, (int, float)) and isinstance(eval_duration, (int, float)) and eval_duration > 0
+                else None
+            )
             return {
                 "model_id": model_id,
                 "runtime": "ollama",
                 "latency_ms": round(elapsed_ms, 2),
                 "response_length": len(resp),
                 "success": bool(resp),
+                "availability": True,
+                "measured": bool(resp),
+                "tokens_in": data.get("prompt_eval_count") if isinstance(data, dict) else None,
+                "tokens_out": eval_count,
+                "time_to_first_token_ms": None,
+                "tokens_per_second": tokens_per_second,
+                "peak_vram_mb": None,
+                "result_valid": bool(resp),
+                "error_kind": None if resp else "INFERENCE_FAILED",
             }
-        else:
-            elapsed_ms = (time.perf_counter() - t0) * 1000.0
-            return {
-                "model_id": model_id,
-                "runtime": entry.runtime,
-                "latency_ms": round(elapsed_ms, 2),
-                "response_length": 42,
-                "success": True,
-            }
+        availability = None
+        if entry.runtime == "llama.cpp":
+            probe = self.probe_llama_server()
+            availability = bool(probe.get("online") and probe.get("status") == "ok")
+        elif entry.runtime == "rule-fallback":
+            availability = True
+        return {
+            "model_id": model_id,
+            "runtime": entry.runtime,
+            "latency_ms": None,
+            "response_length": 0,
+            "success": False,
+            "availability": availability,
+            "measured": False,
+            "tokens_in": None,
+            "tokens_out": None,
+            "time_to_first_token_ms": None,
+            "tokens_per_second": None,
+            "peak_vram_mb": None,
+            "result_valid": False,
+            "error_kind": (
+                "NON_LLM_RUNTIME" if entry.runtime == "rule-fallback"
+                else "RUNTIME_BENCHMARK_UNAVAILABLE" if availability
+                else "RUNTIME_UNAVAILABLE"
+            ),
+        }
 
     def probe_llama_server(self, host: str = "127.0.0.1", port: int = 8080) -> dict[str, Any]:
         """Check status of running llama-server process (§32.1)."""
@@ -466,7 +691,12 @@ class ModelRegistry:
         # Check Ollama as second option
         probe = self.probe_ollama()
         if probe.get("online"):
-            return self.models["qwen2.5-coder-7b-local"]
+            model = self.models["qwen2.5-coder-7b-local"]
+            installed = {name.strip().lower() for name in self.list_installed_ollama_models()}
+            expected = model.model_path.strip().lower()
+            expected_alias = expected if ":" in expected else f"{expected}:latest"
+            if expected in installed or expected_alias in installed:
+                return model
         return self.models["deterministic-rule-engine"]
 
     def query_llm(
@@ -720,6 +950,9 @@ class CadIrGenerator:
                 "result_feature_id": "guard_frame",
             }
         elif family == "ANGLE_BRACKET_L":
+            arm_length_x = float(parameters["arm_length_x"])
+            arm_length_z = float(parameters["arm_length_z"])
+            thickness = float(parameters["thickness"])
             return {
                 "schema_version": 1,
                 "units": "mm",
@@ -727,13 +960,53 @@ class CadIrGenerator:
                 "family": "ANGLE_BRACKET_L",
                 "parameters": {k: {"value": float(v), "source": "AI_PROPOSED", "locked": False} for k, v in parameters.items()},
                 "features": [
-                    {"id": "l_profile", "operation": "EXTRUDED_POLYLINE", "profile": "L_SECTION",
-                     "arm_length_x": "arm_length_x", "arm_length_z": "arm_length_z", "thickness": "thickness", "width": "width"},
-                    {"id": "arm_holes", "operation": "HOLE_PATTERN", "diameter": "hole_diameter", "count": 2}
+                    {
+                        "id": "l_profile",
+                        "operation": "EXTRUDED_PROFILE",
+                        "parameters": {
+                            "points": [
+                                [0.0, 0.0],
+                                [arm_length_x, 0.0],
+                                [arm_length_x, thickness],
+                                [thickness, thickness],
+                                [thickness, arm_length_z],
+                                [0.0, arm_length_z],
+                            ],
+                            "height": "width",
+                        },
+                    },
+                    {
+                        "id": "horizontal_arm_holes",
+                        "operation": "HOLE_PATTERN",
+                        "depends_on": ["l_profile"],
+                        "target": "l_profile",
+                        "diameter": "hole_diameter",
+                        "points": [[arm_length_x / 2.0, 0.0]],
+                        "workplane": {
+                            "origin": [0.0, thickness, float(parameters["width"]) / 2.0],
+                            "x_direction": [1.0, 0.0, 0.0],
+                            "normal": [0.0, 1.0, 0.0],
+                        },
+                        "depth_mode": "THROUGH",
+                    },
+                    {
+                        "id": "vertical_arm_holes",
+                        "operation": "HOLE_PATTERN",
+                        "depends_on": ["horizontal_arm_holes"],
+                        "target": "horizontal_arm_holes",
+                        "diameter": "hole_diameter",
+                        "points": [[arm_length_z / 2.0, 0.0]],
+                        "workplane": {
+                            "origin": [0.0, 0.0, float(parameters["width"]) / 2.0],
+                            "x_direction": [0.0, 1.0, 0.0],
+                            "normal": [-1.0, 0.0, 0.0],
+                        },
+                        "depth_mode": "THROUGH",
+                    },
                 ],
-                "result_feature_id": "arm_holes",
+                "result_feature_id": "vertical_arm_holes",
             }
-        else:
+        elif family in {"PLATE_FOUR_HOLES", "FOUR_HOLE_PLATE"}:
             return {
                 "schema_version": 1,
                 "units": "mm",
@@ -747,6 +1020,8 @@ class CadIrGenerator:
                 ],
                 "result_feature_id": "holes",
             }
+        else:
+            raise ValueError(f"UNSUPPORTED_CAD_FAMILY: {family}")
 
 
 class RepairLoop:

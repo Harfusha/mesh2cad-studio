@@ -21,7 +21,7 @@ def main(argv=None):
     parser.add_argument('--output',required=True,type=Path)
     parser.add_argument('--scale-mm-per-source-unit',type=float,default=1.0)
     parser.add_argument('--reference-id',type=str,default='direct-cad-ir')
-    parser.add_argument('--family',choices=['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','GENERAL_ARBITRARY'],default='PLATE_FOUR_HOLES')
+    parser.add_argument('--family',choices=['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','GENERAL_ARBITRARY'],default='GENERAL_ARBITRARY')
     parser.add_argument('--binary-ply',action='store_true',help='Also export points to binary little-endian PLY format')
     parser.add_argument('--dxf',action='store_true',help='Export 2D manufacturing DXF drawing (model.dxf)')
     parser.add_argument('--report-html',action='store_true',help='Export ISO 2768 metrology inspection certificate')
@@ -77,19 +77,30 @@ def main(argv=None):
             'status': res['status'],
             'output': str(args.output),
             'step_sha256': hashlib.sha256(step_bytes).hexdigest(),
-            'solid_status': res['solid_status'],
-            'volume_mm3': res['volume_mm3'],
-            'metrology': res['metrology'],
+            'solid_status': res.get('solid_status'),
+            'volume_mm3': res.get('volume_mm3'),
+            'metrology': res.get('metrology'),
         }))
         return 0
     if args.family == 'GENERAL_ARBITRARY':
-        from .general_reconstruction import reconstruct_arbitrary_scan
-        res = reconstruct_arbitrary_scan(args.input, args.output, scale_mm=args.scale_mm_per_source_unit)
-        step_bytes = (args.output / 'model.step').read_bytes()
-        print(json.dumps({'status':'INSUFFICIENT_DATA', 'output':str(args.output),
-                          'step_sha256':hashlib.sha256(step_bytes).hexdigest(),
-                          'is_valid': res['is_valid'], 'volume_mm3': res['volume_mm3']}))
-        return 0
+        from .general_reconstruction import GeneralReconstructionError, reconstruct_arbitrary_scan
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix='.scan2cad-cli-general-', dir=args.output.parent))
+        try:
+            res = reconstruct_arbitrary_scan(args.input, stage, scale_mm=args.scale_mm_per_source_unit)
+            step_bytes = (stage / 'model.step').read_bytes()
+            os.replace(stage, args.output)
+            stage = None
+            print(json.dumps({'status':'INSUFFICIENT_DATA', 'output':str(args.output),
+                              'step_sha256':hashlib.sha256(step_bytes).hexdigest(),
+                              'is_valid': res['is_valid'], 'volume_mm3': res['volume_mm3']}))
+            return 0
+        except (GeneralReconstructionError, ScanError) as exc:
+            print(json.dumps({'status':'REFUSED', 'code':str(exc)}), file=sys.stderr)
+            return 2
+        finally:
+            if stage is not None and stage.exists():
+                shutil.rmtree(stage)
     try:
         scan=load_scan(args.input,args.input.suffix[1:].lower())
         pts=scan*args.scale_mm_per_source_unit

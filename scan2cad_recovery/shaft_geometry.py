@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 
 from .cad_compiler import CadCompiler, CompilerError
+from .shaft_fit_evidence import build_radial_fit_evidence
 
 
 class ShaftGeometryError(ValueError):
@@ -53,6 +54,7 @@ def shaft_proposal(
 
     z_vals = pts[:, 2]
     r_vals = np.sqrt(pts[:, 0] ** 2 + pts[:, 1] ** 2)
+    theta_vals = np.arctan2(pts[:, 1], pts[:, 0])
 
     z_min = float(low[2])
     z_max = float(high[2])
@@ -99,6 +101,12 @@ def shaft_proposal(
         z_end = float(bin_edges[b_end])
         step_len = z_end - z_start
         step_r = float(np.median(bin_radii[b_start:b_end]))
+        step_mask = (z_vals >= z_start) & (
+            (z_vals <= z_end) if s_idx == len(boundaries) - 2 else (z_vals < z_end)
+        )
+        fit_evidence = build_radial_fit_evidence(
+            r_vals[step_mask], theta_vals[step_mask], step_r
+        )
         steps.append({
             "step_index": s_idx + 1,
             "radius": round(step_r, 4),
@@ -106,6 +114,7 @@ def shaft_proposal(
             "length": round(step_len, 4),
             "z_start": round(z_start, 4),
             "z_end": round(z_end, 4),
+            **fit_evidence,
         })
 
     # Construct REVOLVE profile in XZ plane (X = radius, Z = axial height)

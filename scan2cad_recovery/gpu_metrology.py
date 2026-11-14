@@ -1,12 +1,53 @@
-"""GPU-accelerated geometric deviation estimate and review heatmap."""
+"""Bounded exact mesh-distance estimate and review heatmap."""
 from __future__ import annotations
 import math
+import time
 from typing import Dict, Tuple, Optional, Any
 from pathlib import Path
 import numpy as np
 import torch
-from .gpu_pointcloud import get_torch_device, gpu_pairwise_dist
+from .gpu_pointcloud import get_torch_device
+from .gpu_runtime import cuda_is_usable
+from .triangle_distance import _bounded_candidate_faces, point_triangle_distance
 
+
+def _point_triangle_distances_torch(point: torch.Tensor, triangles: torch.Tensor) -> torch.Tensor:
+    """Vectorized exact distance to paired queries and non-degenerate or degenerate triangles."""
+    if point.ndim == 1:
+        point = point.unsqueeze(0)
+    a, b, c = triangles.unbind(dim=1)
+    ab, ac = b - a, c - a
+    normal = torch.cross(ab, ac, dim=1)
+    normal_sq = (normal * normal).sum(dim=1)
+    edge_product = (ab * ab).sum(dim=1) * (ac * ac).sum(dim=1)
+    nondegenerate = normal_sq > torch.finfo(triangles.dtype).eps * edge_product.clamp_min(torch.finfo(triangles.dtype).tiny)
+
+    safe_normal_sq = normal_sq.clamp_min(torch.finfo(triangles.dtype).tiny)
+    signed = ((point - a) * normal).sum(dim=1)
+    projected_delta = (point - a) - (signed / safe_normal_sq).unsqueeze(1) * normal
+    d00 = (ab * ab).sum(dim=1)
+    d01 = (ab * ac).sum(dim=1)
+    d11 = (ac * ac).sum(dim=1)
+    d20 = (projected_delta * ab).sum(dim=1)
+    d21 = (projected_delta * ac).sum(dim=1)
+    denominator = (d00 * d11 - d01 * d01).clamp_min(torch.finfo(triangles.dtype).tiny)
+    beta = (d11 * d20 - d01 * d21) / denominator
+    gamma = (d00 * d21 - d01 * d20) / denominator
+    inside = nondegenerate & (beta >= 0.0) & (gamma >= 0.0) & (beta + gamma <= 1.0)
+    plane_distance = signed.abs() / safe_normal_sq.sqrt()
+
+    def segment_distance(start: torch.Tensor, end: torch.Tensor) -> torch.Tensor:
+        edge = end - start
+        length_sq = (edge * edge).sum(dim=1)
+        safe_length_sq = length_sq.clamp_min(torch.finfo(triangles.dtype).tiny)
+        t = (((point - start) * edge).sum(dim=1) / safe_length_sq).clamp(0.0, 1.0)
+        closest = start + t.unsqueeze(1) * edge
+        distance = torch.linalg.vector_norm(point - closest, dim=1)
+        return torch.where(length_sq > torch.finfo(triangles.dtype).tiny, distance,
+                           torch.linalg.vector_norm(point - start, dim=1))
+
+    edge_distance = torch.stack((segment_distance(a, b), segment_distance(b, c), segment_distance(c, a))).amin(dim=0)
+    return torch.where(inside, plane_distance, edge_distance)
 
 class GPUMetrologyInspector:
     def __init__(self, device: Optional[torch.device] = None):
@@ -21,73 +62,142 @@ class GPUMetrologyInspector:
         chunk_size: int = 8192,
     ) -> Dict[str, Any]:
         """Estimate point-to-CAD surface distance numerically; no calibrated measurement."""
-        if isinstance(scan_points, np.ndarray):
-            pts = torch.from_numpy(scan_points.astype(np.float32)).to(self.device)
-        else:
-            pts = scan_points.to(device=self.device, dtype=torch.float32)
+        total_started = time.perf_counter()
+        pts_np = np.asarray(scan_points.detach().cpu().numpy() if torch.is_tensor(scan_points) else scan_points, dtype=np.float64)
+        vertices_np = np.asarray(cad_vertices.detach().cpu().numpy() if torch.is_tensor(cad_vertices) else cad_vertices, dtype=np.float64)
+        faces_np = np.asarray(cad_faces.detach().cpu().numpy() if torch.is_tensor(cad_faces) else cad_faces, dtype=np.int64)
 
-        if isinstance(cad_vertices, np.ndarray):
-            v = torch.from_numpy(cad_vertices.astype(np.float32)).to(self.device)
-        else:
-            v = cad_vertices.to(device=self.device, dtype=torch.float32)
+        if pts_np.ndim != 2 or pts_np.shape[1] != 3 or not len(pts_np) or not np.isfinite(pts_np).all():
+            raise ValueError("SCAN_POINTS_INVALID")
+        if vertices_np.ndim != 2 or vertices_np.shape[1] != 3 or not np.isfinite(vertices_np).all():
+            raise ValueError("CAD_VERTICES_INVALID")
+        if faces_np.ndim != 2 or faces_np.shape[1] != 3 or not len(faces_np):
+            raise ValueError("CAD_FACES_INVALID")
+        if np.any(faces_np < 0) or np.any(faces_np >= len(vertices_np)):
+            raise ValueError("CAD_FACE_INDEX_INVALID")
+        if chunk_size <= 0:
+            raise ValueError("CHUNK_SIZE_INVALID")
 
-        if isinstance(cad_faces, np.ndarray):
-            f = torch.from_numpy(cad_faces.astype(np.int64)).to(self.device)
-        else:
-            f = cad_faces.to(device=self.device, dtype=torch.int64)
+        local_origin = vertices_np.mean(axis=0)
+        points_local = pts_np - local_origin
+        vertices_local = vertices_np - local_origin
+        if not np.isfinite(local_origin).all() or not np.isfinite(points_local).all() or not np.isfinite(vertices_local).all():
+            raise ValueError("DEVIATION_NUMERIC_RANGE")
+        from scipy.spatial import cKDTree
 
-        # Triangle vertices and centroids
-        v0 = v[f[:, 0]]
-        v1 = v[f[:, 1]]
-        v2 = v[f[:, 2]]
-        centroids = (v0 + v1 + v2) / 3.0
+        centroids = np.empty((len(faces_np), 3), dtype=np.float64)
+        radii = np.empty(len(faces_np), dtype=np.float64)
+        face_geometry_started = time.perf_counter()
+        face_build_chunk = max(1, min(65_536, 1_000_000 // 9))
+        for face_start in range(0, len(faces_np), face_build_chunk):
+            face_stop = min(face_start + face_build_chunk, len(faces_np))
+            triangles = vertices_local[faces_np[face_start:face_stop]]
+            centers = triangles.mean(axis=1)
+            centroids[face_start:face_stop] = centers
+            radii[face_start:face_stop] = np.linalg.norm(triangles - centers[:, None, :], axis=2).max(axis=1)
+        if not np.isfinite(centroids).all() or not np.isfinite(radii).all():
+            raise ValueError("DEVIATION_NUMERIC_RANGE")
+        face_geometry_seconds = time.perf_counter() - face_geometry_started
+        spatial_index_started = time.perf_counter()
+        tree = cKDTree(centroids)
+        spatial_index_seconds = time.perf_counter() - spatial_index_started
+        maximum_radius = float(radii.max(initial=0.0))
+        dist_np = np.empty(len(points_local), dtype=np.float64)
+        candidate_limit = 100_000
+        peak_candidate_faces = 0
+        exact_triangle_evaluations = 0
+        exact_query_started = time.perf_counter()
+        use_cuda = self.device.type == "cuda" and cuda_is_usable(torch)
+        gpu_pair_batch_limit = 65_536
+        peak_candidate_pair_batch = 0
 
-        n = len(pts)
-        distances = torch.empty(n, dtype=torch.float32, device=self.device)
+        def evaluate_cuda_pairs(point_chunk: np.ndarray, query_indices: np.ndarray, face_indices: np.ndarray) -> np.ndarray:
+            nonlocal peak_candidate_pair_batch
+            peak_candidate_pair_batch = max(peak_candidate_pair_batch, len(face_indices))
+            gpu_points = torch.as_tensor(point_chunk, dtype=torch.float64, device=self.device)
+            gpu_query_indices = torch.as_tensor(query_indices, dtype=torch.int64, device=self.device)
+            triangle_batch = torch.as_tensor(
+                vertices_local[faces_np[face_indices]], dtype=torch.float64, device=self.device
+            )
+            pair_distances = _point_triangle_distances_torch(gpu_points[gpu_query_indices], triangle_batch)
+            minimums = torch.full(
+                (len(point_chunk),), float("inf"), dtype=torch.float64, device=self.device
+            )
+            minimums.scatter_reduce_(0, gpu_query_indices, pair_distances, reduce="amin", include_self=True)
+            return minimums.cpu().numpy()
 
-        m_candidates = min(len(f), 8)
+        def evaluate_cuda_candidate_chunk(point_chunk: np.ndarray, nearest_distances: np.ndarray):
+            nonlocal peak_candidate_faces, exact_triangle_evaluations
+            radii_query = nearest_distances + maximum_radius
+            radii_query += np.finfo(np.float64).eps * np.maximum(radii_query, 1.0) * 16.0
+            counts = np.asarray(
+                tree.query_ball_point(point_chunk, radii_query, workers=1, return_length=True),
+                dtype=np.int64,
+            ).reshape(-1)
+            if np.any(counts > candidate_limit):
+                raise ValueError("DEVIATION_CANDIDATE_RESOURCE_LIMIT")
+            if np.any(counts < 1):
+                raise ValueError("DEVIATION_SPATIAL_INDEX_INVARIANT_FAILED")
+            if int(counts.sum()) > gpu_pair_batch_limit and len(point_chunk) > 1:
+                midpoint = len(point_chunk) // 2
+                left_distances, left_peak, left_evaluations = evaluate_cuda_candidate_chunk(
+                    point_chunk[:midpoint], nearest_distances[:midpoint]
+                )
+                right_distances, right_peak, right_evaluations = evaluate_cuda_candidate_chunk(
+                    point_chunk[midpoint:], nearest_distances[midpoint:]
+                )
+                return (
+                    np.concatenate((left_distances, right_distances)),
+                    max(left_peak, right_peak),
+                    left_evaluations + right_evaluations,
+                )
+            peak = int(counts.max(initial=0))
+            evaluations = int(counts.sum())
+            candidate_lists = tree.query_ball_point(
+                point_chunk, radii_query, workers=1, return_sorted=False
+            )
+            if len(point_chunk) == 1 and evaluations > gpu_pair_batch_limit:
+                face_ids = np.asarray(candidate_lists[0], dtype=np.int64)
+                minimum = np.full(1, float("inf"), dtype=np.float64)
+                for face_start in range(0, len(face_ids), gpu_pair_batch_limit):
+                    face_batch = face_ids[face_start:face_start + gpu_pair_batch_limit]
+                    query_batch = np.zeros(len(face_batch), dtype=np.int64)
+                    minimum = np.minimum(minimum, evaluate_cuda_pairs(point_chunk, query_batch, face_batch))
+                return minimum, peak, evaluations
+            face_ids = np.concatenate([np.asarray(items, dtype=np.int64) for items in candidate_lists])
+            query_ids = np.repeat(np.arange(len(point_chunk), dtype=np.int64), counts)
+            return evaluate_cuda_pairs(point_chunk, query_ids, face_ids), peak, evaluations
 
-        # Chunked exact point-to-triangle distance query on GPU
-        for i in range(0, n, chunk_size):
-            chunk = pts[i : i + chunk_size]
-            dist_to_centers = gpu_pairwise_dist(chunk, centroids)
-            _, top_f = torch.topk(dist_to_centers, m_candidates, largest=False)
+        for point_start in range(0, len(points_local), chunk_size):
+            point_stop = min(point_start + chunk_size, len(points_local))
+            point_chunk = points_local[point_start:point_stop]
+            nearest_centroid_distance, _ = tree.query(point_chunk, k=1, workers=1)
+            if use_cuda:
+                distances, peak, evaluations = evaluate_cuda_candidate_chunk(
+                    point_chunk, np.asarray(nearest_centroid_distance, dtype=np.float64)
+                )
+                dist_np[point_start:point_stop] = distances
+                peak_candidate_faces = max(peak_candidate_faces, peak)
+                exact_triangle_evaluations += evaluations
+            else:
+                for local_index, (point, nearest_distance) in enumerate(zip(point_chunk, nearest_centroid_distance)):
+                    candidate_faces = _bounded_candidate_faces(
+                        tree,
+                        point,
+                        float(nearest_distance),
+                        maximum_radius,
+                        candidate_limit=candidate_limit,
+                    )
+                    peak_candidate_faces = max(peak_candidate_faces, len(candidate_faces))
+                    best = float("inf")
+                    for face_index in candidate_faces:
+                        triangle = vertices_local[faces_np[face_index]]
+                        best = min(best, point_triangle_distance(point, triangle))
+                        exact_triangle_evaluations += 1
+                    dist_np[point_start + local_index] = best
+        exact_query_seconds = time.perf_counter() - exact_query_started
 
-            chunk_v0 = v0[top_f]  # [chunk_len, m_candidates, 3]
-            chunk_v1 = v1[top_f]
-            chunk_v2 = v2[top_f]
-
-            e0 = chunk_v1 - chunk_v0
-            e1 = chunk_v2 - chunk_v0
-            cross_n = torch.cross(e0, e1, dim=-1)
-            n_len = torch.norm(cross_n, dim=-1, keepdim=True).clamp(min=1e-8)
-            n_unit = cross_n / n_len
-
-            diff = chunk.unsqueeze(1) - chunk_v0
-            d_plane = (diff * n_unit).sum(dim=-1).abs()
-
-            p_proj = chunk.unsqueeze(1) - (diff * n_unit).sum(dim=-1, keepdim=True) * n_unit
-            w = p_proj - chunk_v0
-            d00 = (e0 * e0).sum(dim=-1)
-            d01 = (e0 * e1).sum(dim=-1)
-            d11 = (e1 * e1).sum(dim=-1)
-            d20 = (w * e0).sum(dim=-1)
-            d21 = (w * e1).sum(dim=-1)
-            denom = (d00 * d11 - d01 * d01).clamp(min=1e-8)
-            coord_v = (d11 * d20 - d01 * d21) / denom
-            coord_w = (d00 * d21 - d01 * d20) / denom
-            coord_u = 1.0 - coord_v - coord_w
-            inside = (coord_u >= -0.01) & (coord_v >= -0.01) & (coord_w >= -0.01)
-
-            d_v0 = torch.norm(chunk.unsqueeze(1) - chunk_v0, dim=-1)
-            d_v1 = torch.norm(chunk.unsqueeze(1) - chunk_v1, dim=-1)
-            d_v2 = torch.norm(chunk.unsqueeze(1) - chunk_v2, dim=-1)
-            d_edge = torch.minimum(torch.minimum(d_v0, d_v1), d_v2)
-
-            exact_dist = torch.where(inside, d_plane, d_edge).min(dim=-1).values
-            distances[i : i + chunk_size] = exact_dist
-
-        dist_np = distances.cpu().numpy()
+        n = len(points_local)
         rms = float(np.sqrt(np.mean(dist_np**2)))
         mean_err = float(np.mean(dist_np))
         max_err = float(np.max(dist_np))
@@ -112,6 +222,29 @@ class GPUMetrologyInspector:
             "certified": False,
             "metrological_grade": None,
             "measurement_note": "Numerical point-to-mesh estimate only; no calibration or certification.",
+            "distance_kind": "EXACT_POINT_TO_TRIANGLE",
+            "algorithm": "CUDA_CENTROID_BOUNDS_CKDTREE_TORCH_EXACT" if use_cuda else "CPU_CENTROID_BOUNDS_CKDTREE",
+            "execution_backend": "cuda" if use_cuda else "cpu",
+            "verified_bounds": True,
+            "units": "mm_assumed",
+            "sampling": "input_scan_points",
+            "local_coordinate_origin_mm": local_origin.tolist(),
+            "performance_profile": {
+                "face_count": int(len(faces_np)),
+                "query_point_count": int(n),
+                "chunk_size": int(chunk_size),
+                "candidate_face_limit_per_point": int(candidate_limit),
+                "peak_candidate_faces_per_point": int(peak_candidate_faces),
+                "gpu_pair_batch_limit": int(gpu_pair_batch_limit),
+                "peak_candidate_pair_batch": int(peak_candidate_pair_batch),
+                "exact_triangle_evaluations": int(exact_triangle_evaluations),
+                "timings_seconds": {
+                    "face_geometry": round(face_geometry_seconds, 6),
+                    "spatial_index_build": round(spatial_index_seconds, 6),
+                    "exact_queries": round(exact_query_seconds, 6),
+                    "total": round(time.perf_counter() - total_started, 6),
+                },
+            },
             "point_count": int(n),
             "rms_deviation_mm": round(rms, 4),
             "mean_deviation_mm": round(mean_err, 4),

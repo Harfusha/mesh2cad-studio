@@ -97,6 +97,37 @@ def test_reduction_is_reproducible_for_same_input():
     np.testing.assert_array_equal(first['faces'], second['faces'])
 
 
+def test_large_reduction_uses_reviewed_voxel_cluster_before_cpu_quadric(monkeypatch):
+    import scan2cad_recovery.general_reconstruction as reconstruction
+    from scan2cad_recovery import mesh_acceleration
+
+    side = 80
+    y, x = np.meshgrid(np.arange(side), np.arange(side), indexing='ij')
+    vertices = np.column_stack((x.ravel(), y.ravel(), np.zeros(side * side)))
+    ids = np.arange(side * side, dtype=np.int64).reshape(side, side)
+    upper_left = ids[:-1, :-1].ravel()
+    upper_right = ids[:-1, 1:].ravel()
+    lower_left = ids[1:, :-1].ravel()
+    lower_right = ids[1:, 1:].ravel()
+    faces = np.vstack((
+        np.column_stack((upper_left, upper_right, lower_left)),
+        np.column_stack((upper_right, lower_right, lower_left)),
+    ))
+
+    def unexpected_quadric(*_args, **_kwargs):
+        raise AssertionError('Dense input should use the bounded cluster candidate')
+
+    monkeypatch.setattr(mesh_acceleration, 'GPU_MESH_CLUSTER_MIN_FACES', 1_000)
+    monkeypatch.setattr(reconstruction, 'reduce_triangle_mesh', unexpected_quadric)
+
+    result = prepare_reviewed_mesh(vertices, faces, max_faces=2_500)
+
+    assert result['reduction_backend'] in {'cpu_voxel_cluster', 'cuda_voxel_cluster'}
+    assert len(result['faces']) <= 2_500
+    assert result['deviation']['within_limit'] is True
+    assert result['deviation']['certified'] is False
+
+
 def test_reduction_rejects_a_local_spike_missed_by_area_samples(monkeypatch):
     import scan2cad_recovery.general_reconstruction as reconstruction
 

@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.spatial import cKDTree
 
 from scan2cad_recovery.multiscan_registration import _points, propose_pairwise_alignment
 
@@ -87,6 +88,20 @@ def test_registration_sampling_keeps_similarly_sized_sparse_view_regions():
 
     assert len(sampled) <= 1200
     assert np.count_nonzero(sampled[:, 2] > 10.0) >= 100
+
+
+def test_registration_sampling_covers_moderate_clouds_with_uneven_point_density():
+    dense_x, dense_y = np.meshgrid(np.linspace(0.0, 10.0, 30), np.linspace(0.0, 10.0, 30))
+    dense_patch = np.column_stack((dense_x.ravel(), dense_y.ravel(), np.zeros(dense_x.size)))
+    broad_x, broad_y = np.meshgrid(np.linspace(0.0, 100.0, 30), np.linspace(20.0, 120.0, 30))
+    broad_patch = np.column_stack((broad_x.ravel(), broad_y.ravel(), np.zeros(broad_x.size)))
+    points = np.vstack((dense_patch, broad_patch))
+
+    sampled = _points(points)
+    coverage_distance = cKDTree(sampled).query(points, k=1, workers=1)[0]
+
+    assert len(sampled) == 1200
+    assert np.quantile(coverage_distance, 0.9) < 1.0
 
 
 def test_same_scale_partial_surfaces_with_bad_fit_are_not_mislabeled_as_scale_conflict():

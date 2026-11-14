@@ -1,0 +1,38 @@
+from types import SimpleNamespace
+
+import torch
+
+from scan2cad_recovery.gpu_pointcloud import get_torch_device
+from scan2cad_recovery.gpu_runtime import cuda_is_usable
+
+
+def _probe(*, available, device_count):
+    return SimpleNamespace(
+        cuda=SimpleNamespace(
+            is_available=lambda: available,
+            device_count=lambda: device_count,
+        )
+    )
+
+
+def test_cuda_probe_requires_a_visible_device_even_when_driver_reports_available():
+    assert cuda_is_usable(_probe(available=True, device_count=0)) is False
+
+
+def test_cuda_probe_accepts_an_available_visible_device():
+    assert cuda_is_usable(_probe(available=True, device_count=1)) is True
+
+
+def test_cuda_probe_fails_closed_when_driver_probe_raises():
+    def failed_probe():
+        raise RuntimeError("CUDA driver unavailable")
+
+    probe = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True, device_count=failed_probe))
+    assert cuda_is_usable(probe) is False
+
+
+def test_point_cloud_device_falls_back_to_cpu_when_no_cuda_device_is_visible(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 0)
+
+    assert get_torch_device().type == "cpu"

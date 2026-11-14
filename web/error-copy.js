@@ -11,6 +11,9 @@
     UNAUTHORIZED: 'Přístup k pracovní relaci vypršel. Obnovte stránku a zkuste to znovu.',
     REQUEST_VALIDATION_FAILED: 'Některé údaje nejsou platné. Zkontrolujte je a zkuste to znovu.',
     CALIBRATION_CONFIRMATION_REQUIRED: 'Potvrďte měřítko podle ověřené jednotky nebo známého rozměru.',
+    SHARED_SCALE_CONFIRMATION_REQUIRED: 'Potvrďte sdílení měřítka před kalibrací nových skenů.',
+    SHARED_SCALE_SOURCE_NOT_CONFIRMED_SCAN: 'Sdílet lze jen měřítko již potvrzeného skenu v tomto projektu.',
+    SHARED_SCALE_SOURCE_MUST_BE_DIFFERENT_ASSET: 'Jako zdroj měřítka vyberte jiný sken než nový sken.',
     APPROXIMATE_REFERENCE_IS_NOT_CALIBRATION: 'Přibližný rozměr není kalibrace. Použijte fyzicky ověřenou referenci.',
     CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED: 'Sken už má uložené měřítko. Pro změnu nahrajte původní sken znovu.',
     CALIBRATION_REFERENCE_CONFLICT: 'Zadané rozměry si odporují. Ověřte reference a zkuste to znovu.',
@@ -140,6 +143,14 @@
     return validation.status === 'OPEN_SURFACE' && solidCount === 0 ? validation : null;
   }
 
+  function mergeCandidateValidation(storedValidation, verifiedValidation) {
+    const stored = storedValidation && typeof storedValidation === 'object' && !Array.isArray(storedValidation)
+      ? storedValidation : {};
+    const verified = verifiedValidation && typeof verifiedValidation === 'object' && !Array.isArray(verifiedValidation)
+      ? verifiedValidation : {};
+    return { ...stored, ...verified };
+  }
+
   function fixtureMeshReviewLabel(review) {
     if (review?.status === 'UNAVAILABLE') return ' Náhled ploch nelze bezpečně připravit. Zkuste upravit chráněné oblasti nebo použít jiný sken.';
     if (review?.status !== 'REVIEW_ONLY') return '';
@@ -152,5 +163,42 @@
       'Jde o orientační kontrolu; plochy lze použít jen po samostatném potvrzení.';
   }
 
-  return { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, savedCandidateValidation };
+  function candidateCannotConfirmReason(candidate) {
+    if (!candidate) return '';
+    const assessment = Object.prototype.hasOwnProperty.call(candidate, 'result_assessment')
+      ? candidate.result_assessment : candidate.lineage?.result_assessment;
+    if (assessment?.user_confirmed === true) {
+      return 'Tento kandidát byl již potvrzen.';
+    }
+    const validation = candidate?.validation || {};
+    const solidCount = Number.isInteger(validation.solid_count) ? validation.solid_count
+      : Number.isInteger(validation.solids_count) ? validation.solids_count : null;
+    const openSurface = validation.status === 'OPEN_SURFACE' || solidCount === 0 || assessment?.geometry_status === 'OPEN_SURFACE';
+    if (openSurface) {
+      return 'Proč nelze potvrdit: Model je otevřený povrch, nikoli uzavřené BREP těleso. Pro schválení BREP je nutné doplnit sken zakrytých stran.';
+    }
+    if (assessment?.geometry_status === 'FAILED' || validation.status === 'INVALID' || validation.brep_valid === false) {
+      return 'Proč nelze potvrdit: Geometrie neprošla validací jako platné BREP těleso. Zkontrolujte sken nebo doplňte další podklad.';
+    }
+    if (assessment?.transport_status !== 'STEP_ROUNDTRIP_VALID' || validation.step_roundtrip_valid === false) {
+      return 'Proč nelze potvrdit: Přenosem do formátu STEP a zpět se nepodařilo ověřit shodu geometrie.';
+    }
+    if (assessment?.validation_status === 'INSUFFICIENT_DATA') {
+      return 'Proč nelze potvrdit: Nedostatek metrologických a geometrických dat pro bezpečné schválení.';
+    }
+    if (assessment && assessment.geometry_status !== 'VALID_BREP') {
+      return 'Proč nelze potvrdit: Model dosud nebyl ověřen jako platné uzavřené BREP těleso.';
+    }
+    return '';
+  }
+
+  function scaleContextHelp() {
+    return 'Měřítko určuje přepočet jednotek skenu na skutečné milimetry. Zvolte jednotku nastavenou při exportu ze skeneru nebo zadejte ověřený fyzický rozměr. Přibližné odhady nelze použít jako kalibraci.';
+  }
+
+  function openSurfaceExplanation() {
+    return 'Otevřený povrch znamená, že sken nezachycuje celý objekt ze všech stran nebo má mezery. Vzniklý model představuje povrchovou síť, nikoli plné uzavřené těleso. Zakrytá a chybějící místa zůstávají neznámá a model nelze schválit jako BREP solid pro výrobu.';
+  }
+
+  return { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, savedCandidateValidation, mergeCandidateValidation, candidateCannotConfirmReason, scaleContextHelp, openSurfaceExplanation };
 });

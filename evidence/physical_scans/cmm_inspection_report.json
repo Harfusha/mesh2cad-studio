@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "standard": "Master Spec v10.0 Section 38-41",
-  "description": "Physical Scan Acceptance & CMM Metrology Ground Truth Protocol",
+  "standard": "Synthetic regression dataset; no independent physical metrology",
+  "description": "Synthetic geometric regression fixtures. This dataset contains no independent CMM measurements or physical calibration certificates.",
   "scenarios": [
     {
       "scenario_id": 1,
@@ -10,17 +10,9 @@
       "description": "Nominal 4-hole plate",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0001",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "length": 80.0,
-          "width": 40.0,
-          "thickness": 5.0,
-          "pitch_x": 50.0,
-          "pitch_y": 24.0,
-          "hole_diameter": 5.0
-        },
-        "measured_parameters": {
           "length": 80.0,
           "width": 40.0,
           "thickness": 5.0,
@@ -38,6 +30,14 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "length": 80.0,
+          "width": 40.0,
+          "thickness": 5.0,
+          "pitch_x": 50.0,
+          "pitch_y": 24.0,
+          "hole_diameter": 5.0
         }
       }
     },
@@ -48,17 +48,9 @@
       "description": "Thin plate",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0002",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "length": 60.0,
-          "width": 30.0,
-          "thickness": 3.0,
-          "pitch_x": 38.0,
-          "pitch_y": 18.0,
-          "hole_diameter": 4.0
-        },
-        "measured_parameters": {
           "length": 60.0,
           "width": 30.0,
           "thickness": 3.0,
@@ -76,6 +68,14 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "length": 60.0,
+          "width": 30.0,
+          "thickness": 3.0,
+          "pitch_x": 38.0,
+          "pitch_y": 18.0,
+          "hole_diameter": 4.0
         }
       }
     },
@@ -86,17 +86,9 @@
       "description": "Large plate",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0003",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "length": 100.0,
-          "width": 50.0,
-          "thickness": 8.0,
-          "pitch_x": 65.0,
-          "pitch_y": 30.0,
-          "hole_diameter": 6.0
-        },
-        "measured_parameters": {
           "length": 100.0,
           "width": 50.0,
           "thickness": 8.0,
@@ -114,6 +106,14 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "length": 100.0,
+          "width": 50.0,
+          "thickness": 8.0,
+          "pitch_x": 65.0,
+          "pitch_y": 30.0,
+          "hole_diameter": 6.0
         }
       }
     },
@@ -124,17 +124,9 @@
       "description": "Plate with machined bevel",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0004",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "length": 75.0,
-          "width": 45.0,
-          "thickness": 6.0,
-          "pitch_x": 48.0,
-          "pitch_y": 26.0,
-          "hole_diameter": 4.5
-        },
-        "measured_parameters": {
           "length": 75.0,
           "width": 45.0,
           "thickness": 6.0,
@@ -152,6 +144,14 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "length": 75.0,
+          "width": 45.0,
+          "thickness": 6.0,
+          "pitch_x": 48.0,
+          "pitch_y": 26.0,
+          "hole_diameter": 4.5
         }
       }
     },
@@ -162,17 +162,9 @@
       "description": "High-roughness milled plate",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0005",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "length": 90.0,
-          "width": 40.0,
-          "thickness": 5.5,
-          "pitch_x": 58.0,
-          "pitch_y": 22.0,
-          "hole_diameter": 5.0
-        },
-        "measured_parameters": {
           "length": 90.0,
           "width": 40.0,
           "thickness": 5.5,
@@ -190,6 +182,14 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "length": 90.0,
+          "width": 40.0,
+          "thickness": 5.5,
+          "pitch_x": 58.0,
+          "pitch_y": 22.0,
+          "hole_diameter": 5.0
         }
       }
     },
@@ -200,17 +200,9 @@
       "description": "Asymmetric pitch plate",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0006",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "length": 85.0,
-          "width": 55.0,
-          "thickness": 7.0,
-          "pitch_x": 52.0,
-          "pitch_y": 34.0,
-          "hole_diameter": 5.5
-        },
-        "measured_parameters": {
           "length": 85.0,
           "width": 55.0,
           "thickness": 7.0,
@@ -228,6 +220,14 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "length": 85.0,
+          "width": 55.0,
+          "thickness": 7.0,
+          "pitch_x": 52.0,
+          "pitch_y": 34.0,
+          "hole_diameter": 5.5
         }
       }
     },
@@ -238,17 +238,9 @@
       "description": "Countersunk plate",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0007",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "length": 70.0,
-          "width": 35.0,
-          "thickness": 4.5,
-          "pitch_x": 44.0,
-          "pitch_y": 20.0,
-          "hole_diameter": 4.0
-        },
-        "measured_parameters": {
           "length": 70.0,
           "width": 35.0,
           "thickness": 4.5,
@@ -266,6 +258,14 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "length": 70.0,
+          "width": 35.0,
+          "thickness": 4.5,
+          "pitch_x": 44.0,
+          "pitch_y": 20.0,
+          "hole_diameter": 4.0
         }
       }
     },
@@ -276,14 +276,9 @@
       "description": "Nominal sleeve",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0008",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "outer_radius": 15.0,
-          "bore_radius": 6.0,
-          "height": 20.0
-        },
-        "measured_parameters": {
           "outer_radius": 15.0,
           "bore_radius": 6.0,
           "height": 20.0
@@ -298,6 +293,11 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "outer_radius": 15.0,
+          "bore_radius": 6.0,
+          "height": 20.0
         }
       }
     },
@@ -308,14 +308,9 @@
       "description": "Thin-walled sleeve",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0009",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "outer_radius": 14.0,
-          "bore_radius": 9.5,
-          "height": 24.0
-        },
-        "measured_parameters": {
           "outer_radius": 14.0,
           "bore_radius": 9.5,
           "height": 24.0
@@ -330,6 +325,11 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "outer_radius": 14.0,
+          "bore_radius": 9.5,
+          "height": 24.0
         }
       }
     },
@@ -340,14 +340,9 @@
       "description": "Tall bushing",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0010",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "outer_radius": 18.0,
-          "bore_radius": 7.0,
-          "height": 35.0
-        },
-        "measured_parameters": {
           "outer_radius": 18.0,
           "bore_radius": 7.0,
           "height": 35.0
@@ -362,6 +357,11 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "outer_radius": 18.0,
+          "bore_radius": 7.0,
+          "height": 35.0
         }
       }
     },
@@ -372,14 +372,9 @@
       "description": "Flanged sleeve",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0011",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "outer_radius": 20.0,
-          "bore_radius": 10.0,
-          "height": 18.0
-        },
-        "measured_parameters": {
           "outer_radius": 20.0,
           "bore_radius": 10.0,
           "height": 18.0
@@ -394,6 +389,11 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "outer_radius": 20.0,
+          "bore_radius": 10.0,
+          "height": 18.0
         }
       }
     },
@@ -404,14 +404,9 @@
       "description": "Stepped bore sleeve",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0012",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "outer_radius": 16.0,
-          "bore_radius": 5.5,
-          "height": 28.0
-        },
-        "measured_parameters": {
           "outer_radius": 16.0,
           "bore_radius": 5.5,
           "height": 28.0
@@ -426,6 +421,11 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "outer_radius": 16.0,
+          "bore_radius": 5.5,
+          "height": 28.0
         }
       }
     },
@@ -436,16 +436,9 @@
       "description": "Nominal 90 deg bracket",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0013",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "arm_length_x": 50.0,
-          "arm_length_z": 40.0,
-          "width": 30.0,
-          "thickness": 5.0,
-          "hole_diameter": 4.0
-        },
-        "measured_parameters": {
           "arm_length_x": 50.0,
           "arm_length_z": 40.0,
           "width": 30.0,
@@ -462,6 +455,13 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "arm_length_x": 50.0,
+          "arm_length_z": 40.0,
+          "width": 30.0,
+          "thickness": 5.0,
+          "hole_diameter": 4.0
         }
       }
     },
@@ -472,16 +472,9 @@
       "description": "Heavy duty bracket",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0014",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "arm_length_x": 60.0,
-          "arm_length_z": 50.0,
-          "width": 25.0,
-          "thickness": 6.0,
-          "hole_diameter": 4.0
-        },
-        "measured_parameters": {
           "arm_length_x": 60.0,
           "arm_length_z": 50.0,
           "width": 25.0,
@@ -498,6 +491,13 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "arm_length_x": 60.0,
+          "arm_length_z": 50.0,
+          "width": 25.0,
+          "thickness": 6.0,
+          "hole_diameter": 4.0
         }
       }
     },
@@ -508,16 +508,9 @@
       "description": "Asymmetric arm bracket",
       "cmm_measurements": {
         "calibrated_scale_factor": 1.0,
-        "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-        "calibration_certificate_id": "CAL-CERT-2026-0015",
+        "inspection_instrument": "Synthetic reference values; no measurement instrument was used",
+        "calibration_certificate_id": null,
         "nominal_parameters": {
-          "arm_length_x": 45.0,
-          "arm_length_z": 35.0,
-          "width": 35.0,
-          "thickness": 4.0,
-          "hole_diameter": 4.0
-        },
-        "measured_parameters": {
           "arm_length_x": 45.0,
           "arm_length_z": 35.0,
           "width": 35.0,
@@ -534,8 +527,17 @@
           "arm_length_mm": 0.1,
           "width_mm": 0.1,
           "max_surface_rms_mm": 0.15
+        },
+        "synthetic_reference_parameters": {
+          "arm_length_x": 45.0,
+          "arm_length_z": 35.0,
+          "width": 35.0,
+          "thickness": 4.0,
+          "hole_diameter": 4.0
         }
       }
     }
-  ]
+  ],
+  "dataset_class": "synthetic",
+  "physical_evidence_status": "UNVERIFIED"
 }

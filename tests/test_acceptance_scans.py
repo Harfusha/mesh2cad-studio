@@ -1,10 +1,10 @@
-"""15 Independent Acceptance Scan Scenarios (§38–41, GATE_6).
+"""15 synthetic acceptance scan regression scenarios (§38–41, GATE_6).
 
 Tests 15 distinct mechanical scan conditions across nominal geometry, variations,
 rigid rotations, sensor noise, incomplete surfaces, clearances, and binary PLY format.
 """
 from __future__ import annotations
-import json, tempfile
+import hashlib, json, tempfile
 from pathlib import Path
 import pytest
 import numpy as np
@@ -30,6 +30,17 @@ def test_acceptance_suite_has_all_15_scenarios(manifest):
         f = FIXTURE_DIR / item["file"]
         assert f.is_file(), f"Missing scenario file {f}"
         assert item["points"] > 0
+
+
+def test_acceptance_fixture_is_registered_as_synthetic():
+    registry_path = Path(__file__).resolve().parents[1] / "fixtures" / "dataset_registry.json"
+    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    item = next(dataset for dataset in registry["datasets"]
+                if dataset["dataset_id"] == "acceptance_scans")
+    manifest_path = Path(__file__).resolve().parents[1] / item["scenario_manifest"]
+
+    assert item["dataset_class"] == "synthetic"
+    assert hashlib.sha256(manifest_path.read_bytes()).hexdigest() == item["scenario_manifest_sha256"]
 
 
 @pytest.mark.parametrize("idx", range(1, 16))
@@ -181,7 +192,7 @@ def test_binary_ply_high_precision_scenario_15(manifest):
         assert res["solids"] == 1
 
 
-def test_all_15_physical_scans_acceptance_and_cad_compilation(tmp_path):
+def test_all_15_legacy_synthetic_scan_regressions_and_cad_compilation(tmp_path):
     from scan2cad_recovery.acceptance_validator import validate_physical_acceptance_dataset
     from scan2cad_recovery.bracket_geometry import bracket_proposal
     from scan2cad_recovery.cad_worker import build_bracket
@@ -191,6 +202,8 @@ def test_all_15_physical_scans_acceptance_and_cad_compilation(tmp_path):
     assert cmm_report.is_file()
 
     val_report = validate_physical_acceptance_dataset(evidence_dir, cmm_report)
+    assert val_report["dataset_class"] == "synthetic"
+    assert val_report["physical_evidence_status"] == "UNVERIFIED"
     assert val_report["all_accepted"] is True
     assert val_report["accepted_count"] == 15
     assert val_report["rejected_count"] == 0

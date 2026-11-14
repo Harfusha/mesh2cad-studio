@@ -83,17 +83,17 @@ def test_project_confirmation_builds_a_new_checked_step_from_reviewed_mesh(tmp_p
     assert proposal['status'] == 'REVIEW_REQUIRED'
     mask = proposal['mesh_review']['mask_sha256']
     refused = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], True,
-                                                mesh_mask_sha256='0'*64)
+                                                mesh_mask_sha256='0'*64, proposal_sha256=proposal['proposal_sha256'])
     assert refused['status'] == 'NEEDS_REVIEW' and not refused['candidate_created']
     conflict = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], True,
-                                                retained_indices=[0], mesh_mask_sha256=mask)
+                                                retained_indices=[0], mesh_mask_sha256=mask, proposal_sha256=proposal['proposal_sha256'])
     assert conflict['reason'] == 'POINT_AND_FACE_MASK_CONFLICT' and not conflict['candidate_created']
     result = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], True,
-                                              mesh_mask_sha256=mask)
+                                              mesh_mask_sha256=mask, proposal_sha256=proposal['proposal_sha256'])
     assert result['status'] == 'REVIEW_REQUIRED' and result['validation']['status'] == 'VALID'
     assert result['candidate_id'] and result['step_path']
     repeated = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], result['revision'], True,
-                                                mesh_mask_sha256=mask)
+                                                mesh_mask_sha256=mask, proposal_sha256=proposal['proposal_sha256'])
     assert repeated['status'] == 'ALREADY_BUILT' and repeated['candidate_id'] == result['candidate_id']
     assert mcp_server.cad_validate(project, result['candidate_id'])['status'] == 'VALID'
     artifact = mcp_server.cad_get_artifact(project, result['artifacts']['model.step']['id'])
@@ -129,7 +129,7 @@ def test_project_confirmation_preserves_open_surface_as_such(tmp_path, monkeypat
         'candidate_created':False,'unknown_regions':[{'description':'occluded'}]})
     proposal=mcp_server.fixture_removal_propose(project,part_id,fixture_id,3)
     result=mcp_server.scan_cleaning_confirm(project,proposal['workflow_id'],proposal['revision'],True,
-                                            mesh_mask_sha256=proposal['mesh_review']['mask_sha256'])
+                                            mesh_mask_sha256=proposal['mesh_review']['mask_sha256'], proposal_sha256=proposal['proposal_sha256'])
     assert result['status']=='REVIEW_REQUIRED' and result['validation']['status']=='OPEN_SURFACE'
     assert result['validation']['brep_valid'] is True and result['step_path']
     assert mcp_server.cad_validate(project,result['candidate_id'])['status']=='OPEN_SURFACE'

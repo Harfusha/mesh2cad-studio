@@ -13,12 +13,13 @@ def main():
         raise FileNotFoundError("Physical scans evidence dataset or CMM report missing")
 
     val_report = validate_physical_acceptance_dataset(evidence_dir, cmm_report)
-    out_report = root / "reports" / "acceptance_report.json"
+    out_report = root / "reports" / "geometry_acceptance_report.json"
     out_report.parent.mkdir(parents=True, exist_ok=True)
     out_report.write_text(json.dumps(val_report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     
-    print(f"Validation Result: {val_report['accepted_count']}/{val_report['total_required']} ACCEPTED")
-    print(f"All Accepted: {val_report['all_accepted']}")
+    print(f"Geometry cases passed: {val_report['geometry_pass_count']}/{val_report['total_required']}")
+    print(f"Dataset class: {val_report['dataset_class']}")
+    print(f"Physical evidence: {val_report['physical_evidence_status']}")
     return 0 if val_report["all_accepted"] else 1
 
 if __name__ == "__main__":

@@ -27,18 +27,28 @@ def stage_scan_file(source: Path, destination: Path) -> int:
     if source.stat().st_size > MAX_BYTES:
         raise ScanError('FILE_SIZE_LIMIT')
     size = 0
-    with source.open('rb') as src, destination.open('xb') as dst:
-        while True:
-            chunk = src.read(1024 * 1024)
-            if not chunk:
-                break
-            size += len(chunk)
-            if size > MAX_BYTES:
-                raise ScanError('FILE_SIZE_LIMIT')
-            dst.write(chunk)
-    if size == 0:
-        raise ScanError('EMPTY_SCAN')
-    return size
+    created = False
+    try:
+        with source.open('rb') as src, destination.open('xb') as dst:
+            created = True
+            while True:
+                chunk = src.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_BYTES:
+                    raise ScanError('FILE_SIZE_LIMIT')
+                dst.write(chunk)
+        if size == 0:
+            raise ScanError('EMPTY_SCAN')
+        return size
+    except BaseException:
+        if created:
+            try:
+                destination.unlink()
+            except FileNotFoundError:
+                pass
+        raise
 
 
 def _sample_binary_stl(path: Path, *, with_face_indices: bool = False):
@@ -92,6 +102,39 @@ def _sample_binary_stl(path: Path, *, with_face_indices: bool = False):
     return (points, chosen) if with_face_indices else points
 
 
+def _preflight_obj(path: Path) -> None:
+    """Bound OBJ source counts before a general-purpose mesh parser allocates arrays."""
+    vertex_count = 0
+    triangle_count = 0
+    with path.open("rb") as source:
+        while True:
+            line = source.readline(4097)
+            if not line:
+                break
+            if len(line) > 4096:
+                raise ScanError("OBJ_LINE_LIMIT")
+            if line.rstrip().endswith(b"\\"):
+                raise ScanError("OBJ_CONTINUATION_UNSUPPORTED")
+            fields = line.split()
+            if not fields or fields[0].startswith(b"#"):
+                continue
+            if b"#" in fields:
+                fields = fields[:fields.index(b"#")]
+            if not fields:
+                continue
+            if fields[0] == b"v":
+                vertex_count += 1
+                if vertex_count > MAX_POINTS:
+                    raise ScanError("POINT_COUNT_LIMIT")
+            elif fields[0] == b"f":
+                face_vertices = len(fields) - 1
+                if face_vertices < 3:
+                    raise ScanError("INVALID_OBJ_FACE")
+                triangle_count += face_vertices - 2
+                if triangle_count > MAX_TRIANGLES:
+                    raise ScanError("TRIANGLE_COUNT_LIMIT")
+
+
 TYPE_MAP = {
     'float': '<f4', 'float32': '<f4',
     'double': '<f8', 'float64': '<f8',
@@ -105,56 +148,182 @@ TYPE_MAP = {
 
 
 def read_ply(path: Path) -> np.ndarray:
-    # ASCII or binary little-endian PLY point-cloud with vertex properties.
+    """Read ASCII or binary little-endian PLY vertices after validating all records.
+
+    This intake returns points only. Triangle faces are validated for complete
+    records and in-range indices, while polygon faces are rejected because this
+    API does not return topology.
+    """
+    elements: list[dict] = []
+    file_size = path.stat().st_size
     with path.open('rb') as fh:
-        magic=fh.readline()
-        if magic not in (b'ply\n', b'ply\r\n'):raise ScanError('NOT_PLY')
-        fmt=fh.readline().strip()
+        if fh.readline() not in (b'ply\n', b'ply\r\n'):
+            raise ScanError('NOT_PLY')
+        fmt = fh.readline().strip()
         if fmt not in (b'format ascii 1.0', b'format binary_little_endian 1.0'):
             raise ScanError('UNSUPPORTED_PLY_FORMAT')
-        is_binary = (fmt == b'format binary_little_endian 1.0')
-        count=None;props=[];element=None;has_faces=False
-        for i in range(100):
-            line=fh.readline()
-            if not line or len(line)>1024:raise ScanError('INVALID_PLY_HEADER')
-            v=line.decode('ascii',errors='strict').strip().split()
-            if not v:continue
-            if v[0]=='end_header':break
-            if v[0]=='element':
-                if len(v)!=3:raise ScanError('INVALID_PLY_ELEMENT')
-                element=v[1]
-                if element=='vertex':
-                    count=int(v[2])
-                    if not (3<=count<=MAX_POINTS):raise ScanError('POINT_COUNT_LIMIT')
-                elif element=='face':
-                    has_faces=True
-            if v[0]=='property' and element=='vertex':
-                if len(v)!=3 or v[1] not in TYPE_MAP:
-                    raise ScanError('INVALID_PLY_VERTEX_PROPERTY')
-                props.append((v[1], v[2]))
-        else:raise ScanError('PLY_HEADER_TOO_LONG')
-        prop_names = [p[1] for p in props]
-        if count is None or not set(('x','y','z'))<=set(prop_names):
-            raise ScanError('MISSING_XYZ')
-        if is_binary:
-            dt = np.dtype([(name, TYPE_MAP[t]) for t, name in props])
-            total_bytes = dt.itemsize * count
-            raw = fh.read(total_bytes)
-            if len(raw) != total_bytes: raise ScanError('INVALID_VERTEX')
-            arr = np.frombuffer(raw, dtype=dt, count=count)
-            points = np.column_stack([arr['x'], arr['y'], arr['z']]).astype(np.float64)
+        binary = fmt == b'format binary_little_endian 1.0'
+        current = None
+        for _ in range(100):
+            line = fh.readline()
+            if not line or len(line) > 1024:
+                raise ScanError('INVALID_PLY_HEADER')
+            try:
+                fields = line.decode('ascii', errors='strict').strip().split()
+            except UnicodeError as exc:
+                raise ScanError('INVALID_PLY_HEADER') from exc
+            if not fields or fields[0] in ('comment', 'obj_info'):
+                continue
+            if fields[0] == 'end_header':
+                if len(fields) != 1:
+                    raise ScanError('INVALID_PLY_HEADER')
+                break
+            if fields[0] == 'element':
+                if len(fields) != 3 or not fields[2].isdigit():
+                    raise ScanError('INVALID_PLY_ELEMENT')
+                name, count = fields[1], int(fields[2])
+                if count < 0 or any(item['name'] == name for item in elements):
+                    raise ScanError('INVALID_PLY_ELEMENT')
+                if name == 'vertex' and not (3 <= count <= MAX_POINTS):
+                    raise ScanError('POINT_COUNT_LIMIT')
+                if name == 'face' and count > MAX_TRIANGLES:
+                    raise ScanError('TRIANGLE_COUNT_LIMIT')
+                if count > file_size:
+                    raise ScanError('PLY_ELEMENT_COUNT_LIMIT')
+                current = {'name': name, 'count': count, 'properties': []}
+                elements.append(current)
+                continue
+            if fields[0] != 'property' or current is None:
+                raise ScanError('INVALID_PLY_HEADER')
+            if len(fields) == 3 and fields[1] in TYPE_MAP:
+                prop = ('scalar', fields[1], fields[2])
+            elif len(fields) == 5 and fields[1] == 'list' and fields[2] in TYPE_MAP and fields[3] in TYPE_MAP:
+                prop = ('list', fields[2], fields[3], fields[4])
+            else:
+                raise ScanError('INVALID_PLY_PROPERTY')
+            if prop[0] == 'list' and np.dtype(TYPE_MAP[prop[1]]).kind not in 'iu':
+                raise ScanError('INVALID_PLY_LIST_COUNT_TYPE')
+            if current['name'] == 'face' and prop[0] == 'list' and prop[-1] in ('vertex_indices', 'vertex_index'):
+                if np.dtype(TYPE_MAP[prop[2]]).kind not in 'iu':
+                    raise ScanError('INVALID_PLY_FACE_INDEX_TYPE')
+            if any(existing[-1] == prop[-1] for existing in current['properties']):
+                raise ScanError('DUPLICATE_PLY_PROPERTY')
+            if current['name'] == 'vertex' and prop[0] == 'list':
+                raise ScanError('UNSUPPORTED_VERTEX_LIST_PROPERTY')
+            current['properties'].append(prop)
         else:
-            ixyz=[prop_names.index(k) for k in ('x','y','z')]
-            points=np.empty((count,3),dtype=np.float64)
-            for i in range(count):
-                line=fh.readline()
-                if len(line)>2048:raise ScanError('INVALID_VERTEX_LINE')
+            raise ScanError('PLY_HEADER_TOO_LONG')
+
+        vertex_elements = [item for item in elements if item['name'] == 'vertex']
+        for element in elements:
+            if element['name'] != 'face':
+                continue
+            index_properties = [
+                prop for prop in element['properties']
+                if prop[-1] in ('vertex_indices', 'vertex_index')
+            ]
+            if len(index_properties) > 1:
+                raise ScanError('INVALID_PLY_FACE_PROPERTY')
+        if any(item['count'] and not item['properties'] for item in elements):
+            raise ScanError('INVALID_PLY_ELEMENT')
+        if len(vertex_elements) != 1:
+            raise ScanError('MISSING_XYZ')
+        vertex = vertex_elements[0]
+        prop_names = [prop[-1] for prop in vertex['properties']]
+        if not set(('x', 'y', 'z')) <= set(prop_names):
+            raise ScanError('MISSING_XYZ')
+        points = np.empty((vertex['count'], 3), dtype=np.float64)
+        for element in elements:
+            props = element['properties']
+            if element['name'] == 'vertex' and binary:
                 try:
-                    values=line.split()
-                    if len(values)!=len(props):raise ValueError()
-                    points[i]=[float(values[j]) for j in ixyz]
-                except (ValueError,IndexError) as exc: raise ScanError('INVALID_VERTEX') from exc
-        if not has_faces and fh.read().strip():raise ScanError('UNEXPECTED_TRAILING_DATA')
+                    dtype = np.dtype([(prop[-1], TYPE_MAP[prop[1]]) for prop in props])
+                except (KeyError, TypeError) as exc:
+                    raise ScanError('INVALID_PLY_VERTEX_PROPERTY') from exc
+                raw = fh.read(dtype.itemsize * element['count'])
+                if len(raw) != dtype.itemsize * element['count']:
+                    raise ScanError('INVALID_VERTEX')
+                values = np.frombuffer(raw, dtype=dtype, count=element['count'])
+                points[:] = np.column_stack([values[name] for name in ('x', 'y', 'z')])
+                if not np.isfinite(points).all():
+                    raise ScanError('INVALID_VERTEX')
+                continue
+
+            for _ in range(element['count']):
+                if binary:
+                    row = []
+                    face_indices = None
+                    for prop in props:
+                        if prop[0] == 'scalar':
+                            dtype = np.dtype(TYPE_MAP[prop[1]])
+                            raw = fh.read(dtype.itemsize)
+                            if len(raw) != dtype.itemsize:
+                                raise ScanError('INVALID_PLY_RECORD')
+                            row.append(np.frombuffer(raw, dtype=dtype, count=1)[0].item())
+                        else:
+                            count_dtype = np.dtype(TYPE_MAP[prop[1]])
+                            item_dtype = np.dtype(TYPE_MAP[prop[2]])
+                            raw_count = fh.read(count_dtype.itemsize)
+                            if len(raw_count) != count_dtype.itemsize:
+                                raise ScanError('INVALID_PLY_RECORD')
+                            count = int(np.frombuffer(raw_count, dtype=count_dtype, count=1)[0])
+                            if count < 0 or count > MAX_TRIANGLES * 3:
+                                raise ScanError('INVALID_PLY_LIST_COUNT')
+                            raw = fh.read(count * item_dtype.itemsize)
+                            if len(raw) != count * item_dtype.itemsize:
+                                raise ScanError('INVALID_PLY_RECORD')
+                            values = np.frombuffer(raw, dtype=item_dtype, count=count)
+                            if element['name'] == 'face' and prop[-1] in ('vertex_indices', 'vertex_index'):
+                                face_indices = values
+                    if element['name'] == 'face':
+                        if face_indices is None or len(face_indices) != 3:
+                            raise ScanError('UNSUPPORTED_PLY_POLYGON')
+                        if np.any(face_indices < 0) or np.any(face_indices >= vertex['count']):
+                            raise ScanError('INVALID_PLY_FACE_INDEX')
+                else:
+                    line = fh.readline()
+                    if not line or len(line) > 2048:
+                        raise ScanError('INVALID_PLY_RECORD')
+                    try:
+                        fields = line.decode('ascii', errors='strict').split()
+                        cursor = 0
+                        face_indices = None
+                        scalar_values = []
+                        for prop in props:
+                            if prop[0] == 'scalar':
+                                if cursor >= len(fields):
+                                    raise ValueError
+                                scalar_values.append(np.asarray(fields[cursor], dtype=TYPE_MAP[prop[1]]).item())
+                                cursor += 1
+                            else:
+                                if cursor >= len(fields):
+                                    raise ValueError
+                                count = int(fields[cursor]); cursor += 1
+                                if count < 0 or count > MAX_TRIANGLES * 3 or cursor + count > len(fields):
+                                    raise ValueError
+                                values = np.asarray(fields[cursor:cursor + count], dtype=TYPE_MAP[prop[2]])
+                                cursor += count
+                                if element['name'] == 'face' and prop[-1] in ('vertex_indices', 'vertex_index'):
+                                    face_indices = values
+                        if cursor != len(fields):
+                            raise ValueError
+                    except (ValueError, TypeError, UnicodeError, OverflowError) as exc:
+                        raise ScanError('INVALID_PLY_RECORD') from exc
+                    if element['name'] == 'vertex':
+                        try:
+                            points[_] = [float(scalar_values[prop_names.index(name)]) for name in ('x', 'y', 'z')]
+                        except (ValueError, IndexError) as exc:
+                            raise ScanError('INVALID_VERTEX') from exc
+                        if not np.isfinite(points[_]).all():
+                            raise ScanError('INVALID_VERTEX')
+                    if element['name'] == 'face':
+                        if face_indices is None or len(face_indices) != 3:
+                            raise ScanError('UNSUPPORTED_PLY_POLYGON')
+                        if np.any(face_indices < 0) or np.any(face_indices >= vertex['count']):
+                            raise ScanError('INVALID_PLY_FACE_INDEX')
+
+        if fh.read().strip():
+            raise ScanError('UNEXPECTED_TRAILING_DATA')
     return points
 
 
@@ -174,9 +343,15 @@ def _load_scan(path:Path, kind:str, *, with_face_indices:bool=False):
                 raise ScanError('INVALID_POINT_CLOUD')
             if float(np.max(np.abs(p)))>1e7:raise ScanError('COORDINATE_RANGE_LIMIT')
             return (p, chosen) if with_face_indices else p
+        if kind == "obj":
+            _preflight_obj(path)
         import trimesh
         try:
-            mesh=trimesh.load(path,file_type=kind,force='mesh',process=False)
+            load_options = {"file_type": kind, "force": "mesh", "process": False}
+            if kind == "obj":
+                # OBJ material libraries can reference texture files outside the approved scan path.
+                load_options["skip_materials"] = True
+            mesh=trimesh.load(path,**load_options)
             if not isinstance(mesh,trimesh.Trimesh) or len(mesh.faces)>MAX_TRIANGLES:
                 raise ScanError('INVALID_OR_OVERSIZED_MESH')
             faces=np.asarray(mesh.triangles,dtype=np.float64)
@@ -218,6 +393,216 @@ def load_scan_with_face_indices(path:Path, kind:str):
     return _load_scan(path, kind, with_face_indices=True)
 
 
+def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
+    """Read source vertex and triangulated face counts for supported PLY layouts."""
+    try:
+        with path.open("rb") as source:
+            if source.readline() not in (b"ply\n", b"ply\r\n"):
+                return None, None
+            format_line = source.readline().strip()
+            if format_line not in (b"format ascii 1.0", b"format binary_little_endian 1.0"):
+                return None, None
+            binary = format_line == b"format binary_little_endian 1.0"
+            elements: list[dict] = []
+            current = None
+            for _ in range(100):
+                line = source.readline()
+                if not line or len(line) > 1024:
+                    return None, None
+                fields = line.decode("ascii", errors="strict").strip().split()
+                if not fields:
+                    continue
+                if fields[0] == "end_header":
+                    break
+                if fields[0] == "element" and len(fields) == 3:
+                    current = {"name": fields[1], "count": int(fields[2]), "properties": []}
+                    elements.append(current)
+                elif fields[0] == "property" and current is not None:
+                    if len(fields) == 3:
+                        current["properties"].append(("scalar", fields[1], fields[2]))
+                    elif len(fields) == 5 and fields[1] == "list":
+                        current["properties"].append(("list", fields[2], fields[3], fields[4]))
+                    else:
+                        return None, None
+            else:
+                return None, None
+
+            vertex_index = next((i for i, item in enumerate(elements) if item["name"] == "vertex"), None)
+            face_index = next((i for i, item in enumerate(elements) if item["name"] == "face"), None)
+            vertex_count = elements[vertex_index]["count"] if vertex_index is not None else None
+            if face_index is None or elements[face_index]["count"] == 0:
+                return vertex_count, 0
+            if vertex_index is None or face_index < vertex_index:
+                return vertex_count, None
+            face_element = elements[face_index]
+            list_properties = [prop for prop in face_element["properties"] if prop[0] == "list"]
+            vertex_list = next((prop for prop in list_properties if prop[3] in ("vertex_indices", "vertex_index")), None)
+            if vertex_list is None:
+                return vertex_count, None
+            if any(item["name"] != "vertex" for item in elements[vertex_index:face_index]):
+                return vertex_count, None
+
+            if binary:
+                vertex_element = elements[vertex_index]
+                try:
+                    vertex_stride = sum(np.dtype(TYPE_MAP[prop[1]]).itemsize for prop in vertex_element["properties"]
+                                        if prop[0] == "scalar")
+                except (KeyError, TypeError):
+                    return vertex_count, None
+                if len(vertex_element["properties"]) != sum(prop[0] == "scalar" for prop in vertex_element["properties"]):
+                    return vertex_count, None
+                source.seek(vertex_stride * vertex_count, 1)
+                triangles = 0
+                for _ in range(face_element["count"]):
+                    face_vertices = None
+                    for prop in face_element["properties"]:
+                        if prop[0] == "scalar":
+                            try:
+                                source.seek(np.dtype(TYPE_MAP[prop[1]]).itemsize, 1)
+                            except (KeyError, TypeError):
+                                return vertex_count, None
+                            continue
+                        _, count_type, item_type, name = prop
+                        try:
+                            count_size = np.dtype(TYPE_MAP[count_type]).itemsize
+                            item_size = np.dtype(TYPE_MAP[item_type]).itemsize
+                        except (KeyError, TypeError):
+                            return vertex_count, None
+                        raw_count = source.read(count_size)
+                        if len(raw_count) != count_size:
+                            return vertex_count, None
+                        count = int(np.frombuffer(raw_count, dtype=TYPE_MAP[count_type], count=1)[0])
+                        if count < 0 or count > MAX_TRIANGLES * 3:
+                            return vertex_count, None
+                        source.seek(count * item_size, 1)
+                        if name in ("vertex_indices", "vertex_index"):
+                            face_vertices = count
+                    if face_vertices is None or face_vertices < 3:
+                        return vertex_count, None
+                    triangles += face_vertices - 2
+                return vertex_count, triangles
+
+            for _ in range(vertex_count):
+                if not source.readline():
+                    return vertex_count, None
+            triangles = 0
+            for _ in range(face_element["count"]):
+                fields = source.readline().decode("ascii", errors="strict").split()
+                cursor = 0
+                face_vertices = None
+                for prop in face_element["properties"]:
+                    if prop[0] == "scalar":
+                        cursor += 1
+                        continue
+                    if cursor >= len(fields):
+                        return vertex_count, None
+                    count = int(fields[cursor]); cursor += 1
+                    if count < 0 or cursor + count > len(fields):
+                        return vertex_count, None
+                    if prop[3] in ("vertex_indices", "vertex_index"):
+                        face_vertices = count
+                    cursor += count
+                if face_vertices is None or face_vertices < 3:
+                    return vertex_count, None
+                triangles += face_vertices - 2
+            return vertex_count, triangles
+    except (OSError, ValueError, UnicodeError, OverflowError, KeyError):
+        return None, None
+
+
+def scan_intake_metadata(
+    path: Path,
+    kind: str,
+    *,
+    point_count: int | None = None,
+    unit_metadata: dict | None = None,
+) -> dict:
+    """Describe file-derived intake facts and clearly mark untrusted declarations."""
+    kind = kind.lower().lstrip(".")
+    if kind not in {"ply", "obj", "stl"}:
+        raise ScanError("UNSUPPORTED_SCAN_TYPE")
+    file_size = path.stat().st_size
+    source_vertex_count: int | None = None
+    triangle_count: int | None = None
+    point_count_basis = "AREA_WEIGHTED_SURFACE_SAMPLES"
+
+    if kind == "ply":
+        source_vertex_count, triangle_count = _ply_intake_counts(path)
+        point_count_basis = "SOURCE_VERTICES"
+        if point_count is None:
+            point_count = source_vertex_count
+    elif kind == "obj":
+        vertices = 0
+        triangles = 0
+        try:
+            with path.open("r", encoding="utf-8-sig", errors="strict") as source:
+                for line in source:
+                    fields = line.split("#", 1)[0].split()
+                    if not fields:
+                        continue
+                    if fields[0] == "v" and len(fields) >= 4:
+                        vertices += 1
+                    elif fields[0] == "f":
+                        if len(fields) < 4:
+                            return {"file_type": kind.upper(), "file_size_bytes": file_size,
+                                    "point_count": point_count, "point_count_basis": point_count_basis,
+                                    "source_vertex_count": vertices, "triangle_count": None,
+                                    "triangle_count_status": "UNAVAILABLE", "units": "UNKNOWN",
+                                    "unit_metadata": None, "warnings": ["INVALID_OR_UNREADABLE_FACE_METADATA"]}
+                        triangles += len(fields) - 3
+            source_vertex_count = vertices
+            triangle_count = triangles
+        except (OSError, UnicodeError):
+            source_vertex_count, triangle_count = None, None
+        if point_count is None:
+            point_count = source_vertex_count
+            point_count_basis = "SOURCE_VERTICES"
+        if triangle_count == 0:
+            point_count_basis = "SOURCE_VERTICES"
+    else:
+        if file_size >= 84:
+            try:
+                with path.open("rb") as source:
+                    header = source.read(84)
+                binary_count = int.from_bytes(header[80:84], "little")
+                if file_size == 84 + binary_count * 50:
+                    triangle_count = binary_count
+            except OSError:
+                pass
+        if triangle_count is None:
+            try:
+                facets = 0
+                with path.open("r", encoding="ascii", errors="strict") as source:
+                    for line in source:
+                        if line.lstrip().lower().startswith("facet normal "):
+                            facets += 1
+                triangle_count = facets if facets > 0 else None
+            except (OSError, UnicodeError):
+                triangle_count = None
+
+    warnings = ["FILE_DERIVED_METADATA_NOT_INDEPENDENTLY_VERIFIED"]
+    if unit_metadata is None:
+        warnings.append("UNITS_NOT_DECLARED_OR_AMBIGUOUS")
+    else:
+        warnings.append("UNIT_DECLARATION_NOT_INDEPENDENTLY_VERIFIED")
+    if source_vertex_count is None:
+        warnings.append("SOURCE_VERTEX_COUNT_UNAVAILABLE")
+    if triangle_count is None:
+        warnings.append("TRIANGLE_COUNT_UNAVAILABLE")
+    return {
+        "file_type": kind.upper(),
+        "file_size_bytes": file_size,
+        "point_count": point_count,
+        "point_count_basis": point_count_basis,
+        "source_vertex_count": source_vertex_count,
+        "triangle_count": triangle_count,
+        "triangle_count_status": "AVAILABLE" if triangle_count is not None else "UNAVAILABLE",
+        "units": unit_metadata["unit"] if unit_metadata else "UNKNOWN",
+        "unit_metadata": unit_metadata,
+        "warnings": warnings,
+    }
+
+
 def sampling_provenance(path:Path,kind:str,sample_count:int)->dict:
     if kind=='ply':
         return {'method':'PLY_INPUT_POINTS','count':sample_count}
@@ -231,11 +616,18 @@ def write_binary_ply(path: Path, points: np.ndarray, comments: list[str] | None 
     """Export point cloud (N, 3) to compact binary little-endian PLY format (§13)."""
     if points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all():
         raise ScanError("INVALID_POINT_CLOUD_FOR_EXPORT")
+    coordinate_magnitude = float(np.max(np.abs(points))) if points.size else 0.0
+    if coordinate_magnitude > np.finfo(np.float32).max:
+        raise ScanError("PLY_FLOAT32_COORDINATE_OVERFLOW")
+    float32_ulp_mm = float(np.spacing(np.float32(coordinate_magnitude))) if coordinate_magnitude else 0.0
+    precision_bound_mm = float32_ulp_mm * np.sqrt(3.0) / 2.0
     n = len(points)
     header = [
         "ply",
         "format binary_little_endian 1.0",
         "comment generated by Scan2CAD Studio binary exporter",
+        "comment coordinate_dtype=float32",
+        f"comment coordinate_precision_bound_mm={precision_bound_mm:.17g}",
     ]
     if comments:
         for c in comments:

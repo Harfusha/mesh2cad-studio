@@ -18,12 +18,20 @@ python -m scan2cad_recovery.server --data-dir ./.local-workspace --port 8765
 
 Otevřete `http://127.0.0.1:8765/studio/`.
 
+MCP může číst místní vstupní soubory pouze z adresáře workspace nebo z kořenů výslovně povolených v `SCAN2CAD_ALLOWED_FILE_ROOTS` (absolutní cesty oddělené systémovým oddělovačem). Terminál ConPTY je ve výchozím stavu vypnutý; zapne se jen přepínačem `--enable-terminal`.
+
 1. Nahrajte soubor PLY, OBJ nebo STL.
 2. Pokud soubor neobsahuje jednotky, zadejte ověřené měřítko podle fyzické reference. Aplikace ho nebude hádat.
 3. Prohlédněte kandidáta a dostupné kontroly.
 4. Stáhněte STEP, pokud vám výsledek vyhovuje. ZIP a další formáty jsou doplňkové.
 
 Studio ukládá projekty do zadaného místního adresáře. Relaci prohlížeče ověří samo; token se nekopíruje do formuláře.
+
+PyTorch s CUDA je volitelný a pro CPU Studio není potřeba. Pro jeho zapnutí nainstalujte GPU extra:
+
+```powershell
+uv sync --locked --extra gpu
+```
 
 ## Použití přes MCP v Codexu
 

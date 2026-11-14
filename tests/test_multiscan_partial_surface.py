@@ -2,7 +2,6 @@ import math
 
 import numpy as np
 import pytest
-import torch
 from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
@@ -93,6 +92,7 @@ def test_sampling_preserves_enough_points_for_thin_surface_geometry():
 
 
 def test_cuda_voxel_sampler_preserves_input_points_and_surface_coverage():
+    torch = pytest.importorskip("torch")
     if not torch.cuda.is_available():
         pytest.skip("CUDA device unavailable")
     points = _sample_plate_with_features()

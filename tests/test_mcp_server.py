@@ -2,6 +2,7 @@
 from __future__ import annotations
 from pathlib import Path
 import json
+import os
 import pytest
 from conftest import ROOT, PLY
 from scan2cad_recovery.store import Store, ident
@@ -19,8 +20,12 @@ def test_mcp_server_explains_scan_first_agent_workflow():
     assert "project_read_reference_photo" in instructions
     assert "project_annotate_reference_photo" in instructions
     assert "project_list_photo_annotations" in instructions
+    assert "project_estimate_photo_camera_pose" in instructions
+    assert "project_photo_region_projection" in instructions
+    assert "inspect visible, occluded, and unknown regions" in instructions
+    assert "review-only camera pose" in instructions
     assert "never infer physical scale" in instructions
-    assert "do not analyze photos automatically" in instructions
+    assert "photo analysis stays explicit" in instructions
     assert "cad_repair_propose" in instructions
     assert "cad_rebuild" in instructions
     assert "preserve earlier candidates" in instructions
@@ -28,6 +33,33 @@ def test_mcp_server_explains_scan_first_agent_workflow():
     assert "needs_user_input is false" in instructions
     assert "cad_validate" in instructions
     assert "exact step artifact paths" in instructions
+
+
+def test_photo_region_projection_is_registered_and_callable_over_mcp_stdio(tmp_path):
+    import asyncio
+    from mcp import ClientSession
+    from mcp.client.stdio import StdioServerParameters, stdio_client
+
+    async def exercise_server():
+        params = StdioServerParameters(
+            command=str(ROOT / ".venv" / "Scripts" / "python.exe"),
+            args=["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(tmp_path / "mcp-data")],
+            cwd=ROOT,
+        )
+        async with stdio_client(params) as (read_stream, write_stream):
+            async with ClientSession(read_stream, write_stream) as session:
+                await session.initialize()
+                tools = await session.list_tools()
+                assert "project_photo_region_projection" in {tool.name for tool in tools.tools}
+                result = await session.call_tool(
+                    "project_photo_region_projection",
+                    {"project_id": "project-" + "0" * 24,
+                     "photo_id": "photo-" + "0" * 24, "expected_revision": 0},
+                )
+                assert not result.isError
+                assert "NOT_FOUND" in "".join(item.text for item in result.content if hasattr(item, "text"))
+
+    asyncio.run(exercise_server())
 
 
 def test_mcp_server_primes_trimesh_on_startup_thread(monkeypatch):
@@ -132,6 +164,73 @@ def test_scan_to_cad_uses_cpu_draft_when_smart_engine_lacks_torch(tmp_path, monk
     assert result['artifacts']['model.step']['path']
 
 
+def test_scan_to_cad_falls_back_to_reviewable_open_surface_when_cpu_solid_build_fails(tmp_path, monkeypatch):
+    import trimesh
+    from scan2cad_recovery import general_reconstruction
+
+    store = Store(tmp_path / 'cpu-open-surface-fallback-store')
+    monkeypatch.setattr(ms, '_store_instance', store)
+    source = tmp_path / 'open-scan.stl'
+    mesh = trimesh.creation.icosphere(subdivisions=1, radius=5.0)
+    mesh.update_faces(range(len(mesh.faces) - 1))
+    mesh.export(source)
+
+    def missing_torch_engine():
+        raise ModuleNotFoundError("No module named 'torch'", name='torch')
+
+    monkeypatch.setattr(ms, '_new_smart_gpu_engine', missing_torch_engine)
+    attempted = []
+
+    def failed_general_reconstruction(input_path, output_dir, *, scale_mm):
+        attempted.append((Path(input_path).read_bytes(), scale_mm))
+        raise general_reconstruction.GeneralReconstructionError('INVALID_CANDIDATE')
+
+    prepared = []
+
+    def prepare_open_review(raw, kind, scale_mm, output_dir):
+        prepared.append((raw, kind, scale_mm))
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / 'model.step').write_bytes(b'checked-open-surface-step')
+        (output_dir / 'model.stl').write_bytes(b'open-surface-stl')
+        (output_dir / 'model.cad.json').write_text(json.dumps({'family': 'GENERAL_ARBITRARY_BREP'}))
+        validation = {
+            'status': 'OPEN_SURFACE', 'candidate_kind': 'OPEN_SURFACE',
+            'surface_representation': 'TESSELLATED_AP242', 'solid_count': 0,
+            'volume_mm3': None, 'certified': False,
+            'unknown_regions': [{'status': 'UNKNOWN', 'reason': 'UNOBSERVED_SOURCE_SURFACE'}],
+        }
+        (output_dir / 'validation.json').write_text(json.dumps(validation))
+        return {
+            **validation,
+            'simplification_deviation': {'kind': 'SAMPLED_ESTIMATE', 'certified': False},
+            'simplification_face_budget': {'used': 20_000, 'maximum': 320_000},
+            'observed_open_boundaries': [{'status': 'OBSERVED_BOUNDARY'}],
+            'mesh_preprocessing': {'edge_topology_backend': 'cpu'},
+        }
+
+    monkeypatch.setattr(general_reconstruction, 'reconstruct_arbitrary_scan', failed_general_reconstruction)
+    monkeypatch.setattr(general_reconstruction, 'prepare_open_surface_draft', prepare_open_review)
+    monkeypatch.setattr(ms, 'cad_validate', lambda *_args: {
+        'status': 'OPEN_SURFACE', 'brep_valid': True, 'solids_count': 0,
+        'volume_mm3': None, 'unknown_regions': [{'status': 'UNKNOWN'}],
+    })
+
+    result = ms.scan_to_cad(
+        input_path=str(source), scale_mm_per_source_unit=1.0,
+        reference_id='Creality Ferret user-confirmed scale',
+    )
+
+    assert attempted and attempted[0][0] == source.read_bytes() and attempted[0][1] == 1.0
+    assert prepared == [(source.read_bytes(), 'stl', 1.0)]
+    assert result['status'] == 'REVIEW_REQUIRED', result
+    assert result['execution']['mode'] == 'CPU_OPEN_SURFACE_REVIEW_FALLBACK'
+    assert result['execution']['fallback_reason'] == 'GENERAL_RECONSTRUCTION_INVALID_CANDIDATE'
+    assert result['validation']['status'] == 'OPEN_SURFACE'
+    assert result['validation']['volume_mm3'] is None
+    assert result['unknown_regions'][0]['reason'] == 'UNOBSERVED_SOURCE_SURFACE'
+    assert result['artifacts']['model.step']['path']
+
+
 @pytest.mark.parametrize('tamper_before', [True, False])
 def test_scan_to_cad_uses_verified_source_snapshot(tmp_path, monkeypatch, tamper_before):
     import trimesh
@@ -196,7 +295,8 @@ def test_photo_annotation_tools_work_over_mcp_stdio(tmp_path):
 
     async def run():
         params = StdioServerParameters(command=sys.executable, args=[
-            '-m','scan2cad_recovery.mcp_server','--data-dir',str(tmp_path / 'photo-store')])
+            '-m','scan2cad_recovery.mcp_server','--data-dir',str(tmp_path / 'photo-store')],
+            env={"SCAN2CAD_ALLOWED_FILE_ROOTS": os.environ["SCAN2CAD_ALLOWED_FILE_ROOTS"]})
         async with stdio_client(params) as (reader, writer):
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
@@ -223,6 +323,79 @@ def test_photo_annotation_tools_work_over_mcp_stdio(tmp_path):
                 assert listed['status'] == 'OK'
                 assert listed['geometry_changed'] is False
                 assert listed['annotations'][0]['note'] == 'Přípravek'
+    anyio.run(run)
+
+
+def test_photo_camera_pose_estimation_works_over_mcp_stdio(tmp_path):
+    import anyio
+    import sys
+    from PIL import Image as PillowImage
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    photo = tmp_path / "camera-view.jpg"
+    PillowImage.new("RGB", (1280, 960), (20, 40, 60)).save(photo)
+    points = [
+        [-80, -60, -20], [-25, -55, 15], [35, -45, -10], [75, -30, 25],
+        [-65, 10, 35], [-15, 20, -25], [45, 15, 10], [85, 35, -15],
+        [-50, 65, -5], [5, 70, 30], [55, 60, -30], [95, 75, 20],
+    ]
+    ties = []
+    for x, y, z in points:
+        depth = z + 1200.0
+        ties.append({
+            "image_point": [(850.0 * x / depth + 640.0) / 1280,
+                            (830.0 * y / depth + 480.0) / 960],
+            "scan_point_mm": [float(x), float(y), float(z)],
+        })
+
+    async def run():
+        params = StdioServerParameters(command=sys.executable, args=[
+            '-m', 'scan2cad_recovery.mcp_server', '--data-dir', str(tmp_path / 'pose-store')],
+            env={"SCAN2CAD_ALLOWED_FILE_ROOTS": os.environ["SCAN2CAD_ALLOWED_FILE_ROOTS"]})
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                tools = {tool.name for tool in (await session.list_tools()).tools}
+                assert 'project_estimate_photo_camera_pose' in tools
+                assert 'project_photo_region_projection' in tools
+                imported = json.loads((await session.call_tool('scan_import', {
+                    'input_path': str(PLY), 'project_name': 'Photo pose MCP'})).content[0].text)
+                assert imported['project_id'] and imported['asset_id']
+                calibrated = json.loads((await session.call_tool('scan_set_scale', {
+                    'project_id': imported['project_id'], 'asset_id': imported['asset_id'],
+                    'expected_revision': imported['revision'], 'scale_mm_per_source_unit': 1.0,
+                    'reference_id': 'test confirmed millimetres', 'source_coordinate_unit': 'mm',
+                })).content[0].text)
+                assert calibrated['status'] == 'CALIBRATED'
+                photo_result = json.loads((await session.call_tool('project_add_reference_photo', {
+                    'project_id': imported['project_id'], 'input_path': str(photo),
+                    'expected_revision': calibrated['revision'],
+                })).content[0].text)
+                assert photo_result['status'] == 'ATTACHED'
+                annotated = json.loads((await session.call_tool('project_annotate_reference_photo', {
+                    'project_id': imported['project_id'], 'photo_id': photo_result['photo_id'],
+                    'expected_revision': photo_result['revision'], 'region_type': 'target_part',
+                    'polygon': [[0.1, 0.1], [0.9, 0.1], [0.5, 0.9]],
+                    'scan_correspondences': ties, 'asset_id': imported['asset_id'],
+                })).content[0].text)
+                assert annotated['status'] == 'ANNOTATED'
+                arguments = {
+                    'project_id': imported['project_id'], 'photo_id': photo_result['photo_id'],
+                    'expected_revision': annotated['revision'],
+                }
+                proposal = json.loads((await session.call_tool(
+                    'project_estimate_photo_camera_pose', arguments)).content[0].text)
+                assert proposal['status'] in {'READY_FOR_REVIEW', 'LOW_CONFIDENCE'}
+                assert proposal['asset_id'] == imported['asset_id']
+                assert proposal['geometry_changed'] is False
+                repeated = json.loads((await session.call_tool(
+                    'project_estimate_photo_camera_pose', arguments)).content[0].text)
+                assert repeated['status'] == proposal['status']
+                overlay = json.loads((await session.call_tool(
+                    'project_photo_region_projection', arguments)).content[0].text)
+                assert overlay['geometry_changed'] is False
+                assert overlay['candidate_created'] is False
     anyio.run(run)
 
 
@@ -706,19 +879,42 @@ def test_mcp_cad_tools(mcp_env):
     pid, aid, ws = mcp_env
     assert ms.cad_set_parameter(pid, "length", 90.0)["status"] == "NO_CANDIDATE"
     assert ms.cad_rebuild(pid)["status"] == "NEEDS_PARAMETERS"
+    params = {"length": 80, "width": 40, "thickness": 5, "hole_diameter": 5, "pitch_x": 50, "pitch_y": 24}
+    assert ms.cad_rebuild(pid, "FOUR_HOLE_PLATE", params)["status"] == "REVISION_REQUIRED"
+    store = ms.get_store()
+    with store.connect() as connection:
+        expected_revision = store.project(connection, pid)["revision"]
 
-    rebuilt_plate = ms.cad_rebuild(pid, "FOUR_HOLE_PLATE", {"length": 80, "width": 40, "thickness": 5, "hole_diameter": 5, "pitch_x": 50, "pitch_y": 24})
+    rebuilt_plate = ms.cad_rebuild(pid, "FOUR_HOLE_PLATE", params, expected_revision=expected_revision)
     assert rebuilt_plate["status"] == "BUILT", rebuilt_plate
     assert rebuilt_plate["volume_mm3"] > 10000
     assert rebuilt_plate["artifacts"]["model.step"]["path"]
 
-    param_res = ms.cad_set_parameter(pid, "length", 90.0)
-    assert param_res["status"] == "REBUILT"
+    assert ms.cad_set_parameter(pid, "length", 90.0)["status"] == "PROPOSAL_REQUIRED"
+    with store.connect() as connection:
+        expected_revision = store.project(connection, pid)["revision"]
+    param_res = ms.cad_set_parameter(
+        pid, "length", 90.0, candidate_id=rebuilt_plate["candidate_id"],
+        expected_revision=expected_revision,
+    )
+    assert param_res["status"] == "PROPOSAL"
     assert param_res["value"] == 90.0
-    assert param_res["candidate_id"] != rebuilt_plate["candidate_id"]
+    preview = ms.cad_change_preview(pid, param_res["proposal_id"], param_res["revision"])
+    assert preview["parameters"]["length"] == 90.0
+    confirmed = ms.cad_change_confirm(
+        pid, rebuilt_plate["candidate_id"], param_res["revision"],
+        param_res["proposal_id"], param_res["proposal_sha"], True,
+    )
+    assert confirmed["status"] == "CONFIRMED"
+    assert confirmed["candidate_id"] != rebuilt_plate["candidate_id"]
     assert ms.cad_set_parameter(pid, "length", -5.0)["status"] == "REJECTED"
 
-    rebuilt_sleeve = ms.cad_rebuild(pid, "COAXIAL_THROUGH_BORE_SLEEVE", {"outer_radius": 15, "bore_radius": 6, "height": 16})
+    with store.connect() as connection:
+        expected_revision = store.project(connection, pid)["revision"]
+    rebuilt_sleeve = ms.cad_rebuild(
+        pid, "COAXIAL_THROUGH_BORE_SLEEVE", {"outer_radius": 15, "bore_radius": 6, "height": 16},
+        expected_revision=expected_revision,
+    )
     assert rebuilt_sleeve["status"] == "BUILT"
     assert rebuilt_sleeve["volume_mm3"] > 9000
 
@@ -738,10 +934,14 @@ def test_mcp_candidate_exports_are_checked_and_candidate_bound(mcp_env):
     import zipfile
 
     pid, _, _ = mcp_env
+    store = ms.get_store()
+    with store.connect() as connection:
+        expected_revision = store.project(connection, pid)["revision"]
     built = ms.cad_rebuild(
         pid, "FOUR_HOLE_PLATE",
         {"length": 80, "width": 40, "thickness": 5,
          "hole_diameter": 5, "pitch_x": 50, "pitch_y": 24},
+        expected_revision=expected_revision,
     )
     assert built["status"] == "BUILT"
     cid = built["candidate_id"]
@@ -874,6 +1074,44 @@ def test_mcp_workflow_and_questions(mcp_env):
     assert ms.workflow_resume(pid)["status"] == "RUNNING"
     assert ms.workflow_cancel(pid)["status"] == "CANCELLED"
     assert ms.workflow_get_status(pid)["workflows"][0]["status"] == "CANCELLED"
+
+
+def test_scale_question_rejects_weak_answers_without_resuming(mcp_env):
+    pid, aid, _ = mcp_env
+    store = ms.get_store()
+    with store.transaction() as c:
+        c.execute("DELETE FROM calibrations WHERE project_id=? AND asset_id=?", (pid, aid))
+        workflow_id = f"wf-scale-question-{aid}"
+        c.execute(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (workflow_id, pid, "REVERSE_ENGINEERING", "WAITING_FOR_INPUT", "ASK_USER", "{}", "now", "now"),
+        )
+    question = ms.question_get_pending(pid, aid)["pending_questions"][0]
+    with store.transaction() as c:
+        c.execute("UPDATE questions SET workflow_id=? WHERE id=?", (workflow_id, question["id"]))
+    with store.connect() as c:
+        before = c.execute("SELECT revision FROM projects WHERE id=?", (pid,)).fetchone()["revision"]
+
+    for answer in (
+        "{}",
+        '{"scale_mm_per_source_unit":0,"reference_id":"gauge"}',
+        '{"scale_mm_per_source_unit":-1,"reference_id":"gauge"}',
+        '{"scale_mm_per_source_unit":1,"reference_id":"  "}',
+        '{"scale_mm_per_source_unit":1e999,"reference_id":"gauge"}',
+    ):
+        result = ms.question_resolve(pid, question["id"], answer)
+        assert result["status"] == "INVALID_ANSWER"
+        assert ms.scan_assess(pid, aid)["needs_user_input"] is True
+        with store.connect() as c:
+            workflow = c.execute("SELECT status FROM workflows WHERE id=?", (workflow_id,)).fetchone()
+        assert workflow["status"] == "WAITING_FOR_INPUT"
+
+    pending = ms.question_get_pending(pid, aid)["pending_questions"]
+    assert [item["id"] for item in pending] == [question["id"]]
+    with store.connect() as c:
+        after = c.execute("SELECT revision FROM projects WHERE id=?", (pid,)).fetchone()["revision"]
+    assert after == before
 
 
 def test_mcp_workflow_status_bounds_saved_preview_without_losing_review_state(mcp_env):
@@ -1061,21 +1299,26 @@ def test_agent_verify_cli_is_read_only(tmp_path):
 
 def test_mcp_copilot_returns_candidate_bound_proposal_without_building(mcp_env):
     pid, _, _ = mcp_env
+    store = ms.get_store()
+    with store.connect() as connection:
+        expected_revision = store.project(connection, pid)["revision"]
     built = ms.cad_rebuild(
         pid, "FOUR_HOLE_PLATE",
         {"length": 80, "width": 40, "thickness": 5,
          "hole_diameter": 5, "pitch_x": 50, "pitch_y": 24},
+        expected_revision=expected_revision,
     )
     assert built["status"] == "BUILT"
     candidate_id = built["candidate_id"]
-    store = ms.get_store()
     with store.connect() as connection:
         before = connection.execute(
             "SELECT count(*) FROM artifacts WHERE project_id=?", (pid,)
         ).fetchone()[0]
+        expected_revision = store.project(connection, pid)["revision"]
 
     proposal = ms.cad_copilot_propose(
-        pid, candidate_id, "Zvětši tloušťku tělesa o 2 mm"
+        pid, candidate_id, "Zvětši tloušťku tělesa o 2 mm",
+        expected_revision=expected_revision,
     )
 
     assert proposal["status"] == "PROPOSAL"
@@ -1103,6 +1346,35 @@ def test_mcp_cad_repair_propose_is_safe_and_does_not_build(mcp_env):
     assert missing["status"] == "NEEDS_USER_INPUT"
     assert "width" in missing["missing_parameters"]
     assert missing["repaired_parameters"] == {"length": 80.0}
+
+
+def test_candidate_parameter_reads_reject_tampered_artifact(mcp_env, tmp_path):
+    pid, _, _ = mcp_env
+    store = ms.get_store()
+    candidate_id = "cad-" + "a" * 24
+    relative = f"cad/{candidate_id}/model.cad.json"
+    staged = tmp_path / "model.cad.json"
+    staged.write_text(json.dumps({"family": "FOUR_HOLE_PLATE", "parameters": {"length": 80.0}}))
+    digest = store.publish(pid, relative, staged)
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+            (ident("artifact"), pid, candidate_id, "model.cad.json", relative, digest, ms.utc()),
+        )
+    with store.connect() as connection:
+        before = connection.execute(
+            "SELECT count(*) FROM artifacts WHERE project_id=?", (pid,)
+        ).fetchone()[0]
+
+    assert ms.cad_get_parameters(pid, candidate_id)["parameters"]["length"] == 80.0
+    store.path(pid, relative).write_text(json.dumps({"family": "FOUR_HOLE_PLATE", "parameters": {"length": 90.0}}))
+    assert ms.cad_get_parameters(pid, candidate_id)["status"] == "CORRUPT_CANDIDATE"
+    assert ms.cad_copilot_propose(pid, candidate_id, "Zvětši délku")["status"] == "CORRUPT_CANDIDATE"
+    with store.connect() as connection:
+        expected_revision = store.project(connection, pid)["revision"]
+    assert ms.cad_set_parameter(
+        pid, "length", 90.0, candidate_id=candidate_id, expected_revision=expected_revision
+    )["status"] == "CORRUPT_CANDIDATE"
 
     proposed = ms.cad_repair_propose(
         "PLATE_FOUR_HOLES",
@@ -1197,7 +1469,7 @@ def test_freeform_draft_available_over_mcp_stdio(tmp_path):
     async def run():
         params = StdioServerParameters(command=sys.executable, args=[
             "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(tmp_path / "stdio-store")
-        ])
+        ], env={"SCAN2CAD_ALLOWED_FILE_ROOTS": os.environ["SCAN2CAD_ALLOWED_FILE_ROOTS"]})
         async with stdio_client(params) as (reader, writer):
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
@@ -1283,7 +1555,7 @@ def test_mcp_stdio_imports_registers_reviews_and_confirms_multiple_scans(tmp_pat
     async def flow():
         params = StdioServerParameters(command=sys.executable, args=[
             "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(workspace)
-        ])
+        ], env={"SCAN2CAD_ALLOWED_FILE_ROOTS": os.environ["SCAN2CAD_ALLOWED_FILE_ROOTS"]})
         async with stdio_client(params) as (reader, writer):
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
@@ -1416,19 +1688,21 @@ def test_smart_gpu_stage_timings_are_available_over_mcp_stdio(tmp_path):
 
     mesh = trimesh.creation.icosphere(subdivisions=1, radius=5.0)
     mesh.update_faces(range(len(mesh.faces) - 1))
-    source = tmp_path / "open-scan.stl"
+    data_dir = tmp_path / "store"
+    data_dir.mkdir()
+    source = data_dir / "open-scan.stl"
     mesh.export(source)
 
     async def run():
         params = StdioServerParameters(command=sys.executable, args=[
-            "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(tmp_path / "store")
+            "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_dir)
         ])
         async with stdio_client(params) as (reader, writer):
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 response = await session.call_tool("smart_gpu_reconstruct_scan", {
                     "input_path": str(source),
-                    "output_dir": str(tmp_path / "candidate"),
+                    "output_dir": str(data_dir / "candidate"),
                     "scale_mm": 1.0,
                     "enable_design_intent": False,
                 })
@@ -1437,5 +1711,125 @@ def test_smart_gpu_stage_timings_are_available_over_mcp_stdio(tmp_path):
                 assert result["status"] == "OPEN_SURFACE_DRAFT"
                 assert result["stage_timings_seconds"]["total"] > 0
                 assert result["mesh_preprocessing"]["vertex_deduplication_backend"] in {"cpu", "cuda"}
+
+    anyio.run(run)
+
+
+def test_scan_share_scale_requires_confirmation_and_records_source_provenance(tmp_path):
+    ms._data_dir = tmp_path / "shared-scale-store"
+    ms._store_instance = Store(ms._data_dir)
+    imported = ms.scan_import(input_path=str(PLY), project_name="Shared scale")
+    assert imported["status"] == "IMPORTED"
+    project_id = imported["project_id"]
+    source_asset_id = imported["asset_id"]
+
+    direct = ms.scan_set_scale(
+        project_id=project_id,
+        asset_id=source_asset_id,
+        expected_revision=1,
+        scale_mm_per_source_unit=1.0,
+        reference_id="measured fixture reference",
+    )
+    assert direct["status"] == "CALIBRATED"
+    target = ms.project_add_scan(project_id=project_id, input_path=str(PLY), expected_revision=2)
+    assert target["status"] == "IMPORTED"
+    target_asset_id = target["asset_id"]
+
+    unconfirmed = ms.scan_share_scale(
+        project_id=project_id,
+        source_asset_id=source_asset_id,
+        target_asset_ids=[target_asset_id],
+        expected_revision=3,
+        confirmed=False,
+    )
+    assert unconfirmed["status"] == "SHARED_SCALE_CONFIRMATION_REQUIRED"
+    with ms.get_store().connect() as connection:
+        assert connection.execute(
+            "SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?",
+            (project_id, target_asset_id),
+        ).fetchone() is None
+
+    shared = ms.scan_share_scale(
+        project_id=project_id,
+        source_asset_id=source_asset_id,
+        target_asset_ids=[target_asset_id],
+        expected_revision=3,
+        confirmed=True,
+    )
+    assert shared == {
+        "status": "USER_CONFIRMED",
+        "revision": 4,
+        "scale_mm_per_source_unit": 1.0,
+        "reference_id": "measured fixture reference",
+        "method": "USER_CONFIRMED_SAME_SCALE_AS",
+        "source_asset_id": source_asset_id,
+        "target_asset_ids": [target_asset_id],
+    }
+    with ms.get_store().connect() as connection:
+        row = connection.execute(
+            "SELECT scale,reference_id,evidence_json FROM calibrations WHERE project_id=? AND asset_id=?",
+            (project_id, target_asset_id),
+        ).fetchone()
+    evidence = json.loads(row["evidence_json"])
+    assert row["scale"] == 1.0
+    assert row["reference_id"] == "measured fixture reference"
+    assert evidence["method"] == "USER_CONFIRMED_SAME_SCALE_AS"
+    assert evidence["same_scale_as_asset_id"] == source_asset_id
+
+
+def test_scan_share_scale_is_available_over_mcp_stdio(tmp_path):
+    import anyio
+    import sys
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+    data_dir = tmp_path / "mcp-shared-scale"
+    data_dir.mkdir()
+    source_path = data_dir / "source.ply"
+    source_path.write_bytes(PLY.read_bytes())
+
+    async def run():
+        params = StdioServerParameters(command=sys.executable, args=[
+            "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_dir)
+        ])
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                imported = await session.call_tool("scan_import", {
+                    "input_path": str(source_path),
+                    "project_name": "Shared scale MCP",
+                })
+                assert not imported.isError
+                project = json.loads(imported.content[0].text)
+                assert "project_id" in project, project
+
+                direct = await session.call_tool("scan_set_scale", {
+                    "project_id": project["project_id"],
+                    "asset_id": project["asset_id"],
+                    "expected_revision": 1,
+                    "scale_mm_per_source_unit": 1.0,
+                    "reference_id": "measured fixture reference",
+                })
+                assert json.loads(direct.content[0].text)["status"] == "CALIBRATED"
+
+                target = await session.call_tool("project_add_scan", {
+                    "project_id": project["project_id"],
+                    "input_path": str(source_path),
+                    "expected_revision": 2,
+                })
+                target_result = json.loads(target.content[0].text)
+                assert target_result["status"] == "IMPORTED"
+
+                shared = await session.call_tool("scan_share_scale", {
+                    "project_id": project["project_id"],
+                    "source_asset_id": project["asset_id"],
+                    "target_asset_ids": [target_result["asset_id"]],
+                    "expected_revision": 3,
+                    "confirmed": True,
+                })
+                assert not shared.isError
+                result = json.loads(shared.content[0].text)
+                assert result["status"] == "USER_CONFIRMED"
+                assert result["method"] == "USER_CONFIRMED_SAME_SCALE_AS"
+                assert result["scale_mm_per_source_unit"] == 1.0
 
     anyio.run(run)

@@ -2,7 +2,9 @@
 
 **Autoritativní dokumenty:** `docs/MASTER_SPEC_v10_UNCHANGED.md` (Specifikace v10.0), `docs/IMPLEMENTATION_PLAN_UNCHANGED.md` (Plán W1–W8)  
 **Datum:** 7. listopadu 2026  
-**Aktuální stav:** Všechny softwarové, distribuční, AI a fyzické položky dokončeny a ověřeny (250 testů PASS, 15/15 akceptovaných fyzických skenů, Release Gate: `RELEASED` s kódem 0).
+**Historický snapshot (2026-11-07):** Původní matice tvrdila dokončení všech softwarových, distribučních, AI a fyzických položek (250 testů PASS, 15/15 fyzických skenů, `RELEASED`). Tato čísla nejsou aktuální acceptance důkaz a stavové štítky v tabulce níže je nutné znovu ověřit proti současnému kódu a testům.
+
+**Aktuální ověřený release stav (2026-11-13):** `NOT_RELEASED`; nezávisle ověřená fyzická akceptace `0/15`. Clean Windows instalace a živé browser/MCP workflow nebyly v tomto auditu ověřeny. Aktuální evidence: [`docs/RELEASE_EVIDENCE.md`](RELEASE_EVIDENCE.md). Tato historická matice zatím nepokrývá požadavky S2C-001–139 z detailního uživatelského plánu.
 
 ---
 
@@ -23,8 +25,8 @@
 | **REQ-11** | §32–33 AI a OpenCode | Lokální LLM podpora, GGUF import, SHA-256 hash, ConPTY pseudo-terminál | **DOKONČENO** | `model_manager.py`, `conpty_terminal.py`, RTX 5070 Ti | `test_model_manager.py`, `test_conpty_terminal.py` |
 | **REQ-12** | §34 GUI | WebGL2 3D prohlížeč skenu a CADu, obousměrná synchronizace parametrů | **DOKONČENO** | `web/index.html`, `web/viewer.js`, `web/app.js` | `test_ai_browser_gui.py` (Playwright E2E) |
 | **REQ-13** | §35 Design Around | DA-001 (ochranný kryt s assembly sweep), DA-002 (montážní adaptér) | **DOKONČENO** | `design_around.py`, `design_worker.py`, `design_api.py` | `test_design_around.py` (14 testů) |
-| **REQ-14** | §37 Windows distribuce | Tauri 2 desktop shell, instalační balíček `Scan2CAD_Studio_Setup.exe`, licence | **DOKONČENO** | `src-tauri/`, `scripts/build_windows_dist.ps1`, `docs/LICENSE_INVENTORY.md` | `test_standalone_distribution.py`, `test_windows_packaging.py` |
-| **REQ-15** | §38–41 Metrologie | 15 fyzických skenů a CMM měření, porovnání s tolerancemi §38, release gate | **DOKONČENO** | `acceptance_validator.py`, `evidence/physical_scans/` | `test_acceptance_scans.py` (17 testů), Release Gate `RELEASED` |
+| **REQ-14** | §37 Windows distribuce | Pravdivě verzovaný desktop shell, ověřený instalátor a čistá instalace | **ČÁSTEČNĚ HOTOVO / BLOCKED** | `Cargo.lock` řeší Tauri 1.8.3; zdroj předává dynamický port a čeká na ověřený health/token handshake; build, restart diagnostika a Windows VM akceptace chybí | `test_windows_packaging.py` má izolované testy payloadu; živá distribuce neověřena |
+| **REQ-15** | §38–41 Metrologie | 15 fyzických skenů a CMM měření, porovnání s tolerancemi §38, release gate | **BLOCKED** | `acceptance_validator.py`, `docs/RELEASE_EVIDENCE.md`; nezávislé fyzické důkazy chybí | `test_acceptance_scans.py`; aktuální gate `NOT_RELEASED` |
 
 ---
 

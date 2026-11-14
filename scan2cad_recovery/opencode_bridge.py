@@ -6,6 +6,7 @@ and validates executable presence, permissions, and tool contracts.
 from __future__ import annotations
 import argparse, json, os, platform, shutil, subprocess, sys, tempfile
 from pathlib import Path
+from .data_paths import default_data_dir
 
 
 def find_opencode() -> str | None:
@@ -65,7 +66,7 @@ def _write_config_entry(path: Path, section: tuple[str, ...], entry: dict) -> No
 
 def ensure_opencode_mcp_registered(workspace_root: Path, data_dir: Path | None = None) -> dict:
     """Write a project-local proposal; do not change global configuration."""
-    data_path = (data_dir or (workspace_root / ".local-workspace")).resolve()
+    data_path = (data_dir or default_data_dir()).resolve()
     python_exe = sys.executable
 
     mcp_config = {
@@ -114,7 +115,7 @@ def verify_opencode_integration(workspace_root: Path) -> dict:
 
 def ensure_antigravity_mcp_registered(workspace_root: Path, data_dir: Path | None = None) -> dict:
     """Register scan2cad MCP server for Google Antigravity / Gemini."""
-    data_path = (data_dir or (workspace_root / ".local-workspace")).resolve()
+    data_path = (data_dir or default_data_dir()).resolve()
     python_exe = sys.executable
 
     mcp_entry = {

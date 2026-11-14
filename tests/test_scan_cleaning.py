@@ -9,7 +9,209 @@ from scan2cad_recovery.scan_cleaning import (
     propose_fixture_removal,
     propose_mirror_completion,
     propose_rotational_symmetry,
+    propose_statistical_outlier_removal,
+    protected_point_mask,
 )
+
+
+def test_statistical_outlier_proposal_is_review_only_and_preserves_thin_detail_mask():
+    rng = np.random.default_rng(906)
+    body = rng.normal(0.0, 0.25, (160, 3))
+    thin_detail = np.array([[4.0, 0.0, z] for z in np.linspace(-0.3, 0.3, 5)])
+    outlier = np.array([[30.0, 30.0, 30.0]])
+    points = np.vstack([body, thin_detail, outlier])
+    source = points.copy()
+    protected = np.zeros(len(points), dtype=bool)
+    protected[len(body):len(body) + len(thin_detail)] = True
+
+    result = propose_statistical_outlier_removal(
+        points, nb_neighbors=12, std_ratio=1.5, protected_mask=protected,
+    )
+
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["candidate_created"] is False
+    assert result["source_unchanged"] is True
+    assert result["removed_indices"] == [len(points) - 1]
+    assert np.array_equal(points, source)
+    assert len(result["removed_preview"]) == 1
+    assert result["display_points"]
+    assert all(np.linalg.norm(point) < 10 for point in result["display_points"])
+
+
+def test_statistical_outlier_proposal_rejects_bad_protection_mask():
+    with pytest.raises(ValueError, match="OUTLIER_FILTER_PROTECTED_MASK_INVALID"):
+        propose_statistical_outlier_removal(
+            np.zeros((8, 3)), nb_neighbors=3, protected_mask=np.zeros(7, dtype=bool),
+        )
+
+
+def test_protected_point_mask_applies_keep_brush_in_source_coordinates():
+    points = np.array([
+        [0.0, 0.0, 0.0], [0.9, 0.0, 0.0], [1.1, 0.0, 0.0],
+        [2.0, 0.0, 0.0], [3.0, 0.0, 0.0], [4.0, 0.0, 0.0],
+    ])
+
+    mask = protected_point_mask(points, [{"center": [0, 0, 0], "radius": 1.0}])
+
+    assert mask.tolist() == [True, True, False, False, False, False]
+
+
+def test_protected_point_mask_rejects_malformed_keep_brush():
+    with pytest.raises(ValueError, match="INVALID_PROTECTED_REGION"):
+        protected_point_mask(np.zeros((3, 3)), [{"center": [0, 0], "radius": 1.0}])
+
+
+def test_statistical_outlier_preview_binds_source_and_project_revision(tmp_path, monkeypatch):
+    from scan2cad_recovery.store import Store
+    import scan2cad_recovery.mcp_server as mcp_server
+
+    rng = np.random.default_rng(906)
+    points = np.vstack([rng.normal(0.0, 0.25, (160, 3)), [[30.0, 30.0, 30.0]]])
+    store = Store(tmp_path / "outlier-preview")
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
+            ("project-outliers", "Outlier preview", 1, "now"),
+        )
+    asset = {"id": "asset-outliers", "sha256": "source-hash"}
+    monkeypatch.setattr(mcp_server, "_cleaning_asset", lambda *_args, **_kwargs: (asset, 1.0, points.copy()))
+
+    result = mcp_server._statistical_outlier_preview_impl(
+        store, "project-outliers", "asset-outliers", 1, nb_neighbors=12, std_ratio=1.5,
+    )
+
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["candidate_created"] is False
+    assert result["asset_sha256"] == asset["sha256"]
+    assert result["revision"] == 2
+    assert result["workflow_id"]
+    assert result["removed_preview"] == [{"index": len(points) - 1, "point": [30.0, 30.0, 30.0]}]
+    with store.connect() as connection:
+        assert connection.execute("SELECT revision FROM projects WHERE id=?", ("project-outliers",)).fetchone()[0] == 2
+
+
+def test_statistical_outlier_preview_applies_keep_brush_to_outlier_points(tmp_path, monkeypatch):
+    from scan2cad_recovery.store import Store
+    import scan2cad_recovery.mcp_server as mcp_server
+
+    rng = np.random.default_rng(906)
+    outlier = np.array([[30.0, 30.0, 30.0]])
+    points = np.vstack([rng.normal(0.0, 0.25, (160, 3)), outlier])
+    store = Store(tmp_path / "outlier-keep-brush")
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
+            ("project-keep-brush", "Outlier keep brush", 1, "now"),
+        )
+    asset = {"id": "asset-keep-brush", "sha256": "source-hash"}
+    monkeypatch.setattr(mcp_server, "_cleaning_asset", lambda *_args, **_kwargs: (asset, 1.0, points.copy()))
+
+    result = mcp_server._statistical_outlier_preview_impl(
+        store, "project-keep-brush", "asset-keep-brush", 1,
+        nb_neighbors=12, std_ratio=1.5,
+        protected_regions=[{"center": [30.0, 30.0, 30.0], "radius": 0.5}],
+    )
+
+    assert result["status"] == "NEEDS_REVIEW"
+    assert result["reason"] == "NO_OUTLIERS_DETECTED"
+    assert result["removed_count"] == 0
+    assert result["protected_point_count"] == 1
+    assert result["candidate_created"] is False
+
+
+def test_confirmed_outlier_cleaning_creates_new_source_and_preserves_original(tmp_path):
+    import hashlib
+    import json
+    from scan2cad_recovery.importers import load_scan, write_binary_ply
+    from scan2cad_recovery.store import Store, ident
+    import scan2cad_recovery.mcp_server as mcp_server
+
+    rng = np.random.default_rng(906)
+    source_points = np.vstack([
+        rng.normal(0.0, 0.25, (160, 3)),
+        [[30.0, 30.0, 30.0], [-30.0, -30.0, -30.0]],
+    ])
+    store = Store(tmp_path / "confirmed-outlier")
+    project_id, asset_id = ident("project"), ident("asset")
+    input_path = tmp_path / "original.ply"
+    write_binary_ply(input_path, source_points)
+    source_bytes = input_path.read_bytes()
+    source_digest = hashlib.sha256(source_bytes).hexdigest()
+    source_relative = f"raw/{asset_id}.ply"
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
+            (project_id, "Confirmed outlier", 1, "now"),
+        )
+        published_digest = store.publish(project_id, source_relative, source_bytes)
+        connection.execute(
+            "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
+            (asset_id, project_id, "ply", source_relative, published_digest, "original.ply", "now"),
+        )
+        connection.execute(
+            "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
+            (asset_id, project_id, 0.25, "known gauge", "now",
+             json.dumps({"method": "USER_CONFIRMED_REFERENCE", "scale_mm_per_source_unit": 0.25})),
+        )
+
+    preview = mcp_server._statistical_outlier_preview_impl(
+        store, project_id, asset_id, 1, nb_neighbors=12, std_ratio=1.5,
+        protected_regions=[{"center": [7.5, 7.5, 7.5], "radius": 0.5}],
+    )
+    assert preview["status"] == "REVIEW_REQUIRED"
+    assert preview["revision"] == 2
+    assert preview["workflow_id"]
+    assert preview["protected_point_count"] == 1
+    assert preview["removed_preview"] == [{"index": len(source_points) - 1, "point": [-7.5, -7.5, -7.5]}]
+    invalid_retention = mcp_server._scan_cleaning_confirm_impl(
+        store, project_id, preview["workflow_id"], preview["revision"], True,
+        retained_indices=[0], proposal_sha256=preview["proposal_sha256"],
+    )
+    assert invalid_retention["status"] == "INVALID_MASK_EDIT"
+    empty_removal = mcp_server._scan_cleaning_confirm_impl(
+        store, project_id, preview["workflow_id"], preview["revision"], True,
+        retained_indices=[len(source_points) - 1], proposal_sha256=preview["proposal_sha256"],
+    )
+    assert empty_removal["status"] == "NEEDS_REVIEW"
+    assert empty_removal["reason"] == "EMPTY_REMOVAL_MASK"
+
+    confirmed = mcp_server._scan_cleaning_confirm_impl(
+        store, project_id, preview["workflow_id"], preview["revision"], True,
+        proposal_sha256=preview["proposal_sha256"],
+    )
+
+    assert confirmed["status"] == "DERIVED_SOURCE_CREATED"
+    assert confirmed["candidate_created"] is False
+    assert confirmed["source_asset_id"] == asset_id
+    assert confirmed["removed_count"] == 1
+    assert confirmed["revision"] == 3
+    assert store.read_checked(project_id, source_relative, source_digest) == source_bytes
+    derived_asset = store.read_checked(project_id, confirmed["relative_path"], confirmed["sha256"])
+    derived_path = tmp_path / "derived.ply"
+    derived_path.write_bytes(derived_asset)
+    derived_points = load_scan(derived_path, "ply")
+    assert np.any(np.all(np.isclose(derived_points, [30.0, 30.0, 30.0]), axis=1))
+    assert not np.any(np.all(np.isclose(derived_points, [-30.0, -30.0, -30.0]), axis=1))
+    with store.connect() as connection:
+        calibration = connection.execute(
+            "SELECT scale,reference_id,evidence_json FROM calibrations WHERE asset_id=?",
+            (confirmed["derived_asset_id"],),
+        ).fetchone()
+    assert calibration["scale"] == 0.25
+    assert calibration["reference_id"] == "known gauge"
+    derived_evidence = json.loads(calibration["evidence_json"])
+    assert derived_evidence["method"] == "DERIVED_CLEANING"
+    assert derived_evidence["source_asset_id"] == asset_id
+    assert derived_evidence["proposal_sha256"] == preview["proposal_sha256"]
+    derived_path = tmp_path / "derived.ply"
+    derived_path.write_bytes(derived_asset)
+    assert len(load_scan(derived_path, "ply")) == len(source_points) - 1
+    replayed = mcp_server._scan_cleaning_confirm_impl(
+        store, project_id, preview["workflow_id"], confirmed["revision"], True,
+        proposal_sha256=preview["proposal_sha256"],
+    )
+    assert replayed["status"] == "ALREADY_BUILT"
+    assert replayed["asset_id"] == confirmed["derived_asset_id"]
 
 
 def test_fixture_nearest_matches_exact_distances_for_large_cloud():

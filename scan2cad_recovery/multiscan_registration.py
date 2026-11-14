@@ -11,11 +11,16 @@ import math
 
 import numpy as np
 from scipy.spatial import cKDTree
+from .gpu_runtime import cuda_is_usable
 
 
 MAX_REGISTRATION_POINTS = 1200
 MIN_REGISTRATION_POINTS = 40
 MIN_GPU_VOXEL_POINTS = 250_000
+INITIAL_SEARCH_GATE_FRACTION = 0.10
+MUTUAL_CORRESPONDENCE_TOLERANCE_FRACTION = 0.02
+MIN_ACCEPTED_OVERLAP_FRACTION = 0.20
+MAX_ACCEPTED_RMS_FRACTION = 0.008
 logger = logging.getLogger(__name__)
 
 
@@ -29,8 +34,9 @@ def _points(value) -> np.ndarray:
         raise ValueError("INSUFFICIENT_GEOMETRY")
     if len(points) > MAX_REGISTRATION_POINTS:
         if len(points) <= MAX_REGISTRATION_POINTS * 2:
-            indices = np.linspace(0, len(points) - 1, MAX_REGISTRATION_POINTS, dtype=np.int64)
-            points = points[indices]
+            # The points may already be lexicographically sorted by unique();
+            # uniform index steps then follow file ordering rather than shape.
+            points = _farthest_point_sample(points, MAX_REGISTRATION_POINTS)
         else:
             minimum = points.min(axis=0)
             diagonal = float(np.linalg.norm(np.ptp(points, axis=0)))
@@ -78,7 +84,7 @@ def _voxel_grid_representatives(
         try:
             import torch
 
-            if torch.cuda.is_available():
+            if cuda_is_usable(torch):
                 normalized = np.ascontiguousarray((points - minimum) / diagonal, dtype=np.float32)
                 cloud = torch.from_numpy(normalized).to("cuda")
                 coords = torch.floor(cloud * cells_per_axis).to(torch.int32)
@@ -152,7 +158,9 @@ def _refine(reference: np.ndarray, moving: np.ndarray, rotation: np.ndarray,
         if len(matched) < MIN_REGISTRATION_POINTS:
             break
         if len(matched) > MIN_REGISTRATION_POINTS:
-            cutoff = np.quantile(distances[matched], 0.8)
+            # Keep most gated correspondences: aggressive trimming biases ICP
+            # when partial views have uneven point density.
+            cutoff = np.quantile(distances[matched], 0.9)
             matched = matched[distances[matched] <= cutoff]
         rotation, translation = _rigid_fit(moving[matched], reference[nearest[matched]])
     return rotation, translation
@@ -192,7 +200,7 @@ def propose_pairwise_alignment(reference_points, moving_points) -> dict:
             return {"status": "NEEDS_REVIEW", "reason": "AMBIGUOUS_ALIGNMENT", "matrix": None,
                     "scale_applied": False, "confidence": 0.0,
                     "detail": "GEOMETRY_HAS_NO_STABLE_PRINCIPAL_ORIENTATION"}
-    gate = max(diagonal * 0.10, 1e-5)
+    gate = max(diagonal * INITIAL_SEARCH_GATE_FRACTION, 1e-5)
     hypotheses = []
     for initial_rotation in _initial_rotations(reference_axes, moving_axes):
         initial_translation = reference_center - initial_rotation @ moving_center
@@ -202,7 +210,7 @@ def propose_pairwise_alignment(reference_points, moving_points) -> dict:
         moving_tree = cKDTree(transformed)
         to_ref, ref_nearest = ref_tree.query(transformed, k=1, workers=1)
         to_moving, moving_nearest = moving_tree.query(reference, k=1, workers=1)
-        tolerance = max(diagonal * 0.02, 1e-5)
+        tolerance = max(diagonal * MUTUAL_CORRESPONDENCE_TOLERANCE_FRACTION, 1e-5)
         reference_indices = np.arange(len(reference))
         mutual = ref_nearest[moving_nearest] == reference_indices
         mutual &= to_moving <= tolerance
@@ -216,13 +224,34 @@ def propose_pairwise_alignment(reference_points, moving_points) -> dict:
         reference_fraction = float(np.count_nonzero(inlier) / max(len(reference), 1))
         overlap = min(moving_fraction, reference_fraction)
         rms = float(np.sqrt(np.mean(residual_values ** 2))) if len(residual_values) else float("inf")
+        similarity_scale = None
+        similarity_residual_fraction = None
+        if np.count_nonzero(inlier) >= MIN_REGISTRATION_POINTS:
+            moving_matches = transformed[mutual_moving_indices[inlier]]
+            reference_matches = reference[mutual_reference_indices[inlier]]
+            moving_centered = moving_matches - moving_matches.mean(axis=0)
+            reference_centered = reference_matches - reference_matches.mean(axis=0)
+            denominator = float(np.einsum("ij,ij->", moving_centered, moving_centered))
+            if math.isfinite(denominator) and denominator > 1e-12:
+                similarity_scale = float(
+                    np.einsum("ij,ij->", moving_centered, reference_centered) / denominator
+                )
+                similarity_residual = reference_centered - similarity_scale * moving_centered
+                similarity_residual_fraction = float(
+                    np.sqrt(np.mean(np.sum(similarity_residual ** 2, axis=1))) / diagonal
+                )
+                if not math.isfinite(similarity_scale) or not math.isfinite(similarity_residual_fraction):
+                    similarity_scale = None
+                    similarity_residual_fraction = None
         matrix = np.eye(4)
         matrix[:3, :3] = rotation
         matrix[:3, 3] = translation
         score = overlap - (rms / diagonal if math.isfinite(rms) else 1.0)
         if not any(_same_pose(matrix, item["matrix"], diagonal) for item in hypotheses):
             hypotheses.append({"matrix": matrix, "overlap": overlap, "rms": rms, "score": score,
-                               "moving_fraction": moving_fraction, "reference_fraction": reference_fraction})
+                               "moving_fraction": moving_fraction, "reference_fraction": reference_fraction,
+                               "similarity_scale": similarity_scale,
+                               "similarity_residual_fraction": similarity_residual_fraction})
 
     if not hypotheses:
         return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "matrix": None,
@@ -230,11 +259,21 @@ def propose_pairwise_alignment(reference_points, moving_points) -> dict:
     hypotheses.sort(key=lambda item: item["score"], reverse=True)
     best = hypotheses[0]
     second = hypotheses[1] if len(hypotheses) > 1 else None
-    if best["overlap"] < 0.20:
+    if best["overlap"] < MIN_ACCEPTED_OVERLAP_FRACTION:
         return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "matrix": None,
                 "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
                 "scale_applied": False, "confidence": 0.0}
-    if not math.isfinite(best["rms"]) or best["rms"] > diagonal * 0.008:
+    scale = best["similarity_scale"]
+    scale_residual = best["similarity_residual_fraction"]
+    if (scale is not None and scale_residual is not None
+            and abs(scale - 1.0) > 0.005 and scale_residual <= 0.003):
+        return {"status": "NEEDS_REVIEW", "reason": "SCALE_CONFLICT", "matrix": None,
+                "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
+                "estimated_similarity_scale": scale,
+                "similarity_residual_fraction": scale_residual,
+                "scale_applied": False, "confidence": 0.0,
+                "detail": "INDEPENDENT_CANONICAL_MM_GEOMETRY_SUGGESTS_SCALE_MISMATCH"}
+    if not math.isfinite(best["rms"]) or best["rms"] > diagonal * MAX_ACCEPTED_RMS_FRACTION:
         return {"status": "NEEDS_REVIEW", "reason": "ALIGNMENT_RESIDUAL_HIGH", "matrix": None,
                 "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
                 "scale_applied": False, "confidence": 0.0,

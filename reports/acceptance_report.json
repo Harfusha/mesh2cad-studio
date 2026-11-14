@@ -573,5 +573,8 @@
       },
       "accepted": true
     }
-  ]
+  ],
+  "dataset_class": "synthetic",
+  "physical_evidence_status": "UNVERIFIED",
+  "interpretation": "ACCEPTED denotes geometric regression against synthetic reference values only; it does not establish independent physical metrology."
 }

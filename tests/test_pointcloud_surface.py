@@ -5,7 +5,6 @@ import json
 import numpy as np
 import pytest
 import trimesh
-import torch
 
 from scan2cad_recovery.pointcloud_surface import (
     PointCloudSurfaceError,
@@ -16,7 +15,6 @@ from scan2cad_recovery.general_reconstruction import (
     GeneralReconstructionError,
     reconstruct_arbitrary_scan,
 )
-from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
 
 
 def _open_sphere_points():
@@ -85,19 +83,27 @@ def test_point_cloud_ply_creates_reviewable_open_step_candidate(tmp_path):
 
 
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCascade unavailable")
-def test_float32_point_cloud_with_ambiguous_topology_does_not_publish_candidate(tmp_path):
+def test_float32_point_cloud_remains_an_uncertain_open_surface(tmp_path):
     points = _open_sphere_points().astype(np.float32)
     source = tmp_path / "float32-scan.ply"
     trimesh.points.PointCloud(points).export(source)
 
-    with pytest.raises(GeneralReconstructionError, match="POINT_CLOUD_TOPOLOGY_REQUIRED:POINT_CLOUD_SURFACE_NONMANIFOLD"):
-        reconstruct_arbitrary_scan(source, tmp_path / "candidate")
+    result = reconstruct_arbitrary_scan(source, tmp_path / "candidate")
 
-    assert not (tmp_path / "candidate" / "model.step").exists()
+    assert result["status"] == "SUCCESS"
+    assert result["candidate_kind"] == "OPEN_SURFACE"
+    assert result["solid_count"] == 0
+    assert result["point_cloud_surface_reconstruction"]["requires_review"] is True
+    validation = json.loads((tmp_path / "candidate" / "validation.json").read_text())
+    assert validation["unknown_regions"]
+    assert validation["candidate_kind"] == "OPEN_SURFACE"
 
 
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCascade unavailable")
 def test_default_smart_engine_uses_reviewed_point_cloud_path(tmp_path):
+    torch = pytest.importorskip("torch")
+    from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
+
     points = _open_sphere_points()
     source = tmp_path / "partial-scan.ply"
     rows = "\n".join(" ".join(format(float(value), ".17g") for value in point) for point in points)
@@ -120,9 +126,43 @@ def test_default_smart_engine_uses_reviewed_point_cloud_path(tmp_path):
 
 
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCascade unavailable")
-def test_default_smart_engine_asks_when_point_cloud_topology_is_ambiguous(tmp_path):
+def test_default_smart_engine_keeps_float32_point_cloud_as_reviewable_open_surface(tmp_path):
+    torch = pytest.importorskip("torch")
+    from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
+
     source = tmp_path / "float32-scan.ply"
     trimesh.points.PointCloud(_open_sphere_points().astype(np.float32)).export(source)
+
+    result = SmartGPUEngine(device=torch.device("cpu")).process_and_reconstruct(
+        source, tmp_path / "candidate", scale_mm=1.0
+    )
+
+    assert result["status"] == "SUCCESS"
+    assert result["candidate_kind"] == "OPEN_SURFACE"
+    assert result["solid_count"] == 0
+    assert result["point_cloud_surface_reconstruction"]["requires_review"] is True
+    assert result["point_cloud_surface_reconstruction"]["boundary_edge_count"] > 0
+    assert (tmp_path / "candidate" / "model.step").is_file()
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OpenCascade unavailable")
+def test_default_smart_engine_asks_when_point_cloud_support_is_insufficient(tmp_path):
+    torch = pytest.importorskip("torch")
+    from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
+
+    points = np.asarray([
+        [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0], [1.0, 1.0, 1.0],
+    ])
+    source = tmp_path / "sparse-scan.ply"
+    rows = "\n".join(" ".join(format(float(value), ".17g") for value in point) for point in points)
+    source.write_text(
+        "ply\nformat ascii 1.0\n"
+        f"element vertex {len(points)}\n"
+        "property double x\nproperty double y\nproperty double z\n"
+        f"end_header\n{rows}\n",
+        encoding="ascii",
+    )
 
     result = SmartGPUEngine(device=torch.device("cpu")).process_and_reconstruct(
         source, tmp_path / "candidate", scale_mm=1.0
@@ -132,3 +172,53 @@ def test_default_smart_engine_asks_when_point_cloud_topology_is_ambiguous(tmp_pa
     assert result["reason_code"].startswith("POINT_CLOUD_TOPOLOGY_REQUIRED:")
     assert result["question"]
     assert not (tmp_path / "candidate" / "model.step").exists()
+
+
+def test_api_persists_generated_open_surface_for_point_cloud_review(fixture_client):
+    client, _ = fixture_client
+    project_id = client.post("/api/v1/projects", json={"name": "Point cloud surface"}).json()["id"]
+    cloud = trimesh.points.PointCloud(trimesh.creation.icosphere(subdivisions=2).vertices).export(file_type="ply")
+    upload = client.post(
+        f"/api/v1/projects/{project_id}/upload?expected_revision=0&filename=points.ply",
+        content=cloud,
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    asset_id = upload.json()["asset_id"]
+    calibration = client.post(
+        f"/api/v1/projects/{project_id}/calibrate",
+        json={
+            "expected_revision": 1,
+            "asset_id": asset_id,
+            "scale_mm_per_source_unit": 1.0,
+            "reference_id": "scanner units",
+            "user_confirmed": True,
+        },
+    )
+    assert calibration.status_code == 200, calibration.text
+
+    response = client.post(
+        f"/api/v1/projects/{project_id}/smart-gpu/reconstruct",
+        json={
+            "expected_revision": 2,
+            "asset_id": asset_id,
+            "user_confirmed": True,
+            "enable_design_intent": False,
+        },
+    )
+    assert response.status_code == 201, response.text
+    candidate = response.json()
+    assert candidate["status"] == "CANDIDATE_REQUIRES_REVIEW"
+    assert candidate["result_assessment"]["geometry_status"] == "OPEN_SURFACE"
+    assert candidate["result_assessment"]["user_confirmed"] is False
+    validation = candidate["validation"]
+    assert validation["status"] == "VALID"
+    assert validation["is_valid"] is True
+    assert validation["candidate_kind"] == "OPEN_SURFACE"
+    assert validation["solid_count"] == 0
+    assert validation["step_roundtrip_valid"] is True
+    assert validation["geometry_evidence"]["unknown_regions"]
+    assert "model.step" in candidate["artifacts"]
+    detail = client.get(
+        f"/api/v1/projects/{project_id}/cad/candidates/{candidate['candidate_id']}"
+    )
+    assert detail.status_code == 200, detail.text

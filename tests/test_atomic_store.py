@@ -35,21 +35,43 @@ def test_bounded_read_rejects_externally_expanded_asset(tmp_path,monkeypatch):
         store.read_checked(pid,rel,sha(b'OK'))
 
 
+def test_read_rejects_open_handle_outside_root(tmp_path,monkeypatch):
+    if os.name!='nt':pytest.skip('Windows handle path verification')
+    store=Store(tmp_path/'workspace');pid=ident('project');rel='raw/'+ident('asset')+'.ply'
+    store.publish(pid,rel,b'INTERNAL')
+    outside=tmp_path/'outside.ply';outside.write_bytes(b'SECRET')
+    import scan2cad_recovery.path_policy as path_policy
+    monkeypatch.setattr(path_policy,'_windows_handle_path',lambda fd:outside)
+
+    with pytest.raises(Corrupt,match='UNSAFE_STORED_PATH'):
+        store.read_checked(pid,rel,sha(b'INTERNAL'))
+
+
 def test_verify_checked_hashes_large_artifact_in_bounded_chunks(tmp_path,monkeypatch):
     store=Store(tmp_path/'workspace');pid=ident('project');candidate=ident('cad')
     rel=f'cad/{candidate}/model.step';data=b'0123456789abcdef'*(192*1024)
     store.publish(pid,rel,data)
-    read_sizes=[];original_open=Path.open
+    read_sizes=[];original_fdopen=os.fdopen
     class Reader:
         def __init__(self,inner):self.inner=inner
         def __enter__(self):self.inner.__enter__();return self
         def __exit__(self,*args):return self.inner.__exit__(*args)
         def read(self,size=-1):read_sizes.append(size);return self.inner.read(size)
-    def tracked_open(path,*args,**kwargs):return Reader(original_open(path,*args,**kwargs))
-    monkeypatch.setattr(Path,'open',tracked_open)
+        def fileno(self):return self.inner.fileno()
+    def tracked_fdopen(fd,*args,**kwargs):return Reader(original_fdopen(fd,*args,**kwargs))
+    monkeypatch.setattr(os,'fdopen',tracked_fdopen)
 
     assert store.verify_checked(pid,rel,sha(data))==len(data)
     assert len(read_sizes)>1 and all(0<size<=1024*1024 for size in read_sizes)
+
+
+def test_junctioned_project_storage_is_rejected(tmp_path,monkeypatch):
+    store=Store(tmp_path/'workspace');pid=ident('project')
+    junction=store.root/'project_files'/pid
+    monkeypatch.setattr(Path,'is_junction',lambda path:path==junction,raising=False)
+
+    with pytest.raises(Corrupt,match='SYMLINKED_WORKSPACE_PATH'):
+        store.path(pid,'raw/'+ident('asset')+'.ply')
 
 
 def test_step_uses_separate_bounded_size_ceiling(tmp_path,monkeypatch):

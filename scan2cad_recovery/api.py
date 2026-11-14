@@ -3,19 +3,23 @@ from __future__ import annotations
 import asyncio,hashlib,hmac,json,os,secrets,shutil,subprocess,sys,tempfile,time
 from importlib.util import find_spec
 from pathlib import Path
+from .runtime_identity import runtime_identity
+from .studio_security import STUDIO_CSP
+_API_RUNTIME_IDENTITY = runtime_identity(Path(__file__))
 from fastapi import FastAPI,HTTPException,Request,Depends,Query,WebSocket,WebSocketDisconnect
 from fastapi.responses import Response,JSONResponse,FileResponse,StreamingResponse
 from starlette.background import BackgroundTask
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
-from .contracts import ProjectCreate,Calibrate,Analyze,ApprovedPlate,ApprovedSleeve,ApprovedBracket,ApprovedGeneralArbitrary,SmartGpuReconstructRequest,RebuildPlate,PLATE_PARAMETER_NAMES,SLEEVE_PARAMETER_NAMES,BRACKET_PARAMETER_NAMES,GENERAL_PARAMETER_NAMES,validate_sleeve_dimensions,validate_bracket_dimensions,MultiCalibrate,BackupExport,ConfirmFrame,AiInterpretRequest,AiHypothesesRequest,AiRepairRequest,AiCopilotRequest,WorkflowCreateRequest,QuestionResolveRequest,ConstraintCreateRequest,ConstraintSolveRequest,CadCompileRequest
+from .contracts import ProjectCreate,Calibrate,SharedScaleCalibration,Analyze,ApprovedPlate,ApprovedSleeve,ApprovedBracket,ApprovedGeneralArbitrary,SmartGpuReconstructRequest,RebuildPlate,PLATE_PARAMETER_NAMES,SLEEVE_PARAMETER_NAMES,BRACKET_PARAMETER_NAMES,GENERAL_PARAMETER_NAMES,validate_sleeve_dimensions,validate_bracket_dimensions,MultiCalibrate,BackupExport,ConfirmFrame,ConfirmCandidate,AiInterpretRequest,AiHypothesesRequest,AiRepairRequest,AiCopilotRequest,WorkflowCreateRequest,QuestionResolveRequest,ConstraintCreateRequest,ConstraintSolveRequest,CadCompileRequest
 from .geometry import plate_proposal,GeometryError
 from .calibration import multi_reference_scale,ReferenceConflict
-from .importers import file_sha256,load_scan,ScanError,MAX_BYTES,sampling_provenance
+from .importers import file_sha256,load_scan,ScanError,MAX_BYTES,sampling_provenance,scan_intake_metadata
 from .reference_photos import ReferencePhotoError, inspect_reference_photo
 from .candidate_comparison import annotate_candidate_geometry
 from .store import Store,Conflict,Corrupt,utc,sha,ident
 from .scale_metadata import detect_declared_units_file, reference_is_estimated
+from .scale_transfer import SCAN_KINDS, confirmed_scan_scale_source
 from .frame_registration import rigid_matrix,registered_document,transform_points,RegistrationError,propose_automatic_frame
 from .orchestrator import WorkflowContext, choose_next_action, WorkflowInstance, ALLOWED_TRANSITIONS
 from .constraint_engine import Constraint, ConstraintSolver, ConstraintConflictError
@@ -24,7 +28,13 @@ from .multiscan_workflow import (
     propose_multiscan, multiscan_status, multiscan_preview, multiscan_adjust, confirm_multiscan,
 )
 from .general_reconstruction import HAS_OCP as CAD_RECONSTRUCTION_AVAILABLE
+from .result_quality import (
+    build_reconstruction_assessment_from_validation,
+    source_validation_summary,
+)
 from .worker_environment import sanitized_worker_environment
+from .upload_guard import UploadRejected, validate_scan_media_type, validate_scan_signature
+from .gpu_runtime import cuda_is_usable
 
 SMART_RECONSTRUCTION_AVAILABLE = False
 SMART_GPU_RECONSTRUCTION_AVAILABLE = False
@@ -32,7 +42,7 @@ try:
     if CAD_RECONSTRUCTION_AVAILABLE and find_spec('torch') is not None:
         import torch
         SMART_RECONSTRUCTION_AVAILABLE = True
-        SMART_GPU_RECONSTRUCTION_AVAILABLE = bool(torch.cuda.is_available())
+        SMART_GPU_RECONSTRUCTION_AVAILABLE = cuda_is_usable(torch)
 except (ImportError, OSError, ValueError, RuntimeError):
     SMART_RECONSTRUCTION_AVAILABLE = False
     SMART_GPU_RECONSTRUCTION_AVAILABLE = False
@@ -45,7 +55,7 @@ def _new_smart_gpu_engine():
     return SmartGPUEngine()
 
 
-def create_app(data_dir:Path,token:str)->FastAPI:
+def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
     if len(token)<32:raise ValueError('SESSION_TOKEN_TOO_SHORT')
     store=Store(data_dir)
     app=FastAPI(title='Scan2CAD Studio API',version='0.6.0')
@@ -53,18 +63,27 @@ def create_app(data_dir:Path,token:str)->FastAPI:
     @app.middleware('http')
     async def origin_guard(request:Request,call_next):
         origin=request.headers.get('origin')
+        def secure(response):
+            response.headers.setdefault(
+                'Content-Security-Policy',
+                STUDIO_CSP,
+            )
+            response.headers.setdefault('X-Content-Type-Options','nosniff')
+            response.headers.setdefault('Referrer-Policy','no-referrer')
+            return response
         # Literal loopback host allowlist, independent of attacker-controlled
         # Origin/Host symmetry, prevents trivial DNS rebinding bypass.
-        if request.url.hostname not in ('127.0.0.1','localhost','testserver'):
-            return JSONResponse(status_code=403,content={'error':{'code':'HOST_DENIED'}})
-        if origin and origin not in ('http://127.0.0.1','http://localhost',
-                                    f'http://{request.url.hostname}:{request.url.port}',
-                                    f'http://localhost:{request.url.port}'):
-            return JSONResponse(status_code=403,content={'error':{'code':'ORIGIN_DENIED'}})
+        if request.url.hostname not in ('127.0.0.1','localhost'):
+            return secure(JSONResponse(status_code=403,content={'error':{'code':'HOST_DENIED'}}))
+        expected_origin=f'{request.url.scheme}://{request.headers.get("host","")}'
+        if origin and origin != expected_origin:
+            return secure(JSONResponse(status_code=403,content={'error':{'code':'ORIGIN_DENIED'}}))
+        if request.method not in {'GET','HEAD','OPTIONS'} and request.cookies.get('scan2cad_session') and not origin:
+            return secure(JSONResponse(status_code=403,content={'error':{'code':'ORIGIN_REQUIRED'}}))
         response=await call_next(request)
         if request.url.path=='/studio' or request.url.path.startswith('/studio/'):
             response.headers['Cache-Control']='no-store'
-        return response
+        return secure(response)
 
     def auth(request:Request):
         bearer=request.headers.get('authorization','')
@@ -106,6 +125,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
     @app.get('/version')
     def version():
         return {'name':'scan2cad-recovery','version':'0.6.0','product_status':'SOURCE_PREVIEW_NOT_RELEASED',
+                'runtime':_API_RUNTIME_IDENTITY,
                 'capabilities':{'multiscan_registration':True,'cad_reconstruction':CAD_RECONSTRUCTION_AVAILABLE,
                                 'smart_reconstruction':SMART_RECONSTRUCTION_AVAILABLE,
                                 'smart_gpu_reconstruction':SMART_GPU_RECONSTRUCTION_AVAILABLE}}
@@ -211,14 +231,28 @@ def create_app(data_dir:Path,token:str)->FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=422,detail={'code':str(exc)}) from exc
 
+    @app.get('/api/v1/projects/{pid}/multiscan',dependencies=[Depends(auth)])
+    def list_confirmed_multiscan(pid:str):
+        with store.connect() as c:
+            store.project(c,pid)
+            rows=c.execute("SELECT id,payload FROM workflows WHERE project_id=? AND type='MULTISCAN_REGISTRATION' AND status='CONFIRMED' ORDER BY updated_at DESC,id",(pid,)).fetchall()
+        registrations=[]
+        for row in rows:
+            try:payload=json.loads(row['payload'])
+            except (TypeError,ValueError):continue
+            asset_ids=payload.get('source_asset_ids',[])
+            if not isinstance(asset_ids,list) or len(asset_ids)<2 or not all(isinstance(item,str) and item for item in asset_ids):continue
+            registrations.append({'workflow_id':row['id'],'status':'CONFIRMED','source_asset_ids':asset_ids})
+        return {'registrations':registrations}
+
     @app.get('/api/v1/projects/{pid}/multiscan/{workflow_id}',dependencies=[Depends(auth)])
     def multiscan_get(pid:str,workflow_id:str):
         return multiscan_status(store,pid,workflow_id)
 
     @app.get('/api/v1/projects/{pid}/multiscan/{workflow_id}/preview',dependencies=[Depends(auth)])
-    def multiscan_preview_get(pid:str,workflow_id:str):
+    def multiscan_preview_get(pid:str,workflow_id:str,mode:str=Query('current')):
         try:
-            return multiscan_preview(store,pid,workflow_id)
+            return multiscan_preview(store,pid,workflow_id,mode=mode)
         except ValueError as exc:
             raise HTTPException(status_code=409,detail={'code':str(exc)}) from exc
 
@@ -226,7 +260,8 @@ def create_app(data_dir:Path,token:str)->FastAPI:
     def multiscan_adjust_post(pid:str,workflow_id:str,body:dict):
         result=multiscan_adjust(store,pid,workflow_id,int(body.get('expected_revision',-1)),
                                 body.get('asset_id'),body.get('rotation_delta_deg'),
-                                body.get('translation_delta'))
+                                body.get('translation_delta'),
+                                reset_to_proposal=body.get('reset_to_proposal',False))
         if result.get('preview'):
             result['preview_url']=f"/api/v1/projects/{pid}/multiscan/{workflow_id}/preview"
         return result
@@ -273,6 +308,21 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             raise HTTPException(422,detail={'code':'UNSAFE_FILENAME'})
         kind=filename.rsplit('.',1)[-1].lower()
         if kind not in ('ply','obj','stl'):raise HTTPException(422,detail={'code':'UNSUPPORTED_SCAN_TYPE'})
+        try:
+            validate_scan_media_type(kind,request.headers.get('content-type'),
+                                     content_encoding=request.headers.get('content-encoding'))
+        except UploadRejected as exc:
+            raise HTTPException(415,detail={'code':str(exc)}) from exc
+        content_length=request.headers.get('content-length')
+        if content_length is not None:
+            try:
+                declared_length=int(content_length,10)
+            except ValueError as exc:
+                raise HTTPException(400,detail={'code':'INVALID_CONTENT_LENGTH'}) from exc
+            if declared_length<0:
+                raise HTTPException(400,detail={'code':'INVALID_CONTENT_LENGTH'})
+            if declared_length>MAX_BYTES:
+                raise HTTPException(413,detail={'code':'FILE_SIZE_LIMIT'})
         with tempfile.TemporaryDirectory(prefix='scan2cad-import-') as tmp:
             tmp_path=Path(tmp)/('input.'+kind)
             size=0
@@ -283,8 +333,13 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                     output.write(chunk)
             if not size:raise HTTPException(422,detail={'code':'EMPTY_SCAN'})
             # Validate before publication without ever accepting a user-chosen path.
+            try:
+                validate_scan_signature(tmp_path,kind,max_bytes=MAX_BYTES)
+            except UploadRejected as exc:
+                raise HTTPException(422,detail={'code':str(exc)}) from exc
             pts=load_scan(tmp_path,kind)
             unit_metadata=detect_declared_units_file(tmp_path,kind)
+            intake_metadata=scan_intake_metadata(tmp_path,kind,point_count=len(pts),unit_metadata=unit_metadata)
             asset_id=ident('asset');relative=f'raw/{asset_id}.{kind}'
             with store.transaction() as c:
                 store.check(c,pid,expected_revision)
@@ -296,6 +351,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                         reference=f"{unit_metadata['source']}: {unit_metadata['declaration']}"
                         evidence={'status':'FILE_METADATA','method':'EXPLICIT_HEADER_UNITS',
                                   'scale_mm_per_source_unit':unit_metadata['scale_mm_per_source_unit'],
+                                  'source_coordinate_unit':unit_metadata['unit'],
                                   'calibration_reference':reference,'metadata_source':unit_metadata['source'],
                                   'uncertainty':{'status':'UNKNOWN'},
                                   'warnings':['FILE_UNIT_DECLARATION_NOT_INDEPENDENTLY_MEASURED']}
@@ -303,13 +359,14 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                             (asset_id,pid,unit_metadata['scale_mm_per_source_unit'],reference,utc(),
                              json.dumps(evidence,sort_keys=True,allow_nan=False)))
                     revision=store.bump(c,pid,expected_revision)
-                    store.event(c,pid,'SCAN_IMPORTED',{'asset_id':asset_id,'sha256':digest,'point_count':len(pts)})
+                    store.event(c,pid,'SCAN_IMPORTED',{'asset_id':asset_id,'sha256':digest,'point_count':len(pts),
+                        'intake_metadata':intake_metadata})
                     if unit_metadata:
                         store.event(c,pid,'SCALE_FROM_FILE_METADATA',{'asset_id':asset_id,'unit':unit_metadata['unit']})
                 except BaseException:
                     store.path(pid,relative).unlink(missing_ok=True);raise
         return {'asset_id':asset_id,'original_name':filename,'sha256':digest,'point_count':len(pts),'revision':revision,
-                'unit_metadata':unit_metadata,'calibrated':bool(unit_metadata),
+                'unit_metadata':unit_metadata,'intake_metadata':intake_metadata,'calibrated':bool(unit_metadata),
                 'scale_mm_per_source_unit':unit_metadata['scale_mm_per_source_unit'] if unit_metadata else None}
 
     @app.post('/api/v1/projects/{pid}/reference-photos',status_code=201,dependencies=[Depends(auth)])
@@ -390,9 +447,46 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             raise HTTPException(422,detail={'code':'PHOTO_ANNOTATION_FIELDS_REQUIRED'})
         try:
             return create_photo_annotation(
-                store,pid,photo_id,body['expected_revision'],body['region_type'],body['polygon'],body.get('note','')
+                store,pid,photo_id,body['expected_revision'],body['region_type'],body['polygon'],body.get('note',''),
+                scan_correspondences=body.get('scan_correspondences'),asset_id=body.get('asset_id')
             )
         except Conflict:
+            raise
+        except KeyError as exc:
+            raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
+        except ValueError as exc:
+            raise HTTPException(422,detail={'code':str(exc)}) from exc
+
+    @app.post('/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose',dependencies=[Depends(auth)])
+    def estimate_reference_photo_camera_pose(pid:str,photo_id:str,body:dict):
+        from .photo_pose import estimate_project_photo_pose
+        if 'expected_revision' not in body:
+            raise HTTPException(422,detail={'code':'PROJECT_REVISION_REQUIRED'})
+        try:
+            return estimate_project_photo_pose(
+                store,pid,photo_id,expected_revision=body['expected_revision'],
+                asset_id=body.get('asset_id'),
+                registration_workflow_id=body.get('registration_workflow_id'),
+            )
+        except KeyError as exc:
+            raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
+        except ValueError as exc:
+            raise HTTPException(422,detail={'code':str(exc)}) from exc
+
+    @app.post('/api/v1/projects/{pid}/reference-photos/{photo_id}/region-projection',dependencies=[Depends(auth)])
+    def project_reference_photo_regions(pid:str,photo_id:str,body:dict):
+        from .photo_projection import propose_project_photo_regions
+        if 'expected_revision' not in body:
+            raise HTTPException(422,detail={'code':'PROJECT_REVISION_REQUIRED'})
+        try:
+            return propose_project_photo_regions(
+                store,pid,photo_id,expected_revision=body['expected_revision'],
+                asset_id=body.get('asset_id'),
+                registration_workflow_id=body.get('registration_workflow_id'),
+            )
+        except Conflict:
+            raise
+        except Corrupt:
             raise
         except KeyError as exc:
             raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
@@ -415,13 +509,14 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             env=sanitized_worker_environment()
             cmd=[sys.executable,'-m','scan2cad_recovery.preview_worker',
                  '--source',str(source),'--kind',item['kind'],'--scale',str(scale),
-                 '--max-points',str(max_points),'--output',str(output)]
+                 '--max-points',str(max_points),'--output',str(output),'--workspace-root',str(tmp)]
             if reg is not None:
                 reg_file=Path(tmp)/'registration.json'
                 reg_file.write_text(json.dumps(reg),encoding='utf-8')
                 cmd.extend(['--registration',str(reg_file)])
             try:
-                result=subprocess.run(cmd,cwd=str(ROOT),env=env,capture_output=True,text=True,timeout=35)
+                result=subprocess.run(cmd,cwd=str(ROOT),env=env,capture_output=True,text=True,
+                                      encoding='utf-8',errors='replace',timeout=35)
             except subprocess.TimeoutExpired as exc:
                 raise HTTPException(504,detail={'code':'VIEWER_PREVIEW_TIMEOUT'}) from exc
             if result.returncode!=0 or not output.is_file() or output.stat().st_size>600_000:
@@ -451,7 +546,10 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             evidence={'status':'USER_CONFIRMED','method':'USER_DIRECT_SCALE',
                       'scale_mm_per_source_unit':body.scale_mm_per_source_unit,
                       'calibration_reference':body.reference_id,
-                      'uncertainty':{'status':'UNKNOWN'},
+                      'source_coordinate_unit':body.source_coordinate_unit,
+                      'calibration_uncertainty_mm':body.calibration_uncertainty_mm,
+                      'uncertainty':({'status':'KNOWN','absolute_mm':body.calibration_uncertainty_mm}
+                                     if body.calibration_uncertainty_mm is not None else {'status':'UNKNOWN'}),
                       'warnings':['SINGLE_SCALE_NO_INDEPENDENT_CONSISTENCY_CHECK']}
             c.execute('INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)',
                 (body.asset_id,pid,body.scale_mm_per_source_unit,body.reference_id,utc(),
@@ -459,6 +557,46 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             revision=store.bump(c,pid,body.expected_revision)
             store.event(c,pid,'SCALE_CONFIRMED',{'asset_id':body.asset_id,'reference_id':body.reference_id,'scale':body.scale_mm_per_source_unit})
         return {'status':'USER_CONFIRMED','revision':revision}
+
+    @app.post('/api/v1/projects/{pid}/calibrate/shared',dependencies=[Depends(auth)])
+    def calibrate_shared_scale(pid:str,body:SharedScaleCalibration):
+        if not body.user_confirmed:raise Conflict('SHARED_SCALE_CONFIRMATION_REQUIRED')
+        if body.source_asset_id in body.target_asset_ids:
+            raise Conflict('SHARED_SCALE_SOURCE_MUST_BE_DIFFERENT_ASSET')
+        with store.transaction() as c:
+            store.check(c,pid,body.expected_revision)
+            source=c.execute(
+                'SELECT a.id,a.kind,cal.scale,cal.reference_id,cal.evidence_json FROM assets a '
+                'JOIN calibrations cal ON cal.asset_id=a.id AND cal.project_id=a.project_id '
+                'WHERE a.id=? AND a.project_id=?',
+                (body.source_asset_id,pid)).fetchone()
+            source_scale=confirmed_scan_scale_source(source)
+            if source_scale is None:
+                raise Conflict('SHARED_SCALE_SOURCE_NOT_CONFIRMED_SCAN')
+            targets=[]
+            for asset_id in body.target_asset_ids:
+                target=store.row(c,'assets',asset_id,pid)
+                if str(target['kind']).lower() not in SCAN_KINDS:
+                    raise Conflict('SHARED_SCALE_TARGET_NOT_SCAN')
+                if c.execute('SELECT 1 FROM calibrations WHERE asset_id=? AND project_id=?',(asset_id,pid)).fetchone():
+                    raise Conflict('CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED')
+                targets.append(asset_id)
+            scale,reference=source_scale
+            evidence={'status':'USER_CONFIRMED','method':body.confirmation_method,
+                      'scale_mm_per_source_unit':scale,'calibration_reference':reference,
+                      'same_scale_as_asset_id':body.source_asset_id,'source_coordinate_unit':'unknown',
+                      'calibration_uncertainty_mm':None,'uncertainty':{'status':'UNKNOWN'},
+                      'warnings':['SINGLE_SCALE_NO_INDEPENDENT_CONSISTENCY_CHECK',
+                                  'SAME_SCALE_USER_CONFIRMED_NO_INDEPENDENT_CONSISTENCY_CHECK']}
+            for asset_id in targets:
+                c.execute('INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)',
+                    (asset_id,pid,scale,reference,utc(),json.dumps(evidence,sort_keys=True,allow_nan=False)))
+                store.event(c,pid,'SCALE_CONFIRMED',{'asset_id':asset_id,'reference_id':reference,'scale':scale,
+                    'method':body.confirmation_method,'same_scale_as_asset_id':body.source_asset_id})
+            revision=store.bump(c,pid,body.expected_revision)
+        return {'status':'USER_CONFIRMED','revision':revision,'scale_mm_per_source_unit':scale,
+                'reference_id':reference,'method':body.confirmation_method,'source_asset_id':body.source_asset_id,
+                'target_asset_ids':targets}
 
     @app.post('/api/v1/projects/{pid}/calibrate/references',dependencies=[Depends(auth)])
     def calibrate_references(pid:str,body:MultiCalibrate):
@@ -469,6 +607,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             if isinstance(exc,ReferenceConflict):raise
             raise HTTPException(422,detail={'code':str(exc)}) from exc
         report['calibration_reference']=body.reference_id
+        report['source_coordinate_unit']=body.source_coordinate_unit
         with store.transaction() as c:
             store.check(c,pid,body.expected_revision)
             store.row(c,'assets',body.asset_id,pid)
@@ -523,7 +662,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             cmd=[sys.executable,'-m','scan2cad_recovery.analysis_worker',
                  '--source',str(source),'--kind',asset['kind'],
                  '--scale',str(snapshot['scale_mm_per_source_unit']),
-                 '--output',str(output),'--family',family]
+                 '--output',str(output),'--family',family,'--workspace-root',str(staging)]
             if reg is not None:
                 frame=staging/'registration.json';frame.write_text(json.dumps(reg),encoding='utf-8')
                 cmd.extend(['--registration',str(frame)])
@@ -531,11 +670,13 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                  ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
             env['PYTHONPATH']='.'
             try:
-                result=subprocess.run(cmd,cwd=str(ROOT),env=env,capture_output=True,text=True,timeout=35)
+                result=subprocess.run(cmd,cwd=str(ROOT),env=env,capture_output=True,text=True,
+                                      encoding='utf-8',errors='replace',timeout=35)
             except subprocess.TimeoutExpired as exc:
                 raise HTTPException(504,detail={'code':'ANALYSIS_WORKER_TIMEOUT'}) from exc
             if result.returncode!=0:
-                raise HTTPException(422,detail={'code':'GEOMETRY_WORKER_REFUSED','message':result.stdout[-400:]})
+                diagnostic='\n'.join(part for part in (result.stdout,result.stderr) if part)
+                raise HTTPException(422,detail={'code':'GEOMETRY_WORKER_REFUSED','message':diagnostic[-600:]})
             if not output.is_file() or output.stat().st_size>100_000:
                 raise HTTPException(502,detail={'code':'GEOMETRY_WORKER_OUTPUT_INVALID'})
             try:proposal=json.loads(output.read_text(encoding='utf-8'))
@@ -610,18 +751,75 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                 raise Corrupt('REFERENCED_FILE_MISSING')
         lineage=docs['lineage.json']
         ir_family=docs['model.cad.json'].get('family','PLATE_FOUR_HOLES')
-        reviewed_mesh=(ir_family=='GENERAL_ARBITRARY_BREP' and lineage.get('user_confirmed') is True and
+        reviewed_mesh=(ir_family in ('GENERAL_ARBITRARY_BREP','GENERAL_ARBITRARY_TESSELLATED_SURFACE') and lineage.get('user_confirmed') is True and
                        lineage.get('engine') in {'REVIEWED_FIXTURE_MESH','REVIEWED_MANUAL_CUT','REVIEWED_CROSS_MESH',
                                                  'REVIEWED_MIRROR_MESH','REVIEWED_ROTATIONAL_MESH'} and
                        docs['validation.json'].get('status') in {'VALID','OPEN_SURFACE'} and
                        docs['validation.json'].get('step_roundtrip_valid') is True)
         if ir_family not in ('PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','GENERAL_ARBITRARY','GENERAL_ARBITRARY_BREP','GENERAL_ARBITRARY_TESSELLATED_SURFACE','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT') or \
-           lineage.get('family','GENERAL_ARBITRARY_BREP' if reviewed_mesh else 'PLATE_FOUR_HOLES')!=ir_family:
+           lineage.get('family',ir_family if reviewed_mesh else 'PLATE_FOUR_HOLES')!=ir_family:
             raise Corrupt('CAD_CANDIDATE_FAMILY_INTEGRITY')
+        cpu_source_sha256=None
+        if lineage.get('engine')=='CPU_GENERAL_RECONSTRUCTION_V1':
+            source_row=c.execute('SELECT sha256 FROM assets WHERE id=? AND project_id=?',
+                                 (lineage.get('source_asset_id'),pid)).fetchone()
+            if source_row:
+                cpu_source_sha256=source_row['sha256']
+        smart_gpu_source_row=c.execute('SELECT sha256 FROM assets WHERE id=? AND project_id=?',
+                                       (lineage.get('source_asset_id'),pid)).fetchone()
+        smart_gpu_validation=docs['validation.json']
+        point_cloud_surface=smart_gpu_validation.get('point_cloud_surface_reconstruction') or {}
+        geometry_evidence=smart_gpu_validation.get('geometry_evidence') or {}
+        point_cloud_assessment=lineage.get('result_assessment') or {}
+        smart_gpu_open_surface_review=(
+            lineage.get('engine')=='SMART_GPU_ENGINE_V1' and
+            lineage.get('status')=='CANDIDATE_REQUIRES_REVIEW' and
+            lineage.get('user_confirmed') is not True and
+            ir_family in {'GENERAL_ARBITRARY_BREP','GENERAL_ARBITRARY_TESSELLATED_SURFACE'} and
+            isinstance(lineage.get('source_asset_id'),str) and bool(lineage.get('source_asset_id')) and
+            isinstance(lineage.get('source_sha256'),str) and
+            re.fullmatch(r'[a-f0-9]{64}',lineage.get('source_sha256','')) is not None and
+            smart_gpu_source_row is not None and
+            lineage.get('source_sha256')==smart_gpu_source_row['sha256'] and
+            smart_gpu_validation.get('status')=='VALID' and
+            smart_gpu_validation.get('is_valid') is True and
+            smart_gpu_validation.get('step_roundtrip_valid') is True and
+            smart_gpu_validation.get('candidate_kind')=='OPEN_SURFACE' and
+            smart_gpu_validation.get('solid_count')==0 and
+            point_cloud_surface.get('algorithm')=='ball_pivoting' and
+            point_cloud_surface.get('requires_review') is True and
+            type(point_cloud_surface.get('boundary_edge_count')) is int and
+            point_cloud_surface.get('boundary_edge_count')>0 and
+            point_cloud_surface.get('nonmanifold_edge_count')==0 and
+            any(item.get('kind')=='POINT_CLOUD_SURFACE' and item.get('status')=='REVIEW_REQUIRED'
+                for item in geometry_evidence.get('inferred_regions',[]) if isinstance(item,dict)) and
+            any(item.get('status')=='UNKNOWN'
+                for item in geometry_evidence.get('unknown_regions',[]) if isinstance(item,dict)) and
+            point_cloud_assessment.get('artifact_kind')=='OPEN_SURFACE_STEP' and
+            point_cloud_assessment.get('geometry_status')=='OPEN_SURFACE' and
+            point_cloud_assessment.get('solid_count')==0 and
+            point_cloud_assessment.get('user_confirmed') is False and
+            point_cloud_assessment.get('source_asset_id')==lineage.get('source_asset_id') and
+            point_cloud_assessment.get('source_sha256')==smart_gpu_source_row['sha256'] and
+            point_cloud_assessment.get('candidate_id')==candidate_id and
+            point_cloud_assessment.get('candidate_sha256')==kinds['model.step']['sha256']
+        )
         reviewed_draft=(lineage.get('status')=='CANDIDATE_REQUIRES_REVIEW' and
                         ((lineage.get('engine')=='VERIFIED_SOURCE_OPEN_SURFACE' and ir_family in {'GENERAL_ARBITRARY_BREP','GENERAL_ARBITRARY_TESSELLATED_SURFACE'} and
                           docs['validation.json'].get('status')=='OPEN_SURFACE' and docs['validation.json'].get('step_roundtrip_valid') is True) or
-                         (lineage.get('engine')=='SMART_GPU_ENGINE_V1' and ir_family=='GENERAL_ARBITRARY')))
+                         (lineage.get('engine')=='SMART_GPU_ENGINE_V1' and ir_family=='GENERAL_ARBITRARY') or
+                         smart_gpu_open_surface_review or
+                         (lineage.get('engine')=='CPU_GENERAL_RECONSTRUCTION_V1' and
+                          ir_family in {'GENERAL_ARBITRARY_BREP','GENERAL_ARBITRARY_TESSELLATED_SURFACE'} and
+                          isinstance(lineage.get('source_asset_id'),str) and bool(lineage.get('source_asset_id')) and
+                          isinstance(lineage.get('source_sha256'),str) and
+                          re.fullmatch(r'[a-f0-9]{64}',lineage.get('source_sha256','')) is not None and
+                          lineage.get('source_sha256')==cpu_source_sha256 and
+                          ((docs['validation.json'].get('status')=='VALID' and
+                            docs['validation.json'].get('is_valid') is True and
+                            docs['validation.json'].get('step_roundtrip_valid') is True) or
+                           (docs['validation.json'].get('status')=='OPEN_SURFACE' and
+                            docs['validation.json'].get('step_roundtrip_valid') is True)))))
         if (lineage.get('candidate_id')!=candidate_id or
             (lineage.get('status')!='USER_CONFIRMED' and not reviewed_draft and not reviewed_mesh) or
             lineage.get('schema_version')!=1):
@@ -633,17 +831,21 @@ def create_app(data_dir:Path,token:str)->FastAPI:
         # authorization and DB reference has been checked by the caller.
         candidate_id=ident('cad')
         report={**lineage,'candidate_id':candidate_id,'status':'USER_CONFIRMED',
-                'schema_version':1,'validation_status':'INSUFFICIENT_DATA'}
+                'schema_version':1,'validation_status':'INSUFFICIENT_DATA',
+                'runtime_identity':_API_RUNTIME_IDENTITY}
         with tempfile.TemporaryDirectory(prefix='scan2cad-cad-') as tmp:
             stage=Path(tmp);payload=stage/'parameters.json';payload.write_text(json.dumps(params))
             cmd=[sys.executable,'-m','scan2cad_recovery.cad_worker','--params',str(payload),'--output',str(stage/'output'),'--family',report.get('family','PLATE_FOUR_HOLES')]
             env={k:v for k,v in os.environ.items() if k.lower() in ('path','home','userprofile','systemroot','windir','tmp','temp','ld_library_path','virtual_env')}
             env['PYTHONPATH']='.'
             try:
-                run=subprocess.run(cmd,cwd=str(ROOT),env=env,capture_output=True,text=True,timeout=75)
+                run=subprocess.run(cmd,cwd=str(ROOT),env=env,capture_output=True,text=True,
+                                   encoding='utf-8',errors='replace',timeout=75)
             except subprocess.TimeoutExpired as exc:
                 raise HTTPException(504,detail={'code':'CAD_WORKER_TIMEOUT'}) from exc
-            if run.returncode!=0:raise HTTPException(422,detail={'code':'CAD_WORKER_REFUSED','message':run.stdout[-600:]})
+            if run.returncode!=0:
+                diagnostic='\n'.join(part for part in (run.stdout,run.stderr) if part)
+                raise HTTPException(422,detail={'code':'CAD_WORKER_REFUSED','message':diagnostic[-600:]})
             output=stage/'output'
             names=('model.step','model.stl','model.cad.json','model.py','validation.json')
             if any(not (output/name).is_file() or (output/name).stat().st_size>10_000_000 for name in names):
@@ -668,18 +870,34 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             blobs['lineage.json']=(json.dumps(report,sort_keys=True,allow_nan=False,indent=2)+'\n').encode()
             with store.transaction() as c:
                 store.check(c,pid,expected_revision)
-                proposal=store.row(c,'proposals',report['proposal_id'],pid)
-                if proposal['sha256']!=report['proposal_sha256'] or proposal['source_sha256']!=report['source_sha256']:
-                    raise Conflict('CAD_PROPOSAL_STALE')
-                saved_proposal=json.loads(store.read_checked(pid,proposal['relative_path'],proposal['sha256']))
-                if (saved_proposal.get('family')!=report.get('family','PLATE_FOUR_HOLES') or
-                    saved_proposal.get('source_asset_id')!=report['source_asset_id']):
-                    raise Conflict('CAD_FAMILY_OR_SOURCE_PROPOSAL_MISMATCH')
-                source=store.row(c,'assets',report['source_asset_id'],pid)
-                store.read_checked(pid,source['relative_path'],source['sha256'])
-                cal=c.execute('SELECT scale FROM calibrations WHERE asset_id=?',(report['source_asset_id'],)).fetchone()
-                active_reg=registered_document(store,c,pid,report['source_asset_id'],source['sha256'],float(cal['scale']))[1]
-                if report.get('registration_sha256')!=active_reg:raise Conflict('CAD_PROPOSAL_FRAME_STALE')
+                is_candidate_change=report.get('proposal_kind')=='CANDIDATE_CHANGE'
+                change_workflow=None
+                if is_candidate_change:
+                    from .candidate_change import CandidateChangeService
+                    change_workflow=store.row(c,'workflows',report['proposal_id'],pid)
+                    saved_proposal=json.loads(change_workflow['payload'])
+                    saved_sha=CandidateChangeService._proposal_sha(saved_proposal)
+                    if (change_workflow['type']!='CANDIDATE_CHANGE' or
+                        change_workflow['status']!='PROPOSED' or
+                        saved_sha!=report['proposal_sha256'] or
+                        saved_proposal.get('candidate_id')!=report.get('parent_candidate_id') or
+                        saved_proposal.get('parameters')!=params):
+                        raise Conflict('CANDIDATE_CHANGE_PROPOSAL_STALE')
+                else:
+                    proposal=store.row(c,'proposals',report['proposal_id'],pid)
+                    if proposal['sha256']!=report['proposal_sha256'] or proposal['source_sha256']!=report['source_sha256']:
+                        raise Conflict('CAD_PROPOSAL_STALE')
+                    saved_proposal=json.loads(store.read_checked(pid,proposal['relative_path'],proposal['sha256']))
+                    if (saved_proposal.get('family')!=report.get('family','PLATE_FOUR_HOLES') or
+                        saved_proposal.get('source_asset_id')!=report['source_asset_id']):
+                        raise Conflict('CAD_FAMILY_OR_SOURCE_PROPOSAL_MISMATCH')
+                if report.get('source_asset_id'):
+                    source=store.row(c,'assets',report['source_asset_id'],pid)
+                    store.read_checked(pid,source['relative_path'],source['sha256'])
+                    cal=c.execute('SELECT scale FROM calibrations WHERE asset_id=?',(report['source_asset_id'],)).fetchone()
+                    if cal is None:raise Conflict('CALIBRATION_REQUIRED')
+                    active_reg=registered_document(store,c,pid,report['source_asset_id'],source['sha256'],float(cal['scale']))[1]
+                    if report.get('registration_sha256')!=active_reg:raise Conflict('CAD_PROPOSAL_FRAME_STALE')
                 # CAS + immutable parent. Validation of ALL parent files
                 # prevents a modified source candidate from being used.
                 if report.get('parent_candidate_id'):
@@ -695,6 +913,9 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                                   (artifact_id,pid,candidate_id,name,rel,digest,utc()))
                         data[name]={'id':artifact_id,'sha256':digest,'url':f'/api/v1/projects/{pid}/artifacts/{artifact_id}'}
                     revision=store.bump(c,pid,expected_revision)
+                    if is_candidate_change:
+                        c.execute("UPDATE workflows SET status='CONFIRMED',current_step=?,updated_at=? WHERE id=? AND project_id=? AND status='PROPOSED'",
+                                  (candidate_id,utc(),report['proposal_id'],pid))
                     if report.get('parent_candidate_id'):
                         store.event(c,pid,'CAD_REBUILT',{'candidate_id':candidate_id,
                             'parent_candidate_id':report['parent_candidate_id'],
@@ -727,7 +948,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             reg_digest=registered_document(store,c,pid,body.asset_id,asset['sha256'],float(cal['scale']))[1]
             if proposed.get('registration_sha256')!=reg_digest:
                 raise Conflict('PROPOSAL_FRAME_CHANGED')
-        params=body.model_dump(exclude={'expected_revision','asset_id','proposal_id','user_confirmed'})
+        params=body.model_dump(exclude={'schema_version','expected_revision','asset_id','proposal_id','user_confirmed'})
         lineage={'proposal_id':body.proposal_id,'proposal_sha256':doc['sha256'],
                  'source_asset_id':body.asset_id,'source_sha256':doc['source_sha256'],
                  'registration_sha256':proposed.get('registration_sha256'),
@@ -752,7 +973,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             reg_digest=registered_document(store,c,pid,body.asset_id,asset['sha256'],float(cal['scale']))[1]
             if reg_digest is None or proposed.get('registration_sha256')!=reg_digest:
                 raise Conflict('SLEEVE_PROPOSAL_FRAME_CHANGED')
-        params=body.model_dump(exclude={'expected_revision','asset_id','proposal_id','user_confirmed'})
+        params=body.model_dump(exclude={'schema_version','expected_revision','asset_id','proposal_id','user_confirmed'})
         # Worker checks bore < outer and nonzero remaining wall; the API
         # rejects the same invalid topology before any native process runs.
         try:validate_sleeve_dimensions(params)
@@ -792,7 +1013,6 @@ def create_app(data_dir:Path,token:str)->FastAPI:
     @app.post('/api/v1/projects/{pid}/cad/build/general',status_code=201,dependencies=[Depends(auth)])
     def build_general_candidate(pid:str,body:ApprovedGeneralArbitrary):
         if not body.user_confirmed:raise Conflict('CAD_CONFIRMATION_REQUIRED')
-        params={'bbox_x':float(body.bbox_x),'bbox_y':float(body.bbox_y),'bbox_z':float(body.bbox_z),'point_count':float(body.point_count)}
         with store.connect() as c:
             store.check(c,pid,body.expected_revision)
             proposal=store.row(c,'proposals',body.proposal_id,pid)
@@ -802,15 +1022,10 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                 raise Conflict('CAD_FAMILY_MISMATCH')
             asset=store.row(c,'assets',body.asset_id,pid)
             if asset['sha256']!=measurement['source_sha256']:raise Conflict('SOURCE_HASH_CHANGED')
-            cal=c.execute('SELECT scale FROM calibrations WHERE asset_id=?',(body.asset_id,)).fetchone()
-            reg_doc,digest=registered_document(store,c,pid,body.asset_id,asset['sha256'],float(cal['scale']))
-        lineage={'proposal_id':body.proposal_id,'proposal_sha256':proposal['sha256'],
-                 'source_asset_id':body.asset_id,'source_sha256':measurement['source_sha256'],
-                 'registration_sha256':digest,'family':'GENERAL_ARBITRARY',
-                 'parent_candidate_id':None,
-                 'changed_parameters':{k:v for k,v in params.items() if abs(v-measurement['parameters'].get(k,v))>1e-8},
-                 'relocked_parameters':sorted(params)}
-        return run_cad(pid,body.expected_revision,params,lineage)
+        raise HTTPException(422,detail={
+            'code':'GENERAL_ARBITRARY_REQUIRES_SCAN_RECONSTRUCTION',
+            'message':'Obecný tvar nelze postavit jen z rozměrů obálky. Použijte automatickou rekonstrukci skenu; vznikne kandidát ke kontrole.',
+        })
 
     @app.post('/api/v1/projects/{pid}/smart-gpu/reconstruct',status_code=201,dependencies=[Depends(auth)])
     def smart_gpu_reconstruct(pid:str,body:SmartGpuReconstructRequest):
@@ -844,6 +1059,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                          'surface_representation':draft.get('surface_representation'),
                          'simplification_deviation':draft['simplification_deviation'],
                          'simplification_face_budget':draft.get('simplification_face_budget'),
+                         'review_only_candidate':draft.get('review_only_candidate'),
                          'planar_patch_aggregation':draft.get('planar_patch_aggregation'),
                          'mesh_preprocessing':draft.get('mesh_preprocessing'),
                          'stage_timings_seconds':draft.get('stage_timings_seconds',{}),
@@ -856,28 +1072,87 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                 execution_fallback={'mode':'CPU_GENERAL_RECONSTRUCTION','device':'CPU',
                                     'fallback_reason':'SMART_RECONSTRUCTION_UNAVAILABLE'}
                 try:
-                    cpu_result=reconstruct_arbitrary_scan(asset_path,stage,scale_mm=scale)
+                    # Open meshes are observations, not solids. Route them through
+                    # the source-preserving surface path before general fitting can
+                    # close a boundary or present an invented volume as valid CAD.
+                    from .general_reconstruction import prepare_open_surface_draft
+                    try:
+                        draft=prepare_open_surface_draft(
+                            verified,asset['kind'],scale,Path(tmp)/'open-draft'
+                        )
+                    except GeneralReconstructionError as preflight_error:
+                        if str(preflight_error) not in {
+                            'SOURCE_NOT_OPEN_SURFACE',
+                            'TOPOLOGY_REQUIRED',
+                        }:
+                            raise
+                        draft=None
+                    if draft is not None:
+                        stage=Path(tmp)/'open-draft'
+                        cpu_result={
+                            'status':'OPEN_SURFACE_DRAFT',
+                            'metrology':{},
+                            'unknown_regions':draft['unknown_regions'],
+                            'observed_open_boundaries':draft.get('observed_open_boundaries',[]),
+                            'surface_representation':draft.get('surface_representation'),
+                            'simplification_deviation':draft.get('simplification_deviation'),
+                            'simplification_face_budget':draft.get('simplification_face_budget'),
+                            'review_only_candidate':draft.get('review_only_candidate'),
+                            'planar_patch_aggregation':draft.get('planar_patch_aggregation'),
+                            'mesh_preprocessing':draft.get('mesh_preprocessing'),
+                            'stage_timings_seconds':draft.get('stage_timings_seconds',{}),
+                            'execution':{
+                                'mode':'CPU_OPEN_SURFACE_FALLBACK',
+                                'device':'CPU',
+                                'fallback_reason':'OPEN_SURFACE_REQUIRES_REVIEW',
+                            },
+                        }
+                    else:
+                        cpu_result=reconstruct_arbitrary_scan(asset_path,stage,scale_mm=scale)
                 except GeneralReconstructionError as exc:
                     code=str(exc)
-                    point_cloud_failure=code.startswith('POINT_CLOUD_TOPOLOGY_REQUIRED:')
-                    res={'status':'SURFACE_TOPOLOGY_REQUIRED' if 'TOPOLOGY_REQUIRED' in code
+                    error_details=getattr(exc,'details',{})
+                    surface_report=error_details.get('surface_reconstruction',{})
+                    partial_surface=(
+                        code.startswith('POINT_CLOUD_PARTIAL_OPEN_SURFACE:')
+                        and surface_report.get('status')=='PARTIAL_OPEN_SURFACE'
+                    )
+                    point_cloud_failure=(
+                        code.startswith('POINT_CLOUD_TOPOLOGY_REQUIRED:')
+                        or partial_surface
+                    )
+                    res={'status':'PARTIAL_OPEN_SURFACE' if partial_surface else
+                         'SURFACE_TOPOLOGY_REQUIRED' if 'TOPOLOGY_REQUIRED' in code
                          else 'INVALID_GEOMETRY','reason_code':code,
-                         'surface_topology':getattr(exc,'details',{}),
-                         'message':('Z bodů nelze bezpečně určit souvislou plochu. Návrh jsem zastavil, abych nevytvořil falešnou geometrii.'
+                         'surface_topology':error_details,
+                         'surface_reconstruction':surface_report if partial_surface else None,
+                         'message':('Povrch nebylo možné bezpečně sestavit. Zachoval jsem sken a nevytvořil CAD; nepozorované oblasti zůstávají neznámé.'
+                                    if partial_surface else
+                                    'Z bodů nelze bezpečně určit souvislou plochu. Návrh jsem zastavil, abych nevytvořil falešnou geometrii.'
                                     if point_cloud_failure else
                                     'Některé hrany spojují tři nebo více trojúhelníků. Opravu proto zastavuji.'
                                     if code=='NONMANIFOLD_MESH' else code),
-                         'next_step':('Přidejte další sken stejného dílu z jiné strany nebo sken s vytvořenou povrchovou sítí.'
+                         'next_step':('Přidejte další překrývající se sken nebo dodejte ověřenou povrchovou síť.'
+                                      if partial_surface else
+                                      'Přidejte další sken stejného dílu z jiné strany nebo sken s vytvořenou povrchovou sítí.'
                                       if point_cloud_failure else
                                       'Dodejte čistší sken těchto míst nebo opravte zdrojovou síť.'
                                       if code=='NONMANIFOLD_MESH' else None),
-                         'clarifying_question':('Můžete přidat další sken z jiné strany, aby šlo ověřit, které plochy dílu jsou skutečně zachycené?'
+                         'clarifying_question':('Můžete dodat překrývající se sken nebo ověřenou síť, abychom určili pozorované plochy?'
+                                                if partial_surface else
+                                                'Můžete přidat další sken z jiné strany, aby šlo ověřit, které plochy dílu jsou skutečně zachycené?'
                                                 if point_cloud_failure else None),
                          'execution':execution_fallback}
                 else:
-                    status=('OPEN_SURFACE' if cpu_result.get('candidate_kind')=='OPEN_SURFACE'
-                            else cpu_result.get('status'))
-                    res={**cpu_result,'status':status,'metrology':{},'execution':execution_fallback}
+                    if cpu_result.get('status')=='OPEN_SURFACE_DRAFT':
+                        res=cpu_result
+                    else:
+                        status=(
+                            'OPEN_SURFACE_DRAFT'
+                            if cpu_result.get('status')=='SUCCESS' and cpu_result.get('candidate_kind')=='OPEN_SURFACE'
+                            else cpu_result.get('status')
+                        )
+                        res={**cpu_result,'status':status,'metrology':{},'execution':execution_fallback}
             else:
                 raise HTTPException(status_code=503,detail='CAD_RECONSTRUCTION_UNAVAILABLE')
             execution=res.get('execution') or {
@@ -888,16 +1163,19 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             execution={**execution,'duration_seconds':round(
                 float(res.get('execution_time_seconds') or time.perf_counter()-started),3)}
             res['execution']=execution
+            source_validation=source_validation_summary(res)
             if res.get('status') in {'OPEN_SURFACE','INVALID_GEOMETRY'}:
                 from .general_reconstruction import prepare_open_surface_draft, GeneralReconstructionError
                 try:
                     stage=Path(tmp)/'open-draft'
                     draft=prepare_open_surface_draft(verified,asset['kind'],scale,stage)
-                    res={'status':'OPEN_SURFACE_DRAFT','metrology':{},'unknown_regions':draft['unknown_regions'],
+                    res={'status':'OPEN_SURFACE_DRAFT','source_validation':source_validation,
+                         'metrology':{},'unknown_regions':draft['unknown_regions'],
                          'observed_open_boundaries':draft.get('observed_open_boundaries',[]),
                          'surface_representation':draft.get('surface_representation'),
                          'simplification_deviation':draft['simplification_deviation'],
                          'simplification_face_budget':draft.get('simplification_face_budget'),
+                         'review_only_candidate':draft.get('review_only_candidate'),
                          'planar_patch_aggregation':draft.get('planar_patch_aggregation'),
                          'mesh_preprocessing':draft.get('mesh_preprocessing'),
                          'stage_timings_seconds':draft.get('stage_timings_seconds',{}),
@@ -905,7 +1183,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                                       'fallback_reason':'OPEN_SURFACE_REQUIRES_REVIEW'}}
                 except GeneralReconstructionError:
                     stage=Path(tmp)/'out'
-            if res.get('status') in {'OPEN_SURFACE','INVALID_GEOMETRY','SURFACE_TOPOLOGY_REQUIRED'}:
+            if res.get('status') in {'OPEN_SURFACE','INVALID_GEOMETRY','SURFACE_TOPOLOGY_REQUIRED','PARTIAL_OPEN_SURFACE'}:
                 with store.connect() as c:
                     store.check(c,pid,body.expected_revision)
                 report_path=stage/'validation.json'
@@ -917,11 +1195,14 @@ def create_app(data_dir:Path,token:str)->FastAPI:
                 surface_topology=report.get('surface_topology') or res.get('surface_topology')
                 if surface_topology:
                     detail['surface_topology']=surface_topology
-                for key in ('reason_code','message','next_step','clarifying_question','question'):
+                for key in ('reason_code','validation_reason','validation_status','message','next_step','clarifying_question','question'):
                     if res.get(key):
                         detail[key]=res[key]
                 raise HTTPException(status_code=422,detail=detail)
-            names=('model.step','model.stl','model.cad.json','model.py','validation.json')
+            names=['model.step','model.stl','model.cad.json','model.py','validation.json']
+            review_preview=stage/'review_only_best_effort.ply'
+            if review_preview.is_file():
+                names.append(review_preview.name)
             blobs={name:(stage/name).read_bytes() for name in names}
             try:
                 candidate_family=json.loads(blobs['model.cad.json']).get('family')
@@ -930,6 +1211,19 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             if not isinstance(candidate_family,str) or not candidate_family:
                 raise HTTPException(status_code=502,detail={'code':'CAD_IR_FAMILY_MISSING'})
             candidate_validation=json.loads(blobs['validation.json'])
+            candidate_sha256=hashlib.sha256(blobs['model.step']).hexdigest()
+            reported_surface=(res.get('status')=='OPEN_SURFACE_DRAFT'
+                              or res.get('candidate_kind')=='OPEN_SURFACE'
+                              or candidate_validation.get('candidate_kind')=='OPEN_SURFACE'
+                              or candidate_validation.get('surface_representation')=='OPEN_SURFACE')
+            result_assessment=build_reconstruction_assessment_from_validation(
+                candidate_validation,
+                source_asset_id=body.asset_id,
+                source_sha256=asset['sha256'],
+                candidate_id=candidate_id,
+                candidate_sha256=candidate_sha256,
+                reported_surface=reported_surface,
+            )
             if (stage/'deviation_report.json').is_file():
                 blobs['deviation_report.json']=(stage/'deviation_report.json').read_bytes()
             if (stage/'deviation_heatmap.ply').is_file():
@@ -937,16 +1231,21 @@ def create_app(data_dir:Path,token:str)->FastAPI:
 
             lineage_doc={
                 'candidate_id':candidate_id,
-                'status':'CANDIDATE_REQUIRES_REVIEW' if res.get('status')=='OPEN_SURFACE_DRAFT' else 'USER_CONFIRMED',
+                'status':'CANDIDATE_REQUIRES_REVIEW',
                 'schema_version':1,
-                'engine':'VERIFIED_SOURCE_OPEN_SURFACE' if res.get('status')=='OPEN_SURFACE_DRAFT'
-                        else ('CPU_GENERAL_RECONSTRUCTION_V1'
-                              if execution['mode']=='CPU_GENERAL_RECONSTRUCTION' else 'SMART_GPU_ENGINE_V1'),
+                'runtime_identity':_API_RUNTIME_IDENTITY,
+                'result_assessment':result_assessment,
+                'engine':('CPU_GENERAL_RECONSTRUCTION_V1'
+                          if execution['mode']=='CPU_GENERAL_RECONSTRUCTION'
+                          else ('VERIFIED_SOURCE_OPEN_SURFACE'
+                                if res.get('status')=='OPEN_SURFACE_DRAFT' else 'SMART_GPU_ENGINE_V1')),
                 'execution':execution,
+                'source_validation':res.get('source_validation'),
                 'source_asset_id':body.asset_id,
                 'source_sha256':asset['sha256'],
                 'family':candidate_family,
                 'surface_representation':res.get('surface_representation') or candidate_validation.get('surface_representation'),
+                'review_only_candidate':res.get('review_only_candidate') or candidate_validation.get('review_only_candidate'),
                 'primitives_detected_count':len(res.get('primitives',[])),
                 'metrology':res.get('metrology',{}),
                 'unknown_regions':res.get('unknown_regions',[]),
@@ -976,10 +1275,14 @@ def create_app(data_dir:Path,token:str)->FastAPI:
         return {
             'candidate_id':candidate_id,
             'revision':revision,
+            'status':docs['lineage.json']['status'],
+            'result_assessment':docs['lineage.json']['result_assessment'],
             'validation':docs['validation.json'],
+            'source_validation':docs['lineage.json'].get('source_validation'),
             'artifacts':{k:{'id':r['id'],'sha256':r['sha256'],'url':f'/api/v1/projects/{pid}/artifacts/{r["id"]}'} for k,r in kinds.items()},
             'metrology':res.get('metrology'),
             'surface_representation':res.get('surface_representation') or candidate_validation.get('surface_representation'),
+            'review_only_candidate':res.get('review_only_candidate') or candidate_validation.get('review_only_candidate'),
             'simplification_deviation':res.get('simplification_deviation'),
             'simplification_face_budget':res.get('simplification_face_budget'),
             'planar_patch_aggregation':res.get('planar_patch_aggregation') or candidate_validation.get('planar_patch_aggregation'),
@@ -992,7 +1295,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
     def candidate_detail(pid:str,candidate_id:str):
         with store.connect() as c:
             store.project(c,pid)
-            kinds,docs=candidate_documents(c,pid,candidate_id,verify_payloads=False)
+            kinds,docs=candidate_documents(c,pid,candidate_id,verify_payloads=True)
         return {'candidate_id':candidate_id,'lineage':docs['lineage.json'],
                 'cad_ir':docs['model.cad.json'],'validation':docs['validation.json'],
                 'artifacts':{k:{'id':r['id'],'sha256':r['sha256'],
@@ -1002,9 +1305,28 @@ def create_app(data_dir:Path,token:str)->FastAPI:
     @app.get('/api/v1/projects/{pid}/cad/candidates/{candidate_id}/validate',dependencies=[Depends(auth)])
     def candidate_validate(pid:str,candidate_id:str):
         with store.connect() as c:
-            candidate_documents(c,pid,candidate_id,verify_payloads=False)
-        from .mcp_server import _validate_cleaning_candidate
-        return _validate_cleaning_candidate(store,pid,candidate_id)
+            kinds,docs=candidate_documents(c,pid,candidate_id,verify_payloads=True)
+        from .mcp_server import _candidate_validation_response, _validate_cleaning_candidate
+        validation=_validate_cleaning_candidate(store,pid,candidate_id)
+        return _candidate_validation_response(
+            store,
+            pid,
+            candidate_id,
+            validation,
+            candidate_sha256=kinds['model.step']['sha256'],
+            lineage=docs['lineage.json'],
+        )
+
+    @app.post('/api/v1/projects/{pid}/cad/candidates/{candidate_id}/confirm',dependencies=[Depends(auth)])
+    def candidate_confirm(pid:str,candidate_id:str,body:ConfirmCandidate):
+        from .mcp_server import _confirm_candidate_impl
+        return _confirm_candidate_impl(
+            store,
+            pid,
+            candidate_id,
+            expected_revision=body.expected_revision,
+            candidate_sha256=body.candidate_sha256,
+        )
 
     @app.post('/api/v1/projects/{pid}/cad/candidates/{candidate_id}/rebuild',status_code=201,dependencies=[Depends(auth)])
     def rebuild(pid:str,candidate_id:str,body:RebuildPlate):
@@ -1199,27 +1521,17 @@ def create_app(data_dir:Path,token:str)->FastAPI:
     @app.post('/api/v1/projects/{pid}/ai/copilot-tune', dependencies=[Depends(auth)])
     def ai_copilot_tune(pid: str, body: AiCopilotRequest):
         from .cad_copilot import CadCopilot
+        from .candidate_change import CandidateChangeService
+        if not body.candidate_id:
+            return {'action':'NEEDS_CANDIDATE','status':'NEEDS_CANDIDATE',
+                    'message':'Vyberte konkrétního kandidáta před návrhem změny.'}
         with store.connect() as c:
             proj = store.project(c, pid)
             cid = body.candidate_id
-            if not cid:
-                row = c.execute("SELECT candidate_id FROM artifacts WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
-                if row:
-                    cid = row['candidate_id']
-
-            cad_ir = {}
-            lineage = {}
-            parent_lineage_sha256 = None
-            if cid:
-                try:
-                    kinds, docs = candidate_documents(c, pid, cid)
-                    cad_ir = docs.get('model.cad.json', {})
-                    lineage = docs.get('lineage.json', {})
-                    parent_lineage_sha256 = kinds['lineage.json']['sha256'] if 'lineage.json' in kinds else None
-                except Exception:
-                    cad_ir = {}
-                    lineage = {}
-                    parent_lineage_sha256 = None
+            if body.expected_revision is not None and body.expected_revision != proj['revision']:
+                raise Conflict('PROJECT_REVISION_CONFLICT')
+            kinds, docs = candidate_documents(c, pid, cid)
+            cad_ir = docs.get('model.cad.json', {})
 
         family = cad_ir.get('family', 'PLATE_FOUR_HOLES')
         params = cad_ir.get('parameters', {})
@@ -1234,28 +1546,23 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             primitives=primitives
         )
 
-        if res.get('action') == 'UPDATE_PARAMETERS' and res.get('parameters'):
-            updated_params = res['parameters']
-            prev_values = {k: v['value'] for k, v in params.items()} if params else {}
-            changes = {k: v for k, v in updated_params.items() if k not in prev_values or abs(v - prev_values[k]) > 1e-8}
-            expected_rev = body.expected_revision if body.expected_revision is not None else proj['revision']
-            new_lineage = {
-                **lineage,
-                'parent_candidate_id': cid,
-                'parent_lineage_sha256': parent_lineage_sha256,
-                'changed_parameters': changes,
-                'relocked_parameters': sorted(updated_params),
-                'tuning_intent': body.message,
-            }
-            rebuilt = run_cad(pid, expected_rev, updated_params, new_lineage)
+        if res.get('action') == 'UPDATE_PARAMETERS':
+            updated_params = res.get('parameters')
+            if not isinstance(updated_params, dict) or set(updated_params) != set(params):
+                return {'action':'NEEDS_REVIEW','status':'NEEDS_REVIEW','candidate_id':cid,
+                        'reply':'Návrh neobsahuje úplnou sadu parametrů kandidáta.'}
+            if body.expected_revision is None:
+                return {'action':'NEEDS_REVISION','status':'NEEDS_REVISION','candidate_id':cid,
+                        'message':'Při návrhu změny pošlete aktuální expected_revision.'}
+            proposal = CandidateChangeService(store).propose_change(
+                pid, cid, body.expected_revision, body.message, updated_params
+            )
             return {
-                'action': 'MODEL_UPDATED',
+                **proposal,
+                'action': 'PROPOSAL',
                 'reply': res['reply'],
-                'candidate_id': rebuilt['candidate_id'],
-                'revision': rebuilt['revision'],
-                'parameters': updated_params,
-                'validation': rebuilt['validation'],
-                'artifacts': rebuilt['artifacts'],
+                'requires_confirmation': True,
+                'next_action': 'Prohlédněte návrh; potvrzení vytvoří novou neměnnou revizi.',
             }
 
         return {
@@ -1263,6 +1570,41 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             'reply': res['reply'],
             'candidate_id': cid,
         }
+
+    @app.get('/api/v1/projects/{pid}/candidate-changes/{proposal_id}', dependencies=[Depends(auth)])
+    def preview_candidate_change(pid: str, proposal_id: str, expected_revision: int):
+        from .candidate_change import CandidateChangeService
+        return CandidateChangeService(store).preview_change(pid, proposal_id, expected_revision)
+
+    @app.post('/api/v1/projects/{pid}/candidate-changes/{proposal_id}/confirm', dependencies=[Depends(auth)])
+    def confirm_candidate_change(pid: str, proposal_id: str, body: dict):
+        from .candidate_change import CandidateChangeService
+        if body.get('confirmed') is not True:
+            raise Conflict('CAD_CONFIRMATION_REQUIRED')
+        candidate_id = body.get('candidate_id')
+        expected_revision = body.get('expected_revision')
+        proposal_sha = body.get('proposal_sha256') or body.get('proposal_sha')
+        legacy_proposal_sha = body.get('proposal_sha')
+        if (not isinstance(candidate_id, str) or not isinstance(expected_revision, int) or
+            isinstance(expected_revision, bool) or not isinstance(proposal_sha, str) or
+            (legacy_proposal_sha is not None and legacy_proposal_sha != proposal_sha)):
+            raise HTTPException(422, detail={'code':'CANDIDATE_CHANGE_CONFIRMATION_INVALID'})
+        result = CandidateChangeService(store).confirm_change(
+            pid, candidate_id, expected_revision, proposal_id, proposal_sha, True, run_cad
+        )
+        return {**result, 'action':result.get('status')}
+
+    @app.post('/api/v1/projects/{pid}/candidate-changes/{proposal_id}/reject', dependencies=[Depends(auth)])
+    def reject_candidate_change(pid: str, proposal_id: str, body: dict):
+        from .candidate_change import CandidateChangeService
+        expected_revision = body.get('expected_revision')
+        proposal_sha = body.get('proposal_sha256') or body.get('proposal_sha')
+        legacy_proposal_sha = body.get('proposal_sha')
+        if (not isinstance(expected_revision, int) or isinstance(expected_revision, bool) or
+            not isinstance(proposal_sha, str) or
+            (legacy_proposal_sha is not None and legacy_proposal_sha != proposal_sha)):
+            raise HTTPException(422, detail={'code':'CANDIDATE_CHANGE_REJECTION_INVALID'})
+        return CandidateChangeService(store).reject_change(pid, proposal_id, proposal_sha, expected_revision)
 
     @app.get('/api/v1/ai/models', dependencies=[Depends(auth)])
     def ai_models():
@@ -1316,15 +1658,27 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             raw = store.read_checked(pid, stl_art['relative_path'], stl_art['sha256'])
         import trimesh, io
         mesh = trimesh.load(io.BytesIO(raw), file_type='stl')
-        sample_count = min(max(10, max_points), 5000)
-        pts, _ = trimesh.sample.sample_surface(mesh, sample_count)
-        pts_list = pts.tolist()
+        if not isinstance(mesh, trimesh.Trimesh) or not len(mesh.faces):
+            raise HTTPException(422, detail={'code': 'CAD_PREVIEW_MESH_INVALID'})
+        from .viewer_preview import sample_mesh_for_viewer
+        try:
+            display = sample_mesh_for_viewer(
+                mesh.vertices,
+                mesh.faces,
+                seed=int.from_bytes(hashlib.sha256(raw).digest()[:8], 'big'),
+                max_display_faces=10_000,
+                max_display_points=min(5_000, max(10, max_points)),
+            )
+        except ValueError:
+            raise HTTPException(422, detail={'code': 'CAD_PREVIEW_MESH_INVALID'})
+        pts_list = display['display_points']
         mi, ma = mesh.bounds.tolist()
         extents = mesh.extents.tolist()
         return {
             'status': 'PREVIEW_ONLY',
             'total_sampled_surface_points': len(pts_list),
-            'display_points': pts_list,
+            **display,
+            'source_kind': 'CAD_TESSELLATED_SURFACE',
             'bounds': {'min': mi, 'max': ma, 'extents': extents},
             'frame_id': ('SCAN_CALIBRATED' if docs['lineage.json'].get('engine') == 'VERIFIED_SOURCE_OPEN_SURFACE' else 'PART_LOCAL'),
             'units': 'mm',
@@ -1424,8 +1778,81 @@ def create_app(data_dir:Path,token:str)->FastAPI:
         with store.transaction() as c:
             r = c.execute('SELECT * FROM questions WHERE id=?', (qid,)).fetchone()
             if not r: raise HTTPException(404, detail={'code': 'QUESTION_NOT_FOUND'})
-            if r['status'] == 'RESOLVED':
+            if r['status'] != 'PENDING':
                 raise HTTPException(409, detail={'code': 'QUESTION_ALREADY_RESOLVED'})
+            try:
+                options = json.loads(r['options']) if r['options'] else {}
+            except (TypeError, ValueError):
+                options = {}
+            if isinstance(options, dict) and options.get('field') == 'surface_topology':
+                try:
+                    from .question_contracts import validate_surface_question_answer
+                    surface_answer = validate_surface_question_answer(json.loads(body.answer))
+                except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                    raise HTTPException(422, detail={'code': 'INVALID_SURFACE_ANSWER'}) from exc
+                project_id = r['project_id']
+                workflow_id = r['workflow_id']
+                if not workflow_id:
+                    raise HTTPException(409, detail={'code': 'QUESTION_WORKFLOW_REQUIRED'})
+                workflow = c.execute('SELECT * FROM workflows WHERE id=? AND project_id=?',
+                                     (workflow_id, project_id)).fetchone()
+                if not workflow or workflow['status'] != 'WAITING_FOR_INPUT':
+                    raise HTTPException(409, detail={'code': 'WORKFLOW_NOT_WAITING'})
+                try:
+                    workflow_payload = json.loads(workflow['payload'])
+                    source_asset = store.row(c, 'assets', options['asset_id'], project_id)
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise HTTPException(409, detail={'code': 'WORKFLOW_BINDING_INVALID'}) from exc
+                source_state = workflow_payload.get('scan_to_cad') if isinstance(workflow_payload, dict) else None
+                if (source_asset['sha256'] != options.get('asset_sha256')
+                        or not isinstance(source_state, dict)
+                        or source_state.get('asset_id') != options['asset_id']
+                        or source_state.get('asset_sha256') != options.get('asset_sha256')):
+                    raise HTTPException(409, detail={'code': 'SOURCE_CHANGED'})
+                if surface_answer['intent'] == 'ADD_SCAN':
+                    try:
+                        scan_asset = store.row(c, 'assets', surface_answer['asset_id'], project_id)
+                    except KeyError as exc:
+                        raise HTTPException(422, detail={'code': 'REGISTRATION_REQUIRED'}) from exc
+                    if not c.execute('SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?',
+                                     (project_id, scan_asset['id'])).fetchone():
+                        raise HTTPException(422, detail={'code': 'REGISTRATION_REQUIRED'})
+                    from .mcp_server import _multiscan_asset_provenance
+                    try:
+                        prior_registration = _multiscan_asset_provenance(store, project_id, source_asset)
+                        resumed_registration = _multiscan_asset_provenance(store, project_id, scan_asset)
+                    except Corrupt as exc:
+                        raise HTTPException(409, detail={'code': 'REGISTRATION_INVALID'}) from exc
+                    prior_source_ids = set(
+                        prior_registration['source_asset_ids'] if prior_registration else [source_asset['id']]
+                    )
+                    registered_source_ids = set(
+                        resumed_registration['source_asset_ids'] if resumed_registration else []
+                    )
+                    if not resumed_registration or not prior_source_ids.issubset(registered_source_ids):
+                        raise HTTPException(422, detail={'code': 'REGISTRATION_REQUIRED'})
+                    resume_scan_asset = {'asset_id': scan_asset['id'], 'asset_sha256': scan_asset['sha256']}
+                else:
+                    resume_scan_asset = {'asset_id': source_asset['id'], 'asset_sha256': source_asset['sha256']}
+                project = store.project(c, project_id)
+                revision = store.bump(c, project_id, project['revision'])
+                workflow_payload.setdefault('resolved_questions', {})[qid] = surface_answer
+                workflow_payload.setdefault('answer_provenance', {})[qid] = 'USER_ASSERTED_NOT_VERIFIED'
+                workflow_payload['resume_question_id'] = qid
+                workflow_payload['resume_scan_asset'] = resume_scan_asset
+                workflow_payload['next_action'] = 'RESUME_SCAN_TO_CAD'
+                stored_answer = json.dumps(surface_answer, sort_keys=True, allow_nan=False)
+                c.execute("UPDATE questions SET status='RESOLVED',answer=?,resolved_at=? WHERE id=? AND status='PENDING'",
+                          (stored_answer, utc(), qid))
+                c.execute("UPDATE workflows SET status='RUNNING',current_step='RESUME_SCAN_TO_CAD',payload=?,updated_at=? "
+                          "WHERE id=? AND project_id=? AND status='WAITING_FOR_INPUT'",
+                          (json.dumps(workflow_payload, sort_keys=True, allow_nan=False), utc(), workflow_id, project_id))
+                store.event(c, project_id, 'QUESTION_RESOLVED', {
+                    'question_id': qid, 'answer': surface_answer,
+                    'answer_provenance': 'USER_ASSERTED_NOT_VERIFIED', 'workflow_id': workflow_id,
+                })
+                return {'id': qid, 'status': 'RESOLVED', 'answer': surface_answer,
+                        'workflow_id': workflow_id, 'next_action': 'RESUME_SCAN_TO_CAD', 'revision': revision}
             c.execute('UPDATE questions SET status=?, answer=?, resolved_at=? WHERE id=?', ('RESOLVED', body.answer, utc(), qid))
             store.event(c, r['project_id'], 'QUESTION_RESOLVED', {'question_id': qid, 'answer': body.answer})
             if r['workflow_id']:
@@ -1496,7 +1923,8 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             cmd = [sys.executable, '-m', 'scan2cad_recovery.cad_worker', '--ir', str(ir_path), '--output', str(out_dir)]
             env = {k: v for k, v in os.environ.items() if k.lower() in ('path', 'home', 'userprofile', 'systemroot', 'windir', 'tmp', 'temp', 'ld_library_path', 'virtual_env')}
             env['PYTHONPATH'] = '.'
-            run = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=75)
+            run = subprocess.run(cmd, env=env, capture_output=True, text=True,
+                                 encoding='utf-8', errors='replace', timeout=75)
             if run.returncode != 0:
                 raise HTTPException(422, detail={'code': 'CAD_COMPILER_REFUSED', 'message': run.stdout[-500:] or run.stderr[-500:]})
             val_path = out_dir / 'validation.json'
@@ -1530,12 +1958,29 @@ def create_app(data_dir:Path,token:str)->FastAPI:
 
     @app.websocket('/api/v1/terminal/ws')
     async def terminal_websocket(websocket: WebSocket):
+        if not enable_terminal:
+            await websocket.close(code=1008, reason='TERMINAL_DISABLED')
+            return
+        if websocket.url.hostname not in ('127.0.0.1','localhost'):
+            await websocket.close(code=1008, reason='HOST_DENIED')
+            return
+        origin=websocket.headers.get('origin')
+        origin_scheme='https' if websocket.url.scheme=='wss' else 'http'
+        expected_origin=f'{origin_scheme}://{websocket.headers.get("host","")}'
+        if origin and origin != expected_origin:
+            await websocket.close(code=1008, reason='ORIGIN_DENIED')
+            return
         # Browser sessions use an HttpOnly same-origin cookie; API clients may use a bearer header.
         cookie_token=websocket.cookies.get('scan2cad_session','')
         auth_header=websocket.headers.get('authorization','')
         bearer=auth_header[7:] if auth_header.startswith('Bearer ') else ''
-        if not hmac.compare_digest(cookie_token,token) and not hmac.compare_digest(bearer,token):
+        cookie_valid=hmac.compare_digest(cookie_token,token)
+        bearer_valid=hmac.compare_digest(bearer,token)
+        if not cookie_valid and not bearer_valid:
             await websocket.close(code=1008)
+            return
+        if not origin and cookie_valid and not bearer_valid:
+            await websocket.close(code=1008, reason='ORIGIN_REQUIRED')
             return
 
         await websocket.accept()
@@ -1584,6 +2029,15 @@ def create_app(data_dir:Path,token:str)->FastAPI:
         finally:
             sender_task.cancel()
             session.close()
+
+    @app.post('/api/v1/projects/{pid}/scan-cleaning/outliers/preview',dependencies=[Depends(auth)])
+    def preview_statistical_outlier_cleaning(pid:str,body:dict):
+        from .mcp_server import _statistical_outlier_preview_impl
+        return _statistical_outlier_preview_impl(
+            store,pid,body.get('asset_id',''),body.get('expected_revision',-1),
+            body.get('nb_neighbors',20),body.get('std_ratio',2.0),body.get('protected_indices'),
+            body.get('protected_regions'),
+        )
 
     @app.post('/api/v1/projects/{pid}/scan-cleaning/manual-cut/suggest',dependencies=[Depends(auth)])
     def suggest_manual_cut(pid:str,body:dict):
@@ -1645,6 +2099,7 @@ def create_app(data_dir:Path,token:str)->FastAPI:
             store,pid,workflow_id,body.get('expected_revision',-1),
             body.get('confirmed') is True,body.get('retained_indices'),
             body.get('axis_origin'),body.get('axis_direction'),body.get('mesh_mask_sha256'),
+            body.get('proposal_sha256'),
         )
 
     def studio_entry(request:Request):

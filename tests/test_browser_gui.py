@@ -7,6 +7,7 @@ but does NOT qualify as direct network/browser or native Windows acceptance.
 """
 from __future__ import annotations
 import base64,os,shutil,socket,subprocess,sys,time
+import re
 from pathlib import Path
 import httpx
 import pytest
@@ -15,7 +16,76 @@ from conftest import ROOT,PLY,find_chrome
 from scan2cad_recovery.importers import write_binary_ply
 
 
+def wait_for_browser_condition(page, expression, *, arg=None, timeout=30_000):
+    """Poll a small set of DOM assertions through Playwright locators.
+
+    wait_for_function injects a script and needs unsafe-eval under the app's
+    Content-Security-Policy. Keep the assertions in Python and read DOM state
+    through locator APIs instead.
+    """
+    deadline = time.monotonic() + timeout / 1000
+    expression = expression.strip()
+
+    def matches(source):
+        alternatives = source.split(" || ")
+        if len(alternatives) > 1:
+            return any(matches(part) for part in alternatives)
+
+        selector_match = re.search(r"document\.querySelector(All)?\(['\"]([^'\"]+)['\"]\)", source)
+        if not selector_match:
+            raise AssertionError(f"Unsupported browser condition: {source}")
+        all_matches, selector = selector_match.groups()
+        locator = page.locator(selector)
+
+        if ".style.display" in source and "!==" in source and "'none'" in source:
+            return locator.is_visible()
+        if ".hidden===false" in source:
+            return locator.is_visible()
+        if "!!document.querySelector" in source:
+            return locator.count() > 0
+        if ".alt.includes(" in source:
+            expected = re.search(r"\.alt\.includes\(['\"]([^'\"]+)['\"]\)", source).group(1)
+            return expected in (locator.get_attribute("alt") or "")
+        if ".textContent.includes(" in source:
+            expected_match = re.search(r"\.textContent\.includes\(['\"]([^'\"]+)['\"]\)", source)
+            expected = expected_match.group(1) if expected_match else arg
+            return expected in (locator.text_content() or "")
+        if ".textContent.endsWith(" in source:
+            expected = re.search(r"\.textContent\.endsWith\(([^)]+)\)", source).group(1).strip("'\" ")
+            return (locator.text_content() or "").endswith(expected)
+        if ".options.length" in source or all_matches:
+            if ".options.length" in source:
+                count = locator.locator("option").count()
+            else:
+                count = locator.count()
+            expected = arg if "arguments[0]" in source else int(re.search(r"(?:===|>=|>)\s*(\d+)", source).group(1))
+            if "arguments[0]" in source:
+                return count > expected
+            operator = re.search(r"(===|>=|>)\s*\d+", source).group(1)
+            if operator == ">=":
+                return count >= expected
+            if operator == ">":
+                return count > expected
+            return count == expected
+        raise AssertionError(f"Unsupported browser condition: {source}")
+
+    while True:
+        if matches(expression):
+            return
+        if time.monotonic() >= deadline:
+            selector_match = re.search(r"document\.querySelector(?:All)?\(['\"]([^'\"]+)['\"]\)", expression)
+            observed = ""
+            if selector_match:
+                try:
+                    observed = page.locator(selector_match.group(1)).inner_text(timeout=1_000)
+                except Exception as error:
+                    observed = f"<{type(error).__name__}: {error}>"
+            raise AssertionError(f"Timed out waiting for browser condition: {expression}; observed={observed[:500]}")
+        page.wait_for_timeout(100)
+
+
 def test_chromium_gui_with_same_origin_session(tmp_path):
+    import trimesh
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
     if chrome is None:pytest.skip('Chromium unavailable')
@@ -38,24 +108,103 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
             with playwright.sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
                 context=browser.new_context(accept_downloads=True,viewport={'width':1280,'height':960})
-                def ui_page():
+                def ui_page(*, open_advanced=True):
                     page=context.new_page()
                     page.goto(base+'/studio/')
-                    page.locator('#advanced-tools-section > summary').click()
+                    assert not page.locator('#advanced-tools-section').evaluate('(node) => node.open')
+                    mode=page.locator('#studio-mode-toggle')
+                    advanced=page.locator('#advanced-tools-section')
+                    assert mode.get_attribute('aria-label')=='Přepnout pokročilý režim'
+                    assert mode.get_attribute('aria-pressed')=='false'
+                    mode.click()
+                    assert mode.get_attribute('aria-label')=='Přepnout základní režim'
+                    assert mode.get_attribute('aria-pressed')=='true' and advanced.evaluate('(node) => node.open')
+                    mode.click()
+                    assert mode.get_attribute('aria-pressed')=='false' and not advanced.evaluate('(node) => node.open')
+                    assert page.locator('#wizard-step-1').is_visible()
+                    assert not page.locator('#wizard-source-options').evaluate('(node) => node.open')
+                    assert not page.locator('#wizard-design-options').evaluate('(node) => node.open')
+                    progress=page.locator('#wizard-step-3 .pipeline-checklist li')
+                    assert progress.count()==2
+                    assert 'živý průběh výpočtu ani jeho přerušení' in page.locator('#wizard-step-3').inner_text()
+                    assert page.locator('#wizard-reconstruction-status').get_attribute('aria-live')=='polite'
+                    if open_advanced:
+                        page.locator('#advanced-tools-section > summary').click()
                     page.set_default_timeout(30_000)
                     return page
+                basic_page=ui_page(open_advanced=False)
+                assert not basic_page.locator('#advanced-tools-section').evaluate('(node) => node.open')
+                basic_page.locator('#name').fill('GUI Basic wizard')
+                basic_page.locator('#create').click()
+                basic_page.locator('#project').filter(has_text='revize 0').wait_for(state='visible')
+                basic_page.locator('#wizard-file-input').set_input_files(str(PLY))
+                wait_for_browser_condition(basic_page, "document.querySelector('#asset').textContent.includes(name)",arg=Path(PLY).name)
+                basic_page.locator('.wizard-scale-preset[data-unit="mm"]').click()
+                assert basic_page.locator('#wizard-run-btn').is_enabled()
+                assert not basic_page.locator('#advanced-tools-section').evaluate('(node) => node.open')
+                basic_page.locator('#wizard-run-btn').click()
+                basic_page.locator('#wizard-step-3').wait_for(state='visible', timeout=85_000)
+                assert not basic_page.locator('#advanced-tools-section').evaluate('(node) => node.open')
+                basic_page.close()
                 page=ui_page()
+                nav=page.get_by_role('navigation',name='Hlavní navigace')
+                assert nav.get_by_role('link').all_text_contents()==['Projekty','Nový model','Editor','Nastavení']
+                nav.get_by_role('link',name='Nový model').click()
+                assert page.locator('#pipeline-wizard').is_visible()
+                nav.get_by_role('link',name='Editor').click()
+                assert page.locator('#editor-panel').is_visible()
+                nav.get_by_role('link',name='Projekty').click()
+                assert page.locator('#advanced-tools-section').evaluate('(node) => node.open')
+                assert page.locator('#studio-mode-toggle').get_attribute('aria-pressed')=='true'
+                assert page.locator('#projects-panel').is_visible()
+                nav.get_by_role('link',name='Nastavení').click()
+                assert page.locator('#studio-settings-panel').is_visible()
+                page.set_viewport_size({'width':1280,'height':720})
+                theme_tokens=page.evaluate("""() => {
+                  const style=getComputedStyle(document.documentElement);
+                  return {space:style.getPropertyValue('--studio-space-3').trim(),
+                    light:style.getPropertyValue('--studio-color-app').trim(),
+                    colorScheme:style.colorScheme};
+                }""")
+                assert theme_tokens['space'] and theme_tokens['light'] and theme_tokens['colorScheme']=='dark'
+                page.evaluate("document.documentElement.dataset.theme='light'")
+                light_theme=page.evaluate("""() => ({scheme:getComputedStyle(document.documentElement).colorScheme,
+                  app:getComputedStyle(document.documentElement).getPropertyValue('--studio-color-app').trim()})""")
+                assert light_theme['scheme']=='light' and light_theme['app'] and light_theme['app']!=theme_tokens['light']
+                page.evaluate("delete document.documentElement.dataset.theme")
+                workspace=page.locator('#editor-workspace')
+                assert workspace.count()==1
+                columns=workspace.evaluate("""node => {
+                  const rect=selector=>node.querySelector(selector).getBoundingClientRect();
+                  return {display:getComputedStyle(node).display,
+                    tracks:getComputedStyle(node).gridTemplateColumns.trim().split(/\\s+/).length,
+                    left:rect('.editor-sidebar'),center:rect('.editor-main-column'),right:rect('.editor-inspector')};
+                }""")
+                assert columns['display']=='grid' and columns['tracks']==3
+                assert 240<=columns['left']['width']<=280
+                assert columns['center']['width']>columns['left']['width']
+                assert 300<=columns['right']['width']<=360
+                assert columns['left']['right']<=columns['center']['x']<=columns['right']['x']
+                page.set_viewport_size({'width':640,'height':720})
+                assert workspace.evaluate("node => getComputedStyle(node).gridTemplateColumns.trim().split(/\\s+/).length")==1
+                drawer=page.locator('#jobs-diagnostics-drawer')
+                assert not drawer.evaluate('(node) => node.open')
+                drawer.locator('summary').click()
+                assert drawer.evaluate('(node) => node.open') and page.locator('#log').is_visible()
+                drawer.locator('summary').click()
+                assert not drawer.evaluate('(node) => node.open')
+                page.set_viewport_size({'width':1280,'height':960})
                 page.locator('#name').fill('GUI E2E recovery')
                 page.locator('#create').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
+                page.locator('#project').filter(has_text='revize 0').wait_for(state='visible')
                 page.locator('#wizard-file-input').set_input_files(str(PLY))
-                page.wait_for_function("name => document.querySelector('#asset').textContent.includes(name)",arg=Path(PLY).name)
+                wait_for_browser_condition(page, "name => document.querySelector('#asset').textContent.includes(name)",arg=Path(PLY).name)
                 assert 'SHA-256' not in page.locator('#asset').text_content()
                 assert page.locator('#wizard-reference-photo-input').get_attribute('multiple') is not None
                 reference_photo=tmp_path/'front-reference.jpg'
-                Image.new('RGB',(24,16),(18,42,63)).save(reference_photo,format='JPEG')
+                Image.new('RGB',(1280,960),(18,42,63)).save(reference_photo,format='JPEG')
                 page.locator('#wizard-reference-photo-input').set_input_files(str(reference_photo))
-                page.wait_for_function("document.querySelector('#wizard-reference-photos img')?.alt.includes('front-reference.jpg')")
+                wait_for_browser_condition(page, "document.querySelector('#wizard-reference-photos img')?.alt.includes('front-reference.jpg')")
                 assert 'Fotky se uloží jako vizuální podklad projektu' in page.locator('#wizard-step-2').text_content()
                 assert 'ani neurčují měřítko' in page.locator('#wizard-step-2').text_content()
                 page.locator('#wizard-custom-scale-toggle').click()
@@ -66,23 +215,105 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 page.locator('#wizard-custom-scale-toggle').click()
                 saved_project=page.locator('#project-list').input_value()
                 page.reload()
-                page.locator('#advanced-tools-section > summary').click()
+                assert page.locator('#advanced-tools-section').evaluate('(node) => node.open')
+                assert page.locator('#studio-settings-panel').is_visible()
+                page.get_by_role('navigation',name='Hlavní navigace').get_by_role('link',name='Projekty').click()
                 page.locator('#refresh-projects').click()
                 page.locator('#project-list').select_option(saved_project)
-                page.wait_for_function("document.querySelector('#asset-list').options.length > 1")
+                wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
                 page.locator('#asset-list').select_option(index=1)
-                page.wait_for_function("document.querySelector('#wizard-step-2').style.display !== 'none'",timeout=5_000)
-                page.wait_for_function("document.querySelector('#wizard-reference-photos img')?.alt.includes('front-reference.jpg')",timeout=5_000)
+                wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display !== 'none'",timeout=5_000)
+                wait_for_browser_condition(page, "document.querySelector('#wizard-reference-photos img')?.alt.includes('front-reference.jpg')",timeout=5_000)
                 page.locator('#reference').fill('synthetic-fixture')
                 page.locator('#cal-confirm').check()
                 page.locator('#calibrate').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 3')")
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 3')")
+                page.locator('#reference-compare > summary').click()
+                assert page.locator('#photo-correspondence-controls').is_hidden()
+                page.locator('#photo-annotation-input-mode').select_option('polygon')
+                canvas=page.locator('#photo-annotation-canvas')
+                bounds=canvas.bounding_box()
+                for x,y in [(0.15,0.2),(0.8,0.2),(0.65,0.8)]:
+                    canvas.click(position={'x':bounds['width']*x,'y':bounds['height']*y})
+                page.locator('#photo-annotation-input-mode').select_option('correspondence')
+                wait_for_browser_condition(page, "document.querySelector('#photo-correspondence-asset').options.length > 1")
+                page.locator('#photo-correspondence-asset').select_option(index=1)
+                page.locator('#scan-view-load').click()
+                page.locator('#photo-correspondence-pick-point').wait_for(state='visible', timeout=10_000)
+                page.locator('#photo-correspondence-pick-point').click()
+                assert page.locator('#photo-correspondence-cancel-point').is_visible()
+                page.locator('#photo-correspondence-cancel-point').click()
+                assert 'Výběr bodu zrušen.' in page.locator('#photo-correspondence-point-status').text_content()
+                page.locator('#photo-correspondence-pick-point').click()
+                scan_canvas=page.locator('#scan-viewport')
+                scan_bounds=scan_canvas.bounding_box()
+                scan_canvas.click(position={'x':scan_bounds['width']*0.5,'y':scan_bounds['height']*0.5})
+                wait_for_browser_condition(page, "document.querySelector('#photo-correspondence-point-status').textContent.includes('Bod vybrán')")
+                picked_values=[float(page.locator(f'#photo-correspondence-{axis}').input_value()) for axis in ('x','y','z')]
+                assert all(value==value and abs(value)!=float('inf') for value in picked_values)
+                canvas.click(position={'x':bounds['width']*0.5,'y':bounds['height']*0.5})
+                assert '1 z 6 bodů' in page.locator('#photo-correspondence-count').text_content()
+                page.locator('#photo-annotation-clear').click()
+                page.locator('#photo-correspondence-manual > summary').click()
+                pose_points=[
+                    (-80,-60,-20),(-25,-55,15),(35,-45,-10),(75,-30,25),
+                    (-65,10,35),(-15,20,-25),(45,15,10),(85,35,-15),
+                    (-50,65,-5),(5,70,30),(55,60,-30),(95,75,20),
+                ]
+                for x,y,z in pose_points:
+                    for axis,value in [('x',x),('y',y),('z',z)]:
+                        page.locator(f'#photo-correspondence-{axis}').fill(str(value))
+                    image_x=0.5+0.6640625*x/(z+1200.0)
+                    image_y=0.5+0.8645833333333334*y/(z+1200.0)
+                    canvas.click(position={'x':bounds['width']*image_x,
+                                           'y':bounds['height']*image_y})
+                assert '12 z 6 bodů' in page.locator('#photo-correspondence-count').text_content()
+                assert page.locator('#photo-annotation-save').is_enabled()
+                page.locator('#photo-annotation-save').click()
+                wait_for_browser_condition(page, "document.querySelector('#photo-annotation-status').textContent.includes('Označení uloženo')")
+                saved_annotation=page.evaluate("""async () => {
+                    const project=document.querySelector('#project-list').value;
+                    const photo=document.querySelector('#reference-compare').dataset.photoId;
+                    const response=await fetch(`/api/v1/projects/${project}/reference-photos/${photo}/annotations`);
+                    const result=await response.json();return result.annotations[result.annotations.length-1];
+                }""")
+                assert len(saved_annotation['scan_correspondences'])==12
+                assert saved_annotation['geometry_link_status']=='PENDING_CAMERA_POSE'
+                assert saved_annotation['projection_status']=='NOT_REGISTERED'
+                project_revision_before_pose=page.locator('#project').text_content()
+                page.locator('#photo-camera-pose-estimate').click()
+                wait_for_browser_condition(page, "document.querySelector('#photo-camera-pose-result').hidden===false")
+                assert 'Návrh polohy kamery je připraven ke kontrole.' in page.locator('#photo-camera-pose-result').text_content()
+                assert 'Orientační jistota návrhu:' in page.locator('#photo-camera-pose-result').text_content()
+                assert page.locator('#project').text_content()==project_revision_before_pose
+                assert page.locator('#photo-region-project').is_visible()
+                page.locator('#photo-region-project').click()
+                wait_for_browser_condition(page, "document.querySelector('#photo-region-projection-result').hidden===false")
+                projection_text=page.locator('#photo-region-projection-result').text_content()
+                assert 'Neznámé plochy fotky:' in projection_text
+                assert 'Neznámé oblasti zůstávají neznámé' in projection_text
+                assert page.locator('#project').text_content()==project_revision_before_pose
+                page.evaluate("""() => {
+                    const viewer=window.scan2cadViewer;
+                    viewer.setPreview({status:'PREVIEW_ONLY',source_kind:'SCAN_POINT_CLOUD',units:'mm',
+                        display_points:[[0,0,0],[10,10,10]],total_sampled_surface_points:2,
+                        bounds:{min:[0,0,0],max:[10,10,10],extents:[10,10,10]}});
+                    viewer.setGeometryEvidence({schema_version:1,
+                        observed_regions:[{point_count:24,triangle_count:0}],
+                        inferred_regions:[{}],unknown_regions:[{}],completed_regions:[{}]});
+                    viewer.setUnknownRegions([{min:[0,0,0],max:[10,10,10],
+                        reason:'UNOBSERVED_SOURCE_SURFACE'}]);
+                }""")
+                coverage_legend=page.locator('#scan-unknown-regions').text_content()
+                assert 'Pozorováno: 24 bodů' in coverage_legend
+                assert 'odhady: 1 · neznámé: 1 · zakryté: nezjištěno · doplněno: 1' in coverage_legend
+                assert 'nejde o doplněný povrch' in coverage_legend
                 page.locator('#analyze').click()
-                page.wait_for_function("document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
+                wait_for_browser_condition(page, "document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
                 assert abs(float(page.locator('#value-hole_diameter').input_value())-5)<.01
                 page.locator('#cad-confirm').check()
                 page.locator('#build').click()
-                page.wait_for_function("document.querySelector('#validation').textContent.includes('INSUFFICIENT_DATA')",timeout=85_000)
+                wait_for_browser_condition(page, "document.querySelector('#validation').textContent.includes('INSUFFICIENT_DATA')",timeout=85_000)
                 assert page.locator('#downloads a').count()==6
                 with page.expect_download() as download:
                     page.locator('#downloads a').filter(has_text='model.step').click()
@@ -90,19 +321,19 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 assert file_copy.stat().st_size>2000
                 # Edit a locked parameter only with explicit unlock+review.
                 page.locator('#refresh-candidates').click()
-                page.wait_for_function("document.querySelector('#candidate-list').options.length===2")
+                wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length===2")
                 page.locator('#candidate-list').select_option(index=1)
                 page.locator('#load-candidate').click()
-                page.wait_for_function("!!document.querySelector('#edit-thickness')")
+                wait_for_browser_condition(page, "!!document.querySelector('#edit-thickness')")
                 assert float(page.locator('#edit-thickness').input_value())==pytest.approx(5.,abs=.001)
                 page.locator('#edit-thickness').fill('5.5')
                 page.locator('#unlock-edited').check()
                 page.locator('#rebuild-confirm').check()
                 page.locator('#rebuild').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 6')",timeout=85_000)
-                page.wait_for_function("document.querySelector('#candidate-list').options.length===3")
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 7')",timeout=85_000)
+                wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length===3")
                 assert page.locator('#candidate-list option').count()==3
-                page.wait_for_function("document.querySelector('#lineage').textContent.includes('úpravou předchozího modelu')")
+                wait_for_browser_condition(page, "document.querySelector('#lineage').textContent.includes('úpravou předchozího modelu')")
                 assert 'INSUFFICIENT_DATA' in page.locator('#validation').text_content()
                 with page.expect_download() as rebuilt_download:
                     page.locator('#downloads a').filter(has_text='model.step').click()
@@ -115,28 +346,28 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 assert shape.Volume()==pytest.approx(80*40*5.5-4*pi*2.5**2*5.5,abs=.001)
                 page.locator('#name').fill('GUI E2E recovery')
                 page.locator('#create').click()
-                page.wait_for_function("document.querySelectorAll('#project-list option').length >= 3")
+                wait_for_browser_condition(page, "document.querySelectorAll('#project-list option').length >= 3")
                 project_labels=page.locator('#project-list option').all_text_contents()
                 assert len(project_labels[1:]) == len(set(project_labels[1:]))
                 page.evaluate('window.jumpToWizardStep(1)')
                 page.locator('#wizard-saved-projects > summary').click()
-                page.wait_for_function("document.querySelectorAll('#wizard-project-select option').length >= 3")
+                wait_for_browser_condition(page, "document.querySelectorAll('#wizard-project-select option').length >= 3")
                 saved_labels=page.locator('#wizard-project-select option').all_text_contents()
                 assert len(saved_labels[1:]) == len(set(saved_labels[1:]))
                 page.close()
                 # Completely new DOM + JS runtime: persistence must come from SQLite.
                 page=ui_page()
                 page.locator('#refresh-projects').click()
-                page.wait_for_function("document.querySelector('#project-list').options.length>1")
-                page.locator('#project-list').select_option(index=1)
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 6')")
+                wait_for_browser_condition(page, "document.querySelector('#project-list').options.length>1")
+                page.locator('#project-list').select_option(saved_project)
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 7')")
                 page.locator('#asset-list').select_option(index=1)
                 page.locator('#load-proposal').click()
-                page.wait_for_function("document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
+                wait_for_browser_condition(page, "document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
                 page.locator('#load-exports').click()
-                page.wait_for_function("document.querySelectorAll('#downloads a').length===6")
+                wait_for_browser_condition(page, "document.querySelectorAll('#downloads a').length===6")
                 page.locator('#refresh-candidates').click()
-                page.wait_for_function("document.querySelector('#candidate-list').options.length===3")
+                wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length===3")
                 if os.environ.get('SCAN2CAD_GUI_SCREENSHOT'):
                     out=Path(os.environ['SCAN2CAD_GUI_SCREENSHOT']);out.parent.mkdir(parents=True,exist_ok=True)
                     page.screenshot(path=str(out),full_page=True)
@@ -145,27 +376,60 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 # reaches the authoritative STEP export path.
                 page.locator('#name').fill('Multi-reference calibration demo')
                 page.locator('#create').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 0')")
                 page.locator('#file').set_input_files(str(PLY))
                 page.locator('#upload').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 1')")
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 1')")
                 page.locator('#reference').fill('independent-three-ruler-measures')
                 page.locator('#calibration-references').fill('ruler-A,10,10,0.05\nruler-B,20,20,0.05\nruler-C,30,30,0.05')
                 page.locator('#cal-multi-confirm').check()
                 page.locator('#calibrate-multi').click()
-                page.wait_for_function("document.querySelector('#calibration-report').textContent.includes('WEIGHTED_MULTI_DISTANCE_V1')")
+                wait_for_browser_condition(page, "document.querySelector('#calibration-report').textContent.includes('WEIGHTED_MULTI_DISTANCE_V1')")
                 assert float(page.locator('#scale').input_value())==pytest.approx(1)
                 page.locator('#analyze').click()
-                page.wait_for_function("document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
+                wait_for_browser_condition(page, "document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
                 page.locator('#cad-confirm').check()
                 page.locator('#build').click()
-                page.wait_for_function("document.querySelector('#validation').textContent.includes('INSUFFICIENT_DATA')",timeout=85_000)
+                wait_for_browser_condition(page, "document.querySelector('#validation').textContent.includes('INSUFFICIENT_DATA')",timeout=85_000)
                 assert page.locator('#downloads a').count()==6
+                surface_mesh=tmp_path/'multi_reference_surface.ply'
+                trimesh.creation.box(extents=(80,40,5)).export(surface_mesh)
+                page.locator('#file').set_input_files(str(surface_mesh))
+                page.locator('#upload').click()
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 5')")
+                wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length>2")
+                page.locator('#asset-list').select_option(index=2)
+                wait_for_browser_condition(page, f"document.querySelector('#asset').textContent.includes('{surface_mesh.name}')")
+                page.locator('#scale').fill('1')
+                page.locator('#reference').fill('synthetic closed surface in source units')
+                page.locator('#cal-confirm').check()
+                page.locator('#calibrate').click()
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 6')")
+                before_candidates=page.locator('#candidate-list option').count()
+                page.locator('#analysis-family').select_option('GENERAL_ARBITRARY')
+                page.locator('#analyze').click()
+                try:
+                    wait_for_browser_condition(page,
+                        "document.querySelector('#candidate-list').options.length > arguments[0]",
+                        arg=before_candidates,
+                        timeout=85_000,
+                    )
+                except AssertionError as error:
+                    raise AssertionError(f"{error}; log={page.locator('#log').inner_text()}") from error
+                assert 'kandidát' in page.locator('#lineage').text_content().lower()
+                step_download=page.locator('#wizard-downloads-grid button[aria-label$="(STEP)"]')
+                assert step_download.count()==1
+                with page.expect_download() as download:
+                    step_download.click()
+                file_copy=tmp_path/'reconstructed_surface.step'
+                download.value.save_as(file_copy)
+                assert file_copy.stat().st_size>2000
                 browser.close()
     finally:
         server.terminate()
         try:server.wait(timeout=10)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
 
 
 def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
@@ -257,11 +521,15 @@ def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
                 page.locator('#advanced-tools-section > summary').click()
                 page.locator('#name').fill('Částečná úprava zarovnání')
                 page.locator('#create').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
+                page.locator('#project').filter(has_text='revize 0').wait_for(state='visible')
                 page.locator('#wizard-file-input').set_input_files([str(PLY),str(PLY),str(PLY)])
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 3')")
-                page.locator('.scale-preset-btn[data-unit="mm"]').click()
-                page.locator('#wizard-run-btn').click()
+                page.locator('#project').filter(has_text='revize 3').wait_for(state='visible')
+                for index in range(3):
+                    page.locator('.scale-preset-btn[data-unit="mm"]').click()
+                    page.locator('#wizard-run-btn').click()
+                    expected_revision = 4 + index + (1 if index == 2 else 0)
+                    page.locator('#project').filter(
+                        has_text=f'revize {expected_revision}').wait_for(state='visible')
                 page.locator('#wizard-multiscan-review').wait_for(state='visible',timeout=30_000)
                 fields=page.locator('#wizard-multiscan-adjust-controls fieldset')
                 assert fields.count()==2
@@ -269,11 +537,17 @@ def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
                 fields.nth(1).locator('input[data-kind="translation"][data-axis="x"]').fill('2')
                 page.locator('#wizard-multiscan-adjust-apply').click()
                 try:
-                    page.wait_for_function("document.querySelector('#wizard-multiscan-question').textContent.includes('poslední sken')",timeout=8000)
+                    page.locator('#wizard-multiscan-question').filter(has_text='poslední sken').wait_for(
+                        state='visible', timeout=8000)
                 except Exception as error:
-                    question=page.locator('#wizard-multiscan-question').inner_text()
+                    question_node=page.locator('#wizard-multiscan-question')
+                    question=question_node.inner_text()
+                    question_visible=question_node.is_visible()
+                    question_hidden=question_node.get_attribute('hidden')
                     log=page.locator('#log').inner_text()
-                    raise AssertionError(f'question={question!r} log={log!r} adjustments={adjustments!r}') from error
+                    raise AssertionError(
+                        f'question={question!r} visible={question_visible} hidden={question_hidden!r} '
+                        f'log={log!r} adjustments={adjustments!r}') from error
                 assert len(adjustments)==2
                 assert page.locator('#wizard-multiscan-confirm').is_disabled()
                 assert 'Část úprav' in page.locator('#log').inner_text()
@@ -282,6 +556,7 @@ def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
         server.terminate()
         try:server.wait(timeout=10)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
 
 
 def test_first_multi_scan_upload_waits_for_scale_then_reviews_alignment(tmp_path):
@@ -295,7 +570,7 @@ def test_first_multi_scan_upload_waits_for_scale_then_reviews_alignment(tmp_path
     angle=.8
     rotation=np.array([[np.cos(angle),-np.sin(angle),0.],
                        [np.sin(angle),np.cos(angle),0.],[0.,0.,1.]])
-    clouds=(points[:760],(points[100:850]-[24.,-11.,6.])@rotation)
+    clouds=(points[:760],((points[100:850]-[24.,-11.,6.])@rotation)/10.)
     scans=[]
     for name,cloud in zip(('front.ply','back.ply'),clouds):
         path=tmp_path/name
@@ -325,31 +600,50 @@ def test_first_multi_scan_upload_waits_for_scale_then_reviews_alignment(tmp_path
                 page.locator('#advanced-tools-section > summary').click()
                 page.locator('#name').fill('Více pohledů')
                 page.locator('#create').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
+                page.locator('#project').filter(has_text='revize 0').wait_for(state='visible')
                 page.locator('#wizard-file-input').set_input_files(scans)
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 2')")
-                page.wait_for_function("document.querySelector('#log').textContent.includes('Nahrány 2 skeny')")
+                page.locator('#project').filter(has_text='revize 2').wait_for(state='visible')
+                page.locator('#log').filter(has_text='Nahrány 2 skeny').wait_for(state='visible')
                 assert page.locator('#wizard-scale-entry').is_visible(), page.locator('#log').inner_text()
                 assert 'Zarovnat skeny' in page.locator('#wizard-run-btn').inner_text()
-                page.locator('.scale-preset-btn[data-unit="mm"]').click()
-                page.locator('#wizard-run-btn').click()
-                page.locator('#wizard-multiscan-review').wait_for(state='visible',timeout=45_000)
+                for index in range(2):
+                    unit='mm' if index==0 else 'cm'
+                    page.locator(f'.scale-preset-btn[data-unit="{unit}"]').click()
+                    page.locator('#wizard-run-btn').click()
+                    if index == 0:
+                        page.locator('#log').filter(has_text='1 z 2 skenů má kalibraci').wait_for(state='visible')
+                try:page.locator('#wizard-multiscan-review').wait_for(state='visible',timeout=45_000)
+                except Exception as error:raise AssertionError(page.locator('#log').inner_text()) from error
                 assert 'neznám' in page.locator('#wizard-multiscan-unknown').inner_text().lower()
-                assert not page.locator('#wizard-multiscan-confirm').is_disabled()
-                page.locator('#wizard-multiscan-confirm').click()
-                page.wait_for_function("document.querySelector('#wizard-multiscan-review').hidden")
-                assert 'Zarovnání je potvrzené' in page.locator('#log').inner_text()
+                assert 'mm odchylka' in page.locator('#wizard-multiscan-pairs').inner_text()
+                assert page.locator('#wizard-multiscan-confirm').is_disabled()
+                assert page.locator('#wizard-multiscan-question').is_visible()
+                assert 'Zarovnání je nejisté' in page.locator('#log').inner_text()
                 projects=client.get('/api/v1/projects',headers={'authorization':f'Bearer {env["SCAN2CAD_SESSION_TOKEN"]}'}).json()
                 project=next(item for item in projects if item['name']=='Více pohledů')
+                page.locator('#wizard-multiscan-close').click()
+                page.locator('#wizard-multiscan-review').wait_for(state='hidden')
+                assert 'zůstává uložený' in page.locator('#log').inner_text()
+                page.reload()
+                page.locator('#advanced-tools-section > summary').click()
+                page.locator('#wizard-saved-projects > summary').click()
+                page.locator('#wizard-project-select').select_option(project['id'])
+                page.locator('#wizard-multiscan-select option').nth(1).wait_for(state='attached')
+                page.locator('#wizard-multiscan-select').select_option(index=1)
+                page.locator('#wizard-open-multiscan').click()
+                page.locator('#wizard-multiscan-review').wait_for(state='visible')
+                assert page.locator('#wizard-multiscan-question').is_visible()
+                assert page.locator('#wizard-multiscan-confirm').is_disabled()
                 assets=client.get(f"/api/v1/projects/{project['id']}/assets",
                     headers={'authorization':f'Bearer {env["SCAN2CAD_SESSION_TOKEN"]}'}).json()
                 assert {item['original_name'] for item in assets}>={'front.ply','back.ply'}
-                assert len(assets)==3
+                assert len(assets)==2
                 browser.close()
     finally:
         server.terminate()
         try:server.wait(timeout=10)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
 
 
 def test_add_single_scan_in_later_browser_session_and_keep_originals(tmp_path):
@@ -395,13 +689,13 @@ def test_add_single_scan_in_later_browser_session_and_keep_originals(tmp_path):
                 page.locator('#advanced-tools-section > summary').click()
                 page.locator('#name').fill('Postupné pohledy')
                 page.locator('#create').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
+                page.locator('#project').filter(has_text='revize 0').wait_for(state='visible')
                 page.locator('#wizard-file-input').set_input_files(scans[0])
-                page.wait_for_function("document.querySelector('#asset').textContent.includes('front.ply')")
+                page.locator('#asset').filter(has_text='front.ply').wait_for(state='visible')
                 page.locator('#reference').fill('Creality Ferret; uživatel potvrdil 1 mm na jednotku')
                 page.locator('#cal-confirm').check()
                 page.locator('#calibrate').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 2')")
+                page.locator('#project').filter(has_text='revize 2').wait_for(state='visible')
                 project=next(item for item in client.get('/api/v1/projects',
                     headers={'authorization':f'Bearer {token}'}).json() if item['name']=='Postupné pohledy')
                 calibrated=client.get(f"/api/v1/projects/{project['id']}/assets",
@@ -413,22 +707,22 @@ def test_add_single_scan_in_later_browser_session_and_keep_originals(tmp_path):
                 page.locator('#advanced-tools-section > summary').click()
                 page.locator('#wizard-saved-projects > summary').click()
                 page.locator('#wizard-project-select').select_option(project['id'])
-                page.wait_for_function("document.querySelector('#wizard-scan-select').options.length > 1")
+                page.locator('#wizard-scan-select option').nth(1).wait_for(state='attached')
                 page.locator('#wizard-scan-select').select_option(index=1)
                 page.locator('#wizard-open-scan').click()
-                page.wait_for_function("document.querySelector('#wizard-step-2').style.display !== 'none'")
-                page.locator('#wizard-multiscan-scale-confirm').check()
+                page.locator('#wizard-step-2').wait_for(state='visible')
                 page.locator('#wizard-add-scans-input').set_input_files(scans[1])
-                page.wait_for_function("document.querySelector('#wizard-upload-progress').style.display === 'block'",timeout=5_000)
+                page.locator('#asset-list option').filter(has_text='side.ply').wait_for(state='attached')
+                page.locator('.scale-preset-btn[data-unit="mm"]').click()
+                page.locator('#wizard-run-btn').click()
                 try:page.locator('#wizard-multiscan-review').wait_for(state='visible',timeout=60_000)
                 except Exception as error:raise AssertionError(page.locator('#log').inner_text()) from error
-                assert not page.locator('#wizard-multiscan-confirm').is_disabled(), page.locator('#log').inner_text()
-                page.locator('#wizard-multiscan-confirm').click()
-                page.wait_for_function("document.querySelector('#wizard-multiscan-review').hidden")
+                assert page.locator('#wizard-multiscan-confirm').is_disabled(), page.locator('#log').inner_text()
+                assert page.locator('#wizard-multiscan-question').is_visible()
                 assets=client.get(f"/api/v1/projects/{project['id']}/assets",
                     headers={'authorization':f'Bearer {token}'}).json()
                 assert {asset['original_name'] for asset in assets}>={'front.ply','side.ply'}
-                assert len(assets)==3
+                assert len(assets)==2
                 browser.close()
     finally:
         server.terminate()
@@ -436,7 +730,8 @@ def test_add_single_scan_in_later_browser_session_and_keep_originals(tmp_path):
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
 
 
-def test_point_cloud_without_surface_explained_in_browser(tmp_path):
+
+def test_point_cloud_reviewable_open_surface_in_browser(tmp_path):
     import trimesh
     playwright=pytest.importorskip('playwright.sync_api')
     chrome=find_chrome()
@@ -461,19 +756,37 @@ def test_point_cloud_without_surface_explained_in_browser(tmp_path):
             page=browser.new_page()
             page.route('**/version',lambda route:route.fulfill(status=200,content_type='application/json',
                 body='{"version":"0.6.0","capabilities":{"multiscan_registration":true,"cad_reconstruction":true,"smart_gpu_reconstruction":true}}'))
+            api_failures=[]
+            page.on('response',lambda response: api_failures.append(
+                (response.status,response.url,response.request.post_data,response.text())
+            ) if response.status>=400 and '/api/v1/' in response.url else None)
             page.goto(base+'/studio/')
             page.locator('#wizard-file-input').set_input_files(str(source))
-            page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+            wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
+            assert 'Měřítko určuje přepočet' in page.locator('#wizard-scale-help').text_content()
             page.locator('.scale-preset-btn[data-unit="mm"]').click()
             page.locator('#wizard-run-btn').click()
-            page.wait_for_function("document.querySelector('#log').textContent.includes('pouze body')", timeout=30000)
-            assert 'STL, OBJ nebo PLY' in page.locator('#log').inner_text()
-            assert page.locator('#wizard-step-4').is_hidden()
+            try:
+                page.locator('#wizard-success-title').wait_for(state='visible',timeout=30000)
+            except Exception as error:
+                raise AssertionError(f"{error}; API failures={api_failures}") from error
+            assert page.locator('#wizard-success-title').inner_text().startswith('Otevřený povrch')
+            assert not page.locator('#wizard-open-surface-help').is_hidden()
+            assert 'Co znamená otevřený povrch?' in page.locator('#wizard-open-surface-help').text_content()
+            assert page.locator('#candidate-confirm').is_hidden()
+            assert not page.locator('#candidate-cannot-confirm-reason').is_hidden()
+            assert 'Proč nelze potvrdit' in page.locator('#candidate-cannot-confirm-reason').text_content()
+            assert 'otevřený povrch' in page.locator('#candidate-cannot-confirm-reason').text_content().lower()
+            assert 'neznám' in page.locator('#wizard-success-desc').inner_text().lower()
+            assert page.locator('#candidate-list option').count()==2
+            assert page.locator('#wizard-downloads-grid button[aria-label="Otevřený povrch (STEP)"]').count()==1
+            assert page.locator('#cad-dxf-export').is_disabled()
             browser.close()
     finally:
         server.terminate()
         try:server.wait(timeout=10)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
 
 
 def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
@@ -512,12 +825,12 @@ def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
                 page.on('response',capture_reconstruction_response)
                 page.goto(base+'/studio/')
                 page.locator('#wizard-file-input').set_input_files(str(source))
-                page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+                wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
                 page.locator('.scale-preset-btn[data-unit="mm"]').click()
                 assert page.locator('#wizard-run-btn').is_enabled()
                 page.locator('#wizard-run-btn').click()
                 try:
-                    page.wait_for_function("document.querySelector('#wizard-step-4').style.display!=='none'",timeout=85_000)
+                    wait_for_browser_condition(page, "document.querySelector('#wizard-step-4').style.display!=='none'",timeout=85_000)
                 except Exception as error:
                     raise AssertionError(
                         f"Wizard did not finish; status={page.locator('#log').inner_text()} "
@@ -543,6 +856,7 @@ def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
         server.terminate()
         try:server.wait(timeout=10)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
 
 
 def test_studio_explains_when_server_lacks_multiscan(tmp_path):
@@ -582,6 +896,7 @@ def test_studio_explains_when_server_lacks_multiscan(tmp_path):
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
 
 
+
 def test_studio_disables_reconstruction_when_smart_engine_is_unavailable(tmp_path):
     import trimesh
     playwright=pytest.importorskip('playwright.sync_api')
@@ -612,7 +927,7 @@ def test_studio_disables_reconstruction_when_smart_engine_is_unavailable(tmp_pat
                 body='{"version":"0.6.0","capabilities":{"multiscan_registration":true,"cad_reconstruction":false,"smart_gpu_reconstruction":false}}'))
             page.goto(base+'/studio/')
             page.locator('#wizard-file-input').set_input_files(str(source))
-            page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+            wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
             page.locator('.scale-preset-btn[data-unit="mm"]').click()
             assert page.locator('#wizard-run-btn').is_disabled()
             notice=page.locator('#wizard-cad-capability')
@@ -624,6 +939,7 @@ def test_studio_disables_reconstruction_when_smart_engine_is_unavailable(tmp_pat
         server.terminate()
         try:server.wait(timeout=10)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
 
 
 def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path):
@@ -655,12 +971,12 @@ def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path):
                     status=503,content_type='application/json',body='{"detail":"ENGINE_UNAVAILABLE"}'))
                 page.goto(base+'/studio/')
                 page.locator('#wizard-file-input').set_input_files(str(PLY))
-                page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+                wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
                 page.locator('.scale-preset-btn[data-unit="mm"]').click()
                 with page.expect_response('**/smart-gpu/reconstruct') as response:
                     page.locator('#wizard-run-btn').click()
                 assert response.value.status==503
-                page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+                wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
                 assert page.locator('#wizard-step-3').is_hidden()
                 assert page.locator('#wizard-run-btn').is_enabled()
                 browser.close()
@@ -668,6 +984,204 @@ def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path):
         server.terminate()
         try:server.wait(timeout=10)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
+
+
+def test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs(tmp_path):
+    import hashlib
+    import trimesh
+    from scan2cad_recovery.store import Store
+
+    playwright=pytest.importorskip('playwright.sync_api')
+    chrome=find_chrome()
+    if chrome is None:pytest.skip('Chromium unavailable')
+    mesh=trimesh.creation.icosphere(subdivisions=2,radius=10)
+    mesh_path=tmp_path/'front.ply'
+    mesh.export(mesh_path)
+    second_path=tmp_path/'back.ply'
+    mesh.export(second_path)
+    inputs=[mesh_path,second_path]
+    workspace=tmp_path/'browser-multiscan-mesh-workspace'
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    token='browser-mesh-merge-'+('w'*40)
+    env={**os.environ,'SCAN2CAD_SESSION_TOKEN':token,
+         'PYTHONPATH':str(ROOT)+os.pathsep+os.environ.get('PYTHONPATH','')}
+    server=subprocess.Popen([sys.executable,'-m','scan2cad_recovery.server',
+        '--data-dir',str(workspace),'--port',str(port)],cwd=ROOT,env=env,
+        stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        base=f'http://127.0.0.1:{port}'
+        headers={'authorization':f'Bearer {token}'}
+        with httpx.Client(base_url=base,timeout=45,trust_env=False) as client:
+            for _ in range(120):
+                try:
+                    if client.get('/health').status_code==200:break
+                except httpx.TransportError:pass
+                time.sleep(.1)
+            else:raise AssertionError('HTTP server did not start')
+            with playwright.sync_playwright() as pw:
+                browser=pw.chromium.launch(executable_path=chrome,headless=True,
+                    args=['--no-sandbox','--disable-dev-shm-usage'])
+                page=browser.new_page(viewport={'width':1280,'height':960})
+                page.set_default_timeout(30_000)
+                confirm_responses=[]
+                def capture_confirm(response):
+                    if response.request.method=='POST' and '/multiscan/' in response.url and response.url.endswith('/confirm'):
+                        confirm_responses.append(response.json())
+                page.on('response',capture_confirm)
+                page.goto(base+'/studio/')
+                page.locator('#advanced-tools-section > summary').click()
+                page.locator('#name').fill('Povrchové skeny')
+                page.locator('#create').click()
+                page.locator('#project').filter(has_text='revize 0').wait_for(state='visible')
+                page.locator('#wizard-file-input').set_input_files([str(path) for path in inputs])
+                page.locator('#project').filter(has_text='revize 2').wait_for(state='visible')
+                for index in range(2):
+                    page.locator('.scale-preset-btn[data-unit="mm"]').click()
+                    page.locator('#wizard-run-btn').click()
+                    if index==0:
+                        page.locator('#log').filter(has_text='1 z 2 skenů má kalibraci').wait_for(state='visible')
+                page.locator('#wizard-multiscan-review').wait_for(state='visible',timeout=60_000)
+                assert 'povrchovou síť' in page.locator('#wizard-multiscan-unknown').inner_text().lower()
+                project=next(item for item in client.get('/api/v1/projects',headers=headers).json()
+                             if item['name']=='Povrchové skeny')
+                originals=client.get(f"/api/v1/projects/{project['id']}/assets",headers=headers).json()
+                assert {item['original_name'] for item in originals}=={'front.ply','back.ply'}
+                original_hashes={item['asset_id']:item['sha256'] for item in originals}
+                if page.locator('#wizard-multiscan-confirm').is_disabled():
+                    fields=page.locator('#wizard-multiscan-adjust-controls fieldset')
+                    assert fields.count()==1
+                    fields.nth(0).locator('input[data-kind="translation"][data-axis="x"]').fill('0.1')
+                    with page.expect_response(lambda response:response.url.endswith('/adjust'),timeout=30_000) as adjusted:
+                        page.locator('#wizard-multiscan-adjust-apply').click()
+                    adjustment_result=adjusted.value.json()
+                    assert adjustment_result['alignment_state']=='USER_ADJUSTED'
+                    assert adjustment_result['needs_user_input'] is False
+                    page.locator('#log').filter(has_text='Potvrzení vytvoří nový zdroj').wait_for(state='visible')
+                    assert not page.locator('#wizard-multiscan-confirm').is_disabled(), (
+                        f"result={adjustment_result!r}; log={page.locator('#log').inner_text()!r}")
+                page.locator('#wizard-multiscan-confirm').click()
+                page.locator('#wizard-multiscan-review').wait_for(state='hidden',timeout=60_000)
+                assert confirm_responses and confirm_responses[-1]['status']=='CONFIRMED'
+                derived_id=confirm_responses[-1]['derived_asset_id']
+                assert derived_id
+                after=client.get(f"/api/v1/projects/{project['id']}/assets",headers=headers).json()
+                assert {item['asset_id']:item['sha256'] for item in after if item['asset_id'] in original_hashes}==original_hashes
+                store=Store(workspace)
+                with store.connect() as connection:
+                    merged_asset=store.row(connection,'assets',derived_id,project['id'])
+                    source_paths={asset_id:store.path(project['id'],store.row(connection,'assets',asset_id,project['id'])['relative_path'])
+                                  for asset_id in original_hashes}
+                assert {asset_id:hashlib.sha256(path.read_bytes()).hexdigest()
+                        for asset_id,path in source_paths.items()}==original_hashes
+                merged_path=store.path(project['id'],merged_asset['relative_path'])
+                reimported=trimesh.load(merged_path,force='mesh',process=False)
+                assert len(reimported.faces)>0
+                assert reimported.is_watertight
+                assert len(after)==3
+                browser.close()
+    finally:
+        server.terminate()
+        try:server.wait(timeout=10)
+        except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
+
+
+def test_browser_multiscan_mesh_import_limit_falls_back_to_reimportable_ply(tmp_path, monkeypatch):
+    import hashlib
+    import threading
+    import numpy as np
+    import trimesh
+    import uvicorn
+    from scan2cad_recovery import multiscan_workflow
+    from scan2cad_recovery.api import create_app
+    from scan2cad_recovery.importers import read_ply
+    from scan2cad_recovery.store import Store
+
+    playwright=pytest.importorskip('playwright.sync_api')
+    chrome=find_chrome()
+    if chrome is None:pytest.skip('Chromium unavailable')
+    monkeypatch.setattr(multiscan_workflow,'MAX_MULTISCAN_FACES',100)
+    mesh=trimesh.creation.icosphere(subdivisions=1,radius=10)
+    inputs=[]
+    for name in ('front.ply','back.ply'):
+        path=tmp_path/name
+        mesh.export(path)
+        inputs.append(path)
+    workspace=tmp_path/'browser-multiscan-limit-workspace'
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    token='browser-mesh-limit-'+('l'*40)
+    app=create_app(workspace,token=token)
+    server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=port,log_level='critical'))
+    server.install_signal_handlers=lambda:None
+    server_thread=threading.Thread(target=server.run,daemon=True)
+    server_thread.start()
+    try:
+        base=f'http://127.0.0.1:{port}'
+        headers={'authorization':f'Bearer {token}'}
+        with httpx.Client(base_url=base,timeout=45,trust_env=False) as client:
+            for _ in range(120):
+                try:
+                    if client.get('/health').status_code==200:break
+                except httpx.TransportError:pass
+                time.sleep(.1)
+            else:raise AssertionError('HTTP server did not start')
+            with playwright.sync_playwright() as pw:
+                browser=pw.chromium.launch(executable_path=chrome,headless=True,
+                    args=['--no-sandbox','--disable-dev-shm-usage'])
+                page=browser.new_page(viewport={'width':1280,'height':960})
+                page.set_default_timeout(30_000)
+                confirm_responses=[]
+                page.on('response',lambda response:confirm_responses.append(response.json())
+                        if response.request.method=='POST' and response.url.endswith('/confirm') else None)
+                page.goto(base+'/studio/')
+                page.locator('#advanced-tools-section > summary').click()
+                page.locator('#name').fill('Sítě nad limitem')
+                page.locator('#create').click()
+                page.locator('#project').filter(has_text='revize 0').wait_for(state='visible')
+                page.locator('#wizard-file-input').set_input_files([str(path) for path in inputs])
+                page.locator('#project').filter(has_text='revize 2').wait_for(state='visible')
+                for index in range(2):
+                    page.locator('.scale-preset-btn[data-unit="mm"]').click()
+                    page.locator('#wizard-run-btn').click()
+                    if index==0:
+                        page.locator('#log').filter(has_text='1 z 2 skenů má kalibraci').wait_for(state='visible')
+                page.locator('#wizard-multiscan-review').wait_for(state='visible',timeout=60_000)
+                project=next(item for item in client.get('/api/v1/projects',headers=headers).json()
+                             if item['name']=='Sítě nad limitem')
+                originals=client.get(f"/api/v1/projects/{project['id']}/assets",headers=headers).json()
+                original_hashes={item['asset_id']:item['sha256'] for item in originals}
+                if page.locator('#wizard-multiscan-confirm').is_disabled():
+                    fields=page.locator('#wizard-multiscan-adjust-controls fieldset')
+                    assert fields.count()==1
+                    fields.nth(0).locator('input[data-kind="translation"][data-axis="x"]').fill('0.1')
+                    with page.expect_response(lambda response:response.url.endswith('/adjust'),timeout=30_000):
+                        page.locator('#wizard-multiscan-adjust-apply').click()
+                    page.locator('#log').filter(has_text='Potvrzení vytvoří nový zdroj').wait_for(state='visible')
+                    assert not page.locator('#wizard-multiscan-confirm').is_disabled()
+                with page.expect_response(lambda response:response.url.endswith('/confirm'),timeout=30_000):
+                    page.locator('#wizard-multiscan-confirm').click()
+                page.locator('#wizard-multiscan-review').wait_for(state='hidden',timeout=60_000)
+                assert confirm_responses and confirm_responses[-1]['status']=='CONFIRMED'
+                result=confirm_responses[-1]
+                assert result['mesh_representation']=='SAMPLED_POINT_CLOUD'
+                assert result['mesh_fallback_reason']=='MULTISCAN_FACE_COUNT_LIMIT'
+                store=Store(workspace)
+                with store.connect() as connection:
+                    merged_asset=store.row(connection,'assets',result['derived_asset_id'],project['id'])
+                    source_paths={asset_id:store.path(project['id'],store.row(connection,'assets',asset_id,project['id'])['relative_path'])
+                                  for asset_id in original_hashes}
+                assert {asset_id:hashlib.sha256(path.read_bytes()).hexdigest()
+                        for asset_id,path in source_paths.items()}==original_hashes
+                points=read_ply(store.path(project['id'],merged_asset['relative_path']))
+                assert points.ndim==2 and points.shape[1]==3 and len(points)>0
+                assert np.isfinite(points).all()
+                browser.close()
+    finally:
+        server.should_exit=True
+        server_thread.join(timeout=10)
 
 
 def test_chromium_additional_scans_include_saved_project_scans(tmp_path):
@@ -693,6 +1207,13 @@ def test_chromium_additional_scans_include_saved_project_scans(tmp_path):
             with playwright.sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
                 page=browser.new_page(viewport={'width':1280,'height':960})
+                browser_errors=[]
+                browser_requests=[]
+                browser_responses=[]
+                page.on('pageerror',lambda error:browser_errors.append(str(error)))
+                page.on('console',lambda message:browser_errors.append(message.text) if message.type=='error' else None)
+                page.on('request',lambda request:browser_requests.append(f'{request.method} {request.url}'))
+                page.on('response',lambda response:browser_responses.append(f'{response.status} {response.request.method} {response.url}'))
                 proposal_bodies=[]
                 def capture_proposal(route):
                     import json
@@ -707,11 +1228,17 @@ def test_chromium_additional_scans_include_saved_project_scans(tmp_path):
                     ''')
                 page.route('**/api/v1/projects/*/multiscan/propose',capture_proposal)
                 uploads=[]
+                shared_scale_responses=[]
+                asset_responses=[]
                 page.on('response',lambda response: uploads.append(response.json())
                         if response.request.method=='POST' and '/upload?' in response.url else None)
+                page.on('response',lambda response: shared_scale_responses.append(response.json())
+                        if response.request.method=='POST' and '/calibrate/shared' in response.url else None)
+                page.on('response',lambda response: asset_responses.append(response.json())
+                        if response.request.method=='GET' and response.url.endswith('/assets') else None)
                 page.goto(base+'/studio/')
                 page.locator('#wizard-file-input').set_input_files(str(PLY))
-                page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+                wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
                 page.locator('.scale-preset-btn[data-unit="mm"]').click()
                 project_id=client.get('/api/v1/projects',headers={'Authorization':f'Bearer {token}'}).json()[0]['id']
                 calibrated=client.post(f'/api/v1/projects/{project_id}/calibrate',
@@ -723,25 +1250,146 @@ def test_chromium_additional_scans_include_saved_project_scans(tmp_path):
                 assert calibrated.status_code==200
                 page.reload()
                 page.locator('#wizard-saved-projects > summary').click()
-                page.wait_for_function("document.querySelectorAll('#wizard-project-select option').length>1")
+                wait_for_browser_condition(page, "document.querySelectorAll('#wizard-project-select option').length>1")
                 page.locator('#wizard-project-select').select_option(project_id)
                 page.locator('#wizard-scan-select').select_option(uploads[0]['asset_id'])
                 page.locator('#wizard-open-scan').click()
-                page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+                wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
+                wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
+                page.locator('#wizard-source-options > summary').click()
                 page.locator('#wizard-multiscan-scale-confirm').check()
                 page.locator('#wizard-add-scans-input').set_input_files(str(PLY))
                 try:
-                    page.wait_for_function("document.querySelector('#wizard-multiscan-review').hidden===false",timeout=8000)
+                    wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Přidáno 1 skeny.')")
                 except Exception as error:
-                    raise AssertionError(f"status={page.locator('#log').inner_text()} uploads={uploads} proposals={proposal_bodies}") from error
+                    input_state=page.locator('#wizard-add-scans-input').evaluate(
+                        "input=>({handler:typeof input.onchange,files:input.files.length})")
+                    raise AssertionError(
+                        f"status={page.locator('#log').inner_text()} input={input_state} "
+                        f"browser_errors={browser_errors} requests={browser_requests[-12:]} "
+                        f"responses={browser_responses[-12:]}"
+                    ) from error
+                try:
+                    page.locator('#wizard-run-btn').click()
+                    wait_for_browser_condition(page, "document.querySelector('#wizard-multiscan-review').hidden===false",timeout=8000)
+                except Exception as error:
+                    current_assets=client.get(f'/api/v1/projects/{project_id}/assets',headers={'Authorization':f'Bearer {token}'}).json()
+                    raise AssertionError(f"status={page.locator('#log').inner_text()} calibration={calibrated.json()} assets={current_assets} browser_assets={asset_responses} shared_scale={shared_scale_responses} uploads={uploads} proposals={proposal_bodies}") from error
                 assert len(uploads)==2
                 assert proposal_bodies[0]['asset_ids']==[uploads[0]['asset_id'],uploads[1]['asset_id']]
-                assert 'původní skeny zůstávají uložené.' in page.locator('#log').inner_text().lower()
+                assert shared_scale_responses[0]['method']=='USER_CONFIRMED_SAME_SCALE_AS'
+                assets_after={item['asset_id']:item for item in client.get(
+                    f'/api/v1/projects/{project_id}/assets',headers={'Authorization':f'Bearer {token}'}).json()}
+                assert set((uploads[0]['asset_id'],uploads[1]['asset_id']))<=set(assets_after)
+                assert all(assets_after[asset_id]['calibrated'] for asset_id in
+                           (uploads[0]['asset_id'],uploads[1]['asset_id']))
+                assert all(assets_after[asset_id]['scale_mm_per_source_unit']==1.0 for asset_id in
+                           (uploads[0]['asset_id'],uploads[1]['asset_id']))
                 browser.close()
     finally:
         server.terminate()
         try:server.wait(timeout=10)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
+
+
+def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path):
+    playwright=pytest.importorskip('playwright.sync_api')
+    chrome=find_chrome()
+    if chrome is None:pytest.skip('Chromium unavailable')
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    token='multiscan-reopen-e2e-'+'r'*32
+    env={**os.environ,'SCAN2CAD_SESSION_TOKEN':token,'PYTHONPATH':str(ROOT)}
+    workspace=tmp_path/'multiscan-reopen-workspace'
+    server=subprocess.Popen([sys.executable,'-m','scan2cad_recovery.server',
+        '--data-dir',str(workspace),'--port',str(port)],cwd=ROOT,env=env,
+        stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        base=f'http://127.0.0.1:{port}'
+        with httpx.Client(base_url=base,timeout=30,trust_env=False) as client:
+            for _ in range(120):
+                try:
+                    if client.get('/health').status_code==200:break
+                except httpx.TransportError:pass
+                time.sleep(.1)
+            else:raise AssertionError('HTTP server did not start')
+            with playwright.sync_playwright() as pw:
+                browser=pw.chromium.launch(executable_path=chrome,headless=True,
+                    args=['--no-sandbox','--disable-dev-shm-usage'])
+                page=browser.new_page(viewport={'width':1280,'height':960})
+                uploads=[];proposals=[]
+                page.on('response',lambda response:uploads.append(response.json())
+                    if response.request.method=='POST' and '/upload?' in response.url else None)
+                page.on('response',lambda response:proposals.append(response.json())
+                    if response.request.method=='POST' and '/multiscan/propose' in response.url else None)
+                page.goto(base+'/studio/')
+                page.locator('#wizard-file-input').set_input_files(str(PLY))
+                wait_for_browser_condition(page,"document.querySelector('#wizard-step-2').style.display!=='none'")
+                page.locator('.scale-preset-btn[data-unit="mm"]').click()
+                project_id=client.get('/api/v1/projects',headers={'Authorization':f'Bearer {token}'}).json()[0]['id']
+                calibrated=client.post(f'/api/v1/projects/{project_id}/calibrate',
+                    headers={'Authorization':f'Bearer {token}'},json={
+                        'expected_revision':1,'asset_id':uploads[0]['asset_id'],
+                        'scale_mm_per_source_unit':1.,'reference_id':'confirmed test units',
+                        'user_confirmed':True,
+                    })
+                assert calibrated.status_code==200,calibrated.text
+                page.reload()
+                page.locator('#wizard-saved-projects > summary').click()
+                wait_for_browser_condition(page,"document.querySelectorAll('#wizard-project-select option').length>1")
+                page.locator('#wizard-project-select').select_option(project_id)
+                page.locator('#wizard-scan-select').select_option(uploads[0]['asset_id'])
+                page.locator('#wizard-open-scan').click()
+                wait_for_browser_condition(page,"document.querySelector('#wizard-step-2').style.display!=='none'")
+                wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
+                page.locator('#wizard-source-options > summary').click()
+                page.locator('#wizard-multiscan-scale-confirm').check()
+                page.locator('#wizard-add-scans-input').set_input_files(str(PLY))
+                wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Přidáno 1 skeny.')")
+                with page.expect_response(lambda response: '/multiscan/propose' in response.url, timeout=30_000) as propose_info:
+                    page.locator('#wizard-run-btn').click()
+                wait_for_browser_condition(page,"document.querySelector('#wizard-multiscan-review').hidden===false",timeout=30_000)
+                proposal_doc = propose_info.value.json()
+                assert proposal_doc['status']=='REVIEW_REQUIRED',proposal_doc
+                workflow_id=proposal_doc['workflow_id']
+                page.locator('#wizard-multiscan-close').click()
+                assert page.locator('#wizard-multiscan-review').is_hidden()
+
+                page.reload()
+                page.locator('#wizard-saved-projects > summary').click()
+                wait_for_browser_condition(page,"document.querySelectorAll('#wizard-project-select option').length>1")
+                page.locator('#wizard-project-select').select_option(project_id)
+                page.locator('#wizard-saved-multiscan').wait_for(state='visible')
+                page.locator('#wizard-multiscan-select').select_option(workflow_id)
+                page.locator('#wizard-open-multiscan').click()
+                wait_for_browser_condition(page,"document.querySelector('#wizard-multiscan-review').hidden===false")
+                persisted=client.get(
+                    f'/api/v1/projects/{project_id}/multiscan/{workflow_id}',
+                    headers={'Authorization':f'Bearer {token}'},
+                )
+                assert persisted.status_code==200,persisted.text
+                assert persisted.json()['status']=='REVIEW_REQUIRED'
+                assert len(persisted.json()['sources'])==2
+                page.locator('#wizard-multiscan-cancel').click()
+                page.locator('#wizard-multiscan-review').wait_for(state='hidden')
+                cancelled=client.get(
+                    f'/api/v1/projects/{project_id}/multiscan/{workflow_id}',
+                    headers={'Authorization':f'Bearer {token}'},
+                )
+                assert cancelled.status_code==200,cancelled.text
+                assert cancelled.json()['status']=='CANCELLED'
+                page.reload()
+                page.locator('#wizard-saved-projects > summary').click()
+                wait_for_browser_condition(page,"document.querySelectorAll('#wizard-project-select option').length>1")
+                page.locator('#wizard-project-select').select_option(project_id)
+                page.locator('#wizard-saved-multiscan').wait_for(state='hidden')
+                browser.close()
+    finally:
+        server.terminate()
+        try:server.wait(timeout=10)
+        except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
 
 
 def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowledgement(tmp_path):
@@ -778,10 +1426,10 @@ def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowle
                 page.goto(base+'/studio/')
                 page.locator('#wizard-saved-projects > summary').click()
                 page.locator('#wizard-project-select').select_option(project['id'])
-                page.wait_for_function("document.querySelector('#project').textContent.includes('Fixture cut review')")
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('Fixture cut review')")
                 page.locator('#wizard-scan-select').select_option(asset['asset_id'])
                 page.locator('#wizard-open-scan').click()
-                page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+                wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
                 page.locator('#advanced-tools-section > summary').click()
                 page.locator('#scan-cleaning-panel > summary').click()
                 result={
@@ -809,7 +1457,7 @@ def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowle
                 for key,value in {'px':'0','py':'0','pz':'0','nx':'0','ny':'0','nz':'1'}.items():
                     page.locator(f'#clean-cut-{key}').fill(value)
                 page.locator('#clean-propose').click()
-                page.wait_for_function("document.querySelector('#clean-review').textContent.includes('Otázka: Jsou oranžové plochy')")
+                wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('Otázka: Jsou oranžové plochy')")
                 review=page.locator('#clean-review').inner_text()
                 assert 'Otázka: Jsou oranžové plochy pouze spodní přípravek, bez části svislého dílu?' in review
                 assert '120' in review and '17' in review and 'zakrytý povrch je neznámý' in review
@@ -820,6 +1468,14 @@ def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowle
                 assert not page.locator('#clean-confirm-faces').is_checked()
                 assert not page.locator('#clean-confirm').is_checked()
                 assert page.locator('#clean-accept').is_disabled()
+                page.locator('#clean-show-after').click()
+                wait_for_browser_condition(
+                    page, "document.querySelector('#scan-viewport-status').textContent.includes('Možný výsledek:')"
+                )
+                page.locator('#clean-show-before').click()
+                wait_for_browser_condition(
+                    page, "document.querySelector('#scan-viewport-status').textContent.includes('Před úpravou:')"
+                )
                 page.locator('#clean-confirm-faces').check()
                 assert page.locator('#clean-accept').is_disabled()
                 page.locator('#clean-confirm').check()
@@ -829,6 +1485,150 @@ def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowle
         server.terminate()
         try:server.wait(timeout=10)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
+
+
+def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path):
+    import numpy as np
+    import trimesh
+    from scan2cad_recovery.store import Store
+    playwright=pytest.importorskip('playwright.sync_api')
+    chrome=find_chrome()
+    if chrome is None:pytest.skip('Chromium unavailable')
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    token='clean-region-asset-ui-'+'r'*40
+    env={**os.environ,'SCAN2CAD_SESSION_TOKEN':token,'PYTHONPATH':str(ROOT)}
+    server=subprocess.Popen([sys.executable,'-m','scan2cad_recovery.server',
+        '--data-dir',str(tmp_path/'clean-region-asset-workspace'),'--port',str(port)],
+        cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        base=f'http://127.0.0.1:{port}'
+        headers={'Authorization':f'Bearer {token}'}
+        with httpx.Client(base_url=base,timeout=30,trust_env=False) as client:
+            for _ in range(120):
+                try:
+                    if client.get('/health').status_code==200:break
+                except httpx.TransportError:pass
+                time.sleep(.1)
+            else:raise AssertionError('HTTP server did not start')
+            project=client.post('/api/v1/projects',headers=headers,
+                                json={'name':'Asset-scoped cleaning'}).json()
+            points=np.asarray(trimesh.creation.icosphere(subdivisions=2,radius=10).vertices,dtype=np.float64)
+            assets=[]
+            revision=project['revision']
+            for name,offset in (('asset-a.ply',0),('asset-b.ply',40)):
+                source=tmp_path/name
+                write_binary_ply(source,points+np.array([offset,0,0]))
+                uploaded=client.post(
+                    f"/api/v1/projects/{project['id']}/upload?expected_revision={revision}&filename={name}",
+                    headers={**headers,'Content-Type':'application/octet-stream'},content=source.read_bytes(),
+                ).json()
+                revision=uploaded['revision'];assets.append(uploaded)
+            mesh_path=tmp_path/'manual-region.stl'
+            trimesh.creation.icosphere(subdivisions=2,radius=10).export(mesh_path)
+            manual_asset=client.post(
+                f"/api/v1/projects/{project['id']}/upload?expected_revision={revision}&filename=manual-region.stl",
+                headers={**headers,'Content-Type':'application/octet-stream'},content=mesh_path.read_bytes(),
+            ).json()
+            revision=manual_asset['revision'];assets.append(manual_asset)
+            for asset in assets:
+                calibrated=client.post(f"/api/v1/projects/{project['id']}/calibrate",headers=headers,json={
+                    'expected_revision':revision,'asset_id':asset['asset_id'],
+                    'scale_mm_per_source_unit':1,'reference_id':'measured synthetic test length',
+                    'user_confirmed':True,
+                }).json()
+                revision=calibrated['revision']
+            preview=client.get(
+                f"/api/v1/projects/{project['id']}/assets/{assets[0]['asset_id']}/preview?max_points=3000&scan_frame=true",
+                headers=headers,
+            )
+            assert preview.status_code==200 and preview.json()['display_points']
+            store=Store(tmp_path/'clean-region-asset-workspace')
+            with store.connect() as connection:
+                stored_asset=store.row(connection,'assets',manual_asset['asset_id'],project['id'])
+            raw_sha256=stored_asset['sha256']
+            raw_before=store.read_checked(project['id'],stored_asset['relative_path'],raw_sha256)
+
+        with playwright.sync_playwright() as pw:
+            browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox'])
+            page=browser.new_page(viewport={'width':1280,'height':960})
+            page.set_default_timeout(30_000)
+            page.goto(base+'/studio/')
+            page.locator('#advanced-tools-section > summary').click()
+            page.locator('#refresh-projects').click()
+            page.locator('#project-list').select_option(project['id'])
+            wait_for_browser_condition(page,'document.querySelectorAll("#asset-list option").length >= 4')
+            page.locator('#asset-list').select_option(assets[0]['asset_id'])
+            wait_for_browser_condition(page,"document.querySelector('#wizard-stat-name').textContent.includes('asset-a.ply')")
+            page.locator('#scan-cleaning-panel > summary').click()
+            page.locator('#cleaning-kind').select_option('region')
+            page.locator('#clean-region-rectangle').click()
+            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Tažením nakreslete obdélník')")
+            canvas_element=page.locator('#scan-viewport')
+            canvas_element.scroll_into_view_if_needed()
+            canvas=canvas_element.bounding_box()
+            assert canvas
+            x1=canvas['x']+2;y1=canvas['y']+2
+            x2=canvas['x']+canvas['width']-2;y2=canvas['y']+canvas['height']-2
+            page.mouse.move(x1,y1);page.mouse.down();page.mouse.move(x2,y2,steps=8);page.mouse.up()
+            asset_a_count=page.locator('#clean-region-strokes li').count()
+            assert 0<asset_a_count<=32
+
+            page.locator('#asset-list').select_option(assets[1]['asset_id'])
+            wait_for_browser_condition(page,"document.querySelector('#wizard-stat-name').textContent.includes('asset-b.ply')")
+            assert page.locator('#clean-region-strokes li').count()==0
+            assert page.locator('#clean-region-undo').is_disabled()
+
+            page.locator('#asset-list').select_option(assets[0]['asset_id'])
+            wait_for_browser_condition(page,"document.querySelector('#wizard-stat-name').textContent.includes('asset-a.ply')")
+            assert page.locator('#clean-region-strokes li').count()==asset_a_count
+            assert page.locator('#clean-region-undo').is_enabled()
+            page.locator('#clean-region-undo').click()
+            assert page.locator('#clean-region-strokes li').count()==0
+
+            page.locator('#clean-region-lasso').click()
+            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Tažením obkreslete viditelné body skenu')")
+            canvas_element=page.locator('#scan-viewport');canvas_element.scroll_into_view_if_needed()
+            canvas=canvas_element.bounding_box();assert canvas
+            left=canvas['x']+2;right=canvas['x']+canvas['width']-2
+            top=canvas['y']+2;bottom=canvas['y']+canvas['height']-2
+            page.mouse.move(left,canvas['y']+canvas['height']*.5);page.mouse.down()
+            for x,y in ((canvas['x']+canvas['width']*.5,top),(right,canvas['y']+canvas['height']*.5),
+                        (canvas['x']+canvas['width']*.5,bottom),(left,canvas['y']+canvas['height']*.5)):
+                page.mouse.move(x,y,steps=5)
+            page.mouse.up()
+            assert 0<page.locator('#clean-region-strokes li').count()<=32,page.locator('#clean-region-status').text_content()
+
+            page.locator('#asset-list').select_option(manual_asset['asset_id'])
+            wait_for_browser_condition(page,"document.querySelector('#wizard-stat-name').textContent.includes('manual-region.stl')")
+            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
+            page.locator('#clean-region-rectangle').click()
+            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Tažením nakreslete obdélník')")
+            canvas_element=page.locator('#scan-viewport');canvas_element.scroll_into_view_if_needed()
+            canvas=canvas_element.bounding_box();assert canvas
+            page.mouse.move(canvas['x']+2,canvas['y']+2);page.mouse.down()
+            page.mouse.move(canvas['x']+canvas['width']-2,canvas['y']+canvas['height']-2,steps=8)
+            page.mouse.up()
+            assert 0<page.locator('#clean-region-strokes li').count()<=32
+            page.locator('#clean-propose').click()
+            page.locator('#clean-adjust').wait_for(state='visible')
+            assert page.locator('#clean-comparison').is_visible()
+            page.locator('#clean-show-after').click()
+            wait_for_browser_condition(page,"document.querySelector('#scan-viewport-status').textContent.includes('Možný výsledek:')")
+            page.locator('#clean-show-before').click()
+            wait_for_browser_condition(page,"document.querySelector('#scan-viewport-status').textContent.includes('Před úpravou:')")
+            proposal_revision=int(re.search(r'revize (\d+)',page.locator('#project').text_content()).group(1))
+            page.locator('#clean-region-strokes li button').first.click()
+            page.locator('#clean-adjust').click()
+            wait_for_browser_condition(page,f"document.querySelector('#project').textContent.includes('revize {proposal_revision+1}')")
+            assert store.read_checked(project['id'],stored_asset['relative_path'],raw_sha256)==raw_before
+            browser.close()
+    finally:
+        server.terminate()
+        try:server.wait(timeout=10)
+        except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
 
 
 def test_reopening_saved_symmetry_review_uses_current_project_revision(tmp_path):
@@ -872,12 +1672,12 @@ def test_reopening_saved_symmetry_review_uses_current_project_revision(tmp_path)
                 page.goto(base+'/studio/')
                 page.locator('#wizard-saved-projects > summary').click()
                 page.locator('#wizard-project-select').select_option(project['id'])
-                page.wait_for_function("document.querySelector('#wizard-cleaning-select').options.length>1")
+                wait_for_browser_condition(page, "document.querySelector('#wizard-cleaning-select').options.length>1")
                 loaded_revision=int(page.locator('#project').text_content().strip().rsplit(' ',1)[-1])
                 page.locator('#wizard-cleaning-select').select_option(proposal['workflow_id'])
                 page.locator('#wizard-open-cleaning').click()
-                page.wait_for_function("document.querySelector('#clean-review').textContent.includes('Návrh') || document.querySelector('#project').textContent.includes('revize')")
-                page.wait_for_function(f"document.querySelector('#project').textContent.endsWith('revize {loaded_revision+1}')")
+                wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('Návrh') || document.querySelector('#project').textContent.includes('revize')")
+                wait_for_browser_condition(page, f"document.querySelector('#project').textContent.endsWith('revize {loaded_revision+1}')")
                 assert resume_requests and resume_requests[-1]['expected_revision']==loaded_revision
                 assert 'Projekt se mezitím změnil' not in page.locator('#log').inner_text()
                 assert len(client.get(f"/api/v1/projects/{project['id']}/cad/candidates",headers=headers).json())==0
@@ -886,3 +1686,208 @@ def test_reopening_saved_symmetry_review_uses_current_project_revision(tmp_path)
         server.terminate()
         try:server.wait(timeout=10)
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
+
+def test_chromium_200_percent_zoom_and_responsive_accessibility(tmp_path):
+    playwright = pytest.importorskip('playwright.sync_api')
+    chrome = find_chrome()
+    if chrome is None:
+        pytest.skip('Chromium unavailable')
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        port = s.getsockname()[1]
+    token = 'zoom-e2e-token-' + 'z' * 40
+    env = {**os.environ, 'SCAN2CAD_SESSION_TOKEN': token, 'PYTHONPATH': str(ROOT)}
+    server = subprocess.Popen(
+        [sys.executable, '-m', 'scan2cad_recovery.server', '--data-dir', str(tmp_path / 'workspace'), '--port', str(port)],
+        cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    try:
+        base = f'http://127.0.0.1:{port}'
+        with httpx.Client(base_url=base, timeout=30, trust_env=False) as client:
+            for _ in range(120):
+                try:
+                    if client.get('/health').status_code == 200:
+                        break
+                except httpx.TransportError:
+                    pass
+                time.sleep(0.1)
+            else:
+                raise AssertionError('HTTP server did not start')
+            with playwright.sync_playwright() as pw:
+                browser = pw.chromium.launch(executable_path=chrome, headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
+                # 1. 1280x720 at device_scale_factor=2.0 (200% zoom / HiDPI)
+                ctx_200 = browser.new_context(viewport={'width': 1280, 'height': 720}, device_scale_factor=2.0)
+                page = ctx_200.new_page()
+                page.goto(base + '/studio/')
+
+                nav = page.get_by_role('navigation', name='Hlavní navigace')
+                assert nav.is_visible()
+                links = nav.get_by_role('link')
+                assert links.count() == 4
+                for i in range(4):
+                    box = links.nth(i).bounding_box()
+                    assert box and box['width'] > 0 and box['height'] > 0
+
+                dropzone = page.locator('#wizard-dropzone')
+                assert dropzone.is_visible()
+                dz_box = dropzone.bounding_box()
+                assert dz_box and dz_box['width'] > 200 and dz_box['height'] > 50
+
+                # 2. Keyboard Tab navigation and visible focus check
+                page.keyboard.press('Tab')
+                focused_tag = page.evaluate("document.activeElement.tagName")
+                assert focused_tag in ('A', 'BUTTON', 'INPUT')
+                outline = page.evaluate("""() => {
+                    const el = document.activeElement;
+                    const style = getComputedStyle(el);
+                    return {
+                        outlineStyle: style.outlineStyle,
+                        outlineWidth: style.outlineWidth
+                    };
+                }""")
+                assert outline['outlineStyle'] != 'none' or outline['outlineWidth'] != '0px'
+
+                # 3. 4K resolution (3840x2160)
+                page.set_viewport_size({'width': 3840, 'height': 2160})
+                assert nav.is_visible()
+                assert dropzone.is_visible()
+                nav.get_by_role('link', name='Editor').click()
+                assert page.locator('#editor-panel').is_visible()
+                cols_4k = page.evaluate("getComputedStyle(document.querySelector('#editor-workspace')).gridTemplateColumns.trim().split(' ').length")
+                assert cols_4k == 3
+
+                # 4. Return to 1280x720 at 200% zoom and perform Basic upload and scale
+                page.set_viewport_size({'width': 1280, 'height': 720})
+                nav.get_by_role('link', name='Nový model').click()
+                assert page.locator('#pipeline-wizard').is_visible()
+                page.locator('#wizard-file-input').set_input_files(str(PLY))
+                wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display !== 'none'")
+                mm_preset = page.locator('.wizard-scale-preset[data-unit="mm"]')
+                assert mm_preset.is_visible()
+                mm_preset.click()
+                run_btn = page.locator('#wizard-run-btn')
+                assert run_btn.is_enabled()
+                btn_box = run_btn.bounding_box()
+                assert btn_box and btn_box['width'] > 80 and btn_box['height'] > 30
+
+                ctx_200.close()
+                browser.close()
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=10)
+
+
+def test_chromium_first_user_and_advanced_e2e_scale_risk_export_and_return_to_project(tmp_path):
+    import trimesh
+    playwright = pytest.importorskip('playwright.sync_api')
+    chrome = find_chrome()
+    if chrome is None:
+        pytest.skip('Chromium unavailable')
+    source = tmp_path / 'e2e-scan.ply'
+    trimesh.points.PointCloud(trimesh.creation.icosphere(subdivisions=2).vertices).export(source)
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    env = {
+        **os.environ,
+        'SCAN2CAD_SESSION_TOKEN': 'e2e-user-token-' + 'u' * 40,
+        'PYTHONPATH': str(ROOT) + os.pathsep + os.environ.get('PYTHONPATH', ''),
+    }
+    server = subprocess.Popen(
+        [sys.executable, '-m', 'scan2cad_recovery.server', '--data-dir', str(tmp_path / 'store'), '--port', str(port)],
+        cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    try:
+        base = f'http://127.0.0.1:{port}'
+        for _ in range(120):
+            try:
+                if httpx.get(base + '/health', timeout=1, trust_env=False).status_code == 200:
+                    break
+            except httpx.TransportError:
+                pass
+            time.sleep(0.1)
+        else:
+            raise AssertionError('HTTP server did not start')
+
+        with playwright.sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=chrome, headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
+            page = browser.new_page(accept_downloads=True, viewport={'width': 1280, 'height': 960})
+            page.route('**/version', lambda route: route.fulfill(
+                status=200, content_type='application/json',
+                body='{"version":"0.6.0","capabilities":{"multiscan_registration":true,"cad_reconstruction":true,"smart_gpu_reconstruction":true}}',
+            ))
+
+            # 1. First-user workflow: landing on Studio and checking Basic mode
+            page.goto(base + '/studio/')
+            assert page.locator('#wizard-step-1').is_visible()
+            assert not page.locator('#advanced-tools-section').evaluate('(node) => node.open')
+
+            # 2. File drop / upload
+            page.locator('#wizard-file-input').set_input_files(str(source))
+            wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display !== 'none'")
+
+            # 3. Step 2: Contextual scale help
+            assert page.locator('#wizard-scale-help').is_visible()
+            assert 'Měřítko určuje přepočet' in page.locator('#wizard-scale-help').text_content()
+            page.locator('.scale-preset-btn[data-unit="mm"]').click()
+            run_btn = page.locator('#wizard-run-btn')
+            assert run_btn.is_enabled()
+            run_btn.click()
+
+            # 4. Step 4: Result, open surface explanation, and dominant download action
+            wait_for_browser_condition(page, "document.querySelector('#wizard-step-4').style.display !== 'none'", timeout=30_000)
+            assert page.locator('#wizard-success-title').inner_text().startswith('Otevřený povrch')
+            assert not page.locator('#wizard-open-surface-help').is_hidden()
+            assert 'Co znamená otevřený povrch?' in page.locator('#wizard-open-surface-help').text_content()
+
+            # Primary download action check
+            step_btn = page.locator('#wizard-downloads-grid button.is-primary')
+            assert step_btn.count() == 1
+            assert 'STEP' in step_btn.get_attribute('aria-label')
+
+            with page.expect_download() as download_info:
+                step_btn.click()
+            downloaded_path = tmp_path / 'first_user_result.step'
+            download_info.value.save_as(downloaded_path)
+            assert downloaded_path.stat().st_size > 100
+
+            # 5. Advanced inspector / Candidate history: check "Proč nelze potvrdit" explanation
+            page.locator('#studio-mode-toggle').click()
+            assert page.locator('#advanced-tools-section').evaluate('(node) => node.open')
+            nav = page.get_by_role('navigation', name='Hlavní navigace')
+            nav.get_by_role('link', name='Editor').click()
+            page.locator('#refresh-candidates').click()
+            wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length >= 2")
+            page.locator('#candidate-list').select_option(index=1)
+            page.locator('#load-candidate').click()
+
+            assert page.locator('#candidate-confirm').is_hidden()
+            assert not page.locator('#candidate-cannot-confirm-reason').is_hidden()
+            assert 'Proč nelze potvrdit' in page.locator('#candidate-cannot-confirm-reason').text_content()
+            assert 'otevřený povrch' in page.locator('#candidate-cannot-confirm-reason').text_content().lower()
+
+            # 6. Return to saved project
+            page.locator('#wizard-new-scan-btn').click()
+            wait_for_browser_condition(page, "document.querySelector('#wizard-step-1').style.display !== 'none'")
+            page.locator('#wizard-saved-projects > summary').click()
+            wait_for_browser_condition(page, "document.querySelectorAll('#wizard-project-select option').length >= 2")
+            page.locator('#wizard-project-select').select_option(index=1)
+            wait_for_browser_condition(page, "document.querySelector('#wizard-saved-scans').hidden===false", timeout=10_000)
+            page.locator('#wizard-scan-select').select_option(index=1)
+            assert page.locator('#wizard-open-scan').is_enabled()
+            page.locator('#wizard-open-scan').click()
+            wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
+
+            browser.close()
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=10)

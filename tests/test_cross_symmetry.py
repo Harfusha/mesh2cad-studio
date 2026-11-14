@@ -30,6 +30,29 @@ def test_cross_detects_two_reflection_planes_on_nonsquare_rotated_part():
     assert np.array_equal(cloud, old)
 
 
+def test_cross_selects_symmetric_cross_section_axes_for_tall_asymmetric_part():
+    points = np.array([
+        [sx * x, sy * y, z]
+        for x in (1., 2.) for y in (.35, .7)
+        for z in (0., .5, 1.5, 3.5, 7.)
+        for sx in (-1, 1) for sy in (-1, 1)
+    ])
+    rotation = np.array([
+        [.36, -.48, .8],
+        [.8, .60, 0.],
+        [-.48, .64, .6],
+    ])
+    cloud = points @ rotation.T + [3., -4., 2.]
+
+    result = propose_mirror_cross(cloud)
+
+    normals = np.asarray(result['cross']['normals'])
+    expected = (rotation[:, 0], rotation[:, 1])
+    assert max(abs(normals[0] @ expected[0]), abs(normals[1] @ expected[0])) > .98
+    assert max(abs(normals[0] @ expected[1]), abs(normals[1] @ expected[1])) > .98
+    assert min(result['quadrant_similarity']) > .95
+
+
 def test_missing_quadrant_requires_a_specific_question():
     cloud, _ = rectangle_cloud()
     missing = cloud[~((cloud[:, 0] > 0) & (cloud[:, 1] > 0))]
@@ -40,7 +63,7 @@ def test_missing_quadrant_requires_a_specific_question():
     assert result['candidate_created'] is False
 
 
-def test_auto_cross_adjusts_rotation_and_translation_but_keeps_missing_quadrant_unconfirmed():
+def test_auto_cross_adjusts_center_but_keeps_missing_quadrant_unconfirmed():
     cloud, _ = rectangle_cloud()
     missing = cloud[~((cloud[:, 0] > 0) & (cloud[:, 1] > 0))]
     result = propose_mirror_cross(missing)
@@ -50,7 +73,6 @@ def test_auto_cross_adjusts_rotation_and_translation_but_keeps_missing_quadrant_
     assert result['status'] == 'NEEDS_CLARIFICATION'
     assert len(result['quadrant_counts']) == len(result['quadrant_similarity']) == 4
     assert np.linalg.norm(adjustment['translation']) > .1
-    assert adjustment['in_plane_rotation_degrees'] != 0
     assert np.asarray(result['cross']['origin']) == pytest.approx(
         np.asarray(initial['origin']) + np.asarray(adjustment['translation']))
     assert '?' in result['question']

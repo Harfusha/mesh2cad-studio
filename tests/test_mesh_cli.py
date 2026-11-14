@@ -39,7 +39,8 @@ def test_surface_weighted_mesh_sampling_measures_holes(surface_files,index):
 def test_cli_reconstruct_outputs_editable_cad_and_valid_step(tmp_path):
     target=tmp_path/'generated'
     base=[sys.executable,'-m','scan2cad_recovery.cli',str(PLY),'--output',str(target),
-          '--scale-mm-per-source-unit','1','--reference-id','fixture-known-scale']
+          '--scale-mm-per-source-unit','1','--reference-id','fixture-known-scale',
+          '--family','PLATE_FOUR_HOLES']
     env={**os.environ,'PYTHONPATH':str(ROOT)}
     not_approved=subprocess.run(base,env=env,capture_output=True,text=True)
     assert not_approved.returncode!=0 and not target.exists()
@@ -55,6 +56,26 @@ def test_cli_reconstruct_outputs_editable_cad_and_valid_step(tmp_path):
     assert json.loads((target/'import_report.json').read_text())['source_sha256']==hashlib.sha256(PLY.read_bytes()).hexdigest()
     repeat=subprocess.run(base+['--confirm-scale','--confirm-cad'],env=env,capture_output=True,text=True)
     assert repeat.returncode!=0
+
+
+def test_cli_without_family_does_not_infer_four_hole_plate(tmp_path):
+    target=tmp_path/'generated'
+    command=[sys.executable,'-m','scan2cad_recovery.cli',str(PLY),'--output',str(target),
+             '--scale-mm-per-source-unit','1','--reference-id','fixture-known-scale',
+             '--confirm-scale','--confirm-cad']
+    result=subprocess.run(command,env={**os.environ,'PYTHONPATH':str(ROOT)},
+                          capture_output=True,text=True,timeout=70)
+
+    if result.returncode==0:
+        assert json.loads(result.stdout)['status']=='INSUFFICIENT_DATA'
+        assert not (target/'model.step').exists()
+    else:
+        assert result.returncode==2
+        assert json.loads(result.stderr)=={
+            'status':'REFUSED',
+            'code':'POINT_CLOUD_PARTIAL_OPEN_SURFACE:NO_SAFE_TRIANGLES',
+        }
+        assert not target.exists()
 
 
 def test_cli_rejects_invalid_input_before_creating_output(tmp_path):

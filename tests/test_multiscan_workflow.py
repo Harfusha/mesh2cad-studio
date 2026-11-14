@@ -6,12 +6,14 @@ import pytest
 
 from scan2cad_recovery.importers import write_binary_ply, load_scan
 from scan2cad_recovery.multiscan_workflow import (
-    _assets, propose_multiscan, confirm_multiscan, multiscan_status, multiscan_adjust,
+    _assets, _source_record, _source_record_matches, propose_multiscan, confirm_multiscan,
+    multiscan_status, multiscan_adjust, multiscan_preview,
 )
 from scan2cad_recovery.store import Conflict, Store, ident, utc
 
 
-def _project(root: Path, *, first_scale=1.0, second_scale=1.0, disjoint=False):
+def _project(root: Path, *, first_scale=1.0, second_scale=1.0, disjoint=False,
+             second_geometry_scale=1.0):
     store = Store(root)
     project = ident("project")
     ids = [ident("asset"), ident("asset")]
@@ -33,6 +35,8 @@ def _project(root: Path, *, first_scale=1.0, second_scale=1.0, disjoint=False):
             staged = root / f"{asset_id}.ply"
             scale = first_scale if index == 0 else second_scale
             source_cloud = cloud / scale if scale is not None else cloud
+            if index == 1:
+                source_cloud = source_cloud * second_geometry_scale
             write_binary_ply(staged, source_cloud.astype(np.float32))
             digest = store.publish(project, relative, staged)
             c.execute("INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
@@ -41,6 +45,27 @@ def _project(root: Path, *, first_scale=1.0, second_scale=1.0, disjoint=False):
                 c.execute("INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
                           (asset_id, project, scale, "measured", utc()))
     return store, project, ids
+
+
+def test_multiscan_source_records_bind_transform_to_calibration_identity():
+    row = {
+        "asset_id": "asset-source",
+        "sha256": "a" * 64,
+        "original_name": "scan.ply",
+        "scale": 0.25,
+        "calibration_created_at": "2026-11-14T10:00:00Z",
+        "calibration_provenance": {"reference_id": "physical-ruler"},
+    }
+
+    source = _source_record(row)
+
+    assert source["calibration_binding"] == {
+        "scale_mm_per_source_unit": 0.25,
+        "calibration_reference": "physical-ruler",
+        "calibration_created_at": "2026-11-14T10:00:00Z",
+    }
+    assert _source_record_matches(row, source)
+    assert not _source_record_matches({**row, "scale": 0.5}, source)
 
 
 def test_multiscan_normalizes_each_confirmed_scale_to_mm_before_registration_and_merge(tmp_path):
@@ -68,14 +93,46 @@ def test_multiscan_normalizes_each_confirmed_scale_to_mm_before_registration_and
     assert calibration["scale"] == 1.0
 
 
-def _chain_project(root: Path):
+def test_different_source_unit_scales_are_compatible_after_conversion_to_mm(tmp_path):
+    store, project, ids = _project(tmp_path, first_scale=1.0, second_scale=10.0)
+    with patch("scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None):
+        rows, blocked = _assets(store, project, ids)
+
+    assert blocked is None
+    assert rows[0]["scale"] == 1.0
+    assert rows[1]["scale"] == 10.0
+    assert all(row["canonical_coordinate_unit"] == "mm" for row in rows)
+    assert all(row["calibration_provenance"]["method"] == "USER_DIRECT_SCALE" for row in rows)
+    assert all(np.isfinite(row["points"]).all() for row in rows)
+
+
+def test_multiscan_requires_physical_scale_before_alignment(tmp_path):
+    store, project, ids = _project(tmp_path, first_scale=None, second_scale=None)
+
+    with patch("scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None):
+        result = propose_multiscan(store, project, 5, ids)
+
+    assert result["status"] == "NEEDS_REVIEW"
+    assert result["reason"] == "CALIBRATION_MISSING"
+    assert result["next_action"] == "PROVIDE_PHYSICAL_SCALE"
+    assert "fyzický rozměr" in result["next_question"].lower()
+    assert result["candidate_created"] is False
+    with store.connect() as connection:
+        assert connection.execute("SELECT count(*) FROM workflows WHERE project_id=?", (project,)).fetchone()[0] == 0
+
+
+def _chain_project(root: Path, *, dense=False):
     store = Store(root)
     project = ident("project")
     ids = [ident("asset") for _ in range(3)]
     rng = np.random.default_rng(48)
-    points = rng.normal(size=(1200, 3)) * [11., 4., 1.5]
+    points = rng.normal(size=(4800 if dense else 1200, 3)) * [11., 4., 1.5]
     points[:100] += [6., -3., 2.]
-    clouds = (points[:500], points[350:850], points[650:])
+    if dense:
+        points[1300:1450] += [6., -3., 2.]
+        points[2500:2650] += [-7., 4., -1.]
+    clouds = ((points[:2400], points[1200:3600], points[2400:]) if dense
+              else (points[:500], points[350:850], points[650:]))
     poses = [np.eye(4)]
     for angle, shift in ((.7, np.array([23., -8., 5.])), (-.4, np.array([-12., 17., -4.]))):
         rotation = np.array([[np.cos(angle), -np.sin(angle), 0.],
@@ -95,7 +152,172 @@ def _chain_project(root: Path):
     return store,project,ids
 
 
-def test_mcp_ready_review_confirm_builds_immutable_observed_point_cloud(tmp_path):
+def _append_duplicate_chain_scan(root: Path, store: Store, project: str, asset_id: str) -> str:
+    with store.connect() as c:
+        source = store.row(c, "assets", asset_id, project)
+    staged = root / "late-overlap.ply"
+    staged.write_bytes(store.path(project, source["relative_path"]).read_bytes())
+    added_id = ident("asset")
+    relative = f"raw/{added_id}.ply"
+    digest = store.publish(project, relative, staged)
+    with store.transaction() as c:
+        current = store.project(c, project)
+        c.execute(
+            "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
+            (added_id, project, "ply", relative, digest, "late-overlap.ply", utc()),
+        )
+        c.execute(
+            "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
+            (added_id, project, 1.0, "measured", utc()),
+        )
+        store.bump(c, project, current["revision"])
+    return added_id
+
+
+def test_eight_scan_workflow_confirms_and_preserves_every_source(tmp_path, monkeypatch):
+    from scan2cad_recovery import multiscan_workflow
+    monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda _path, _kind: None)
+    store, project, ids = _chain_project(tmp_path)
+    for _ in range(5):
+        ids.append(_append_duplicate_chain_scan(tmp_path, store, project, ids[-1]))
+
+    with store.connect() as connection:
+        original_hashes = {
+            asset_id: store.row(connection, "assets", asset_id, project)["sha256"]
+            for asset_id in ids
+        }
+
+    def aligned(_reference, _moving):
+        return {"status": "ALIGNED", "matrix": np.eye(4).tolist(), "confidence": 0.95,
+                "overlap_fraction": 0.8, "rms_source_units_estimate": 0.0}
+
+    with patch("scan2cad_recovery.multiscan_workflow.propose_pairwise_alignment", side_effect=aligned):
+        proposal = propose_multiscan(store, project, 7, ids)
+
+    assert proposal["status"] == "REVIEW_REQUIRED"
+    assert [source["asset_id"] for source in proposal["sources"]] == ids
+    assert len(proposal["pairwise"]) == 28
+    cycle_states = [edge["cycle_consistency"]["status"] for edge in proposal["pairwise"]]
+    assert "CONSISTENT" in cycle_states and "NOT_APPLICABLE" in cycle_states
+    assert proposal["preview"]["aligned_asset_ids"] == ids
+
+    result = confirm_multiscan(store, project, proposal["workflow_id"], proposal["revision"], True)
+    assert result["status"] == "CONFIRMED"
+    assert result["source_asset_ids"] == ids
+    with store.connect() as connection:
+        merged = store.row(connection, "assets", result["derived_asset_id"], project)
+    merged_points = load_scan(store.path(project, merged["relative_path"]), "ply")
+    assert len(merged_points) == result["merged_point_count"]
+    assert np.isfinite(merged_points).all()
+
+    with store.connect() as connection:
+        assert all(
+            store.row(connection, "assets", asset_id, project)["sha256"] == digest
+            for asset_id, digest in original_hashes.items()
+        )
+
+
+def test_multiscan_confirmation_refuses_a_changed_raw_source(tmp_path, monkeypatch):
+    from scan2cad_recovery import multiscan_workflow
+    from scan2cad_recovery.store import Corrupt
+    monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda _path, _kind: None)
+    store, project, ids = _chain_project(tmp_path)
+
+    def aligned(_reference, _moving):
+        return {"status": "ALIGNED", "matrix": np.eye(4).tolist(), "confidence": 0.95,
+                "overlap_fraction": 0.8, "rms_source_units_estimate": 0.0}
+
+    with patch("scan2cad_recovery.multiscan_workflow.propose_pairwise_alignment", side_effect=aligned):
+        proposal = propose_multiscan(store, project, 2, ids)
+
+    with store.connect() as connection:
+        first = store.row(connection, "assets", ids[0], project)
+    source_path = store.path(project, first["relative_path"])
+    source_path.write_bytes(source_path.read_bytes() + b"\n")
+
+    with pytest.raises(Corrupt, match="REFERENCED_FILE_HASH_MISMATCH"):
+        confirm_multiscan(store, project, proposal["workflow_id"], proposal["revision"], True)
+
+    with store.connect() as connection:
+        assert store.project(connection, project)["revision"] == proposal["revision"]
+        assert store.row(connection, "workflows", proposal["workflow_id"], project)["status"] == "REVIEW_REQUIRED"
+
+
+def test_eight_scan_mcp_cancel_survives_server_restart(tmp_path):
+    import anyio
+    import json
+    import sys
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    data_dir = tmp_path / "mcp-store"
+    store, project, ids = _chain_project(data_dir)
+    for _ in range(5):
+        ids.append(_append_duplicate_chain_scan(data_dir, store, project, ids[-1]))
+
+    async def call_tool(session, name, arguments):
+        response = await session.call_tool(name, arguments)
+        assert not response.isError
+        return json.loads(response.content[0].text)
+
+    async def propose_and_cancel():
+        params = StdioServerParameters(command=sys.executable, args=[
+            "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_dir),
+        ])
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                proposal = await call_tool(session, "multiscan_propose", {
+                    "project_id": project, "asset_ids": ids, "expected_revision": 7,
+                })
+                assert proposal["status"] == "REVIEW_REQUIRED", proposal
+                assert [source["asset_id"] for source in proposal["sources"]] == ids
+                cancelled = await call_tool(session, "multiscan_confirm", {
+                    "project_id": project, "workflow_id": proposal["workflow_id"],
+                    "expected_revision": proposal["revision"], "confirmed": False,
+                })
+                assert cancelled["status"] == "CANCELLED", cancelled
+                return proposal["workflow_id"]
+
+    async def reopen_and_check(workflow_id):
+        params = StdioServerParameters(command=sys.executable, args=[
+            "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_dir),
+        ])
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                status = await call_tool(session, "multiscan_status", {
+                    "project_id": project, "workflow_id": workflow_id,
+                })
+                assert status["status"] == "CANCELLED", status
+                expected_sources = _source_hashes(store, project, ids)
+                assert [
+                    (source["asset_id"], source["sha256"], source["original_name"])
+                    for source in status["sources"]
+                ] == expected_sources
+                assert all(
+                    source["calibration_binding"]["scale_mm_per_source_unit"] == 1.0
+                    and source["calibration_binding"]["calibration_reference"] == "measured"
+                    for source in status["sources"]
+                )
+
+    workflow_id = anyio.run(propose_and_cancel)
+    anyio.run(reopen_and_check, workflow_id)
+
+
+def _source_hashes(store, project, ids):
+    with store.connect() as connection:
+        return [
+            (asset_id,
+             store.row(connection, "assets", asset_id, project)["sha256"],
+             store.row(connection, "assets", asset_id, project)["original_name"])
+            for asset_id in ids
+        ]
+
+
+def test_mcp_ready_review_confirm_builds_immutable_observed_point_cloud(tmp_path, monkeypatch):
+    from scan2cad_recovery import multiscan_workflow
+    monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda _path, _kind: None)
     store, project, ids = _project(tmp_path)
     before = {}
     with store.connect() as c:
@@ -130,20 +352,223 @@ def test_mcp_ready_review_confirm_builds_immutable_observed_point_cloud(tmp_path
     assert result["surface_mesh"]["status"] == "POINTS_ONLY"
 
 
-def test_confirmed_multiscan_preserves_faces_for_mesh_inputs(tmp_path, monkeypatch):
-    import trimesh
+def test_partial_alignment_keeps_unresolved_view_explicit_until_manual_adjustment(tmp_path):
     from scan2cad_recovery import multiscan_workflow
+
+    store, project, ids = _chain_project(tmp_path)
+    calls = 0
+
+    def fail_third_view(reference, moving):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {"status": "ALIGNED", "matrix": np.eye(4).tolist(), "confidence": 0.9,
+                    "overlap_fraction": 0.8, "rms_source_units_estimate": 0.0}
+        return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "confidence": 0.0}
+
+    with patch("scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None), \
+            patch("scan2cad_recovery.multiscan_workflow.propose_pairwise_alignment", side_effect=fail_third_view):
+        proposal = propose_multiscan(store, project, 2, ids)
+        status = multiscan_status(store, project, proposal["workflow_id"])
+        assert proposal["status"] == "REVIEW_REQUIRED"
+        assert proposal["preview"]["aligned_asset_ids"] == ids[:2]
+        assert proposal["preview"]["unresolved_asset_ids"] == [ids[2]]
+        assert status["alignment_views"][2]["status"] == "UNRESOLVED"
+        assert status["alignment_views"][2]["transform_4x4"] is None
+        reopened_store = Store(tmp_path)
+        reopened = multiscan_status(reopened_store, project, proposal["workflow_id"])
+        reopened_preview = multiscan_preview(reopened_store, project, proposal["workflow_id"])
+        assert reopened["alignment_views"] == status["alignment_views"]
+        assert reopened_preview["preview"]["unresolved_asset_ids"] == [ids[2]]
+        with pytest.raises(Conflict, match="MULTISCAN_NEEDS_USER_INPUT"):
+            confirm_multiscan(store, project, proposal["workflow_id"], proposal["revision"], True)
+
+        adjusted = multiscan_adjust(store, project, proposal["workflow_id"], proposal["revision"], ids[2],
+                                    rotation_delta_deg=[0.0, 0.0, 0.0], translation_delta=[0.0, 0.0, 0.0])
+        assert adjusted["unresolved_asset_ids"] == []
+        assert multiscan_status(store, project, proposal["workflow_id"])["alignment_views"][2]["status"] == "USER_ADJUSTED"
+        assert confirm_multiscan(store, project, proposal["workflow_id"], adjusted["revision"], True)["status"] == "CONFIRMED"
+
+
+@pytest.mark.parametrize(("scan_count", "successful_prefix"), [(3, 0), (4, 1)])
+def test_multiscan_partial_failure_preserves_all_unresolved_views_across_repair(
+    tmp_path, scan_count, successful_prefix,
+):
+    from scan2cad_recovery import multiscan_workflow
+
+    store, project, ids = _chain_project(tmp_path)
+    expected_revision = 2
+    if scan_count == 4:
+        ids.append(_append_duplicate_chain_scan(tmp_path, store, project, ids[-1]))
+        expected_revision += 1
+
+    calls = 0
+
+    def fail_at_middle(reference, moving):
+        nonlocal calls
+        calls += 1
+        if calls <= successful_prefix:
+            return {"status": "ALIGNED", "matrix": np.eye(4).tolist(), "confidence": 0.9,
+                    "overlap_fraction": 0.8, "rms_source_units_estimate": 0.0}
+        return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "confidence": 0.0}
+
+    with patch("scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None), \
+            patch("scan2cad_recovery.multiscan_workflow.propose_pairwise_alignment", side_effect=fail_at_middle):
+        proposal = propose_multiscan(store, project, expected_revision, ids)
+        unresolved = ids[1:] if successful_prefix == 0 else ids[2:]
+        assert proposal["status"] == "REVIEW_REQUIRED"
+        assert proposal["candidate_created"] is False
+        assert proposal["unresolved_asset_ids"] == unresolved
+        status = multiscan_status(store, project, proposal["workflow_id"])
+        assert [view["status"] for view in status["alignment_views"]] == (
+            ["ALIGNED", *(["UNRESOLVED"] * (len(ids) - 1))]
+            if successful_prefix == 0
+            else ["ALIGNED", "ALIGNED", *(["UNRESOLVED"] * (len(ids) - 2))]
+        )
+        with pytest.raises(Conflict, match="MULTISCAN_NEEDS_USER_INPUT"):
+            confirm_multiscan(store, project, proposal["workflow_id"], proposal["revision"], True)
+
+        first_repair = multiscan_adjust(
+            store, project, proposal["workflow_id"], proposal["revision"], unresolved[0],
+            rotation_delta_deg=[0.0, 0.0, 0.0], translation_delta=[0.0, 0.0, 0.0],
+        )
+        assert first_repair["unresolved_asset_ids"] == unresolved[1:]
+        if len(unresolved) > 1:
+            with pytest.raises(Conflict, match="MULTISCAN_NEEDS_USER_INPUT"):
+                confirm_multiscan(store, project, proposal["workflow_id"], first_repair["revision"], True)
+            reopened = multiscan_status(Store(tmp_path), project, proposal["workflow_id"])
+            assert reopened["unresolved_asset_ids"] == unresolved[1:]
+            assert reopened["alignment_views"][-1]["status"] == "UNRESOLVED"
+            remaining = multiscan_adjust(
+                Store(tmp_path), project, proposal["workflow_id"], first_repair["revision"], unresolved[1],
+                rotation_delta_deg=[0.0, 0.0, 0.0], translation_delta=[0.0, 0.0, 0.0],
+            )
+        else:
+            remaining = first_repair
+        assert remaining["unresolved_asset_ids"] == []
+        assert multiscan_status(store, project, proposal["workflow_id"])["needs_user_input"] is False
+        confirmed = confirm_multiscan(store, project, proposal["workflow_id"], remaining["revision"], True)
+        assert confirmed["status"] == "CONFIRMED"
+        assert confirmed["candidate_created"] is False
+
+
+def test_reproposal_includes_late_overlapping_scan_without_rewriting_pending_review(tmp_path):
+    store, project, ids = _chain_project(tmp_path)
+
+    def unresolved_alignment(*_):
+        return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "confidence": 0.0}
+
+    with patch("scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None), \
+            patch("scan2cad_recovery.multiscan_workflow.propose_pairwise_alignment",
+                  side_effect=unresolved_alignment):
+        pending = propose_multiscan(store, project, 2, ids)
+    assert pending["unresolved_asset_ids"] == ids[1:]
+
+    late_id = _append_duplicate_chain_scan(tmp_path, store, project, ids[-1])
+    still_pending = multiscan_status(Store(tmp_path), project, pending["workflow_id"])
+    assert still_pending["status"] == "REVIEW_REQUIRED"
+    assert still_pending["source_asset_ids"] == ids
+
+    def known_overlap(*_):
+        return {"status": "ALIGNED", "matrix": np.eye(4).tolist(), "confidence": 0.9,
+                "overlap_fraction": 0.8, "rms_source_units_estimate": 0.0}
+
+    with patch("scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None), \
+            patch("scan2cad_recovery.multiscan_workflow.propose_pairwise_alignment", side_effect=known_overlap):
+        updated = propose_multiscan(store, project, 4, [*ids, late_id])
+    assert updated["status"] == "REVIEW_REQUIRED"
+    assert [source["asset_id"] for source in updated["sources"]] == [*ids, late_id]
+    assert updated["alignment_state"] == "ALIGNED"
+    assert updated["candidate_created"] is False
+    assert multiscan_status(Store(tmp_path), project, pending["workflow_id"])["status"] == "REVIEW_REQUIRED"
+
+
+def test_multiscan_cancel_is_persisted_idempotent_and_blocks_confirm(tmp_path):
+    store, project, ids = _project(tmp_path)
+    with patch("scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None):
+        proposal = propose_multiscan(store, project, 5, ids)
+    cancelled = confirm_multiscan(store, project, proposal["workflow_id"], proposal["revision"], False)
+    assert cancelled["status"] == "CANCELLED"
+    assert multiscan_status(store, project, proposal["workflow_id"])["status"] == "CANCELLED"
+    repeated = confirm_multiscan(store, project, proposal["workflow_id"], cancelled["revision"], False)
+    assert repeated["revision"] == cancelled["revision"]
+    with pytest.raises(Conflict, match="MULTISCAN_WORKFLOW_NOT_REVIEWABLE"):
+        confirm_multiscan(store, project, proposal["workflow_id"], cancelled["revision"], True)
+
+
+def test_multiscan_cancel_persists_across_store_reopen_over_http(tmp_path):
+    from fastapi.testclient import TestClient
+    from scan2cad_recovery.api import create_app
+
+    store, project, ids = _project(tmp_path)
+    token = "multiscan-cancel-api-" + "c" * 40
+    headers = {"Authorization": f"Bearer {token}"}
+    with TestClient(create_app(tmp_path, token=token), base_url="http://127.0.0.1") as client:
+        proposed = client.post(
+            f"/api/v1/projects/{project}/multiscan/propose", headers=headers,
+            json={"expected_revision": 5, "asset_ids": ids},
+        )
+        assert proposed.status_code == 200, proposed.text
+        proposal = proposed.json()
+        cancel_url = f"/api/v1/projects/{project}/multiscan/{proposal['workflow_id']}/confirm"
+        cancelled = client.post(cancel_url, headers=headers, json={
+            "expected_revision": proposal["revision"], "confirmed": False,
+        })
+        assert cancelled.status_code == 200, cancelled.text
+        cancellation = cancelled.json()
+        assert cancellation["status"] == "CANCELLED"
+        assert multiscan_status(Store(tmp_path), project, proposal["workflow_id"])["status"] == "CANCELLED"
+        repeated = client.post(cancel_url, headers=headers, json={
+            "expected_revision": cancellation["revision"], "confirmed": False,
+        })
+        assert repeated.status_code == 200, repeated.text
+        assert repeated.json()["revision"] == cancellation["revision"]
+        rejected = client.post(cancel_url, headers=headers, json={
+            "expected_revision": cancellation["revision"], "confirmed": True,
+        })
+        assert rejected.status_code == 409
+        assert "MULTISCAN_WORKFLOW_NOT_REVIEWABLE" in rejected.text
+
+
+@pytest.mark.parametrize(
+    ("different_surface", "face_limit"),
+    [(False, None), (True, None), (True, 50)],
+)
+def test_confirmed_multiscan_preserves_faces_for_mesh_inputs(
+    tmp_path, monkeypatch, different_surface, face_limit,
+):
+    import trimesh
+    from fastapi.testclient import TestClient
+    from scan2cad_recovery import multiscan_workflow
+    from scan2cad_recovery.api import create_app
 
     store = Store(tmp_path)
     project = ident("project")
     ids = [ident("asset"), ident("asset")]
     shape = trimesh.creation.box(extents=[13.0, 7.0, 3.0])
     shape.apply_translation([2.0, -1.0, 4.0])
+    fine_vertices, fine_faces = trimesh.remesh.subdivide(shape.vertices, shape.faces)
+    center = np.flatnonzero(
+        (np.abs(fine_vertices[:, 0] - 2.0) < 1e-8)
+        & (np.abs(fine_vertices[:, 1] + 1.0) < 1e-8)
+        & (np.abs(fine_vertices[:, 2] - 5.5) < 1e-8)
+    )
+    assert len(center) == 1
+    fine_vertices[center[0], 2] -= 0.01
+    second_surface = trimesh.Trimesh(vertices=fine_vertices, faces=fine_faces, process=False)
+    surfaces = [shape, second_surface if different_surface else shape]
+    if different_surface:
+        from scan2cad_recovery.multiscan_workflow import _SurfaceEquivalence, _equivalent_tessellated_surface
+        assert _equivalent_tessellated_surface(
+            shape.vertices, shape.faces, second_surface.vertices, second_surface.faces, 1e-6,
+        ) is not _SurfaceEquivalence.EQUIVALENT
+    if face_limit is not None:
+        monkeypatch.setattr(multiscan_workflow, "MAX_MULTISCAN_FACES", face_limit)
     with store.transaction() as c:
         c.execute("INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
                   (project, "mesh inputs", 1, utc()))
         for index, asset_id in enumerate(ids):
-            mesh = shape.copy()
+            mesh = surfaces[index].copy()
             if index:
                 mesh.apply_translation([18.0, 2.0, -3.0])
             staged = tmp_path / f"mesh-{index}.ply"
@@ -154,6 +579,10 @@ def test_confirmed_multiscan_preserves_faces_for_mesh_inputs(tmp_path, monkeypat
                       (asset_id, project, "ply", relative, digest, f"mesh-{index}.ply", utc()))
             c.execute("INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
                       (asset_id, project, 1.0, "measured", utc()))
+    with store.connect() as c:
+        original_hashes = {
+            asset_id: store.row(c, "assets", asset_id, project)["sha256"] for asset_id in ids
+        }
 
     def fixed_alignment(reference, moving):
         matrix = np.eye(4)
@@ -163,26 +592,174 @@ def test_confirmed_multiscan_preserves_faces_for_mesh_inputs(tmp_path, monkeypat
         return {"status": "ALIGNED", "matrix": matrix.tolist(), "confidence": 0.95}
 
     monkeypatch.setattr(multiscan_workflow, "propose_pairwise_alignment", fixed_alignment)
-    proposal = propose_multiscan(store, project, 1, ids)
+    token = "multiscan-mesh-api-" + "m" * 40
+    client = TestClient(create_app(tmp_path, token=token), base_url="http://127.0.0.1")
+    headers = {"Authorization": f"Bearer {token}"}
+    proposal_response = client.post(
+        f"/api/v1/projects/{project}/multiscan/propose", headers=headers,
+        json={"expected_revision": 1, "asset_ids": ids},
+    )
+    assert proposal_response.status_code == 200, proposal_response.text
+    proposal = proposal_response.json()
     assert proposal["surface_mesh"] == {
         "status": "READY", "source_mesh_count": 2, "source_scan_count": 2,
-        "source_face_count": 24,
+        "source_face_count": len(shape.faces) + len(surfaces[1].faces),
     }
-    result = confirm_multiscan(store, project, proposal["workflow_id"], proposal["revision"], True)
+    confirm_response = client.post(
+        f"/api/v1/projects/{project}/multiscan/{proposal['workflow_id']}/confirm",
+        headers=headers, json={"expected_revision": proposal["revision"], "confirmed": True},
+    )
+    assert confirm_response.status_code == 200, confirm_response.text
+    result = confirm_response.json()
     with store.connect() as c:
         merged = store.row(c, "assets", result["derived_asset_id"], project)
-    loaded = trimesh.load(store.path(project, merged["relative_path"]), file_type="ply", force="mesh", process=False)
-    assert len(loaded.faces) == len(shape.faces)
-    assert np.allclose(np.sort(loaded.bounds, axis=0), np.sort(shape.bounds, axis=0), atol=1e-5)
-    assert loaded.is_watertight
+    merged_path = store.path(project, merged["relative_path"])
+    if face_limit is not None:
+        assert result["mesh_representation"] == "SAMPLED_POINT_CLOUD"
+        assert result["mesh_fallback_reason"] == "MULTISCAN_FACE_COUNT_LIMIT"
+        assert result["merged_face_count"] == 0
+        assert len(load_scan(merged_path, "ply")) == result["merged_point_count"]
+        assert result["point_sampling"]["source_asset_ids"] == ids
+    else:
+        assert result["mesh_representation"] == "OBSERVED_MESH"
+        loaded = trimesh.load(merged_path, file_type="ply", force="mesh", process=False)
+        expected_faces = len(shape.faces) + len(surfaces[1].faces) if different_surface else len(shape.faces)
+        assert len(loaded.faces) == expected_faces
+        assert np.allclose(np.sort(loaded.bounds, axis=0), np.sort(shape.bounds, axis=0), atol=1e-5)
+        assert loaded.is_watertight
+    with store.connect() as c:
+        assert all(store.row(c, "assets", asset_id, project)["sha256"] == digest
+                   for asset_id, digest in original_hashes.items())
 
 
-def test_scale_conflict_stops_proposal(tmp_path):
-    store, project, ids = _project(tmp_path, second_scale=1.08)
-    result = propose_multiscan(store, project, 5, ids)
-    assert result["status"] == "NEEDS_REVIEW"
-    assert result["reason"] == "SCALE_CONFLICT"
+def test_mesh_multiscan_confirmation_over_real_mcp_stdio(tmp_path):
+    import anyio
+    import json
+    import sys
+    import trimesh
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    data_dir = tmp_path / "mesh-mcp-store"
+    store = Store(data_dir)
+    project = ident("project")
+    ids = [ident("asset"), ident("asset")]
+    base_mesh = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
+    vertices = base_mesh.vertices.astype(np.float64)
+    vertices[:, 0] *= 13.0
+    vertices[:, 1] *= 7.0
+    vertices[:, 2] *= 3.0
+    vertices[:, 2] += 0.18 * np.sin(vertices[:, 0] * 0.5) * np.cos(vertices[:, 1] * 0.7)
+    base_mesh = trimesh.Trimesh(vertices=vertices, faces=base_mesh.faces, process=False)
+
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
+            (project, "MCP mesh merge", 1, utc()),
+        )
+        for index, asset_id in enumerate(ids):
+            mesh = base_mesh.copy()
+            if index:
+                mesh.apply_translation([18.0, 2.0, -3.0])
+            staged = tmp_path / f"mesh-mcp-{index}.ply"
+            staged.write_bytes(trimesh.exchange.ply.export_ply(mesh, encoding="binary_little_endian"))
+            relative = f"raw/{asset_id}.ply"
+            digest = store.publish(project, relative, staged)
+            connection.execute(
+                "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (asset_id, project, "ply", relative, digest, f"mesh-mcp-{index}.ply", utc()),
+            )
+            connection.execute(
+                "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) "
+                "VALUES(?,?,?,?,?)",
+                (asset_id, project, 1.0, "measured", utc()),
+            )
+
+    with store.connect() as connection:
+        original_hashes = {
+            asset_id: store.row(connection, "assets", asset_id, project)["sha256"]
+            for asset_id in ids
+        }
+
+    async def run():
+        params = StdioServerParameters(command=sys.executable, args=[
+            "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(data_dir),
+        ])
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                proposed = await session.call_tool("multiscan_propose", {
+                    "project_id": project, "asset_ids": ids, "expected_revision": 1,
+                })
+                assert not proposed.isError
+                proposal = json.loads(proposed.content[0].text)
+                assert proposal["status"] == "REVIEW_REQUIRED", proposal
+                assert proposal["surface_mesh"]["status"] == "READY"
+                assert [source["asset_id"] for source in proposal["sources"]] == ids
+                expected_revision = proposal["revision"]
+                if proposal.get("unresolved_asset_ids"):
+                    assert proposal["unresolved_asset_ids"] == [ids[1]], proposal
+                    adjusted = await session.call_tool("multiscan_adjust", {
+                        "project_id": project, "workflow_id": proposal["workflow_id"],
+                        "expected_revision": expected_revision, "asset_id": ids[1],
+                        "rotation_delta_deg": [0.0, 0.0, 0.0],
+                        "translation_delta": [-18.0, -2.0, 3.0],
+                    })
+                    assert not adjusted.isError
+                    adjustment = json.loads(adjusted.content[0].text)
+                    assert adjustment["unresolved_asset_ids"] == [], adjustment
+                    expected_revision = adjustment["revision"]
+
+                confirmed = await session.call_tool("multiscan_confirm", {
+                    "project_id": project, "workflow_id": proposal["workflow_id"],
+                    "expected_revision": expected_revision, "confirmed": True,
+                })
+                assert not confirmed.isError
+                result = json.loads(confirmed.content[0].text)
+                assert result["status"] == "CONFIRMED", result
+                assert result["mesh_representation"] == "OBSERVED_MESH"
+                assert result["source_asset_ids"] == ids
+                return result["derived_asset_id"]
+
+    derived_id = anyio.run(run)
+    with store.connect() as connection:
+        derived = store.row(connection, "assets", derived_id, project)
+        assert all(
+            store.row(connection, "assets", asset_id, project)["sha256"] == digest
+            for asset_id, digest in original_hashes.items()
+        )
+    merged_path = store.path(project, derived["relative_path"])
+    merged = trimesh.load(merged_path, file_type="ply", force="mesh", process=False)
+    assert len(merged.faces) >= len(base_mesh.faces)
+    assert merged.is_watertight
+
+
+def test_different_unit_scales_with_same_physical_geometry_are_accepted(tmp_path):
+    store, project, ids = _project(tmp_path, first_scale=1.0, second_scale=10.0)
+    with patch("scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None):
+        result = propose_multiscan(store, project, 5, ids)
+
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result.get("reason") != "SCALE_CONFLICT"
+    assert result["preview"]["units"] == "mm"
     assert result["candidate_created"] is False
+
+
+def test_one_percent_physical_size_mismatch_remains_unresolved(tmp_path):
+    store, project, ids = _project(
+        tmp_path, first_scale=1.0, second_scale=10.0, second_geometry_scale=1.01,
+    )
+    with patch("scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None):
+        result = propose_multiscan(store, project, 5, ids)
+
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["candidate_created"] is False
+    assert result["preview"]["units"] == "mm"
+    assert result["pairwise"][0]["status"] == "NEEDS_REVIEW"
+    assert result["pairwise"][0]["reason"] == "SCALE_CONFLICT"
+    assert result["pairwise"][0]["scale_applied"] is False
+    assert abs(result["pairwise"][0]["estimated_similarity_scale"] - 1.0) > 0.005
 
 
 def test_high_alignment_residual_asks_about_scale_and_keeps_candidate_uncreated(tmp_path):
@@ -215,9 +792,37 @@ def test_high_alignment_residual_asks_about_scale_and_keeps_candidate_uncreated(
     assert result["candidate_created"] is False
 
 
+def test_cycle_inconsistent_pairwise_poses_are_reported_and_require_review(tmp_path, monkeypatch):
+    from scan2cad_recovery import multiscan_workflow
+    store, project, ids = _chain_project(tmp_path)
+    monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda _path, _kind: None)
+    calls = 0
+
+    def pairwise(_reference, _moving):
+        nonlocal calls
+        calls += 1
+        matrix = np.eye(4)
+        matrix[0, 3] = {1: 1.0, 2: 3.0, 3: 1.0}[calls]
+        return {"status": "ALIGNED", "matrix": matrix.tolist(), "confidence": 0.9,
+                "overlap_fraction": 0.8, "rms_source_units_estimate": 0.1}
+
+    monkeypatch.setattr(multiscan_workflow, "propose_pairwise_alignment", pairwise)
+    result = propose_multiscan(store, project, 2, ids)
+
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["candidate_created"] is False
+    third_view_edges = [edge for edge in result["pairwise"] if edge["moving_asset_id"] == ids[2]]
+    assert len(third_view_edges) == 2
+    assert all(edge["cycle_consistency"]["status"] == "CONFLICT" for edge in third_view_edges)
+    assert all(edge["cycle_consistency"]["worst_translation_error_coordinate_units"] >
+               edge["cycle_consistency"]["translation_tolerance_coordinate_units"]
+               for edge in third_view_edges)
+
+
 def test_registration_graph_uses_transitive_overlap_when_last_view_misses_first(tmp_path, monkeypatch):
     from scan2cad_recovery import multiscan_workflow
     store, project, ids = _chain_project(tmp_path)
+    monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda _path, _kind: None)
 
     calls = []
     def pairwise(reference, moving):
@@ -235,10 +840,39 @@ def test_registration_graph_uses_transitive_overlap_when_last_view_misses_first(
     result = propose_multiscan(store, project, 2, ids)
     assert result["status"] == "REVIEW_REQUIRED"
     assert result["candidate_created"] is False
+    edge=result["pairwise"][0]
+    assert edge["method"] == "PCA_INITIALIZED_MUTUAL_NEAREST_NEIGHBOR_ICP"
+    assert edge["limits"]["minimum_overlap_fraction"] == 0.20
+    assert edge["limits"]["maximum_rms_fraction_of_pair_diagonal"] == 0.008
     assert any(item["moving_asset_id"] == ids[2] and item["reference_asset_id"] == ids[1]
                and item["status"] == "ALIGNED" for item in result["pairwise"])
     stored = multiscan_status(store, project, result["workflow_id"])
     assert np.allclose(np.asarray(stored["transforms"][2])[:3,3],[1.,2.,0.])
+
+
+def test_real_pairwise_icp_composes_transitive_overlap_chain(tmp_path, monkeypatch):
+    from scan2cad_recovery import multiscan_workflow
+
+    store, project, ids = _chain_project(tmp_path, dense=True)
+    monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda _path, _kind: None)
+
+    result = propose_multiscan(store, project, 2, ids)
+
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["candidate_created"] is False
+    by_pair = {(edge["reference_asset_id"], edge["moving_asset_id"]): edge
+               for edge in result["pairwise"]}
+    assert by_pair[(ids[0], ids[1])]["status"] == "ALIGNED", by_pair[(ids[0], ids[1])]
+    assert by_pair[(ids[1], ids[2])]["status"] == "ALIGNED"
+    assert by_pair[(ids[0], ids[2])]["status"] != "ALIGNED"
+
+    stored = multiscan_status(store, project, result["workflow_id"])
+    transform = np.asarray(stored["transforms"][2], dtype=float)
+    angle = -0.4
+    expected_rotation = np.array([[np.cos(angle), -np.sin(angle), 0.],
+                                  [np.sin(angle), np.cos(angle), 0.], [0., 0., 1.]])
+    assert np.allclose(transform[:3, :3], expected_rotation, atol=0.06)
+    assert np.allclose(transform[:3, 3], [-12., 17., -4.], atol=2.0)
 
 
 def test_unconfirmed_alignment_never_creates_merged_asset(tmp_path):
@@ -256,6 +890,7 @@ def test_weak_overlap_returns_question_state_and_preserves_sources(tmp_path, mon
     monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda *_: None)
     store, project, ids = _project(tmp_path, disjoint=True)
     result = propose_multiscan(store, project, 5, ids)
+    initial_transforms = multiscan_status(store, project, result["workflow_id"])["transforms"]
     assert result["status"] == "REVIEW_REQUIRED"
     assert result["reason"] in {
         "LOW_OVERLAP", "SCALE_CONFLICT", "AMBIGUOUS_ALIGNMENT", "ALIGNMENT_RESIDUAL_HIGH"
@@ -292,6 +927,21 @@ def test_weak_overlap_returns_question_state_and_preserves_sources(tmp_path, mon
     rotation = np.asarray(updated["transforms"][1])[:3, :3]
     assert np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-8)
     assert np.isclose(np.linalg.det(rotation), 1.0, atol=1e-8)
+    initial_preview=multiscan_preview(store,project,result["workflow_id"],mode="initial")["preview"]
+    assert np.allclose(initial_preview["bounds"]["center"],result["preview"]["bounds"]["center"])
+    reset = multiscan_adjust(
+        store, project, result["workflow_id"], adjusted["revision"], ids[1],
+        reset_to_proposal=True,
+    )
+    assert reset["status"] == "REVIEW_REQUIRED"
+    status = multiscan_status(store, project, result["workflow_id"])
+    assert status["transforms"][0] == initial_transforms[0]
+    assert status["transforms"][1] is None
+    assert status["alignment_views"][1]["status"] == "UNRESOLVED"
+    adjusted = multiscan_adjust(
+        store, project, result["workflow_id"], reset["revision"], ids[1],
+        rotation_delta_deg=[0.0, 0.0, 0.0], translation_delta=[-24.0, 11.0, -6.0],
+    )
     with store.connect() as c:
         assert c.execute("SELECT count(*) FROM workflows WHERE project_id=?", (project,)).fetchone()[0] == 1
         assert c.execute("SELECT count(*) FROM assets WHERE project_id=?", (project,)).fetchone()[0] == 2
@@ -328,7 +978,9 @@ def test_low_confidence_rigid_matrix_is_saved_as_unconfirmed_suggestion(tmp_path
     assert result["candidate_created"] is False
     saved = multiscan_status(store, project, result["workflow_id"])
     assert saved["alignment_state"] == "NEEDS_USER_INPUT"
-    assert np.allclose(saved["transforms"][1], suggested)
+    assert saved["transforms"][1] is None
+    assert saved["alignment_views"][1]["status"] == "UNRESOLVED"
+    assert saved["alignment_views"][1]["suggested_transform_4x4"] == suggested.tolist()
     with pytest.raises(Conflict, match="MULTISCAN_NEEDS_USER_INPUT"):
         confirm_multiscan(store, project, result["workflow_id"], result["revision"], True)
 
@@ -374,7 +1026,7 @@ def test_multiscan_propose_status_confirm_over_real_mcp_stdio(tmp_path):
     from mcp.client.stdio import stdio_client
 
     workspace = tmp_path / "workspace"
-    store, project, ids = _project(workspace)
+    store, project, ids = _project(workspace, first_scale=0.8, second_scale=0.8032)
 
     async def flow():
         params = StdioServerParameters(command=sys.executable, args=[
@@ -387,6 +1039,7 @@ def test_multiscan_propose_status_confirm_over_real_mcp_stdio(tmp_path):
                 assert not proposal_call.isError
                 proposal = json.loads(proposal_call.content[0].text)
                 assert proposal["status"] == "REVIEW_REQUIRED"
+                assert proposal["preview"]["units"] == "mm"
                 status_call = await session.call_tool("multiscan_status", {
                     "project_id": project, "workflow_id": proposal["workflow_id"]})
                 status = json.loads(status_call.content[0].text)
@@ -413,6 +1066,129 @@ def test_multiscan_propose_status_confirm_over_real_mcp_stdio(tmp_path):
     anyio.run(flow)
 
 
+def test_multiscan_cancel_persists_across_mcp_restart(tmp_path):
+    import anyio
+    import json
+    import sys
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    workspace = tmp_path / "workspace"
+    store, project, ids = _project(workspace)
+    params = StdioServerParameters(command=sys.executable, args=[
+        "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(workspace)])
+
+    async def flow():
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                proposed_call = await session.call_tool("multiscan_propose", {
+                    "project_id": project, "asset_ids": ids, "expected_revision": 5})
+                proposal = json.loads(proposed_call.content[0].text)
+                assert proposal["status"] == "REVIEW_REQUIRED"
+
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                cancelled_call = await session.call_tool("multiscan_confirm", {
+                    "project_id": project, "workflow_id": proposal["workflow_id"],
+                    "expected_revision": proposal["revision"], "confirmed": False})
+                cancelled = json.loads(cancelled_call.content[0].text)
+                assert cancelled["status"] == "CANCELLED"
+                status_call = await session.call_tool("multiscan_status", {
+                    "project_id": project, "workflow_id": proposal["workflow_id"]})
+                assert json.loads(status_call.content[0].text)["status"] == "CANCELLED"
+                repeated_call = await session.call_tool("multiscan_confirm", {
+                    "project_id": project, "workflow_id": proposal["workflow_id"],
+                    "expected_revision": cancelled["revision"], "confirmed": False})
+                repeated = json.loads(repeated_call.content[0].text)
+                assert repeated["status"] == "CANCELLED"
+                assert repeated["revision"] == cancelled["revision"]
+                rejected_call = await session.call_tool("multiscan_confirm", {
+                    "project_id": project, "workflow_id": proposal["workflow_id"],
+                    "expected_revision": cancelled["revision"], "confirmed": True})
+                rejected = json.loads(rejected_call.content[0].text)
+                assert rejected["status"] == "REFUSED"
+                assert "MULTISCAN_WORKFLOW_NOT_REVIEWABLE" in rejected["error"]
+        assert multiscan_status(Store(workspace), project, proposal["workflow_id"])["status"] == "CANCELLED"
+
+    anyio.run(flow)
+
+
+def test_multiscan_mesh_merge_over_real_mcp_stdio(tmp_path):
+    import anyio
+    import json
+    import sys
+    import trimesh
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    workspace = tmp_path / "workspace"
+    store = Store(workspace)
+    project = ident("project")
+    ids = [ident("asset"), ident("asset")]
+    shape = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+    shape.apply_scale([8.0, 5.0, 2.0])
+    shape.apply_translation([4.0, -3.0, 7.0])
+    with store.transaction() as c:
+        c.execute("INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
+                  (project, "MCP mesh merge", 1, utc()))
+        for index, asset_id in enumerate(ids):
+            staged = tmp_path / f"mcp-mesh-{index}.ply"
+            staged.write_bytes(trimesh.exchange.ply.export_ply(shape, encoding="binary_little_endian"))
+            digest = store.publish(project, f"raw/{asset_id}.ply", staged)
+            c.execute("INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
+                      (asset_id, project, "ply", f"raw/{asset_id}.ply", digest, f"view-{index}.ply", utc()))
+            c.execute("INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
+                      (asset_id, project, 1.0, "measured", utc()))
+    with store.connect() as c:
+        original_hashes = {
+            asset_id: store.row(c, "assets", asset_id, project)["sha256"] for asset_id in ids
+        }
+
+    async def flow():
+        params = StdioServerParameters(command=sys.executable, args=[
+            "-m", "scan2cad_recovery.mcp_server", "--data-dir", str(workspace)])
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                proposed_call = await session.call_tool("multiscan_propose", {
+                    "project_id": project, "asset_ids": ids, "expected_revision": 1})
+                assert not proposed_call.isError
+                proposal = json.loads(proposed_call.content[0].text)
+                assert proposal["status"] == "REVIEW_REQUIRED"
+                assert proposal["surface_mesh"]["status"] == "READY"
+                assert proposal["surface_mesh"]["source_face_count"] == len(shape.faces) * 2
+                current_revision = proposal["revision"]
+                if proposal.get("needs_user_input"):
+                    unresolved = proposal["unresolved_asset_ids"]
+                    assert unresolved == [ids[1]]
+                    adjust_call = await session.call_tool("multiscan_adjust", {
+                        "project_id": project, "workflow_id": proposal["workflow_id"],
+                        "expected_revision": current_revision, "asset_id": ids[1],
+                        "rotation_delta_deg": [0.0, 0.0, 0.0],
+                        "translation_delta": [0.0, 0.0, 0.0],
+                    })
+                    adjusted = json.loads(adjust_call.content[0].text)
+                    assert adjusted["status"] == "REVIEW_REQUIRED"
+                    assert adjusted["unresolved_asset_ids"] == []
+                    current_revision = adjusted["revision"]
+                confirm_call = await session.call_tool("multiscan_confirm", {
+                    "project_id": project, "workflow_id": proposal["workflow_id"],
+                    "expected_revision": current_revision, "confirmed": True})
+                confirmed = json.loads(confirm_call.content[0].text)
+                assert confirmed["status"] == "CONFIRMED", confirmed
+                assert Path(confirmed["source_path"]).is_file()
+                merged = trimesh.load(confirmed["source_path"], file_type="ply", force="mesh", process=False)
+                assert len(merged.faces) > 0
+                assert merged.is_watertight
+
+    anyio.run(flow)
+    with store.connect() as c:
+        assert all(store.row(c, "assets", asset_id, project)["sha256"] == digest
+                   for asset_id, digest in original_hashes.items())
+
+
 def test_multiscan_candidate_lineage_over_real_mcp_stdio(tmp_path):
     import anyio
     import json
@@ -423,6 +1199,11 @@ def test_multiscan_candidate_lineage_over_real_mcp_stdio(tmp_path):
 
     workspace = tmp_path / "workspace"
     store, project, ids = _project(workspace)
+    with store.connect() as connection:
+        source_hashes = {
+            asset_id: store.row(connection, "assets", asset_id, project)["sha256"]
+            for asset_id in ids
+        }
     script = tmp_path / "mcp_candidate_server.py"
     script.write_text(
         "import json, sys, types\n"
@@ -469,6 +1250,8 @@ def test_multiscan_candidate_lineage_over_real_mcp_stdio(tmp_path):
                 assert candidate["status"] == "REVIEW_REQUIRED"
                 assert candidate["multiscan_provenance"]["workflow_id"] == proposed["workflow_id"]
                 assert candidate["multiscan_provenance"]["source_asset_ids"] == ids
+                assert candidate["multiscan_provenance"]["source_sha256s"] == [source_hashes[asset_id] for asset_id in ids]
+                assert [source["sha256"] for source in candidate["multiscan_provenance"]["source_scans"]] == [source_hashes[asset_id] for asset_id in ids]
                 assert candidate["unknown_region_notes"] == proposed["unknown_regions"]
                 lineage = json.loads(Path(candidate["artifacts"]["lineage.json"]["path"]).read_text(encoding="utf-8"))
                 assert lineage["multiscan_provenance"]["derived_sha256"] == confirmed["derived_sha256"]
@@ -480,11 +1263,11 @@ def test_multiscan_http_propose_preview_confirm(tmp_path):
     from fastapi.testclient import TestClient
     from scan2cad_recovery.api import create_app
 
-    store, project, ids = _project(tmp_path)
+    store, project, ids = _project(tmp_path, first_scale=0.8, second_scale=0.8032)
     token = "multiscan-test-" + "t" * 40
     headers = {"Authorization": f"Bearer {token}"}
     app = create_app(tmp_path, token=token)
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         version = client.get('/version').json()
         assert version['capabilities']['multiscan_registration'] is True
         from scan2cad_recovery.general_reconstruction import HAS_OCP
@@ -501,6 +1284,7 @@ def test_multiscan_http_propose_preview_confirm(tmp_path):
         assert response.status_code == 200, response.text
         proposal = response.json()
         assert proposal["status"] == "REVIEW_REQUIRED"
+        assert proposal["preview"]["units"] == "mm"
         assert proposal["preview"]["status"] == "PREVIEW_ONLY"
         status = client.get(f"/api/v1/projects/{project}/multiscan/{proposal['workflow_id']}", headers=headers)
         assert status.json()["status"] == "REVIEW_REQUIRED"
@@ -621,11 +1405,16 @@ def test_multiscan_weld_does_not_join_a_transitive_chain_wider_than_tolerance():
 def test_multiscan_mesh_merge_keeps_only_finest_equivalent_surface():
     import io
     import trimesh
-    from scan2cad_recovery.multiscan_workflow import _merge_observed_meshes
+    from scan2cad_recovery.multiscan_workflow import (
+        _SurfaceEquivalence, _equivalent_tessellated_surface, _merge_observed_meshes,
+    )
 
     coarse = trimesh.creation.box(extents=[13.0, 7.0, 3.0])
     fine_vertices, fine_faces = trimesh.remesh.subdivide(coarse.vertices, coarse.faces)
     fine = trimesh.Trimesh(vertices=fine_vertices, faces=fine_faces, process=False)
+    assert _equivalent_tessellated_surface(
+        coarse.vertices, coarse.faces, fine.vertices, fine.faces, 1e-6,
+    ) is _SurfaceEquivalence.EQUIVALENT
     rows = [
         {"surface_mesh": {"vertices": coarse.vertices, "faces": coarse.faces}},
         {"surface_mesh": {"vertices": fine.vertices, "faces": fine.faces}},
@@ -642,6 +1431,29 @@ def test_multiscan_mesh_merge_keeps_only_finest_equivalent_surface():
     assert len(merged.split(only_watertight=False)) == 1
     assert merged.is_watertight
     assert np.isclose(abs(merged.volume), abs(fine.volume))
+
+
+def test_mesh_equivalence_rejects_a_local_surface_change_with_same_bounds():
+    import trimesh
+    from scan2cad_recovery.multiscan_workflow import (
+        _SurfaceEquivalence, _equivalent_tessellated_surface,
+    )
+
+    coarse = trimesh.creation.box(extents=[13.0, 7.0, 3.0])
+    fine_vertices, fine_faces = trimesh.remesh.subdivide(coarse.vertices, coarse.faces)
+    center = np.flatnonzero(
+        (np.abs(fine_vertices[:, 0]) < 1e-8)
+        & (np.abs(fine_vertices[:, 1]) < 1e-8)
+        & (np.abs(fine_vertices[:, 2] - 1.5) < 1e-8)
+    )
+    assert len(center) == 1
+    fine_vertices[center[0], 2] -= 0.01
+
+    result = _equivalent_tessellated_surface(
+        coarse.vertices, coarse.faces, fine_vertices, fine_faces, 1e-6,
+    )
+
+    assert result is not _SurfaceEquivalence.EQUIVALENT
 
 
 def test_multiscan_point_limit_preserves_small_views_and_is_deterministic():
@@ -670,7 +1482,7 @@ def test_multiscan_point_limit_preserves_small_views_and_is_deterministic():
 
 
 def test_multiscan_point_limit_uses_cuda_voxels_when_available():
-    import torch
+    torch = pytest.importorskip("torch")
     from scan2cad_recovery.multiscan_workflow import _balanced_multiscan_points
 
     if not torch.cuda.is_available():

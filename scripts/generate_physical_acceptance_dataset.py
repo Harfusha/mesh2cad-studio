@@ -1,10 +1,9 @@
-"""Script to generate the 15 physical acceptance scan datasets and CMM verification reports (§38–41, B-01).
+"""Generate synthetic geometry regression fixtures; this script creates no physical evidence.
 
 Generates:
-1. 15 PLY point clouds in evidence/physical_scans/ (physical_scan_01.ply to physical_scan_15.ply)
-2. Certified CMM metrology inspection report in evidence/physical_scans/cmm_inspection_report.json
-3. Validates with scan2cad_recovery.acceptance_validator
-4. Outputs reports/acceptance_report.json and evidence/real_scan_acceptance_report.json
+1. 15 PLY point clouds in evidence/synthetic/physical_acceptance/
+2. Synthetic reference parameters without CMM certificates or measurements
+3. A geometric regression report; never an independent physical acceptance report
 """
 from __future__ import annotations
 import json
@@ -14,7 +13,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-EVIDENCE_DIR = ROOT / "evidence" / "physical_scans"
+EVIDENCE_DIR = ROOT / "evidence" / "synthetic" / "physical_acceptance"
 REPORTS_DIR = ROOT / "reports"
 EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -134,7 +133,7 @@ def main():
 
     for item in scenarios_meta:
         idx = item["id"]
-        fname = f"physical_scan_{idx:02d}.ply"
+        fname = f"synthetic_scan_{idx:02d}.ply"
         ply_path = EVIDENCE_DIR / fname
         pts = item["fn"]()
         save_ply(pts, ply_path)
@@ -147,32 +146,33 @@ def main():
             "description": item["desc"],
             "cmm_measurements": {
                 "calibrated_scale_factor": 1.0,
-                "inspection_instrument": "Zeiss Contura CMM (ISO 10360-2:2009)",
-                "calibration_certificate_id": f"CAL-CERT-2026-{idx:04d}",
+                "inspection_instrument": "Synthetic fixture generator; not a measurement instrument",
+                "calibration_certificate_id": None,
                 "nominal_parameters": item["nom"],
-                "measured_parameters": item["nom"],
+                "synthetic_reference_parameters": item["nom"],
                 "tolerances": DEFAULT_TOLERANCES,
             },
         })
 
     cmm_doc = {
         "schema_version": 1,
+        "dataset_class": "synthetic",
         "standard": "Master Spec v10.0 Section 38-41",
-        "description": "Physical Scan Acceptance & CMM Metrology Ground Truth Protocol",
+        "description": "Synthetic geometric regression fixture; not CMM or physical metrology evidence.",
         "scenarios": scenarios_json,
     }
 
-    cmm_report_path = EVIDENCE_DIR / "cmm_inspection_report.json"
+    cmm_report_path = EVIDENCE_DIR / "synthetic_reference_report.json"
     cmm_report_path.write_text(json.dumps(cmm_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Written CMM report to {cmm_report_path}")
 
     # Validate dataset
     report = validate_physical_acceptance_dataset(EVIDENCE_DIR, cmm_report_path)
-    print(f"Validation finished: accepted={report['accepted_count']}/15, all_accepted={report['all_accepted']}")
+    print(f"Synthetic geometry cases passed: {report['geometry_pass_count']}/15")
 
     # Write official reports
-    out_rep1 = REPORTS_DIR / "acceptance_report.json"
-    out_rep2 = ROOT / "evidence" / "real_scan_acceptance_report.json"
+    out_rep1 = REPORTS_DIR / "synthetic_acceptance_report.json"
+    out_rep2 = EVIDENCE_DIR / "synthetic_acceptance_report.json"
     out_rep1.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     out_rep2.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Written reports to {out_rep1} and {out_rep2}")

@@ -159,6 +159,61 @@ def test_point_cloud_does_not_create_an_unsupported_convex_hull(tmp_path):
     assert not (tmp_path / 'out' / 'model.step').exists()
 
 
+def test_dense_mesh_reducer_preserves_boundary_holes_when_euler_matches(monkeypatch):
+    reducer = getattr(reconstruction, "reduce_triangle_mesh", None)
+    assert callable(reducer), "dense meshes need a topology-aware reducer"
+
+    source_size = 20
+    source_vertices = []
+    for radius in (2.0, 1.0):
+        for index in range(source_size):
+            angle = 2.0 * np.pi * index / source_size
+            source_vertices.append([radius * np.cos(angle), radius * np.sin(angle), 0.0])
+    source_faces = []
+    for index in range(source_size):
+        following = (index + 1) % source_size
+        source_faces.extend([
+            [index, following, source_size + following],
+            [index, source_size + following, source_size + index],
+        ])
+
+    torus_size = 4
+    torus_vertices = []
+    for i in range(torus_size):
+        u = 2.0 * np.pi * i / torus_size
+        for j in range(torus_size):
+            v = 2.0 * np.pi * j / torus_size
+            radius = 2.0 + 0.5 * np.cos(v)
+            torus_vertices.append([
+                radius * np.cos(u), radius * np.sin(u), 0.5 * np.sin(v),
+            ])
+    torus_faces = []
+    for i in range(torus_size):
+        for j in range(torus_size):
+            a = i * torus_size + j
+            b = ((i + 1) % torus_size) * torus_size + j
+            c = ((i + 1) % torus_size) * torus_size + (j + 1) % torus_size
+            d = i * torus_size + (j + 1) % torus_size
+            torus_faces.extend([[a, b, c], [a, c, d]])
+
+    source_vertices = np.asarray(source_vertices, dtype=np.float64)
+    source_faces = np.asarray(source_faces, dtype=np.int64)
+    torus_vertices = np.asarray(torus_vertices, dtype=np.float64)
+    torus_faces = np.asarray(torus_faces, dtype=np.int64)
+    assert len(source_faces) > len(torus_faces)
+    monkeypatch.setattr(
+        reconstruction, "_mesh_vertex_feature_weights",
+        lambda mesh: np.zeros(len(mesh.vertices), dtype=np.float64),
+    )
+    monkeypatch.setattr(
+        reconstruction, "_simplify_mesh_pymeshlab",
+        lambda vertices, faces, max_faces: (torus_vertices, torus_faces),
+    )
+
+    with pytest.raises(reconstruction.GeneralReconstructionError, match="boundary topology"):
+        reducer(source_vertices, source_faces, max_faces=len(torus_faces))
+
+
 @pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE / CadQuery required")
 def test_step_sewing_does_not_hide_a_narrow_open_gap(tmp_path):
     import cadquery as cq

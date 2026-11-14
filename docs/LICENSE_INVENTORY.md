@@ -15,7 +15,7 @@ Comprehensive third-party software license inventory and compliance audit per Ma
 | **Pydantic** | validation_runtime | `2.13.4` | MIT | [pydantic](https://docs.pydantic.dev) | YES |
 | **llama.cpp / Ollama** | ai_runtime | `bundled` | MIT / Apache-2.0 | [ollama](https://github.com/ollama/ollama) | YES |
 | **Qwen2.5-Coder-7B-Instruct** | model_weights | `bundled` | Apache-2.0 | [qwen2.5-coder](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct) | YES |
-| **Tauri 2** | desktop_shell | `bundled` | Apache-2.0 / MIT | [tauri](https://tauri.app) | YES |
+| **Tauri** | desktop_shell | `1.8.3` (Cargo.lock; build unverified) | Apache-2.0 / MIT | [tauri](https://tauri.app) | UNVERIFIED |
 
 ## Compliance Attestation
 - **CadQuery / OpenCASCADE (OCP):** Distributed under Apache 2.0 / LGPL 2.1 with OpenCASCADE Exception. Dynamic linking preserves proprietary application separation.

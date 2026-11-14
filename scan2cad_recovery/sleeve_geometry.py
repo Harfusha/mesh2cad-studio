@@ -5,8 +5,67 @@ frame. This is a hypothesis supported by two *observed* cylindrical walls and
 both end faces; it is never a visibility map or physical-metrology certificate.
 """
 from __future__ import annotations
+import math
 import numpy as np
 from .geometry import GeometryError, _circle
+
+
+def sleeve_cad_ir(parameters: dict) -> dict:
+    """Build an editable, dependency-ordered CAD graph for a measured sleeve."""
+    if not isinstance(parameters, dict):
+        raise ValueError("INVALID_SLEEVE_CAD_PARAMETERS")
+    values = []
+    for key in ("outer_radius", "bore_radius", "height"):
+        value = parameters.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError("INVALID_SLEEVE_CAD_PARAMETERS")
+        values.append(float(value))
+    outer_radius, bore_radius, height = values
+    if outer_radius <= bore_radius or bore_radius <= 0.0 or height <= 0.0:
+        raise ValueError("INVALID_SLEEVE_CAD_PARAMETERS")
+
+    cutter_clearance = max(1.0, height * 0.02)
+    features = [
+        {
+            "id": "sleeve_outer_wall",
+            "operation": "CYLINDER",
+            "parameters": {
+                "radius": outer_radius,
+                "height": height,
+                "position": [0.0, 0.0, 0.0],
+            },
+        },
+        {
+            "id": "sleeve_bore_tool",
+            "operation": "CYLINDER",
+            "parameters": {
+                "radius": bore_radius,
+                "height": height + 2.0 * cutter_clearance,
+                "position": [0.0, 0.0, -cutter_clearance],
+            },
+        },
+        {
+            "id": "sleeve_through_bore",
+            "operation": "CUT",
+            "depends_on": ["sleeve_outer_wall", "sleeve_bore_tool"],
+            "target": "sleeve_outer_wall",
+            "tool": "sleeve_bore_tool",
+            "parameters": {},
+        },
+    ]
+    return {
+        "version": "1.0",
+        "units": "mm",
+        "family": "COAXIAL_THROUGH_BORE_SLEEVE",
+        "parameters": {
+            "outer_radius": outer_radius,
+            "bore_radius": bore_radius,
+            "height": height,
+            "cutter_clearance": cutter_clearance,
+        },
+        "features": features,
+        "result_feature_id": "sleeve_through_bore",
+    }
 
 
 def sleeve_proposal(points_mm: np.ndarray) -> dict:
@@ -71,6 +130,7 @@ def sleeve_proposal(points_mm: np.ndarray) -> dict:
     return {
         'status':'REVIEW_REQUIRED','family':'COAXIAL_THROUGH_BORE_SLEEVE',
         'frame_id':'PART_LOCAL','parameters':params,
+        'cad_ir':sleeve_cad_ir(params),
         'parameter_origin':{k:'MEASURED' for k in params},
         'topology':'THROUGH_BORE_CANDIDATE_NOT_INDEPENDENTLY_VERIFIED',
         'uncertainty':{'status':'UNKNOWN','reason':'NO_SPATIAL_BOOTSTRAP_OR_VISIBILITY_MAP'},

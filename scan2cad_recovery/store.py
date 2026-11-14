@@ -2,19 +2,23 @@
 from __future__ import annotations
 from contextlib import contextmanager
 from pathlib import Path
-import hashlib,json,secrets,sqlite3,os,tempfile
+import hashlib,json,secrets,sqlite3,os,tempfile,re
 from datetime import datetime,timezone
+from .artifact_registry import ALLOWED_RELATIVE_PATH, artifact_type_for_path, max_bytes_for_path
 from .importers import MAX_BYTES
+from .path_policy import _is_symlink_or_junction, open_confined
 
 CAD_ARTIFACT_MAX_BYTES=100_000_000
 STEP_ARTIFACT_MAX_BYTES=256 * 1024 * 1024
+SCHEMA_VERSION=1
 
 def _artifact_size_ceiling(relative):
-    if relative.startswith('raw/'): return MAX_BYTES
-    if relative.startswith('cad/') and Path(relative).suffix.lower()=='.step': return STEP_ARTIFACT_MAX_BYTES
-    if relative.startswith(('cad/','designs/')): return CAD_ARTIFACT_MAX_BYTES
-    if relative.startswith('reference_photos/'): return 10 * 1024 * 1024
-    return 10_000_000
+    artifact_type=artifact_type_for_path(relative)
+    if artifact_type and artifact_type.name=='raw_scan': return MAX_BYTES
+    if artifact_type and artifact_type.name=='cad_step': return STEP_ARTIFACT_MAX_BYTES
+    if artifact_type and artifact_type.name in ('design_candidate','cad_mesh','cad_document'):
+        return CAD_ARTIFACT_MAX_BYTES
+    return max_bytes_for_path(relative)
 
 
 def utc():return datetime.now(timezone.utc).isoformat()
@@ -29,6 +33,12 @@ class Store:
         self.root=root.resolve();self.root.mkdir(parents=True,exist_ok=True)
         self.db=self.root/'project.sqlite'
         with self.connect() as c:
+            version=c.execute('PRAGMA user_version').fetchone()[0]
+            if version>SCHEMA_VERSION:
+                raise RuntimeError('DATABASE_SCHEMA_TOO_NEW')
+            has_schema=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1").fetchone()
+            if version<SCHEMA_VERSION and has_schema:
+                self._snapshot_before_migration(c)
             c.execute('PRAGMA journal_mode=WAL')
             c.executescript('''
             CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL);
@@ -72,11 +82,30 @@ class Store:
             CREATE INDEX IF NOT EXISTS idx_artifacts_candidate ON artifacts(project_id,candidate_id);
             CREATE INDEX IF NOT EXISTS idx_photo_annotations_photo ON photo_annotations(project_id,photo_id,revision);
             ''')
-            # Backward-compatible additive migration; old calibrations remain
-            # identifiable as direct-scale entries with unknown uncertainty.
+            # Versioned, idempotent migrations run after the idempotent base
+            # table declarations. Keep every migration inside one SQLite
+            # transaction and set user_version only after all steps succeed.
+            c.execute('BEGIN IMMEDIATE')
             columns={r['name'] for r in c.execute('PRAGMA table_info(calibrations)')}
             if 'evidence_json' not in columns:
                 c.execute("""ALTER TABLE calibrations ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '{"method":"USER_DIRECT_SCALE","uncertainty":"UNKNOWN"}'""")
+            c.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
+
+    def _snapshot_before_migration(self, connection):
+        snapshot=self.root/f'project.sqlite.pre-schema-v{SCHEMA_VERSION}.bak'
+        try:
+            descriptor=os.open(snapshot,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+            os.close(descriptor)
+        except FileExistsError as exc:
+            raise RuntimeError('DATABASE_SCHEMA_SNAPSHOT_ALREADY_EXISTS') from exc
+        try:
+            with sqlite3.connect(snapshot) as destination:
+                connection.backup(destination)
+        except Exception as exc:
+            try: snapshot.unlink()
+            except OSError: pass
+            raise RuntimeError('DATABASE_SCHEMA_SNAPSHOT_FAILED') from exc
+
     @contextmanager
     def connect(self):
         c=sqlite3.connect(self.db,timeout=5)
@@ -115,8 +144,7 @@ class Store:
         return dict(item)
     def path(self,project_id,relative):
         # Asset names and path components are *generated IDs*, not user-supplied paths.
-        import re
-        if not re.fullmatch(r'(?:raw/asset-[a-f0-9]{24}\.(?:ply|obj|stl)|reference_photos/photo-[a-f0-9]{24}\.(?:jpg|jpeg|png|webp)|registrations/reg-[a-f0-9]{24}\.json|proposals/proposal-[a-f0-9]{24}\.json|design_proposals/dprop-[a-f0-9]{24}\.json|designs/design-[a-f0-9]{24}/(?:guard\.step|guard\.stl|guard\.py|design\.cad\.json|collision_report\.json|design\.lineage\.json)|cad/cad-[a-f0-9]{24}/(?:model\.step|model\.stl|model\.cad\.json|model\.py|validation\.json|lineage\.json|deviation_report\.json|deviation_heatmap\.ply|model\.dxf|candidate\.zip|metrology-report\.html))',relative):
+        if not ALLOWED_RELATIVE_PATH.fullmatch(relative):
             raise Corrupt('UNSAFE_STORED_PATH')
         if not re.fullmatch(r'project-[a-f0-9]{24}',project_id):raise Corrupt('UNSAFE_PROJECT_ID')
         root=self.root/'project_files'/project_id
@@ -124,34 +152,40 @@ class Store:
         current=self.root
         for part in target.relative_to(self.root).parts:
             current=current/part
-            if current.is_symlink():raise Corrupt('SYMLINKED_WORKSPACE_PATH')
+            if _is_symlink_or_junction(current):raise Corrupt('SYMLINKED_WORKSPACE_PATH')
         if not target.resolve(strict=False).is_relative_to(root.resolve(strict=False)):
             raise Corrupt('UNSAFE_WORKSPACE_ESCAPE')
         return target
     def read_checked(self,project_id,relative,digest):
         path=self.path(project_id,relative)
-        if not path.is_file():raise Corrupt('REFERENCED_FILE_MISSING')
         # An externally modified project file must not trigger an unbounded
         # read into the API's address space before SHA verification.
         ceiling=_artifact_size_ceiling(relative)
-        with path.open('rb') as f:raw=f.read(ceiling+1)
+        try:
+            fd=open_confined(path,self.root,os.O_RDONLY)
+            with os.fdopen(fd,'rb') as f:raw=f.read(ceiling+1)
+        except FileNotFoundError as exc:raise Corrupt('REFERENCED_FILE_MISSING') from exc
+        except OSError as exc:raise Corrupt('UNSAFE_STORED_PATH') from exc
         if len(raw)>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
         if sha(raw)!=digest:raise Corrupt('REFERENCED_FILE_HASH_MISMATCH')
         return raw
     def verify_checked(self,project_id,relative,digest):
         """Verify a stored artifact without loading its full payload into memory."""
         path=self.path(project_id,relative)
-        if not path.is_file():raise Corrupt('REFERENCED_FILE_MISSING')
         ceiling=_artifact_size_ceiling(relative)
-        if path.stat().st_size>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
-        hasher=hashlib.sha256();total=0
-        with path.open('rb') as f:
-            while True:
-                chunk=f.read(1024*1024)
-                if not chunk:break
-                total+=len(chunk)
-                if total>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
-                hasher.update(chunk)
+        try:
+            fd=open_confined(path,self.root,os.O_RDONLY)
+            with os.fdopen(fd,'rb') as f:
+                if os.fstat(f.fileno()).st_size>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
+                hasher=hashlib.sha256();total=0
+                while True:
+                    chunk=f.read(1024*1024)
+                    if not chunk:break
+                    total+=len(chunk)
+                    if total>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
+                    hasher.update(chunk)
+        except FileNotFoundError as exc:raise Corrupt('REFERENCED_FILE_MISSING') from exc
+        except OSError as exc:raise Corrupt('UNSAFE_STORED_PATH') from exc
         if hasher.hexdigest()!=digest:raise Corrupt('REFERENCED_FILE_HASH_MISMATCH')
         return total
     def publish(self,project_id,relative,raw):

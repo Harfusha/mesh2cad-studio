@@ -81,6 +81,29 @@ def test_face_budget_can_return_best_effort_as_review_only_at_ceiling():
     assert result["deviation"]["within_limit"] is False
 
 
+def test_face_budget_exception_keeps_best_effort_diagnostics_when_rejected():
+    deviation={
+        "kind":"SAMPLED_ESTIMATE",
+        "max_mm":.46,
+        "allowed_deviation_mm":.08,
+        "within_limit":False,
+        "certified":False,
+    }
+
+    def prepare(vertices,faces,*,max_faces):
+        error=ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
+        error.best_effort={"vertices":vertices,"faces":faces,"deviation":deviation}
+        raise error
+
+    with pytest.raises(FaceBudgetExhausted) as raised:
+        prepare_with_adaptive_face_budget(
+            prepare,object(),object(),initial_faces=4,maximum_faces=8,
+        )
+
+    assert raised.value.best_effort["deviation"]==deviation
+    assert raised.value.refinements==1
+
+
 def test_face_budget_does_not_retry_topology_or_other_reducer_errors():
     calls = []
 

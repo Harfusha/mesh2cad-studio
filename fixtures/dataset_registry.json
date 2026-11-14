@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "dataset_classes": [
+    {
+      "dataset_class": "synthetic",
+      "status": "REGISTERED",
+      "dataset_ids": [
+        "acceptance_scans",
+        "synthetic_physical_acceptance",
+        "legacy_synthetic_physical_scans"
+      ]
+    },
+    {
+      "dataset_class": "community/reference",
+      "status": "NOT_REGISTERED",
+      "dataset_ids": []
+    },
+    {
+      "dataset_class": "real-unmeasured",
+      "status": "AWAITING_REAL_SCANS",
+      "dataset_ids": ["creality_ferret_multiscan_acceptance"]
+    },
+    {
+      "dataset_class": "real-measured-independent",
+      "status": "NOT_REGISTERED",
+      "dataset_ids": []
+    }
+  ],
+  "datasets": [
+    {
+      "dataset_id": "acceptance_scans",
+      "dataset_class": "synthetic",
+      "scenario_manifest": "fixtures/acceptance_scans/manifest.json",
+      "scenario_manifest_sha256": "bda5aaabe59060e212f3c1650c70fdd48457540fc30471212b6eda9a016c4c73",
+      "generator": "fixtures/generate_acceptance_scans.py",
+      "generator_sha256": "2d33300b88195939e8d30478acd0e7e6f9a59bf640a7675e74aa561568504afd",
+      "provenance": "Generated in-repository from deterministic geometric fixtures; not measured physical objects.",
+      "license_status": "Repository license review pending"
+    },
+    {
+      "dataset_id": "synthetic_physical_acceptance",
+      "dataset_class": "synthetic",
+      "generator": "scripts/generate_physical_acceptance_dataset.py",
+      "generator_sha256": "1d1d7ef1f52eb9a92800de5396862c3a117a56c60f78afa592359763d5c24501",
+      "output_directory": "evidence/synthetic/physical_acceptance",
+      "provenance": "Generated geometric parameters and point clouds; no CMM inspection or physical measurement.",
+      "license_status": "Repository license review pending"
+    },
+    {
+      "dataset_id": "legacy_synthetic_physical_scans",
+      "dataset_class": "synthetic",
+      "manifest_path": "evidence/physical_scans/dataset_manifest.json",
+      "manifest_sha256": "9c157e184892ef44bf906f3ca99c580b884f9c53516bdb3d1409dc1c584a82de",
+      "provenance": "Unverified legacy geometric fixtures. Their CMM-labelled values are synthetic and independent physical acceptance is unavailable.",
+      "license_status": "Repository license review pending"
+    },
+    {
+      "dataset_id": "creality_ferret_multiscan_acceptance",
+      "dataset_class": "real-unmeasured",
+      "status": "AWAITING_REAL_SCANS",
+      "scan_files": [],
+      "pass": false,
+      "provenance": {
+        "status": "SOURCE_DATA_NOT_AVAILABLE",
+        "note": "No independently sourced Creality Ferret multiview scan set was found in the inspected repository and named download locations. Do not report real-scan acceptance until the source scans and provenance are supplied."
+      },
+      "license_status": "Awaiting source data"
+    }
+  ]
+}

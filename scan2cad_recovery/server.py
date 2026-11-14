@@ -4,19 +4,21 @@ import argparse,json,os,secrets,socket,threading,webbrowser
 from pathlib import Path
 import uvicorn
 from .api import create_app
+from .data_paths import resolve_data_dir
 
 
 def main(argv=None):
     ap=argparse.ArgumentParser()
-    ap.add_argument('--data-dir',type=Path,default=Path.home()/'.scan2cad-recovery')
+    ap.add_argument('--data-dir',type=Path,default=None)
     ap.add_argument('--port',type=int,default=0,help='0 selects an available loopback port')
     ap.add_argument('--browser',action='store_true',help='Open studio in default web browser automatically')
     ap.add_argument('--desktop',action='store_true',help='Alias for --browser')
     ap.add_argument('--token',type=str,default=None,help='Bearer security token for local studio API')
+    ap.add_argument('--enable-terminal',action='store_true',help='Enable the authenticated local ConPTY terminal')
     args=ap.parse_args(argv)
     if not 0<=args.port<=65535:ap.error('Invalid port')
     token=args.token or os.environ.get('SCAN2CAD_SESSION_TOKEN') or secrets.token_urlsafe(42)
-    app=create_app(args.data_dir,token)
+    app=create_app(resolve_data_dir(args.data_dir),token,enable_terminal=args.enable_terminal)
     # Keep the socket open from binding through Uvicorn startup; avoids a
     # TOCTOU race with other processes claiming the selected ephemeral port.
     sock=socket.socket(socket.AF_INET,socket.SOCK_STREAM)

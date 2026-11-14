@@ -1,4 +1,4 @@
-"""Windows Job Objects memory guard conforming to Master Spec v10.0 §29.3.
+"""Windows Job Objects process-tree and memory guard conforming to Master Spec v10.0 §29.3.
 
 Provides OS-level process memory limits on Windows using Win32 Job Objects.
 """
@@ -68,14 +68,14 @@ class JobObjectGuard:
             return
 
         info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
-        limit_bytes = int(self.memory_budget_mb * 1024 * 1024)
-        info.BasicLimitInformation.LimitFlags = (
-            JOB_OBJECT_LIMIT_PROCESS_MEMORY
-            | JOB_OBJECT_LIMIT_JOB_MEMORY
-            | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        )
-        info.ProcessMemoryLimit = limit_bytes
-        info.JobMemoryLimit = limit_bytes
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if self.memory_budget_mb > 0:
+            limit_bytes = int(self.memory_budget_mb * 1024 * 1024)
+            info.BasicLimitInformation.LimitFlags |= (
+                JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_JOB_MEMORY
+            )
+            info.ProcessMemoryLimit = limit_bytes
+            info.JobMemoryLimit = limit_bytes
 
         success = kernel32.SetInformationJobObject(
             self.job_handle,

@@ -60,7 +60,7 @@ def test_consistent_multi_scale_is_persistent_and_used_by_real_native_cad(fixtur
     assert persisted.status_code==200
     assert persisted.json()['references'][0]['reference_id']=='measurement-1'
     assert persisted.json()['uncertainty']['not_metrological_certification']
-    draft=c.post(base+'/analyze',json={'expected_revision':2,'asset_id':aid})
+    draft=c.post(base+'/analyze',json={'expected_revision':2,'asset_id':aid,'family':'PLATE_FOUR_HOLES'})
     assert draft.status_code==201,draft.text
     j=draft.json();assert j['parameters']['length']==pytest.approx(160,abs=.001)
     assert j['parameters']['hole_diameter']==pytest.approx(10,abs=.001)
@@ -75,8 +75,10 @@ def test_consistent_multi_scale_is_persistent_and_used_by_real_native_cad(fixtur
     assert shape.Volume()==pytest.approx((80*40*5-4*math.pi*(2.5**2)*5)*8,abs=.01)
     assert hashlib.sha256(raw.read_bytes()).hexdigest()==original
     reopened=create_app(root,token='Q'*48)
-    with TestClient(reopened,headers={'Authorization':'Bearer '+'Q'*48}) as r:
-        assert r.get(base+'/calibration/'+aid).json()['reference_count']==3
+    with TestClient(reopened,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'Q'*48}) as r:
+        cal_res = r.get(base+'/calibration/'+aid)
+        assert cal_res.status_code==200, f"status={cal_res.status_code} text={cal_res.text}"
+        assert cal_res.json()['reference_count']==3
         assert r.get(base+'/cad/candidates/'+built.json()['candidate_id']).status_code==200
 
 

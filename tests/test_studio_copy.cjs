@@ -39,6 +39,7 @@ test('startup status tells a beginner what to do instead of exposing server capa
 test('additional scans reuse a shared confirmed scale only after explicit user confirmation', () => {
   assert.match(studio, /id=\"wizard-multiscan-scale-confirm\"/);
   assert.match(studio, /Potvrzuji stejn\u00e9 m\u011b\u0159\u00edtko pro nov\u00e9 skeny/);
+  assert.match(studio, /Jinak se nov\u00e9 skeny nahraj\u00ed bez n\u011bj a m\u011b\u0159\u00edtko potvrd\u00edte zvl\u00e1\u0161\u0165/);
 
   const multiscanReview = require('../web/multiscan-review.js');
   const result = [
@@ -157,12 +158,13 @@ test('candidate review shows planar fit deviation separately from mesh simplific
   assert.match(render, /Odhad odchylky fitu ploch/);
 });
 
-test('saved model opens from its stored validation without blocking on preview generation', () => {
+test('saved model keeps stored quality review after STEP integrity verification', () => {
   const start = app.indexOf("if($('wizard-open-model'))");
   const end = app.indexOf('function renderCandidate(doc)', start);
   const handler = app.slice(start, end);
   assert.match(handler, /savedCandidateValidation\(doc\)/);
-  assert.doesNotMatch(handler, /cad\/candidates\/\$\{id\}\/validate/);
+  assert.match(handler, /mergeCandidateValidation\(storedValidation,verifiedValidation\)/);
+  assert.match(handler, /cad\/candidates\/\$\{id\}\/validate/);
   assert.match(handler, /void loadSavedCandidatePreviews\(doc,projectId,id,generation\)/);
 });
 

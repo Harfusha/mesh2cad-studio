@@ -1,10 +1,10 @@
 {
-  "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-cli/schema.json",
   "build": {
     "beforeDevCommand": "",
     "beforeBuildCommand": "",
     "devPath": "../web",
-    "distDir": "../web"
+    "distDir": "../web",
+    "withGlobalTauri": true
   },
   "package": {
     "productName": "Scan2CAD Studio",
@@ -19,11 +19,6 @@
         "writeFile": true,
         "scope": ["$APPDATA/*", "$RESOURCE/*"]
       },
-      "http": {
-        "all": true,
-        "request": true,
-        "scope": ["http://127.0.0.1:*/*"]
-      },
       "shell": {
         "all": false,
         "sidecar": true,
@@ -31,7 +26,7 @@
           {
             "name": "binaries/scan2cad-server",
             "sidecar": true,
-            "args": true
+            "args": ["--port", {"validator": "^(0|[1-9][0-9]{0,4})$"}]
           }
         ]
       }
@@ -42,6 +37,8 @@
       "copyright": "Scan2CAD Studio Team (c) 2026",
       "identifier": "com.scan2cad.studio",
       "shortDescription": "Parametric CAD Reverse Engineering from Scans",
+      "externalBin": ["binaries/scan2cad-server"],
+      "resources": {"target/release/sidecar-manifest.json": "sidecar-manifest.json"},
       "targets": ["nsis"],
       "windows": {
         "certificateThumbprint": null,
@@ -50,7 +47,7 @@
       }
     },
     "security": {
-      "csp": "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: http://127.0.0.1:* ws://127.0.0.1:*"
+    "csp": "default-src 'self' data: blob:; script-src 'self'; style-src 'self'; style-src-elem 'self'; img-src 'self' data: blob: http://127.0.0.1:*; font-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     },
     "windows": [
       {
@@ -58,6 +55,7 @@
         "width": 1440,
         "height": 900,
         "resizable": true,
+        "visible": false,
         "fullscreen": false
       }
     ]

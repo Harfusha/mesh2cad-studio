@@ -71,6 +71,30 @@ def test_iso_evaluation_and_html_certificate():
     assert "PLATE_FOUR_HOLES" in html
 
 
+def test_html_certificate_escapes_untrusted_labels():
+    payload = '<svg onload="alert(1)"><script>alert(2)</script></svg>'
+    evaluation = {
+        "status": "CONFORMING",
+        "achieved_class_name": payload,
+        "features": {
+            payload: {
+                "nominal_mm": 10.0,
+                "measured_mm": 10.0,
+                "deviation_mm": 0.0,
+                "tolerances": {"f": 0.05, "m": 0.1},
+                "passes": {"m": True},
+            },
+        },
+    }
+
+    html = generate_html_certificate(payload, payload, evaluation)
+
+    assert "&lt;svg onload=&quot;alert(1)&quot;&gt;" in html
+    assert "&lt;script&gt;alert(2)&lt;/script&gt;" in html
+    assert "<svg onload=\"alert(1)\">" not in html
+    assert "<script>alert(2)</script>" not in html
+
+
 def test_dxf_exporter_all_families(tmp_path):
     # 1. Plate
     plate_dxf = tmp_path / "plate.dxf"

@@ -39,7 +39,11 @@ def test_dense_open_scan_routes_to_lossless_tessellated_step(tmp_path, monkeypat
     monkeypatch.setattr(reconstruction, "reduce_triangle_mesh", reduction_must_not_run)
 
     result = reconstruction.reconstruct_arbitrary_scan(
-        source, tmp_path / "candidate", max_faces=1
+        source,
+        tmp_path / "candidate",
+        max_faces=1,
+        planar_patch_tolerance_mm=0.0,
+        cylindrical_patch_tolerance_mm=0.0,
     )
 
     assert result["candidate_kind"] == "OPEN_SURFACE"
@@ -51,11 +55,12 @@ def test_dense_open_scan_routes_to_lossless_tessellated_step(tmp_path, monkeypat
     assert seen["budget"]["reduction_applied"] is False
 
 
-def test_dense_open_scan_preserves_all_triangles_over_real_mcp_stdio(tmp_path):
+def test_dense_open_scan_auto_fit_keeps_unknown_boundary_over_real_mcp_stdio(tmp_path):
     pytest.importorskip("OCP")
     pytest.importorskip("mcp")
     import anyio
     import json
+    import os
     import sys
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -79,6 +84,7 @@ def test_dense_open_scan_preserves_all_triangles_over_real_mcp_stdio(tmp_path):
         params = StdioServerParameters(
             command=sys.executable,
             args=["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(tmp_path / "store")],
+            env={**os.environ, "SCAN2CAD_ALLOWED_FILE_ROOTS": str(tmp_path)},
         )
         async with stdio_client(params) as (reader, writer):
             async with ClientSession(reader, writer) as session:
@@ -91,12 +97,16 @@ def test_dense_open_scan_preserves_all_triangles_over_real_mcp_stdio(tmp_path):
                 result = json.loads(response.content[0].text)
                 assert result["status"] == "SUCCESS", result
                 assert result["candidate_kind"] == "OPEN_SURFACE"
-                assert result["surface_representation"] == "TESSELLATED_AP242"
                 validation = json.loads(Path(result["files"]["validation"]).read_text())
-                assert validation["source_geometry_preserved"] is True
-                assert validation["valid_faces_represented"] == len(source_mesh.faces)
+                assert validation["step_roundtrip_valid"] is True
+                assert validation["surface_representation"] == "HYBRID_ANALYTIC_PLANAR_PATCHES"
+                assert validation["planar_patch_aggregation"]["patch_count"] > 0
+                assert validation["step_geometry_match"]["matches"] is True
                 assert validation["solid_count"] == 0
-                assert validation["unknown_regions"]
+                assert any(
+                    region.get("status") == "UNKNOWN"
+                    for region in validation["unknown_regions"]
+                )
                 assert Path(result["files"]["step"]).is_file()
 
     anyio.run(run)

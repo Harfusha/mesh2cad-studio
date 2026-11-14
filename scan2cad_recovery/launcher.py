@@ -19,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
         return server_main(argv[1:])
 
     # Check for server options
-    server_flags = ("--port", "--token", "--browser", "--desktop", "--data-dir")
+    server_flags = ("--port", "--token", "--browser", "--desktop", "--data-dir", "--enable-terminal")
     if any(any(arg == flag or arg.startswith(flag + "=") for flag in server_flags) for arg in argv):
         from .server import main as server_main
         return server_main(argv)

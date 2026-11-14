@@ -11,7 +11,7 @@ from test_manual_fixture_flow import setup_project
 def build_candidate(project, asset):
     proposal = mcp_server.manual_fixture_cut_propose(project, asset, 3, [0, 0, 0], [0, 0, 1], -1)
     result = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], True,
-        mesh_mask_sha256=proposal['mesh_review']['mask_sha256'])
+        mesh_mask_sha256=proposal['mesh_review']['mask_sha256'], proposal_sha256=proposal['proposal_sha256'])
     assert result['validation']['status'] == 'VALID'
     return result
 

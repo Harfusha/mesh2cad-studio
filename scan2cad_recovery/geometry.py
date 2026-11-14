@@ -1,10 +1,177 @@
 """Measured four-hole plate proposal; no invented holes or automatic confirmation."""
 from __future__ import annotations
 import numpy as np
+from .geometry_evidence import stable_geometry_feature_id
 
 
 class GeometryError(ValueError):
     pass
+
+
+def fit_circle_2d(points_mm: np.ndarray) -> dict:
+    """Fit a measured circle to planar samples; retain residual and coverage."""
+    points = np.asarray(points_mm, dtype=np.float64)
+    if (points.ndim != 2 or points.shape[1] != 2 or not np.isfinite(points).all()
+            or len(points) < 3 or len(points) > 500_000):
+        raise GeometryError("INVALID_CIRCLE_POINTS")
+    x, y = points[:, 0], points[:, 1]
+    design = np.column_stack((2.0 * x, 2.0 * y, np.ones(len(points))))
+    try:
+        solution, _, rank, _ = np.linalg.lstsq(design, x * x + y * y, rcond=None)
+    except np.linalg.LinAlgError as exc:
+        raise GeometryError("DEGENERATE_CIRCLE") from exc
+    if rank < 3:
+        raise GeometryError("DEGENERATE_CIRCLE")
+    cx, cy = (float(value) for value in solution[:2])
+    radius_squared = float(solution[2] + cx * cx + cy * cy)
+    if not np.isfinite(radius_squared) or radius_squared <= 0:
+        raise GeometryError("INVALID_RADIUS")
+    radius = float(np.sqrt(radius_squared))
+    radial_residual = np.hypot(x - cx, y - cy) - radius
+    angles = np.sort(np.mod(np.arctan2(y - cy, x - cx), 2.0 * np.pi))
+    gaps = np.diff(np.append(angles, angles[0] + 2.0 * np.pi))
+    angular_coverage = float(360.0 * (1.0 - np.max(gaps) / (2.0 * np.pi)))
+    center = [cx, cy]
+    return {
+        "center_mm": center,
+        "radius_mm": radius,
+        "fit_residual_rms_mm": float(np.sqrt(np.mean(radial_residual ** 2))),
+        "fit_residual_p95_mm": float(np.percentile(np.abs(radial_residual), 95)),
+        "angular_coverage_degrees": angular_coverage,
+        "sample_count": int(len(points)),
+        "feature_id": stable_geometry_feature_id("circle", {
+            "center_mm": np.round(center, 6).tolist(),
+            "radius_mm": round(radius, 6),
+        }),
+    }
+
+
+def circle_feature_evidence(
+    points_mm: np.ndarray,
+    support_point_indices: list[int] | None = None,
+    *,
+    support_face_indices: list[int] | None = None,
+    fit_tolerance_mm: float,
+    minimum_angular_coverage_degrees: float = 270.0,
+) -> dict:
+    """Fit a circle to caller-segmented observed points; never discover regions."""
+    points = np.asarray(points_mm, dtype=np.float64)
+    point_support = support_point_indices is not None
+    face_support = support_face_indices is not None
+    support_indices = support_point_indices if point_support else support_face_indices
+    if (point_support == face_support
+            or not isinstance(support_indices, list)
+            or not support_indices
+            or any(type(index) is not int or index < 0 for index in support_indices)
+            or len(set(support_indices)) != len(support_indices)
+            or (point_support and len(support_indices) != len(points))):
+        raise GeometryError("INVALID_CIRCLE_SUPPORT_POINTS")
+    if (isinstance(fit_tolerance_mm, bool)
+            or not isinstance(fit_tolerance_mm, (int, float, np.integer, np.floating))
+            or not np.isfinite(fit_tolerance_mm) or fit_tolerance_mm <= 0):
+        raise GeometryError("INVALID_CIRCLE_FIT_TOLERANCE")
+    if (isinstance(minimum_angular_coverage_degrees, bool)
+            or not isinstance(minimum_angular_coverage_degrees, (int, float, np.integer, np.floating))
+            or not np.isfinite(minimum_angular_coverage_degrees)
+            or not 0.0 <= minimum_angular_coverage_degrees <= 360.0):
+        raise GeometryError("INVALID_CIRCLE_COVERAGE_THRESHOLD")
+
+    fit = fit_circle_2d(points)
+    residual = fit["fit_residual_p95_mm"]
+    rms = fit["fit_residual_rms_mm"]
+    tolerance = float(fit_tolerance_mm)
+    coverage = fit["angular_coverage_degrees"]
+    fit_ratio = min(1.0, residual / tolerance)
+    coverage_ratio = min(1.0, coverage / 360.0)
+    confidence = max(0.0, 1.0 - fit_ratio) * coverage_ratio
+    adequate = residual <= tolerance and coverage >= minimum_angular_coverage_degrees
+    evidence = {
+        "feature_id": fit["feature_id"],
+        "status": "PROPOSED" if adequate else "UNCERTAIN",
+        "center_mm": fit["center_mm"],
+        "radius_mm": fit["radius_mm"],
+        "confidence": confidence,
+        "confidence_basis": "FIT_RESIDUAL_AND_ANGULAR_COVERAGE_HEURISTIC",
+        "fit_residual_mm": residual,
+        "fit_residual_rms_mm": rms,
+        "fit_error_ratio": fit_ratio,
+        "fit_tolerance_mm": tolerance,
+        "angular_coverage_degrees": coverage,
+        "uncertainty_mm": residual,
+    }
+    evidence["support_point_indices" if point_support else "support_face_indices"] = list(support_indices)
+    return evidence
+
+
+def fit_point_cloud_circular_section(
+    points_mm: np.ndarray,
+    *,
+    plane_origin_mm: np.ndarray,
+    plane_normal: np.ndarray,
+    slice_tolerance_mm: float,
+    fit_tolerance_mm: float,
+    minimum_points: int = 12,
+    minimum_angular_coverage_degrees: float = 270.0,
+) -> dict:
+    """Fit one observed point-cloud section selected by an explicit plane.
+
+    Points outside the slice band are excluded. The returned support indices
+    refer to the original point array; this helper does not infer holes or
+    extrapolate an unobserved circle.
+    """
+    try:
+        points = np.asarray(points_mm, dtype=np.float64)
+        origin = np.asarray(plane_origin_mm, dtype=np.float64)
+        normal = np.asarray(plane_normal, dtype=np.float64)
+    except (TypeError, ValueError) as exc:
+        raise GeometryError("INVALID_POINT_CLOUD_SECTION") from exc
+    if (points.ndim != 2 or points.shape[1] != 3 or not 3 <= len(points) <= 500_000
+            or not np.isfinite(points).all() or origin.shape != (3,) or normal.shape != (3,)
+            or not np.isfinite(origin).all() or not np.isfinite(normal).all()):
+        raise GeometryError("INVALID_POINT_CLOUD_SECTION")
+    if (isinstance(slice_tolerance_mm, bool)
+            or not isinstance(slice_tolerance_mm, (int, float, np.integer, np.floating))
+            or not np.isfinite(slice_tolerance_mm) or slice_tolerance_mm <= 0
+            or type(minimum_points) is not int or minimum_points < 3):
+        raise GeometryError("INVALID_POINT_CLOUD_SECTION_OPTIONS")
+    norm = float(np.linalg.norm(normal))
+    if not np.isfinite(norm) or norm <= 1e-12:
+        raise GeometryError("INVALID_POINT_CLOUD_SECTION_PLANE")
+    axis = normal / norm
+    dominant = int(np.argmax(np.abs(axis)))
+    if axis[dominant] < 0:
+        axis = -axis
+    helper = np.eye(3, dtype=np.float64)[int(np.argmin(np.abs(axis)))]
+    basis_u = np.cross(axis, helper)
+    basis_u /= np.linalg.norm(basis_u)
+    basis_v = np.cross(axis, basis_u)
+
+    signed_distances = (points - origin) @ axis
+    support = np.flatnonzero(np.abs(signed_distances) <= float(slice_tolerance_mm))
+    if len(support) < minimum_points:
+        raise GeometryError("INSUFFICIENT_POINT_CLOUD_SECTION_SUPPORT")
+    selected = points[support] - origin
+    planar = np.column_stack((selected @ basis_u, selected @ basis_v))
+    feature = circle_feature_evidence(
+        planar,
+        support_point_indices=[int(index) for index in support],
+        fit_tolerance_mm=fit_tolerance_mm,
+        minimum_angular_coverage_degrees=minimum_angular_coverage_degrees,
+    )
+    center = origin + basis_u * feature["center_mm"][0] + basis_v * feature["center_mm"][1]
+    feature["feature_id"] = stable_geometry_feature_id("point_cloud_circle_section", {
+        "axis_direction": np.round(axis, 4).tolist(),
+        "center_mm": np.round(center, 3).tolist(),
+        "radius_mm": round(float(feature["radius_mm"]), 3),
+    })
+    feature.update({
+        "center_mm": center.tolist(),
+        "axis_direction": axis.tolist(),
+        "plane_origin_mm": origin.tolist(),
+        "fit_basis": "POINT_CLOUD_OBSERVED_CROSS_SECTION",
+        "slice_tolerance_mm": float(slice_tolerance_mm),
+    })
+    return feature
 
 
 def _clusters(points:np.ndarray,eps:float)->list[np.ndarray]:
@@ -40,20 +207,13 @@ def _clusters(points:np.ndarray,eps:float)->list[np.ndarray]:
 
 
 def _circle(points:np.ndarray):
-    x=points[:,0];y=points[:,1]
-    m=np.column_stack((2*x,2*y,np.ones(len(x))))
-    sol,resid,rank,_=np.linalg.lstsq(m,x*x+y*y,rcond=None)
-    if rank<3:raise GeometryError('DEGENERATE_CIRCLE')
-    cx,cy=sol[:2];r2=sol[2]+cx*cx+cy*cy
-    if r2<=0:raise GeometryError('INVALID_RADIUS')
-    radius=float(np.sqrt(r2))
-    residual=np.hypot(x-cx,y-cy)-radius
-    theta=np.sort(np.mod(np.arctan2(y-cy,x-cx),2*np.pi))
-    max_gap=float(np.max(np.diff(np.append(theta,theta[0]+2*np.pi))))
-    angular=float(360*(1-max_gap/(2*np.pi)))
-    return dict(cx=float(cx),cy=float(cy),radius=radius,rms=float(np.sqrt(np.mean(residual**2))),
-                p95=float(np.percentile(np.abs(residual),95)),angular_coverage_deg=angular,
-                axial_coverage_mm=float(np.ptp(points[:,2])),sample_count=len(points))
+    fit=fit_circle_2d(points[:,:2])
+    return dict(cx=float(fit['center_mm'][0]),cy=float(fit['center_mm'][1]),
+                radius=float(fit['radius_mm']),rms=float(fit['fit_residual_rms_mm']),
+                p95=float(fit['fit_residual_p95_mm']),
+                angular_coverage_deg=float(fit['angular_coverage_degrees']),
+                axial_coverage_mm=float(np.ptp(points[:,2])),
+                sample_count=fit['sample_count'],feature_id=fit['feature_id'])
 
 
 def plate_proposal(points_mm:np.ndarray)->dict:

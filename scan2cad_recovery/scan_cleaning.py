@@ -6,10 +6,14 @@ CAD; callers must show the proposal and obtain explicit confirmation first.
 from __future__ import annotations
 
 from collections import defaultdict
+import logging
 import math
 
 import numpy as np
 from scipy.spatial import cKDTree
+from .scan_units import normalize_scan_points
+
+logger = logging.getLogger(__name__)
 
 
 def _points(value, name: str, minimum: int = 6) -> np.ndarray:
@@ -42,6 +46,76 @@ def _nearest(query: np.ndarray, target: np.ndarray, chunk: int = 128):
         raise ValueError("NEAREST_TARGET_EMPTY")
     distances, indices = cKDTree(target).query(query, k=1, workers=1)
     return np.asarray(distances, dtype=np.float64), np.asarray(indices, dtype=np.int64)
+
+
+def propose_statistical_outlier_removal(
+    points,
+    *,
+    nb_neighbors: int = 20,
+    std_ratio: float = 2.0,
+    protected_mask=None,
+    max_removed_fraction: float = 0.2,
+):
+    """Return review-only statistical outliers; never edit the source cloud."""
+    source = _points(points, "scan")
+    try:
+        valid_ratio = (not isinstance(std_ratio, bool) and math.isfinite(float(std_ratio))
+                       and float(std_ratio) >= 0)
+        valid_fraction = (not isinstance(max_removed_fraction, bool)
+                          and math.isfinite(float(max_removed_fraction))
+                          and 0 < float(max_removed_fraction) <= 0.2)
+    except (TypeError, ValueError, OverflowError):
+        valid_ratio = valid_fraction = False
+    if (isinstance(nb_neighbors, bool) or not isinstance(nb_neighbors, (int, np.integer))
+            or not valid_ratio or not valid_fraction or nb_neighbors < 2 or nb_neighbors >= len(source)):
+        raise ValueError("OUTLIER_FILTER_PARAMETERS_INVALID")
+    if protected_mask is None:
+        protected = np.zeros(len(source), dtype=bool)
+    else:
+        try:
+            protected = np.asarray(protected_mask)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("OUTLIER_FILTER_PROTECTED_MASK_INVALID") from exc
+        if protected.dtype != np.bool_ or protected.shape != (len(source),):
+            raise ValueError("OUTLIER_FILTER_PROTECTED_MASK_INVALID")
+
+    tree = cKDTree(source)
+    local_mean = np.empty(len(source), dtype=np.float64)
+    chunk_size = 4096
+    for start in range(0, len(source), chunk_size):
+        stop = min(len(source), start + chunk_size)
+        distances, _ = tree.query(source[start:stop], k=nb_neighbors + 1, workers=1)
+        local_mean[start:stop] = np.asarray(distances[:, 1:], dtype=np.float64).mean(axis=1)
+    mean_distance = float(local_mean.mean())
+    std_distance = float(local_mean.std())
+    threshold = mean_distance + float(std_ratio) * std_distance
+    proposed = (local_mean > threshold) & ~protected
+    removed = np.flatnonzero(proposed)
+    removed_fraction = len(removed) / len(source)
+    if removed_fraction > float(max_removed_fraction):
+        return {"status": "NEEDS_REVIEW", "reason": "REMOVAL_MASK_TOO_LARGE",
+                "candidate_created": False, "source_unchanged": True,
+                "removed_indices": [], "removed_count": len(removed),
+                "removed_fraction": removed_fraction, "threshold": threshold}
+    if not len(removed):
+        return {"status": "NEEDS_REVIEW", "reason": "NO_OUTLIERS_DETECTED",
+                "candidate_created": False, "source_unchanged": True,
+                "removed_indices": [], "removed_count": 0,
+                "removed_fraction": 0.0, "threshold": threshold}
+    preview_indices = removed
+    if len(preview_indices) > 256:
+        preview_indices = preview_indices[np.linspace(0, len(preview_indices) - 1, 256, dtype=np.int64)]
+    retained_preview = source[~proposed]
+    if len(retained_preview) > 1200:
+        retained_preview = retained_preview[np.linspace(0, len(retained_preview) - 1, 1200, dtype=np.int64)]
+    return {"status": "REVIEW_REQUIRED", "reason": "USER_CONFIRMATION_REQUIRED",
+            "candidate_created": False, "source_unchanged": True,
+            "removed_indices": removed.tolist(), "removed_count": len(removed),
+            "removed_fraction": removed_fraction, "removed_preview": source[preview_indices].tolist(),
+            "display_points": retained_preview.tolist(),
+            "protected_count": int(np.count_nonzero(protected)), "threshold": threshold,
+            "mean_neighbor_distance": mean_distance, "std_neighbor_distance": std_distance,
+            "neighbor_count": int(nb_neighbors)}
 
 
 def _rigid_fit(source: np.ndarray, target: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -130,20 +204,45 @@ def _region_bounds(points: np.ndarray) -> dict:
 
 
 def propose_fixture_removal(part_points, fixture_points, *, part_scale: float,
-                            fixture_scale: float, excluded_regions=None) -> dict:
+                            fixture_scale: float, excluded_regions=None,
+                            part_source_unit: str | None = None,
+                            fixture_source_unit: str | None = None,
+                            part_uncertainty_mm: float | None = None,
+                            fixture_uncertainty_mm: float | None = None,
+                            part_calibration_provenance: dict | None = None,
+                            fixture_calibration_provenance: dict | None = None,
+                            part_calibration_uncertainty: dict | None = None,
+                            fixture_calibration_uncertainty: dict | None = None) -> dict:
     """Register scans rigidly and propose, but never apply, a point-removal mask."""
     part = _points(part_points, "part")
     fixture = _points(fixture_points, "fixture")
     exclusions = _validated_protected_regions(excluded_regions)
-    if (not math.isfinite(part_scale) or not math.isfinite(fixture_scale) or
-            part_scale <= 0 or fixture_scale <= 0):
+    try:
+        normalized_part = normalize_scan_points(
+            part, scale_mm_per_source_unit=part_scale,
+            source_coordinate_unit=part_source_unit,
+            calibration_provenance=part_calibration_provenance,
+            calibration_uncertainty_mm=part_uncertainty_mm,
+            calibration_uncertainty=part_calibration_uncertainty,
+        )
+        normalized_fixture = normalize_scan_points(
+            fixture, scale_mm_per_source_unit=fixture_scale,
+            source_coordinate_unit=fixture_source_unit,
+            calibration_provenance=fixture_calibration_provenance,
+            calibration_uncertainty_mm=fixture_uncertainty_mm,
+            calibration_uncertainty=fixture_calibration_uncertainty,
+        )
+    except (TypeError, ValueError, OverflowError):
+        return {"status": "NEEDS_CLARIFICATION", "reason": "INVALID_CALIBRATION", "removed_indices": [],
+                "uncertainty": ["Měřítko a nejistota kalibrace musí být konečné a kladné."]}
+    if normalized_part.status != "READY" or normalized_fixture.status != "READY":
         return {"status": "NEEDS_CLARIFICATION", "reason": "SCALE_UNKNOWN", "removed_indices": [],
                 "uncertainty": ["Měřítko obou skenů musí být doloženo."]}
     # Different mm-per-unit conversions can describe the same physical object
     # (for example millimetres versus centimetres). Compare geometry only
     # after converting both scans; never rescale to force a registration.
-    part_mm = part * part_scale
-    fixture_mm = fixture * fixture_scale
+    part_mm = normalized_part.canonical_mm_points
+    fixture_mm = normalized_fixture.canonical_mm_points
     rotation, translation, registration_errors = _icp(fixture_mm, part_mm)
     aligned = fixture_mm @ rotation + translation
     diagonal = max(float(np.linalg.norm(np.ptp(part_mm, axis=0))), 1e-9)
@@ -250,6 +349,18 @@ def propose_fixture_removal(part_points, fixture_points, *, part_scale: float,
             "uncertainty": ["Shodné body mohou patřit také dílu; před odebráním zkontrolujte výběr."],
             "registration": {"method": "RIGID_ICP_NO_SCALE", "score": registration_score,
                              "median_residual": residual, "scale_applied": False,
+                             "units": "mm",
+                             "calibration": {
+                                 "part": {"source_coordinate_unit": normalized_part.source_coordinate_unit,
+                                          "scale_mm_per_source_unit": normalized_part.calibrated_scale,
+                                          "uncertainty_mm": normalized_part.calibration_uncertainty_mm,
+                                          "uncertainty": normalized_part.calibration_uncertainty,
+                                          "provenance": normalized_part.calibration_provenance},
+                                 "fixture": {"source_coordinate_unit": normalized_fixture.source_coordinate_unit,
+                                             "scale_mm_per_source_unit": normalized_fixture.calibrated_scale,
+                                             "uncertainty_mm": normalized_fixture.calibration_uncertainty_mm,
+                                             "uncertainty": normalized_fixture.calibration_uncertainty,
+                                             "provenance": normalized_fixture.calibration_provenance}},
                              "transform": {"rotation": rotation.tolist(), "translation": translation.tolist()}},
             "source_unchanged": True, "candidate_created": False}
 
@@ -677,7 +788,9 @@ def _closest_surface_distances(
         candidates = triangles[face_ids].reshape(-1, 3, 3)
         repeated_points = np.repeat(points[active], neighbors, axis=0)
         nearest = closest_point(candidates, repeated_points)
-        candidate_distances = np.linalg.norm(nearest - repeated_points, axis=1).reshape(len(active), neighbors)
+        candidate_distances = np.linalg.norm(
+            nearest - repeated_points, axis=1
+        ).reshape(len(active), neighbors)
         best = candidate_distances.min(axis=1)
         result[active] = best
 
@@ -702,6 +815,8 @@ def prepare_reviewed_mesh(
     max_faces=25_000,
     excluded_regions=None,
     all_vertices_referenced=False,
+    section_planes=None,
+    prefer_gpu_cluster=True,
 ):
     """Bound CAD complexity without changing protected faces or open boundaries.
 
@@ -721,18 +836,36 @@ def prepare_reviewed_mesh(
     # Removed components can leave orphan vertices far from the part. They must
     # not affect the extent used to bound the simplification error. STL input
     # can skip this scan after the caller deduplicates the actual triangle corners.
-    from scan2cad_recovery.mesh_acceleration import compact_referenced_vertices
+    from scan2cad_recovery.mesh_acceleration import (
+        GPU_MESH_CLUSTER_MIN_FACES,
+        compact_referenced_vertices,
+        voxel_cluster_mesh_candidate,
+    )
     vertices, faces = compact_referenced_vertices(
         vertices, faces, all_vertices_referenced=all_vertices_referenced
     )
     if len(faces) <= max_faces:
-        return {'vertices': vertices.copy(), 'faces': faces.copy(), 'deviation': None}
+        return {'vertices': vertices.copy(), 'faces': faces.copy(), 'deviation': None,
+                'reduction_backend': 'none'}
     source = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
     protected = (protected_mesh_face_mask(vertices[faces], excluded_regions)
                  if excluded_regions else np.zeros(len(faces), dtype=bool))
     if np.count_nonzero(protected) > max_faces:
         raise ValueError('TOO_MANY_PROTECTED_FACES')
-    reduced_vertices, reduced_faces = reduce_triangle_mesh(vertices, faces, max_faces)
+    reduction_backend = 'cpu_quadric'
+    if (prefer_gpu_cluster and len(faces) >= GPU_MESH_CLUSTER_MIN_FACES):
+        try:
+            candidate = voxel_cluster_mesh_candidate(
+                vertices, faces, max_faces=max_faces, prefer_gpu=True,
+            )
+            reduced_vertices = np.asarray(candidate['vertices'], dtype=np.float64)
+            reduced_faces = np.asarray(candidate['faces'], dtype=np.int64)
+            reduction_backend = f"{candidate['backend']}_voxel_cluster"
+        except (ValueError, RuntimeError, MemoryError) as exc:
+            logger.warning("Mesh clustering unavailable; using CPU quadric reduction: %s", exc)
+            reduced_vertices, reduced_faces = reduce_triangle_mesh(vertices, faces, max_faces)
+    else:
+        reduced_vertices, reduced_faces = reduce_triangle_mesh(vertices, faces, max_faces)
     reduced = trimesh.Trimesh(vertices=reduced_vertices, faces=reduced_faces, process=False)
 
     def triangle_keys(triangles):
@@ -760,10 +893,18 @@ def prepare_reviewed_mesh(
         return np.sort(canonical.view(np.dtype((np.void, canonical.dtype.itemsize * 6))).reshape(-1))
 
     if not np.array_equal(boundary_keys(source), boundary_keys(reduced)):
+        if reduction_backend.endswith('_voxel_cluster'):
+            error = ValueError('SIMPLIFICATION_DEVIATION_TOO_HIGH')
+            error.rejection_reason = 'BOUNDARY_GEOMETRY_CHANGED'
+            raise error
         raise ValueError('BOUNDARY_GEOMETRY_CHANGED')
     if (source.euler_number != reduced.euler_number or
             _count_face_components(source) != _count_face_components(reduced) or
             (source.is_watertight and not reduced.is_watertight)):
+        if reduction_backend.endswith('_voxel_cluster'):
+            error = ValueError('SIMPLIFICATION_DEVIATION_TOO_HIGH')
+            error.rejection_reason = 'MESH_TOPOLOGY_CHANGED'
+            raise error
         raise ValueError('MESH_TOPOLOGY_CHANGED')
 
     def feature_probe_points(mesh, maximum_edges=512):
@@ -874,11 +1015,69 @@ def prepare_reviewed_mesh(
             'vertices': np.asarray(reduced_vertices, dtype=np.float64),
             'faces': np.asarray(reduced_faces, dtype=np.int64),
             'deviation': deviation,
+            'reduction_backend': reduction_backend,
         }
         raise error
+    if section_planes is not None:
+        try:
+            deviation['section_checks'] = validate_mesh_sections(
+                vertices,
+                faces,
+                reduced_vertices,
+                reduced_faces,
+                section_planes=section_planes,
+                sample_spacing_mm=sampling_spacing,
+                allowed_deviation_mm=allowed_deviation,
+            )
+        except ValueError as error:
+            if str(error) == 'SIMPLIFICATION_SECTION_VALIDATION_FAILED':
+                deviation['section_checks'] = error.section_checks
+                error.best_effort = {
+                    'vertices': np.asarray(reduced_vertices, dtype=np.float64),
+                    'faces': np.asarray(reduced_faces, dtype=np.int64),
+                    'deviation': deviation,
+                    'reduction_backend': reduction_backend,
+                }
+            raise
     return {'vertices': np.asarray(reduced_vertices, dtype=np.float64),
             'faces': np.asarray(reduced_faces, dtype=np.int64),
-            'deviation': deviation}
+            'deviation': deviation,
+            'reduction_backend': reduction_backend}
+
+
+def validate_mesh_sections(
+    reference_vertices,
+    reference_faces,
+    candidate_vertices,
+    candidate_faces,
+    *,
+    section_planes,
+    sample_spacing_mm,
+    allowed_deviation_mm,
+):
+    """Require every requested cross-section to match within a sampled bound."""
+    if not isinstance(section_planes, (list, tuple)) or len(section_planes) > 64:
+        raise ValueError('INVALID_SECTION_PLANES')
+    from scan2cad_recovery.mesh_sections import compare_mesh_sections
+    results = []
+    for plane in section_planes:
+        if not isinstance(plane, dict) or set(plane) != {'origin', 'normal'}:
+            raise ValueError('INVALID_SECTION_PLANES')
+        results.append(compare_mesh_sections(
+            reference_vertices,
+            reference_faces,
+            candidate_vertices,
+            candidate_faces,
+            plane_origin=plane['origin'],
+            plane_normal=plane['normal'],
+            sample_spacing_mm=sample_spacing_mm,
+            allowed_deviation_mm=allowed_deviation_mm,
+        ))
+    if any(result['status'] != 'WITHIN_TOLERANCE' for result in results):
+        error = ValueError('SIMPLIFICATION_SECTION_VALIDATION_FAILED')
+        error.section_checks = results
+        raise error
+    return results
 
 
 def _validated_protected_regions(regions):
@@ -899,6 +1098,16 @@ def _validated_protected_regions(regions):
             raise ValueError('INVALID_PROTECTED_REGION')
         result.append((center, radius))
     return result
+
+
+def protected_point_mask(points, regions):
+    """Return points inside bounded user-marked protection spheres."""
+    exclusions = _validated_protected_regions(regions)
+    cloud = _points(points, "scan")
+    protected = np.zeros(len(cloud), dtype=bool)
+    for center, radius in exclusions:
+        protected |= np.linalg.norm(cloud - center, axis=1) <= radius
+    return protected
 
 
 def _excluded(point: np.ndarray, regions) -> bool:
@@ -1212,15 +1421,21 @@ def propose_mirror_cross(points, *, cross_origin=None, normal_u=None, normal_v=N
     order = np.argsort(values)[::-1]
     values, vectors = values[order], vectors[:, order]
     if auto:
-        u, v = _unit(vectors[:, 0], 'normal_u'), _unit(vectors[:, 1], 'normal_v')
-        projections = centered @ np.column_stack((u, v))
-        low, high = np.quantile(projections, [.01, .99], axis=0)
-        origin = filtered.mean(axis=0) + ((low + high) * .5) @ np.stack((u, v))
+        axis_candidates = []
+        center = filtered.mean(axis=0)
+        for first_index, second_index in ((0, 1), (0, 2), (1, 2)):
+            first = _unit(vectors[:, first_index], 'normal_u')
+            second = _unit(vectors[:, second_index], 'normal_v')
+            projections = centered @ np.column_stack((first, second))
+            low, high = np.quantile(projections, [.01, .99], axis=0)
+            candidate_origin = center + ((low + high) * .5) @ np.stack((first, second))
+            axis_candidates.append((candidate_origin, first, second, (first_index, second_index)))
     else:
         origin = np.asarray(cross_origin, dtype=np.float64)
         u, v = _unit(normal_u, 'normal_u'), _unit(normal_v, 'normal_v')
         if origin.shape != (3,) or not np.isfinite(origin).all() or abs(float(u @ v)) > 1e-6:
             raise ValueError('CROSS_DEFINITION_INVALID')
+        axis_candidates = [(origin, u, v, None)]
     if not np.isfinite(values).all() or values[0] <= 0:
         raise ValueError('CROSS_GEOMETRY_INVALID')
     diagonal = max(float(np.linalg.norm(np.ptp(filtered, axis=0))), 1e-9)
@@ -1260,29 +1475,48 @@ def propose_mirror_cross(points, *, cross_origin=None, normal_u=None, normal_v=N
         balance = min(counts) / max(counts) if max(counts) else 0.0
         return float(np.mean(scores)), counts, scores, float(balance)
 
-    initial_origin, initial_u, initial_v = origin.copy(), u.copy(), v.copy()
-    initial = assess(origin, u, v)
-    best, best_angle = initial, 0.0
-    if auto and initial[3] >= .35:
-        projected = centered @ np.column_stack((u, v))
-        extents = np.ptp(projected, axis=0)
-        for degrees in (-4., -3., -2., -1., 0., 1., 2., 3., 4.):
-            angle = math.radians(degrees)
-            ru, rv = math.cos(angle)*u + math.sin(angle)*v, -math.sin(angle)*u + math.cos(angle)*v
-            for dx in (-.02, 0., .02):
-                for dy in (-.02, 0., .02):
-                    shifted = initial_origin + dx * extents[0] * u + dy * extents[1] * v
-                    candidate = assess(shifted, ru, rv)
-                    if candidate[0] > best[0] + .005 and candidate[3] >= .35:
-                        best, origin, initial_best_u, initial_best_v, best_angle = candidate, shifted, ru, rv, degrees
-        if best_angle or not np.array_equal(origin, initial_origin):
-            u, v = initial_best_u, initial_best_v
+    alternatives = []
+    for base_origin, base_u, base_v, axis_indices in axis_candidates:
+        initial = assess(base_origin, base_u, base_v)
+        best, best_origin, best_u, best_v, best_angle = initial, base_origin, base_u, base_v, 0.0
+        if auto and initial[3] >= .35:
+            projected = centered @ np.column_stack((base_u, base_v))
+            extents = np.ptp(projected, axis=0)
+            for degrees in (-4., -3., -2., -1., 0., 1., 2., 3., 4.):
+                angle = math.radians(degrees)
+                rotated_u = math.cos(angle)*base_u + math.sin(angle)*base_v
+                rotated_v = -math.sin(angle)*base_u + math.cos(angle)*base_v
+                for dx in (-.02, 0., .02):
+                    for dy in (-.02, 0., .02):
+                        shifted = base_origin + dx * extents[0] * base_u + dy * extents[1] * base_v
+                        candidate = assess(shifted, rotated_u, rotated_v)
+                        if candidate[0] > best[0] + .005 and candidate[3] >= .35:
+                            best = candidate
+                            best_origin, best_u, best_v, best_angle = shifted, rotated_u, rotated_v, degrees
+        alternatives.append({
+            'quality': best[0], 'assessment': best, 'origin': best_origin,
+            'normal_u': best_u, 'normal_v': best_v, 'angle': best_angle,
+            'initial_origin': base_origin, 'initial_u': base_u, 'initial_v': base_v,
+            'axis_indices': axis_indices,
+        })
+    alternatives.sort(key=lambda item: (item['quality'], item['assessment'][3]), reverse=True)
+    selected = alternatives[0]
+    best = selected['assessment']
+    origin, u, v = selected['origin'], selected['normal_u'], selected['normal_v']
+    initial_origin, initial_u, initial_v = selected['initial_origin'], selected['initial_u'], selected['initial_v']
+    best_angle = selected['angle']
+    initial = assess(initial_origin, initial_u, initial_v)
+    axis_alternatives = [
+        {'origin': item['origin'].tolist(),
+         'normals': [item['normal_u'].tolist(), item['normal_v'].tolist()],
+         'confidence': float(min(item['assessment'][0], min(item['assessment'][2])))}
+        for item in alternatives[:3]
+    ]
     avg, counts, similarities, balance = best
-    ambiguous_axes = auto and (values[1] / values[0] > .94 or values[2] / max(values[1], 1e-12) > .9)
     if initial[3] < .35 or balance < .35:
         status, reason = 'NEEDS_CLARIFICATION', 'FOUR_QUADRANT_IMBALANCE'
         question = 'Jedna část má výrazně méně bodů. Je sken neúplný, nebo jde o záměrnou nesouměrnost?'
-    elif ambiguous_axes or avg < .68 or min(similarities) < .55:
+    elif avg < .68 or min(similarities) < .55:
         status, reason = 'NEEDS_CLARIFICATION', 'CROSS_SYMMETRY_WEAK'
         question = 'Jsou navržené dvě osy správně, nebo má díl záměrně nesouměrné části?'
     else:
@@ -1306,6 +1540,7 @@ def propose_mirror_cross(points, *, cross_origin=None, normal_u=None, normal_v=N
                       'source': 'AUTO_SYMMETRY_CHECK' if auto else 'USER_DEFINED'},
             'initial_cross': {'origin': initial_origin.tolist(), 'normals': [initial_u.tolist(), initial_v.tolist()]},
             'suggested_adjustment': {'translation': (origin - initial_origin).tolist(), 'in_plane_rotation_degrees': best_angle},
+            'axis_alternatives': axis_alternatives,
             'quadrant_similarity': similarities, 'quadrant_counts': counts, 'quadrant_balance': balance,
             'confidence': float(min(avg, min(similarities))), 'sample_size': sum(min(n, 400) for n in counts),
             'tolerance': tolerance, 'protected_count': int((~keep).sum()),

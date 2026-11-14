@@ -116,14 +116,14 @@
       "compliance_checked": true
     },
     {
-      "name": "Tauri 2",
+      "name": "Tauri",
       "package": "tauri",
       "category": "desktop_shell",
-      "version": "bundled",
+      "version": "1.8.3 (Cargo.lock)",
       "license": "Apache-2.0 / MIT",
       "url": "https://tauri.app",
-      "notes": "Lightweight native Windows desktop shell and NSIS installer packaging.",
-      "compliance_checked": true
+      "notes": "Cargo.toml requirement is ^1.5; Cargo.lock resolves 1.8.3. The selected distribution uses a bundled Python sidecar; native build, clean-room installation, and distributed binary remain unverified.",
+      "compliance_checked": false
     }
   ]
 }

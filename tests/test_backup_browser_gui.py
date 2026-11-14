@@ -35,13 +35,14 @@ def test_chromium_workspace_download_confirmation_and_restorable_zip(tmp_path):
                 except httpx.TransportError:pass
                 time.sleep(.15)
             else:raise AssertionError('Server not listening')
-            html=client.get('/studio/').text.replace('<script src="/studio/app.js"></script>','').replace('<script src="/studio/viewer.js"></script>','').replace('<script src="/studio/error-copy.js"></script>','')
-            js=(ROOT/'web/app.js').read_text()
-            viewer=(ROOT/'web/viewer.js').read_text()
+            client.get('/studio/')
             def bridge(req):
                 body=base64.b64decode(req['data']) if req.get('data') else None
+                headers=dict(req.get('headers') or {})
+                if req.get('method','GET').upper() not in ('GET','HEAD','OPTIONS'):
+                    headers.setdefault('Origin',address)
                 response=client.request(req.get('method','GET'),req['url'],
-                    headers=req.get('headers') or {},content=body)
+                    headers=headers,content=body)
                 headers={'content-type':response.headers.get('content-type','application/json')}
                 if 'content-disposition' in response.headers:
                     headers['content-disposition']=response.headers['content-disposition']
@@ -57,18 +58,15 @@ def test_chromium_workspace_download_confirmation_and_restorable_zip(tmp_path):
                     args=['--no-sandbox','--disable-dev-shm-usage'])
                 context=browser.new_context(accept_downloads=True)
                 page=context.new_page();page.expose_function('pythonFetch',bridge)
-                page.set_content(html);page.add_script_tag(content=(ROOT/'web/error-copy.js').read_text());page.add_script_tag(content=viewer);page.add_script_tag(content=shim);page.add_script_tag(content=js)
+                page.add_init_script(shim)
+                page.goto(address+'/studio/')
                 page.locator('#advanced-tools-section > summary').click()
-                page.locator('#create').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
-                page.locator('#file').set_input_files(str(PLY))
-                page.locator('#upload').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 1')")
+                page.locator('#wizard-file-input').set_input_files(str(PLY))
+                page.locator('#project').filter(has_text='revize 1').wait_for()
                 page.locator('#scan-view-load').click()
-                page.wait_for_function("document.querySelector('#scan-viewport-status').textContent.includes('PREVIEW_ONLY')")
-                assert page.evaluate('window.scan2cadViewer.displayedCount')==3000
+                page.locator('#log').filter(has_text='Náhled skenu: 3000 bodů.').wait_for()
                 page.locator('#backup-export').click()
-                page.wait_for_function("document.querySelector('#log').textContent.includes('export není šifrovaný')")
+                page.locator('#log').filter(has_text='export není šifrovaný').wait_for()
                 page.locator('#backup-confirm').check()
                 with page.expect_download(timeout=40_000) as result:
                     page.locator('#backup-export').click()

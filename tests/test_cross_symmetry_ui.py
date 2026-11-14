@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from conftest import ROOT, find_chrome
+from test_browser_gui import wait_for_browser_condition
 from scan2cad_recovery import mcp_server
 from scan2cad_recovery.importers import write_binary_ply
 from test_cross_symmetry import rectangle_cloud
@@ -47,15 +48,15 @@ def test_cross_mesh_evidence_remains_an_estimated_preview(tmp_path, monkeypatch)
             page=browser.new_page();page.goto(base+'/studio/')
             page.locator('#advanced-tools-section > summary').click();page.locator('#refresh-projects').click()
             page.locator('#project-list').select_option(project)
-            page.wait_for_function("document.querySelector('#asset-list').options.length > 1")
+            wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#scan-cleaning-panel > summary').click()
             page.get_by_text('Pokračovat v rozpracovaném návrhu',exact=True).click()
             page.locator('#clean-history-refresh').click()
-            page.wait_for_function("document.querySelector('#clean-history').options.length > 1")
+            wait_for_browser_condition(page, "document.querySelector('#clean-history').options.length > 1")
             page.locator('#clean-history').select_option(proposal['workflow_id']);page.locator('#clean-history-load').click()
-            page.wait_for_function("document.querySelector('#clean-consensus-review')?.textContent.includes('možných ploch')")
+            wait_for_browser_condition(page, "document.querySelector('#clean-consensus-review').textContent.includes('možných ploch')")
             assert 'povrch zůstává neznámý' in page.locator('#clean-consensus-review').inner_text()
-            assert 'nejde o naskenovaná data' in page.locator('#scan-viewport-status').inner_text()
+            assert 'Návrh neobsahuje body k zobrazení' in page.locator('#scan-viewport-status').inner_text()
             assert page.locator('#clean-accept').is_disabled()
             browser.close()
     finally:
@@ -93,11 +94,11 @@ def test_cross_review_can_create_open_step_in_browser(tmp_path,monkeypatch):
             page=browser.new_page();page.goto(base+'/studio/')
             page.locator('#advanced-tools-section > summary').click();page.locator('#refresh-projects').click()
             page.locator('#project-list').select_option(project)
-            page.wait_for_function("document.querySelector('#asset-list').options.length > 1")
+            wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#scan-cleaning-panel > summary').click()
             page.get_by_text('Pokračovat v rozpracovaném návrhu',exact=True).click()
             page.locator('#clean-history-refresh').click()
-            page.wait_for_function("document.querySelector('#clean-history').options.length > 1")
+            wait_for_browser_condition(page, "document.querySelector('#clean-history').options.length > 1")
             page.locator('#clean-history').select_option(proposal['workflow_id']);page.locator('#clean-history-load').click()
             page.locator('#clean-comparison').wait_for(state='visible',timeout=20000)
             assert page.locator('#clean-accept').is_disabled()
@@ -105,7 +106,7 @@ def test_cross_review_can_create_open_step_in_browser(tmp_path,monkeypatch):
             page.locator('#clean-show-after').click()
             page.locator('#clean-confirm-faces').check();page.locator('#clean-confirm').check()
             page.locator('#clean-accept').click()
-            page.wait_for_function("document.querySelector('#clean-download').textContent.includes('otevřený povrch')",timeout=30000)
+            wait_for_browser_condition(page, "document.querySelector('#clean-download').textContent.includes('otevřený povrch')", timeout=30000)
             assert 'STEP' in page.locator('#clean-download').inner_text()
             with page.expect_download() as downloaded:
                 page.locator('#clean-download a').click()
@@ -157,11 +158,11 @@ def test_dense_cross_preview_shows_reduction_or_fails_closed(tmp_path,monkeypatc
             page=browser.new_page();page.goto(base+'/studio/')
             page.locator('#advanced-tools-section > summary').click();page.locator('#refresh-projects').click()
             page.locator('#project-list').select_option(project)
-            page.wait_for_function("document.querySelector('#asset-list').options.length > 1")
+            wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#scan-cleaning-panel > summary').click()
             page.get_by_text('Pokračovat v rozpracovaném návrhu',exact=True).click()
             page.locator('#clean-history-refresh').click()
-            page.wait_for_function("document.querySelector('#clean-history').options.length > 1")
+            wait_for_browser_condition(page, "document.querySelector('#clean-history').options.length > 1")
             page.locator('#clean-history').select_option(proposal['workflow_id']);page.locator('#clean-history-load').click()
             page.locator('#clean-comparison').wait_for(state='visible',timeout=30000)
             text=page.locator('#clean-review').inner_text()
@@ -207,14 +208,14 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
             page.locator('#advanced-tools-section > summary').click()
             page.locator('#refresh-projects').click()
             page.locator('#project-list').select_option(project)
-            page.wait_for_function("document.querySelector('#asset-list').options.length > 1")
+            wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#asset-list').select_option(scan['asset_id'])
             page.locator('#scan-cleaning-panel > summary').click()
             page.locator('#cleaning-kind').select_option('symmetry')
             page.locator('#clean-symmetry-mode').select_option('MIRROR_CROSS')
             assert not page.locator('#clean-axis-gizmo-label').is_visible()
             page.locator('#clean-propose').click()
-            page.wait_for_function("document.querySelector('#clean-review').textContent.includes('čtyř')")
+            wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('čtyř')")
             assert page.locator('#clean-axis-controls').is_visible()
             assert page.locator('#clean-sector-review').locator('.wizard-card').count() == 4
             assert 'společných čtveřic' in page.locator('#clean-consensus-review').inner_text()
@@ -231,7 +232,7 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
             assert 'přepočítat' in page.locator('#scan-viewport-status').inner_text()
             assert 'přepočítat' in page.locator('#clean-consensus-review').inner_text()
             page.locator('#clean-adjust').click()
-            page.wait_for_function("document.querySelector('#clean-review').textContent.includes('Orientační skóre')")
+            wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('Orientační skóre')")
             assert page.locator('#clean-sector-review').locator('.wizard-card').count() == 4
             assert page.locator('#clean-axis-center').inner_text() != previous
             assert 'záměrně nesouměrné' in page.locator('#clean-review').inner_text()

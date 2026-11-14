@@ -1,10 +1,11 @@
 from pathlib import Path
+import os
 from concurrent.futures import ThreadPoolExecutor
-import hashlib,sqlite3
+import hashlib,json,sqlite3,time
 import pytest
 from fastapi.testclient import TestClient
 from scan2cad_recovery.api import create_app
-from scan2cad_recovery.audit import audit_workspace
+from scan2cad_recovery.audit import audit_workspace, collect_orphan_artifacts, main as audit_main
 from conftest import project_and_import
 
 
@@ -21,6 +22,69 @@ def test_audit_detects_valid_project_tampering_and_orphans(fixture_client):
     original.write_bytes(original.read_bytes()+b'edited')
     report=audit_workspace(root)
     assert report['status']=='FAIL' and any('HASH_MISMATCH' in x for x in report['errors'])
+
+
+def test_audit_counts_and_verifies_reference_photo_artifacts(fixture_client):
+    client,root=fixture_client
+    pid,_=project_and_import(client)
+    photo_id='photo-'+'a'*24
+    relative=f'reference_photos/{photo_id}.jpg'
+    photo=b'photo-bytes-for-audit'
+    photo_path=root/'project_files'/pid/relative
+    photo_path.parent.mkdir(parents=True)
+    photo_path.write_bytes(photo)
+    with sqlite3.connect(root/'project.sqlite') as db:
+        db.execute(
+            'INSERT INTO reference_photos '
+            '(id,project_id,relative_path,sha256,original_name,media_type,width,height,created_at) '
+            'VALUES (?,?,?,?,?,?,?,?,?)',
+            (photo_id,pid,relative,hashlib.sha256(photo).hexdigest(),'reference.jpg',
+             'image/jpeg',1,1,'2026-11-14T00:00:00+00:00'),
+        )
+    report=audit_workspace(root)
+    assert report['status']=='PASS'
+    assert report['verified_files']==2
+    assert not any(relative in warning for warning in report['warnings'])
+
+
+def test_orphan_collection_dry_run_then_explicit_removal(fixture_client):
+    client,root=fixture_client
+    pid,_=project_and_import(client)
+    orphan=root/'project_files'/pid/'raw'/('asset-'+'0'*24+'.ply')
+    orphan.write_bytes(b'old orphan')
+    old=time.time()-60*60*24*10
+    os.utime(orphan,(old,old))
+    preview=collect_orphan_artifacts(root,minimum_age_seconds=60*60*24*7)
+    assert preview['status']=='DRY_RUN'
+    assert preview['candidate_count']==1,preview
+    assert orphan.is_file()
+    assert audit_main(['--data-dir',str(root),'--collect-orphans'])==0
+    removed=collect_orphan_artifacts(root,apply=True,minimum_age_seconds=60*60*24*7)
+    assert removed['status']=='REMOVED'
+    assert removed['removed_count']==1
+    assert not orphan.exists()
+
+
+def test_orphan_collection_protects_workflow_and_event_history(fixture_client):
+    client,root=fixture_client
+    pid,_=project_and_import(client)
+    asset_id='asset-'+'0'*24
+    orphan=root/'project_files'/pid/'raw'/(asset_id+'.ply')
+    orphan.write_bytes(b'historical artifact')
+    old=time.time()-60*60*24*10
+    os.utime(orphan,(old,old))
+    with sqlite3.connect(root/'project.sqlite') as db:
+        db.execute('INSERT INTO events(project_id,type,payload,created_at) VALUES (?,?,?,?)',
+                   (pid,'HISTORICAL_REFERENCE',json.dumps({'asset_id':asset_id}),'2026-11-01'))
+        db.execute('INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) '
+                   'VALUES (?,?,?,?,?,?,?,?)',
+                   ('workflow-test',pid,'TEST','COMPLETED',None,json.dumps({'asset_id':asset_id}),
+                    '2026-11-01','2026-11-01'))
+    result=collect_orphan_artifacts(root,apply=True,minimum_age_seconds=60*60*24*7)
+    assert result['status']=='PASS'
+    assert result['removed_count']==0
+    assert result['retained'] and result['retained'][0]['reason']=='REFERENCED_BY_DATABASE_HISTORY',result
+    assert orphan.is_file()
 
 
 def test_actual_concurrent_revision_cas(fixture_client):
@@ -43,6 +107,28 @@ def test_dns_rebinding_host_rejected(fixture_client):
     c,root=fixture_client
     r=c.get('/health',headers={'Host':'attacker.test:8765','Origin':'http://attacker.test:8765'})
     assert r.status_code==403 and r.json()['error']['code']=='HOST_DENIED'
+
+
+def test_foreign_origin_rejected_on_loopback_host(tmp_path):
+    client=TestClient(create_app(tmp_path/'origin','origin-test-token-'+'x'*40))
+    response=client.get('/health',headers={
+        'Host':'127.0.0.1:8765','Origin':'http://attacker.test:8765'
+    })
+    assert response.status_code==403
+    assert response.json()['error']['code']=='ORIGIN_DENIED'
+
+
+def test_api_requires_unique_session_cookie_and_sets_http_only_cookie(tmp_path):
+    token='session-test-token-'+'y'*40
+    client=TestClient(create_app(tmp_path/'session',token),base_url='http://127.0.0.1')
+    denied=client.get('/api/v1/projects')
+    assert denied.status_code==401
+    studio=client.get('/studio/')
+    cookie=studio.headers['set-cookie'].lower()
+    assert studio.status_code==200
+    assert 'httponly' in cookie and 'samesite=strict' in cookie
+    assert 'path=/api/v1' in cookie and studio.headers['cache-control']=='no-store'
+    assert client.get('/api/v1/projects').status_code==200
 
 
 def test_untrusted_symlinked_scan_refused(fixture_client,tmp_path):
@@ -98,7 +184,7 @@ def test_broken_cad_source_reference_is_rejected(fixture_client):
     base=f'/api/v1/projects/{pid}'
     c.post(base+'/calibrate',json={'expected_revision':1,'asset_id':aid,
         'scale_mm_per_source_unit':1.,'reference_id':'known-ref','user_confirmed':True})
-    j=c.post(base+'/analyze',json={'expected_revision':2,'asset_id':aid}).json()
+    j=c.post(base+'/analyze',json={'expected_revision':2,'asset_id':aid,'family':'PLATE_FOUR_HOLES'}).json()
     from pathlib import Path
     proposal=root/'project_files'/pid/'proposals'/(j['proposal_id']+'.json')
     proposal.write_bytes(proposal.read_bytes()+b'malicious-tamper')

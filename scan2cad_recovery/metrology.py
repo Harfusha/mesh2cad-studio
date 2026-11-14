@@ -137,8 +137,8 @@ def generate_html_certificate(
     mean_dev = evaluation.get("mean_absolute_deviation_mm", 0.0)
     features = evaluation.get("features", {})
 
-    status_color = "#10b981" if status == "CONFORMING" else "#ef4444"
-    status_badge = f'<span style="background:{status_color};color:#fff;padding:4px 12px;border-radius:12px;font-weight:bold;">{escape(str(status))}</span>'
+    status_class = "status-conforming" if status == "CONFORMING" else "status-nonconforming"
+    status_badge = f'<span class="status-badge {status_class}">{escape(str(status))}</span>'
 
     rows = []
     for k, v in features.items():
@@ -147,16 +147,16 @@ def generate_html_certificate(
         m_tol = v["tolerances"].get("m", 0.10)
         passes_m = v["passes"].get("m", False)
         pass_badge = "PASS" if passes_m else "EXCEEDED"
-        p_color = "#10b981" if passes_m else "#ef4444"
+        pass_class = "pass" if passes_m else "exceeded"
 
         rows.append(f"""
         <tr>
-          <td style="padding:8px;border-bottom:1px solid #e2e8f0;font-weight:600;">{escape(str(k))}</td>
-          <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;">{v['nominal_mm']:.3f} mm</td>
-          <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;">{v['measured_mm']:.3f} mm</td>
-          <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:600;">{dev:.4f} mm</td>
-          <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;color:#64748b;">±{m_tol:.3f} mm</td>
-          <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;"><span style="color:{p_color};font-weight:bold;">{pass_badge}</span></td>
+          <td class="feature-name">{escape(str(k))}</td>
+          <td class="numeric-cell">{v['nominal_mm']:.3f} mm</td>
+          <td class="numeric-cell">{v['measured_mm']:.3f} mm</td>
+          <td class="numeric-cell feature-deviation">{dev:.4f} mm</td>
+          <td class="numeric-cell feature-tolerance">±{m_tol:.3f} mm</td>
+          <td class="center-cell"><span class="pass-badge {pass_class}">{pass_badge}</span></td>
         </tr>
         """)
 
@@ -167,25 +167,14 @@ def generate_html_certificate(
 <head>
 <meta charset="utf-8">
 <title>Scan2CAD · Kontrola rozměrů - {cert_id}</title>
-<style>
-  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #1e293b; margin: 0; padding: 24px; }}
-  .cert-container {{ max-width: 850px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); padding: 32px; }}
-  .header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 24px; }}
-  .title {{ font-size: 24px; font-weight: 800; color: #0f172a; }}
-  .meta-grid {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 24px; background: #f1f5f9; padding: 16px; border-radius: 6px; }}
-  .meta-item {{ font-size: 14px; }}
-  .meta-label {{ color: #64748b; font-weight: 600; margin-right: 6px; }}
-  table {{ width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }}
-  th {{ background: #f8fafc; color: #475569; text-align: left; padding: 10px 8px; border-bottom: 2px solid #cbd5e1; font-weight: 700; }}
-  .footer {{ margin-top: 32px; border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 12px; color: #94a3b8; text-align: center; }}
-</style>
+<link rel="stylesheet" href="/studio/certificate.css">
 </head>
 <body>
 <div class="cert-container">
   <div class="header">
     <div>
       <div class="title">KONTROLA ROZMĚRŮ</div>
-      <div style="font-size:13px;color:#64748b;">Výpočtové porovnání · tolerance dle ISO 2768-1</div>
+      <div class="certificate-subtitle">Výpočtové porovnání · tolerance dle ISO 2768-1</div>
     </div>
     <div>{status_badge}</div>
   </div>
@@ -201,16 +190,16 @@ def generate_html_certificate(
     <div class="meta-item"><span class="meta-label">Průměrná odchylka:</span><strong>{mean_dev:.4f} mm</strong></div>
   </div>
 
-  <h3 style="margin-top:24px;margin-bottom:8px;font-size:16px;">Porovnání rozměrů</h3>
+  <h3 class="certificate-section-title">Porovnání rozměrů</h3>
   <table>
     <thead>
       <tr>
         <th>Rozměr</th>
-        <th style="text-align:right;">Nominální</th>
-        <th style="text-align:right;">Porovnávaná hodnota</th>
-        <th style="text-align:right;">Odchylka</th>
-        <th style="text-align:right;">Tolerance (ISO-m)</th>
-        <th style="text-align:center;">Výsledek</th>
+        <th class="align-right">Nominální</th>
+        <th class="align-right">Porovnávaná hodnota</th>
+        <th class="align-right">Odchylka</th>
+        <th class="align-right">Tolerance (ISO-m)</th>
+        <th class="align-center">Výsledek</th>
       </tr>
     </thead>
     <tbody>

@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+from scan2cad_recovery.runtime_identity import runtime_identity
+
+
+def test_runtime_identity_exposes_build_and_loaded_source_digest(tmp_path, monkeypatch):
+    module_source = tmp_path / "mcp_server.py"
+    module_source.write_bytes(b"loaded MCP source\n")
+    monkeypatch.setenv("SCAN2CAD_BUILD_ID", "release-test-42")
+
+    identity = runtime_identity(module_source)
+
+    assert identity == {
+        "status": "OK",
+        "server": "scan2cad-studio",
+        "protocol_version": "scan2cad.mcp.v1",
+        "build_id": "release-test-42",
+        "source_sha256": hashlib.sha256(b"loaded MCP source\n").hexdigest(),
+    }
+    assert not {"path", "token", "secret", "data_dir"}.intersection(identity)
+
+
+def test_runtime_identity_marks_unknown_build_and_missing_source(tmp_path, monkeypatch):
+    monkeypatch.delenv("SCAN2CAD_BUILD_ID", raising=False)
+
+    identity = runtime_identity(tmp_path / "missing.py")
+
+    assert identity["build_id"] is None
+    assert identity["source_sha256"] is None
+
+
+def test_mcp_status_tool_returns_loaded_module_identity():
+    import scan2cad_recovery.mcp_server as mcp_server
+
+    assert "scan2cad_server_status" in mcp_server.mcp.instructions
+    identity = mcp_server.scan2cad_server_status()
+
+    assert identity["server"] == "scan2cad-studio"
+    assert identity["protocol_version"] == "scan2cad.mcp.v1"
+    assert identity["source_sha256"] == hashlib.sha256(Path(mcp_server.__file__).read_bytes()).hexdigest()
+    assert identity["capabilities"]["cad_build"] is mcp_server.CAD_BUILD_AVAILABLE
+    assert not {"path", "token", "secret", "data_dir"}.intersection(identity)
+
+
+def test_mcp_status_advertises_available_scan_workflows():
+    import scan2cad_recovery.mcp_server as mcp_server
+
+    capabilities = mcp_server.scan2cad_server_status()["capabilities"]
+
+    assert capabilities["scan_assessment"] is True
+    assert capabilities["scan_reconstruction"] is True
+    assert capabilities["multi_scan_registration"] is True
+    assert capabilities["fixture_removal"] is True
+    assert capabilities["symmetry_repair_proposals"] is True
+    assert capabilities["reference_photos"] is True
+    assert capabilities["candidate_validation"] is True
+    assert capabilities["candidate_export"] is True
+    assert capabilities["project_management"] is True
+    assert capabilities["scan_import"] is True
+    assert capabilities["scale_questions"] is True
+    assert capabilities["geometry_observations"] is True
+    assert capabilities["frame_registration"] is True
+    assert capabilities["scan_cleaning_review"] is True
+    assert capabilities["candidate_edits"] is True
+    assert capabilities["constraints"] is True
+    assert "project_estimate_photo_camera_pose" in mcp_server._MCP_CAPABILITY_TOOLSETS["reference_photos"]
+    assert "project_photo_region_projection" in mcp_server._MCP_CAPABILITY_TOOLSETS["reference_photos"]
+    assert "scan_share_scale" in mcp_server._MCP_CAPABILITY_TOOLSETS["scale_questions"]
+    assert "scan_cleaning_outliers_preview" in mcp_server._MCP_CAPABILITY_TOOLSETS["scan_cleaning_review"]
+
+
+def test_mcp_candidate_lineage_binds_loaded_server_source(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from scan2cad_recovery.api import create_app
+    from scan2cad_recovery.store import Store
+    import scan2cad_recovery.mcp_server as mcp_server
+
+    workspace = tmp_path / "workspace"
+    app = create_app(workspace, "x" * 32)
+    with TestClient(
+        app,
+        base_url="http://127.0.0.1",
+        headers={"Authorization": "Bearer " + "x" * 32},
+    ) as client:
+        project = client.post("/api/v1/projects", json={"name": "MCP lineage"}).json()
+
+    monkeypatch.setattr(mcp_server, "get_store", lambda: Store(workspace))
+    result = mcp_server.cad_rebuild(
+        project_id=project["id"],
+        family="FOUR_HOLE_PLATE",
+        parameters={
+            "length": 80,
+            "width": 40,
+            "thickness": 5,
+            "hole_diameter": 5,
+            "pitch_x": 60,
+            "pitch_y": 20,
+        },
+        expected_revision=project["revision"],
+    )
+
+    assert result["status"] == "BUILT"
+    lineage = json.loads(Path(result["artifacts"]["lineage.json"]["path"]).read_text())
+    assert lineage["runtime_identity"]["source_sha256"] == hashlib.sha256(
+        Path(mcp_server.__file__).read_bytes()
+    ).hexdigest()
+    assert not {"path", "token", "secret", "data_dir"}.intersection(
+        lineage["runtime_identity"]
+    )
+
+
+def test_rest_version_exposes_loaded_source_identity(tmp_path):
+    from fastapi.testclient import TestClient
+    import scan2cad_recovery.api as api_module
+
+    with TestClient(
+        api_module.create_app(tmp_path, "x" * 32),
+        base_url="http://127.0.0.1",
+    ) as client:
+        response = client.get("/version")
+
+    assert response.status_code == 200
+    identity = response.json()["runtime"]
+    assert identity["server"] == "scan2cad-studio"
+    assert identity["source_sha256"] == hashlib.sha256(
+        Path(api_module.__file__).read_bytes()
+    ).hexdigest()
+    assert not {"path", "token", "secret", "data_dir"}.intersection(identity)

@@ -7,13 +7,249 @@ import pytest
 from scan2cad_recovery.general_reconstruction import (
     reconstruct_arbitrary_scan,
     detect_geometric_primitives,
+    _automatic_planar_patch_tolerance,
     HAS_OCP,
 )
 from scan2cad_recovery import general_reconstruction
 from scan2cad_recovery import planar_patches
+from scan2cad_recovery import smart_cad_engine
 from scan2cad_recovery.cli import main as cli_main
 
 FANDISK = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans" / "fandisk.ply"
+
+
+@pytest.mark.parametrize("scale", [0.1, 1.0, 1000.0])
+def test_automatic_planar_tolerance_scales_with_scan_and_respects_cap(scale):
+    vertices = np.asarray([
+        [0.0, 0.0, 0.0], [scale, 0.0, 0.0],
+        [0.0, scale, 0.0], [scale, scale, 0.0],
+    ])
+    faces = np.asarray([[0, 1, 2], [1, 3, 2]], dtype=np.int64)
+
+    tolerance = _automatic_planar_patch_tolerance(vertices, faces)
+
+    diagonal = float(np.linalg.norm(np.ptp(vertices, axis=0)))
+    assert tolerance == pytest.approx(min(0.25, diagonal * 0.002, scale * 1.5))
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE / CadQuery required")
+@pytest.mark.parametrize("reduction_fails", [False, True])
+def test_dense_open_surface_uses_reviewed_reduction_before_analytic_fit(
+        tmp_path, monkeypatch, reduction_fails):
+    import trimesh
+
+    side = 102  # 20,402 faces: just over the candidate face budget below.
+    x, y = np.meshgrid(np.arange(side), np.arange(side))
+    vertices = np.column_stack((x.ravel(), y.ravel(), np.zeros(side * side)))
+    faces = []
+    for row in range(side - 1):
+        for column in range(side - 1):
+            lower_left = row * side + column
+            lower_right = lower_left + 1
+            upper_left = lower_left + side
+            upper_right = upper_left + 1
+            faces.extend(((lower_left, lower_right, upper_left),
+                          (lower_right, upper_right, upper_left)))
+    mesh = trimesh.Trimesh(vertices=vertices, faces=np.asarray(faces), process=False)
+    raw = mesh.export(file_type="ply")
+    monkeypatch.setattr(general_reconstruction, "_OPEN_SURFACE_CANDIDATE_FACE_LIMIT", 20_000)
+    monkeypatch.setattr(general_reconstruction, "_TESSELLATED_STEP_FACE_THRESHOLD", 1)
+
+    coarse_xy = np.asarray([[x, y] for y in (0.0, 50.0, 100.0)
+                            for x in (0.0, 50.0, 100.0)])
+    coarse_vertices = np.column_stack((coarse_xy, np.zeros(len(coarse_xy))))
+    coarse_faces = []
+    for row in range(2):
+        for column in range(2):
+            lower_left = row * 3 + column
+            coarse_faces.extend(((lower_left, lower_left + 1, lower_left + 3),
+                                 (lower_left + 1, lower_left + 4, lower_left + 3)))
+    reduced = {"vertices": coarse_vertices, "faces": np.asarray(coarse_faces),
+               "deviation": {"max_mm": 0.01, "rms_mm": 0.005,
+                             "allowed_deviation_mm": 0.25,
+                             "sampling_spacing_mm": 1.0}}
+    prepare_calls = []
+
+    def reviewed_reduction(source_vertices, source_faces, *, max_faces, **kwargs):
+        prepare_calls.append((len(source_vertices), len(source_faces), max_faces))
+        if reduction_fails:
+            raise ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
+        return reduced
+
+    from scan2cad_recovery import scan_cleaning
+    monkeypatch.setattr(scan_cleaning, "prepare_reviewed_mesh", reviewed_reduction)
+
+    result = general_reconstruction.prepare_open_surface_draft(
+        raw, "ply", 1.0, tmp_path / "dense-open-surface"
+    )
+
+    expected_prepare_calls = [(len(vertices), len(faces), 20_000)]
+    if reduction_fails:
+        expected_prepare_calls.append((len(vertices), len(faces), 40_000))
+    assert prepare_calls == expected_prepare_calls
+    if reduction_fails:
+        assert result["validation"]["source_geometry_preserved"] is True
+        assert result["validation"]["simplification_fallback"]["reason"] == "SIMPLIFICATION_DEVIATION_TOO_HIGH"
+        assert result["surface_representation"] == "HYBRID_ANALYTIC_PLANAR_PATCHES"
+    else:
+        assert result["validation"]["source_geometry_preserved"] is False
+        assert result["validation"]["planar_patch_aggregation"]["patch_count"] == 1
+        assert result["validation"]["unknown_regions"]
+        assert result["validation"]["solid_count"] == 0
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE / CadQuery required")
+def test_source_preserved_non_coplanar_scan_keeps_local_planar_fits(tmp_path, monkeypatch):
+    import trimesh
+    from scan2cad_recovery import scan_cleaning
+
+    side = 102
+    x, y = np.meshgrid(np.arange(side), np.arange(side))
+    vertices = np.column_stack((x.ravel(), y.ravel(), np.zeros(side * side)))
+    faces = []
+    for row in range(side - 1):
+        for column in range(side - 1):
+            lower_left = row * side + column
+            lower_right = lower_left + 1
+            upper_left = lower_left + side
+            upper_right = upper_left + 1
+            faces.extend(((lower_left, lower_right, upper_left),
+                          (lower_right, upper_right, upper_left)))
+
+    def vertical_index(z_index, y_index):
+        if z_index == 0:
+            return y_index * side
+        return side * side + (z_index - 1) * side + y_index
+
+    vertical_vertices = np.asarray(
+        [[0, y_index, z_index]
+         for z_index in range(1, side)
+         for y_index in range(side)],
+        dtype=np.float64,
+    )
+    vertices = np.vstack((vertices, vertical_vertices))
+    for z_index in range(side - 1):
+        for y_index in range(side - 1):
+            lower_left = vertical_index(z_index, y_index)
+            lower_right = vertical_index(z_index, y_index + 1)
+            upper_left = vertical_index(z_index + 1, y_index)
+            upper_right = vertical_index(z_index + 1, y_index + 1)
+            faces.extend(((lower_left, lower_right, upper_left),
+                          (lower_right, upper_right, upper_left)))
+
+    mesh = trimesh.Trimesh(vertices=vertices, faces=np.asarray(faces), process=False)
+    assert len(mesh.faces) > 40_000
+    raw = mesh.export(file_type="ply")
+    monkeypatch.setattr(general_reconstruction, "_OPEN_SURFACE_CANDIDATE_FACE_LIMIT", 25_000)
+    monkeypatch.setattr(general_reconstruction, "_TESSELLATED_STEP_FACE_THRESHOLD", 1)
+
+    def refuse_reduction(*_args, **_kwargs):
+        raise ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
+
+    monkeypatch.setattr(scan_cleaning, "prepare_reviewed_mesh", refuse_reduction)
+
+    result = general_reconstruction.prepare_open_surface_draft(
+        raw, "ply", 1.0, tmp_path / "non-coplanar-open-surface"
+    )
+
+    assert result["validation"]["source_geometry_preserved"] is True
+    assert result["surface_representation"] == "HYBRID_ANALYTIC_PLANAR_PATCHES"
+    assert result["planar_patch_aggregation"]["patch_count"] >= 2
+    assert result["validation"]["solid_count"] == 0
+    assert result["unknown_regions"]
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE / CadQuery required")
+@pytest.mark.parametrize("invalid_best_effort", [False, True])
+def test_over_budget_best_effort_is_saved_as_review_only_candidate(
+        tmp_path, monkeypatch, invalid_best_effort):
+    import trimesh
+    from scan2cad_recovery.mesh_quality_budget import FaceBudgetExhausted
+
+    side = 102
+    x, y = np.meshgrid(np.arange(side), np.arange(side))
+    vertices = np.column_stack((x.ravel(), y.ravel(), np.zeros(side * side)))
+    faces = []
+    for row in range(side - 1):
+        for column in range(side - 1):
+            lower_left = row * side + column
+            lower_right = lower_left + 1
+            upper_left = lower_left + side
+            upper_right = upper_left + 1
+            faces.extend(((lower_left, lower_right, upper_left),
+                          (lower_right, upper_right, upper_left)))
+    mesh = trimesh.Trimesh(vertices=vertices, faces=np.asarray(faces), process=False)
+    raw = mesh.export(file_type="ply")
+    monkeypatch.setattr(general_reconstruction, "_OPEN_SURFACE_CANDIDATE_FACE_LIMIT", 20_000)
+    monkeypatch.setattr(general_reconstruction, "_TESSELLATED_STEP_FACE_THRESHOLD", 1)
+
+    coarse_xy = np.asarray([[x, y] for y in (0.0, 50.0, 100.0)
+                            for x in (0.0, 50.0, 100.0)])
+    coarse_vertices = np.column_stack((coarse_xy, np.zeros(len(coarse_xy))))
+    coarse_faces = np.asarray([
+        (0, 1, 3), (1, 4, 3), (1, 2, 4), (2, 5, 4),
+        (3, 4, 6), (4, 7, 6), (4, 5, 7), (5, 8, 7),
+    ])
+    best_effort = {
+        "vertices": coarse_vertices,
+        "faces": coarse_faces,
+        "deviation": {
+            "max_mm": 0.8,
+            "rms_mm": 0.2,
+            "allowed_deviation_mm": 0.25,
+            "sampling_spacing_mm": 1.0,
+            "within_limit": False,
+        },
+        "face_budget": {"initial": 10_000, "used": len(coarse_faces),
+                        "maximum": 20_000, "refinements": 2},
+    }
+    if invalid_best_effort:
+        best_effort["faces"] = coarse_faces.copy()
+        best_effort["faces"][0, 0] = len(coarse_vertices)
+
+    def exhausted_reduction(*args, **kwargs):
+        raise FaceBudgetExhausted(
+            20_000, best_effort=best_effort, refinements=2
+        )
+
+    monkeypatch.setattr(
+        general_reconstruction, "prepare_with_adaptive_face_budget", exhausted_reduction
+    )
+
+    result = general_reconstruction.prepare_open_surface_draft(
+        raw, "ply", 1.0, tmp_path / "review-only-best-effort"
+    )
+
+    validation = result["validation"]
+    if invalid_best_effort:
+        assert validation["source_geometry_preserved"] is True
+        assert validation["simplification_fallback"]["reason"] == "SIMPLIFICATION_DEVIATION_TOO_HIGH"
+        assert result.get("review_only_candidate") is None
+    else:
+        assert validation["source_geometry_preserved"] is True
+        assert validation["simplification_face_budget"]["candidate_face_count"] == len(faces)
+        assert validation["simplification_deviation"] is None
+        assert validation["simplification_quality_review"]["status"] == "REVIEW_REQUIRED"
+        assert validation["simplification_fallback"]["status"] == "SOURCE_PRESERVED"
+        preview = result["review_only_candidate"]
+        assert preview["status"] == "REVIEW_ONLY_CANDIDATE"
+        assert preview["export_allowed"] is False
+        assert (tmp_path / "review-only-best-effort" / preview["file"]).is_file()
+        assert preview["face_count"] == len(coarse_faces)
+        assert preview["deviation"]["within_limit"] is False
+    assert validation["unknown_regions"]
+    assert validation["solid_count"] == 0
+    assert raw == mesh.export(file_type="ply")
+
+
+@pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE / CadQuery required")
+def test_general_arbitrary_worker_refuses_implicit_bounding_box(tmp_path):
+    from scan2cad_recovery.cad_worker import BuildError, build_general_arbitrary
+
+    output = tmp_path / "implicit_placeholder"
+    with pytest.raises(BuildError, match="GENERAL_ARBITRARY_REQUIRES_EXPLICIT_CAD_IR"):
+        build_general_arbitrary({"point_count": 1000}, output)
+    assert not output.exists()
 
 
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE is required for STEP reconstruction")
@@ -90,6 +326,9 @@ def test_primitive_detection_finds_plane_independent_of_world_orientation():
     detected = np.asarray(result["planar_faces"][0]["normal"])
     assert abs(float(detected @ normal)) == pytest.approx(1.0, abs=1e-8)
     assert result["planar_faces"][0]["face_count"] == 2
+    assert result["planar_faces"][0]["fit_residual_rms_mm"] == pytest.approx(0.0, abs=1e-12)
+    assert result["planar_faces"][0]["confidence"] == 1.0
+    assert result["planar_faces"][0]["confidence_basis"] == "ONE_MINUS_RMS_RESIDUAL_OVER_FIT_TOLERANCE"
 
 
 def test_primitive_detection_keeps_disconnected_parallel_planes_separate():
@@ -266,8 +505,41 @@ def test_cli_general_arbitrary_scan(tmp_path):
     assert (out / "model.cad.json").is_file()
 
 
+def test_cli_smart_gpu_reports_open_surface_without_solid_metrics(
+    tmp_path, capsys, monkeypatch
+):
+    source = tmp_path / "open_scan.stl"
+    source.write_bytes(b"test scan")
+    output = tmp_path / "open_surface_candidate"
+
+    class OpenSurfaceEngine:
+        def process_and_reconstruct(self, input_path, output_dir, *, scale_mm):
+            output_dir.mkdir(parents=True, exist_ok=True)
+            (output_dir / "model.step").write_bytes(b"validated open surface STEP")
+            return {"status": "OPEN_SURFACE_DRAFT"}
+
+    monkeypatch.setattr(smart_cad_engine, "SmartGPUEngine", OpenSurfaceEngine)
+
+    result = cli_main([
+        str(source),
+        "--output", str(output),
+        "--scale-mm-per-source-unit", "1.0",
+        "--confirm-scale",
+        "--confirm-cad",
+        "--smart-gpu",
+    ])
+
+    assert result == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "OPEN_SURFACE_DRAFT"
+    assert payload["solid_status"] is None
+    assert payload["volume_mm3"] is None
+    assert payload["metrology"] is None
+    assert (output / "model.step").is_file()
+
+
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE / CadQuery required")
-def test_api_arbitrary_object_e2e(fixture_client):
+def test_api_bbox_only_arbitrary_build_is_refused(fixture_client):
     if not FANDISK.is_file():
         pytest.skip("Fandisk scan fixture not downloaded")
 
@@ -321,8 +593,9 @@ def test_api_arbitrary_object_e2e(fixture_client):
     assert "bbox_y" in proposal["parameters"]
     assert "bbox_z" in proposal["parameters"]
     assert "point_count" in proposal["parameters"]
+    assert type(proposal["parameters"]["point_count"]) is int
 
-    # 6. Build General CAD B-Rep Solid Candidate
+    # Bounding-box extents are not enough information to build arbitrary CAD.
     build_resp = client.post(
         f"/api/v1/projects/{pid}/cad/build/general",
         json={
@@ -333,16 +606,12 @@ def test_api_arbitrary_object_e2e(fixture_client):
             **proposal["parameters"],
         },
     )
-    assert build_resp.status_code == 201, build_resp.text
-    cand = build_resp.json()
-    assert "model.step" in cand["artifacts"]
-    assert "model.stl" in cand["artifacts"]
-    assert cand["validation"]["status"] in ("VALID", "INSUFFICIENT_DATA")
-
-    # 7. Verify step download
-    dl_resp = client.get(cand["artifacts"]["model.step"]["url"])
-    assert dl_resp.status_code == 200
-    assert len(dl_resp.content) > 10_000
+    assert build_resp.status_code == 422, build_resp.text
+    error_payload = build_resp.json()
+    assert "detail" in error_payload, error_payload
+    detail = error_payload["detail"]
+    assert detail["code"] == "GENERAL_ARBITRARY_REQUIRES_SCAN_RECONSTRUCTION"
+    assert "rozměrů obálky" in detail["message"]
 
 
 def test_face_component_count_does_not_require_optional_networkx(monkeypatch):

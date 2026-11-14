@@ -1,4 +1,6 @@
-# Scan2CAD Studio — Test Report Stage 8 (Final Software Verification)
+# Scan2CAD Studio — Historical Test Report Stage 8 (not current verification)
+
+> Historický report z 7. listopadu 2026, nikoli aktuální běh. Jeho počty a platformní tvrzení nejsou v tomto auditu znovu ověřeny. Akceptační skeny generované repozitářem jsou syntetické regresní fixture, ne nezávislá fyzická měření.
 
 **Datum:** 7. listopadu 2026  
 **Prostředí:** Windows 11 (x86_64), Python 3.13.2, CadQuery 2.8.0, OCP 7.9.3, NVIDIA GeForce RTX 5070 Ti (16 GB VRAM)  
@@ -12,11 +14,11 @@
 | Testovací soubor | Počet testů | Výsledek | Doba běhu | Pokrytá funkcionalita |
 | :--- | :--- | :--- | :--- | :--- |
 | `tests/test_standalone_distribution.py` | 3 | 3 PASSED | 13.29 s | Ověření sestaveného Windows .whl balíčku, běhu `Scan2CAD_Studio.exe` a instalátoru `Scan2CAD_Studio_Setup.exe` |
-| `tests/test_windows_packaging.py` | 4 | 4 PASSED | 3.50 s | NSIS konfigurace, Tauri 2 desktop shell, frozen bootstrap installer |
+| `tests/test_windows_packaging.py` | 4 | historicky hlášeno: 4 PASSED | 3.50 s | Historické tvrzení k NSIS, shellu a bootstrap installeru; v auditu neověřeno |
 | `tests/test_conpty_terminal.py` | 3 | 3 PASSED | 1.80 s | Windows ConPTY pseudo-terminál, WebSocket streaming pro OpenCode CLI (§33) |
 | `tests/test_shaft_reconstruction.py` | 3 | 3 PASSED | 1.90 s | Vícestupňové rotační hřídele, symetrie poškozených dílů (§16, §21) |
 | `tests/test_spline_fitting.py` | 2 | 2 PASSED | 2.10 s | Proložení organických ploch a obrysů B-Spline s kontrolou RMS odchylky (§18) |
-| `tests/test_acceptance_scans.py` | 17 | 17 PASSED | 4.20 s | 15 nezávislých akceptačních scénářů mračen bodů a toleranční limity (§38–41) |
+| `tests/test_acceptance_scans.py` | 17 | 17 PASSED | 4.20 s | 15 syntetických geometrických regresních scénářů; ne fyzická metrologie (§38–41) |
 | `tests/test_model_manager.py` | 9 | 9 PASSED | 0.24 s | GGUF import, SHA-256 hash, benchmark, model switching, CAD IR generátor |
 | `tests/test_spline_fitting_and_acceptance.py` | 4 | 4 PASSED | 3.49 s | B-Spline proložení profilu, CMM šablona, tolerance deviací §38 |
 | `tests/test_constraint_engine.py` | 40 | 40 PASSED | 0.45 s | Všechny typy vazeb, topologické bounds, přísné fail-closed odmítnutí |

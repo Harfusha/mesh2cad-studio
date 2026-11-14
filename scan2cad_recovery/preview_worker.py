@@ -7,10 +7,14 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from pathlib import Path
+import tempfile
 import numpy as np
-from .importers import load_scan,ScanError
+from .importers import load_scan,ScanError,MAX_BYTES
 from .frame_registration import transform_points,verify_document,RegistrationError
+from .path_policy import open_confined,resolve_approved_path,verify_open_handle
+from .upload_guard import validate_scan_signature
 
 MAX_PREVIEW_MESH_VERTICES=1_000_000
 
@@ -66,14 +70,61 @@ def main(argv=None):
     ap.add_argument('--max-points',type=int,required=True)
     ap.add_argument('--output',type=Path,required=True)
     ap.add_argument('--registration',type=Path)
+    ap.add_argument('--workspace-root',type=Path,required=True)
     args=ap.parse_args(argv)
     try:
-        registration=json.loads(args.registration.read_text(encoding='utf-8')) if args.registration else None
-        result=preview(args.source,args.kind,args.scale,args.max_points,registration)
+        workspace=args.workspace_root.resolve(strict=True)
+        if not workspace.is_dir() or resolve_approved_path(workspace,[workspace],must_exist=True) is None:
+            raise ValueError('UNAPPROVED_WORKER_WORKSPACE')
+        if resolve_approved_path(args.source,[workspace],must_exist=True) is None:
+            raise ValueError('UNAPPROVED_WORKER_SOURCE')
+        if args.registration and resolve_approved_path(args.registration,[workspace],must_exist=True) is None:
+            raise ValueError('UNAPPROVED_WORKER_REGISTRATION')
+        if resolve_approved_path(args.output,[workspace],must_exist=False) is None:
+            raise ValueError('UNAPPROVED_WORKER_OUTPUT')
+        if args.registration:
+            fd=open_confined(args.registration,workspace,os.O_RDONLY)
+            with os.fdopen(fd,'rb') as registration_file:
+                if os.fstat(registration_file.fileno()).st_size>1_000_000:
+                    raise ValueError('REGISTRATION_SIZE_LIMIT')
+                registration=json.loads(registration_file.read(1_000_001).decode('utf-8'))
+        else:
+            registration=None
+        source_fd=open_confined(args.source,workspace,os.O_RDONLY)
+        staged_source=None
+        try:
+            with os.fdopen(source_fd,'rb') as source_stream:
+                if os.fstat(source_stream.fileno()).st_size>MAX_BYTES:raise ScanError('FILE_SIZE_LIMIT')
+                staged_fd,staged_name=tempfile.mkstemp(prefix='.worker-preview-',suffix='.'+args.kind,dir=workspace)
+                staged_source=Path(staged_name)
+                try:
+                    verify_open_handle(staged_fd,workspace)
+                    with os.fdopen(staged_fd,'wb') as staged_stream:
+                        copied=0
+                        while True:
+                            chunk=source_stream.read(1024*1024)
+                            if not chunk:break
+                            copied+=len(chunk)
+                            if copied>MAX_BYTES:raise ScanError('FILE_SIZE_LIMIT')
+                            staged_stream.write(chunk)
+                except Exception:
+                    try:os.close(staged_fd)
+                    except OSError:pass
+                    raise
+            validate_scan_signature(staged_source,args.kind)
+            result=preview(staged_source,args.kind,args.scale,args.max_points,registration)
+        finally:
+            if staged_source is not None:staged_source.unlink(missing_ok=True)
     except (ValueError,ScanError,TypeError,OSError,RegistrationError) as exc:
         print(json.dumps({'status':'REFUSED','reason':str(exc)}))
         return 2
-    args.output.write_text(json.dumps(result,sort_keys=True,allow_nan=False,separators=(',',':'))+'\n')
+    try:
+        output_fd=open_confined(args.output,workspace,os.O_WRONLY|os.O_CREAT|os.O_EXCL)
+        with os.fdopen(output_fd,'w',encoding='utf-8',newline='\n') as output_stream:
+            output_stream.write(json.dumps(result,sort_keys=True,allow_nan=False,separators=(',',':'))+'\n')
+    except OSError as exc:
+        print(json.dumps({'status':'REFUSED','reason':str(exc)}))
+        return 2
     print(json.dumps({'status':'PREVIEW_ONLY','points':result['display_point_count']}))
     return 0
 

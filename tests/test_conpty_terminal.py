@@ -36,8 +36,8 @@ def test_conpty_session_lifecycle():
 def test_terminal_websocket_unauthorized(tmp_path):
     ws_dir = tmp_path / "ws"
     token = "conpty-test-token-" + ("X" * 40)
-    app = create_app(ws_dir, token)
-    client = TestClient(app)
+    app = create_app(ws_dir, token, enable_terminal=True)
+    client = TestClient(app, base_url="http://127.0.0.1")
 
     with pytest.raises(Exception):
         with client.websocket_connect("/api/v1/terminal/ws?token=bad-token") as ws:
@@ -47,11 +47,11 @@ def test_terminal_websocket_unauthorized(tmp_path):
 def test_terminal_websocket_roundtrip(tmp_path):
     ws_dir = tmp_path / "ws"
     token = "conpty-test-token-" + ("Y" * 40)
-    app = create_app(ws_dir, token)
-    client = TestClient(app)
+    app = create_app(ws_dir, token, enable_terminal=True)
+    client = TestClient(app, base_url="http://127.0.0.1")
     client.cookies.set("scan2cad_session", token)
 
-    with client.websocket_connect("/api/v1/terminal/ws") as ws:
+    with client.websocket_connect("ws://127.0.0.1/api/v1/terminal/ws", headers={"origin": "http://127.0.0.1"}) as ws:
         # Resize message
         ws.send_text('{"resize": {"cols": 100, "rows": 30}}')
         # Command
@@ -69,3 +69,59 @@ def test_terminal_websocket_roundtrip(tmp_path):
             except Exception:
                 break
         assert found is True, "Expected terminal handshake or echo output over WebSocket"
+
+
+def test_terminal_websocket_disabled_by_default(tmp_path):
+    token = "conpty-test-token-" + ("Z" * 40)
+    client = TestClient(create_app(tmp_path / "ws-disabled", token), base_url="http://127.0.0.1")
+    client.cookies.set("scan2cad_session", token)
+    with pytest.raises(Exception):
+        with client.websocket_connect("/api/v1/terminal/ws"):
+            pass
+
+
+def test_terminal_websocket_rejects_foreign_origin(tmp_path):
+    token = "conpty-test-token-" + ("O" * 40)
+    client = TestClient(create_app(tmp_path / "ws-origin", token, enable_terminal=True), base_url="http://127.0.0.1")
+    client.cookies.set("scan2cad_session", token)
+    with pytest.raises(Exception):
+        with client.websocket_connect(
+            "ws://127.0.0.1/api/v1/terminal/ws", headers={"origin": "http://attacker.test"}
+        ):
+            pass
+
+
+def test_terminal_websocket_rejects_foreign_host_with_matching_origin(tmp_path, monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+
+    token = "conpty-test-token-" + ("H" * 40)
+    client = TestClient(create_app(tmp_path / "ws-host", token, enable_terminal=True), base_url="http://127.0.0.1")
+    client.cookies.set("scan2cad_session", token)
+
+    def fail_if_started(*_args, **_kwargs):
+        raise AssertionError("foreign Host must be rejected before terminal startup")
+
+    monkeypatch.setattr(ConPTYSession, "start", fail_if_started)
+    with pytest.raises(WebSocketDisconnect) as closed:
+        with client.websocket_connect(
+            "/api/v1/terminal/ws",
+            headers={"host": "attacker.test", "origin": "http://attacker.test"},
+        ):
+            pass
+    assert closed.value.code == 1008
+    assert closed.value.reason == "HOST_DENIED"
+
+
+def test_terminal_websocket_requires_origin_for_cookie_auth(tmp_path):
+    from starlette.websockets import WebSocketDisconnect
+
+    token = "conpty-test-token-" + ("M" * 40)
+    client = TestClient(create_app(tmp_path / "ws-missing-origin", token, enable_terminal=True), base_url="http://127.0.0.1")
+    client.cookies.set("scan2cad_session", token)
+
+    with pytest.raises(WebSocketDisconnect) as closed:
+        with client.websocket_connect("ws://127.0.0.1/api/v1/terminal/ws"):
+            pass
+
+    assert closed.value.code == 1008
+    assert closed.value.reason == "ORIGIN_REQUIRED"

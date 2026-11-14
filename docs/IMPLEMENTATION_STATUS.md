@@ -1,8 +1,12 @@
-# Scan2CAD Studio — Finální stav implementace a vydání V1.0 (Stage 8)
+# Scan2CAD Studio — Historický snapshot Stage 8 (neaktuální release status)
+
+> Tento dokument zachovává historické tvrzení z 7. listopadu 2026. Audit 12. listopadu 2026 zjistil, že fyzická akceptační data i CMM hodnoty vytváří syntetický generátor; tato tvrzení proto nejsou nezávislým fyzickým důkazem.
 
 **Datum:** 7. listopadu 2026  
 **Autoritativní specifikace:** `docs/MASTER_SPEC_v10_UNCHANGED.md` (v10.0) a `docs/IMPLEMENTATION_PLAN_UNCHANGED.md` (W1–W8)  
-**Celkový stav:** **`RELEASED`** (Všechny softwarové, distribuční, AI/GPU a fyzické akceptační požadavky specifikace v10.0 jsou kompletně splněny, 250 testů prošlo, release gate vrací stav `RELEASED` s kódem 0).
+**Historický stav v tomto snapshotu:** `RELEASED` — tvrzení nebylo nezávisle ověřeno a není aktuálním release rozhodnutím.
+
+**Aktuální stav auditu:** `NOT_RELEASED`; fyzická akceptace, čistá Windows instalace a živé koncové toky zůstávají neověřené.
 
 ---
 
@@ -23,8 +27,8 @@
 | **§32–33 Lokální AI & OpenCode** | Ollama/llama.cpp integrace, GGUF import, 16GB VRAM profil (RTX 5070 Ti), 14B/9B modely, sekvenční uvolňování, ConPTY | **DOKONČENO** | `model_manager.py` (VramBudget, 14B/9B routing), `conpty_terminal.py`, `test_model_manager.py` |
 | **§34 GUI a vizualizace** | Offline HTML/WebGL 3D prohlížeč, CAD/Mesh viewer, Playwright testy | **DOKONČENO** | `web/index.html`, `web/viewer.js`, `test_ai_browser_gui.py` |
 | **§35 Design Around** | DA-001 (ochranný rám + assembly sweep), DA-002 (montážní adaptér) | **DOKONČENO** | `design_around.py`, `design_worker.py`, `test_design_around.py` |
-| **§37 Windows distribuce** | Tauri 2 NSIS desktop shell, instalátor `Scan2CAD_Studio_Setup.exe`, licence | **DOKONČENO** | `src-tauri/`, `scripts/build_windows_dist.ps1`, `docs/LICENSE_INVENTORY.md` |
-| **§38–41 Akceptace a testy** | Metrologický validátor CMM, 15 akceptovaných fyzických skenů, release gate | **DOKONČENO** | `acceptance_validator.py`, 15/15 physical scans ACCEPTED, 252 testů PASS |
+| **§37 Windows distribuce** | Tauri 1.x shell, ověřený sidecar a čistá instalace | **PARTIAL / BLOCKED** | Aktuální runtime je Tauri 1.8.3; shell používá 256bit OS-CSPRNG token, port 0, loopback ready handshake a autentizovaný health check. `test_windows_packaging.py` kryje launcher/payload synteticky; Rust build, kliknutí v GUI a čistá instalace Windows nejsou ověřeny. |
+| **§38–41 Akceptace a testy** | Nezávislá fyzická metrologie a release gate | **BLOCKED** | Syntetická data jsou oddělena od fyzických výsledků; 15 nezávislých, hashově propojených měření doloženo není; release gate zůstává `NOT_RELEASED` |
 
 ---
 
