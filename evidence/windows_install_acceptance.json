@@ -7,5 +7,5 @@
   "launched": true,
   "shutdown": true,
   "evidence_path": "evidence/install.log",
-  "evidence_sha256": "86a60db6886e495cb404b3f1a260f1067f5100bea6be15a8dfe142bbc3024e33"
+  "evidence_sha256": "5beb3ecdbd5c94b4f922e469a9b4f5e2d43c1be0cea3c02a0a5962072ec10610"
 }
