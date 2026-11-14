@@ -1568,6 +1568,7 @@ def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path)
             wait_for_browser_condition(page,'document.querySelectorAll("#asset-list option").length >= 4')
             page.locator('#asset-list').select_option(assets[0]['asset_id'])
             wait_for_browser_condition(page,"document.querySelector('#wizard-stat-name').textContent.includes('asset-a.ply')")
+            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
             page.locator('#scan-cleaning-panel > summary').click()
             page.locator('#cleaning-kind').select_option('region')
             page.locator('#clean-region-rectangle').click()
@@ -1584,11 +1585,13 @@ def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path)
 
             page.locator('#asset-list').select_option(assets[1]['asset_id'])
             wait_for_browser_condition(page,"document.querySelector('#wizard-stat-name').textContent.includes('asset-b.ply')")
+            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
             assert page.locator('#clean-region-strokes li').count()==0
             assert page.locator('#clean-region-undo').is_disabled()
 
             page.locator('#asset-list').select_option(assets[0]['asset_id'])
             wait_for_browser_condition(page,"document.querySelector('#wizard-stat-name').textContent.includes('asset-a.ply')")
+            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
             assert page.locator('#clean-region-strokes li').count()==asset_a_count
             assert page.locator('#clean-region-undo').is_enabled()
             page.locator('#clean-region-undo').click()

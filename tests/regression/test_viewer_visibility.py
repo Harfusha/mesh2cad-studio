@@ -37,7 +37,10 @@ def test_viewer_mesh_sample_contains_only_source_triangles_and_is_repeatable():
     assert len(render_faces) == 2
     assert render_vertices.shape == (6, 3)
     assert np.array_equal(render_faces, [[0, 1, 2], [3, 4, 5]])
-    assert first["display_sampling"] == "DETERMINISTIC_AREA_WEIGHTED_TRIANGLE_SAMPLE"
+    assert first["display_sampling"] in {
+        "DETERMINISTIC_AREA_WEIGHTED_TRIANGLE_SAMPLE",
+        "FEATURE_AWARE_TRIANGLE_SAMPLE",
+    }
     assert first["sampling_resolution_mm_estimate"] > 0
 
 

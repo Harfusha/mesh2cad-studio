@@ -1649,6 +1649,7 @@ async function showCandidateResult(recDoc, reportMessage) {
  state.candidate=recDoc;
  if(recDoc.candidate_id)renderCandidate(recDoc);
  if(recDoc.artifacts)showDownloads(recDoc.artifacts);
+ renderWizardDownloads(recDoc);
  await refreshCandidates();
  if ($('chk-ransac')) $('chk-ransac').className = recDoc.primitives||recDoc.primitives_detected_count!=null?'done':'';
  if ($('chk-sdf')) $('chk-sdf').className = recDoc.candidate_id?'done':'';
