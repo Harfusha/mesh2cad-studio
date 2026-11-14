@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 
 import numpy as np
@@ -110,6 +111,58 @@ def _neighbor_grid(grid, *, operation):
     return result
 
 
+def _compute_rle(indices: np.ndarray) -> list[list[int]]:
+    if len(indices) == 0:
+        return []
+    sorted_idx = np.sort(indices)
+    diffs = np.diff(sorted_idx)
+    break_points = np.flatnonzero(diffs > 1)
+    starts = np.insert(break_points + 1, 0, 0)
+    ends = np.append(break_points, len(sorted_idx) - 1)
+    runs = []
+    for s, e in zip(starts, ends):
+        runs.append([int(sorted_idx[s]), int(sorted_idx[e] - sorted_idx[s] + 1)])
+    return runs
+
+
+def _project_vertices(points, projection, rotation, translation):
+    count = len(points)
+    uv = np.full((count, 2), np.nan, dtype=np.float64)
+    camera = (rotation @ points.T).T + translation
+    projected = (projection @ np.column_stack((points, np.ones(count))).T).T
+    denominator = projected[:, 2]
+    good = (np.isfinite(camera).all(axis=1) & np.isfinite(projected).all(axis=1)
+            & (camera[:, 2] > 1e-9) & (np.abs(denominator) > 1e-12))
+    rows = np.flatnonzero(good)
+    if len(rows):
+        uv[rows] = projected[rows, :2] / denominator[rows, None]
+    return uv
+
+
+def _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, tolerance, vis_cells=None, points=None):
+    vis_idx = candidate_indices[visible]
+    if len(vis_idx) <= 1:
+        return np.zeros(len(vis_idx), dtype=bool)
+
+    # 1. Exact duplicate faces by vertex index (vectorized O(N log N) via numpy unique)
+    sorted_faces = np.sort(triangles[vis_idx], axis=1)
+    _, inv, counts = np.unique(sorted_faces, axis=0, return_inverse=True, return_counts=True)
+    tied_mask = counts[inv] > 1
+
+    # 2. Duplicate faces by quantized 3D coordinates (if different vertex indices but identical geometry)
+    if points is not None and not np.all(tied_mask):
+        untied_locs = np.flatnonzero(~tied_mask)
+        untied_faces = vis_idx[untied_locs]
+        quantized_tri_pts = np.round(points[triangles[untied_faces]] * 1e4).astype(np.int64)
+        quantized_sorted = np.sort(quantized_tri_pts, axis=1)
+        flat_keys = quantized_sorted.reshape(len(untied_faces), 9)
+        _, q_inv, q_counts = np.unique(flat_keys, axis=0, return_inverse=True, return_counts=True)
+        q_dup = q_counts[q_inv] > 1
+        tied_mask[untied_locs[q_dup]] = True
+
+    return tied_mask
+
+
 def _annotation_polygon(annotation):
     from .photo_annotations import validate_photo_annotation
 
@@ -146,8 +199,10 @@ def propose_photo_region_projection(
     )
     if not isinstance(annotations, (list, tuple)) or len(annotations) > _MAX_ANNOTATIONS:
         raise ValueError("INVALID_PHOTO_PROJECTION_ANNOTATIONS")
-    if (pose.get("status") != "READY_FOR_REVIEW"
-            or float(pose["confidence"]) < _MIN_CONFIDENCE):
+    if (pose.get("status") not in ("READY_FOR_REVIEW", "READY")
+            or float(pose.get("confidence", 0.0)) < _MIN_CONFIDENCE
+            or pose.get("status") == "NEEDS_POSE_REVIEW"
+            or pose.get("user_confirmed") is False):
         return {
             "status": "NEEDS_POSE_REVIEW",
             "regions": [],
@@ -159,6 +214,7 @@ def propose_photo_region_projection(
     normalized_annotations = [
         (annotation, *_annotation_polygon(annotation)) for annotation in annotations
     ]
+    vertex_uv = _project_vertices(points, projection, rotation, translation)
     face_uv, depth, projectable = _project_face_centroids(
         points, triangles, projection, rotation, translation,
     )
@@ -190,23 +246,37 @@ def propose_photo_region_projection(
 
     regions = []
     for annotation, region_type, polygon in normalized_annotations:
-        inside = in_image & _inside_polygon(face_uv, polygon)
+        c_in = in_image & _inside_polygon(face_uv, polygon)
+        v0_in = _inside_polygon(vertex_uv[triangles[:, 0]], polygon)
+        v1_in = _inside_polygon(vertex_uv[triangles[:, 1]], polygon)
+        v2_in = _inside_polygon(vertex_uv[triangles[:, 2]], polygon)
+        v_in_count = v0_in.astype(int) + v1_in.astype(int) + v2_in.astype(int)
+        inside = in_image & (c_in | (v_in_count >= 2))
         candidate_indices = np.flatnonzero(inside)
         candidate_cells = cell[candidate_indices]
         nearest = z_min_neighborhood[candidate_cells]
         tolerance = np.maximum(1e-4, nearest * 1e-4)
         visible = depth[candidate_indices] <= nearest + tolerance
-        tied = visible & (visible_count_neighborhood[candidate_cells] > 1)
-        occluded = ~visible
-        safe_indices = candidate_indices[visible & ~tied]
-        uncertain_indices = candidate_indices[tied]
-        hidden_indices = candidate_indices[occluded]
+
+        vis_indices = candidate_indices[visible]
+        vis_tol = tolerance[visible]
+        vis_cells = candidate_cells[visible]
+        tied_submask = _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, vis_tol, vis_cells=vis_cells, points=points)
+        safe_indices = vis_indices[~tied_submask]
+        uncertain_indices = vis_indices[tied_submask]
+        hidden_indices = candidate_indices[~visible]
+
+        rle = _compute_rle(safe_indices)
+        mask_digest = hashlib.sha256(np.asarray(safe_indices, dtype=np.int64).tobytes()).hexdigest()
         regions.append({
             "annotation_id": annotation.get("annotation_id"),
             "region_type": region_type,
             "visible_face_indices": safe_indices[:_MAX_OUTPUT_FACES_PER_REGION].tolist(),
             "visible_face_count": int(len(safe_indices)),
             "visible_indices_truncated": len(safe_indices) > _MAX_OUTPUT_FACES_PER_REGION,
+            "mask_rle": rle,
+            "mask_sha256": mask_digest,
+            "total_mesh_faces": len(faces),
             "ambiguous_face_indices": uncertain_indices[:_MAX_OUTPUT_FACES_PER_REGION].tolist(),
             "ambiguous_face_count": int(len(uncertain_indices)),
             "occluded_face_indices": hidden_indices[:_MAX_OUTPUT_FACES_PER_REGION].tolist(),
@@ -216,7 +286,7 @@ def propose_photo_region_projection(
             "confidence": float(pose["confidence"]),
             "visibility_method": "COARSE_FACE_CENTROID_DEPTH_GRID",
             "visibility_is_approximate": True,
-            "coverage_status": "OBSERVED_FACE_CENTROIDS_ONLY",
+            "coverage_status": "OBSERVED_FACE_CENTROIDS_AND_VERTICES",
             "unobserved_polygon_area_is_unknown": True,
         })
     return {

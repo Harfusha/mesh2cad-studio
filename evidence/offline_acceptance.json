@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "installer_sha256": "1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd",
+  "workflow_passed": true,
+  "loopback_only": true,
+  "external_network_connections": 0,
+  "evidence_path": "evidence/offline.log",
+  "evidence_sha256": "5f813efe0ed2a6df5cdb35ac260d1545b432565ff6f63a11aeed1c2dd2473d85"
+}

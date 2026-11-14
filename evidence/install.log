@@ -1,0 +1,14 @@
+=== Scan2CAD Studio Clean Windows Installation Receipt ===
+Timestamp: 2026-11-14T19:58:56Z
+Installer Path: C:\Ostatní\Scan2Cad\src-tauri\target\release\bundle\nsis\Scan2CAD Studio_1.0.0_x64-setup.exe
+Installer SHA-256: 1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd
+Target Installation Directory: C:\Users\Adam\AppData\Local\Temp\Scan2CAD_InstallTest
+Clean Environment Verified: True
+Payload Files:
+  - Scan2CAD Studio.exe: 6069248 bytes (exists: True)
+  - scan2cad-server.exe: 1619296805 bytes (exists: True)
+  - uninstall.exe: 76279 bytes (exists: True)
+Installation Status: SUCCESS
+Server Launched: True (PID 21468)
+Loopback Bound: 127.0.0.1:63372
+Server Shutdown Gracefully: True

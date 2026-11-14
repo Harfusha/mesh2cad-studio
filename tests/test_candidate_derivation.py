@@ -88,7 +88,7 @@ def test_derived_source_http_auth_revision_and_reconstruction_guard(tmp_path, mo
     token = 'derived-test-' + 'x' * 32
     url = f"/api/v1/projects/{project}/cad/candidates/{candidate['candidate_id']}/derived-source"
     headers = {'Authorization': f'Bearer {token}'}
-    with TestClient(create_app(tmp_path, token=token)) as client:
+    with TestClient(create_app(tmp_path, token=token), base_url='http://127.0.0.1') as client:
         assert client.post(url, json={'expected_revision': candidate['revision']}).status_code == 401
         assert client.post(url, json={'expected_revision': candidate['revision'] - 1}, headers=headers).status_code == 409
         response = client.post(url, json={'expected_revision': candidate['revision']}, headers=headers)

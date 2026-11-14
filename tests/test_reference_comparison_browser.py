@@ -10,7 +10,7 @@ import pytest
 import trimesh
 from PIL import Image
 
-from conftest import ROOT, find_chrome
+from conftest import ROOT, find_chrome, wait_for_browser_condition
 
 
 def test_reference_comparison_in_browser(tmp_path):
@@ -38,7 +38,7 @@ def test_reference_comparison_in_browser(tmp_path):
                     break
             except httpx.TransportError:
                 pass
-            time.sleep(.1)
+            time.sleep(0.1)
         else:
             pytest.fail('server did not start')
         with playwright.sync_playwright() as pw:
@@ -47,7 +47,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.goto(base + '/studio/')
             assert page.locator('#reference-compare').is_hidden()
             page.locator('#wizard-file-input').set_input_files(str(mesh))
-            page.wait_for_function("document.querySelector('#wizard-step-2').style.display!=='none'")
+            wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
             page.locator('#wizard-reference-photo-input').set_input_files([str(p) for p in photos])
             page.locator('#reference-compare').wait_for(state='visible')
             page.locator('#reference-compare > summary').click()
@@ -56,22 +56,22 @@ def test_reference_comparison_in_browser(tmp_path):
             buttons.nth(1).click()
             selected = page.locator('#reference-compare-image')
             assert selected.get_attribute('alt') == 'Referenční fotka: rear.jpg'
-            page.wait_for_function("document.querySelector('#reference-compare-image').naturalWidth === 80")
+            wait_for_browser_condition(page, "document.querySelector('#reference-compare-image').naturalWidth === 80")
             canvas = page.locator('#photo-annotation-canvas')
-            page.wait_for_function("document.querySelector('#photo-annotation-canvas').width > 0")
+            wait_for_browser_condition(page, "document.querySelector('#photo-annotation-canvas').width > 0")
             bounds = canvas.bounding_box()
-            for x, y in ((.2, .2), (.8, .2), (.8, .8), (.2, .8)):
+            for x, y in ((0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)):
                 canvas.click(position={'x': bounds['width'] * x, 'y': bounds['height'] * y})
             page.locator('#photo-annotation-type').select_option('target_part')
             page.locator('#photo-annotation-note').fill('Svislý díl')
             page.locator('#photo-annotation-save').click()
-            page.wait_for_function("document.querySelector('#photo-annotation-status').textContent.includes('geometrie se nezměnila')")
+            wait_for_browser_condition(page, "document.querySelector('#photo-annotation-status').textContent.includes('geometrie se nezměnila')")
             assert 'Díl k zachování: Svislý díl' in page.locator('#photo-annotation-list').text_content()
             assert page.locator('#scan-viewport').is_visible()
             page.reload()
             page.locator('#wizard-saved-projects > summary').click()
             page.locator('#wizard-project-select').select_option(index=1)
-            page.wait_for_function("document.querySelector('#wizard-scan-select').options.length > 1")
+            wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 1")
             page.locator('#wizard-scan-select').select_option(index=1)
             page.locator('#wizard-open-scan').click()
             page.locator('#reference-compare').wait_for(state='visible')

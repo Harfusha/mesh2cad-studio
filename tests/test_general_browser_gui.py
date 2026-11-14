@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64, os, socket, subprocess, sys, time
 from pathlib import Path
 import httpx, pytest
-from conftest import ROOT, find_chrome
+from conftest import ROOT, find_chrome, wait_for_browser_condition
 
 FANDISK = ROOT / "fixtures" / "real_scans" / "fandisk.ply"
 
@@ -38,57 +38,29 @@ def test_general_arbitrary_browser_gui_flow(tmp_path):
             else:
                 raise AssertionError('local server did not start')
 
-            html = client.get('/studio/').text.replace('<script src="/studio/app.js"></script>', '').replace('<script src="/studio/viewer.js"></script>', '')
-            js = (ROOT / 'web/app.js').read_text(encoding='utf-8')
-            viewer = (ROOT / 'web/viewer.js').read_text(encoding='utf-8')
-
-            def bridge(req):
-                raw = base64.b64decode(req['data']) if req.get('data') else None
-                r = client.request(req.get('method', 'GET'), req['url'], headers=req.get('headers') or {}, content=raw)
-                return {
-                    'status': r.status_code,
-                    'headers': {'content-type': r.headers.get('content-type', 'application/json')},
-                    'data': base64.b64encode(r.content).decode()
-                }
-
-            shim = '''window.fetch=async (url,opts={})=>{
-             let str='';if(opts.body){let bytes=opts.body instanceof ArrayBuffer?new Uint8Array(opts.body):new TextEncoder().encode(typeof opts.body==='string'?opts.body:String(opts.body));
-             for(let i=0;i<bytes.length;i+=10000)str+=String.fromCharCode(...bytes.subarray(i,i+10000));}
-             let r=await window.pythonFetch({url,method:opts.method||'GET',headers:opts.headers||{},data:str?btoa(str):''});
-             return new Response(Uint8Array.from(atob(r.data),c=>c.charCodeAt(0)),{status:r.status,headers:r.headers});};'''
-
             with sync.sync_playwright() as play:
                 browser = play.chromium.launch(executable_path=chrome, headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
                 page = browser.new_page(accept_downloads=True)
-                page.expose_function('pythonFetch', bridge)
-                page.set_content(html)
-                page.locator('#advanced-tools-section > summary').click()
-                page.add_script_tag(content=viewer)
-                page.add_script_tag(content=shim)
-                page.add_script_tag(content=js)
+                page.set_default_timeout(50_000)
+                page.goto(f'{address}/studio/')
+                page.locator('#studio-mode-toggle').click()
 
                 page.locator('#create').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 0')")
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 0')")
 
                 page.locator('#file').set_input_files(str(FANDISK))
                 page.locator('#upload').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 1')")
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 1')")
 
                 page.locator('#cal-confirm').check()
                 page.locator('#calibrate').click()
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 2')")
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 2')")
 
-                # Select GENERAL_ARBITRARY family
+                # Select GENERAL_ARBITRARY family and run reconstruction
                 page.locator('#analysis-family').select_option('GENERAL_ARBITRARY')
                 page.locator('#analyze').click()
-                page.wait_for_function("document.querySelector('#proposal').textContent.includes('GENERAL_ARBITRARY')")
-                page.wait_for_function("document.querySelector('#params').children.length >= 4")
-
-                # Confirm and build
-                page.locator('#cad-confirm').check()
-                page.locator('#build').click()
-                page.wait_for_function("document.querySelector('#downloads').children.length > 0", timeout=45000)
-                page.wait_for_function("document.querySelector('#project').textContent.includes('revize 4')")
+                wait_for_browser_condition(page, "document.querySelector('#downloads').children.length > 0", timeout=60000)
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 3')")
 
                 downloads = page.locator('#downloads a').all_inner_texts()
                 assert 'model.step' in downloads

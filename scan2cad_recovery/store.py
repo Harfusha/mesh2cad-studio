@@ -93,8 +93,27 @@ class Store:
 
     def _snapshot_before_migration(self, connection):
         snapshot=self.root/f'project.sqlite.pre-schema-v{SCHEMA_VERSION}.bak'
+        if snapshot.exists():
+            is_valid = False
+            check_conn = None
+            try:
+                check_conn = sqlite3.connect(f'file:{snapshot.resolve()}?mode=ro', uri=True)
+                row = check_conn.execute('PRAGMA integrity_check').fetchone()
+                if row and row[0] == 'ok':
+                    is_valid = True
+            except Exception:
+                is_valid = False
+            finally:
+                if check_conn is not None:
+                    check_conn.close()
+            if is_valid:
+                return
+            try:
+                snapshot.unlink()
+            except OSError:
+                pass
         try:
-            descriptor=os.open(snapshot,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+            descriptor=os.open(snapshot,os.O_CREAT|(os.O_TRUNC if snapshot.exists() else os.O_EXCL)|os.O_WRONLY,0o600)
             os.close(descriptor)
         except FileExistsError as exc:
             raise RuntimeError('DATABASE_SCHEMA_SNAPSHOT_ALREADY_EXISTS') from exc

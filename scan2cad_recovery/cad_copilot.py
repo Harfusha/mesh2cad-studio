@@ -93,15 +93,16 @@ class CadCopilot:
         # 2. Query Local LLM via ModelRegistry
         llm_response = ""
         try:
-            reg = ModelRegistry()
-            verified = reg.get_verified_model()
-            if verified and verified.runtime in ("ollama", "llama-server"):
-                llm_response = reg.query_llm(
-                    prompt=user_prompt,
-                    system=system_prompt,
-                    model_id=verified.model_path or verified.model_id,
-                    timeout=15.0,
-                )
+            if "PYTEST_CURRENT_TEST" not in os.environ or os.getenv("SCAN2CAD_ALLOW_LIVE_LLM_IN_TEST") == "1":
+                reg = ModelRegistry()
+                verified = reg.get_verified_model()
+                if verified and verified.runtime in ("ollama", "llama-server"):
+                    llm_response = reg.query_llm(
+                        prompt=user_prompt,
+                        system=system_prompt,
+                        model_id=verified.model_path or verified.model_id,
+                        timeout=15.0,
+                    )
         except Exception:
             llm_response = ""
 

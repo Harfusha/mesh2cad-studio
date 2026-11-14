@@ -257,7 +257,7 @@ def test_api_constraint_endpoints(tmp_path):
     ws = tmp_path / "workspace"
     tok = "a" * 32
     app = create_app(ws, token=tok)
-    client = TestClient(app, headers={"Authorization": f"Bearer {tok}"})
+    client = TestClient(app, base_url="http://127.0.0.1", headers={"Authorization": f"Bearer {tok}"})
 
     # 1. Create project
     r_proj = client.post("/api/v1/projects", json={"name": "Constraint Project"})
@@ -544,7 +544,7 @@ def test_api_cad_ir_corrupted_fails_closed(tmp_path):
     ws = tmp_path / "ws_corrupt"
     tok = "b" * 32
     app = create_app(ws, token=tok)
-    client = TestClient(app, headers={"Authorization": f"Bearer {tok}"})
+    client = TestClient(app, base_url="http://127.0.0.1", headers={"Authorization": f"Bearer {tok}"})
     store = Store(ws)
 
     r_p = client.post("/api/v1/projects", json={"name": "Corrupt CAD Project"})

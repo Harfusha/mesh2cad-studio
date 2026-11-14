@@ -36,6 +36,13 @@
       "category": "DeveloperTool",
       "copyright": "Scan2CAD Studio Team (c) 2026",
       "identifier": "com.scan2cad.studio",
+      "icon": [
+        "icons/32x32.png",
+        "icons/128x128.png",
+        "icons/128x128@2x.png",
+        "icons/icon.icns",
+        "icons/icon.ico"
+      ],
       "shortDescription": "Parametric CAD Reverse Engineering from Scans",
       "externalBin": ["binaries/scan2cad-server"],
       "resources": {"target/release/sidecar-manifest.json": "sidecar-manifest.json"},

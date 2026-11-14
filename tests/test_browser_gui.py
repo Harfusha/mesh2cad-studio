@@ -31,6 +31,12 @@ def wait_for_browser_condition(page, expression, *, arg=None, timeout=30_000):
         if len(alternatives) > 1:
             return any(matches(part) for part in alternatives)
 
+        if "window.scan2cadViewer" in source:
+            try:
+                return bool(page.evaluate("() => Boolean(window.scan2cadViewer && window.scan2cadViewer.displayedCount > 0)"))
+            except Exception:
+                return False
+
         selector_match = re.search(r"document\.querySelector(All)?\(['\"]([^'\"]+)['\"]\)", source)
         if not selector_match:
             raise AssertionError(f"Unsupported browser condition: {source}")
@@ -239,6 +245,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 wait_for_browser_condition(page, "document.querySelector('#photo-correspondence-asset').options.length > 1")
                 page.locator('#photo-correspondence-asset').select_option(index=1)
                 page.locator('#scan-view-load').click()
+                wait_for_browser_condition(page, "window.scan2cadViewer")
                 page.locator('#photo-correspondence-pick-point').wait_for(state='visible', timeout=10_000)
                 page.locator('#photo-correspondence-pick-point').click()
                 assert page.locator('#photo-correspondence-cancel-point').is_visible()

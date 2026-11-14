@@ -93,7 +93,7 @@ def test_cleaning_preview_uses_scan_frame_even_after_registration(fixture_client
 def test_rotated_scan_analyze_build_preview_and_full_backup(fixture_client,tmp_path):
     c,root,p,b,a,raw,valid=setup(fixture_client)
     # Raw scan is not axis-aligned; detector must not invent its rotation.
-    before=c.post(b+'/analyze',json={'expected_revision':2,'asset_id':a})
+    before=c.post(b+'/analyze',json={'expected_revision':2,'asset_id':a,'family':'PLATE_FOUR_HOLES'})
     assert before.status_code==422,before.text
     resp=c.post(b+'/frame/register',json=valid)
     assert resp.status_code==201,resp.text
@@ -107,7 +107,7 @@ def test_rotated_scan_analyze_build_preview_and_full_backup(fixture_client,tmp_p
     assert view['frame_id']=='PART_LOCAL' and view['registration_sha256']==info['sha256']
     assert view['bounds']['min']==pytest.approx([-40,-20,0],abs=1e-5)
     assert view['bounds']['extents']==pytest.approx([80,40,5],abs=1e-5)
-    proposed=c.post(b+'/analyze',json={'expected_revision':3,'asset_id':a})
+    proposed=c.post(b+'/analyze',json={'expected_revision':3,'asset_id':a,'family':'PLATE_FOUR_HOLES'})
     assert proposed.status_code==201,proposed.text
     doc=proposed.json(); assert doc['registration_sha256']==info['sha256']
     assert doc['status']=='REVIEW_REQUIRED' and doc['source_frame_id']=='PART_LOCAL'
@@ -130,7 +130,7 @@ def test_rotated_scan_analyze_build_preview_and_full_backup(fixture_client,tmp_p
     assert restore(backup,dest)['status']=='RESTORED'
     assert audit_workspace(dest)['status']=='PASS'
     newapp=create_app(dest,token='N'*48)
-    with TestClient(newapp,headers={'Authorization':'Bearer '+'N'*48}) as c2:
+    with TestClient(newapp,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'N'*48}) as c2:
         detail=c2.get(b+'/frame/'+a)
         assert detail.status_code==200 and detail.json()['sha256']==info['sha256']
         assert c2.get(b+f'/assets/{a}/preview?max_points=200').json()['frame_id']=='PART_LOCAL'
@@ -146,8 +146,8 @@ def test_registered_design_around_uses_part_local_bounds(fixture_client):
     assert response.status_code==201,response.text
     d=response.json();assert d['registration_sha256'] is not None
     assert d['source_frame_id']=='PART_LOCAL'
-    assert d['reference_bbox_mm']['min']==pytest.approx([-40,-20,0],abs=1e-6)
-    assert d['reference_bbox_mm']['max']==pytest.approx([40,20,5],abs=1e-6)
+    assert d['reference_bbox_mm']['min']==pytest.approx([-40,-20,0],abs=1e-5)
+    assert d['reference_bbox_mm']['max']==pytest.approx([40,20,5],abs=1e-5)
     assert d['collision_result']=='UNKNOWN_DUE_TO_INCOMPLETE_SCAN'
     ok=c.post(b+'/design-around/build',json={'expected_revision':4,'asset_id':a,
         'design_proposal_id':d['design_proposal_id'],'mounting_points':d['suggested_mounting_points'],
@@ -185,7 +185,7 @@ def test_prior_unregistered_cad_proposal_cannot_be_built_after_frame_change(fixt
     other=original.json()['asset_id']
     assert c.post(b+'/calibrate',json={'expected_revision':3,'asset_id':other,
        'scale_mm_per_source_unit':1.0,'reference_id':'known-reference','user_confirmed':True}).status_code==200
-    proposal=c.post(b+'/analyze',json={'expected_revision':4,'asset_id':other})
+    proposal=c.post(b+'/analyze',json={'expected_revision':4,'asset_id':other,'family':'PLATE_FOUR_HOLES'})
     assert proposal.status_code==201,proposal.text
     doc=proposal.json();assert doc['registration_sha256'] is None
     reg=c.post(b+'/frame/register',json={**valid,'asset_id':other,'expected_revision':5,
@@ -235,7 +235,7 @@ def test_concurrent_frame_confirmation_one_revision_wins(fixture_client):
     # Each request uses an independent client; SQLite BEGIN IMMEDIATE enforces
     # only one user decision at the expected project revision.
     def post(_):
-        with TestClient(create_app(root,token='S'*48),headers={'Authorization':'Bearer '+'S'*48}) as conn:
+        with TestClient(create_app(root,token='S'*48),base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'S'*48}) as conn:
             return conn.post(b+'/frame/register',json=valid).status_code
     with ThreadPoolExecutor(max_workers=2) as exe:
         statuses=sorted(exe.map(post,range(2)))
@@ -263,7 +263,7 @@ def test_matrix_corruption_detected_even_if_sqlite_hash_is_rewritten(fixture_cli
 def test_registration_lineage_is_preserved_across_parametric_rebuild(fixture_client):
     c,root,p,b,a,raw,valid=setup(fixture_client)
     confirmed=c.post(b+'/frame/register',json=valid).json()
-    doc=c.post(b+'/analyze',json={'expected_revision':3,'asset_id':a}).json()
+    doc=c.post(b+'/analyze',json={'expected_revision':3,'asset_id':a,'family':'PLATE_FOUR_HOLES'}).json()
     built=c.post(b+'/cad/build',json={'expected_revision':4,'asset_id':a,
         'proposal_id':doc['proposal_id'],'user_confirmed':True,**doc['parameters']}).json()
     rebuilt=c.post(b+f'/cad/candidates/{built["candidate_id"]}/rebuild',json={

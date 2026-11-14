@@ -331,5 +331,138 @@ def test_token_and_context_budget():
     assert sig_c.parameters["max_tokens"].default in (-1, 16384) or sig_c.parameters["max_tokens"].default >= 16384
 
 
+def test_t3_07_strict_routing_no_stealth_switch(monkeypatch):
+    """S2C-307 / T3-07: Querying specific model_id must not route to different online runtime."""
+    import json
+    import urllib.request
+    from scan2cad_recovery.model_manager import ModelRegistry
+
+    reg = ModelRegistry()
+    llama_called = []
+    ollama_called = []
+
+    # Mock llama-server online
+    monkeypatch.setattr(reg, "probe_llama_server", lambda *args, **kwargs: {"online": True, "status": "ok"})
+    srv = reg.models.get("qwen2.5-coder-7b-gguf-cuda")
+    class MockLlamaServer:
+        def query_completion(self, prompt, **kwargs):
+            llama_called.append(prompt)
+            return "llama-response"
+        def probe_model_identity(self, **kwargs):
+            return {"online": True, "verified": True, "model_id": "qwen2.5-coder-7b-gguf-cuda"}
+    monkeypatch.setattr("scan2cad_recovery.model_manager.get_llama_server", lambda root=None: MockLlamaServer())
+
+    # Mock Ollama online
+    monkeypatch.setattr(reg, "probe_ollama", lambda *args, **kwargs: {"online": True, "version": "0.5.0"})
+
+    class MockOllamaResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return json.dumps({"response": "ollama-response"}).encode("utf-8")
+
+    def mock_urlopen(req, *args, **kwargs):
+        ollama_called.append(req.full_url)
+        return MockOllamaResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", mock_urlopen)
+
+    # 1. Query Ollama model specifically -> must go to Ollama, NOT llama-server
+    meta = reg.query_llm_with_metadata("test prompt", model_id="qwen2.5-coder:7b", allow_fallback=False)
+    assert meta["provider"] == "ollama"
+    assert meta["response"] == "ollama-response"
+    assert meta["fallback_used"] is False
+    assert len(llama_called) == 0, "Llama-server must NOT be called when Ollama model was requested"
+    assert len(ollama_called) > 0
+
+    # 2. Query GGUF model -> must go to llama-server, NOT Ollama
+    llama_called.clear()
+    ollama_called.clear()
+    meta_gguf = reg.query_llm_with_metadata("test prompt", model_id="qwen2.5-coder-7b-gguf-cuda", allow_fallback=False)
+    assert meta_gguf["provider"] == "llama.cpp"
+    assert meta_gguf["response"] == "llama-response"
+    assert meta_gguf["fallback_used"] is False
+    assert len(llama_called) == 1
+    assert len(ollama_called) == 0
+
+    # 3. When target runtime is offline and allow_fallback=False -> fail-closed
+    monkeypatch.setattr(reg, "probe_ollama", lambda *args, **kwargs: {"online": False})
+    meta_offline = reg.query_llm_with_metadata("test prompt", model_id="qwen2.5-coder:7b", allow_fallback=False)
+    assert meta_offline["response"] == ""
+    assert meta_offline["error"] is not None
+    assert meta_offline["fallback_used"] is False
+
+    # 4. When allow_fallback=True -> fallback allowed and explicit in metadata
+    meta_fallback = reg.query_llm_with_metadata("test prompt", model_id="qwen2.5-coder:7b", allow_fallback=True)
+    assert meta_fallback["response"] == "llama-response"
+    assert meta_fallback["provider"] == "llama.cpp"
+    assert meta_fallback["fallback_used"] is True
+
+
+def test_t3_08_runtime_identity_handshake(monkeypatch):
+    """S2C-308 / T3-08: Health alone does not verify model identity."""
+    from scan2cad_recovery.model_manager import ModelRegistry
+
+    reg = ModelRegistry()
+    # Mock llama-server online, but hosting mistral-7b
+    monkeypatch.setattr(reg, "probe_llama_server", lambda *args, **kwargs: {"online": True, "status": "ok"})
+    class MockUnverifiedLlamaServer:
+        host = "127.0.0.1"
+        port = 8080
+        def probe_health(self, **kwargs):
+            return {"online": True, "status": "ok"}
+        def probe_model_identity(self, **kwargs):
+            return {"online": True, "verified": True, "model_id": "mistral-7b-instruct.gguf"}
+
+    monkeypatch.setattr("scan2cad_recovery.model_manager.get_llama_server", lambda root=None: MockUnverifiedLlamaServer())
+    monkeypatch.setattr(reg, "probe_ollama", lambda *args, **kwargs: {"online": False})
+
+    # Should NOT claim qwen2.5-coder-7b-gguf-cuda!
+    verified = reg.get_verified_model()
+    assert verified.model_id != "qwen2.5-coder-7b-gguf-cuda"
+    assert verified.model_id == "deterministic-rule-engine"
+
+    # Endpoint ref reports actual model identity
+    ref = reg.get_endpoint_ref("qwen2.5-coder-7b-gguf-cuda")
+    assert ref.model_id == "mistral-7b-instruct.gguf"
+    assert ref.health_status == "HEALTHY"
+
+
+def test_t3_09_llamacpp_actual_benchmark(monkeypatch):
+    """S2C-309 / T3-09: Llama.cpp benchmark performs actual execution or reports error correctly."""
+    from scan2cad_recovery.model_manager import ModelRegistry
+
+    reg = ModelRegistry()
+    monkeypatch.setattr(reg, "probe_llama_server", lambda *args, **kwargs: {"online": True, "status": "ok"})
+    class MockBenchmarkServer:
+        def query_completion(self, prompt, **kwargs):
+            return "Reconstructed sleeve cylinder inner 6 outer 15 height 16"
+
+    monkeypatch.setattr("scan2cad_recovery.model_manager.get_llama_server", lambda root=None: MockBenchmarkServer())
+
+    # Online benchmark -> measured == True with real latency and token stats
+    bench = reg.benchmark_model("qwen2.5-coder-7b-gguf-cuda")
+    assert bench["measured"] is True
+    assert bench["success"] is True
+    assert bench["latency_ms"] is not None
+    assert bench["tokens_out"] > 0
+    assert bench["tokens_per_second"] is not None
+    assert bench["error_kind"] is None
+
+    # Offline benchmark
+    monkeypatch.setattr(reg, "probe_llama_server", lambda *args, **kwargs: {"online": False})
+    bench_offline = reg.benchmark_model("qwen2.5-coder-7b-gguf-cuda")
+    assert bench_offline["measured"] is False
+    assert bench_offline["success"] is False
+    assert bench_offline["error_kind"] == "RUNTIME_UNAVAILABLE"
+
+    # Rule fallback benchmark
+    bench_rule = reg.benchmark_model("deterministic-rule-engine")
+    assert bench_rule["measured"] is False
+    assert bench_rule["error_kind"] == "NON_LLM_RUNTIME"
+
+
 
 

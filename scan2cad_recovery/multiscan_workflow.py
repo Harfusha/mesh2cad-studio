@@ -1146,14 +1146,17 @@ def confirm_multiscan(store, project_id: str, workflow_id: str, expected_revisio
         if mesh_representation is None:
             points, point_sampling = _balanced_multiscan_points(rows, payload["transforms"])
             point_sampling["source_asset_ids"] = asset_ids
+            coord_mag = float(np.max(np.abs(points))) if points.size else 0.0
+            use_double = any(row["points"].dtype == np.float64 for row in rows) or (coord_mag >= 1e4)
             write_binary_ply(
                 staged,
-                np.asarray(points, dtype=np.float32),
+                np.asarray(points, dtype=np.float64 if use_double else np.float32),
                 comments=[
                     "Scan2CAD merged observed point samples; unknown surfaces not filled.",
                     "representation=SAMPLED_POINT_CLOUD",
                     "sampling_provenance=" + json.dumps(point_sampling, sort_keys=True),
                 ],
+                double_precision=use_double,
             )
             counts = _validate_staged_multiscan_ply(staged)
             mesh_representation = "SAMPLED_POINT_CLOUD"

@@ -33,31 +33,55 @@ class WorkerCapabilityProfile:
     name: str
     process_tree_isolated: bool
     memory_limit_enforced: bool
-    cpu_thread_limit_enforced: bool
+    cpu_thread_limit_enforced: bool = False
+    library_thread_hint: bool = True
+    os_cpu_quota_enforced: bool = False
+    affinity_enforced: bool = False
+    hard_memory_limit: bool = False
+    job_tree_guard: bool = False
+    cpu_thread_limit_mode: Literal["HARD_ENFORCED", "SOFT_HINT_ONLY", "UNSUPPORTED"] = "SOFT_HINT_ONLY"
 
 
 def worker_capability_profile(platform_name: str | None = None) -> WorkerCapabilityProfile:
-    """Report guarantees provided by the worker runner on this platform."""
+    """Report guarantees provided by the worker runner on this platform (§29, S2C-310)."""
     platform_name = platform_name or sys.platform
     if platform_name == "win32":
         return WorkerCapabilityProfile(
             name="windows-job-object",
             process_tree_isolated=True,
             memory_limit_enforced=True,
-            cpu_thread_limit_enforced=True,
+            cpu_thread_limit_enforced=False,
+            library_thread_hint=True,
+            os_cpu_quota_enforced=False,
+            affinity_enforced=False,
+            hard_memory_limit=True,
+            job_tree_guard=True,
+            cpu_thread_limit_mode="SOFT_HINT_ONLY",
         )
     if platform_name.startswith(("linux", "darwin", "freebsd")):
         return WorkerCapabilityProfile(
             name="posix-process-group",
             process_tree_isolated=True,
             memory_limit_enforced=False,
-            cpu_thread_limit_enforced=True,
+            cpu_thread_limit_enforced=False,
+            library_thread_hint=True,
+            os_cpu_quota_enforced=False,
+            affinity_enforced=False,
+            hard_memory_limit=False,
+            job_tree_guard=True,
+            cpu_thread_limit_mode="SOFT_HINT_ONLY",
         )
     return WorkerCapabilityProfile(
         name="unsupported",
         process_tree_isolated=False,
         memory_limit_enforced=False,
         cpu_thread_limit_enforced=False,
+        library_thread_hint=False,
+        os_cpu_quota_enforced=False,
+        affinity_enforced=False,
+        hard_memory_limit=False,
+        job_tree_guard=False,
+        cpu_thread_limit_mode="UNSUPPORTED",
     )
 
 
@@ -455,7 +479,7 @@ class ActiveJob:
         """Start subprocess without blocking."""
         self.manifest.validate_resource_policy()
         capabilities = worker_capability_profile()
-        if not capabilities.process_tree_isolated or not capabilities.cpu_thread_limit_enforced:
+        if not capabilities.process_tree_isolated or not (capabilities.cpu_thread_limit_enforced or capabilities.library_thread_hint):
             raise JobExecutionError(
                 "JOB_PROCESS_TREE_GUARD_UNAVAILABLE",
                 exit_code=125,
@@ -463,7 +487,7 @@ class ActiveJob:
             )
         if self.manifest.limits.memory_budget_mb > 0 and not capabilities.memory_limit_enforced:
             raise JobExecutionError(
-                "JOB_MEMORY_GUARD_UNAVAILABLE",
+                "UNSUPPORTED_PLATFORM_GUARD: JOB_MEMORY_GUARD_UNAVAILABLE",
                 exit_code=125,
                 logs=f"{capabilities.name} cannot enforce the requested memory limit",
             )

@@ -93,7 +93,7 @@ def test_mcp_attaches_photo_as_project_reference_without_changing_scan_assets(
 
 def test_browser_api_uploads_lists_and_serves_reference_photo_without_scale_calibration(tmp_path: Path):
     token = "reference-photo-test-" + "A" * 40
-    client = TestClient(create_app(tmp_path / "workspace", token))
+    client = TestClient(create_app(tmp_path / "workspace", token), base_url="http://127.0.0.1")
     headers = {"Authorization": f"Bearer {token}"}
     project = client.post("/api/v1/projects", json={"name": "Photo reference"}, headers=headers).json()
     photo = tmp_path / "front.jpg"
@@ -117,7 +117,7 @@ def test_browser_api_uploads_lists_and_serves_reference_photo_without_scale_cali
 
 def test_browser_api_rejects_non_image_even_with_supported_filename(tmp_path: Path):
     token = "reference-photo-test-" + "B" * 40
-    client = TestClient(create_app(tmp_path / "workspace", token))
+    client = TestClient(create_app(tmp_path / "workspace", token), base_url="http://127.0.0.1")
     headers = {"Authorization": f"Bearer {token}"}
     project = client.post("/api/v1/projects", json={"name": "Bad photo"}, headers=headers).json()
 
@@ -131,7 +131,7 @@ def test_browser_api_rejects_non_image_even_with_supported_filename(tmp_path: Pa
 
 def test_browser_api_photo_retry_is_idempotent_even_with_old_revision(tmp_path: Path):
     token = "reference-photo-test-" + "C" * 40
-    client = TestClient(create_app(tmp_path / "workspace", token))
+    client = TestClient(create_app(tmp_path / "workspace", token), base_url="http://127.0.0.1")
     headers = {"Authorization": f"Bearer {token}"}
     project = client.post("/api/v1/projects", json={"name": "Stale photo"}, headers=headers).json()
     photo = tmp_path / "rear.jpg"

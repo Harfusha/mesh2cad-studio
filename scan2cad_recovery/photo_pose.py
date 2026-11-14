@@ -222,6 +222,8 @@ def estimate_camera_pose(correspondences, *, image_width: int, image_height: int
         "nullspace_gap": nullspace_gap,
         "condition_number": condition_number,
         "review_reasons": reasons,
+        "needs_user_confirmation": True,
+        "user_confirmed": False,
         "geometry_changed": False,
         "limitations": [
             "Odhad vychází jen z ručně spárovaných bodů.",

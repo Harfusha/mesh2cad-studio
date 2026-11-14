@@ -205,7 +205,7 @@ def test_mesh_design_reference_envelope_uses_exact_vertices_not_random_samples(t
     raw=cube.export(file_type='stl')
     root=tmp_path/'mesh-workspace'
     app=create_app(root,token='M'*48)
-    with TestClient(app,headers={'Authorization':'Bearer '+'M'*48}) as c:
+    with TestClient(app, base_url="http://127.0.0.1", headers={'Authorization': 'Bearer ' + 'M' * 48}) as c:
         created=c.post('/api/v1/projects',json={'name':'Mesh exact extents'}).json()
         base=f'/api/v1/projects/{created["id"]}'
         upload=c.post(base+'/upload?expected_revision=0&filename=cube.stl',content=raw)

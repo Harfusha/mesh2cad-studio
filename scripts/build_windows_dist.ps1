@@ -1,11 +1,30 @@
-# Scan2CAD Studio — Tauri 1.x NSIS Release Build Script (§37)
+﻿# Scan2CAD Studio — Tauri 1.x NSIS Release Build Script (§37)
 param (
     [string]$PythonExe = "",
     [string]$OutputDir = "./dist/windows"
 )
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"
 Write-Host "=== Scan2CAD Studio v1.0 Windows Packaging Pipeline ===" -ForegroundColor Cyan
+
+if (-not $env:RUSTUP_HOME -and $env:USERPROFILE) {
+    $foundRustup = Get-ChildItem -Path $env:USERPROFILE -Filter ".rustup" -Directory -Recurse -Depth 5 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+    if ($foundRustup) { $env:RUSTUP_HOME = $foundRustup }
+}
+if (-not $env:CARGO_HOME -and $env:USERPROFILE) {
+    $foundCargo = Get-ChildItem -Path $env:USERPROFILE -Filter ".cargo" -Directory -Recurse -Depth 5 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+    if ($foundCargo) { $env:CARGO_HOME = $foundCargo }
+}
+if ($env:CARGO_HOME -and (Test-Path (Join-Path $env:CARGO_HOME "bin"))) {
+    $env:PATH = (Join-Path $env:CARGO_HOME "bin") + ";" + $env:PATH
+}
+if ($env:APPDATA -and (Test-Path (Join-Path $env:APPDATA "npm"))) {
+    $env:PATH = (Join-Path $env:APPDATA "npm") + ";" + $env:PATH
+}
+if (-not (Get-Command uv -ErrorAction SilentlyContinue) -and $env:LOCALAPPDATA) {
+    $uvCandidate = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages") -Filter "uv.exe" -File -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty DirectoryName
+    if ($uvCandidate) { $env:PATH = $uvCandidate + ";" + $env:PATH }
+}
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 . (Join-Path $PSScriptRoot "release_artifact_integrity.ps1")
@@ -54,7 +73,7 @@ if ($targetTriple -ne "x86_64-pc-windows-msvc") { throw "Expected Windows x64 MS
 Write-Host "[2/3] Building Python wheel and Tauri backend sidecar..."
 Push-Location $repoRoot
 try {
-    $outputPath = [System.IO.Path]::GetFullPath($OutputDir, $repoRoot)
+    $outputPath = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($repoRoot, $OutputDir))
     New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
     & $uvCommand.Source sync --locked --python $PythonExe --no-dev --extra release --extra gpu --no-install-project
     if ($LASTEXITCODE -ne 0) { throw "Could not sync the hash-locked Windows release dependencies." }
@@ -67,7 +86,8 @@ try {
     & $buildPython -m build --no-isolation --wheel --outdir $outputPath
     if ($LASTEXITCODE -ne 0) { throw "Python wheel build failed." }
     $webData = "$(Join-Path $repoRoot 'web');web"
-    & $buildPython -m PyInstaller --noconfirm --onefile --paths $repoRoot --add-data $webData --name scan2cad-server scripts/run_cli.py --distpath $outputPath
+    $specPath = Join-Path $repoRoot "scan2cad-server.spec"
+    & $buildPython -m PyInstaller --noconfirm --distpath $outputPath $specPath
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
     $sidecarDir = Join-Path $repoRoot "src-tauri/binaries"
     New-Item -ItemType Directory -Path $sidecarDir -Force | Out-Null
@@ -78,7 +98,7 @@ try {
     $sidecarItem = Get-Item -LiteralPath $sidecarTarget
     if ($sidecarItem.Length -le 0) { throw "Frozen backend sidecar is empty: $sidecarTarget" }
     $sidecarHash = (Get-FileHash -LiteralPath $sidecarTarget -Algorithm SHA256).Hash.ToLowerInvariant()
-    $manifestPath = Join-Path $repoRoot "src-tauri/target/release/sidecar-manifest.json"
+    $manifestPath = Join-Path $repoRoot "src-tauri/resources/sidecar-manifest.json"
     $sidecarManifest = [ordered]@{
         schema_version = 1
         sidecar = [ordered]@{
@@ -94,6 +114,9 @@ try {
     if ($manifestCheck.sidecar.sha256 -ne $sidecarHash -or $manifestCheck.sidecar.size_bytes -ne $sidecarItem.Length) {
         throw "Sidecar payload manifest did not round-trip: $manifestPath"
     }
+    $targetReleaseManifest = Join-Path $repoRoot "src-tauri/target/release/sidecar-manifest.json"
+    New-Item -ItemType Directory -Path (Split-Path -Parent $targetReleaseManifest) -Force | Out-Null
+    Copy-Item -LiteralPath $manifestPath -Destination $targetReleaseManifest -Force
     $dependencySbomPath = Join-Path $outputPath "scan2cad-dependencies.cdx.json"
     & $uvCommand.Source export --locked --no-dev --extra release --extra gpu --python $PythonExe --format cyclonedx1.5 --preview-features sbom-export --output-file $dependencySbomPath *> $null
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $dependencySbomPath -PathType Leaf)) {

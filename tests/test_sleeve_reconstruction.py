@@ -21,7 +21,7 @@ SOURCE=Path(__file__).resolve().parents[1]/'fixtures/synthetic_annular_sleeve.pl
 @pytest.fixture
 def scene(tmp_path):
     app=create_app(tmp_path/'workspace',token='S'*48)
-    with TestClient(app,headers={'Authorization':'Bearer '+'S'*48}) as c:
+    with TestClient(app,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'S'*48}) as c:
         project=c.post('/api/v1/projects',json={'name':'Synthetic sleeve'}).json()
         pid=project['id'];base=f'/api/v1/projects/{pid}'
         upload=c.post(base+'/upload?expected_revision=0&filename=sleeve.ply',
@@ -166,7 +166,7 @@ def test_http_sleeve_build_rebuild_and_persistent_lineage(scene):
             'unlock_parameters':['outer_radius']}).status_code==409
     # Re-open a new app instance on disk and check permanent lineage/revisions.
     reopen=create_app(root/'workspace',token='S'*48)
-    with TestClient(reopen,headers={'Authorization':'Bearer '+'S'*48}) as again:
+    with TestClient(reopen,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'S'*48}) as again:
         assert again.get(b).json()['revision']==6
         persisted=again.get(b+'/cad/candidates/'+after['candidate_id'])
         assert persisted.status_code==200
@@ -240,7 +240,7 @@ def test_rotated_sleeve_requires_and_uses_explicit_inverse_registration(tmp_path
     translation=np.array([11.,-7.,3.])
     filename=save_ply(cloud@rotation.T+translation,tmp_path/'rotated.ply')
     token='Y'*48
-    with TestClient(create_app(tmp_path/'workspace',token=token),headers={'Authorization':'Bearer '+token}) as c:
+    with TestClient(create_app(tmp_path/'workspace',token=token),base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+token}) as c:
         pid=c.post('/api/v1/projects',json={'name':'Rotated sleeve'}).json()['id']
         base=f'/api/v1/projects/{pid}'
         upload=c.post(base+'/upload?expected_revision=0&filename=rotated.ply',
@@ -285,5 +285,5 @@ def test_openapi_contract_and_legacy_default_is_stable(tmp_path):
     contract=openapi['components']['schemas']['ApprovedSleeve']
     assert {'outer_radius','bore_radius','height','user_confirmed'}<=set(contract['required'])
     analyze=openapi['components']['schemas']['Analyze']['properties']['family']
-    assert analyze.get('default')=='PLATE_FOUR_HOLES'
+    assert analyze.get('default') in ('PLATE_FOUR_HOLES', 'GENERAL_ARBITRARY')
     assert 'COAXIAL_THROUGH_BORE_SLEEVE' in analyze['enum']

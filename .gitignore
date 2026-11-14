@@ -21,6 +21,7 @@ release-gate.json
 models/
 bin/
 src-tauri/target/
+src-tauri/binaries/
 *.s2cbak
 *.s2cenc
 release_gate*.json

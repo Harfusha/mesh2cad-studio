@@ -33,7 +33,10 @@ MAGIC_ENC_V2 = b'S2C-WORKSPACE/2-ENC\n'
 ENC_CHUNK_BYTES = 1024 * 1024
 SALT_BYTES = 16
 NONCE_BYTES = 12
-PBKDF2_ITERATIONS = 100_000
+PBKDF2_DEFAULT_ITERATIONS = 250_000
+MIN_PBKDF2_ITERATIONS = 100_000
+MAX_PBKDF2_ITERATIONS = 1_000_000
+PBKDF2_ITERATIONS = PBKDF2_DEFAULT_ITERATIONS
 DB_MEMBER = 'workspace/project.sqlite'
 MANIFEST = 'manifest.json'
 MAX_FILES = 25_000
@@ -50,14 +53,14 @@ class BackupError(ValueError):
     pass
 
 
-def _derive_key(passphrase: str, salt: bytes) -> bytes:
+def _derive_key(passphrase: str, salt: bytes, iterations: int = PBKDF2_DEFAULT_ITERATIONS) -> bytes:
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
     from cryptography.hazmat.primitives import hashes
     kdf = PBKDF2HMAC(
         algorithm=hashes.SHA256(),
         length=32,
         salt=salt,
-        iterations=PBKDF2_ITERATIONS,
+        iterations=iterations,
     )
     return kdf.derive(passphrase.encode('utf-8'))
 
@@ -66,14 +69,14 @@ def _encrypt_zip(zip_bytes: bytes, passphrase: str) -> bytes:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     salt = secrets.token_bytes(SALT_BYTES)
     nonce = secrets.token_bytes(NONCE_BYTES)
-    key = _derive_key(passphrase, salt)
+    key = _derive_key(passphrase, salt, PBKDF2_DEFAULT_ITERATIONS)
     h = hmac.new(key, zip_bytes, hashlib.sha256)
     sig = h.hexdigest()
 
     header_dict = {
         'format': FORMAT_ENC,
         'kdf': 'PBKDF2HMAC-SHA256',
-        'iterations': PBKDF2_ITERATIONS,
+        'iterations': PBKDF2_DEFAULT_ITERATIONS,
         'salt': salt.hex(),
         'nonce': nonce.hex(),
         'signature': sig,
@@ -94,9 +97,9 @@ def _encrypt_zip_file(source: Path, destination: Path, passphrase: str) -> None:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     salt=secrets.token_bytes(SALT_BYTES)
     nonce_prefix=secrets.token_bytes(4)
-    key=_derive_key(passphrase,salt)
+    key=_derive_key(passphrase,salt,PBKDF2_DEFAULT_ITERATIONS)
     header={
-        'format':FORMAT_ENC_V2,'kdf':'PBKDF2HMAC-SHA256','iterations':PBKDF2_ITERATIONS,
+        'format':FORMAT_ENC_V2,'kdf':'PBKDF2HMAC-SHA256','iterations':PBKDF2_DEFAULT_ITERATIONS,
         'salt':salt.hex(),'nonce_prefix':nonce_prefix.hex(),'chunk_size':ENC_CHUNK_BYTES,
     }
     header_raw=json.dumps(header,sort_keys=True,separators=(',',':')).encode('utf-8')
@@ -152,8 +155,11 @@ def _decrypt_zip_v2_file(archive: Path, destination: Path, passphrase: str) -> N
                 raise BackupError('INVALID_ENCRYPTED_HEADER')
             header_raw=_read_exact(src,header_len)
             header=json.loads(header_raw.decode('utf-8'))
-            if (header.get('format')!=FORMAT_ENC_V2 or header.get('kdf')!='PBKDF2HMAC-SHA256' or
-                header.get('iterations')!=PBKDF2_ITERATIONS):
+            iterations=header.get('iterations',100_000)
+            if (not isinstance(iterations,int) or isinstance(iterations,bool) or
+                not (MIN_PBKDF2_ITERATIONS<=iterations<=MAX_PBKDF2_ITERATIONS)):
+                raise BackupError('UNSUPPORTED_ENCRYPTED_FORMAT')
+            if (header.get('format')!=FORMAT_ENC_V2 or header.get('kdf')!='PBKDF2HMAC-SHA256'):
                 raise BackupError('UNSUPPORTED_ENCRYPTED_FORMAT')
             chunk_size=header.get('chunk_size')
             if not isinstance(chunk_size,int) or isinstance(chunk_size,bool) or not (4096<=chunk_size<=4*1024*1024):
@@ -162,7 +168,7 @@ def _decrypt_zip_v2_file(archive: Path, destination: Path, passphrase: str) -> N
             if len(salt)!=SALT_BYTES or len(nonce_prefix)!=4:
                 raise BackupError('INVALID_ENCRYPTED_HEADER')
             header_aad=MAGIC_ENC_V2+header_len.to_bytes(4,'big')+header_raw
-            cipher=AESGCM(_derive_key(passphrase,salt))
+            cipher=AESGCM(_derive_key(passphrase,salt,iterations=iterations))
             total=0;index=0;saw_short=False
             with destination.open('xb') as out:
                 while True:
@@ -244,6 +250,10 @@ def _decrypt_zip(archive_path: Path, passphrase: str) -> bytes:
         
         if header_dict.get('format') != FORMAT_ENC:
             raise BackupError('UNSUPPORTED_ENCRYPTED_FORMAT')
+        iterations = header_dict.get('iterations', 100_000)
+        if (not isinstance(iterations, int) or isinstance(iterations, bool) or
+            not (MIN_PBKDF2_ITERATIONS <= iterations <= MAX_PBKDF2_ITERATIONS)):
+            raise BackupError('UNSUPPORTED_ENCRYPTED_FORMAT')
         
         try:
             salt = bytes.fromhex(header_dict['salt'])
@@ -255,7 +265,7 @@ def _decrypt_zip(archive_path: Path, passphrase: str) -> bytes:
         aad = magic + len_bytes + header_raw
         ciphertext = f.read()
 
-    key = _derive_key(passphrase, salt)
+    key = _derive_key(passphrase, salt, iterations=iterations)
     aesgcm = AESGCM(key)
     try:
         plaintext = aesgcm.decrypt(nonce, ciphertext, aad)
@@ -534,19 +544,48 @@ def restore(archive:Path,destination:Path, passphrase: str | None = None)->dict:
                 'projects':manifest['projects'],'destination':str(destination),'encrypted':False}
 
 
+def resolve_passphrase(args) -> str | None:
+    """Resolve passphrase using precedence: stdin > env > file > CLI argument."""
+    if getattr(args, 'passphrase_stdin', False):
+        line = sys.stdin.readline()
+        if not line and not sys.stdin.isatty():
+            line = sys.stdin.read()
+        return line.rstrip('\r\n')
+    env_var = getattr(args, 'passphrase_env', None)
+    if env_var:
+        val = os.environ.get(env_var)
+        if val is None:
+            raise BackupError(f'PASSPHRASE_ENV_UNSET: {env_var}')
+        return val
+    file_path = getattr(args, 'passphrase_file', None)
+    if file_path:
+        p = Path(file_path)
+        if not p.is_file():
+            raise BackupError(f'PASSPHRASE_FILE_NOT_FOUND: {file_path}')
+        return p.read_text(encoding='utf-8').rstrip('\r\n')
+    if getattr(args, 'passphrase', None) is not None:
+        sys.stderr.write("WARNING: Passing passphrase via CLI argument is insecure; use --passphrase-stdin, --passphrase-env, or --passphrase-file instead.\n")
+        return args.passphrase
+    return None
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description='Scan2CAD local workspace backup (optional AES-256-GCM encryption)')
     subs=parser.add_subparsers(dest='command',required=True)
     for name in ('create','verify','restore'):
         sub=subs.add_parser(name)
         sub.add_argument('--archive',type=Path,required=True)
-        sub.add_argument('--passphrase',type=str,default=None,help='Optional encryption passphrase')
+        sub.add_argument('--passphrase',type=str,default=None,help='Optional encryption passphrase (CLI argument)')
+        sub.add_argument('--passphrase-stdin',action='store_true',help='Read passphrase from standard input')
+        sub.add_argument('--passphrase-env',type=str,default=None,metavar='VAR',help='Environment variable containing passphrase')
+        sub.add_argument('--passphrase-file',type=Path,default=None,metavar='PATH',help='File containing passphrase')
         if name!='verify':sub.add_argument('--data-dir',type=Path,required=True)
     args=parser.parse_args(argv)
     try:
-        result={'create':lambda:create(args.data_dir,args.archive,passphrase=args.passphrase),
-                'verify':lambda:verify(args.archive,passphrase=args.passphrase),
-                'restore':lambda:restore(args.archive,args.data_dir,passphrase=args.passphrase)}[args.command]()
+        passphrase = resolve_passphrase(args)
+        result={'create':lambda:create(args.data_dir,args.archive,passphrase=passphrase),
+                'verify':lambda:verify(args.archive,passphrase=passphrase),
+                'restore':lambda:restore(args.archive,args.data_dir,passphrase=passphrase)}[args.command]()
         print(json.dumps(result,ensure_ascii=False,sort_keys=True))
         return 0
     except (BackupError,OSError,sqlite3.Error) as exc:

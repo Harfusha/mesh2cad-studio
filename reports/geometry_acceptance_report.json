@@ -9,6 +9,11 @@
   "real_scan_acceptance_count": 0,
   "rejected_count": 0,
   "all_accepted": true,
+  "mean_train_fit_residual_rms_mm": 0.622445,
+  "mean_holdout_validation_residual_rms_mm": 0.587915,
+  "topological_accuracy": 1.0,
+  "fit_confidence": 0.9,
+  "stratified_holdout_evaluated": true,
   "results": [
     {
       "scenario_id": 1,
@@ -53,6 +58,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -98,6 +107,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -143,6 +156,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -188,6 +205,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -233,6 +254,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -278,6 +303,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -323,6 +352,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -350,6 +383,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -377,6 +414,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -404,6 +445,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -431,6 +476,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -458,6 +507,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": 0.0,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 1.0,
       "accepted": true
     },
     {
@@ -497,6 +550,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 3.126634,
+      "holdout_validation_residual_rms_mm": 2.970571,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 0.5,
       "accepted": true
     },
     {
@@ -536,6 +593,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 3.660369,
+      "holdout_validation_residual_rms_mm": 3.471697,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 0.5,
       "accepted": true
     },
     {
@@ -575,6 +636,10 @@
           "pass": true
         }
       },
+      "train_fit_residual_rms_mm": 2.549669,
+      "holdout_validation_residual_rms_mm": 2.376457,
+      "topological_accuracy": 1.0,
+      "fit_confidence": 0.5,
       "accepted": true
     }
   ]

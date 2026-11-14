@@ -55,7 +55,7 @@ def test_api_bracket_flow_and_rebuild(tmp_path):
     ws = tmp_path / "workspace"
     token = "bracket-tok-" + ("B" * 40)
     app = create_app(ws, token)
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://127.0.0.1")
     headers = {"Authorization": f"Bearer {token}"}
 
     # 1. Create project & upload

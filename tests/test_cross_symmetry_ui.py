@@ -56,7 +56,7 @@ def test_cross_mesh_evidence_remains_an_estimated_preview(tmp_path, monkeypatch)
             page.locator('#clean-history').select_option(proposal['workflow_id']);page.locator('#clean-history-load').click()
             wait_for_browser_condition(page, "document.querySelector('#clean-consensus-review').textContent.includes('možných ploch')")
             assert 'povrch zůstává neznámý' in page.locator('#clean-consensus-review').inner_text()
-            assert 'Návrh neobsahuje body k zobrazení' in page.locator('#scan-viewport-status').inner_text()
+            assert 'nejde o naskenovaná data' in page.locator('#scan-viewport-status').inner_text()
             assert page.locator('#clean-accept').is_disabled()
             browser.close()
     finally:

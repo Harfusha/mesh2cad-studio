@@ -5,6 +5,7 @@ mechanical intent interpretation, hypothesis generation, and CAD IR synthesis.
 """
 from __future__ import annotations
 import atexit, hashlib, json, math, os, re, shutil, subprocess, time, urllib.request, urllib.error
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
 import threading
@@ -22,6 +23,19 @@ class ModelEntry:
     capabilities: list[str] = field(default_factory=lambda: ["TEXT", "STRUCTURED_OUTPUT"])
     verified: bool = False
     vram_mb: int = 0
+
+
+@dataclass
+class ModelEndpointRef:
+    provider: Literal['llama.cpp', 'ollama', 'local-ai', 'rule-fallback']
+    endpoint: str
+    model_id: str
+    model_digest: str | None = None
+    capabilities: list[str] = field(default_factory=lambda: ["TEXT", "STRUCTURED_OUTPUT"])
+    health_status: str = "UNKNOWN"
+    identity_verified_at: str | None = None
+    context_size: int = 8192
+    error_kind: str | None = None
 
 
 @dataclass
@@ -181,6 +195,45 @@ class LlamaServerLifecycle:
             return {"online": False, "error": str(e)}
         except Exception as e:
             return {"online": False, "error": str(e)}
+
+    def probe_model_identity(self, timeout: float = 1.0) -> dict[str, Any]:
+        """Query runtime model identity from /props or /v1/models (§32.1, S2C-308)."""
+        health = self.probe_health(timeout=timeout)
+        if not health.get("online") or health.get("status") != "ok":
+            return {"online": False, "verified": False, "model_id": None, "error": health.get("error", "OFFLINE")}
+        model_id = None
+        model_path = None
+        try:
+            req = urllib.request.Request(f"http://{self.host}:{self.port}/v1/models", headers={"User-Agent": "Scan2Cad-Studio"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode())
+                models = data.get("data", [])
+                if models and isinstance(models, list) and isinstance(models[0], dict):
+                    model_id = models[0].get("id")
+        except Exception:
+            pass
+        if not model_id:
+            try:
+                req = urllib.request.Request(f"http://{self.host}:{self.port}/props", headers={"User-Agent": "Scan2Cad-Studio"})
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    data = json.loads(resp.read().decode())
+                    model_path = data.get("model_path") or data.get("default_generation_settings", {}).get("model")
+                    if model_path:
+                        model_id = Path(model_path).stem
+            except Exception:
+                pass
+        if not model_id and self.owns_process and self.model_path:
+            model_id = self.model_path.stem
+            model_path = str(self.model_path)
+
+        verified = bool(model_id)
+        return {
+            "online": True,
+            "verified": verified,
+            "model_id": model_id,
+            "model_path": model_path,
+            "runtime": "llama.cpp",
+        }
 
     def start(
         self,
@@ -643,6 +696,44 @@ class ModelRegistry:
         if entry.runtime == "llama.cpp":
             probe = self.probe_llama_server()
             availability = bool(probe.get("online") and probe.get("status") == "ok")
+            if availability:
+                srv = get_llama_server(self.root)
+                resp = srv.query_completion(prompt, timeout=timeout, max_tokens=128)
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                tokens_out = len(resp.split()) if resp else 0
+                tokens_per_second = round(tokens_out / max(0.001, elapsed_ms / 1000.0), 2) if resp else None
+                return {
+                    "model_id": model_id,
+                    "runtime": "llama.cpp",
+                    "latency_ms": round(elapsed_ms, 2) if resp else None,
+                    "response_length": len(resp) if resp else 0,
+                    "success": bool(resp),
+                    "availability": True,
+                    "measured": bool(resp),
+                    "tokens_in": len(prompt.split()),
+                    "tokens_out": tokens_out if resp else None,
+                    "time_to_first_token_ms": None,
+                    "tokens_per_second": tokens_per_second,
+                    "peak_vram_mb": None,
+                    "result_valid": bool(resp),
+                    "error_kind": None if resp else "INFERENCE_FAILED",
+                }
+            return {
+                "model_id": model_id,
+                "runtime": "llama.cpp",
+                "latency_ms": None,
+                "response_length": 0,
+                "success": False,
+                "availability": False,
+                "measured": False,
+                "tokens_in": None,
+                "tokens_out": None,
+                "time_to_first_token_ms": None,
+                "tokens_per_second": None,
+                "peak_vram_mb": None,
+                "result_valid": False,
+                "error_kind": "RUNTIME_UNAVAILABLE",
+            }
         elif entry.runtime == "rule-fallback":
             availability = True
         return {
@@ -683,11 +774,64 @@ class ModelRegistry:
         except Exception as e:
             return {"online": False, "error": str(e), "runtime": "ollama"}
 
+    def get_endpoint_ref(self, model_id: str | None = None) -> ModelEndpointRef:
+        """Resolve model endpoint reference with active provider and verified runtime identity (§32.1, S2C-308)."""
+        target_id = model_id or self.active_model_id
+        entry = self.models.get(target_id)
+        provider = entry.runtime if entry else ("ollama" if ":" in target_id or "qwen2.5-coder" in target_id else "llama.cpp")
+
+        if provider == "llama.cpp":
+            srv = get_llama_server(self.root)
+            identity = srv.probe_model_identity(timeout=1.5)
+            health = srv.probe_health(timeout=1.5)
+            health_status = "HEALTHY" if health.get("online") and health.get("status") == "ok" else ("LOADING" if health.get("status") == "loading" else "OFFLINE")
+            error_kind = None if identity.get("verified") else ("MODEL_IDENTITY_UNVERIFIED" if health.get("online") else "RUNTIME_UNAVAILABLE")
+            return ModelEndpointRef(
+                provider="llama.cpp",
+                endpoint=f"http://{srv.host}:{srv.port}",
+                model_id=identity.get("model_id") or target_id,
+                model_digest=None,
+                capabilities=entry.capabilities if entry else ["TEXT", "STRUCTURED_OUTPUT"],
+                health_status=health_status,
+                identity_verified_at=datetime.now(timezone.utc).isoformat() if identity.get("verified") else None,
+                context_size=entry.context_size if entry else 8192,
+                error_kind=error_kind,
+            )
+        elif provider == "ollama":
+            probe = self.probe_ollama()
+            online = probe.get("online", False)
+            return ModelEndpointRef(
+                provider="ollama",
+                endpoint="http://127.0.0.1:11434",
+                model_id=entry.model_path if entry else target_id,
+                model_digest=None,
+                capabilities=entry.capabilities if entry else ["TEXT", "STRUCTURED_OUTPUT"],
+                health_status="HEALTHY" if online else "OFFLINE",
+                identity_verified_at=datetime.now(timezone.utc).isoformat() if online else None,
+                context_size=entry.context_size if entry else 8192,
+                error_kind=None if online else "RUNTIME_UNAVAILABLE",
+            )
+        return ModelEndpointRef(
+            provider="rule-fallback",
+            endpoint="local://rule-engine",
+            model_id="deterministic-rule-engine",
+            capabilities=["RULE_BASED_RECONSTRUCTION"],
+            health_status="READY",
+            identity_verified_at=datetime.now(timezone.utc).isoformat(),
+            context_size=8192,
+            error_kind=None,
+        )
+
     def get_verified_model(self) -> ModelEntry:
-        # Check llama-server with CUDA GGUF first (§32.1, B-03)
+        # Check llama-server with CUDA GGUF first (§32.1, B-03, S2C-308)
         ls_probe = self.probe_llama_server()
         if ls_probe.get("online") and ls_probe.get("status") == "ok":
-            return self.models.get("qwen2.5-coder-7b-gguf-cuda", self.models["qwen2.5-coder-7b-local"])
+            srv = get_llama_server(self.root)
+            identity = srv.probe_model_identity(timeout=1.0)
+            mid = (identity.get("model_id") or "").lower()
+            if identity.get("verified") and ("qwen" in mid or "coder" in mid):
+                return self.models.get("qwen2.5-coder-7b-gguf-cuda", self.models["qwen2.5-coder-7b-local"])
+            # Runtime identity not verified or is another model -> do NOT claim qwen2.5-coder-7b-gguf-cuda
         # Check Ollama as second option
         probe = self.probe_ollama()
         if probe.get("online"):
@@ -699,6 +843,148 @@ class ModelRegistry:
                 return model
         return self.models["deterministic-rule-engine"]
 
+    def query_llm_with_metadata(
+        self,
+        prompt: str,
+        system: str = "",
+        model_id: str = "qwen2.5-coder:7b",
+        timeout: float = 60.0,
+        num_ctx: int | None = None,
+        num_predict: int = -1,
+        allow_fallback: bool = False,
+    ) -> dict[str, Any]:
+        """Execute inference against explicitly requested provider/model with strict routing (§32.1, S2C-307)."""
+        entry = self.models.get(model_id)
+        if entry is None:
+            for m in self.models.values():
+                if m.model_path == model_id or m.model_path == f"{model_id}:latest" or f"{m.model_path}:latest" == model_id:
+                    entry = m
+                    break
+        if entry is not None:
+            target_runtime = entry.runtime
+        else:
+            target_runtime = "ollama" if (":" in model_id or "qwen2.5-coder" in model_id or "ollama" in model_id) else ("llama.cpp" if "gguf" in model_id.lower() else "ollama")
+
+        if num_ctx is None:
+            num_ctx = entry.context_size if entry else 8192
+
+        # 1. Target runtime first
+        if target_runtime == "llama.cpp":
+            ls_probe = self.probe_llama_server()
+            if ls_probe.get("online") and ls_probe.get("status") == "ok":
+                srv = get_llama_server(self.root)
+                max_tok = num_predict if num_predict > 0 else (num_ctx - 128)
+                resp = srv.query_completion(prompt, system=system, timeout=timeout, max_tokens=max_tok)
+                if resp:
+                    return {
+                        "response": resp,
+                        "provider": "llama.cpp",
+                        "model_id": model_id,
+                        "fallback_used": False,
+                        "error": None,
+                    }
+            if not allow_fallback:
+                return {
+                    "response": "",
+                    "provider": "llama.cpp",
+                    "model_id": model_id,
+                    "fallback_used": False,
+                    "error": "LLAMA_SERVER_UNAVAILABLE",
+                }
+
+        elif target_runtime == "ollama":
+            probe = self.probe_ollama()
+            if probe.get("online"):
+                try:
+                    ollama_target = entry.model_path if entry else model_id
+                    req_data = json.dumps({
+                        "model": ollama_target,
+                        "prompt": prompt,
+                        "system": system,
+                        "stream": False,
+                        "options": {
+                            "temperature": 0.1,
+                            "num_ctx": num_ctx,
+                            "num_predict": num_predict,
+                        }
+                    }).encode("utf-8")
+                    req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=req_data, headers={"Content-Type": "application/json"})
+                    with urllib.request.urlopen(req, timeout=timeout) as resp:
+                        data = json.loads(resp.read().decode())
+                        return {
+                            "response": data.get("response", ""),
+                            "provider": "ollama",
+                            "model_id": ollama_target,
+                            "fallback_used": False,
+                            "error": None,
+                        }
+                except Exception as exc:
+                    if not allow_fallback:
+                        return {
+                            "response": "",
+                            "provider": "ollama",
+                            "model_id": model_id,
+                            "fallback_used": False,
+                            "error": str(exc),
+                        }
+            elif not allow_fallback:
+                return {
+                    "response": "",
+                    "provider": "ollama",
+                    "model_id": model_id,
+                    "fallback_used": False,
+                    "error": "OLLAMA_UNAVAILABLE",
+                }
+
+        # 2. Fallback only if allow_fallback is True
+        if allow_fallback:
+            if target_runtime != "llama.cpp":
+                ls_probe = self.probe_llama_server()
+                if ls_probe.get("online") and ls_probe.get("status") == "ok":
+                    srv = get_llama_server(self.root)
+                    max_tok = num_predict if num_predict > 0 else (num_ctx - 128)
+                    resp = srv.query_completion(prompt, system=system, timeout=timeout, max_tokens=max_tok)
+                    if resp:
+                        identity = srv.probe_model_identity(timeout=1.0)
+                        return {
+                            "response": resp,
+                            "provider": "llama.cpp",
+                            "model_id": identity.get("model_id") or "llama-server-fallback",
+                            "fallback_used": True,
+                            "error": None,
+                        }
+            if target_runtime != "ollama":
+                probe = self.probe_ollama()
+                if probe.get("online"):
+                    try:
+                        req_data = json.dumps({
+                            "model": "qwen2.5-coder:7b",
+                            "prompt": prompt,
+                            "system": system,
+                            "stream": False,
+                            "options": {"temperature": 0.1, "num_ctx": num_ctx, "num_predict": num_predict}
+                        }).encode("utf-8")
+                        req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=req_data, headers={"Content-Type": "application/json"})
+                        with urllib.request.urlopen(req, timeout=timeout) as resp:
+                            data = json.loads(resp.read().decode())
+                            return {
+                                "response": data.get("response", ""),
+                                "provider": "ollama",
+                                "model_id": "qwen2.5-coder:7b",
+                                "fallback_used": True,
+                                "error": None,
+                            }
+                    except Exception:
+                        pass
+
+        return {
+            "response": "",
+            "provider": target_runtime,
+            "model_id": model_id,
+            "fallback_used": False,
+            "error": "NO_MODEL_RUNTIME_AVAILABLE",
+        }
+
     def query_llm(
         self,
         prompt: str,
@@ -707,42 +993,19 @@ class ModelRegistry:
         timeout: float = 60.0,
         num_ctx: int | None = None,
         num_predict: int = -1,
+        allow_fallback: bool = False,
     ) -> str:
         """Execute inference against local llama-server or Ollama with rule fallback and unbounded (-1) output budget (§32.1, §32.3)."""
-        # Determine context window from registered model or default to 8192
-        if num_ctx is None:
-            entry = self.models.get(model_id) or self.models.get(self.active_model_id)
-            num_ctx = entry.context_size if entry else 8192
-
-        ls_probe = self.probe_llama_server()
-        if ls_probe.get("online") and ls_probe.get("status") == "ok":
-            srv = get_llama_server(self.root)
-            max_tok = num_predict if num_predict > 0 else (num_ctx - 128)
-            resp = srv.query_completion(prompt, system=system, timeout=timeout, max_tokens=max_tok)
-            if resp:
-                return resp
-
-        probe = self.probe_ollama()
-        if not probe.get("online"):
-            return ""
-        try:
-            req_data = json.dumps({
-                "model": model_id,
-                "prompt": prompt,
-                "system": system,
-                "stream": False,
-                "options": {
-                    "temperature": 0.1,
-                    "num_ctx": num_ctx,
-                    "num_predict": num_predict,
-                }
-            }).encode("utf-8")
-            req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=req_data, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode())
-                return data.get("response", "")
-        except Exception:
-            return ""
+        res = self.query_llm_with_metadata(
+            prompt=prompt,
+            system=system,
+            model_id=model_id,
+            timeout=timeout,
+            num_ctx=num_ctx,
+            num_predict=num_predict,
+            allow_fallback=allow_fallback,
+        )
+        return res.get("response", "")
 
 
 class IntentInterpreter:

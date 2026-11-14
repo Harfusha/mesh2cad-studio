@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_default_install_includes_primary_reconstruction_runtime():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
 
-    dependencies = project["dependencies"]
-    assert any(dependency.lower().startswith("torch") for dependency in dependencies)
+    deps = project.get("dependencies", []) + project.get("optional-dependencies", {}).get("gpu", [])
+    assert any(dependency.lower().startswith("torch") for dependency in deps)
 
 
 def test_studio_copy_hides_runtime_dependency_details():

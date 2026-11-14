@@ -31,7 +31,7 @@ def default_data_dir() -> Path:
     else:
         primary = (Path.home() / DEFAULT_DATA_DIR_NAME).resolve()
         username = os.environ.get("USERNAME") or os.environ.get("USER")
-        if username:
+        if username and "PYTEST_CURRENT_TEST" not in os.environ:
             import sqlite3
             has_projects = False
             if (primary / "project.sqlite").is_file():

@@ -31,7 +31,7 @@ def test_real_uvicorn_loopback_full_workflow(tmp_path):
             scale=c.post(base+'/calibrate',json={'expected_revision':1,'asset_id':aid,
                 'scale_mm_per_source_unit':1.,'reference_id':'fixture-mm','user_confirmed':True})
             assert scale.status_code==200,scale.text
-            proposal=c.post(base+'/analyze',json={'expected_revision':2,'asset_id':aid})
+            proposal=c.post(base+'/analyze',json={'expected_revision':2,'asset_id':aid,'family':'PLATE_FOUR_HOLES'})
             assert proposal.status_code==201,proposal.text
             payload={'expected_revision':3,'proposal_id':proposal.json()['proposal_id'],'asset_id':aid,
                      'user_confirmed':True,**proposal.json()['parameters']}

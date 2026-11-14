@@ -19,7 +19,7 @@ from .upload_guard import validate_scan_signature
 MAX_PREVIEW_MESH_VERTICES=1_000_000
 
 
-def preview(path:Path,kind:str,scale:float,max_points:int,registration:dict|None=None)->dict:
+def preview(path:Path,kind:str,scale:float,max_points:int,registration:dict|None=None,roi:dict|None=None)->dict:
     if not math.isfinite(scale) or not 0<scale<=1e6:
         raise ValueError('INVALID_CALIBRATION')
     if not 100<=max_points<=5000:raise ValueError('INVALID_PREVIEW_BUDGET')
@@ -49,8 +49,9 @@ def preview(path:Path,kind:str,scale:float,max_points:int,registration:dict|None
             midpoints=vertices[edges].mean(axis=1)
             shown=transform_points(midpoints*scale,registration) if len(midpoints) else midpoints
             open_boundary={'edge_count':int(edge_count),'display_points':shown.round(5).tolist()}
-    idx=np.linspace(0,len(pts)-1,min(len(pts),max_points),dtype=np.int64)
-    sampled=pts[idx]
+    from .viewer_preview import sample_point_cloud_feature_aware
+    sample_res = sample_point_cloud_feature_aware(pts, max_points=max_points, roi_box=roi)
+    sampled = np.asarray(sample_res['display_points'], dtype=np.float64)
     return {
         'status':'PREVIEW_ONLY','source_kind':kind,
         'total_sampled_surface_points':int(len(pts)),'display_point_count':len(sampled),
@@ -58,6 +59,9 @@ def preview(path:Path,kind:str,scale:float,max_points:int,registration:dict|None
         'open_boundary':open_boundary,
         'bounds':{'min':lower.round(7).tolist(),'max':upper.round(7).tolist(),
                   'extents':(upper-lower).round(7).tolist(),'source':source},
+        'feature_points_preserved': sample_res.get('feature_points_preserved', 0),
+        'roi_points_preserved': sample_res.get('roi_points_preserved', 0),
+        'sampling_method': sample_res.get('sampling_method', 'FEATURE_AWARE_LOD'),
         'warnings':['NOT_METROLOGY','NOT_SURFACE_OBSERVABILITY']+([] if registration else ['NOT_A_CONFIRMED_PART_LOCAL_FRAME']),
     }
 
@@ -70,6 +74,7 @@ def main(argv=None):
     ap.add_argument('--max-points',type=int,required=True)
     ap.add_argument('--output',type=Path,required=True)
     ap.add_argument('--registration',type=Path)
+    ap.add_argument('--roi',type=Path)
     ap.add_argument('--workspace-root',type=Path,required=True)
     args=ap.parse_args(argv)
     try:
@@ -80,6 +85,8 @@ def main(argv=None):
             raise ValueError('UNAPPROVED_WORKER_SOURCE')
         if args.registration and resolve_approved_path(args.registration,[workspace],must_exist=True) is None:
             raise ValueError('UNAPPROVED_WORKER_REGISTRATION')
+        if args.roi and resolve_approved_path(args.roi,[workspace],must_exist=True) is None:
+            raise ValueError('UNAPPROVED_WORKER_ROI')
         if resolve_approved_path(args.output,[workspace],must_exist=False) is None:
             raise ValueError('UNAPPROVED_WORKER_OUTPUT')
         if args.registration:
@@ -90,6 +97,14 @@ def main(argv=None):
                 registration=json.loads(registration_file.read(1_000_001).decode('utf-8'))
         else:
             registration=None
+        if args.roi:
+            roi_fd=open_confined(args.roi,workspace,os.O_RDONLY)
+            with os.fdopen(roi_fd,'rb') as roi_file:
+                if os.fstat(roi_file.fileno()).st_size>100_000:
+                    raise ValueError('ROI_SIZE_LIMIT')
+                roi_data=json.loads(roi_file.read(100_001).decode('utf-8'))
+        else:
+            roi_data=None
         source_fd=open_confined(args.source,workspace,os.O_RDONLY)
         staged_source=None
         try:
@@ -112,7 +127,7 @@ def main(argv=None):
                     except OSError:pass
                     raise
             validate_scan_signature(staged_source,args.kind)
-            result=preview(staged_source,args.kind,args.scale,args.max_points,registration)
+            result=preview(staged_source,args.kind,args.scale,args.max_points,registration,roi=roi_data)
         finally:
             if staged_source is not None:staged_source.unlink(missing_ok=True)
     except (ValueError,ScanError,TypeError,OSError,RegistrationError) as exc:

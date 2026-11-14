@@ -142,6 +142,8 @@ def test_cli_dxf_and_report_html_flags(tmp_path):
         "-m",
         "scan2cad_recovery.cli",
         str(ply_in),
+        "--family",
+        "PLATE_FOUR_HOLES",
         "--output",
         str(target),
         "--dxf",
@@ -170,7 +172,7 @@ def test_api_dxf_and_metrology_endpoints(fixture_client):
         "asset_id": aid, "expected_revision": 1,
         "scale_mm_per_source_unit": 1.0, "reference_id": "ref", "user_confirmed": True
     })
-    draft = client.post(base + "/analyze", json={"asset_id": aid, "expected_revision": 2}).json()
+    draft = client.post(base + "/analyze", json={"asset_id": aid, "expected_revision": 2, "family": "PLATE_FOUR_HOLES"}).json()
     client.post(base + "/cad/build", json={
         "asset_id": aid, "expected_revision": 3,
         "proposal_id": draft["proposal_id"], "user_confirmed": True,

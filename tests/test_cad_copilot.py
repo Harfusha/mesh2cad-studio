@@ -85,7 +85,7 @@ def test_api_copilot_tune_endpoint(tmp_path):
     ws = tmp_path / "workspace"
     token = "copilot-test-token-" + ("C" * 40)
     app = create_app(ws, token)
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://127.0.0.1")
     headers = {"Authorization": f"Bearer {token}"}
 
     # 1. Create project, asset, calibration, and base CAD candidate

@@ -1,18 +1,18 @@
 // Prevents additional console window on Windows in release
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::io::{BufRead, BufReader, Read, Write};
+use sha2::{Digest, Sha256};
+use std::collections::VecDeque;
 use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::collections::VecDeque;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::Manager;
-use sha2::{Digest, Sha256};
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,14 +49,17 @@ fn sidecar_port(stdout: impl Read + Send + 'static) -> mpsc::Receiver<u16> {
             let Ok(message) = serde_json::from_str::<serde_json::Value>(&line) else {
                 continue;
             };
-            if message.get("status").and_then(|value| value.as_str())
-                != Some("LISTEN_SOCKET_BOUND")
-                || message.get("listening_host").and_then(|value| value.as_str())
+            if message.get("status").and_then(|value| value.as_str()) != Some("LISTEN_SOCKET_BOUND")
+                || message
+                    .get("listening_host")
+                    .and_then(|value| value.as_str())
                     != Some("127.0.0.1")
             {
                 continue;
             }
-            let Some(port) = message.get("port").and_then(|value| value.as_u64())
+            let Some(port) = message
+                .get("port")
+                .and_then(|value| value.as_u64())
                 .filter(|port| (1..=u16::MAX as u64).contains(port))
             else {
                 continue;
@@ -71,15 +74,19 @@ fn sidecar_port(stdout: impl Read + Send + 'static) -> mpsc::Receiver<u16> {
 }
 
 fn verify_sidecar_integrity(manifest_path: &Path, sidecar_path: &Path) -> Result<(), String> {
-    let manifest_text = fs::read_to_string(manifest_path)
-        .map_err(|_| "PAYLOAD_MANIFEST_NOT_FOUND".to_string())?;
-    let manifest: SidecarManifest = serde_json::from_str(&manifest_text)
-        .map_err(|_| "PAYLOAD_MANIFEST_INVALID".to_string())?;
+    let manifest_text =
+        fs::read_to_string(manifest_path).map_err(|_| "PAYLOAD_MANIFEST_NOT_FOUND".to_string())?;
+    let manifest: SidecarManifest =
+        serde_json::from_str(&manifest_text).map_err(|_| "PAYLOAD_MANIFEST_INVALID".to_string())?;
     if manifest.schema_version != 1
         || manifest.sidecar.file != "scan2cad-server.exe"
         || manifest.sidecar.size_bytes == 0
         || manifest.sidecar.sha256.len() != 64
-        || !manifest.sidecar.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !manifest
+            .sidecar
+            .sha256
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
     {
         return Err("PAYLOAD_MANIFEST_INVALID".to_string());
     }
@@ -88,12 +95,17 @@ fn verify_sidecar_integrity(manifest_path: &Path, sidecar_path: &Path) -> Result
     if metadata.len() != manifest.sidecar.size_bytes {
         return Err("PAYLOAD_SIZE_MISMATCH".to_string());
     }
-    let mut sidecar = File::open(sidecar_path).map_err(|_| "SIDECAR_PAYLOAD_UNREADABLE".to_string())?;
+    let mut sidecar =
+        File::open(sidecar_path).map_err(|_| "SIDECAR_PAYLOAD_UNREADABLE".to_string())?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {
-        let count = sidecar.read(&mut buffer).map_err(|_| "SIDECAR_PAYLOAD_UNREADABLE".to_string())?;
-        if count == 0 { break; }
+        let count = sidecar
+            .read(&mut buffer)
+            .map_err(|_| "SIDECAR_PAYLOAD_UNREADABLE".to_string())?;
+        if count == 0 {
+            break;
+        }
         hasher.update(&buffer[..count]);
     }
     let actual_hash = format!("{:x}", hasher.finalize());
@@ -109,14 +121,19 @@ fn http_get(port: u16, path: &str, token: Option<&str>) -> Option<String> {
         return None;
     };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-    let authorization = token.map(|value| format!("Authorization: Bearer {value}\r\n"))
+    let authorization = token
+        .map(|value| format!("Authorization: Bearer {value}\r\n"))
         .unwrap_or_default();
     let request = format!(
         "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{authorization}Connection: close\r\n\r\n"
     );
-    if stream.write_all(request.as_bytes()).is_err() { return None; }
+    if stream.write_all(request.as_bytes()).is_err() {
+        return None;
+    }
     let mut response = String::new();
-    if stream.read_to_string(&mut response).is_err() { return None; }
+    if stream.read_to_string(&mut response).is_err() {
+        return None;
+    }
     if response.starts_with("HTTP/1.1 200") || response.starts_with("HTTP/1.0 200") {
         Some(response)
     } else {
@@ -131,7 +148,12 @@ fn health_check(port: u16, token: &str) -> bool {
         && matches!(authenticated.as_deref(), Some(response) if response.contains("\"product_status\":\"SOURCE_PREVIEW_NOT_RELEASED\""))
 }
 
-fn wait_for_health(child: &mut Child, port: u16, token: &str, timeout: Duration) -> Result<(), String> {
+fn wait_for_health(
+    child: &mut Child,
+    port: u16,
+    token: &str,
+    timeout: Duration,
+) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     loop {
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
@@ -165,11 +187,13 @@ fn start_backend(token: &str) -> Result<(Child, u16), String> {
         let lines = Arc::clone(&diagnostics);
         let session_token = token.to_string();
         stderr_reader = Some(thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().flatten() {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
                 let safe_line = sanitize_diagnostic_line(&line, &session_token);
                 if let Ok(mut lines) = lines.lock() {
                     lines.push_back(safe_line);
-                    while lines.len() > 8 { lines.pop_front(); }
+                    while lines.len() > 8 {
+                        lines.pop_front();
+                    }
                 }
             }
         }));
@@ -185,21 +209,31 @@ fn start_backend(token: &str) -> Result<(Child, u16), String> {
         Err(error) => {
             let _ = sidecar.kill();
             let _ = sidecar.wait();
-            if let Some(reader) = stderr_reader { let _ = reader.join(); }
-            return Err(format!("backend did not report a loopback port: {error}\n{}", diagnostic_tail(&diagnostics)));
+            if let Some(reader) = stderr_reader {
+                let _ = reader.join();
+            }
+            return Err(format!(
+                "backend did not report a loopback port: {error}\n{}",
+                diagnostic_tail(&diagnostics)
+            ));
         }
     };
     if let Err(error) = wait_for_health(&mut sidecar, port, token, Duration::from_secs(20)) {
         let _ = sidecar.kill();
         let _ = sidecar.wait();
-        if let Some(reader) = stderr_reader { let _ = reader.join(); }
+        if let Some(reader) = stderr_reader {
+            let _ = reader.join();
+        }
         return Err(format!("{error}\n{}", diagnostic_tail(&diagnostics)));
     }
     Ok((sidecar, port))
 }
 
 fn sanitize_diagnostic_line(line: &str, token: &str) -> String {
-    line.replace(token, "[redacted]").chars().take(500).collect()
+    line.replace(token, "[redacted]")
+        .chars()
+        .take(500)
+        .collect()
 }
 
 fn diagnostic_tail(lines: &Arc<Mutex<VecDeque<String>>>) -> String {
@@ -220,17 +254,22 @@ fn startup_error_script(message: &str) -> Result<String, serde_json::Error> {
 #[tauri::command]
 fn restart_backend(window: tauri::Window, state: tauri::State<BackendState>) -> Result<(), String> {
     let app = window.app_handle();
-    let manifest_path = app.path_resolver()
+    let manifest_path = app
+        .path_resolver()
         .resolve_resource("sidecar-manifest.json")
         .ok_or_else(|| "PAYLOAD_MANIFEST_NOT_FOUND".to_string())?;
     let executable = std::env::current_exe().map_err(|_| "APPLICATION_PATH_UNAVAILABLE")?;
-    let sidecar_path = executable.parent()
+    let sidecar_path = executable
+        .parent()
         .ok_or_else(|| "APPLICATION_PATH_UNAVAILABLE".to_string())?
         .join("scan2cad-server.exe");
     verify_sidecar_integrity(&manifest_path, &sidecar_path)?;
 
     let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
-    let mut process = state.process.lock().map_err(|_| "backend state lock failed")?;
+    let mut process = state
+        .process
+        .lock()
+        .map_err(|_| "backend state lock failed")?;
     if let Some(mut child) = process.take() {
         let _ = child.kill();
         let _ = child.wait();
@@ -318,17 +357,19 @@ fn main() {
         .invoke_handler(tauri::generate_handler![restart_backend])
         .setup(move |app| {
             let window = app.get_window("main").ok_or("main window unavailable")?;
-            
+
             // In release mode, spawn frozen CadQuery/FastAPI backend sidecar
             #[cfg(not(debug_assertions))]
             {
                 let payload_result = (|| {
-                    let manifest_path = app.path_resolver()
+                    let manifest_path = app
+                        .path_resolver()
                         .resolve_resource("sidecar-manifest.json")
                         .ok_or_else(|| "PAYLOAD_MANIFEST_NOT_FOUND".to_string())?;
                     let executable = std::env::current_exe()
                         .map_err(|_| "APPLICATION_PATH_UNAVAILABLE".to_string())?;
-                    let sidecar_path = executable.parent()
+                    let sidecar_path = executable
+                        .parent()
                         .ok_or_else(|| "APPLICATION_PATH_UNAVAILABLE".to_string())?
                         .join("scan2cad-server.exe");
                     verify_sidecar_integrity(&manifest_path, &sidecar_path)
@@ -336,7 +377,10 @@ fn main() {
                 match payload_result.and_then(|()| start_backend(&token)) {
                     Ok((sidecar, port)) => {
                         let state = app.state::<BackendState>();
-                        *state.process.lock().map_err(|_| "backend state lock failed")? = Some(sidecar);
+                        *state
+                            .process
+                            .lock()
+                            .map_err(|_| "backend state lock failed")? = Some(sidecar);
                         monitor_backend(
                             window.clone(),
                             Arc::clone(&state.process),
@@ -364,7 +408,8 @@ fn main() {
         .on_window_event(|event| {
             if let tauri::WindowEvent::Destroyed = event.event() {
                 let state = event.window().state::<BackendState>();
-                if let Ok(mut guard) = state.process.lock() {
+                let mut guard = state.process.lock();
+                if let Ok(ref mut guard) = guard {
                     if let Some(mut child) = guard.take() {
                         let _ = child.kill();
                     }
@@ -386,7 +431,10 @@ mod tests {
         let output = Cursor::new(
             b"starting\n{\"status\":\"LISTEN_SOCKET_BOUND\",\"listening_host\":\"127.0.0.1\",\"port\":43127}\n",
         );
-        assert_eq!(sidecar_port(output).recv_timeout(Duration::from_secs(1)), Ok(43127));
+        assert_eq!(
+            sidecar_port(output).recv_timeout(Duration::from_secs(1)),
+            Ok(43127)
+        );
     }
 
     #[test]
@@ -394,14 +442,25 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = thread::spawn(move || {
-            for (body, expected_auth) in [("{\"status\":\"ok\"}", false),
-                ("{\"product_status\":\"SOURCE_PREVIEW_NOT_RELEASED\"}", true)] {
+            for (body, expected_auth) in [
+                ("{\"status\":\"ok\"}", false),
+                ("{\"product_status\":\"SOURCE_PREVIEW_NOT_RELEASED\"}", true),
+            ] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut request = [0u8; 512];
                 let bytes = stream.read(&mut request).unwrap();
                 let request = String::from_utf8_lossy(&request[..bytes]);
-                assert_eq!(request.contains("Authorization: Bearer test-token"), expected_auth);
-                write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+                assert_eq!(
+                    request.contains("Authorization: Bearer test-token"),
+                    expected_auth
+                );
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+                .unwrap();
             }
         });
         assert!(health_check(port, "test-token"));
@@ -430,7 +489,10 @@ mod tests {
     fn payload_integrity_requires_exact_size_and_sha256() {
         use std::time::{SystemTime, UNIX_EPOCH};
 
-        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let directory = std::env::temp_dir().join(format!("scan2cad-payload-test-{unique}"));
         fs::create_dir_all(&directory).unwrap();
         let sidecar = directory.join("scan2cad-server.exe");
@@ -445,9 +507,15 @@ mod tests {
         assert!(verify_sidecar_integrity(&manifest, &sidecar).is_ok());
 
         fs::write(&sidecar, b"modified sidecar payload").unwrap();
-        assert_eq!(verify_sidecar_integrity(&manifest, &sidecar), Err("PAYLOAD_HASH_MISMATCH".to_string()));
+        assert_eq!(
+            verify_sidecar_integrity(&manifest, &sidecar),
+            Err("PAYLOAD_HASH_MISMATCH".to_string())
+        );
         fs::write(&sidecar, b"short payload").unwrap();
-        assert_eq!(verify_sidecar_integrity(&manifest, &sidecar), Err("PAYLOAD_SIZE_MISMATCH".to_string()));
+        assert_eq!(
+            verify_sidecar_integrity(&manifest, &sidecar),
+            Err("PAYLOAD_SIZE_MISMATCH".to_string())
+        );
         fs::remove_dir_all(directory).unwrap();
     }
 }

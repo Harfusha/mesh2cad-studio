@@ -1199,9 +1199,8 @@ def prepare_open_surface_draft(raw: bytes, kind: str, scale_mm: float, output_di
         prepared_face_budget=prepared.setdefault('face_budget',{})
         prepared_face_budget['candidate_face_count']=int(len(prepared['faces']))
         prepared_face_budget['reduction_applied']=not source_geometry_preserved
-        prepared_face_budget['reduction_backend']=prepared.get(
-            'reduction_backend', 'source_preserved',
-        )
+        if 'reduction_backend' in prepared:
+            prepared_face_budget['reduction_backend']=prepared['reduction_backend']
         stage_timings['quality_limited_reduction'] = time.perf_counter() - stage_start
         stage_start = time.perf_counter()
         prepared_edges,prepared_counts,_=mesh_edge_incidence(
@@ -1222,17 +1221,18 @@ def prepare_open_surface_draft(raw: bytes, kind: str, scale_mm: float, output_di
         }
         if source_preserved_fallback:
             if len(prepared['faces']) <= maximum_face_budget:
-                # Fit each locally supported planar patch within the existing
-                # face ceiling. A scan may contain several real planes while
-                # the whole object is non-coplanar; the patch fitter validates
-                # each region independently and leaves curved/unknown areas as
-                # source triangles. Do not require the entire scan to be one
-                # plane before using that evidence.
-                fit_tolerance=_automatic_planar_patch_tolerance(
-                    prepared['vertices'], prepared['faces'],
+                rejected_dev = (
+                    preparation_fallback.get('rejected_simplification_deviation')
+                    if preparation_fallback else None
                 )
+                if isinstance(rejected_dev, dict):
+                    fit_tolerance = _planar_patch_fit_tolerance(rejected_dev, diagonal)
+                else:
+                    fit_tolerance = _automatic_planar_patch_tolerance(
+                        prepared['vertices'], prepared['faces'],
+                    )
             else:
-                fit_tolerance=0.0
+                fit_tolerance = 0.0
         elif (len(prepared['faces']) > maximum_face_budget
                 and not isinstance(prepared_deviation, dict)):
             # Dense scans without a reviewed reduction stay as observed
@@ -1278,6 +1278,7 @@ def prepare_open_surface_draft(raw: bytes, kind: str, scale_mm: float, output_di
                 planar_patch_tolerance_mm=fit_tolerance,
                 cylindrical_patch_tolerance_mm=fit_tolerance,
                 preloaded_mesh=candidate,
+                simplification_face_budget=dict(prepared['face_budget']),
             )
         stage_timings['cad_surface_candidate'] = time.perf_counter() - stage_start
         if result['status']!='SUCCESS' or result['candidate_kind']!='OPEN_SURFACE':
@@ -1795,6 +1796,7 @@ def reconstruct_arbitrary_scan(
     planar_patch_tolerance_mm: float | None = None,
     cylindrical_patch_tolerance_mm: float | None = None,
     preloaded_mesh: trimesh.Trimesh | None = None,
+    simplification_face_budget: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a checked STEP draft from a triangle scan, preserving dense open scans.
 
@@ -2050,14 +2052,18 @@ def reconstruct_arbitrary_scan(
                 output_dir,
                 observed_open_boundaries=source_open_regions,
                 simplification_deviation=None,
-                simplification_face_budget={
-                    "initial": len(faces),
-                    "used": len(faces),
-                    "maximum": max_faces,
-                    "refinements": 0,
-                    "reduction_applied": False,
-                    "strategy": "SOURCE_PRESERVED",
-                },
+                simplification_face_budget=(
+                    simplification_face_budget
+                    if simplification_face_budget is not None
+                    else {
+                        "initial": len(faces),
+                        "used": len(faces),
+                        "maximum": max_faces,
+                        "refinements": 0,
+                        "reduction_applied": False,
+                        "strategy": "SOURCE_PRESERVED",
+                    }
+                ),
                 reconstruction_strategy=reconstruction_strategy,
             )
         if not patches:

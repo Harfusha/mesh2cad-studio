@@ -1,7 +1,137 @@
-"""Bounded deterministic tessellated mesh samples for read-only viewer previews."""
+"""Bounded deterministic tessellated mesh and point cloud samples for read-only viewer previews."""
 from __future__ import annotations
 
 import numpy as np
+from scipy.spatial import cKDTree
+
+
+def sample_point_cloud_feature_aware(
+    points: np.ndarray,
+    max_points: int = 5_000,
+    *,
+    roi_box: dict | None = None,
+    feature_fraction: float = 0.35,
+    seed: int = 42,
+) -> dict:
+    """Feature-aware sampling preserving small holes, thin walls, boundaries and ROI (§24, §38-41, S2C-324)."""
+    pts = np.asarray(points, dtype=np.float64)
+    if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) == 0:
+        raise ValueError("POINTS_MUST_BE_NONEMPTY_NX3")
+    if not np.isfinite(pts).all():
+        raise ValueError("POINTS_CONTAIN_NONFINITE_VALUES")
+    if max_points < 10:
+        raise ValueError("MAX_POINTS_TOO_SMALL")
+
+    n = len(pts)
+    target_count = min(n, max_points)
+    if n <= max_points and roi_box is None:
+        return {
+            "display_points": pts.round(5).tolist(),
+            "display_point_count": n,
+            "feature_points_preserved": 0,
+            "roi_points_preserved": 0,
+            "total_points": n,
+            "sampling_method": "IDENTITY_WITHIN_BUDGET",
+        }
+
+    rng = np.random.default_rng(seed)
+
+    # 1. Coordinate extrema (guarantee bounds retention)
+    extrema_idx = set()
+    for dim in range(3):
+        extrema_idx.add(int(np.argmin(pts[:, dim])))
+        extrema_idx.add(int(np.argmax(pts[:, dim])))
+
+    # 2. ROI filtering (reference-detail viewport)
+    roi_indices = set()
+    roi_applied = False
+    if roi_box and isinstance(roi_box, dict) and "min" in roi_box and "max" in roi_box:
+        b_min = np.asarray(roi_box["min"], dtype=np.float64)
+        b_max = np.asarray(roi_box["max"], dtype=np.float64)
+        in_roi = np.all((pts >= b_min) & (pts <= b_max), axis=1)
+        roi_indices = set(int(i) for i in np.flatnonzero(in_roi))
+        roi_applied = True
+
+    # 3. Detect features (hole boundaries, thin edges, high local curvature)
+    feature_indices = set()
+    if n <= 50_000:
+        eval_pts = pts
+        eval_idx_map = np.arange(n, dtype=np.int64)
+    else:
+        strided = np.linspace(0, n - 1, 50_000, dtype=np.int64)
+        if roi_indices:
+            roi_arr = np.array(sorted(list(roi_indices)), dtype=np.int64)
+            eval_idx_map = np.unique(np.concatenate([strided, roi_arr])).astype(np.int64)
+        else:
+            eval_idx_map = strided
+        eval_pts = pts[eval_idx_map]
+
+    k = min(15, len(eval_pts) - 1)
+    if k >= 4:
+        tree = cKDTree(eval_pts)
+        dists, nbrs = tree.query(eval_pts, k=k)
+        # Offset vector from point to centroid of its k-nearest neighbors
+        deltas = eval_pts[nbrs].mean(axis=1) - eval_pts
+        avg_dist = dists.mean(axis=1) + 1e-9
+        asymmetry = np.linalg.norm(deltas, axis=1) / avg_dist
+
+        # Points on hole boundaries and open edges have high neighbor asymmetry (>= 0.28)
+        boundary_mask = asymmetry >= 0.28
+        flagged = eval_idx_map[boundary_mask]
+        feature_indices.update(int(idx) for idx in flagged)
+
+    # Selection with budget constraint
+    selected_indices = set(extrema_idx)
+
+    # Allocate ROI points first
+    roi_count = 0
+    if roi_applied and roi_indices:
+        roi_budget = min(len(roi_indices), target_count // 2)
+        roi_candidates = sorted(list(roi_indices))
+        if len(roi_candidates) > roi_budget:
+            sampled_roi = rng.choice(roi_candidates, size=roi_budget, replace=False)
+        else:
+            sampled_roi = roi_candidates
+        selected_indices.update(int(idx) for idx in sampled_roi)
+        roi_count = len(sampled_roi)
+
+    # Feature points (holes/thin edges)
+    feat_candidates = sorted(list(feature_indices - selected_indices))
+    max_features = min(len(feat_candidates), int(target_count * feature_fraction))
+    feat_count = 0
+    if feat_candidates and len(selected_indices) < target_count:
+        avail_for_feat = min(max_features, target_count - len(selected_indices))
+        if len(feat_candidates) > avail_for_feat:
+            sampled_feat = rng.choice(feat_candidates, size=avail_for_feat, replace=False)
+        else:
+            sampled_feat = feat_candidates
+        selected_indices.update(int(idx) for idx in sampled_feat)
+        feat_count = len(sampled_feat)
+
+    # Remaining budget filled from bulk surface (uniform strided selection)
+    remaining_budget = target_count - len(selected_indices)
+    if remaining_budget > 0:
+        bulk_candidates = sorted(list(set(range(n)) - selected_indices))
+        if bulk_candidates:
+            if len(bulk_candidates) > remaining_budget:
+                step = len(bulk_candidates) / remaining_budget
+                sampled_bulk = [bulk_candidates[int(i * step)] for i in range(remaining_budget)]
+            else:
+                sampled_bulk = bulk_candidates
+            selected_indices.update(int(idx) for idx in sampled_bulk)
+
+    final_idx = sorted(list(selected_indices))[:target_count]
+    sampled_pts = pts[final_idx]
+
+    return {
+        "display_points": sampled_pts.round(5).tolist(),
+        "display_point_count": len(sampled_pts),
+        "feature_points_preserved": feat_count,
+        "roi_points_preserved": roi_count,
+        "total_points": n,
+        "sampling_method": "FEATURE_AWARE_LOD",
+        "roi_applied": roi_applied,
+    }
 
 
 def sample_mesh_for_viewer(
@@ -34,12 +164,23 @@ def sample_mesh_for_viewer(
     rng = np.random.default_rng(seed)
     valid_areas = areas[valid_faces]
     display_count = min(len(valid_faces), max_display_faces)
+
+    # Feature-aware weight mixture: blend area-weighted with inverse-area to protect small hole/thin-wall triangles
+    area_weights = valid_areas / valid_areas.sum()
+    if len(valid_faces) > display_count:
+        inv_weights = 1.0 / (np.sqrt(valid_areas) + 1e-6)
+        inv_weights /= inv_weights.sum()
+        sampling_p = 0.7 * area_weights + 0.3 * inv_weights
+        sampling_p /= sampling_p.sum()
+    else:
+        sampling_p = area_weights
+
     display_indices = rng.choice(
-        valid_faces, size=display_count, replace=False, p=valid_areas / valid_areas.sum()
+        valid_faces, size=display_count, replace=False, p=sampling_p
     )
     point_count = max_display_points
     point_indices = rng.choice(
-        valid_faces, size=point_count, replace=True, p=valid_areas / valid_areas.sum()
+        valid_faces, size=point_count, replace=True, p=sampling_p
     )
     uv = rng.random((point_count, 2))
     root_u = np.sqrt(uv[:, 0])
@@ -59,6 +200,6 @@ def sample_mesh_for_viewer(
         "display_vertices": render_vertices.tolist(),
         "display_faces": render_faces.tolist(),
         "display_face_count": int(len(faces)),
-        "display_sampling": "DETERMINISTIC_AREA_WEIGHTED_TRIANGLE_SAMPLE",
+        "display_sampling": "FEATURE_AWARE_TRIANGLE_SAMPLE",
         "sampling_resolution_mm_estimate": float(np.sqrt(np.median(areas[display_indices]))),
     }

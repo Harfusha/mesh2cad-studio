@@ -50,7 +50,9 @@ def test_worker_capability_profile_is_explicit(platform_name, expected_name, mem
 
     assert profile.name == expected_name
     assert profile.memory_limit_enforced is memory_limited
-    assert profile.cpu_thread_limit_enforced is (expected_name != "unsupported")
+    assert profile.cpu_thread_limit_enforced is False
+    assert profile.library_thread_hint is (expected_name != "unsupported")
+    assert profile.os_cpu_quota_enforced is False
 
 
 def test_posix_profile_fails_closed_for_memory_limited_job(monkeypatch):

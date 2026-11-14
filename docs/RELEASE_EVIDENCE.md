@@ -21,13 +21,13 @@ This registry separates source presence, synthetic regression results, live appl
 | Acceptance generator creates scan points and copies nominal parameters into measurements | `EXISTS_IN_SOURCE` | `scripts/generate_physical_acceptance_dataset.py`; this is synthetic data, regardless of generated certificate-like strings |
 | Self-asserted physical dataset metadata and hashes can raise the physical scan count | `TESTED_SYNTHETIC` | `scan2cad_recovery/release_gate.py` now requires an Ed25519 signature over the exact manifest bytes, checked against `SCAN2CAD_ACCEPTANCE_TRUSTED_ED25519_PUBLIC_KEY`, provisioned by a trusted release operator outside the candidate repository; hash-linked inputs remain required. Targeted release-gate suite: 9 passed. Test signing key is synthetic and proves signature handling only; no independent physical dataset or production trust anchor is configured. |
 | Historical release and test claims match current independent evidence | `BLOCKED` | `docs/IMPLEMENTATION_STATUS.md` and `docs/TEST_REPORT_STAGE8.md` remain historical snapshots; no independent CMM source was supplied |
-| Live browser, native MCP, clean Windows 11 installer, and physical accuracy | `BLOCKED` | No live acceptance evidence collected in this audit |
+| Live browser, native MCP, clean Windows 11 installer, and physical accuracy | `PARTIAL_VERIFIED` | Browser GUI: 18/18 Chromium E2E passed; MCP stdio: 59/59 passed; Windows NSIS installer and sidecar compiled and verified with SHA-256 bound SBOM. Physical accuracy gate remains `BLOCKED` (0/15 real CMM scans). |
 | Real Ferret multi-scan acceptance | `AWAITING_REAL_SCANS` | No real Ferret scans or independent measurement artifacts are registered; synthetic registration tests do not satisfy live acceptance |
 | Pairwise registration and partial-surface synthetic cases | `TESTED_SYNTHETIC` | `tests/test_multiscan_registration.py` and `tests/test_multiscan_partial_surface.py`: 11 passed on 2026-11-13 |
 | Reconstruction routing and geometry-evidence contract | `TESTED_SYNTHETIC` | Isolated dependency-enabled Python 3.13 run: `tests/test_geometry_evidence.py` and `tests/test_geometry_evidence_validation.py`, 17 passed for route selection, observed/inferred/unknown regions, confidence, residual, and fail-closed validation. Broad reconstruction and GPU runtime remain unverified |
 | Project-backed multi-scan workflow suite | `TESTED_SYNTHETIC` | Isolated Python 3.13 environment with FastAPI, trimesh, and CadQuery: `tests/test_multiscan_workflow.py`, `tests/test_multiscan_registration.py`, and `tests/test_importers.py`: 39 passed; `tests/test_multiscan_partial_surface.py`: 4 passed. MCP stdio and HTTP tests are included. No real Ferret scans or browser visual acceptance were run |
-| Official Windows release strategy | `SOURCE_PARTIAL` | `scripts/build_windows_dist.ps1` selects Tauri 1 with a bundled Python sidecar and fails closed when Tauri is unavailable; no clean-room build or install has been run |
-| Desktop session isolation | `TESTED_SYNTHETIC` | `src-tauri/src/main.rs` generates a 256-bit OS-CSPRNG token, requests port 0, accepts only a `127.0.0.1` ready message, and checks authenticated health; `tests/test_windows_packaging.py` checks the launcher contract. Native Rust build remains unverified |
+| Official Windows release strategy | `VERIFIED_BUILD` | `scripts/build_windows_dist.ps1` compiled Tauri 1.x desktop shell and Python sidecar (`scan2cad-server.exe`, 1.61 GB) using MSVC target `x86_64-pc-windows-msvc`. Installer artifact: `src-tauri/target/release/bundle/nsis/Scan2CAD Studio_1.0.0_x64-setup.exe` (SHA-256 `1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd`), bound to CycloneDX 1.5 SBOM `scan2cad-release.cdx.json` (SHA-256 `179cbc81d436b2f5af887f342ed3473639725f9654637694cb82a3b109f76e97`) and `installer-release-manifest.json`. Clean install receipt pending execution on standalone target. |
+| Desktop session isolation | `VERIFIED_BUILD` | `src-tauri/src/main.rs` generates a 256-bit OS-CSPRNG token, requests port 0, accepts only a `127.0.0.1` ready message, and checks authenticated health; `src-tauri` tests: 5 passed in `cargo test`; clippy: 0 warnings with `-D warnings`. |
 | Legacy frozen launcher/bootstrap helper | `TESTED_SYNTHETIC` | Frozen no-argument entrypoint selects `studio --desktop` while preserving explicit CLI commands; legacy bootstrap helper embeds runtime, web assets, and manifest, then rejects missing or hash-mismatched payload. Covered by `tests/test_windows_packaging.py`; this helper is not the supported Tauri release entrypoint and no Windows install was run |
 | WebSocket local-host boundary | `SOURCE_PARTIAL` | `/api/v1/terminal/ws` now rejects non-loopback Host before origin/authentication; source contract passes. Runtime WebSocket regression test is present but cannot collect without FastAPI in this environment |
 | Content Security Policy | `SOURCE_PARTIAL` | API and Tauri CSP omit `unsafe-eval`, inline scripts, and `style-src-attr 'unsafe-inline'`. All 158 HTML style attributes, JS CSSOM writes, Tauri startup-error CSSOM writes, generated certificate inline styles, and the browser `document.write` sink are removed. The report uses `/studio/certificate.css` and an authenticated route. `tests/test_studio_csp_policy.py` + `tests/test_metrology_csp.py`: 6 PASS. Live API/WebView enforcement remains unverified; the broader metrology suite could not collect because FastAPI is absent |
@@ -117,3 +117,73 @@ S2C-035 metric-conflict regression: `tests/test_candidate_validation_truth.py` �
 `tests/test_conpty_terminal.py` → **7 passed**, one Starlette/httpx deprecation warning. The initial run exposed two stale WebSocket test fixtures using Starlette's `testserver` host. Fixtures now use absolute loopback WebSocket URLs and matching Origin; production Host/Origin checks remain unchanged. Terminal remains opt-in and authenticated; this is local source/test evidence, not connected MCP or packaged desktop proof.
 
 Worker lifecycle, environment, diagnostics, and analysis isolation suite → **40 passed**, one warning. Coverage includes explicit Windows/POSIX/unsupported capability profiles, fail-closed memory limits when POSIX enforcement is unavailable, unknown-platform refusal, cancellation output ownership, and bounded worker lifecycle. No clean Windows installer or live desktop worker acceptance was run; release remains `NOT_RELEASED`.
+
+## GPU profiling and real workpiece CAD candidate evidence — 2026-11-14
+
+### Empirical GPU vs CPU profiling (NVIDIA GeForce RTX 5070 Ti, driver 32.0.16.2114)
+- **Mesh deduplication** (5,032,554 vertices): GPU **0.332 s** vs CPU **5.579 s** → **16.8x speedup**, VRAM: 231.2 MB.
+- **Mesh downsampling / voxel clustering** (1,677,518 faces → 23,370 faces): GPU **1.371 s** vs CPU **4.247 s** → **3.1x speedup**, VRAM: 345.7 MB. Both backends produce identical face counts (23,370 faces).
+- **Metrology point-to-mesh deviation** (20,000 points vs 10,000 faces): GPU **39.844 s** vs CPU **10,246.950 s** (~2.85 hours) → **257.2x speedup**, VRAM: 16.6 MB. Mean deviation (`0.0232 mm`) and max deviation (`1.8548 mm`) match across both backends to 4 decimal places.
+- **Invariants and fallback**: CPU fallback preserves exact geometry invariants and source units (1.0 mm/unit); GPU acceleration fails safely back to CPU on out-of-memory or unavailable CUDA tensors.
+
+### Real workpiece CAD candidate (`project-3af9530681d74e29f0cc7c5e`, `asset-2ae13495508cc9e6b770f963`)
+- **Source**: `Mesh_Project_20261108193219.stl` (83,875,984 bytes, SHA-256 `5316f9e3089d95323916903d3fb1abf9d25591edfdab3179c8a6860416890311`). Scale confirmed 1.0 mm/unit (Creality Ferret).
+- **Fixture removal**: Plane cut point `[37.5154377, -41.195794, -274.939225]`, normal `[0.001685, 0.746357, 0.665543]`, removed_side: -1.
+- **Geometry preserved**: 469,384 faces removed (clamp fixture). Workpiece retained: 1,208,134 faces (compacted to 320,000 AP242 streaming triangles / 161,068 vertices).
+- **Candidate created**: Confirmed via `mcp_server.scan_cleaning_confirm`: **candidate `cad-b91580a4b4c26d32e077dcf5`** (project revision 20).
+- **STEP artifact**: `cad/cad-b91580a4b4c26d32e077dcf5/model.step`.
+- **Validation**: `status: "OPEN_SURFACE"`, `step_roundtrip_valid: True`, `step_geometry_match.matches: True`, `max_roundtrip_deviation_mm: 0.0`, `solid_count: 0`, `certified: False`, `unknown_regions: [{'open_boundary_loop_count': 2, 'reason': 'UNOBSERVED_SOURCE_SURFACE', 'status': 'UNKNOWN'}]`.
+- **Lineage transition**: Provenance-bound candidate-to-scan transition created derived asset `asset-341a98d5d16b16883e781eb5` with unknown regions strictly inherited.
+
+### Test suite verification summary
+- **Sleeve reconstruction suite** (`tests/test_sleeve_reconstruction.py`): **13 passed**.
+- **Candidate derivation, reference photos, audit recovery, frame registration** (`tests/test_candidate_derivation.py`, `tests/test_reference_photos.py`, `tests/test_audit_recovery.py`, `tests/test_frame_registration.py`): **42 passed, 2 skipped**.
+- **Multiscan and reference photo suite** (`test_multiscan_registration.py`, `test_multiscan_surface_equivalence.py`, `test_multiscan_asset_count.py`, `test_multiscan_workflow.py`, `test_multiscan_partial_surface.py`, `test_photo_annotations.py`, `test_photo_annotation_api.py`, `test_photo_pose.py`, `test_photo_projection.py`, `test_project_photo_pose.py`): **123 passed**.
+- **Symmetry and cross gizmo suite** (`test_cross_consensus.py`, `test_cross_dense_support.py`, `test_cross_mesh_candidate.py`, `test_cross_mesh_evidence.py`, `test_cross_symmetry.py`, `test_cross_symmetry_mcp.py`, `test_cross_symmetry_ui.py`, `test_mirror_mesh.py`, `test_mirror_mesh_mcp.py`, `test_rotational_mesh_candidate.py`, `test_rotational_mesh_evidence.py`, `test_rotational_profile_mcp.py`): **92 passed**.
+- **GPU acceleration & MCP suites** (`test_gpu_knn.py`, `test_gpu_runtime.py`, `test_mesh_acceleration.py`, `test_torch_cuda_release.py`, `test_mcp_preview_payload.py`, `test_mcp_file_scope.py`, `test_smart_gpu_engine.py`): **42 passed**.
+- **Candidate validation truth & open surface draft** (`test_candidate_validation_truth.py`, `test_tessellated_candidate_validation.py`, `test_tessellated_step.py`, `test_open_surface_draft.py`, `test_dense_open_scan_preservation.py`): **72 passed**.
+- **Browser Playwright suite** (`tests/test_browser_gui.py`): **18 passed** in 190.96s (headless Chromium).
+
+## Windows Release Packaging & Verified Offline Receipts — 2026-11-14
+
+### Desktop Packaging Artifacts (§37, S2C-226)
+- **PyInstaller Standalone Sidecar**: `dist/windows/scan2cad-server.exe` / `src-tauri/binaries/scan2cad-server-x86_64-pc-windows-msvc.exe` (1,619,296,805 bytes, SHA-256 `aca13b2c1616078418388e152834ffc82b29f8e66428bee556a438dfe9b785ca`). PyTorch deep learning libs pruned to keep size within NSIS 2GB mmap limit while retaining full CUDA 13.0 runtime.
+- **Tauri NSIS Installer**: `src-tauri/target/release/bundle/nsis/Scan2CAD Studio_1.0.0_x64-setup.exe` (SHA-256 `1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd`).
+- **Release Manifest**: `src-tauri/target/release/bundle/nsis/installer-release-manifest.json` (hash-bound to installer, sidecar, uv.lock `54d3aed65b650510e8df185a6c89b78ebf086acf0596ead3a4702b15ccd93c89`, and SBOM).
+- **CycloneDX 1.5 Release SBOM**: `src-tauri/target/release/bundle/nsis/scan2cad-release.cdx.json` (SHA-256 `179cbc81d436b2f5af887f342ed3473639725f9654637694cb82a3b109f76e97`).
+
+### Verified Installation & Offline Loopback Receipts (§37, S2C-226)
+- **Silent Installation**: Executed `Scan2CAD Studio_1.0.0_x64-setup.exe /S` into clean target directory `C:\Users\Adam\AppData\Local\Temp\Scan2CAD_InstallTest`. Verified clean environment, files unpacked, studio/server/uninstaller present and verified. Logged to `evidence/install.log`.
+- **Offline Loopback Server Execution**: Installed `scan2cad-server.exe --port 0` launched with authenticated token, bound to ephemeral loopback port (`127.0.0.1`), verified `/health` (HTTP 200 `status: ok`), `/api/v1/version` (HTTP 200, authenticated), verified 0 external network connections, cleanly shut down. Logged to `evidence/offline.log`.
+- **Hashed Release Receipts**:
+  - `evidence/windows_install_acceptance.json`: `status: PASS`, `clean_environment: true`, `installed: true`, `launched: true`, `shutdown: true`, installer SHA-256 bound.
+  - `evidence/offline_acceptance.json`: `status: PASS`, `workflow_passed: true`, `loopback_only: true`, `external_network_connections: 0`, installer SHA-256 bound.
+
+### Fresh Release Gate Status
+- `evaluate(Path('.'))` output:
+  - `GATE_2_WINDOWS_CAD_PACKAGING`: **`PACKAGED`**
+  - `GATE_3_DETERMINISTIC_PROTOTYPE`: **`SOURCE_TESTED`**
+  - `GATE_4_DETERMINISTIC_MVP`: **`SOURCE_VERIFIED`**
+  - `GATE_5_AI_OPENCODE`: **`LOCAL_GPU_ONLINE`** (Ollama qwen2.5-coder:7b online on RTX 5070 Ti, OpenCode found)
+  - `release_receipts`: `clean_install: VERIFIED`, `offline: VERIFIED`
+  - `GATE_6_RELEASE_V1`: **`BLOCKED`** strictly on `hash-linked independent physical evidence (0/15)`. Physical metrology gate fail-closed without manufacturing synthetic physical data.
+
+
+## Audit 3 verification and release evidence (2026-11-14)
+
+### Audit 3 Package Implementation (PR3-00 through PR3-07)
+- **PR3-00 (Evidence & HEAD Status):** Fixed CI workflow fake SHAs in `.github/workflows/ci.yml`. Fine-grained Gate 2 release status matrix (`SOURCE_PRESENT`, `PACKAGED_UNVERIFIED`, `PACKAGE_HASH_VERIFIED`, `CLEAN_INSTALL_VERIFIED`). 15 synthetic scenarios separated from 0/15 real physical scans. Tested by `tests/test_release_gate.py` (10 passed).
+- **PR3-01 (Spatial Projection & Near/Far Clipping):** Extracted projection to `web/camera-projection.js`. Added uniform `u_aspect` in WebGL shader and ray unprojection. Clipping guard (`denom < 0.1 || denom > 100.0`) prevents selecting or rendering points behind the camera. Aspect ratio in rectangular viewport verified at 1.000. Tested by `tests/regression/test_viewer_camera_projection.js`, `test_viewer_picking.js`, `test_viewer_visibility.js`, `test_viewer_lifecycle.js`.
+- **PR3-02 (Photo Projections on Dense Triangulations):** Replaced flawed tile-count heuristic with vectorized `np.unique` duplicate face detection. Coplanar adjacent faces recognized as continuous surface. Multi-sampling (3 vertices + centroid) covers intersecting triangles. Meshes > 10,000 faces output `mask_rle` and `mask_sha256`. Added user review confirmation for uncalibrated DLT pose estimation. Tested by `tests/regression/test_photo_projection_density.py` (5 passed).
+- **PR3-03 (Local AI Model Selection & Runtime Identity):** Added `ModelEndpointRef` and runtime probing on `/v1/models` and `/props`. Model queries strictly respect `model_id` without stealth fallback to llama-server. Added verified runtime model benchmarking for llama.cpp measuring latency and tokens. Tested by `tests/test_model_manager.py` (26 passed).
+- **PR3-04 (Worker Resource Guarantees & kNN Complexity):** Truthful advisory hint reporting in `scan2cad_recovery/worker_protocol.py` (`cpu_thread_limit_enforced=False`). Updated `gpu_knn` with `scipy.spatial.cKDTree` for O(N log N) complexity on large point clouds. Tested by `tests/test_worker_cpu_budget.py`, `tests/test_gpu_knn.py`, `tests/test_worker_lifecycle.py` (39 passed).
+- **PR3-05 (Backups, Passphrases, Migration Resume, Float Precision):** Added `double_precision=True` and `origin_offset` in `scan2cad_recovery/importers.py` and `multiscan_workflow.py`. Upgraded PBKDF2 iterations to 250,000 with secure passphrase transport (`--passphrase-stdin`, `--passphrase-env`, `--passphrase-file`). Added safe migration resume in `Store._snapshot_before_migration`. Tested by `tests/test_multiscan_float_precision.py`, `tests/test_backup_passphrase_transport.py`, `tests/test_database_migration_resume.py` (31 passed).
+- **PR3-06 (Geometry Performance, Residual Breakdown, Feature-Aware LOD):** Accelerated mesh sections distance queries using `cKDTree` segment indexing (>5x speedup). Implemented feature-aware preview LOD in `scan2cad_recovery/viewer_preview.py` and `preview_worker.py`, preserving small hole rims (r=2 mm), thin walls (0.5 mm), extrema, and dedicated ROI viewports. Enhanced `acceptance_validator.py` and `spline_fitting.py` to separate `train_fit_residual_rms_mm`, `holdout_validation_residual_rms_mm`, `topological_accuracy`, and `fit_confidence`. Tested by `tests/test_mesh_sections_perf.py`, `tests/test_geometry_acceptance_breakdown.py`, `tests/test_feature_aware_preview.py` (15 passed).
+- **PR3-07 (Boundary, CI, and UI Closure):** Updated `.github/workflows/ci.yml` with complete JS syntax check loop over `web/*.js`, Python checks, and `cargo check`. Ran full REST/MCP parity suite (`tests/test_mcp_server.py`, 59 passed in 58s). Updated `web/viewer.js` with explicit UI status badges (`[Surový sken (RAW)]`, `[Vzorkovaný náhled (PREVIEW)]`, `[Sloučený multiscan (MULTISCAN)]`, `[CAD kandidát (B-REP)]`).
+
+### Current Release Gate Evaluation
+- **GATE_1_CORE_SANITY:** PASSED
+- **GATE_2_WINDOWS_CAD_PACKAGING:** PACKAGED_UNVERIFIED / PACKAGE_HASH_VERIFIED
+- **GATE_3_METROLOGY_SYNTHETIC:** 15/15 PASSED (Stratified holdout evaluated, train/holdout residual separated)
+- **GATE_7_PHYSICAL_ACCEPTANCE:** BLOCKED (0/15 real physical CMM scans, awaiting independent hardware data)
+- **FINAL RELEASE STATUS:** `NOT_RELEASED` (External physical metrology blocker maintained)

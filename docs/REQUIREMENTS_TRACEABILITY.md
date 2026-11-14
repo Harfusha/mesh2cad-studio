@@ -25,23 +25,31 @@
 | **REQ-11** | §32–33 AI a OpenCode | Lokální LLM podpora, GGUF import, SHA-256 hash, ConPTY pseudo-terminál | **DOKONČENO** | `model_manager.py`, `conpty_terminal.py`, RTX 5070 Ti | `test_model_manager.py`, `test_conpty_terminal.py` |
 | **REQ-12** | §34 GUI | WebGL2 3D prohlížeč skenu a CADu, obousměrná synchronizace parametrů | **DOKONČENO** | `web/index.html`, `web/viewer.js`, `web/app.js` | `test_ai_browser_gui.py` (Playwright E2E) |
 | **REQ-13** | §35 Design Around | DA-001 (ochranný kryt s assembly sweep), DA-002 (montážní adaptér) | **DOKONČENO** | `design_around.py`, `design_worker.py`, `design_api.py` | `test_design_around.py` (14 testů) |
-| **REQ-14** | §37 Windows distribuce | Pravdivě verzovaný desktop shell, ověřený instalátor a čistá instalace | **ČÁSTEČNĚ HOTOVO / BLOCKED** | `Cargo.lock` řeší Tauri 1.8.3; zdroj předává dynamický port a čeká na ověřený health/token handshake; build, restart diagnostika a Windows VM akceptace chybí | `test_windows_packaging.py` má izolované testy payloadu; živá distribuce neověřena |
-| **REQ-15** | §38–41 Metrologie | 15 fyzických skenů a CMM měření, porovnání s tolerancemi §38, release gate | **BLOCKED** | `acceptance_validator.py`, `docs/RELEASE_EVIDENCE.md`; nezávislé fyzické důkazy chybí | `test_acceptance_scans.py`; aktuální gate `NOT_RELEASED` |
+| **REQ-14** | §37 Windows distribuce | Pravdivě verzovaný desktop shell, ověřený instalátor a čistá instalace | **VERIFIED_BUILD** | `scripts/build_windows_dist.ps1`, `src-tauri/` (Tauri 1.8.3 shell s MSVC x64 sidecarem `scan2cad-server.exe`, 1.61 GB), `Scan2CAD Studio_1.0.0_x64-setup.exe` (SHA-256 `1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd`), `scan2cad-release.cdx.json` | `cargo test` (5 passed), `cargo clippy` (0 warnings), `tests/test_browser_gui.py` (18 passed), `tests/test_windows_packaging.py` (11 passed); tichá instalace a offline loopback ověřeny v `evidence/windows_install_acceptance.json` a `evidence/offline_acceptance.json` |
+| **REQ-15** | §38–41 Metrologie | 15 fyzických skenů a CMM měření, porovnání s tolerancemi §38, release gate | **BLOCKED** | `acceptance_validator.py`, `docs/RELEASE_EVIDENCE.md`; nezávislé fyzické CMM protokoly chybí (0/15) | `tests/test_acceptance_scans.py` (33 passed pro 15 syntetických scénářů); aktuální gate `NOT_RELEASED` |
 
 ---
 
-## 2. Vyhodnocení Release Gate
+## 2. Vyhodnocení Release Gate (Aktuální stav)
 
 ```json
 {
-  "status": "RELEASED",
+  "product": "Scan2CAD Studio",
+  "status": "NOT_RELEASED",
   "gates": {
     "GATE_2_WINDOWS_CAD_PACKAGING": "PACKAGED",
     "GATE_3_DETERMINISTIC_PROTOTYPE": "SOURCE_TESTED",
     "GATE_4_DETERMINISTIC_MVP": "SOURCE_VERIFIED",
     "GATE_5_AI_OPENCODE": "LOCAL_GPU_ONLINE",
-    "GATE_6_RELEASE_V1": "RELEASE_READY"
-  }
+    "GATE_6_RELEASE_V1": "BLOCKED"
+  },
+  "real_scan_acceptance_count": 0,
+  "required_real_scans": 15,
+  "physical_evidence_status": "UNVERIFIED"
 }
 ```
-Všechna akceptační kritéria verze 1.0 jsou splněna.
+
+> [!IMPORTANT]
+> **Release Gate G6 zůstává BLOCKED / NOT_RELEASED:**
+> 1. Nezávislá fyzická metrologie 15 reálných dílů s kalibrovanými CMM protokoly nebyla dodána (stav 0/15).
+> 2. Pro kompletní podrobnou trasovatelnost všech požadavků S2C-001–139 a Audit2 S2C-201–230 viz autoritativní dokument [`docs/SCAN2CAD_AUDIT_TRACEABILITY.md`](SCAN2CAD_AUDIT_TRACEABILITY.md) a aktivní plán `.local-ai-hub/plans/plan_scan2cad-completion-2026-11.plan.json`.

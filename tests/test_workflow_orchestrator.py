@@ -150,7 +150,7 @@ def test_api_workflow_lifecycle_and_events(tmp_path):
     ws = tmp_path / "workspace"
     token = "wf-test-token-" + ("W" * 40)
     app = create_app(ws, token)
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://127.0.0.1")
     headers = {"Authorization": f"Bearer {token}"}
 
     # 1. Create project
@@ -218,13 +218,19 @@ def test_api_workflow_lifecycle_and_events(tmp_path):
 
 
 def test_job_object_guard_and_active_job(tmp_path):
+    import subprocess
     from scan2cad_recovery.job_objects import JobObjectGuard
     guard = JobObjectGuard(memory_budget_mb=1024)
     if sys.platform == "win32":
         assert guard.job_handle is not None
-        assert guard.assign_process(os.getpid()) is True
-        guard.close()
-        assert guard.job_handle is None
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"])
+        try:
+            assert guard.assign_process(proc.pid) is True
+        finally:
+            guard.close()
+            assert guard.job_handle is None
+            if proc.poll() is None:
+                proc.kill()
     else:
         assert guard.job_handle is None
 
@@ -251,11 +257,16 @@ def test_job_object_guard_and_active_job(tmp_path):
     completed_event = [e for e in job.events if e.get("type") == "COMPLETED"]
     assert len(completed_event) == 1
     if sys.platform == "win32":
+        proc2 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"])
         guard2 = JobObjectGuard(memory_budget_mb=512)
-        guard2.assign_process(os.getpid())
-        stats = guard2.query_stats()
-        assert "peak_process_memory_bytes" in stats
-        assert stats["current_process_memory_limit_bytes"] == 512 * 1024 * 1024
-        guard2.close()
+        try:
+            assert guard2.assign_process(proc2.pid) is True
+            stats = guard2.query_stats()
+            assert "peak_process_memory_bytes" in stats
+            assert stats["current_process_memory_limit_bytes"] == 512 * 1024 * 1024
+        finally:
+            guard2.close()
+            if proc2.poll() is None:
+                proc2.kill()
 
 

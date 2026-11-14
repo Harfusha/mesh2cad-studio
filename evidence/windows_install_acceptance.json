@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "installer_sha256": "1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd",
+  "clean_environment": true,
+  "installed": true,
+  "launched": true,
+  "shutdown": true,
+  "evidence_path": "evidence/install.log",
+  "evidence_sha256": "86a60db6886e495cb404b3f1a260f1067f5100bea6be15a8dfe142bbc3024e33"
+}

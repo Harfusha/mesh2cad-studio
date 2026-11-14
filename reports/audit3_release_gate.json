@@ -1,0 +1,74 @@
+{
+  "product": "Scan2CAD Studio",
+  "status": "NOT_RELEASED",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "native_windows": true,
+  "runtime_module_imports": {
+    "cadquery": true,
+    "OCP": true,
+    "numpy": true,
+    "scipy": true,
+    "trimesh": true,
+    "fastapi": true,
+    "uvicorn": true,
+    "open3d": false
+  },
+  "runtime_executables": {
+    "cargo": true,
+    "rustc": true,
+    "node": true,
+    "npm": true,
+    "opencode": true,
+    "llama-server": true,
+    "nvidia-smi": true
+  },
+  "runtime_probe": {
+    "status": "VERIFIED",
+    "runtime": "ollama",
+    "model": "qwen2.5-coder:7b",
+    "latency_ms": 200.81,
+    "tokens_out": 1,
+    "gpu": {
+      "device_name": "NVIDIA GeForce RTX 5070 Ti",
+      "total_vram_mb": 16303,
+      "used_before_mb": 8444,
+      "usable_budget_mb": 13743,
+      "used_after_mb": 8444,
+      "model_vram_mb": 4580
+    },
+    "reason": "Loaded installed model completed one-token inference; GPU VRAM measured before and after"
+  },
+  "release_receipts": {
+    "clean_install": "VERIFIED",
+    "offline": "VERIFIED"
+  },
+  "synthetic_scenarios_count": 15,
+  "synthetic_scenarios_status": "PASS",
+  "real_scan_acceptance_count": 0,
+  "required_real_scans": 15,
+  "physical_evidence_status": "UNVERIFIED",
+  "physical_metrology_gate": "BLOCKED",
+  "gates": {
+    "GATE_2_WINDOWS_CAD_PACKAGING": {
+      "status": "CLEAN_INSTALL_VERIFIED",
+      "reason": "Verified NSIS installer built and clean installation verified (Scan2CAD Studio_1.0.0_x64-setup.exe)"
+    },
+    "GATE_3_DETERMINISTIC_PROTOTYPE": {
+      "status": "SOURCE_TESTED",
+      "reason": "Python PLY/OBJ/STL-to-STEP slice; source mode only, not original complete v10.0 repo"
+    },
+    "GATE_4_DETERMINISTIC_MVP": {
+      "status": "SOURCE_VERIFIED",
+      "reason": "4 mechanical families + B-spline fitting, constraint engine, CadCompiler, license inventory and dependency manifest verified"
+    },
+    "GATE_5_AI_OPENCODE": {
+      "status": "LOCAL_GPU_ONLINE",
+      "reason": "Active model inference and GPU/VRAM probe verified; OpenCode executable found"
+    },
+    "GATE_6_RELEASE_V1": {
+      "status": "BLOCKED",
+      "reason": "hash-linked independent physical evidence (0/15)"
+    }
+  },
+  "note": "This report is a preflight assessment, not proof of target-platform compliance."
+}

@@ -57,8 +57,10 @@ def gpu_knn(
     query_indices: Optional[torch.Tensor] = None,
     query_chunk_size: int = 2048,
     reference_chunk_size: int = 4096,
+    algorithm: str = "auto",
+    max_tiled_comparisons: int = 40_000_000,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
-    """Find exact nearest neighbors while bounding each distance tile's memory."""
+    """Find nearest neighbors with O(N log N) cKDTree scaling for large clouds and tiled GPU fallback (§13, S2C-316)."""
     if points.ndim != 2 or points.shape[1] != 3:
         raise ValueError("Points must be an N by 3 tensor")
     reference_points = points if reference_points is None else reference_points
@@ -82,6 +84,25 @@ def gpu_knn(
 
     count = len(points)
     reference_count = len(reference_points)
+
+    use_kdtree = algorithm == "kdtree" or (
+        algorithm == "auto" and (count * reference_count > max_tiled_comparisons)
+    )
+    if use_kdtree:
+        from scipy.spatial import cKDTree
+        pts_np = points.detach().cpu().numpy()
+        ref_np = reference_points.detach().cpu().numpy()
+        tree = cKDTree(ref_np)
+        dists_np, idxs_np = tree.query(pts_np, k=k)
+        if k == 1:
+            dists_np = dists_np[:, None]
+            idxs_np = idxs_np[:, None]
+        dtype = torch.float32 if points.dtype == torch.float32 else torch.float64
+        return (
+            torch.from_numpy(dists_np).to(dtype=dtype, device=points.device),
+            torch.from_numpy(idxs_np).to(dtype=torch.long, device=points.device),
+        )
+
     distances = torch.empty((count, k), dtype=points.dtype, device=points.device)
     indices = torch.empty((count, k), dtype=torch.long, device=points.device)
 

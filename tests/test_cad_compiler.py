@@ -663,7 +663,7 @@ def test_api_cad_compile_endpoint(tmp_path):
     ws = tmp_path / "workspace"
     tok = "b" * 32
     app = create_app(ws, token=tok)
-    client = TestClient(app, headers={"Authorization": f"Bearer {tok}"})
+    client = TestClient(app, base_url="http://127.0.0.1", headers={"Authorization": f"Bearer {tok}"})
 
     r_proj = client.post("/api/v1/projects", json={"name": "Compiler API Test"})
     assert r_proj.status_code == 201

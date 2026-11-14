@@ -110,7 +110,7 @@ def test_dns_rebinding_host_rejected(fixture_client):
 
 
 def test_foreign_origin_rejected_on_loopback_host(tmp_path):
-    client=TestClient(create_app(tmp_path/'origin','origin-test-token-'+'x'*40))
+    client=TestClient(create_app(tmp_path/'origin','origin-test-token-'+'x'*40),base_url='http://127.0.0.1:8765')
     response=client.get('/health',headers={
         'Host':'127.0.0.1:8765','Origin':'http://attacker.test:8765'
     })

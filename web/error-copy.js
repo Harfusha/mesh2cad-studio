@@ -62,7 +62,8 @@
 
   function cleaningConfirmationOutcome(result) {
     const verified = result?.validation?.status === 'VALID' ||
-      (result?.validation?.status === 'OPEN_SURFACE' && result.validation.brep_valid === true);
+      (result?.validation?.status === 'OPEN_SURFACE' &&
+       (result.validation.brep_valid === true || result.validation.step_roundtrip_valid === true));
     const valid = result?.status === 'REVIEW_REQUIRED' && !!result.candidate_id && verified && !!result.artifacts?.['model.step']?.id;
     if (valid && result.validation.status === 'OPEN_SURFACE') return {valid: true,
       message: 'Kandidát je otevřený povrch, nikoli uzavřené těleso. Chybějící místa zůstávají neznámá.'};

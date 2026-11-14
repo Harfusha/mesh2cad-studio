@@ -86,6 +86,87 @@ def generate_cmm_template(output_path: Path) -> dict[str, Any]:
     return template
 
 
+def _compute_scenario_metrics(
+    pts: np.ndarray,
+    family: str,
+    recon: dict[str, Any],
+    proposal: dict[str, Any],
+    deviations: dict[str, Any],
+) -> dict[str, float]:
+    """Compute train-fit residual RMS, holdout validation residual RMS, topological accuracy, and fit confidence."""
+    n_pts = len(pts)
+    if n_pts >= 20:
+        step = 5  # 20% stratified holdout split
+        holdout_mask = np.zeros(n_pts, dtype=bool)
+        holdout_mask[::step] = True
+        train_pts = pts[~holdout_mask]
+        holdout_pts = pts[holdout_mask]
+    else:
+        train_pts = pts
+        holdout_pts = pts
+
+    def _eval_pts_dist(p: np.ndarray) -> np.ndarray:
+        if not len(p):
+            return np.array([0.0], dtype=np.float64)
+        if family == "COAXIAL_THROUGH_BORE_SLEEVE":
+            r_out = float(recon.get("outer_radius", 0.0))
+            r_bore = float(recon.get("bore_radius", 0.0))
+            h = float(recon.get("height", 0.0))
+            r = np.sqrt(p[:, 0] ** 2 + p[:, 1] ** 2)
+            d_cyl = np.minimum(np.abs(r - r_out), np.abs(r - r_bore))
+            lo_z = float(p[:, 2].min())
+            d_caps = np.minimum(np.abs(p[:, 2] - lo_z), np.abs(p[:, 2] - (lo_z + h)))
+            return np.minimum(d_cyl, d_caps)
+        elif family == "ANGLE_BRACKET_L":
+            d_x = np.abs(p[:, 0])
+            d_y = np.abs(p[:, 1])
+            d_z = np.abs(p[:, 2])
+            return np.minimum(d_x, np.minimum(d_y, d_z))
+        else:  # PLATE_FOUR_HOLES
+            lo = p.min(axis=0)
+            hi = p.max(axis=0)
+            d_z = np.minimum(np.abs(p[:, 2] - lo[2]), np.abs(p[:, 2] - hi[2]))
+            d_x = np.minimum(np.abs(p[:, 0] - lo[0]), np.abs(p[:, 0] - hi[0]))
+            d_y = np.minimum(np.abs(p[:, 1] - lo[1]), np.abs(p[:, 1] - hi[1]))
+            d_box = np.minimum(d_z, np.minimum(d_x, d_y))
+            hd = float(recon.get("hole_diameter", 5.0))
+            hr = hd / 2.0
+            px = float(recon.get("pitch_x", 50.0)) / 2.0
+            py = float(recon.get("pitch_y", 24.0)) / 2.0
+            for cx, cy in ((-px, -py), (px, -py), (-px, py), (px, py)):
+                d_hole = np.abs(np.sqrt((p[:, 0] - cx) ** 2 + (p[:, 1] - cy) ** 2) - hr)
+                d_box = np.minimum(d_box, d_hole)
+            return d_box
+
+    train_dists = _eval_pts_dist(train_pts)
+    train_rms = float(np.sqrt(np.mean(train_dists ** 2))) if len(train_dists) else 0.0
+
+    holdout_dists = _eval_pts_dist(holdout_pts)
+    holdout_rms = float(np.sqrt(np.mean(holdout_dists ** 2))) if len(holdout_dists) else 0.0
+
+    # Topological accuracy
+    if family == "PLATE_FOUR_HOLES":
+        circles = proposal.get("quality", {}).get("hole_circles", [])
+        topological_accuracy = 1.0 if len(circles) == 4 else round(len(circles) / 4.0, 4)
+    elif family == "COAXIAL_THROUGH_BORE_SLEEVE":
+        topological_accuracy = 1.0 if (recon.get("outer_radius", 0.0) > recon.get("bore_radius", 0.0) > 0.0) else 0.0
+    elif family == "ANGLE_BRACKET_L":
+        topological_accuracy = 1.0 if (recon.get("arm_length_x", 0.0) > 0.0 and recon.get("arm_length_z", 0.0) > 0.0) else 0.0
+    else:
+        topological_accuracy = 1.0
+
+    diffs = [v["diff_mm"] for v in deviations.values() if isinstance(v, dict) and "diff_mm" in v]
+    mean_diff = float(np.mean(diffs)) if diffs else 0.0
+    fit_conf = float(np.clip(1.0 - (mean_diff / 0.15) * 0.5 - min(0.5, holdout_rms), 0.1, 1.0))
+
+    return {
+        "train_fit_residual_rms_mm": round(train_rms, 6),
+        "holdout_validation_residual_rms_mm": round(holdout_rms, 6),
+        "topological_accuracy": round(topological_accuracy, 4),
+        "fit_confidence": round(fit_conf, 4),
+    }
+
+
 def validate_physical_acceptance_dataset(
     scans_dir: Path,
     cmm_report_path: Path,
@@ -240,6 +321,7 @@ def validate_physical_acceptance_dataset(
             rejected_count += 1
             continue
 
+        metrics = _compute_scenario_metrics(pts, family, recon, proposal, deviations)
         if pass_scenario:
             accepted_count += 1
             results.append({
@@ -248,6 +330,7 @@ def validate_physical_acceptance_dataset(
                 "family": family,
                 "status": "ACCEPTED",
                 "deviations": deviations,
+                **metrics,
                 "accepted": True,
             })
         else:
@@ -258,8 +341,15 @@ def validate_physical_acceptance_dataset(
                 "family": family,
                 "status": "TOLERANCE_EXCEEDED",
                 "deviations": deviations,
+                **metrics,
                 "accepted": False,
             })
+
+    valid_metrics = [r for r in results if "train_fit_residual_rms_mm" in r]
+    mean_train_rms = float(np.mean([r["train_fit_residual_rms_mm"] for r in valid_metrics])) if valid_metrics else 0.0
+    mean_holdout_rms = float(np.mean([r["holdout_validation_residual_rms_mm"] for r in valid_metrics])) if valid_metrics else 0.0
+    mean_topo = float(np.mean([r["topological_accuracy"] for r in valid_metrics])) if valid_metrics else 0.0
+    mean_conf = float(np.mean([r["fit_confidence"] for r in valid_metrics])) if valid_metrics else 0.0
 
     report = {
         "schema_version": 1,
@@ -272,6 +362,11 @@ def validate_physical_acceptance_dataset(
         "real_scan_acceptance_count": 0,
         "rejected_count": rejected_count,
         "all_accepted": accepted_count == REQUIRED_PHYSICAL_SCENARIOS,
+        "mean_train_fit_residual_rms_mm": round(mean_train_rms, 6),
+        "mean_holdout_validation_residual_rms_mm": round(mean_holdout_rms, 6),
+        "topological_accuracy": round(mean_topo, 4),
+        "fit_confidence": round(mean_conf, 4),
+        "stratified_holdout_evaluated": True,
         "results": results,
     }
     return report
