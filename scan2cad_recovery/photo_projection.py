@@ -165,6 +165,27 @@ def _segments_intersect_2d(p1, p2, p3, p4) -> bool:
     return False
 
 
+def _polygon_is_convex(polygon: np.ndarray) -> bool:
+    """Only a convex ROI guarantees that three inside vertices cover a full face.
+
+    A concave ROI can contain all three triangle vertices while excluding the
+    interior of that triangle. We must not certify that as fully observed.
+    """
+    points = np.asarray(polygon, dtype=np.float64)
+    if points.ndim != 2 or points.shape[1] != 2 or len(points) < 3:
+        return False
+    previous = np.roll(points, 1, axis=0)
+    following = np.roll(points, -1, axis=0)
+    first = points - previous
+    second = following - points
+    cross = first[:, 0] * second[:, 1] - first[:, 1] * second[:, 0]
+    return bool(
+        np.isfinite(cross).all()
+        and np.any(np.abs(cross) > 1e-12)
+        and (np.all(cross >= -1e-12) or np.all(cross <= 1e-12))
+    )
+
+
 def _point_in_triangle_2d(pt, tri) -> bool:
     p0, p1, p2 = tri[0], tri[1], tri[2]
     v0 = p2 - p0
@@ -400,9 +421,17 @@ def propose_photo_region_projection(
     # centroid-only guard; merely checking whether two vertices hit an ROI
     # could therefore falsely mark a partially clipped face as visible.
     # Scan in bounded chunks instead of materializing all 2M face vertices.
+    fully_in_image = np.zeros(len(triangles), dtype=bool)
     for face_start in range(0, len(triangles), _FACE_CHUNK_SIZE):
         face_end = min(face_start + _FACE_CHUNK_SIZE, len(triangles))
-        vertex_valid = np.isfinite(vertex_uv[triangles[face_start:face_end]]).all(axis=2)
+        triangle_uv = vertex_uv[triangles[face_start:face_end]]
+        vertex_valid = np.isfinite(triangle_uv).all(axis=2)
+        fully_in_image[face_start:face_end] = np.all(
+            vertex_valid
+            & (triangle_uv[:, :, 0] >= 0.0) & (triangle_uv[:, :, 0] <= 1.0)
+            & (triangle_uv[:, :, 1] >= 0.0) & (triangle_uv[:, :, 1] <= 1.0),
+            axis=1,
+        )
         if np.any(vertex_valid.any(axis=1) & ~vertex_valid.all(axis=1)):
             return {
                 "status": "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED",
@@ -447,6 +476,8 @@ def propose_photo_region_projection(
     for annotation, region_type, polygon in normalized_annotations:
         centroid_inside = in_image & _inside_polygon(face_uv, polygon)
         inside = np.zeros(len(triangles), dtype=bool)
+        fully_in_roi = np.zeros(len(triangles), dtype=bool)
+        roi_is_convex = _polygon_is_convex(polygon)
         poly_min = np.min(polygon, axis=0)
         poly_max = np.max(polygon, axis=0)
         candidate_chunks = []
@@ -458,6 +489,8 @@ def propose_photo_region_projection(
                 _inside_polygon(tri_uv[:, corner, :], polygon).astype(np.uint8)
                 for corner in range(3)
             )
+            if roi_is_convex:
+                fully_in_roi[start:stop] = vertex_count == 3
             local_inside = in_image[start:stop] & (
                 centroid_inside[start:stop] | (vertex_count >= 2)
             )
@@ -512,12 +545,25 @@ def propose_photo_region_projection(
         vis_tol = tolerance[visible]
         vis_cells = candidate_cells[visible]
         tied_submask = _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, vis_tol, vis_cells=vis_cells, points=points)
-        safe_indices = vis_indices[~tied_submask]
+        # A face that merely *crosses* the ROI or image edge is not wholly
+        # observed. Centroid-depth occlusion cannot certify its entire surface.
+        # All three projected vertices inside a convex ROI and the full image
+        # is a conservative minimum for a whole-face visible/hidden label.
+        verified_footprint = fully_in_image & fully_in_roi
+        full_visible = verified_footprint[vis_indices]
+        safe_indices = vis_indices[~tied_submask & full_visible]
+        uncertain_hidden = candidate_indices[~visible & ~verified_footprint[candidate_indices]]
         uncertain_indices = np.concatenate((
-            vis_indices[tied_submask],
+            vis_indices[tied_submask | ~full_visible],
+            uncertain_hidden,
             np.asarray(crossing_uncertain, dtype=np.int64),
         ))
-        hidden_indices = candidate_indices[~visible]
+        hidden_indices = candidate_indices[~visible & verified_footprint[candidate_indices]]
+        boundary_uncertain_count = int(
+            np.count_nonzero(~full_visible)
+            + len(uncertain_hidden)
+            + len(crossing_uncertain)
+        )
 
         rle, rle_total_runs = _compute_rle(safe_indices)
         if rle_total_runs > _MAX_OUTPUT_RLE_RUNS_PER_REGION:
@@ -545,10 +591,12 @@ def propose_photo_region_projection(
             "unprojectable_face_count": int(np.count_nonzero(~projectable)),
             "outside_image_face_count": int(np.count_nonzero(projectable & ~in_image)),
             "roi_crossing_faces_with_outside_centroid_uncertain": len(crossing_uncertain),
+            "partial_roi_or_image_face_uncertain": boundary_uncertain_count,
+            "roi_is_convex": roi_is_convex,
             "confidence": float(pose["confidence"]),
             "visibility_method": "COARSE_FACE_CENTROID_DEPTH_GRID",
             "visibility_is_approximate": True,
-            "coverage_status": "OBSERVED_CENTROID_DEPTH_WITH_BOUNDARY_CROSSINGS_UNCERTAIN",
+            "coverage_status": "WHOLE_FACE_CONVEX_ROI_WITH_CENTROID_DEPTH_AND_BOUNDARY_UNCERTAINTY",
             "unobserved_polygon_area_is_unknown": True,
         })
     return {
