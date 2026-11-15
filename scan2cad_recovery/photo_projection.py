@@ -859,6 +859,11 @@ def propose_project_photo_regions(
     for source in verified_sources:
         asset = asset_bindings[source["asset_id"]]
         store.verify_checked(project_id, asset["relative_path"], source["sha256"])
+    # Integrity checks can run after the previous revision read. Never return
+    # a trusted projection if a concurrent writer updates the project while
+    # the checked photo/mesh files are being verified.
+    with store.connect() as connection:
+        store.check(connection, project_id, expected_revision)
     return {
         **result,
         "project_id": project_id,
