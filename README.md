@@ -12,9 +12,9 @@ Výstup je inženýrský kandidát ke kontrole. Výpočetní odchylka nenahrazuj
 ## Rychlá instalace a spuštění
 
 ### 1. Požadavky na systém
-- **Operační systém:** Windows 11 / Windows 10 (x64) nebo Linux (Ubuntu 22.04+)
+- **Operační systém:** Windows 11 / Windows 10 (x64) pro desktop. Linux je pouze experimentální zdrojový/CPU režim bez ověřené instalační podpory.
 - **Python:** 3.11 nebo novější
-- **Správce balíčků:** `uv` verze 0.11.30 (doporučeno) nebo standardní `pip`
+- **Správce balíčků:** `uv` přesně ve verzi 0.11.30 pro současný uzamčený build. Samostatný `pip` není reprodukovatelná release cesta.
 - **Hardware:** CPU min. 4 jádra, 8 GB RAM. NVIDIA GPU s CUDA je volitelná pro zrychlení výpočtů.
 
 ### 2. Spuštění přes `uv`
@@ -58,7 +58,7 @@ uv sync --locked --extra gpu
 ## Bezpečnost dat a offline politika
 
 - **Striktní loopback:** Scan2CAD váže své sokety výhradně na `127.0.0.1`. Síťová komunikace na `0.0.0.0` je blokována release bránou.
-- **Žádné odesílání dat:** Vaše 3D skeny, fotografie ani CAD geometrie nikdy neopouštějí váš počítač.
+- **Offline návrh:** Hlavní aplikační server komunikuje přes loopback. U volitelných AI runtime a závislostí je třeba síťové chování nezávisle ověřit; úplný zákaz odchozí komunikace zaručí až vhodná konfigurace firewallu. Výstup z této kontroly zatím není ověřenou privacy certifikací.
 - **Redakce tokenů:** Všechny relační klíče a tokeny jsou v protokolech a chybových zprávách automaticky maskovány (`[redacted]`).
 - **Pracovní data:** Ukládají se do lokální SQLite databáze v adresáři `.scan2cad-recovery` nebo v uživatelem zvoleném `--data-dir`.
 
