@@ -1092,9 +1092,18 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             started=time.perf_counter()
             if SMART_RECONSTRUCTION_AVAILABLE:
                 try:
-                    engine = _new_smart_gpu_engine()
-                    stage=Path(tmp)/'out'
-                    res=engine.process_and_reconstruct(asset_path,stage,scale_mm=scale,enable_design_intent=body.enable_design_intent)
+                    # Propagate an admitted GPU/CPU backend into the engine's
+                    # device selection. VRAM reservations are process-local and
+                    # are not a cross-process OOM guarantee.
+                    from .gpu_scheduler import GPUScheduler
+                    with GPUScheduler.lease_vram(required_vram_mb=2048) as task_backend:
+                        engine = _new_smart_gpu_engine()
+                        stage=Path(tmp)/'out'
+                        res=engine.process_and_reconstruct(asset_path,stage,scale_mm=scale,enable_design_intent=body.enable_design_intent)
+                        if isinstance(res,dict):
+                            execution_doc=res.get('execution')
+                            if isinstance(execution_doc,dict):
+                                execution_doc['scheduler_admission_backend']=task_backend
                 except ModuleNotFoundError as exc:
                     if exc.name!='torch' or not CAD_RECONSTRUCTION_AVAILABLE:raise
                     stage=Path(tmp)/'open-draft'
