@@ -1,5 +1,8 @@
 # Scan2CAD Studio — Audit 10 handoff
 
+**Latest follow-up:** [AUDIT11_AGENT_REMAINING.md](./AUDIT11_AGENT_REMAINING.md) fixes a near-plane clipping regression introduced by the ROI chunking rewrite and caps pathological RLE face-mask serialization. It also records the first completed audit-10 CI run's inaccessible job logs.
+
+
 Date: 2026-11-15
 Base commit: 2089097f9cc61730ae49ccce6bb967cbe11975c4 (audit 9).
 Status: IMPLEMENTED_UNVERIFIED pending actual Python/Rust/JavaScript full suite and Windows E2E.
