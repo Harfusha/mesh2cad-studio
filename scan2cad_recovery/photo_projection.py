@@ -384,20 +384,30 @@ def propose_photo_region_projection(
         poly_min = np.min(polygon, axis=0)
         poly_max = np.max(polygon, axis=0)
         candidate_boxes = (
-            in_image & ~inside
+            projectable & ~inside
             & np.all(triangle_bbox_min <= poly_max, axis=1)
             & np.all(triangle_bbox_max >= poly_min, axis=1)
         )
         candidate_overlap_indices = np.flatnonzero(candidate_boxes)
-        if len(candidate_overlap_indices) > 100_000:
+        # An O(vertices*triangles) adversarial ROI must fail closed, not make
+        # unbounded Python edge-crossing calls on a desktop server thread.
+        if (len(candidate_overlap_indices) > 100_000
+                or len(candidate_overlap_indices) * len(polygon) > 250_000):
             return {
                 "status": "PHOTO_ROI_INTERSECTION_BUDGET_EXCEEDED",
                 "regions": [], "geometry_changed": False,
                 "needs_user_confirmation": False, "unknown_regions": len(annotations),
             }
+        crossing_uncertain = []
         for face_index in candidate_overlap_indices:
             if triangle_polygon_overlap_2d(projected_triangles[face_index], polygon):
-                inside[face_index] = True
+                if in_image[face_index]:
+                    inside[face_index] = True
+                else:
+                    # A face crossing the ROI with its centroid outside the
+                    # image has no trustworthy depth-tile assignment.
+                    # Surface overlap is known; visibility remains UNKNOWN.
+                    crossing_uncertain.append(int(face_index))
         candidate_indices = np.flatnonzero(inside)
         candidate_cells = cell[candidate_indices]
         nearest = z_min_neighborhood[candidate_cells]
@@ -409,7 +419,10 @@ def propose_photo_region_projection(
         vis_cells = candidate_cells[visible]
         tied_submask = _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, vis_tol, vis_cells=vis_cells, points=points)
         safe_indices = vis_indices[~tied_submask]
-        uncertain_indices = vis_indices[tied_submask]
+        uncertain_indices = np.concatenate((
+            vis_indices[tied_submask],
+            np.asarray(crossing_uncertain, dtype=np.int64),
+        ))
         hidden_indices = candidate_indices[~visible]
 
         rle = _compute_rle(safe_indices)
@@ -429,10 +442,11 @@ def propose_photo_region_projection(
             "occluded_face_count": int(len(hidden_indices)),
             "unprojectable_face_count": int(np.count_nonzero(~projectable)),
             "outside_image_face_count": int(np.count_nonzero(projectable & ~in_image)),
+            "roi_crossing_faces_with_outside_centroid_uncertain": len(crossing_uncertain),
             "confidence": float(pose["confidence"]),
             "visibility_method": "COARSE_FACE_CENTROID_DEPTH_GRID",
             "visibility_is_approximate": True,
-            "coverage_status": "OBSERVED_FACE_CENTROIDS_AND_TRIANGLE_POLYGON_OVERLAP",
+            "coverage_status": "OBSERVED_CENTROID_DEPTH_WITH_BOUNDARY_CROSSINGS_UNCERTAIN",
             "unobserved_polygon_area_is_unknown": True,
         })
     return {
