@@ -12,6 +12,9 @@ from .gpu_runtime import cuda_is_usable
 from .world_transform import WorldTransform
 
 MAX_PAIRWISE_DISTANCE_ELEMENTS = 8_388_608
+# Two dense kNN result arrays (distances + int64 indices) already require
+# 12–16 bytes per element. Bound output allocation before choosing an engine.
+MAX_KNN_OUTPUT_ELEMENTS = 8_388_608
 
 def get_torch_device() -> torch.device:
     # Respect the same administrative CPU-only policy as the GPU scheduler.
@@ -134,6 +137,10 @@ def gpu_knn(
 
     count = len(points)
     reference_count = len(reference_points)
+    if count * k > MAX_KNN_OUTPUT_ELEMENTS:
+        raise ValueError("KNN_OUTPUT_RESOURCE_LIMIT")
+    if type(max_tiled_comparisons) is not int or max_tiled_comparisons < 1:
+        raise ValueError("KNN_COMPARISON_BUDGET_INVALID")
 
     if algorithm not in ("auto", "kdtree", "kdtree_cached", "tiled"):
         raise ValueError("UNSUPPORTED_KNN_ALGORITHM")
