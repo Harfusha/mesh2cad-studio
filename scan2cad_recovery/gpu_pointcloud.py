@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import numbers
 import hashlib
+import threading
 import weakref
 from typing import Tuple, Optional
 import numpy as np
@@ -60,13 +61,15 @@ def gpu_pairwise_dist(x: torch.Tensor, y: torch.Tensor, chunk_cols: int = 2048) 
 # .numpy() shares the tensor storage and tensor.data can bypass _version.
 # Normal and auto kNN requests remain uncached.
 _TREE_CACHE: dict[tuple, tuple[object, int, object, int]] = {}
+_TREE_CACHE_LOCK = threading.RLock()
 _TREE_CACHE_MAX_BYTES = 256 * 1024 * 1024
 
 
 
 def clear_tree_cache() -> None:
     """Clear cached cKDTree references."""
-    _TREE_CACHE.clear()
+    with _TREE_CACHE_LOCK:
+        _TREE_CACHE.clear()
 
 
 def gpu_knn(
@@ -156,7 +159,8 @@ def gpu_knn(
 
         tree = None
         cache_hit = False
-        cached = _TREE_CACHE.get(cache_key) if cache_enabled else None
+        with _TREE_CACHE_LOCK:
+            cached = _TREE_CACHE.get(cache_key) if cache_enabled else None
         if cached is not None and cached[2]() is reference_points:
             tree = cached[0]
             cache_hit = True
@@ -175,18 +179,22 @@ def gpu_knn(
             # tensor; a new SHA key would not protect its spatial partition.
             tree = cKDTree(np.ascontiguousarray(ref_np), copy_data=True)
             if cache_enabled:
-                for key, value in list(_TREE_CACHE.items()):
-                    if key[0] == ref_id or value[2]() is None:
-                        _TREE_CACHE.pop(key, None)
-                memory_bytes = int(tree.data.nbytes * 3 + reference_count * 64)
-                if memory_bytes <= _TREE_CACHE_MAX_BYTES:
-                    _TREE_CACHE[cache_key] = (
-                        tree, reference_count, weakref.ref(reference_points), memory_bytes,
-                    )
-                while len(_TREE_CACHE) > 8 or sum(
-                    value[3] for value in _TREE_CACHE.values()
-                ) > _TREE_CACHE_MAX_BYTES:
-                    _TREE_CACHE.pop(next(iter(_TREE_CACHE)))
+                # The cache map is shared by concurrent reconstruction threads.
+                # Construction happens outside the lock; only container
+                # mutation and accounting are serialized.
+                with _TREE_CACHE_LOCK:
+                    for key, value in list(_TREE_CACHE.items()):
+                        if key[0] == ref_id or value[2]() is None:
+                            _TREE_CACHE.pop(key, None)
+                    memory_bytes = int(tree.data.nbytes * 3 + reference_count * 64)
+                    if memory_bytes <= _TREE_CACHE_MAX_BYTES:
+                        _TREE_CACHE[cache_key] = (
+                            tree, reference_count, weakref.ref(reference_points), memory_bytes,
+                        )
+                    while len(_TREE_CACHE) > 8 or sum(
+                        value[3] for value in _TREE_CACHE.values()
+                    ) > _TREE_CACHE_MAX_BYTES:
+                        _TREE_CACHE.pop(next(iter(_TREE_CACHE)))
 
         dists_np, idxs_np = tree.query(pts_np, k=k)
         if k == 1:
@@ -206,7 +214,8 @@ def gpu_knn(
             stats["host_to_device_bytes"] = host_to_device_bytes
             stats["exact_matches_verified"] = True
             stats["verified_against_oracle"] = False
-            stats["tree_cache_bytes_estimated"] = sum(value[3] for value in _TREE_CACHE.values())
+            with _TREE_CACHE_LOCK:
+                stats["tree_cache_bytes_estimated"] = sum(value[3] for value in _TREE_CACHE.values())
             stats["cache_validation"] = "CONTENT_SHA256" if cache_enabled else "DISABLED"
 
         return out_dists, out_idxs
