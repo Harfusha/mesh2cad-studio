@@ -82,3 +82,28 @@ def test_audit6_ci_release_gate_failure_not_ignored():
     assert "continue-on-error: true" not in ci
     assert "--junitxml=" in ci
     assert "if: always()" in ci
+
+
+def test_audit13_windows_local_ci_fallback_keeps_release_gates():
+    """Local fallback must not silently turn release CI into a smoke-only run."""
+    script = (REPO_ROOT / "scripts" / "run_local_ci.ps1").read_text(encoding="utf-8")
+    for contract in (
+        "uv-sync", "--locked", "--extra", "test",
+        "playwright-chromium", "SCAN2CAD_REQUIRE_BROWSER_E2E",
+        "python-full-suite", "--no-testmon", "--junitxml=reports/local-ci-junit.xml",
+        "node-", "--check",
+        "rust-format", "rust-check", "Cargo.toml",
+        "local-ci-summary.json", "local-ci-transcript.txt",
+        "source_sha", "failed_steps",
+    ):
+        assert contract in script, f"Missing local CI contract: {contract}"
+    assert "exit 1" in script
+    assert "$summary.status -ne 'PASSED'" in script
+
+
+def test_audit13_local_ci_quick_mode_cannot_claim_full_windows_e2e():
+    script = (REPO_ROOT / "scripts" / "run_local_ci.ps1").read_text(encoding="utf-8")
+    assert "[switch]$Quick" in script
+    assert "if ($Quick)" in script
+    assert "$env:SCAN2CAD_REQUIRE_BROWSER_E2E = if ($Quick) { '0' } else { '1' }" in script
+    assert "quick_mode = [bool]$Quick" in script
