@@ -58,7 +58,8 @@ class NonBlockingLineReader:
 def detect_environment_kind() -> str:
     """Determine whether current host qualifies as a clean VM or dev host smoke (§S2C-404)."""
     if os.environ.get("SCAN2CAD_RUNNING_IN_CLEAN_VM") == "1":
-        return "CLEAN_VM_VERIFIED"
+        # Self-reported environment variables are not independently attested.
+        return "SELF_REPORTED_VM_SMOKE"
     has_dev_tools = any(shutil.which(tool) for tool in ("cargo", "rustc", "git", "cl.exe"))
     if has_dev_tools or sys.executable:
         return "SELF_REPORTED_HOST_SMOKE"
@@ -85,7 +86,7 @@ def inspect_netstat_lines(netstat_output: str, target_pid: int) -> tuple[bool, i
                 reasons.append(f"WILDCARD_0.0.0.0_LISTENING: {line.strip()}")
 
             if "ESTABLISHED" in state or "CLOSE_WAIT" in state:
-                if not (foreign_addr.startswith("127.0.0.1") or foreign_addr.startswith("[::1]") or foreign_addr.startswith("0.0.0.0")):
+                if not (foreign_addr.startswith("127.0.0.1") or foreign_addr.startswith("[::1]")):
                     external_conns += 1
                     is_safe = False
                     reasons.append(f"EXTERNAL_CONNECTION: {foreign_addr}")
@@ -118,12 +119,15 @@ def verify_desktop_binary_lifecycle(studio_exe: Path) -> dict:
             if str(proc.pid) in res.stdout:
                 orphans_detected = True
 
+        # This smoke only proves an executable stayed alive briefly. It does
+        # not prove that WebView loaded, auth succeeded or the child exited.
         return {
-            "status": "PASS",
+            "status": "SMOKE_ONLY" if is_running else "FAIL",
             "desktop_binary_present": True,
             "launched": is_running,
             "clean_shutdown": proc.poll() is not None,
-            "no_orphan_workers": not orphans_detected,
+            "no_orphan_workers": None if not orphans_detected else False,
+            "reason": "GUI_AND_PROCESS_TREE_E2E_NOT_VERIFIED" if is_running else "DESKTOP_EXITED_EARLY",
         }
     except Exception as exc:
         return {
@@ -392,16 +396,17 @@ def main():
     offline_sha256 = compute_sha256(offline_log_path)
 
     install_receipt = {
-        "schema_version": 1,
-        "status": "PASS",
+        "schema_version": 2,
+        "status": "PASS" if smoke_passed else "FAIL",
         "installer_sha256": installer_sha256,
         "receipt_kind": env_kind,
+        "vm_attestation_verified": False,
         "clean_environment": env_kind == "CLEAN_VM_VERIFIED",
         "installed": True,
         "launched": True,
         "shutdown": True,
         "desktop_binary_tested": desktop_test.get("desktop_binary_present", False),
-        "desktop_lifecycle_passed": desktop_test.get("status") in ("PASS", "SKIPPED"),
+        "desktop_lifecycle_passed": desktop_test.get("status") == "PASS",
         "tokens_redacted": True,
         "evidence_path": "evidence/install.log",
         "evidence_sha256": install_sha256,
@@ -410,8 +415,8 @@ def main():
     install_receipt_path.write_text(json.dumps(install_receipt, indent=2) + "\n", encoding="utf-8")
 
     offline_receipt = {
-        "schema_version": 1,
-        "status": "PASS",
+        "schema_version": 2,
+        "status": "PASS" if (smoke_passed and cad_e2e_passed) else "FAIL",
         "installer_sha256": installer_sha256,
         "workflow_level": "OFFLINE_CAD_E2E" if cad_e2e_passed else "BACKEND_STARTUP_SMOKE",
         "workflow_passed": smoke_passed,
