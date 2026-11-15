@@ -1,5 +1,8 @@
 # Scan2CAD Studio — Audit 13: stale approvals, bounded vertex projection and local CI fallback
 
+**Latest follow-up:** [AUDIT14_AGENT_REMAINING.md](./AUDIT14_AGENT_REMAINING.md) repairs duplicate-point kNN self identity across tiled and cKDTree backends and normalizes geometry coordinate dtype contracts. Check audit 14 before assigning remaining work.
+
+
 Date: 2026-11-15  
 Baseline: `a98131102c9f5b572cee8f42bf2241d094e6fe43` (audit 12).  
 Status: **SOURCE IMPLEMENTED, PARTIALLY ISOLATED-TESTED, FULL PROJECT CI UNVERIFIED**.
