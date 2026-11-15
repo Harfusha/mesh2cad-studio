@@ -96,3 +96,36 @@ def test_r14_sliver_triangle_intersecting_polygon_detected():
 
     overlaps = photo_projection.triangle_polygon_overlap_2d(tri_pts_2d, polygon)
     assert overlaps, "Crossing sliver triangle must be detected as overlapping the ROI polygon"
+
+
+def test_audit6_photo_roi_intersection_without_two_vertices_inside():
+    from scan2cad_recovery.photo_projection import propose_photo_region_projection
+    vertices = np.array([
+        [0.2, 0.2, 2.0], [1.8, 0.2, 2.0], [1.0, 1.8, 2.0],
+    ], dtype=np.float64)
+    faces = np.array([[0, 1, 2]], dtype=np.int64)
+    pose = {
+        "status": "READY_FOR_REVIEW", "confidence": 0.95,
+        "user_confirmed": True,
+        "projection_matrix": [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]],
+        "rotation_world_to_camera": np.eye(3).tolist(),
+        "translation_world_to_camera_mm": [0., 0., 0.],
+    }
+    roi = {
+        "annotation_id": "crossing-strip", "region_type": "fixture",
+        "polygon": [{"x": x, "y": y} for x, y in [
+            (0.45, 0.2), (0.55, 0.2), (0.55, 0.25), (0.45, 0.25),
+        ]],
+    }
+    result = propose_photo_region_projection(
+        vertices, faces, [roi], pose, image_width=1000, image_height=1000)
+    assert result["status"] == "READY_FOR_REVIEW"
+    assert result["regions"][0]["visible_face_indices"] == [0]
+    assert result["geometry_changed"] is False
+
+
+def test_audit6_roi_boundary_touches_and_collinearity():
+    from scan2cad_recovery.photo_projection import _segments_intersect_2d
+    assert _segments_intersect_2d([0., 0.], [2., 0.], [1., 0.], [3., 0.])
+    assert _segments_intersect_2d([0., 0.], [1., 1.], [1., 1.], [2., 0.])
+    assert not _segments_intersect_2d([0., 0.], [1., 0.], [2., 0.], [3., 0.])
