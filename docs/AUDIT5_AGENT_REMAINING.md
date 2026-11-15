@@ -21,10 +21,17 @@ This document describes work **remaining after direct commits to `master`**, not
 - S2C-531: validation train/holdout are measured against one frozen training-derived reference, pending real B-Rep oracle.
 - S2C-528/535: README and AGENTS no longer claim unsupported Linux desktop or unverified zero outbound network traffic.
 
+## Audit 6 follow-up (2026-11-15) — direct GitHub changes, NOT YET VERIFIED IN CI
+
+- S2C-503 / photo pose: new `scan2cad_recovery/photo_pose_review.py` persists a hash-bound, one-revision user-approval workflow. REST `POST /api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirm`, MCP `project_confirm_photo_camera_pose`, and GUI button are connected. `propose_project_photo_regions` now requires `confirmed_pose_workflow_id` and recalculates/rechecks source binding before read-only projection. New regression tests cover review hash, stale revision and REST/MCP paths. **Implementation present; full browser/Windows/physical test unverified.**
+- S2C-515 (partial): photo ROI detection now includes triangle-polygon intersection after bounding-box filtering, handling crossing triangles and collinear boundaries. Depth visibility still uses a **coarse centroid grid** and is not an exact raster visibility solver.
+- Keep future S2C-503 tasks scoped to integrated real UI browser E2E, durable UX across navigation/reload, source-binding security adversarial tests and optional immutable pose serialization, not reimplementation of the already delivered API.
+- Do not count a purely synthetic imported scan or papered-over failing test as evidence that the real 3D scanner + photo workflow works.
+
 ## P0 — complete before other work
 
 1. **CI:** capture real runner/job logs and make Windows Python/Rust and Linux frontend checks green on exact HEAD. Prior jobs repeatedly reported `failure` with `steps:[]`; reason was not available. Check runner availability/settings before assuming code failures.
-2. **Photo pose confirmation:** implement persisted immutable `PhotoPoseProposal`, explicit revision/SHA/user confirmation, use confirmed pose in `propose_project_photo_regions`, expose REST/MCP/UI action, stale-source invalidation. Current project flow re-estimates unconfirmed poses.
+2. **Photo pose integration validation:** persist/confirm path now implemented in REST/MCP/UI; run full browser and Windows E2E, verify hash/revision binding with real annotated photo and multiple registered scans, and ensure approval remains visible after navigation/reload. Keep `user_confirmed` fail-closed.
 3. **Exact geometric metrology:** run BVH random/adversarial oracle, degenerate and zero-length segments, rotation/translation invariance and 10k×500 performance without sacrificing exactness.
 4. **Windows E2E:** run actual NSIS/Tauri/WebView2 and frozen sidecar with a representative scan. Verify import -> calibration -> reconstruction -> candidate review -> valid closed-solid STEP download and independent readback, alongside OPEN_SURFACE negative case. Correct real defects encountered.
 5. **GPU:** validate and stress cKDTree invalidation and concurrent leases. Extend advisory in-process VRAM accounting to cross-process workers and external AI runtimes or explicitly downgrade capability status.
@@ -34,7 +41,7 @@ This document describes work **remaining after direct commits to `master`**, not
 6. S2C-507/508: shared ComputeContext + GPU scheduler across RANSAC, normals, metrology and reconstruction; verify forced CPU and external-memory behavior.
 7. S2C-510/511: exact runtime GGUF/digest identity and stability across requests.
 8. S2C-512/513/514: persist per-photo K, distortion and source binding; calibrated camera poses and real uncertainty/UNKNOWN state.
-9. S2C-515: bounded occlusion/visibility oracle, beyond coarse centroid grid.
+9. S2C-515: polygon overlap and collinear segments now implemented; still need exact-ish bounded occlusion/visibility oracle beyond coarse centroid grid, with CPU/GPU performance and adversarial imagery.
 10. S2C-516–521/532/537: signed release manifest and independently attested clean Windows VM, host vs desktop vs full E2E receipts with build/installer SHA binding. Keep formal certification distinct from 15 physical tests.
 11. S2C-522/523/525/526/534: migrate scan/candidate/metrology REST, MCP and CLI paths to shared domain services, preserving CAS, SHA, event history, OPEN_SURFACE vs SOLID.
 12. S2C-524/530/531: proper geometry reference from CAD/B-Rep, contour-only holdout and dimension-aware tolerance methodology.
