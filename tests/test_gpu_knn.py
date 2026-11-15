@@ -362,3 +362,16 @@ def test_audit15_oversized_tiled_parameters_adapt_to_distance_budget(monkeypatch
         distances, torch.gather(expected, 1, oracle_indices),
         rtol=1e-12, atol=1e-12,
     )
+
+
+def test_audit16_output_limit_checked_before_expensive_self_map_validation(monkeypatch):
+    points = torch.zeros((4097, 3), dtype=torch.float64)
+    explicit_indices = torch.arange(len(points))
+    def must_not_validate_coordinates(*args, **kwargs):
+        pytest.fail("Rejection should precede potentially expensive coordinate matching")
+    monkeypatch.setattr(torch, "equal", must_not_validate_coordinates)
+    with pytest.raises(ValueError, match="KNN_OUTPUT_RESOURCE_LIMIT"):
+        gpu_knn(
+            points.clone(), 4097, reference_points=points,
+            query_indices=explicit_indices, algorithm="kdtree_cached",
+        )

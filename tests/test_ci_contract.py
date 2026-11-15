@@ -107,3 +107,15 @@ def test_audit13_local_ci_quick_mode_cannot_claim_full_windows_e2e():
     assert "if ($Quick)" in script
     assert "$env:SCAN2CAD_REQUIRE_BROWSER_E2E = if ($Quick) { '0' } else { '1' }" in script
     assert "quick_mode = [bool]$Quick" in script
+
+
+def test_audit16_local_windows_ci_must_fail_closed_on_missing_execution_evidence():
+    script = (REPO_ROOT / "scripts" / "run_local_ci.ps1").read_text(encoding="utf-8")
+    assert "$commit -notmatch '^[0-9a-fA-F]{40}$'" in script
+    assert "MISSING_GIT_SHA" in script
+    assert "$steps['transcript'] = 'UNAVAILABLE'" in script
+    assert "catch {" in script and "$steps['runner-exception'] = 'EXCEPTION'" in script
+    assert "unexpected_error = $unexpectedFailure" in script
+    assert "$summary.status -ne 'PASSED'" in script
+    assert script.count("finally {") == 1
+    assert script.count("function Invoke-CiStep") == 1
