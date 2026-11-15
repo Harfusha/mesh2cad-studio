@@ -14,6 +14,7 @@ _MAX_FACES = 2_000_000
 _MAX_IMAGE_DIMENSION = 16_000
 _MAX_OUTPUT_FACES_PER_REGION = 10_000
 _MAX_OUTPUT_RLE_RUNS_PER_REGION = 10_000
+_MAX_ROI_POLYGON_EDGE_CHECKS = 50_000_000
 _FACE_CHUNK_SIZE = 100_000
 _DEPTH_TILE_PIXELS = 16
 
@@ -415,6 +416,23 @@ def propose_photo_region_projection(
     normalized_annotations = [
         (annotation, *_annotation_polygon(annotation)) for annotation in annotations
     ]
+    # Each polygon edge is examined against face centroids and three face
+    # vertices. With 2M faces x 64 ROIs x 128 vertices, this otherwise
+    # becomes billions of vectorized comparisons and potentially minutes of
+    # blocking server CPU time even when per-region overlap limits succeed.
+    estimated_edge_checks = len(triangles) * 4 * sum(
+        len(polygon) for _, _, polygon in normalized_annotations
+    )
+    if estimated_edge_checks > _MAX_ROI_POLYGON_EDGE_CHECKS:
+        return {
+            "status": "PHOTO_ROI_PRECHECK_BUDGET_EXCEEDED",
+            "question": "Promítnutí všech polygonů na tento počet stěn je příliš náročné. Zjednodušte oblasti nebo sken.",
+            "regions": [], "unknown_regions": len(annotations),
+            "geometry_changed": False, "candidate_created": False,
+            "needs_user_confirmation": True,
+            "estimated_polygon_edge_checks": estimated_edge_checks,
+            "polygon_edge_check_limit": _MAX_ROI_POLYGON_EDGE_CHECKS,
+        }
     vertex_uv = _project_vertices(points, projection, rotation, translation)
     # A triangle with both projectable and nonprojectable vertices needs
     # homogeneous near-plane clipping. The ROI optimization removed an older
