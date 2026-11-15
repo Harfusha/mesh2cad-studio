@@ -17,7 +17,7 @@ import urllib.error
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALLER_PATH = REPO_ROOT / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "Scan2CAD Studio_1.0.0_x64-setup.exe"
-INSTALL_TEST_DIR = Path(os.environ.get("TEMP", r"C:\Users\Adam\AppData\Local\Temp")) / "Scan2CAD_InstallTest"
+INSTALL_TEST_DIR = Path(tempfile.gettempdir()) / "Scan2CAD_InstallTest"
 
 
 def compute_sha256(path: Path) -> str:
