@@ -1,7 +1,7 @@
 """Project lifecycle and event sourcing service (S2C-424)."""
 from __future__ import annotations
 
-import datetime
+from ..store import ident, utc
 from pathlib import Path
 from pydantic import BaseModel, Field
 
@@ -37,11 +37,16 @@ class ProjectService:
             return self.store.project(c, project_id)
 
     def create_project(self, name: str) -> dict:
+        if not isinstance(name, str):
+            raise ValueError("INVALID_PROJECT_NAME")
         name_clean = name.strip()
         if not name_clean:
             raise ValueError("EMPTY_PROJECT_NAME")
-        pid = f"project-{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}-{abs(hash(name_clean)) % 10000:04d}"
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        if len(name_clean) > 120:
+            raise ValueError("INVALID_PROJECT_NAME")
+        # CSPRNG IDs match REST/MCP and cannot collide under concurrent requests.
+        pid = ident("project")
+        now_iso = utc()
         with self.store.transaction() as c:
             c.execute(
                 "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
