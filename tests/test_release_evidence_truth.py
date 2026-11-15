@@ -1,4 +1,5 @@
 """Tests for release evidence truth, receipt distinction, and offline network gating (§S2C-403, §S2C-404, §S2C-405, §S2C-415, §S2C-416)."""
+import hashlib
 from pathlib import Path
 import json
 import base64
