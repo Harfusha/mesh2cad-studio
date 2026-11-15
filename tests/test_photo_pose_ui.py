@@ -63,3 +63,12 @@ def test_audit10_photo_change_clears_previous_image_and_stale_load_guard():
     assert "photoAnnotationState.image=null;photoAnnotationState.points=[]" in javascript
     assert "canvas.getContext('2d')?.clearRect(" in javascript
     assert "photoAnnotationState.photoId!==photo.photo_id||photoAnnotationState.projectId!==projectId" in javascript
+
+
+def test_audit12_photo_projection_ui_explains_boundary_uncertainty_and_limits():
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert "region.partial_roi_or_image_face_uncertain" in js
+    assert "region.roi_is_convex===false" in js
+    assert "PHOTO_ROI_PRECHECK_BUDGET_EXCEEDED" in js
+    assert "PHOTO_MASK_RLE_LIMIT_EXCEEDED" in js
+    assert "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED" in js
