@@ -217,3 +217,63 @@ def test_audit15_small_knn_results_remain_unaffected_by_output_budget():
         assert distances.shape == (3, 3)
         assert indices.shape == (3, 3)
         assert indices[:, 0].tolist() == [0, 1, 2]
+
+
+def test_audit15_cached_tree_uses_frozen_query_coordinates_after_live_mutation(monkeypatch):
+    """Live query mutation after hashing must not forge a zero self-distance."""
+    from scan2cad_recovery.gpu_pointcloud import clear_tree_cache
+
+    clear_tree_cache()
+    reference = torch.tensor([[0., 0., 0.], [2., 0., 0.]])
+    query = reference[:1].clone()
+    original_sha = gpu_pointcloud.hashlib.sha256
+    invoked = {"mutated": False}
+
+    def mutate_query_after_snapshot_hash(data=b""):
+        digest = original_sha(data)
+        if not invoked["mutated"]:
+            invoked["mutated"] = True
+            query.data[0] = torch.tensor([100., 0., 0.])
+        return digest
+
+    monkeypatch.setattr(gpu_pointcloud.hashlib, "sha256", mutate_query_after_snapshot_hash)
+    distances, indices = gpu_knn(
+        query, 1, reference_points=reference,
+        query_indices=torch.tensor([0]), algorithm="kdtree_cached",
+    )
+    assert invoked["mutated"]
+    assert distances.tolist() == [[0.]]
+    assert indices.tolist() == [[0]]
+
+    # The next call sees the newly mutated live query and refuses to map it
+    # to the old reference point merely because its explicit index is 0.
+    with pytest.raises(ValueError, match="KNN_QUERY_INDICES_COORDINATE_MISMATCH"):
+        gpu_knn(
+            query, 1, reference_points=reference,
+            query_indices=torch.tensor([0]), algorithm="kdtree_cached",
+        )
+    clear_tree_cache()
+
+
+def test_audit15_noncached_tree_uses_frozen_query_during_construction(monkeypatch):
+    from scipy import spatial
+
+    reference = torch.tensor([[0., 0., 0.], [5., 0., 0.]])
+    query = reference[:1].clone()
+    original_constructor = spatial.cKDTree
+    mutated = {"done": False}
+
+    def mutate_during_tree_build(*args, **kwargs):
+        tree = original_constructor(*args, **kwargs)
+        query.data[0] = torch.tensor([50., 0., 0.])
+        mutated["done"] = True
+        return tree
+
+    monkeypatch.setattr(spatial, "cKDTree", mutate_during_tree_build)
+    distances, indices = gpu_knn(
+        query, 1, reference_points=reference,
+        query_indices=torch.tensor([0]), algorithm="kdtree",
+    )
+    assert mutated["done"]
+    assert distances.tolist() == [[0.]]
+    assert indices.tolist() == [[0]]
