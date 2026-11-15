@@ -72,3 +72,10 @@ def test_audit12_photo_projection_ui_explains_boundary_uncertainty_and_limits():
     assert "PHOTO_ROI_PRECHECK_BUDGET_EXCEEDED" in js
     assert "PHOTO_MASK_RLE_LIMIT_EXCEEDED" in js
     assert "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED" in js
+
+
+def test_audit17_photo_ui_describes_zero_area_or_edge_on_faces_as_unknown():
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert "region.degenerate_projected_face_uncertain" in js
+    assert "Bez prokazatelné plochy v obraze" in js
+    assert " (nejisté)." in js
