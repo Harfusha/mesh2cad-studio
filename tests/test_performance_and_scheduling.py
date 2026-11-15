@@ -197,3 +197,41 @@ def test_audit6_gpu_scheduler_context_reset_on_exception(monkeypatch):
             raise RuntimeError("simulated")
     assert GPUScheduler.task_backend() is None
     assert sched._ACTIVE_RESERVATIONS_MB == 0
+
+
+def test_audit7_explicit_knn_cache_detects_unsafe_tensor_data_mutation():
+    clear_tree_cache()
+    pts = torch.tensor([
+        [0., 0., 0.], [1., 0., 0.], [2., 0., 0.], [3., 0., 0.],
+    ], dtype=torch.float32)
+    first = {}
+    gpu_knn(pts, 2, algorithm="kdtree_cached", stats=first)
+    before = {}
+    gpu_knn(pts, 2, algorithm="kdtree_cached", stats=before)
+    assert before["cache_hit"] is True
+    old_version = pts._version
+    # PyTorch .data assignment can bypass tensor._version.
+    pts.data[1] = torch.tensor([100., 0., 0.])
+    assert pts._version == old_version
+    after = {}
+    changed_dist, changed_idx = gpu_knn(pts, 2, algorithm="kdtree_cached", stats=after)
+    fresh_dist, fresh_idx = gpu_knn(pts, 2, algorithm="kdtree", stats={})
+    assert after["cache_hit"] is False
+    assert after["cache_validation"] == "CONTENT_SHA256"
+    torch.testing.assert_close(changed_dist, fresh_dist)
+    assert torch.equal(changed_idx, fresh_idx)
+
+
+def test_audit7_knn_copied_tree_is_immune_to_mutable_cpu_source():
+    # A previously built cKDTree must not alias the mutable tensor storage.
+    clear_tree_cache()
+    reference = torch.tensor([
+        [0., 0., 0.], [1., 0., 0.], [10., 0., 0.], [11., 0., 0.],
+    ])
+    query = torch.tensor([[0., 0., 0.], [10., 0., 0.]])
+    _, idx_before = gpu_knn(query, 1, reference_points=reference, algorithm="kdtree_cached")
+    with torch.no_grad():
+        reference[0] = torch.tensor([100., 0., 0.])
+    _, idx_after = gpu_knn(query, 1, reference_points=reference, algorithm="kdtree_cached")
+    assert idx_before.flatten().tolist() == [0, 2]
+    assert idx_after.flatten().tolist() == [1, 2]
