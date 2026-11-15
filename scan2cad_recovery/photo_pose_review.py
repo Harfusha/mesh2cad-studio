@@ -80,7 +80,16 @@ def confirm_photo_pose(
         raise Conflict("PHOTO_POSE_REVIEW_HASH_CHANGED")
     workflow_id = ident("workflow")
     now = utc()
+    # Freeze the exact proposal that the user approved. Its projection
+    # parameters must never be silently substituted with a re-estimate.
+    review_snapshot = {
+        key: value for key, value in review.items()
+        if key != "pose_review_sha256"
+    }
+    if pose_fingerprint(review_snapshot) != pose_review_sha256:
+        raise Conflict("PHOTO_POSE_REVIEW_HASH_CHANGED")
     payload = {
+        "pose_snapshot": review_snapshot,
         "photo_id": photo_id,
         "photo_sha256": review["photo_sha256"],
         "source_revision": expected_revision,
@@ -138,16 +147,23 @@ def confirmed_photo_pose(
             or payload.get("asset_id") != asset_id
             or payload.get("registration_workflow_id") != registration_workflow_id):
         raise Conflict("PHOTO_POSE_CONFIRMATION_STALE")
-    pose = estimate_photo_pose_for_review(
+    snapshot = payload.get("pose_snapshot")
+    if (not isinstance(snapshot, dict)
+            or not _valid_review_pose(snapshot)
+            or pose_fingerprint(snapshot) != payload.get("pose_review_sha256")
+            or snapshot.get("photo_sha256") != payload.get("photo_sha256")):
+        raise Conflict("PHOTO_POSE_SNAPSHOT_INVALID")
+    fresh = estimate_photo_pose_for_review(
         store, project_id, photo_id, expected_revision=expected_revision,
         asset_id=asset_id, registration_workflow_id=registration_workflow_id,
     )
-    if (not _valid_review_pose(pose)
-            or pose.get("pose_review_sha256") != payload.get("pose_review_sha256")
-            or pose.get("photo_sha256") != payload.get("photo_sha256")):
+    if (not _valid_review_pose(fresh)
+            or fresh.get("pose_review_sha256") != payload.get("pose_review_sha256")
+            or fresh.get("photo_sha256") != payload.get("photo_sha256")):
         raise Conflict("PHOTO_POSE_SOURCE_BINDING_CHANGED")
     return {
-        **pose,
+        **snapshot,
+        "project_revision": expected_revision,
         "user_confirmed": True,
         "needs_user_confirmation": False,
         "confirmed_pose_workflow_id": confirmed_pose_workflow_id,
