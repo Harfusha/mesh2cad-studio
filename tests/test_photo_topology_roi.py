@@ -204,3 +204,56 @@ def test_audit9_topology_unrepresentable_int64_quantization_fails_closed():
         triangles, np.zeros((2, 2)), tolerance=0.01, points=vertices,
     )
     assert tied.tolist() == [True, True]
+
+
+def test_audit9_large_roi_intersection_budget_rejected_without_unbounded_work():
+    from scan2cad_recovery.photo_projection import propose_photo_region_projection
+    vertices = np.array([
+        [0.2, 0.2, 2.0], [1.8, 0.2, 2.0], [1.0, 1.8, 2.0],
+    ])
+    # Every triangle crosses the ROI without an inside centroid or 2 inside
+    # vertices; this must stop at the budget, not allocate unbounded work.
+    faces = np.tile(np.array([[0, 1, 2]], dtype=np.int64), (100_005, 1))
+    pose = {
+        "status": "READY_FOR_REVIEW", "confidence": 0.95,
+        "user_confirmed": True,
+        "projection_matrix": [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]],
+        "rotation_world_to_camera": np.eye(3).tolist(),
+        "translation_world_to_camera_mm": [0., 0., 0.],
+    }
+    roi = {
+        "annotation_id": "many-crossings", "region_type": "fixture",
+        "polygon": [{"x": x, "y": y} for x, y in [
+            (0.45, 0.2), (0.55, 0.2), (0.55, 0.25), (0.45, 0.25),
+        ]],
+    }
+    response = propose_photo_region_projection(
+        vertices, faces, [roi], pose, image_width=1000, image_height=1000,
+    )
+    assert response["status"] == "PHOTO_ROI_INTERSECTION_BUDGET_EXCEEDED"
+    assert response["regions"] == []
+    assert response["geometry_changed"] is False
+
+
+def test_audit9_roi_chunk_boundary_does_not_change_empty_projection():
+    from scan2cad_recovery.photo_projection import propose_photo_region_projection
+    vertices = np.array([[0.2, 0.2, 2.], [0.3, 0.2, 2.], [0.2, 0.3, 2.]])
+    faces = np.tile(np.array([[0, 1, 2]], dtype=np.int64), (100_001, 1))
+    pose = {
+        "status": "READY_FOR_REVIEW", "confidence": 0.95, "user_confirmed": True,
+        "projection_matrix": [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]],
+        "rotation_world_to_camera": np.eye(3).tolist(),
+        "translation_world_to_camera_mm": [0., 0., 0.],
+    }
+    roi = {
+        "annotation_id": "unrelated", "region_type": "fixture",
+        "polygon": [{"x": x, "y": y} for x, y in [
+            (.8, .8), (.9, .8), (.9, .9), (.8, .9),
+        ]],
+    }
+    result = propose_photo_region_projection(
+        vertices, faces, [roi], pose, image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "READY_FOR_REVIEW"
+    assert result["regions"][0]["visible_face_count"] == 0
+    assert result["regions"][0]["ambiguous_face_count"] == 0
