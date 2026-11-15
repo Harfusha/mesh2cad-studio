@@ -122,9 +122,16 @@ def test_modular_services_layer(tmp_path):
     assert reason == "SCALE_USER_CONFIRMATION_REQUIRED"
 
     # 3. CAD Service
-    step_valid = b"ISO-10303-21;\nHEADER;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"
-    ok, reason = cad_svc.validate_step_bytes(step_valid)
-    assert ok is True
+    step_forged = b"ISO-10303-21;\nHEADER;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"
+    ok, reason = cad_svc.validate_step_bytes(step_forged)
+    assert ok is False
+    assert reason != "VALID_STEP"
+    cq = pytest.importorskip("cadquery")
+    with __import__("tempfile").TemporaryDirectory() as tmp:
+        step_path = Path(tmp) / "valid.step"
+        cq.exporters.export(cq.Workplane("XY").box(2, 3, 4), str(step_path))
+        ok, reason = cad_svc.validate_step_bytes(step_path.read_bytes())
+    assert ok is True, reason
     assert reason == "VALID_STEP"
     ok, reason = cad_svc.validate_step_bytes(b"corrupted binary data")
     assert ok is False
@@ -136,3 +143,27 @@ def test_modular_services_layer(tmp_path):
     assert report["all_within_tolerance"] is True
     assert report["max_residual_mm"] == 0.12
     assert report["mean_residual_mm"] > 0.0
+
+
+@pytest.mark.parametrize("bad_scale", [True, False, float("nan"), float("inf"), -1.0, 0.0, "2"])
+def test_audit5_scan_service_rejects_invalid_scale(tmp_path, bad_scale):
+    svc = ScanService(Store(tmp_path / "store"))
+    assert svc.validate_scale_params(bad_scale, "CMM-Reference-123", True)[0] is False
+
+
+@pytest.mark.parametrize("bad_tolerance", [True, 0, -1, float("inf"), float("nan")])
+def test_audit5_metrology_rejects_invalid_tolerance(bad_tolerance):
+    with pytest.raises(ValueError, match="INVALID_METROLOGY_TOLERANCE"):
+        MetrologyService.evaluate_residuals(np.array([0.1]), bad_tolerance)
+
+
+@pytest.mark.parametrize("bad_residuals", [[0.0, float("nan")], [1, float("inf")], [], [[1.0, 2.0]]])
+def test_audit5_metrology_rejects_invalid_residuals(bad_residuals):
+    with pytest.raises(ValueError, match="INVALID_METROLOGY_RESIDUALS"):
+        MetrologyService.evaluate_residuals(bad_residuals, 0.2)
+
+
+def test_audit5_project_service_unique_ids_in_same_second(tmp_path):
+    svc = ProjectService(Store(tmp_path / "store"))
+    ids = [svc.create_project("same-name")["id"] for _ in range(200)]
+    assert len(set(ids)) == 200
