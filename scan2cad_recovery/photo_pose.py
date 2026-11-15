@@ -172,12 +172,37 @@ def estimate_camera_pose(
     image_points = np.asarray(image_points, dtype=np.float64)
     scan_points = np.asarray(scan_points, dtype=np.float64)
 
-    # Optional lens distortion compensation
+    # Brown-Conrady coefficients operate on normalized *camera rays*, not
+    # image coordinates in [0,1]. Convert pixels through K first, and convert
+    # back to the image coordinate convention expected by the DLT estimator.
     dist_coeffs = None
-    if isinstance(lens_calibration, dict):
-        dist_coeffs = lens_calibration.get("distortion_coefficients")
-        if dist_coeffs:
-            image_points = undistort_points_2d(image_points, dist_coeffs)
+    if lens_calibration is not None:
+        if not isinstance(lens_calibration, dict):
+            return _failure("CALIBRATION_INCOMPLETE", "Kalibrace kamery má neplatný formát.")
+        try:
+            camera_K = np.asarray(lens_calibration["intrinsics_matrix"], dtype=np.float64)
+            if (camera_K.shape != (3, 3) or not np.isfinite(camera_K).all()
+                    or camera_K[0, 0] <= 0 or camera_K[1, 1] <= 0
+                    or abs(camera_K[2, 2] - 1.0) > 1e-9):
+                raise ValueError("INVALID_CAMERA_INTRINSICS")
+            dist_coeffs = lens_calibration.get("distortion_coefficients")
+            if dist_coeffs:
+                pixels = image_points * np.asarray([image_width, image_height])
+                pixel_h = np.column_stack((pixels, np.ones(len(pixels))))
+                rays = np.linalg.solve(camera_K, pixel_h.T).T
+                if np.any(np.abs(rays[:, 2]) < 1e-12):
+                    raise ValueError("INVALID_CAMERA_INTRINSICS")
+                camera_xy = rays[:, :2] / rays[:, 2, None]
+                corrected = undistort_points_2d(camera_xy, dist_coeffs)
+                corrected_h = np.column_stack((corrected, np.ones(len(corrected))))
+                fixed_pixels = (camera_K @ corrected_h.T).T
+                image_points = fixed_pixels[:, :2] / (
+                    fixed_pixels[:, 2, None] * np.asarray([image_width, image_height])
+                )
+                if not np.isfinite(image_points).all():
+                    raise ValueError("INVALID_DISTORTION")
+        except (KeyError, TypeError, ValueError, np.linalg.LinAlgError) as exc:
+            return _failure("CALIBRATION_INCOMPLETE", "Kalibrace vyžaduje platnou matici K a koeficienty zkreslení.")
 
     centered = scan_points - scan_points.mean(axis=0)
     world_singular = np.linalg.svd(centered, compute_uv=False)
@@ -275,7 +300,9 @@ def estimate_camera_pose(
     except np.linalg.LinAlgError:
         return _failure("LOW_CONFIDENCE", "Rozklad polohy kamery není stabilní.")
 
-    uncertainty_mm = round(float(rms * 0.15 / math.sqrt(count)), 3)
+    # Pixel RMS does not determine camera-center uncertainty in millimetres.
+    # A calibrated covariance/3D geometry model is required; never invent one.
+    uncertainty_mm = None
 
     return {
         "status": status,
@@ -286,6 +313,7 @@ def estimate_camera_pose(
         "camera_model": "CALIBRATED_BROWN_CONRADY_PNP" if lens_calibration else "ESTIMATED_PINHOLE_NO_LENS_DISTORTION",
         "lens_distortion_compensated": bool(lens_calibration),
         "camera_center_uncertainty_mm": uncertainty_mm,
+        "camera_center_uncertainty_status": "UNVERIFIED",
         "projection_matrix": projection.tolist(),
         "intrinsics_pixels": intrinsics_pixels.tolist(),
         "rotation_world_to_camera": rotation.tolist(),
