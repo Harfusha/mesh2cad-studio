@@ -66,13 +66,19 @@ class GPUScheduler:
             return "metal"
         return "cpu"
 
+    @staticmethod
+    def validate_reservation_mb(required_vram_mb: int) -> None:
+        if type(required_vram_mb) is not int or not (1 <= required_vram_mb <= 1_048_576):
+            raise ValueError("INVALID_VRAM_RESERVATION")
+
     @classmethod
     def admit_task(
         cls,
         task_type: str,
         required_vram_mb: int = 1024,
     ) -> tuple[bool, DeviceBackend, str]:
-        """Admission gate: check VRAM budget vs concurrent LLM/CAD jobs (S2C-432)."""
+        """Advisory preview, *not* a reservation. Call lease_vram() to reserve."""
+        cls.validate_reservation_mb(required_vram_mb)
         if cls.is_cpu_forced():
             return True, "cpu", "FORCE_CPU_REQUESTED"
 
@@ -97,18 +103,35 @@ class GPUScheduler:
     @classmethod
     @contextlib.contextmanager
     def lease_vram(cls, required_vram_mb: int = 1024) -> Generator[DeviceBackend, None, None]:
-        """Context manager leasing VRAM reservation during execution."""
+        """Reserve atomically within this process; external GPU users are advisory.
+
+        The capacity probe is performed outside the lock. The reservation decision
+        and increment share one critical section, preventing local oversubscription.
+        This is deliberately NOT described as cross-process or OS-hard enforcement.
+        """
         global _ACTIVE_RESERVATIONS_MB
-        _, backend, _ = cls.admit_task("lease", required_vram_mb=required_vram_mb)
-        if backend == "cuda":
-            with _LOCK:
+        cls.validate_reservation_mb(required_vram_mb)
+        backend: DeviceBackend = "cpu"
+        available = 0
+        if cls.is_gpu_available():
+            try:
+                from .model_manager import VramBudget
+                budget = VramBudget.query_hardware()
+                available = max(0, int(budget.usable_budget_mb) - int(budget.current_used_mb))
+            except Exception:
+                available = 0
+        with _LOCK:
+            if not cls.is_cpu_forced() and available - _ACTIVE_RESERVATIONS_MB >= required_vram_mb:
                 _ACTIVE_RESERVATIONS_MB += required_vram_mb
+                backend = "cuda"
         try:
             yield backend
         finally:
             if backend == "cuda":
                 with _LOCK:
-                    _ACTIVE_RESERVATIONS_MB = max(0, _ACTIVE_RESERVATIONS_MB - required_vram_mb)
+                    _ACTIVE_RESERVATIONS_MB -= required_vram_mb
+                    if _ACTIVE_RESERVATIONS_MB < 0:
+                        raise RuntimeError("GPU_RESERVATION_ACCOUNTING_UNDERFLOW")
 
 
 def execute_with_scheduler(
