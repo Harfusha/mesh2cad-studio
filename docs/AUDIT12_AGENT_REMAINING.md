@@ -1,5 +1,8 @@
 # Scan2CAD Studio — Audit 12: conservative face coverage and bounded ROI work
 
+**Follow-up:** [AUDIT13_AGENT_REMAINING.md](./AUDIT13_AGENT_REMAINING.md) adds post-compute project CAS checks, chunked vertex projection and a Windows local CI reproduction script. See audit 13 before assigning new work.
+
+
 **Date:** 2026-11-15  
 **Base SHA:** `1972d744cdd35d59d8b4c4bd96dcc7473bc1cbf4` (audit 11).  
 **Validation status:** `IMPLEMENTED_UNVERIFIED` (source committed; full pytest, Windows/E2E and physical CAD acceptance not run).  
