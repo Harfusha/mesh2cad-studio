@@ -139,6 +139,7 @@ def gpu_knn(
         ref_id = id(reference_points)
         ref_ptr = reference_points.data_ptr()
         ref_np = None
+        source_snapshot = None
         content_sha256 = None
         if cache_enabled:
             # It is essential to hash actual values, not just tensor._version:
@@ -150,11 +151,13 @@ def gpu_knn(
                 ref_np = reference_points.detach().cpu().numpy()
             else:
                 ref_np = reference_points.detach().numpy()
-            if not np.isfinite(ref_np).all():
+            # Snapshot BEFORE hashing. Otherwise a concurrent mutation after
+            # SHA-256 but before cKDTree(copy_data=True) can store a tree for
+            # different point coordinates under the old content hash.
+            source_snapshot = np.array(ref_np, order="C", copy=True)
+            if not np.isfinite(source_snapshot).all():
                 raise ValueError("KNN_NONFINITE_REFERENCE_POINTS")
-            content_sha256 = hashlib.sha256(
-                np.ascontiguousarray(ref_np).tobytes()
-            ).digest()
+            content_sha256 = hashlib.sha256(source_snapshot.tobytes()).digest()
         cache_key = (
             ref_id, ref_ptr, reference_count, tuple(reference_points.shape),
             str(reference_points.dtype), str(reference_points.device),
@@ -179,9 +182,14 @@ def gpu_knn(
                     ref_np = reference_points.detach().numpy()
                 if not np.isfinite(ref_np).all():
                     raise ValueError("KNN_NONFINITE_REFERENCE_POINTS")
-            # Critical: cKDTree(copy_data=False) would alias the mutable CPU
-            # tensor; a new SHA key would not protect its spatial partition.
-            tree = cKDTree(np.ascontiguousarray(ref_np), copy_data=True)
+            # Cached entries own a private frozen snapshot, and the hash is
+            # computed from those *same bytes*. Never hash a live tensor and
+            # then build the tree from a later, independently read version.
+            # Non-cached queries still force a copy of external tensor data.
+            if source_snapshot is not None:
+                tree = cKDTree(source_snapshot, copy_data=False)
+            else:
+                tree = cKDTree(np.ascontiguousarray(ref_np), copy_data=True)
             if cache_enabled:
                 # The cache map is shared by concurrent reconstruction threads.
                 # Construction happens outside the lock; only container
