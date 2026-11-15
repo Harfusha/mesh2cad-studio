@@ -2,6 +2,7 @@
 from __future__ import annotations
 import math
 import numbers
+import hashlib
 import weakref
 from typing import Tuple, Optional
 import numpy as np
@@ -54,8 +55,10 @@ def gpu_pairwise_dist(x: torch.Tensor, y: torch.Tensor, chunk_cols: int = 2048) 
     return torch.cat(dists, dim=1)
 
 
-# Explicit opt-in only: cached trees assume the caller does not mutate via
-# unsafe tensor.data/storage APIs. Normal and auto kNN requests always rebuild.
+# Explicit opt-in: every cache lookup verifies a content SHA-256 fingerprint.
+# CPU cKDTree data must be copied to an immutable snapshot, since PyTorch CPU
+# .numpy() shares the tensor storage and tensor.data can bypass _version.
+# Normal and auto kNN requests remain uncached.
 _TREE_CACHE: dict[tuple, tuple[object, int, object, int]] = {}
 _TREE_CACHE_MAX_BYTES = 256 * 1024 * 1024
 
@@ -124,12 +127,31 @@ def gpu_knn(
         else:
             pts_np = points.detach().numpy()
 
+        if not np.isfinite(pts_np).all():
+            raise ValueError("KNN_NONFINITE_QUERY_POINTS")
         ref_id = id(reference_points)
-        ref_ptr = reference_points.data_ptr() if hasattr(reference_points, "data_ptr") else None
+        ref_ptr = reference_points.data_ptr()
+        ref_np = None
+        content_sha256 = None
+        if cache_enabled:
+            # It is essential to hash actual values, not just tensor._version:
+            # mutable .data and shared-storage aliases can evade versioning.
+            if reference_points is points:
+                ref_np = pts_np
+            elif is_cuda:
+                device_to_host_bytes += reference_points.element_size() * reference_points.numel()
+                ref_np = reference_points.detach().cpu().numpy()
+            else:
+                ref_np = reference_points.detach().numpy()
+            if not np.isfinite(ref_np).all():
+                raise ValueError("KNN_NONFINITE_REFERENCE_POINTS")
+            content_sha256 = hashlib.sha256(
+                np.ascontiguousarray(ref_np).tobytes()
+            ).digest()
         cache_key = (
             ref_id, ref_ptr, reference_count, tuple(reference_points.shape),
             str(reference_points.dtype), str(reference_points.device),
-            int(reference_points._version),
+            int(reference_points._version), content_sha256,
         )
 
         tree = None
@@ -139,21 +161,24 @@ def gpu_knn(
             tree = cached[0]
             cache_hit = True
         else:
-            if is_cuda:
+            if ref_np is None:
                 if reference_points is points:
                     ref_np = pts_np
-                else:
+                elif is_cuda:
                     device_to_host_bytes += reference_points.element_size() * reference_points.numel()
                     ref_np = reference_points.detach().cpu().numpy()
-            else:
-                ref_np = reference_points.detach().numpy()
-            tree = cKDTree(ref_np)
+                else:
+                    ref_np = reference_points.detach().numpy()
+                if not np.isfinite(ref_np).all():
+                    raise ValueError("KNN_NONFINITE_REFERENCE_POINTS")
+            # Critical: cKDTree(copy_data=False) would alias the mutable CPU
+            # tensor; a new SHA key would not protect its spatial partition.
+            tree = cKDTree(np.ascontiguousarray(ref_np), copy_data=True)
             if cache_enabled:
-                # Drop stale versions for the same mutable tensor immediately.
                 for key, value in list(_TREE_CACHE.items()):
                     if key[0] == ref_id or value[2]() is None:
                         _TREE_CACHE.pop(key, None)
-                memory_bytes = int(ref_np.nbytes * 3 + reference_count * 64)
+                memory_bytes = int(tree.data.nbytes * 3 + reference_count * 64)
                 if memory_bytes <= _TREE_CACHE_MAX_BYTES:
                     _TREE_CACHE[cache_key] = (
                         tree, reference_count, weakref.ref(reference_points), memory_bytes,
@@ -182,6 +207,7 @@ def gpu_knn(
             stats["exact_matches_verified"] = True
             stats["verified_against_oracle"] = False
             stats["tree_cache_bytes_estimated"] = sum(value[3] for value in _TREE_CACHE.values())
+            stats["cache_validation"] = "CONTENT_SHA256" if cache_enabled else "DISABLED"
 
         return out_dists, out_idxs
 
