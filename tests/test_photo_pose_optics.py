@@ -100,7 +100,8 @@ def test_camera_pose_calibrated_pnp_with_ransac():
     assert res["camera_model"] == "CALIBRATED_BROWN_CONRADY_PNP"
     assert res["lens_distortion_compensated"] is True
     assert "camera_center_uncertainty_mm" in res
-    assert res["camera_center_uncertainty_mm"] >= 0.0
+    assert res["camera_center_uncertainty_mm"] is None
+    assert res["camera_center_uncertainty_status"] == "UNVERIFIED"
     assert res["status"] in ("READY_FOR_REVIEW", "LOW_CONFIDENCE")
 
 
@@ -136,3 +137,15 @@ def test_real_scan_fixture_removal_and_topology_retention():
     assert len(res["faces"]) == 4
     for face in res["faces"]:
         assert 8 not in face and 9 not in face and 10 not in face
+
+
+def test_audit5_distortion_conversion_uses_intrinsics_not_unit_square():
+    from scan2cad_recovery.photo_pose import undistort_points_2d
+    K = np.array([[1100., 0., 610.], [0., 730., 310.], [0., 0., 1.]])
+    image_size = np.array([1280., 720.])
+    uv = np.array([[840., 510.], [520., 260.]]) / image_size
+    rays = np.linalg.solve(K, np.column_stack((uv * image_size, np.ones(2))).T).T
+    corrected = undistort_points_2d(rays[:, :2], [0.16, -0.03, 0.002, -0.003])
+    reprojected = (K @ np.column_stack((corrected, np.ones(2))).T).T[:, :2] / image_size
+    wrong = undistort_points_2d(uv, [0.16, -0.03, 0.002, -0.003])
+    assert not np.allclose(reprojected, wrong, atol=1e-5)
