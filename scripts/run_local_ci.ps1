@@ -62,8 +62,29 @@ try {
 catch {
     $commit = 'UNKNOWN'
 }
+$workingTreeStatus = 'UNKNOWN'
 if ($commit -notmatch '^[0-9a-fA-F]{40}$') {
     $steps['source-revision'] = 'MISSING_GIT_SHA'
+}
+else {
+    try {
+        # Generated files under reports/ are gitignored. A successful test of
+        # modified source must never be attributed to the clean HEAD commit.
+        $statusOutput = @(& git status --porcelain --untracked-files=normal 2>$null)
+        if ($LASTEXITCODE -ne 0) {
+            $steps['source-worktree'] = 'GIT_STATUS_FAILED'
+        }
+        elseif ($statusOutput.Count -gt 0) {
+            $workingTreeStatus = 'DIRTY'
+            $steps['source-worktree'] = 'DIRTY'
+        }
+        else {
+            $workingTreeStatus = 'CLEAN'
+        }
+    }
+    catch {
+        $steps['source-worktree'] = 'GIT_STATUS_FAILED'
+    }
 }
 
 try {
@@ -136,6 +157,7 @@ finally {
     $summary = [ordered]@{
         schema_version = 1
         source_sha = $commit
+        working_tree_status = $workingTreeStatus
         timestamp_utc = [DateTimeOffset]::UtcNow.ToString('o')
         host = [Environment]::MachineName
         platform = [Environment]::OSVersion.VersionString
