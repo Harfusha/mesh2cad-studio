@@ -115,3 +115,33 @@ def test_audit5_exact_segment_budget_exceeded_never_returns_approximate_value():
     segments = np.array([[[i * 10.0, 0.0], [i * 10.0 + 1.0, 0.0]]
                          for i in range(100)], dtype=np.float64)
     assert mesh_sections._sampled_distances(query, segments, 1) is None
+
+
+def test_audit7_subnanometre_segment_is_not_clamped_to_zero_length():
+    # Old 1e-18 denominator floor converted a 1e-10 mm line segment
+    # into a nearly point-like primitive, violating exactness.
+    points = np.array([[5e-11, 0.0], [1e-10, 2e-11]])
+    segments = np.array([[[0.0, 0.0], [1e-10, 0.0]]])
+    result = mesh_sections._sampled_distances(points, segments, 100)
+    assert result is not None
+    np.testing.assert_allclose(result, [0.0, 2e-11], atol=1e-20)
+
+
+def test_audit7_zero_length_segments_are_handled_as_points():
+    points = np.array([[1., 1.], [1., 5.]])
+    segments = np.array([[[1., 2.], [1., 2.]], [[100., 100.], [100., 100.]]])
+    result = mesh_sections._sampled_distances(points, segments, 100)
+    np.testing.assert_allclose(result, [1., 3.], atol=1e-12)
+
+
+def test_audit7_unreasonably_small_sample_spacing_fails_closed():
+    segments = np.array([[[0., 0.], [10., 0.]]])
+    result = mesh_sections._sample_segments(segments, spacing_mm=1e-300, max_samples=1000)
+    assert result is None
+
+
+def test_audit7_tiny_spacing_with_zero_length_segment_is_still_bounded():
+    segments = np.array([[[1., 1.], [1., 1.]]])
+    result = mesh_sections._sample_segments(segments, spacing_mm=1e-300, max_samples=10)
+    assert result is not None
+    assert result.shape == (2, 2)
