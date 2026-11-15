@@ -450,15 +450,31 @@ def propose_photo_region_projection(
     # could therefore falsely mark a partially clipped face as visible.
     # Scan in bounded chunks instead of materializing all 2M face vertices.
     fully_in_image = np.zeros(len(triangles), dtype=bool)
+    projected_face_degenerate = np.zeros(len(triangles), dtype=bool)
     for face_start in range(0, len(triangles), _FACE_CHUNK_SIZE):
         face_end = min(face_start + _FACE_CHUNK_SIZE, len(triangles))
         triangle_uv = vertex_uv[triangles[face_start:face_end]]
         vertex_valid = np.isfinite(triangle_uv).all(axis=2)
-        fully_in_image[face_start:face_end] = np.all(
-            vertex_valid
-            & (triangle_uv[:, :, 0] >= 0.0) & (triangle_uv[:, :, 0] <= 1.0)
-            & (triangle_uv[:, :, 1] >= 0.0) & (triangle_uv[:, :, 1] <= 1.0),
-            axis=1,
+        # Zero-area projected triangles have no observable face interior.
+        # Repeated vertex indices, collinear scans and edge-on triangles must
+        # not be certified wholly visible merely because the centroid is
+        # inside a photo annotation. The scale is in normalized image units.
+        side_a = triangle_uv[:, 1, :] - triangle_uv[:, 0, :]
+        side_b = triangle_uv[:, 2, :] - triangle_uv[:, 0, :]
+        twice_area = side_a[:, 0] * side_b[:, 1] - side_a[:, 1] * side_b[:, 0]
+        is_degenerate = (
+            vertex_valid.all(axis=1)
+            & np.isfinite(twice_area)
+            & (np.abs(twice_area) <= 1e-14)
+        )
+        projected_face_degenerate[face_start:face_end] = is_degenerate
+        fully_in_image[face_start:face_end] = (
+            ~is_degenerate & np.all(
+                vertex_valid
+                & (triangle_uv[:, :, 0] >= 0.0) & (triangle_uv[:, :, 0] <= 1.0)
+                & (triangle_uv[:, :, 1] >= 0.0) & (triangle_uv[:, :, 1] <= 1.0),
+                axis=1,
+            )
         )
         if np.any(vertex_valid.any(axis=1) & ~vertex_valid.all(axis=1)):
             return {
@@ -615,6 +631,9 @@ def propose_photo_region_projection(
             "outside_image_face_count": int(np.count_nonzero(projectable & ~in_image)),
             "roi_crossing_faces_with_outside_centroid_uncertain": len(crossing_uncertain),
             "partial_roi_or_image_face_uncertain": boundary_uncertain_count,
+            "degenerate_projected_face_uncertain": int(np.count_nonzero(
+                projected_face_degenerate[uncertain_indices]
+            )),
             "roi_is_convex": roi_is_convex,
             "confidence": float(pose["confidence"]),
             "visibility_method": "COARSE_FACE_CENTROID_DEPTH_GRID",
@@ -629,6 +648,7 @@ def propose_photo_region_projection(
         "unknown_regions": len(regions),
         "unprojectable_face_count": int(np.count_nonzero(~projectable)),
         "outside_image_face_count": int(np.count_nonzero(projectable & ~in_image)),
+        "degenerate_projected_face_count": int(np.count_nonzero(projected_face_degenerate)),
         "geometry_changed": False,
         "needs_user_confirmation": True,
         "limitations": [
