@@ -1,5 +1,8 @@
 # Scan2CAD Studio — Audit 16: fail-closed local CI evidence and early kNN resource checks
 
+**Follow-up:** [AUDIT17_AGENT_REMAINING.md](./AUDIT17_AGENT_REMAINING.md) prevents zero-area/edge-on projected faces from being treated as certain photo evidence and bounds unused-vertex payloads before allocation. Review audit 17 before assigning new work.
+
+
 **Date:** 2026-11-15  
 **Baseline:** `f6c281bd8538d90da981b87e283dbbe3de6047d4` (audit 15).  
 **Status:** `IMPLEMENTED_UNVERIFIED` — code committed; GitHub Actions still fails before exposing runnable job steps and project-level tests/Windows E2E have not been successfully executed or evidenced.  
