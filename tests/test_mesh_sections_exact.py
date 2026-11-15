@@ -94,3 +94,24 @@ def test_mesh_sections_translation_rotation_invariance():
 
     d2 = mesh_sections._sampled_distances(points_rot, segments_rot, max_pair_evaluations=100_000)
     np.testing.assert_allclose(d1, d2, atol=1e-8)
+
+
+def test_audit5_exact_long_segment_occluded_by_dense_short_segments():
+    """The nearest *segment* can have none of the 32 nearest sample points."""
+    query = np.repeat(np.array([[10.0, 0.0]], dtype=np.float64), 128, axis=0)
+    long_segment = np.array([[[0.0, 0.0], [1_000_000.0, 0.0]]])
+    nearby = np.array([
+        [[10.0 + i * 0.0001, 1.0], [10.0 + i * 0.0001, 1.01]]
+        for i in range(69)
+    ])
+    all_segments = np.concatenate([long_segment, nearby])
+    measured = mesh_sections._sampled_distances(query, all_segments, 100_000)
+    assert measured is not None
+    np.testing.assert_allclose(measured, 0.0, atol=1e-12)
+
+
+def test_audit5_exact_segment_budget_exceeded_never_returns_approximate_value():
+    query = np.zeros((1000, 2), dtype=np.float64)
+    segments = np.array([[[i * 10.0, 0.0], [i * 10.0 + 1.0, 0.0]]
+                         for i in range(100)], dtype=np.float64)
+    assert mesh_sections._sampled_distances(query, segments, 1) is None
