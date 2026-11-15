@@ -510,3 +510,35 @@ def test_audit8_all_vertices_behind_camera_never_visible():
     assert result["status"] == "READY_FOR_REVIEW"
     assert result["regions"][0]["visible_face_indices"] == []
     assert result["geometry_changed"] is False
+
+
+def test_audit8_approved_pose_found_after_128_unrelated_confirmations(tmp_path, monkeypatch):
+    from scan2cad_recovery.photo_pose_review import active_photo_pose_confirmation
+    from scan2cad_recovery.store import ident
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
+    approved = _approve_fixture_pose(
+        monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, revision,
+    )
+    # Other photos/older approvals do not invalidate the current revision.
+    # The history search must not silently stop at the newest 128 rows.
+    with store.transaction() as conn:
+        for i in range(140):
+            conn.execute(
+                "INSERT INTO workflows("
+                "id,project_id,type,status,current_step,payload,created_at,updated_at"
+                ") VALUES (?,?,?,?,?,?,?,?)",
+                (ident("workflow"), pid, "PHOTO_CAMERA_POSE", "CONFIRMED",
+                 "POSE_REVIEW", json.dumps({
+                     "photo_id": f"photo-other-{i}",
+                     "confirmed_revision": approved["revision"],
+                     "asset_id": asset_id,
+                     "registration_workflow_id": None,
+                 }), f"2030-01-01T00:00:{i:06d}Z",
+                 f"2030-01-01T00:00:{i:06d}Z"),
+            )
+    recovered = active_photo_pose_confirmation(
+        store, pid, photo_id, expected_revision=approved["revision"],
+        asset_id=asset_id,
+    )
+    assert recovered["status"] == "PHOTO_POSE_CONFIRMED"
+    assert recovered["workflow_id"] == approved["workflow_id"]
