@@ -64,6 +64,19 @@ def evaluate_pose_confirmation_gate(pose: dict | None) -> tuple[str, bool]:
 
 
 def _valid_projection_inputs(vertices, faces, pose, image_width, image_height):
+    # Validate size before np.asarray: Python lists, iterables and object
+    # arrays can otherwise trigger huge allocations merely to be rejected
+    # after conversion. Normal shape/type validation still happens below.
+    for payload, limit, error in (
+        (vertices, _MAX_VERTICES, "PHOTO_PROJECTION_VERTEX_LIMIT_EXCEEDED"),
+        (faces, _MAX_FACES, "INVALID_PHOTO_PROJECTION_FACES"),
+    ):
+        try:
+            raw_count = len(payload)
+        except TypeError:
+            continue
+        if raw_count > limit:
+            raise ValueError(error)
     try:
         points = np.asarray(vertices, dtype=np.float64)
         triangles = np.asarray(faces)
