@@ -46,3 +46,20 @@ def test_audit7_photo_pose_approval_restores_after_browser_reload():
     assert "await restoreConfirmedPhotoPose();" in javascript
     assert "get_confirmed_reference_photo_camera_pose" in api
     assert "project_get_confirmed_photo_camera_pose" in mcp
+
+
+def test_audit10_photo_reload_can_discover_saved_source_and_registration():
+    javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert "const approvedAssetId=approval.asset_id||approval.pose.asset_id" in javascript
+    assert "const approvedRegistrationId=approval.registration_workflow_id||null" in javascript
+    assert "if(assetId&&approvedAssetId!==assetId)return;" in javascript
+    assert "if(registrationWorkflowId&&approvedRegistrationId!==registrationWorkflowId)return;" in javascript
+    assert "assetMenu.value=approvedAssetId" in javascript
+    assert "registrationMenu.value=approvedRegistrationId" in javascript
+
+
+def test_audit10_photo_change_clears_previous_image_and_stale_load_guard():
+    javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert "photoAnnotationState.image=null;photoAnnotationState.points=[]" in javascript
+    assert "canvas.getContext('2d')?.clearRect(" in javascript
+    assert "photoAnnotationState.photoId!==photo.photo_id||photoAnnotationState.projectId!==projectId" in javascript
