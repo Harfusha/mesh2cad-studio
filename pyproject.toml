@@ -38,7 +38,7 @@ packages = ["scan2cad_recovery"]
 
 [tool.pytest.ini_options]
 pythonpath = [".", "tests"]
-addopts = "--strict-markers --testmon"
+addopts = "--strict-markers"
 markers = [
     "unit: fast pure-logic tests with no I/O or network",
     "integration: tests that use the FastAPI TestClient or real HTTP",
