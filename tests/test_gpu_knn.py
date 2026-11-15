@@ -161,3 +161,34 @@ def test_audit14_invalid_k_types_are_rejected(bad_k):
     reference = torch.tensor([[0., 0., 0.]])
     with pytest.raises(ValueError):
         gpu_knn(reference, bad_k)
+
+
+@pytest.mark.parametrize("algorithm", ["tiled", "kdtree", "kdtree_cached"])
+def test_audit14_knn_precision_is_consistent_across_algorithms(algorithm):
+    float64_reference = torch.tensor(
+        [[1.e12, 0., 0.], [1.e12 + .125, 0., 0.], [1.e12 + .5, 0., 0.]],
+        dtype=torch.float64,
+    )
+    distances, indices = gpu_knn(
+        float64_reference[:1], 3, reference_points=float64_reference,
+        query_indices=torch.tensor([0]), algorithm=algorithm,
+        reference_chunk_size=2,
+    )
+    assert distances.dtype == torch.float64
+    assert indices.tolist() == [[0, 1, 2]]
+    torch.testing.assert_close(
+        distances[0], torch.tensor([0., .125, .5], dtype=torch.float64),
+        rtol=0., atol=1e-12,
+    )
+
+
+@pytest.mark.parametrize("algorithm", ["tiled", "kdtree", "kdtree_cached"])
+def test_audit14_knn_rejects_dtype_mismatch_instead_of_changing_oracle(algorithm):
+    queries = torch.tensor([[0., 0., 0.]], dtype=torch.float32)
+    ref = queries.to(torch.float64)
+    with pytest.raises(ValueError, match="KNN_POINT_DTYPE_MISMATCH"):
+        gpu_knn(queries, 1, reference_points=ref, algorithm=algorithm)
+    for dtype in (torch.int64, torch.float16, torch.bfloat16):
+        source = torch.zeros((1, 3), dtype=dtype)
+        with pytest.raises(ValueError, match="KNN_POINT_DTYPE_MISMATCH"):
+            gpu_knn(source, 1, algorithm=algorithm)

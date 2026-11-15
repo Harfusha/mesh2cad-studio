@@ -97,6 +97,12 @@ def gpu_knn(
         raise ValueError("Reference points must be an N by 3 tensor")
     if reference_points.device != points.device:
         raise ValueError("Query and reference points must use the same device")
+    if (points.dtype not in (torch.float32, torch.float64)
+            or reference_points.dtype != points.dtype):
+        # cKDTree internally converts to float64 whereas the tiled path
+        # uses the input tensor dtype. Reject unsupported/mismatched precision
+        # so algorithm selection cannot silently change metrology semantics.
+        raise ValueError("KNN_POINT_DTYPE_MISMATCH")
     if type(k) is not int or k < 1 or k > len(reference_points):
         raise ValueError("k must be between 1 and the reference point count")
     if (type(query_chunk_size) is not int or query_chunk_size < 1
