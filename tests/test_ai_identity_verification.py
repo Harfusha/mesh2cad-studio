@@ -79,3 +79,28 @@ def test_get_verified_model_rejects_arbitrary_coder_name(monkeypatch):
     assert verified.model_id != "qwen2.5-coder-7b-gguf-cuda", (
         "get_verified_model must not map arbitrary 'starcoder' to qwen2.5-coder-7b-gguf-cuda"
     )
+
+
+@pytest.mark.parametrize("served", [
+    {"verified": False, "model_id": None},
+    {"verified": True, "model_id": ""},
+    {"verified": True, "model_id": "qwen2.5-coder-14b-instruct-q4_k_m.gguf"},
+    {"verified": True, "model_id": "qwen3-coder-7b.gguf"},
+])
+def test_audit5_llama_identity_requires_exact_verified_match(monkeypatch, served):
+    registry = model_manager.ModelRegistry()
+    monkeypatch.setattr(registry, "probe_llama_server", lambda: {"online": True, "status": "ok"})
+
+    class FakeLlama:
+        def probe_model_identity(self, **kwargs):
+            return served
+        def query_completion(self, *args, **kwargs):
+            raise AssertionError("No inference allowed for unverified/mismatched model")
+    monkeypatch.setattr(model_manager, "get_llama_server", lambda root=None: FakeLlama())
+    result = registry.query_llm_with_metadata(
+        "CAD geometry query", model_id="qwen2.5-coder-7b-gguf-cuda",
+        allow_fallback=False,
+    )
+    assert result["response"] == ""
+    assert result["identity_verified"] is False
+    assert result["error"] in ("MODEL_IDENTITY_UNVERIFIED", "MODEL_IDENTITY_MISMATCH")
