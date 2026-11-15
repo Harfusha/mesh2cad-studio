@@ -301,6 +301,10 @@ function renderPhotoRegionProjectionResult(result){
    row.textContent+=` Částečně zachycené stěny: ${region.partial_roi_or_image_face_uncertain} (nejisté).`;
   }
   if(region.roi_is_convex===false)row.textContent+=' Oblast má nekonvexní tvar; její průniky jsou hodnocené konzervativně.';
+  if(Number.isFinite(region.degenerate_projected_face_uncertain)
+   &&region.degenerate_projected_face_uncertain>0){
+   row.textContent+=` Bez prokazatelné plochy v obraze: ${region.degenerate_projected_face_uncertain} (nejisté).`;
+  }
   panel.append(row);
  }
  const unknown=Number.isFinite(result.unknown_regions)?result.unknown_regions:0;
