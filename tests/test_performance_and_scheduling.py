@@ -295,3 +295,35 @@ def test_audit9_knn_cache_hash_and_tree_use_same_frozen_snapshot(monkeypatch):
     assert new_stats["cache_hit"] is False
     assert new_idx.item() == 1
     assert new_dist.item() == 2.
+
+
+def test_audit10_self_knn_queries_share_frozen_tree_snapshot(monkeypatch):
+    import scan2cad_recovery.gpu_pointcloud as pc
+
+    clear_tree_cache()
+    points = torch.tensor([
+        [0., 0., 0.], [2., 0., 0.], [5., 0., 0.],
+    ])
+    original_sha = pc.hashlib.sha256
+    modified = {"done": False}
+
+    def mutate_after_snapshot_hash(data=b""):
+        result = original_sha(data)
+        if not modified["done"]:
+            modified["done"] = True
+            points.data[0] = torch.tensor([50., 0., 0.])
+        return result
+
+    monkeypatch.setattr(pc.hashlib, "sha256", mutate_after_snapshot_hash)
+    distances, neighbors = gpu_knn(
+        points, 1, algorithm="kdtree_cached",
+    )
+    assert modified["done"]
+    assert torch.equal(distances, torch.zeros((3, 1)))
+    assert neighbors[:, 0].tolist() == [0, 1, 2]
+
+    # A later query observes the new coordinates and a different SHA.
+    stats = {}
+    updated, _ = gpu_knn(points, 1, algorithm="kdtree_cached", stats=stats)
+    assert torch.equal(updated, torch.zeros((3, 1)))
+    assert stats["cache_hit"] is False
