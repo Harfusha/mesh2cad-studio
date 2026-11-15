@@ -6,6 +6,7 @@ import pytest
 
 from scan2cad_recovery.path_policy import resolve_approved_path
 import scan2cad_recovery.path_policy as path_policy
+pytestmark = pytest.mark.unit
 
 
 def test_paths_must_be_absolute_and_inside_approved_root(tmp_path):

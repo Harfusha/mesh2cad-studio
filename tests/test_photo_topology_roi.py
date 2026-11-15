@@ -1,0 +1,98 @@
+"""Reproduction and regression tests for photo topology signatures and polygon overlap (§S2C-408, §S2C-414)."""
+from pathlib import Path
+import numpy as np
+import pytest
+from scan2cad_recovery import photo_projection
+pytestmark = pytest.mark.unit
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_r12_different_triangles_with_same_component_sorted_coords_not_duplicate():
+    """R-12 (§S2C-408): Triangle A [(0,0,0),(1,2,0),(2,1,0)] and Triangle B [(0,1,0),(1,0,0),(2,2,0)]
+    must NOT be detected as duplicates.
+    """
+    points = np.array([
+        # Vertices for Triangle A
+        [0.0, 0.0, 0.0],  # 0
+        [1.0, 2.0, 0.0],  # 1
+        [2.0, 1.0, 0.0],  # 2
+        # Vertices for Triangle B
+        [0.0, 1.0, 0.0],  # 3
+        [1.0, 0.0, 0.0],  # 4
+        [2.0, 2.0, 0.0],  # 5
+    ], dtype=np.float64)
+
+    triangles = np.array([
+        [0, 1, 2],  # Triangle A
+        [3, 4, 5],  # Triangle B
+    ], dtype=np.int64)
+
+    candidate_indices = np.array([0, 1], dtype=np.int64)
+    visible = np.array([True, True], dtype=bool)
+    depth = np.array([10.0, 10.0], dtype=np.float64)
+    face_uv = np.zeros((2, 2), dtype=np.float64)
+
+    tied_mask = photo_projection._find_depth_ties(
+        candidate_indices, visible, depth, triangles, face_uv, tolerance=1e-3, points=points
+    )
+
+    # In the buggy code, tied_mask was True for both because sorting was component-wise!
+    assert not np.any(tied_mask), (
+        "Triangles A and B have different vertex sets and must NOT be flagged as depth ties / duplicates"
+    )
+
+
+def test_r13_same_triangle_vertex_permutation_is_duplicate():
+    """R-13: Same triangle under vertex index permutation IS detected as duplicate."""
+    points = np.array([
+        [0.0, 0.0, 0.0],  # 0
+        [1.0, 2.0, 0.0],  # 1
+        [2.0, 1.0, 0.0],  # 2
+        # Same geometric vertices in different slots
+        [2.0, 1.0, 0.0],  # 3 (same as 2)
+        [0.0, 0.0, 0.0],  # 4 (same as 0)
+        [1.0, 2.0, 0.0],  # 5 (same as 1)
+    ], dtype=np.float64)
+
+    triangles = np.array([
+        [0, 1, 2],  # Face 0
+        [3, 4, 5],  # Face 1 (permuted identical geometry)
+    ], dtype=np.int64)
+
+    candidate_indices = np.array([0, 1], dtype=np.int64)
+    visible = np.array([True, True], dtype=bool)
+    depth = np.array([10.0, 10.0], dtype=np.float64)
+    face_uv = np.zeros((2, 2), dtype=np.float64)
+
+    tied_mask = photo_projection._find_depth_ties(
+        candidate_indices, visible, depth, triangles, face_uv, tolerance=1e-3, points=points
+    )
+
+    assert np.all(tied_mask), "Permuted identical triangles must be recognized as duplicate geometry"
+
+
+def test_r14_sliver_triangle_intersecting_polygon_detected():
+    """R-14 (§S2C-414): A long thin triangle crossing ROI polygon without centroid and without 2 vertices inside."""
+    # Polygon is a box from (10, 10) to (20, 20)
+    polygon = np.array([
+        [10.0, 10.0],
+        [20.0, 10.0],
+        [20.0, 20.0],
+        [10.0, 20.0],
+    ], dtype=np.float64)
+
+    # Long thin triangle from (-50, 15) to (80, 15) with tiny height y=[14.9, 15.1]
+    # Centroid is at (( -50 + 80 + 80)/3 = 36.6, 15) which is OUTSIDE [10, 20]!
+    # Vertices 0 is (-50, 15) [OUTSIDE]
+    # Vertex 1 is (80, 14.9) [OUTSIDE]
+    # Vertex 2 is (80, 15.1) [OUTSIDE]
+    # Zero vertices inside! Centroid outside! But it cleanly traverses the middle of the ROI!
+    tri_pts_2d = np.array([
+        [-50.0, 15.0],
+        [80.0, 14.9],
+        [80.0, 15.1],
+    ], dtype=np.float64)
+
+    overlaps = photo_projection.triangle_polygon_overlap_2d(tri_pts_2d, polygon)
+    assert overlaps, "Crossing sliver triangle must be detected as overlapping the ROI polygon"

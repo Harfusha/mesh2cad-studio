@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.general_reconstruction import open_boundary_envelopes
+pytestmark = pytest.mark.unit
 
 
 def test_open_boundary_envelopes_separate_observed_boundary_loops_without_filling():

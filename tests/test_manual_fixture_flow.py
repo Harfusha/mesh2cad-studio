@@ -8,6 +8,7 @@ from scan2cad_recovery import mcp_server
 from scan2cad_recovery import scan_cleaning
 from scan2cad_recovery.general_reconstruction import HAS_OCP
 from scan2cad_recovery.store import Store, ident, utc
+pytestmark = pytest.mark.integration
 
 
 def setup_project(tmp_path, monkeypatch):

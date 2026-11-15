@@ -4,6 +4,8 @@ from scan2cad_recovery.pointcloud_surface import (
     _candidate_pivot_radii,
     _local_spacing_profile,
 )
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_mixed_density_scan_keeps_local_spacing_regions_in_radius_sweep():

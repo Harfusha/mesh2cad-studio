@@ -14,6 +14,7 @@ from scan2cad_recovery import general_reconstruction
 from scan2cad_recovery import planar_patches
 from scan2cad_recovery import smart_cad_engine
 from scan2cad_recovery.cli import main as cli_main
+pytestmark = pytest.mark.integration
 
 FANDISK = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans" / "fandisk.ply"
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 import numpy as np
 
 from scan2cad_recovery.photo_pose import estimate_camera_pose
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def _synthetic_correspondences():

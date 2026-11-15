@@ -5,6 +5,7 @@ import pytest
 import trimesh
 
 import scan2cad_recovery.general_reconstruction as reconstruction
+pytestmark = pytest.mark.unit
 
 
 def test_dense_open_scan_routes_to_lossless_tessellated_step(tmp_path, monkeypatch):

@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.pointcloud_surface import reconstruct_point_cloud_surface
+pytestmark = pytest.mark.unit
 
 
 pytest.importorskip("pymeshlab")

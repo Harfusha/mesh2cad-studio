@@ -5,6 +5,7 @@ import sqlite3
 import pytest
 
 from scan2cad_recovery.store import Store
+pytestmark = pytest.mark.unit
 
 
 def test_legacy_schema_migration_is_idempotent_and_preserves_rows(tmp_path):

@@ -10,6 +10,7 @@ from scan2cad_recovery.workspace_backup import (
     BackupError, ENC_CHUNK_BYTES, MAGIC_ENC_V2, _decrypt_zip_v2_file,
     _encrypt_zip, _encrypt_zip_file, create, restore, verify,
 )
+pytestmark = pytest.mark.unit
 
 
 def test_backup_preserves_large_step_reference_photos_and_secondary_exports(tmp_path):

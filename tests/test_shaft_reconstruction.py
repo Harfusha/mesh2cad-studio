@@ -10,6 +10,7 @@ from scan2cad_recovery.shaft_geometry import (
     ShaftGeometryError,
 )
 from scan2cad_recovery.cad_compiler import CadCompiler
+pytestmark = pytest.mark.unit
 
 
 def make_synthetic_3step_shaft(

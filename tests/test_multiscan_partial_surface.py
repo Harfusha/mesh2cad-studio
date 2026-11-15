@@ -11,6 +11,7 @@ from scan2cad_recovery.multiscan_registration import (
     _voxel_grid_representatives,
     propose_pairwise_alignment,
 )
+pytestmark = pytest.mark.gpu
 
 
 def _sample_plate_with_features(seed=31):

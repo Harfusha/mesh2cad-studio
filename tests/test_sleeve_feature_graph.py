@@ -6,6 +6,7 @@ import pytest
 import numpy as np
 
 from scan2cad_recovery import sleeve_geometry
+pytestmark = pytest.mark.unit
 
 
 def test_sleeve_parameters_build_editable_dependency_ordered_feature_graph():

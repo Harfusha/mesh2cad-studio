@@ -10,6 +10,7 @@ from scan2cad_recovery.model_manager import (
     CadIrGenerator,
     RepairLoop,
 )
+pytestmark = pytest.mark.gpu
 
 
 def test_model_registry_defaults():

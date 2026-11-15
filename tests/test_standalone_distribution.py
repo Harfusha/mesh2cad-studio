@@ -5,6 +5,7 @@ import json
 import subprocess
 from pathlib import Path
 import pytest
+pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
 
 def test_windows_distribution_artifacts_present():

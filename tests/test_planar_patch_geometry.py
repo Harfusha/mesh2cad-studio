@@ -12,6 +12,7 @@ from scan2cad_recovery.planar_patches import (
     group_coplanar_triangle_patches,
     select_planar_patches_for_export,
 )
+pytestmark = pytest.mark.unit
 
 
 def test_conflicting_planar_intersections_reject_only_the_affected_patches():

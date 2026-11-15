@@ -4,6 +4,8 @@ import subprocess
 
 from conftest import PLY
 from scan2cad_recovery.api import create_app
+import pytest
+pytestmark = pytest.mark.integration
 
 
 def test_analysis_worker_failure_reports_utf8_stderr(tmp_path, monkeypatch):

@@ -10,6 +10,7 @@ import pytest
 from conftest import ROOT, find_chrome
 from test_manual_fixture_flow import setup_project
 from test_browser_gui import wait_for_browser_condition
+pytestmark = pytest.mark.browser
 
 
 def test_manual_cut_preview_change_and_candidate_in_browser(tmp_path, monkeypatch):

@@ -13,6 +13,8 @@ from scan2cad_recovery.photo_projection import (
 )
 from scan2cad_recovery.photo_annotations import create_photo_annotation
 from scan2cad_recovery.store import Store
+import pytest
+pytestmark = pytest.mark.integration
 
 
 def _face_at_depth(depth: float) -> np.ndarray:

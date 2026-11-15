@@ -3,6 +3,7 @@ import pytest
 import trimesh
 
 from scan2cad_recovery import general_reconstruction as reconstruction
+pytestmark = pytest.mark.unit
 
 
 class _FitDetectorReached(Exception):

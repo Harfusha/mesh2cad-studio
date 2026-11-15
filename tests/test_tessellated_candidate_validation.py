@@ -15,6 +15,7 @@ from scan2cad_recovery.tessellated_step import (
 )
 from scan2cad_recovery.store import Store
 import scan2cad_recovery.mcp_server as ms
+pytestmark = pytest.mark.unit
 
 
 class _Connection:

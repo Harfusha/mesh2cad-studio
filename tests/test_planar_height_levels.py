@@ -1,6 +1,8 @@
 import numpy as np
 
 from scan2cad_recovery.planar_patches import group_coplanar_triangle_patches
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_stepped_prism_keeps_each_observed_height_level():

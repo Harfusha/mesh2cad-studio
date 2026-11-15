@@ -1,4 +1,6 @@
 from scan2cad_recovery.scale_metadata import detect_declared_units, reference_is_estimated
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_estimated_reference_language_is_never_physical_calibration():

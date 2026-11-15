@@ -9,6 +9,8 @@ from mcp.client.stdio import stdio_client
 
 from scan2cad_recovery.importers import write_binary_ply
 from test_scan_cleaning_mcp import _project_with_scans
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_mcp_asks_when_rotational_profiles_disagree(tmp_path):

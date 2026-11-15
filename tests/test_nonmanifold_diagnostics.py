@@ -13,6 +13,7 @@ from scan2cad_recovery.general_reconstruction import (
 )
 from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
 from scan2cad_recovery.store import Store
+pytestmark = pytest.mark.integration
 
 
 def nonmanifold_stl() -> bytes:

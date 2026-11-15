@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.conpty_terminal import ConPTYSession
+pytestmark = pytest.mark.integration
 
 
 def test_conpty_session_lifecycle():

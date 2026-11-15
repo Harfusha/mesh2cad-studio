@@ -7,6 +7,7 @@ from scan2cad_recovery.api import create_app
 from scan2cad_recovery.candidate_change import CandidateChangeService
 from scan2cad_recovery.store import Conflict, Store, utc
 import scan2cad_recovery.mcp_server as mcp_server
+pytestmark = pytest.mark.integration
 
 
 def test_studio_exposes_hash_bound_copilot_review_actions():

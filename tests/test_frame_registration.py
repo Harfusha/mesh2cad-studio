@@ -16,6 +16,7 @@ from scan2cad_recovery.audit import audit_workspace
 from scan2cad_recovery.frame_registration import rigid_matrix,transform_points,RegistrationError,propose_automatic_frame
 from scan2cad_recovery.workspace_backup import create,restore,verify
 from fixtures.make_plate import points
+pytestmark = pytest.mark.integration
 
 
 def rotated_ply():

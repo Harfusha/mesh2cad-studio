@@ -15,6 +15,7 @@ from scan2cad_recovery.workspace_backup import (
     PBKDF2_DEFAULT_ITERATIONS,
     MAGIC_ENC_V2,
 )
+pytestmark = pytest.mark.unit
 
 
 def _populate_dummy_workspace(ws: Path):

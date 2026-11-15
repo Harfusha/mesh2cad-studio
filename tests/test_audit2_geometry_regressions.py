@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+pytestmark = [pytest.mark.gpu, pytest.mark.slow]
 torch = pytest.importorskip("torch")
 from pathlib import Path
 

@@ -5,6 +5,7 @@ import trimesh
 from scan2cad_recovery import mcp_server
 from test_rotational_mesh_evidence import mesh, subdivided_mesh, edge_split_mesh
 from test_scan_cleaning_mcp import _project_with_scans
+pytestmark = pytest.mark.browser
 
 
 def test_rotational_mesh_creates_reviewed_step_without_changing_source(tmp_path, monkeypatch):

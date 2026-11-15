@@ -145,7 +145,13 @@ fn health_check(port: u16, token: &str) -> bool {
     let health = http_get(port, "/health", None);
     let authenticated = http_get(port, "/api/v1/version", Some(token));
     matches!(health.as_deref(), Some(response) if response.contains("\"status\":\"ok\""))
-        && matches!(authenticated.as_deref(), Some(response) if response.contains("\"product_status\":\"SOURCE_PREVIEW_NOT_RELEASED\""))
+        && matches!(
+            authenticated.as_deref(),
+            Some(response)
+                if response.contains("\"product_status\":\"SOURCE_PREVIEW_NOT_RELEASED\"")
+                    || response.contains("\"product_status\":\"BETA_NON_CERTIFIED\"")
+                    || response.contains("\"product_status\":\"METROLOGY_CERTIFIED\"")
+        )
 }
 
 fn wait_for_health(

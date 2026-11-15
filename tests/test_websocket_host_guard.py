@@ -1,5 +1,7 @@
 import ast
 from pathlib import Path
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_terminal_websocket_rejects_non_loopback_host_before_authentication():

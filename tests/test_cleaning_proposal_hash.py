@@ -2,6 +2,8 @@ from scan2cad_recovery.cleaning_proposal import (
     cleaning_proposal_sha256,
     validate_cleaning_confirmation,
 )
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def _proposal():

@@ -70,6 +70,7 @@ function isOpenSurfaceCandidate(candidate) {
   assessment.geometry_status==='OPEN_SURFACE';
 }
 const state={project:null,projects:[],asset:null,proposal:null,candidate:null,designProposal:null,frame:null,cleanWorkflow:null,cadReconstructionAvailable:null,smartGpuReconstructionAvailable:null,pendingMultiscanAssetIds:null,pendingMultiscanCalibratedIds:null};
+window.state = state;
 const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null};
 let designGeneration=0;
 let savedProjectGeneration=0;

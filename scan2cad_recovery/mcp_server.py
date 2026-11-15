@@ -132,9 +132,17 @@ _MCP_CAPABILITY_TOOLSETS = {
 
 @mcp.tool()
 def scan2cad_server_status() -> dict:
-    """Report MCP build identity so clients can detect stale server processes."""
+    """Report MCP build identity and release manifest so clients can detect stale server processes."""
+    from scan2cad_recovery.release_manifest import get_release_manifest
+    manifest = get_release_manifest()
     return {
         **_SERVER_IDENTITY,
+        "product_version": manifest["product_version"],
+        "engine_version": manifest["engine_version"],
+        "channel": manifest["channel"],
+        "product_status": manifest["product_status"],
+        "metrology_status": manifest["metrology_status"],
+        "release_manifest": manifest,
         "capabilities": {
             "cad_build": CAD_BUILD_AVAILABLE,
             **{

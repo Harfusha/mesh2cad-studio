@@ -13,6 +13,7 @@ from scan2cad_recovery.importers import load_scan, read_ply, ScanError
 from scan2cad_recovery.geometry import plate_proposal, GeometryError
 from scan2cad_recovery.sleeve_geometry import sleeve_proposal
 from scan2cad_recovery.cad_worker import build, build_sleeve, BuildError
+pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "acceptance_scans"
 MANIFEST_PATH = FIXTURE_DIR / "manifest.json"

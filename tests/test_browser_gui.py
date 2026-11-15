@@ -14,6 +14,7 @@ import pytest
 from PIL import Image
 from conftest import ROOT,PLY,find_chrome
 from scan2cad_recovery.importers import write_binary_ply
+pytestmark = pytest.mark.browser
 
 
 def wait_for_browser_condition(page, expression, *, arg=None, timeout=30_000):

@@ -8,6 +8,8 @@ from scan2cad_recovery.api import create_app
 from scan2cad_recovery.workspace_backup import verify,restore
 from scan2cad_recovery.audit import audit_workspace
 from conftest import project_and_import
+import pytest
+pytestmark = pytest.mark.integration
 
 
 def test_http_export_requires_bearer_and_explicit_unencrypted_ack(fixture_client,tmp_path):

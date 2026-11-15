@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 import numpy as np
+pytestmark = pytest.mark.unit
 
 trimesh = pytest.importorskip("trimesh")
 

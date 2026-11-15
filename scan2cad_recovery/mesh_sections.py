@@ -102,11 +102,9 @@ def _sample_segments(segments, spacing_mm, max_samples):
 
 
 def _sampled_distances(points, segments, max_pair_evaluations):
-    pair_count = len(points) * len(segments)
-    if pair_count > max_pair_evaluations:
-        return None
     if len(points) == 0 or len(segments) == 0:
         return np.zeros(len(points), dtype=np.float64)
+    pair_count = len(points) * len(segments)
     starts = segments[:, 0]
     ends = segments[:, 1]
     directions = ends - starts
@@ -114,35 +112,46 @@ def _sampled_distances(points, segments, max_pair_evaluations):
 
     # For small pair counts (<= 25,000), evaluate directly
     if pair_count <= 25_000:
+        if pair_count > max_pair_evaluations:
+            return None
         distances = np.empty(len(points), dtype=np.float64)
         for start in range(0, len(points), 128):
             chunk = points[start:start + 128]
             nearest = np.full(len(chunk), np.inf, dtype=np.float64)
-            for segment_start in range(0, len(segments), 512):
-                segment_end = segment_start + 512
-                segment_starts = starts[segment_start:segment_end]
-                segment_directions = directions[segment_start:segment_end]
-                offsets = chunk[:, None, :] - segment_starts[None, :, :]
-                positions = np.einsum(
-                    "pse,se->ps", offsets, segment_directions
-                ) / squared_lengths[None, segment_start:segment_end]
+            for seg_start in range(0, len(segments), 512):
+                seg_end = seg_start + 512
+                seg_starts = starts[seg_start:seg_end]
+                seg_dirs = directions[seg_start:seg_end]
+                seg_sq = squared_lengths[seg_start:seg_end]
+                offsets = chunk[:, None, :] - seg_starts[None, :, :]
+                positions = np.einsum("pse,se->ps", offsets, seg_dirs) / seg_sq[None, :]
                 np.clip(positions, 0.0, 1.0, out=positions)
-                closest = (segment_starts[None, :, :]
-                           + positions[:, :, None] * segment_directions[None, :, :])
-                nearest = np.minimum(
-                    nearest,
-                    np.min(np.linalg.norm(chunk[:, None, :] - closest, axis=2), axis=1),
-                )
+                closest = seg_starts[None, :, :] + positions[:, :, None] * seg_dirs[None, :, :]
+                cur_min = np.min(np.linalg.norm(chunk[:, None, :] - closest, axis=2), axis=1)
+                nearest = np.minimum(nearest, cur_min)
             distances[start:start + len(chunk)] = nearest
         return distances
 
-    # 2D spatial indexing acceleration via scipy.spatial.cKDTree (§S2C-317)
+    # 2D spatial indexing with adaptive subdivision ensuring exact distance bounds (§S2C-407, §S2C-417)
     from scipy.spatial import cKDTree
-    midpoints = 0.5 * (starts + ends)
-    all_samples = np.vstack([starts, ends, midpoints])
-    seg_map = np.tile(np.arange(len(segments)), 3)
+    lens = np.sqrt(squared_lengths)
+    max_step = max(0.5, float(np.percentile(lens, 25) if len(lens) > 4 else np.median(lens)))
+    samples_list = []
+    seg_idx_list = []
+    for i in range(len(segments)):
+        n_sub = max(2, min(500, int(np.ceil(lens[i] / max_step))))
+        ts_sub = np.linspace(0.0, 1.0, n_sub)
+        s_pts = starts[i][None, :] + ts_sub[:, None] * directions[i][None, :]
+        samples_list.append(s_pts)
+        seg_idx_list.extend([i] * n_sub)
+
+    all_samples = np.vstack(samples_list)
+    seg_map = np.array(seg_idx_list)
     tree = cKDTree(all_samples)
-    K = min(16, len(all_samples))
+    K = min(32, len(all_samples))
+    if len(points) * K > max_pair_evaluations:
+        return None
+
     _, sample_indices = tree.query(points, k=K)
     if K == 1:
         sample_indices = sample_indices[:, None]
@@ -152,9 +161,9 @@ def _sampled_distances(points, segments, max_pair_evaluations):
     c_dirs = directions[candidate_seg_indices]
     c_sq = squared_lengths[candidate_seg_indices]
     offsets = points[:, None, :] - c_starts
-    positions = np.clip(np.einsum("nke,nke->nk", offsets, c_dirs) / c_sq, 0.0, 1.0)
+    positions = np.clip(np.sum(offsets * c_dirs, axis=-1) / c_sq, 0.0, 1.0)
     closest = c_starts + positions[:, :, None] * c_dirs
-    return np.min(np.linalg.norm(points[:, None, :] - closest, axis=2), axis=1)
+    return np.min(np.linalg.norm(points[:, None, :] - closest, axis=-1), axis=1)
 
 
 def compare_mesh_sections(

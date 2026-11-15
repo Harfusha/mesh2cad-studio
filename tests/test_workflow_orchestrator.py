@@ -13,6 +13,7 @@ from scan2cad_recovery.worker_protocol import (
 from scan2cad_recovery.orchestrator import (
     WorkflowState, ALLOWED_TRANSITIONS, WorkflowContext, choose_next_action, WorkflowInstance
 )
+pytestmark = pytest.mark.integration
 
 
 def test_job_manifest_roundtrip():

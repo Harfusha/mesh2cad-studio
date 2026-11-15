@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from scan2cad_recovery.store import Store, SCHEMA_VERSION
+pytestmark = pytest.mark.unit
 
 
 def test_migration_resume_with_existing_valid_snapshot(tmp_path: Path):

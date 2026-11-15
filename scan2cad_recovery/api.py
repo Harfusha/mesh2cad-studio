@@ -121,14 +121,39 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
 
     @app.get('/health')
     def health():return {'status':'ok'}
+    @app.get('/api/v1/manifest',dependencies=[Depends(auth)])
+    @app.get('/manifest')
+    def manifest_endpoint():
+        from .release_manifest import get_release_manifest
+        return get_release_manifest()
+    @app.get('/api/v1/about',dependencies=[Depends(auth)])
+    @app.get('/about')
+    def about_endpoint():
+        from .release_manifest import get_release_manifest, format_about_summary
+        m = get_release_manifest()
+        return {'manifest': m, 'summary': format_about_summary(m)}
     @app.get('/api/v1/version',dependencies=[Depends(auth)])
     @app.get('/version')
     def version():
-        return {'name':'scan2cad-recovery','version':'0.6.0','product_status':'SOURCE_PREVIEW_NOT_RELEASED',
-                'runtime':_API_RUNTIME_IDENTITY,
-                'capabilities':{'multiscan_registration':True,'cad_reconstruction':CAD_RECONSTRUCTION_AVAILABLE,
-                                'smart_reconstruction':SMART_RECONSTRUCTION_AVAILABLE,
-                                'smart_gpu_reconstruction':SMART_GPU_RECONSTRUCTION_AVAILABLE}}
+        from .release_manifest import get_release_manifest
+        m = get_release_manifest()
+        return {
+            'name':'scan2cad-recovery',
+            'product_name':m['product_name'],
+            'product_version':m['product_version'],
+            'engine_version':m['engine_version'],
+            'version':m['engine_version'],
+            'schema_version':m['schema_version'],
+            'build_sha':m['build_sha'],
+            'channel':m['channel'],
+            'product_status':m['product_status'],
+            'metrology_status':m['metrology_status'],
+            'release_manifest':m,
+            'runtime':_API_RUNTIME_IDENTITY,
+            'capabilities':{'multiscan_registration':True,'cad_reconstruction':CAD_RECONSTRUCTION_AVAILABLE,
+                            'smart_reconstruction':SMART_RECONSTRUCTION_AVAILABLE,
+                            'smart_gpu_reconstruction':SMART_GPU_RECONSTRUCTION_AVAILABLE}
+        }
     @app.get('/api/v1/projects',dependencies=[Depends(auth)])
     def list_projects():
         with store.connect() as c:return [dict(r) for r in c.execute('SELECT * FROM projects ORDER BY created_at')]

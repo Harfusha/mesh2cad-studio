@@ -10,6 +10,7 @@ from scan2cad_recovery.api import create_app
 from scan2cad_recovery.importers import load_scan
 from scan2cad_recovery.bracket_geometry import bracket_proposal
 from scan2cad_recovery.cad_worker import build_bracket, BuildError
+pytestmark = pytest.mark.integration
 
 
 BRACKET_PLY = ROOT / "fixtures" / "synthetic_angle_bracket.ply"

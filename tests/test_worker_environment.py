@@ -1,4 +1,6 @@
 from scan2cad_recovery.worker_environment import sanitized_worker_environment
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_sanitized_worker_environment_preserves_user_site_without_leaking_secrets(tmp_path):

@@ -4,6 +4,8 @@ import os, socket, subprocess, sys, time
 from pathlib import Path
 import httpx, pytest
 from conftest import ROOT, find_chrome, wait_for_browser_condition
+import pytest
+pytestmark = pytest.mark.browser
 
 
 def test_constraint_and_compiler_browser_gui_flow(tmp_path):

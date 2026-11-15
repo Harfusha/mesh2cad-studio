@@ -15,6 +15,7 @@ from scan2cad_recovery.worker_protocol import (
     JobExecutionError,
 )
 from scan2cad_recovery.gpu_pointcloud import gpu_knn
+pytestmark = pytest.mark.gpu
 
 
 def test_t3_10_worker_cpu_threads_is_soft_hint_not_hard_os_quota():

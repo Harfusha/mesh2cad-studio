@@ -15,6 +15,7 @@ from scan2cad_recovery.general_reconstruction import (
     GeneralReconstructionError,
     reconstruct_arbitrary_scan,
 )
+pytestmark = pytest.mark.integration
 
 
 def _open_sphere_points():

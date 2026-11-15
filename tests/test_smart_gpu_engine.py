@@ -11,6 +11,7 @@ from scan2cad_recovery.gpu_ransac import GPUMultiPrimitiveRANSAC
 from scan2cad_recovery.gpu_metrology import GPUMetrologyInspector
 from scan2cad_recovery.vision_assistant import VisionDesignAssistant, snap_to_nominal_dimension
 from scan2cad_recovery.smart_cad_engine import SmartGPUEngine, HAS_OCP, sample_analysis_points, validate_step_roundtrip, mesh_surface_topology, _prepare_with_adaptive_detail
+pytestmark = [pytest.mark.integration, pytest.mark.gpu]
 
 FANDISK = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans" / "fandisk.ply"
 

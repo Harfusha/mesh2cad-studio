@@ -1,4 +1,6 @@
 from scan2cad_recovery import mcp_server
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_scan_import_refuses_paths_outside_configured_roots(tmp_path, monkeypatch):

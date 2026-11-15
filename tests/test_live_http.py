@@ -3,6 +3,8 @@ import json,os,socket,subprocess,sys,time
 from pathlib import Path
 import httpx
 from conftest import ROOT,PLY
+import pytest
+pytestmark = [pytest.mark.integration, pytest.mark.e2e, pytest.mark.slow]
 
 
 def test_real_uvicorn_loopback_full_workflow(tmp_path):

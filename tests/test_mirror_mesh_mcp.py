@@ -3,6 +3,8 @@ import trimesh
 
 from scan2cad_recovery import mcp_server
 from test_scan_cleaning_mcp import _project_with_scans
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_mirror_mesh_review_is_bounded_and_follows_exclusions(tmp_path, monkeypatch):

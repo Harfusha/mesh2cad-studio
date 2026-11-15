@@ -3,6 +3,7 @@ import pytest
 import trimesh
 
 from scan2cad_recovery.importers import load_scan, load_scan_with_face_indices
+pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize('kind', ['stl', 'obj'])

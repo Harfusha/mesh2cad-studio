@@ -8,6 +8,7 @@ import cadquery as cq
 from conftest import project_and_import
 from scan2cad_recovery.design_around import design_plan,DesignError,validate_mounting_points
 from scan2cad_recovery.audit import audit_workspace
+pytestmark = pytest.mark.integration
 
 BASE={'reference_frame_confirmed':True,'clearance_mm':.3,'wall_mm':4.,
       'guard_height_mm':8.,'hole_diameter_mm':2.,'assembly_travel_mm':25.,

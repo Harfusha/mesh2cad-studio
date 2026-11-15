@@ -5,6 +5,8 @@ from pathlib import Path
 import httpx
 import cadquery as cq
 from conftest import ROOT,PLY
+import pytest
+pytestmark = [pytest.mark.integration, pytest.mark.e2e, pytest.mark.slow]
 
 
 def test_design_tcp_loopback_and_step_roundtrip(tmp_path):

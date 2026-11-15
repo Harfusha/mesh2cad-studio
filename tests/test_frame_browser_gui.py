@@ -10,6 +10,7 @@ import httpx
 import pytest
 from conftest import ROOT, find_chrome, wait_for_browser_condition
 from test_frame_registration import rotated_ply
+pytestmark = pytest.mark.browser
 
 
 def test_frame_gui_click_and_registered_preview(tmp_path):

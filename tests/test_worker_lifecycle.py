@@ -17,6 +17,7 @@ from scan2cad_recovery.worker_protocol import (
     JobManifest,
     worker_capability_profile,
 )
+pytestmark = pytest.mark.unit
 
 
 def _manifest(**limit_overrides):

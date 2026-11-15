@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from scan2cad_recovery.cad_compiler import CadCompiler, CompilerError
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.model_manager import CadIrGenerator
+pytestmark = pytest.mark.integration
 
 
 def _execute_python_and_get_volume(py_code: str) -> float:

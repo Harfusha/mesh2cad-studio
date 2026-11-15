@@ -5,6 +5,7 @@ import torch
 from scan2cad_recovery.gpu_pointcloud import GPUPointCloud
 from scan2cad_recovery.importers import write_binary_ply
 from scan2cad_recovery.world_transform import WorldTransform
+pytestmark = pytest.mark.gpu
 
 
 @pytest.mark.parametrize(

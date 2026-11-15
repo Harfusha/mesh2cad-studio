@@ -1,4 +1,6 @@
 from scan2cad_recovery.mcp_preview import bound_mcp_preview
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_mcp_geometry_previews_keep_even_sample_and_count_without_mutating_source():

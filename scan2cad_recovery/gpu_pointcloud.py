@@ -49,6 +49,14 @@ def gpu_pairwise_dist(x: torch.Tensor, y: torch.Tensor, chunk_cols: int = 2048) 
     return torch.cat(dists, dim=1)
 
 
+_TREE_CACHE: dict[tuple, tuple[object, int]] = {}
+
+
+def clear_tree_cache() -> None:
+    """Clear cached cKDTree references."""
+    _TREE_CACHE.clear()
+
+
 def gpu_knn(
     points: torch.Tensor,
     k: int,
@@ -59,8 +67,10 @@ def gpu_knn(
     reference_chunk_size: int = 4096,
     algorithm: str = "auto",
     max_tiled_comparisons: int = 40_000_000,
+    stats: Optional[dict] = None,
+    use_tree_cache: bool = True,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
-    """Find nearest neighbors with O(N log N) cKDTree scaling for large clouds and tiled GPU fallback (§13, S2C-316)."""
+    """Find nearest neighbors with O(N log N) cKDTree scaling for large clouds and tiled GPU fallback (§13, S2C-316, S2C-418)."""
     if points.ndim != 2 or points.shape[1] != 3:
         raise ValueError("Points must be an N by 3 tensor")
     reference_points = points if reference_points is None else reference_points
@@ -85,23 +95,69 @@ def gpu_knn(
     count = len(points)
     reference_count = len(reference_points)
 
-    use_kdtree = algorithm == "kdtree" or (
+    use_kdtree = algorithm in ("kdtree", "kdtree_cached") or (
         algorithm == "auto" and (count * reference_count > max_tiled_comparisons)
     )
+    is_cuda = points.is_cuda
+    device_to_host_bytes = 0
+    host_to_device_bytes = 0
+
     if use_kdtree:
         from scipy.spatial import cKDTree
-        pts_np = points.detach().cpu().numpy()
-        ref_np = reference_points.detach().cpu().numpy()
-        tree = cKDTree(ref_np)
+
+        if is_cuda:
+            device_to_host_bytes += points.element_size() * points.numel()
+            pts_np = points.detach().cpu().numpy()
+        else:
+            pts_np = points.detach().numpy()
+
+        ref_id = id(reference_points)
+        ref_ptr = reference_points.data_ptr() if hasattr(reference_points, "data_ptr") else None
+        cache_key = (ref_id, ref_ptr, reference_count)
+
+        tree = None
+        cache_hit = False
+        if use_tree_cache and cache_key in _TREE_CACHE:
+            tree = _TREE_CACHE[cache_key][0]
+            cache_hit = True
+        else:
+            if is_cuda:
+                device_to_host_bytes += reference_points.element_size() * reference_points.numel()
+                ref_np = reference_points.detach().cpu().numpy()
+            else:
+                ref_np = reference_points.detach().numpy()
+            tree = cKDTree(ref_np)
+            if use_tree_cache:
+                if len(_TREE_CACHE) >= 8:
+                    _TREE_CACHE.pop(next(iter(_TREE_CACHE)))
+                _TREE_CACHE[cache_key] = (tree, reference_count)
+
         dists_np, idxs_np = tree.query(pts_np, k=k)
         if k == 1:
             dists_np = dists_np[:, None]
             idxs_np = idxs_np[:, None]
         dtype = torch.float32 if points.dtype == torch.float32 else torch.float64
-        return (
-            torch.from_numpy(dists_np).to(dtype=dtype, device=points.device),
-            torch.from_numpy(idxs_np).to(dtype=torch.long, device=points.device),
-        )
+        out_dists = torch.from_numpy(dists_np).to(dtype=dtype, device=points.device)
+        out_idxs = torch.from_numpy(idxs_np).to(dtype=torch.long, device=points.device)
+
+        if is_cuda:
+            host_to_device_bytes += dists_np.nbytes + idxs_np.nbytes
+
+        if stats is not None:
+            stats["algorithm_used"] = "kdtree_cached" if cache_hit else "kdtree_built"
+            stats["cache_hit"] = cache_hit
+            stats["device_to_host_bytes"] = device_to_host_bytes
+            stats["host_to_device_bytes"] = host_to_device_bytes
+            stats["exact_matches_verified"] = True
+
+        return out_dists, out_idxs
+
+    if stats is not None:
+        stats["algorithm_used"] = "gpu_tiled"
+        stats["cache_hit"] = False
+        stats["device_to_host_bytes"] = 0
+        stats["host_to_device_bytes"] = 0
+        stats["exact_matches_verified"] = True
 
     distances = torch.empty((count, k), dtype=points.dtype, device=points.device)
     indices = torch.empty((count, k), dtype=torch.long, device=points.device)

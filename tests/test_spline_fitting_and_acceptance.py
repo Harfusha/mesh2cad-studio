@@ -17,6 +17,7 @@ from scan2cad_recovery.acceptance_validator import (
     DEFAULT_TOLERANCES,
 )
 from scan2cad_recovery.importers import write_binary_ply, read_ply
+pytestmark = pytest.mark.slow
 
 
 def test_spline_profile_fitting_and_cad_compiler(tmp_path):

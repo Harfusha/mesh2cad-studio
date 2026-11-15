@@ -11,6 +11,7 @@ from scan2cad_recovery import mcp_server
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.reference_photos import ReferencePhotoError, inspect_reference_photo
 from scan2cad_recovery.store import Corrupt, Store
+pytestmark = pytest.mark.integration
 
 
 def _write_jpeg(path: Path, color=(24, 48, 72)) -> None:

@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.scan_cleaning import propose_manual_fixture_cut, apply_fixture_mesh_review, suggest_manual_fixture_cut
+pytestmark = pytest.mark.unit
 
 
 def surface():

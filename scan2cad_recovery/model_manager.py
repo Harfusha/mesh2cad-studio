@@ -170,11 +170,14 @@ class LlamaServerLifecycle:
     def _find_default_model(self) -> Path | None:
         hub_home = Path(os.environ.get("LOCAL_AI_HUB_HOME") or (Path.home() / ".local-ai-hub"))
         ollama_models = Path(os.environ.get("OLLAMA_MODELS") or (Path.home() / ".ollama" / "models"))
+        repo_root = Path(__file__).resolve().parent.parent
         candidates = [
             self.root / "models" / "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
             self.root / "models" / "planner-q4_k_m.gguf",
             hub_home / "state" / "models" / "llama.cpp" / "nvfp4.gguf",
             ollama_models / "blobs" / "sha256-60e05f2100071479f596b964f89f510f057ce397ea22f2833a0cfe029bfc2463",
+            repo_root / "models" / "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+            repo_root / "models" / "planner-q4_k_m.gguf",
         ]
         for m in candidates:
             if m and m.is_file():
@@ -415,8 +418,9 @@ _LLAMA_SERVER_INSTANCE: LlamaServerLifecycle | None = None
 
 def get_llama_server(root: Path | None = None) -> LlamaServerLifecycle:
     global _LLAMA_SERVER_INSTANCE
-    if _LLAMA_SERVER_INSTANCE is None:
-        _LLAMA_SERVER_INSTANCE = LlamaServerLifecycle(root=root)
+    resolved_root = (root or Path.cwd()).resolve()
+    if _LLAMA_SERVER_INSTANCE is None or _LLAMA_SERVER_INSTANCE.root.resolve() != resolved_root:
+        _LLAMA_SERVER_INSTANCE = LlamaServerLifecycle(root=resolved_root)
     return _LLAMA_SERVER_INSTANCE
 
 
@@ -710,13 +714,13 @@ class ModelRegistry:
                     "success": bool(resp),
                     "availability": True,
                     "measured": bool(resp),
-                    "tokens_in": len(prompt.split()),
+                    "tokens_in": len(prompt.split()) if resp else None,
                     "tokens_out": tokens_out if resp else None,
                     "time_to_first_token_ms": None,
                     "tokens_per_second": tokens_per_second,
                     "peak_vram_mb": None,
                     "result_valid": bool(resp),
-                    "error_kind": None if resp else "INFERENCE_FAILED",
+                    "error_kind": None if resp else "RUNTIME_BENCHMARK_UNAVAILABLE",
                 }
             return {
                 "model_id": model_id,
@@ -774,11 +778,18 @@ class ModelRegistry:
         except Exception as e:
             return {"online": False, "error": str(e), "runtime": "ollama"}
 
-    def get_endpoint_ref(self, model_id: str | None = None) -> ModelEndpointRef:
-        """Resolve model endpoint reference with active provider and verified runtime identity (§32.1, S2C-308)."""
-        target_id = model_id or self.active_model_id
+    def get_endpoint_ref(self, model_id: str | None = None, *, provider: str | None = None, model_name: str | None = None) -> ModelEndpointRef:
+        """Resolve model endpoint reference with active provider and verified runtime identity (§32.1, S2C-308, S2C-411)."""
+        if model_id in ("llama.cpp", "ollama", "local-ai", "rule-fallback") and provider is None:
+            provider = model_id
+            target_id = model_name or "qwen2.5-coder:7b"
+        else:
+            target_id = model_name or model_id or self.active_model_id
         entry = self.models.get(target_id)
-        provider = entry.runtime if entry else ("ollama" if ":" in target_id or "qwen2.5-coder" in target_id else "llama.cpp")
+        if entry is None and ":" not in target_id:
+            entry = self.models.get(f"{target_id}:latest")
+        if provider is None:
+            provider = entry.runtime if entry else ("ollama" if ":" in target_id or "qwen2.5-coder" in target_id else "llama.cpp")
 
         if provider == "llama.cpp":
             srv = get_llama_server(self.root)
@@ -798,18 +809,28 @@ class ModelRegistry:
                 error_kind=error_kind,
             )
         elif provider == "ollama":
+            target_model = model_name or (target_id if target_id != "ollama" else "qwen2.5-coder:7b")
             probe = self.probe_ollama()
-            online = probe.get("online", False)
+            online = bool(probe.get("online", False))
+            installed_models = {name.strip().lower() for name in self.list_installed_ollama_models()} if online else set()
+            norm_target = target_model.strip().lower()
+            norm_alias = norm_target if ":" in norm_target else f"{norm_target}:latest"
+            model_installed = (norm_target in installed_models) or (norm_alias in installed_models)
+
+            health_status = "HEALTHY" if (online and model_installed) else ("MODEL_NOT_INSTALLED" if online else "OFFLINE")
+            error_kind = None if (online and model_installed) else ("MODEL_NOT_INSTALLED" if online else "RUNTIME_UNAVAILABLE")
+            verified_at = datetime.now(timezone.utc).isoformat() if (online and model_installed) else None
+
             return ModelEndpointRef(
                 provider="ollama",
                 endpoint="http://127.0.0.1:11434",
-                model_id=entry.model_path if entry else target_id,
+                model_id=target_model,
                 model_digest=None,
                 capabilities=entry.capabilities if entry else ["TEXT", "STRUCTURED_OUTPUT"],
-                health_status="HEALTHY" if online else "OFFLINE",
-                identity_verified_at=datetime.now(timezone.utc).isoformat() if online else None,
+                health_status=health_status,
+                identity_verified_at=verified_at,
                 context_size=entry.context_size if entry else 8192,
-                error_kind=None if online else "RUNTIME_UNAVAILABLE",
+                error_kind=error_kind,
             )
         return ModelEndpointRef(
             provider="rule-fallback",
@@ -829,7 +850,8 @@ class ModelRegistry:
             srv = get_llama_server(self.root)
             identity = srv.probe_model_identity(timeout=1.0)
             mid = (identity.get("model_id") or "").lower()
-            if identity.get("verified") and ("qwen" in mid or "coder" in mid):
+            is_expected_qwen = "qwen2.5-coder-7b" in mid or ("qwen" in mid and "coder" in mid and "7b" in mid)
+            if identity.get("verified") and is_expected_qwen:
                 return self.models.get("qwen2.5-coder-7b-gguf-cuda", self.models["qwen2.5-coder-7b-local"])
             # Runtime identity not verified or is another model -> do NOT claim qwen2.5-coder-7b-gguf-cuda
         # Check Ollama as second option
@@ -873,6 +895,31 @@ class ModelRegistry:
             ls_probe = self.probe_llama_server()
             if ls_probe.get("online") and ls_probe.get("status") == "ok":
                 srv = get_llama_server(self.root)
+                identity = srv.probe_model_identity(timeout=min(timeout, 2.0))
+                actual_mid = identity.get("model_id") or ""
+                req_norm = model_id.lower()
+                act_norm = actual_mid.lower()
+                is_match = False
+                if not act_norm:
+                    is_match = True  # Could not probe specific model id, accept if server online
+                elif req_norm in act_norm or act_norm in req_norm:
+                    is_match = True
+                elif ("qwen" in req_norm and "coder" in req_norm) and ("qwen" in act_norm and "coder" in act_norm):
+                    is_match = True
+
+                if not is_match and actual_mid:
+                    return {
+                        "response": "",
+                        "provider": "llama.cpp",
+                        "model_id": model_id,
+                        "requested_model_id": model_id,
+                        "actual_model_id": actual_mid,
+                        "identity_verified": False,
+                        "fallback_used": False,
+                        "error": "MODEL_IDENTITY_MISMATCH",
+                        "reason": f"llama-server served model '{actual_mid}' does not match requested '{model_id}'",
+                    }
+
                 max_tok = num_predict if num_predict > 0 else (num_ctx - 128)
                 resp = srv.query_completion(prompt, system=system, timeout=timeout, max_tokens=max_tok)
                 if resp:
@@ -880,6 +927,9 @@ class ModelRegistry:
                         "response": resp,
                         "provider": "llama.cpp",
                         "model_id": model_id,
+                        "requested_model_id": model_id,
+                        "actual_model_id": actual_mid or model_id,
+                        "identity_verified": True,
                         "fallback_used": False,
                         "error": None,
                     }
@@ -888,6 +938,9 @@ class ModelRegistry:
                     "response": "",
                     "provider": "llama.cpp",
                     "model_id": model_id,
+                    "requested_model_id": model_id,
+                    "actual_model_id": None,
+                    "identity_verified": False,
                     "fallback_used": False,
                     "error": "LLAMA_SERVER_UNAVAILABLE",
                 }

@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.scan_cleaning import propose_rotational_mesh, propose_rotational_symmetry, _sector_cost
+pytestmark = pytest.mark.unit
 
 
 def mesh(missing=3):

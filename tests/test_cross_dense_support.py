@@ -6,6 +6,7 @@ from scan2cad_recovery import mcp_server
 from scan2cad_recovery.scan_cleaning import propose_cross_mesh, validate_cross_against_original
 from test_cross_mesh_evidence import mesh
 from test_scan_cleaning_mcp import _project_with_scans
+pytestmark = pytest.mark.unit
 
 
 def review(v,f):

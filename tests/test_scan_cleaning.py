@@ -12,6 +12,7 @@ from scan2cad_recovery.scan_cleaning import (
     propose_statistical_outlier_removal,
     protected_point_mask,
 )
+pytestmark = pytest.mark.unit
 
 
 def test_statistical_outlier_proposal_is_review_only_and_preserves_thin_detail_mask():

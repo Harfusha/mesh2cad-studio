@@ -17,6 +17,47 @@ _FACE_CHUNK_SIZE = 100_000
 _DEPTH_TILE_PIXELS = 16
 
 
+def compute_multi_asset_face_ranges(assets: list[dict]) -> tuple[int, int, list[dict]]:
+    """Compute contiguous global vertex and face offsets across multi-asset scans (§S2C-406)."""
+    vertex_offset = 0
+    global_face_offset = 0
+    ranges = []
+    for order, item in enumerate(assets):
+        v_count = len(item["vertices"])
+        f_count = len(item["faces"])
+        ranges.append({
+            "asset_id": item["asset_id"],
+            "sha256": item.get("sha256", ""),
+            "order": order,
+            "face_start": global_face_offset,
+            "face_end_exclusive": global_face_offset + f_count,
+            "face_count": f_count,
+            "vertex_start": vertex_offset,
+            "vertex_end_exclusive": vertex_offset + v_count,
+            "vertex_count": v_count,
+        })
+        global_face_offset += f_count
+        vertex_offset += v_count
+    return vertex_offset, global_face_offset, ranges
+
+
+def resolve_global_face_to_source(global_face_idx: int, ranges: list[dict]) -> tuple[str, int]:
+    """Invert global face index back to (source_asset_id, local_face_idx) (§S2C-406)."""
+    for r in ranges:
+        if r["face_start"] <= global_face_idx < r["face_end_exclusive"]:
+            return r["asset_id"], global_face_idx - r["face_start"]
+    raise KeyError(f"Face index {global_face_idx} not covered by any asset range")
+
+
+def evaluate_pose_confirmation_gate(pose: dict | None) -> tuple[str, bool]:
+    """Fail-closed gate checking explicit hash-bound user confirmation of photo pose (§S2C-409)."""
+    if not isinstance(pose, dict):
+        return "PREVIEW_ONLY", False
+    if pose.get("user_confirmed") is not True:
+        return "PROJECTION_REVIEW_REQUIRED", False
+    return "PROJECTION_CONFIRMED", True
+
+
 def _valid_projection_inputs(vertices, faces, pose, image_width, image_height):
     try:
         points = np.asarray(vertices, dtype=np.float64)
@@ -92,6 +133,59 @@ def _inside_polygon(points, polygon):
     return inside
 
 
+def _segments_intersect_2d(p1, p2, p3, p4) -> bool:
+    def ccw(a, b, c):
+        return (c[1] - a[1]) * (b[0] - a[0]) > (b[1] - a[1]) * (c[0] - a[0])
+    return (ccw(p1, p3, p4) != ccw(p2, p3, p4)) and (ccw(p1, p2, p3) != ccw(p1, p2, p4))
+
+
+def _point_in_triangle_2d(pt, tri) -> bool:
+    p0, p1, p2 = tri[0], tri[1], tri[2]
+    v0 = p2 - p0
+    v1 = p1 - p0
+    v2 = pt - p0
+    dot00 = float(np.dot(v0, v0))
+    dot01 = float(np.dot(v0, v1))
+    dot02 = float(np.dot(v0, v2))
+    dot11 = float(np.dot(v1, v1))
+    dot12 = float(np.dot(v1, v2))
+    denom = dot00 * dot11 - dot01 * dot01
+    if abs(denom) < 1e-15:
+        return False
+    inv = 1.0 / denom
+    u = (dot11 * dot02 - dot01 * dot12) * inv
+    v = (dot00 * dot12 - dot01 * dot02) * inv
+    return (u >= -1e-9) and (v >= -1e-9) and (u + v <= 1.0 + 1e-9)
+
+
+def triangle_polygon_overlap_2d(triangle_pts: np.ndarray, polygon: np.ndarray) -> bool:
+    """Check if 2D triangle overlaps with a polygon via vertex inclusion or edge crossing (§S2C-414)."""
+    t_pts = np.asarray(triangle_pts, dtype=np.float64)
+    poly = np.asarray(polygon, dtype=np.float64)
+    if len(t_pts) != 3 or len(poly) < 3:
+        return False
+
+    # 1. Any triangle vertex inside polygon
+    if np.any(_inside_polygon(t_pts, poly)):
+        return True
+
+    # 2. Any polygon vertex inside triangle
+    for pt in poly:
+        if _point_in_triangle_2d(pt, t_pts):
+            return True
+
+    # 3. Any triangle edge intersects any polygon edge
+    t_edges = [(t_pts[0], t_pts[1]), (t_pts[1], t_pts[2]), (t_pts[2], t_pts[0])]
+    n_poly = len(poly)
+    for i in range(n_poly):
+        p_edge = (poly[i], poly[(i + 1) % n_poly])
+        for t_edge in t_edges:
+            if _segments_intersect_2d(t_edge[0], t_edge[1], p_edge[0], p_edge[1]):
+                return True
+
+    return False
+
+
 def _neighbor_grid(grid, *, operation):
     height, width = grid.shape
     if operation == "minimum":
@@ -154,8 +248,13 @@ def _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, tole
         untied_locs = np.flatnonzero(~tied_mask)
         untied_faces = vis_idx[untied_locs]
         quantized_tri_pts = np.round(points[triangles[untied_faces]] * 1e4).astype(np.int64)
-        quantized_sorted = np.sort(quantized_tri_pts, axis=1)
-        flat_keys = quantized_sorted.reshape(len(untied_faces), 9)
+        # Lexicographically sort the 3 vertices of each triangle as complete (X, Y, Z) triplets (§S2C-408)
+        sorted_tri_pts = np.empty_like(quantized_tri_pts)
+        for i in range(len(untied_faces)):
+            tri = quantized_tri_pts[i]
+            order = np.lexsort((tri[:, 2], tri[:, 1], tri[:, 0]))
+            sorted_tri_pts[i] = tri[order]
+        flat_keys = sorted_tri_pts.reshape(len(untied_faces), 9)
         _, q_inv, q_counts = np.unique(flat_keys, axis=0, return_inverse=True, return_counts=True)
         q_dup = q_counts[q_inv] > 1
         tied_mask[untied_locs[q_dup]] = True
@@ -383,7 +482,8 @@ def propose_project_photo_regions(
     faces_by_asset = []
     verified_sources = []
     source_face_ranges = []
-    face_offset = 0
+    vertex_offset = 0
+    global_face_offset = 0
     total_faces = 0
     asset_bindings = {}
     with store.connect() as connection:
@@ -460,15 +560,20 @@ def propose_project_photo_regions(
                     "candidate_created": False,
                 }
             vertices_by_asset.append(source_vertices)
-            faces_by_asset.append(source_faces + face_offset)
+            faces_by_asset.append(source_faces + vertex_offset)
             source_face_ranges.append({
                 "asset_id": current_asset_id,
                 "sha256": asset["sha256"],
-                "face_start": face_offset,
-                "face_end_exclusive": face_offset + len(source_faces),
+                "order": len(source_face_ranges),
+                "face_start": global_face_offset,
+                "face_end_exclusive": global_face_offset + len(source_faces),
                 "face_count": len(source_faces),
+                "vertex_start": vertex_offset,
+                "vertex_end_exclusive": vertex_offset + len(source_vertices),
+                "vertex_count": len(source_vertices),
             })
-            face_offset += len(source_vertices)
+            global_face_offset += len(source_faces)
+            vertex_offset += len(source_vertices)
             verified_sources.append({
                 "asset_id": current_asset_id,
                 "sha256": asset["sha256"],

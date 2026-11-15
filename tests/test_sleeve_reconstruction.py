@@ -15,6 +15,7 @@ from scan2cad_recovery.geometry import GeometryError
 from scan2cad_recovery.sleeve_geometry import sleeve_proposal
 from scan2cad_recovery.cad_worker import build_sleeve,BuildError
 from fixtures.make_sleeve import sleeve_points,save_ply
+pytestmark = pytest.mark.integration
 
 SOURCE=Path(__file__).resolve().parents[1]/'fixtures/synthetic_annular_sleeve.ply'
 

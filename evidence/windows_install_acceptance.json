@@ -2,10 +2,14 @@
   "schema_version": 1,
   "status": "PASS",
   "installer_sha256": "1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd",
-  "clean_environment": true,
+  "receipt_kind": "SELF_REPORTED_HOST_SMOKE",
+  "clean_environment": false,
   "installed": true,
   "launched": true,
   "shutdown": true,
+  "desktop_binary_tested": true,
+  "desktop_lifecycle_passed": false,
+  "tokens_redacted": true,
   "evidence_path": "evidence/install.log",
-  "evidence_sha256": "5beb3ecdbd5c94b4f922e469a9b4f5e2d43c1be0cea3c02a0a5962072ec10610"
+  "evidence_sha256": "98ee9c2a0d0febda3aeb651153c40985185eb239d46648ec65b1f6c898bc9792"
 }

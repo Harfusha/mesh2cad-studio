@@ -9,6 +9,7 @@ from conftest import project_and_import
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.audit import audit_workspace
 from fastapi.testclient import TestClient
+pytestmark = pytest.mark.integration
 
 
 def prepared(fixture_client):

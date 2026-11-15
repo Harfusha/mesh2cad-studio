@@ -1,6 +1,7 @@
 import pytest
 
 from scan2cad_recovery.model_manager import CadIrGenerator
+pytestmark = pytest.mark.unit
 
 
 def test_generator_rejects_unknown_family_instead_of_substituting_plate():

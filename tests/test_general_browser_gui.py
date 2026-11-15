@@ -4,6 +4,8 @@ import base64, os, socket, subprocess, sys, time
 from pathlib import Path
 import httpx, pytest
 from conftest import ROOT, find_chrome, wait_for_browser_condition
+import pytest
+pytestmark = pytest.mark.browser
 
 FANDISK = ROOT / "fixtures" / "real_scans" / "fandisk.ply"
 

@@ -16,7 +16,11 @@ from .worker_environment import sanitized_worker_environment
 
 
 def main(argv=None):
+    from .release_manifest import get_release_manifest
+    manifest = get_release_manifest()
     parser=argparse.ArgumentParser(prog='scan2cad-recovery reconstruct')
+    parser.add_argument('--version', action='version',
+                        version=f"%(prog)s {manifest['product_version']} (engine {manifest['engine_version']}, channel {manifest['channel']}, status {manifest['product_status']})")
     parser.add_argument('input',type=Path)
     parser.add_argument('--output',required=True,type=Path)
     parser.add_argument('--scale-mm-per-source-unit',type=float,default=1.0)

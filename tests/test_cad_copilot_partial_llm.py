@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 
 from scan2cad_recovery import cad_copilot
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_partial_llm_parameter_update_falls_back_to_complete_rule(monkeypatch):

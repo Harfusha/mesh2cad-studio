@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import pytest
 from scan2cad_recovery.store import Store,Corrupt,sha,ident
+pytestmark = pytest.mark.unit
 
 
 def test_immutable_atomic_publish_and_no_overwrite(tmp_path):

@@ -140,14 +140,19 @@ def _compute_scenario_metrics(
 
     train_dists = _eval_pts_dist(train_pts)
     train_rms = float(np.sqrt(np.mean(train_dists ** 2))) if len(train_dists) else 0.0
+    p95 = float(np.percentile(train_dists, 95)) if len(train_dists) else 0.0
+    p99 = float(np.percentile(train_dists, 99)) if len(train_dists) else 0.0
+    worst_region = float(np.max(train_dists)) if len(train_dists) else 0.0
 
     holdout_dists = _eval_pts_dist(holdout_pts)
     holdout_rms = float(np.sqrt(np.mean(holdout_dists ** 2))) if len(holdout_dists) else 0.0
 
-    # Topological accuracy
+    # Topological accuracy and hole preservation (§S2C-423)
+    holes_preserved = True
     if family == "PLATE_FOUR_HOLES":
         circles = proposal.get("quality", {}).get("hole_circles", [])
-        topological_accuracy = 1.0 if len(circles) == 4 else round(len(circles) / 4.0, 4)
+        holes_preserved = len(circles) == 4
+        topological_accuracy = 1.0 if holes_preserved else round(len(circles) / 4.0, 4)
     elif family == "COAXIAL_THROUGH_BORE_SLEEVE":
         topological_accuracy = 1.0 if (recon.get("outer_radius", 0.0) > recon.get("bore_radius", 0.0) > 0.0) else 0.0
     elif family == "ANGLE_BRACKET_L":
@@ -162,6 +167,10 @@ def _compute_scenario_metrics(
     return {
         "train_fit_residual_rms_mm": round(train_rms, 6),
         "holdout_validation_residual_rms_mm": round(holdout_rms, 6),
+        "p95_residual_mm": round(p95, 4),
+        "p99_residual_mm": round(p99, 4),
+        "worst_region_residual_mm": round(worst_region, 4),
+        "holes_preserved": holes_preserved,
         "topological_accuracy": round(topological_accuracy, 4),
         "fit_confidence": round(fit_conf, 4),
     }

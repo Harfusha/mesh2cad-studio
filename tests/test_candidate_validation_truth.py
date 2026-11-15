@@ -6,6 +6,7 @@ import pytest
 import scan2cad_recovery.mcp_server as mcp_server
 from scan2cad_recovery.store import Store, utc
 from scan2cad_recovery.result_quality import build_reconstruction_assessment_from_validation
+pytestmark = pytest.mark.unit
 
 
 def _candidate_store(*, corrupt_step=False):

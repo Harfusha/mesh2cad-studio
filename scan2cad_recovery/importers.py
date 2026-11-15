@@ -180,10 +180,16 @@ def read_ply_with_metadata(path: Path, *, apply_origin_offset: bool = False) -> 
                         val_str = comment_text[len('origin_offset='):].strip()
                         try:
                             parsed_offset = json.loads(val_str)
-                            if isinstance(parsed_offset, list) and len(parsed_offset) == 3:
-                                origin_offset = np.asarray(parsed_offset, dtype=np.float64)
-                        except Exception:
-                            pass
+                            if not isinstance(parsed_offset, list) or len(parsed_offset) != 3:
+                                raise ScanError('INVALID_ORIGIN_OFFSET')
+                            arr = np.asarray(parsed_offset, dtype=np.float64)
+                            if not np.isfinite(arr).all() or np.any(np.abs(arr) > 1e12):
+                                raise ScanError('INVALID_ORIGIN_OFFSET')
+                            origin_offset = arr
+                        except ScanError:
+                            raise
+                        except Exception as exc:
+                            raise ScanError('INVALID_ORIGIN_OFFSET') from exc
                 continue
             if fields[0] == 'end_header':
                 if len(fields) != 1:
@@ -340,6 +346,7 @@ def read_ply_with_metadata(path: Path, *, apply_origin_offset: bool = False) -> 
     return points, {
         'format': fmt.decode('ascii'),
         'comments': comments_list,
+        'coordinate_frame': 'PLY_COORDINATE_FRAME_V1' if origin_offset is not None else 'STANDARD',
         'origin_offset': origin_offset,
     }
 
@@ -642,18 +649,29 @@ def write_binary_ply(
     *,
     double_precision: bool = False,
     origin_offset: np.ndarray | None = None,
+    subtract_origin_offset: bool = False,
 ) -> None:
-    """Export point cloud (N, 3) to compact binary little-endian PLY format (§13)."""
+    """Export point cloud (N, 3) to compact binary little-endian PLY format (§13, S2C-419)."""
     if points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all():
         raise ScanError("INVALID_POINT_CLOUD_FOR_EXPORT")
-    coordinate_magnitude = float(np.max(np.abs(points))) if points.size else 0.0
+
+    offset_arr = None
+    export_points = points
+    if origin_offset is not None:
+        offset_arr = np.asarray(origin_offset, dtype=np.float64).ravel()
+        if offset_arr.size != 3 or not np.isfinite(offset_arr).all() or np.any(np.abs(offset_arr) > 1e12):
+            raise ScanError("INVALID_ORIGIN_OFFSET")
+        if subtract_origin_offset:
+            export_points = points - offset_arr
+
+    coordinate_magnitude = float(np.max(np.abs(export_points))) if export_points.size else 0.0
     use_double = bool(double_precision)
     if use_double:
         coordinate_dtype = "float64"
         prop_type = "double"
         float64_ulp_mm = float(np.spacing(np.float64(coordinate_magnitude))) if coordinate_magnitude else 0.0
         precision_bound_mm = float64_ulp_mm * np.sqrt(3.0) / 2.0
-        data_bytes = points.astype("<f8").tobytes()
+        data_bytes = export_points.astype("<f8").tobytes()
     else:
         if coordinate_magnitude > np.finfo(np.float32).max:
             raise ScanError("PLY_FLOAT32_COORDINATE_OVERFLOW")
@@ -661,7 +679,7 @@ def write_binary_ply(
         prop_type = "float"
         float32_ulp_mm = float(np.spacing(np.float32(coordinate_magnitude))) if coordinate_magnitude else 0.0
         precision_bound_mm = float32_ulp_mm * np.sqrt(3.0) / 2.0
-        data_bytes = points.astype("<f4").tobytes()
+        data_bytes = export_points.astype("<f4").tobytes()
 
     n = len(points)
     header = [
@@ -671,10 +689,8 @@ def write_binary_ply(
         f"comment coordinate_dtype={coordinate_dtype}",
         f"comment coordinate_precision_bound_mm={precision_bound_mm:.17g}",
     ]
-    if origin_offset is not None:
-        offset_arr = np.asarray(origin_offset, dtype=np.float64).ravel()
-        if offset_arr.size != 3 or not np.isfinite(offset_arr).all():
-            raise ScanError("INVALID_ORIGIN_OFFSET")
+    if offset_arr is not None:
+        header.append("comment coordinate_frame=PLY_COORDINATE_FRAME_V1")
         header.append(f"comment origin_offset=[{offset_arr[0]:.17g}, {offset_arr[1]:.17g}, {offset_arr[2]:.17g}]")
     if comments:
         for c in comments:

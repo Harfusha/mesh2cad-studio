@@ -10,6 +10,7 @@ from scan2cad_recovery.constraint_engine import (
     ParameterSpec,
 )
 from scan2cad_recovery.api import create_app
+pytestmark = pytest.mark.integration
 
 
 def test_hard_constraints_equality_and_locking():

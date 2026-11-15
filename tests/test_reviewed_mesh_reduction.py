@@ -3,6 +3,7 @@ import pytest
 import trimesh
 
 from scan2cad_recovery.scan_cleaning import prepare_reviewed_mesh
+pytestmark = pytest.mark.gpu
 
 
 def test_nearest_surface_search_expands_past_centroid_neighbors_for_long_triangles():

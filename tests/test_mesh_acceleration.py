@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.mesh_acceleration import mesh_edge_incidence
+pytestmark = pytest.mark.gpu
 
 
 def triangulated_grid(side: int) -> np.ndarray:

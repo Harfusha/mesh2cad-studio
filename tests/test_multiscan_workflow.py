@@ -10,6 +10,7 @@ from scan2cad_recovery.multiscan_workflow import (
     multiscan_status, multiscan_adjust, multiscan_preview,
 )
 from scan2cad_recovery.store import Conflict, Store, ident, utc
+pytestmark = [pytest.mark.integration, pytest.mark.gpu]
 
 
 def _project(root: Path, *, first_scale=1.0, second_scale=1.0, disjoint=False,

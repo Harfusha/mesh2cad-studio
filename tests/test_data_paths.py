@@ -14,6 +14,8 @@ from scan2cad_recovery.opencode_bridge import (
     ensure_antigravity_mcp_registered,
     ensure_opencode_mcp_registered,
 )
+import pytest
+pytestmark = pytest.mark.integration
 
 
 def test_shared_default_uses_environment_then_per_user_path(monkeypatch, tmp_path):

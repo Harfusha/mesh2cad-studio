@@ -1,6 +1,7 @@
 import pytest
 
 import conftest
+pytestmark = pytest.mark.browser
 
 
 def test_find_chrome_uses_playwright_managed_chromium(monkeypatch, tmp_path):

@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.scan_cleaning import propose_cross_consensus
+pytestmark = pytest.mark.unit
 
 
 def cloud():

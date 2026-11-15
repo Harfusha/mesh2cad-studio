@@ -9,6 +9,7 @@ from scan2cad_recovery.api import create_app
 from scan2cad_recovery import mcp_server
 from scan2cad_recovery.importers import ScanError, write_binary_ply
 from scan2cad_recovery.store import Store, ident, utc
+pytestmark = pytest.mark.integration
 
 
 def _project_with_scans(root: Path, fixture_unit_scale=1.0):

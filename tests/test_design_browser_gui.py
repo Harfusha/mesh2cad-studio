@@ -8,6 +8,8 @@ import base64, os, shutil, socket, subprocess, sys, time
 from pathlib import Path
 import httpx, pytest
 from conftest import ROOT, PLY, find_chrome, wait_for_browser_condition
+import pytest
+pytestmark = pytest.mark.browser
 
 
 def test_design_around_same_origin_gui_click_through(tmp_path):
@@ -105,6 +107,7 @@ def test_design_around_same_origin_gui_click_through(tmp_path):
                 page.locator('#project-list').select_option(index=1)
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 5')")
                 page.locator('#asset-list').select_option(index=1)
+                wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
                 page.locator('#da-load-proposal').click()
                 wait_for_browser_condition(page, "document.querySelector('#da-report').textContent.includes('neúplný sken')")
                 assert page.locator('#da-wall').input_value() == '5'

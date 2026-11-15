@@ -10,6 +10,7 @@ import pytest
 
 from conftest import ROOT, PLY, find_chrome
 from test_browser_gui import wait_for_browser_condition
+pytestmark = pytest.mark.browser
 
 
 def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):

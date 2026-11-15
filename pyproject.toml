@@ -11,7 +11,7 @@ dependencies = ["fastapi>=0.110", "uvicorn>=0.27", "pydantic>=2", "numpy>=1.24",
 
 [project.optional-dependencies]
 gpu = ["torch==2.12.1+cu130"]
-test = ["pytest>=8", "httpx>=0.27", "playwright>=1.50,<2"]
+test = ["pytest>=8", "httpx>=0.27", "playwright>=1.50,<2", "pytest-cov>=5", "pytest-testmon>=2"]
 release = ["build>=1.2", "pyinstaller>=6", "setuptools>=68"]
 
 [project.scripts]
@@ -38,4 +38,21 @@ packages = ["scan2cad_recovery"]
 
 [tool.pytest.ini_options]
 pythonpath = [".", "tests"]
+addopts = "--strict-markers --testmon"
+markers = [
+    "unit: fast pure-logic tests with no I/O or network",
+    "integration: tests that use the FastAPI TestClient or real HTTP",
+    "gpu: tests that exercise CUDA / GPU code paths (may be skipped when no GPU)",
+    "browser: tests that drive a Playwright / Chromium browser",
+    "e2e: full end-to-end pipeline tests",
+    "slow: tests that take more than a few seconds",
+]
+
+[tool.coverage.run]
+source = ["scan2cad_recovery"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
 

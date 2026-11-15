@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 import scan2cad_recovery.general_reconstruction as reconstruction
+pytestmark = pytest.mark.unit
 
 
 def test_planar_patch_boundary_change_falls_back_to_original_triangle_shell(monkeypatch):

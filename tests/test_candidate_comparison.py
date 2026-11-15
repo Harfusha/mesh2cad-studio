@@ -1,6 +1,8 @@
 import unittest
 
 from scan2cad_recovery.candidate_comparison import annotate_candidate_geometry
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def _candidate(candidate_id, created_at, mesh_sha256):

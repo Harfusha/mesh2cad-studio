@@ -13,6 +13,7 @@ from scan2cad_recovery.api import create_app
 from scan2cad_recovery.audit import audit_workspace
 from scan2cad_recovery.workspace_backup import create,restore,verify,BackupError,main
 from conftest import project_and_import, PLY
+pytestmark = pytest.mark.integration
 
 
 def prepare(client):

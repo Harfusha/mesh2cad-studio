@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from pathlib import Path
 from scan2cad_recovery.importers import write_binary_ply, read_ply, read_ply_with_metadata, ScanError
+pytestmark = pytest.mark.unit
 
 
 def test_double_precision_preserves_submillimeter_geometry(tmp_path: Path):

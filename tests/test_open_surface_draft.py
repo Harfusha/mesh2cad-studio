@@ -7,6 +7,7 @@ import trimesh
 from scan2cad_recovery.general_reconstruction import prepare_open_surface_draft, GeneralReconstructionError
 from scan2cad_recovery import general_reconstruction, scan_cleaning
 from scan2cad_recovery import api
+pytestmark = pytest.mark.browser
 
 
 def test_dense_open_mesh_budget_allows_one_bounded_detail_refinement():

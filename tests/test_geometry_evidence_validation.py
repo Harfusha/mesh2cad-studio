@@ -1,6 +1,7 @@
 import pytest
 
 from scan2cad_recovery.geometry_evidence import build_geometry_evidence
+pytestmark = pytest.mark.unit
 
 
 def _build(**changes):

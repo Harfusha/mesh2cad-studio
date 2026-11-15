@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.mesh_sections import _sampled_distances
+pytestmark = pytest.mark.slow
 
 
 def test_mesh_sections_spatial_indexing_performance():

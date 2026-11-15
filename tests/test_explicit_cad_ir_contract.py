@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from scan2cad_recovery.contracts import require_explicit_cad_ir
+pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("payload", [

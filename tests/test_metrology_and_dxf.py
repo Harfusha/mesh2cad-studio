@@ -18,6 +18,7 @@ from scan2cad_recovery.metrology import (
     CLASS_NAMES,
 )
 from scan2cad_recovery.dxf_exporter import DxfWriter, export_cad_to_dxf
+pytestmark = pytest.mark.integration
 
 
 def test_iso_tolerance_lookup():

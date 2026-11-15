@@ -9,6 +9,7 @@ from scan2cad_recovery.calibration import multi_reference_scale,ReferenceConflic
 from scan2cad_recovery.contracts import DistanceReference
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.store import Store
+pytestmark = pytest.mark.integration
 
 
 def refs(scale=2.0):

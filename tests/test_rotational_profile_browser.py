@@ -14,6 +14,7 @@ from scan2cad_recovery import mcp_server
 from scan2cad_recovery.importers import write_binary_ply
 from test_rotational_profile_mcp import asymmetry_points
 from test_scan_cleaning_mcp import _project_with_scans
+pytestmark = pytest.mark.browser
 
 
 def test_browser_protects_deliberate_asymmetry(tmp_path, monkeypatch):

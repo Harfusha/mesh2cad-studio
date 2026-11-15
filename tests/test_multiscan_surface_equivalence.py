@@ -5,6 +5,8 @@ from scan2cad_recovery.multiscan_workflow import (
     _checked_merged_face_count,
     _equivalent_tessellated_surface,
 )
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def _square():

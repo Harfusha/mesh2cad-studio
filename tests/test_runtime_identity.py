@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 
 from scan2cad_recovery.runtime_identity import runtime_identity
+import pytest
+pytestmark = pytest.mark.integration
 
 
 def test_runtime_identity_exposes_build_and_loaded_source_digest(tmp_path, monkeypatch):

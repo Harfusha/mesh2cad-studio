@@ -7,6 +7,7 @@ import pytest
 from conftest import ROOT, PLY
 from scan2cad_recovery.store import Store, ident
 import scan2cad_recovery.mcp_server as ms
+pytestmark = pytest.mark.unit
 
 
 def test_mcp_server_explains_scan_first_agent_workflow():

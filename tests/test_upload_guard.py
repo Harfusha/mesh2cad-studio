@@ -4,6 +4,7 @@ import pytest
 
 from scan2cad_recovery import upload_guard
 from scan2cad_recovery.upload_guard import UploadRejected, validate_scan_media_type, validate_scan_signature
+pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("payload", [

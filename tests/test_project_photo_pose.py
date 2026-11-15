@@ -10,6 +10,7 @@ from PIL import Image
 from scan2cad_recovery.photo_annotations import create_photo_annotation
 from scan2cad_recovery.photo_pose import estimate_camera_pose, estimate_project_photo_pose
 from scan2cad_recovery.store import Corrupt, Conflict, Store
+pytestmark = pytest.mark.unit
 
 
 def _photo_pose_project(tmp_path, *, add_ties=True):

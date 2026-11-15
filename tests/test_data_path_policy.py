@@ -6,6 +6,7 @@ import sys
 import pytest
 
 from scan2cad_recovery.data_paths import default_data_dir, resolve_data_dir
+pytestmark = pytest.mark.unit
 
 
 def test_default_data_path_is_per_user_and_outside_application_install(monkeypatch, tmp_path):

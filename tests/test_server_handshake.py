@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import pytest
 from conftest import ROOT, find_chrome
+pytestmark = pytest.mark.browser
 
 
 def test_random_port_handshake_precedes_secret(tmp_path):

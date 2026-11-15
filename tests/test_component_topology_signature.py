@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery import mesh_components
+pytestmark = pytest.mark.unit
 
 
 def test_per_component_euler_signature_catches_cancelling_topology_changes():

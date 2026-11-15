@@ -5,6 +5,7 @@ import trimesh
 
 from scan2cad_recovery.general_reconstruction import HAS_OCP, reconstruct_arbitrary_scan
 from scan2cad_recovery.scan_cleaning import review_fixture_mesh_faces, apply_fixture_mesh_review
+pytestmark = pytest.mark.unit
 
 
 @pytest.mark.skipif(not HAS_OCP, reason='OpenCASCADE / CadQuery required')

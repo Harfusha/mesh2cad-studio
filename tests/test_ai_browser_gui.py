@@ -4,6 +4,8 @@ import os, socket, subprocess, sys, time
 from pathlib import Path
 import httpx, pytest
 from conftest import ROOT, find_chrome
+import pytest
+pytestmark = pytest.mark.browser
 
 
 def test_ai_assistant_and_opencode_gui_flow(tmp_path):

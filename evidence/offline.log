@@ -1,10 +1,11 @@
 === Scan2CAD Studio Offline Workflow Verification Receipt ===
-Timestamp: 2026-11-14T22:34:27Z
+Timestamp: 2026-11-15T07:39:56Z
 Installer SHA-256: 1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd
 Bound Host: 127.0.0.1
-Bound Port: 54289
+Bound Port: 54476
 Health Check: status=200, response={"status": "ok"}
 Version Check: status=200, response={"name": "scan2cad-recovery", "version": "0.6.0", "product_status": "SOURCE_PREVIEW_NOT_RELEASED", "runtime": {"status": "OK", "server": "scan2cad-studio", "protocol_version": "scan2cad.mcp.v1", "build_id": null, "source_sha256": null}, "capabilities": {"multiscan_registration": true, "cad_reconstruction": true, "smart_reconstruction": false, "smart_gpu_reconstruction": false}}
 External Network Connections Count: 0
 Loopback Only: True
-Offline Workflow Passed: True
+Backend Startup Smoke Passed: True
+Offline CAD E2E Passed: False

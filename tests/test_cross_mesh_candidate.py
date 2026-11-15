@@ -9,6 +9,7 @@ from scan2cad_recovery import mcp_server
 from scan2cad_recovery.general_reconstruction import HAS_OCP
 from test_cross_mesh_evidence import mesh
 from test_scan_cleaning_mcp import _project_with_scans
+pytestmark = pytest.mark.unit
 
 
 @pytest.mark.skipif(not HAS_OCP, reason='OpenCASCADE required')

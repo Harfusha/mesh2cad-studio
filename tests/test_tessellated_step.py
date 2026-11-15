@@ -13,6 +13,7 @@ from scan2cad_recovery.tessellated_step import (
     export_tessellated_step,
     validate_tessellated_step,
 )
+pytestmark = pytest.mark.unit
 
 
 def test_ap242_tessellated_surface_step_roundtrips_mesh_geometry(tmp_path: Path):

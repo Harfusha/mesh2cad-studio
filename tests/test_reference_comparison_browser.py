@@ -11,6 +11,7 @@ import trimesh
 from PIL import Image
 
 from conftest import ROOT, find_chrome, wait_for_browser_condition
+pytestmark = pytest.mark.browser
 
 
 def test_reference_comparison_in_browser(tmp_path):

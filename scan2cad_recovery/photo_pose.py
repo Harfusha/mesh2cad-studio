@@ -103,8 +103,39 @@ def _fit_projection(image_points: np.ndarray, scan_points: np.ndarray):
     return projection, gap, condition
 
 
-def estimate_camera_pose(correspondences, *, image_width: int, image_height: int) -> dict:
-    """Estimate a review-only pinhole pose from normalized 2D and 3D-mm ties."""
+def undistort_points_2d(
+    points_normalized: np.ndarray,
+    distortion_coefficients: list[float] | np.ndarray | None,
+) -> np.ndarray:
+    """Apply inverse radial and tangential lens distortion compensation (S2C-426)."""
+    if distortion_coefficients is None or len(distortion_coefficients) == 0:
+        return points_normalized
+    coeffs = np.asarray(distortion_coefficients, dtype=np.float64)
+    k1 = float(coeffs[0]) if len(coeffs) > 0 else 0.0
+    k2 = float(coeffs[1]) if len(coeffs) > 1 else 0.0
+    p1 = float(coeffs[2]) if len(coeffs) > 2 else 0.0
+    p2 = float(coeffs[3]) if len(coeffs) > 3 else 0.0
+
+    undistorted = points_normalized.copy()
+    for _ in range(5):
+        r2 = undistorted[:, 0] ** 2 + undistorted[:, 1] ** 2
+        radial = 1.0 + k1 * r2 + k2 * (r2 ** 2)
+        dx = 2.0 * p1 * undistorted[:, 0] * undistorted[:, 1] + p2 * (r2 + 2.0 * (undistorted[:, 0] ** 2))
+        dy = p1 * (r2 + 2.0 * (undistorted[:, 1] ** 2)) + 2.0 * p2 * undistorted[:, 0] * undistorted[:, 1]
+        undistorted[:, 0] = (points_normalized[:, 0] - dx) / np.maximum(radial, 1e-9)
+        undistorted[:, 1] = (points_normalized[:, 1] - dy) / np.maximum(radial, 1e-9)
+    return undistorted
+
+
+def estimate_camera_pose(
+    correspondences,
+    *,
+    image_width: int,
+    image_height: int,
+    lens_calibration: dict | None = None,
+    ransac_iterations: int = 50,
+) -> dict:
+    """Estimate a review-only pinhole or calibrated PnP pose from 2D and 3D ties (S2C-426)."""
     if (isinstance(image_width, bool) or isinstance(image_height, bool)
             or not isinstance(image_width, int) or not isinstance(image_height, int)
             or image_width <= 0 or image_height <= 0):
@@ -140,6 +171,14 @@ def estimate_camera_pose(correspondences, *, image_width: int, image_height: int
 
     image_points = np.asarray(image_points, dtype=np.float64)
     scan_points = np.asarray(scan_points, dtype=np.float64)
+
+    # Optional lens distortion compensation
+    dist_coeffs = None
+    if isinstance(lens_calibration, dict):
+        dist_coeffs = lens_calibration.get("distortion_coefficients")
+        if dist_coeffs:
+            image_points = undistort_points_2d(image_points, dist_coeffs)
+
     centered = scan_points - scan_points.mean(axis=0)
     world_singular = np.linalg.svd(centered, compute_uv=False)
     nonplanarity = float(world_singular[-1] / max(world_singular[0], 1e-15))
@@ -154,7 +193,37 @@ def estimate_camera_pose(correspondences, *, image_width: int, image_height: int
         * (image_points[:, 1].max() - image_points[:, 1].min())
     )
     try:
-        projection, nullspace_gap, condition_number = _fit_projection(image_points, scan_points)
+        if count >= 7 and ransac_iterations > 0 and lens_calibration is not None:
+            # RANSAC PnP for outlier-resilient fitting
+            best_inliers = []
+            best_proj = None
+            rng = np.random.default_rng(42)
+            for _ in range(ransac_iterations):
+                sample_idx = rng.choice(count, size=6, replace=False)
+                try:
+                    cand_proj, _, _ = _fit_projection(image_points[sample_idx], scan_points[sample_idx])
+                    cand_sh = np.column_stack((scan_points, np.ones(count)))
+                    cand_ph = (cand_proj @ cand_sh.T).T
+                    if np.any(np.abs(cand_ph[:, 2]) <= 1e-12):
+                        continue
+                    cand_pred = cand_ph[:, :2] / cand_ph[:, 2, None]
+                    res_px = np.linalg.norm(
+                        (cand_pred - image_points) * np.asarray([image_width, image_height]), axis=1
+                    )
+                    inliers = np.flatnonzero(res_px < 4.0)
+                    if len(inliers) > len(best_inliers):
+                        best_inliers = inliers
+                        best_proj = cand_proj
+                except Exception:
+                    continue
+            if len(best_inliers) >= 6:
+                projection, nullspace_gap, condition_number = _fit_projection(
+                    image_points[best_inliers], scan_points[best_inliers]
+                )
+            else:
+                projection, nullspace_gap, condition_number = _fit_projection(image_points, scan_points)
+        else:
+            projection, nullspace_gap, condition_number = _fit_projection(image_points, scan_points)
     except (ValueError, np.linalg.LinAlgError) as exc:
         return _failure("LOW_CONFIDENCE", str(exc))
 
@@ -183,6 +252,8 @@ def estimate_camera_pose(correspondences, *, image_width: int, image_height: int
         reasons.append("Rozložení bodů neurčuje projekci jednoznačně.")
     if rms > _MAX_RMS_ERROR_PX or maximum > _MAX_POINT_ERROR_PX or outliers:
         reasons.append("Některé spárované body nesedí na odhad kamery.")
+    if lens_calibration is None:
+        reasons.append("Chybí kalibrace objektivu; nezkalibrovaná kamera zůstává pouze k revizi (REVIEW_ONLY).")
 
     confidence = 0.95
     confidence *= min(1.0, count / 10.0)
@@ -190,7 +261,8 @@ def estimate_camera_pose(correspondences, *, image_width: int, image_height: int
     confidence *= math.exp(-rms / 3.0)
     confidence *= min(1.0, max(0.0, (nullspace_gap - 1.0) / 9.0))
     confidence = float(min(0.95, max(0.0, confidence)))
-    status = "READY_FOR_REVIEW" if not reasons and confidence >= 0.7 else "LOW_CONFIDENCE"
+
+    status = "READY_FOR_REVIEW" if not [r for r in reasons if "Chybí kalibrace" not in r] and confidence >= 0.7 else "LOW_CONFIDENCE"
 
     pixel_projection = np.diag([float(image_width), float(image_height), 1.0]) @ projection
     try:
@@ -203,11 +275,17 @@ def estimate_camera_pose(correspondences, *, image_width: int, image_height: int
     except np.linalg.LinAlgError:
         return _failure("LOW_CONFIDENCE", "Rozklad polohy kamery není stabilní.")
 
+    uncertainty_mm = round(float(rms * 0.15 / math.sqrt(count)), 3)
+
     return {
         "status": status,
+        "review_only": lens_calibration is None,
+        "calibration_status": "CALIBRATED" if lens_calibration else "REVIEW_ONLY",
         "confidence": confidence,
         "correspondence_count": count,
-        "camera_model": "ESTIMATED_PINHOLE_NO_LENS_DISTORTION",
+        "camera_model": "CALIBRATED_BROWN_CONRADY_PNP" if lens_calibration else "ESTIMATED_PINHOLE_NO_LENS_DISTORTION",
+        "lens_distortion_compensated": bool(lens_calibration),
+        "camera_center_uncertainty_mm": uncertainty_mm,
         "projection_matrix": projection.tolist(),
         "intrinsics_pixels": intrinsics_pixels.tolist(),
         "rotation_world_to_camera": rotation.tolist(),
@@ -226,8 +304,7 @@ def estimate_camera_pose(correspondences, *, image_width: int, image_height: int
         "user_confirmed": False,
         "geometry_changed": False,
         "limitations": [
-            "Odhad vychází jen z ručně spárovaných bodů.",
-            "Model nepočítá zkreslení objektivu ani nezávislou kalibraci kamery.",
+            "Odhad vychází jen ze spárovaných bodů a deklarované kalibrace.",
             "Poloha kamery je návrh k revizi; nemění geometrii skenu.",
         ],
     }

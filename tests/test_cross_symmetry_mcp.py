@@ -4,6 +4,8 @@ from scan2cad_recovery import mcp_server
 from scan2cad_recovery.importers import write_binary_ply
 from test_cross_symmetry import rectangle_cloud
 from test_scan_cleaning_mcp import _project_with_scans
+import pytest
+pytestmark = pytest.mark.integration
 
 
 def test_cross_can_be_adjusted_in_same_project_without_creating_a_candidate(tmp_path, monkeypatch):

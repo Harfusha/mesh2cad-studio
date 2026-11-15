@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from scan2cad_recovery.preview_worker import preview
 from conftest import PLY,project_and_import
+pytestmark = pytest.mark.integration
 
 
 def test_preview_worker_preserves_raw_xyz_and_truthful_bounds():

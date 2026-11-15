@@ -6,6 +6,8 @@ from pathlib import Path
 from conftest import PLY
 from scan2cad_recovery.store import Store
 import scan2cad_recovery.mcp_server as ms
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_scan_to_cad_fingerprint_is_canonical_and_binds_reconstruction_inputs():

@@ -13,6 +13,7 @@ from scan2cad_recovery.spline_fitting import (
 from scan2cad_recovery.acceptance_validator import (
     validate_physical_acceptance_dataset,
 )
+pytestmark = pytest.mark.slow
 
 ROOT = Path(__file__).resolve().parent.parent
 

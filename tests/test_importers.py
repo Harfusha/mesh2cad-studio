@@ -9,6 +9,7 @@ import pytest
 
 from scan2cad_recovery import importers
 from scan2cad_recovery.importers import MAX_BYTES, ScanError, load_scan, scan_intake_metadata, stage_scan_file
+pytestmark = pytest.mark.unit
 
 
 def test_oversized_scan_is_rejected_from_metadata_before_copying(tmp_path):

@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.scan_cleaning import propose_mirror_cross
+pytestmark = pytest.mark.unit
 
 
 def rectangle_cloud(angle=0., shift=(0., 0., 0.)):

@@ -11,6 +11,7 @@ from scan2cad_recovery.geometry_evidence import (
 )
 from scan2cad_recovery.planar_patches import group_coplanar_triangle_patches
 from scan2cad_recovery.geometry import GeometryError, circle_feature_evidence, fit_circle_2d
+pytestmark = pytest.mark.unit
 
 
 def test_geometry_evidence_separates_observed_inferred_unknown_and_unassessed():

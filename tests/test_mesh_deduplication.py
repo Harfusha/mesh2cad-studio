@@ -5,6 +5,7 @@ from scan2cad_recovery.mesh_acceleration import (
     deduplicate_mesh,
     prefer_gpu_mesh_deduplication,
 )
+pytestmark = pytest.mark.gpu
 
 
 def _duplicate_mesh():

@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.scan_cleaning import propose_cross_mesh
+pytestmark = pytest.mark.unit
 
 
 def mesh(missing=True,missing_quadrant=0):

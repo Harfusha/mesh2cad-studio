@@ -1,6 +1,8 @@
 import numpy as np
 
 from scan2cad_recovery.scan_cleaning import suggest_manual_fixture_cut
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def _box_surface(center, extents, steps=33):

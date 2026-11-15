@@ -7,6 +7,7 @@ from pathlib import Path
 
 from scan2cad_recovery import general_reconstruction as reconstruction
 from scan2cad_recovery import gpu_implicit
+pytestmark = pytest.mark.unit
 
 
 def test_dense_mesh_reducer_uses_mesh_decimator_and_rejects_topology_loss(monkeypatch):

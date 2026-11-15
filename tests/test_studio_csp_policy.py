@@ -4,6 +4,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from scan2cad_recovery.studio_security import STUDIO_CSP
+import pytest
+pytestmark = pytest.mark.unit
 
 
 ROOT = Path(__file__).resolve().parents[1]

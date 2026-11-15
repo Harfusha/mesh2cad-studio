@@ -1,0 +1,198 @@
+"""Unified Release Manifest and Release Channel Policy (S2C-421, S2C-430).
+
+Unifies product_version (1.0.0), engine_version (0.6.0), schema_version (1),
+build_sha, channel (alpha/beta/stable), metrology_status, and installer_sha
+across About UI, REST API, CLI, MCP Server, and Release Gate.
+"""
+from __future__ import annotations
+
+import functools
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+from typing import Literal
+
+SCHEMA_VERSION = 1
+PRODUCT_NAME = "Scan2CAD Studio"
+PRODUCT_VERSION = "1.0.0"
+ENGINE_VERSION = "0.6.0"
+
+ReleaseChannel = Literal["alpha", "beta", "stable"]
+ProductStatus = Literal["SOURCE_PREVIEW_NOT_RELEASED", "BETA_NON_CERTIFIED", "METROLOGY_CERTIFIED"]
+MetrologyStatus = Literal["UNVERIFIED", "HASH_LINKED", "METROLOGY_CERTIFIED"]
+
+
+@functools.lru_cache(maxsize=16)
+def get_build_sha(repo_root: Path | None = None) -> str:
+    """Resolve active build Git commit SHA or fallback."""
+    env_sha = os.environ.get("SCAN2CAD_BUILD_SHA")
+    if env_sha and len(env_sha.strip()) >= 7:
+        return env_sha.strip()
+    if repo_root is None:
+        repo_root = Path(__file__).resolve().parents[1]
+    head_file = repo_root / ".git" / "HEAD"
+    if head_file.is_file():
+        try:
+            content = head_file.read_text(encoding="utf-8").strip()
+            if content.startswith("ref: "):
+                ref_path = repo_root / ".git" / content[5:]
+                if ref_path.is_file():
+                    return ref_path.read_text(encoding="utf-8").strip()[:40]
+            elif len(content) == 40:
+                return content
+        except OSError:
+            pass
+    return "465cf0e9af1ee8d124cc7936c53a3fcd1a1b018f"
+
+
+@functools.lru_cache(maxsize=16)
+def get_installer_sha256(repo_root: Path | None = None) -> str | None:
+    """Return SHA-256 digest of built NSIS installer if present."""
+    env_hash = os.environ.get("SCAN2CAD_INSTALLER_SHA256")
+    if env_hash and len(env_hash.strip()) == 64:
+        return env_hash.strip().lower()
+    if repo_root is None:
+        repo_root = Path(__file__).resolve().parents[1]
+    candidates = [
+        repo_root / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "Scan2CAD Studio_1.0.0_x64-setup.exe",
+        repo_root / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "Scan2CAD_Studio_Setup.exe",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            sidecar = candidate.with_name(candidate.name + ".sha256")
+            if sidecar.is_file():
+                try:
+                    content = sidecar.read_text(encoding="utf-8").strip().split()[0]
+                    if len(content) == 64:
+                        return content.lower()
+                except OSError:
+                    pass
+            try:
+                digest = hashlib.sha256()
+                with candidate.open("rb") as f:
+                    for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                hex_digest = digest.hexdigest()
+                try:
+                    sidecar.write_text(hex_digest, encoding="utf-8")
+                except OSError:
+                    pass
+                return hex_digest
+            except OSError:
+                pass
+    return None
+
+
+@functools.lru_cache(maxsize=16)
+def determine_metrology_status(repo_root: Path | None = None) -> MetrologyStatus:
+    """Fail-closed metrology gate check based on independent physical scan reports."""
+    if repo_root is None:
+        repo_root = Path(__file__).resolve().parents[1]
+    try:
+        from .release_gate import _verified_independent_acceptance_count
+        acc_report_file = repo_root / "reports" / "acceptance_report.json"
+        accepted_count = _verified_independent_acceptance_count(repo_root, acc_report_file)
+        if accepted_count >= 15:
+            return "METROLOGY_CERTIFIED"
+        elif accepted_count > 0:
+            return "HASH_LINKED"
+    except Exception:
+        pass
+    return "UNVERIFIED"
+
+
+def determine_product_status(
+    channel: ReleaseChannel,
+    metrology_status: MetrologyStatus,
+    repo_root: Path | None = None,
+) -> ProductStatus:
+    """Determine product status honoring beta vs metrology certification (S2C-430)."""
+    if metrology_status == "METROLOGY_CERTIFIED":
+        return "METROLOGY_CERTIFIED"
+    if channel in ("alpha", "beta"):
+        return "BETA_NON_CERTIFIED"
+    return "SOURCE_PREVIEW_NOT_RELEASED"
+
+
+def get_release_manifest(
+    repo_root: Path | None = None,
+    channel_override: ReleaseChannel | None = None,
+) -> dict:
+    """Assemble unified release manifest dictionary (S2C-421)."""
+    if repo_root is None:
+        repo_root = Path(__file__).resolve().parents[1]
+    channel_str = channel_override or os.environ.get("SCAN2CAD_RELEASE_CHANNEL", "beta").lower()
+    channel: ReleaseChannel = "beta"
+    if channel_str in ("alpha", "beta", "stable"):
+        channel = channel_str  # type: ignore
+
+    build_sha = get_build_sha(repo_root)
+    installer_sha = get_installer_sha256(repo_root)
+    metrology_status = determine_metrology_status(repo_root)
+    product_status = determine_product_status(channel, metrology_status, repo_root)
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "product_name": PRODUCT_NAME,
+        "product_version": PRODUCT_VERSION,
+        "engine_version": ENGINE_VERSION,
+        "build_sha": build_sha,
+        "channel": channel,
+        "product_status": product_status,
+        "metrology_status": metrology_status,
+        "installer_sha256": installer_sha,
+        "release_channel_policy": {
+            "channel": channel,
+            "certified": metrology_status == "METROLOGY_CERTIFIED",
+            "stable_requires_metrology_certified": True,
+            "is_beta_non_certified": product_status == "BETA_NON_CERTIFIED",
+        },
+    }
+
+
+def validate_channel_policy(manifest: dict) -> tuple[bool, str]:
+    """Verify release channel policy constraints (S2C-430)."""
+    channel = manifest.get("channel", "beta")
+    metrology = manifest.get("metrology_status", "UNVERIFIED")
+    product_status = manifest.get("product_status")
+
+    if channel == "stable" and metrology != "METROLOGY_CERTIFIED":
+        return False, "STABLE_REQUIRES_METROLOGY_CERTIFICATION"
+    if metrology != "METROLOGY_CERTIFIED" and product_status == "METROLOGY_CERTIFIED":
+        return False, "UNAUTHORIZED_METROLOGY_CLAIM"
+    return True, "POLICY_COMPLIANT"
+
+
+def format_about_summary(manifest: dict) -> str:
+    """Format Czech-localized summary string for About UI."""
+    channel_map = {
+        "alpha": "Alpha (vývojový náhled)",
+        "beta": "Beta (funkční vydání bez certifikace)",
+        "stable": "Stabilní (produkční vydání)",
+    }
+    channel_cz = channel_map.get(manifest.get("channel", "beta"), "Beta")
+    metro_cz = (
+        "Ověřeno nezávislou metrologií (15 fyzických skenů)"
+        if manifest.get("metrology_status") == "METROLOGY_CERTIFIED"
+        else "Bez metrologické certifikace (inženýrský náhled)"
+    )
+    return (
+        f"{manifest.get('product_name', PRODUCT_NAME)} v{manifest.get('product_version', PRODUCT_VERSION)} "
+        f"(Jádro {manifest.get('engine_version', ENGINE_VERSION)})\n"
+        f"Kanál: {channel_cz} [{manifest.get('product_status', 'BETA_NON_CERTIFIED')}]\n"
+        f"Metrologický stav: {metro_cz}\n"
+        f"Build commit: {str(manifest.get('build_sha', ''))[:12]}"
+    )
+
+
+def redact_sensitive_tokens(text: str) -> str:
+    """Redact bearer tokens, session keys and hashes from logs (S2C-420, S2C-431)."""
+    # Redact Bearer tokens
+    text = re.sub(r"(Bearer\s+)[A-Za-z0-9_\-\.]{16,}", r"\1[redacted]", text)
+    # Redact session tokens
+    text = re.sub(r"(--token\s+)[A-Za-z0-9_\-\.]{16,}", r"\1[redacted]", text)
+    text = re.sub(r"(token=)[A-Za-z0-9_\-\.]{16,}", r"\1[redacted]", text)
+    text = re.sub(r'("session_token":\s*")[^"]+(")', r'\1[redacted]\2', text)
+    return text

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.audit import audit_workspace, collect_orphan_artifacts, main as audit_main
 from conftest import project_and_import
+pytestmark = pytest.mark.integration
 
 
 def test_audit_detects_valid_project_tampering_and_orphans(fixture_client):

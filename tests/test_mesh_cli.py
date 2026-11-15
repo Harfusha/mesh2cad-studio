@@ -8,6 +8,7 @@ import trimesh
 from scan2cad_recovery.importers import load_scan,sampling_provenance
 from scan2cad_recovery.geometry import plate_proposal
 from conftest import PLY,ROOT
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture

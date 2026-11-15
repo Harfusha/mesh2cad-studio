@@ -1,6 +1,8 @@
 from pathlib import Path
 
 from conftest import ROOT
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_photo_pose_action_is_explained_as_a_review_only_estimate():

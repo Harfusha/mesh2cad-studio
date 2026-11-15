@@ -15,6 +15,7 @@ from scan2cad_recovery import mcp_server
 from scan2cad_recovery.importers import write_binary_ply
 from test_cross_symmetry import rectangle_cloud
 from test_scan_cleaning_mcp import _project_with_scans
+pytestmark = pytest.mark.browser
 
 
 def test_cross_mesh_evidence_remains_an_estimated_preview(tmp_path, monkeypatch):

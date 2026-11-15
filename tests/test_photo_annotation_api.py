@@ -1,6 +1,8 @@
 from io import BytesIO
 
 from PIL import Image
+import pytest
+pytestmark = pytest.mark.integration
 
 
 def _png_bytes():

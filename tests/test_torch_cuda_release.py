@@ -2,6 +2,8 @@ import tomllib
 import unittest
 from urllib.parse import unquote
 from pathlib import Path
+import pytest
+pytestmark = pytest.mark.gpu
 
 ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))

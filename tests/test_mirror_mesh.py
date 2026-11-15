@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.scan_cleaning import propose_mirror_mesh, validate_mirror_against_original
+pytestmark = pytest.mark.unit
 
 
 def source_mesh():

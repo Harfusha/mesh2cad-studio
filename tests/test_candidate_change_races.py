@@ -9,6 +9,7 @@ import pytest
 
 from scan2cad_recovery.candidate_change import CandidateChangeService
 from scan2cad_recovery.store import Conflict, Store, utc
+pytestmark = pytest.mark.unit
 
 
 def _candidate_store(root):

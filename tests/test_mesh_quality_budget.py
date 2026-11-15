@@ -4,6 +4,7 @@ from scan2cad_recovery.mesh_quality_budget import (
     FaceBudgetExhausted,
     prepare_with_adaptive_face_budget,
 )
+pytestmark = pytest.mark.unit
 
 
 def test_face_budget_refines_from_original_input_until_deviation_passes():

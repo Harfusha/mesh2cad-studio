@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from scan2cad_recovery.contracts import AiRepairRequest, Analyze, Calibrate
+pytestmark = pytest.mark.unit
 
 
 def test_scan_analysis_defaults_to_unclassified_general_route():

@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.mesh_components import connected_face_components
+pytestmark = pytest.mark.unit
 
 
 def test_connected_face_components_groups_adjacent_faces_and_keeps_isolates():

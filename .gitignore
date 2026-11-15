@@ -5,6 +5,8 @@ __pycache__/
 dist/
 build/
 .pytest_cache/
+.testmondata
+.testmondata.*
 temp_test/
 .venv/
 venv/
@@ -27,5 +29,8 @@ src-tauri/binaries/
 release_gate*.json
 release-gate*.json
 *.spec
+reports/
+*.log
+target/
 
 

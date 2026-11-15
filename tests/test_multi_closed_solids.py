@@ -12,6 +12,7 @@ from scan2cad_recovery.smart_cad_engine import (
     mesh_surface_topology,
     validate_step_roundtrip,
 )
+pytestmark = pytest.mark.unit
 
 
 def test_disconnected_closed_meshes_are_reported_as_multiple_closed_components():

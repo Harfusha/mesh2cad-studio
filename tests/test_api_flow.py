@@ -7,6 +7,7 @@ from scan2cad_recovery.api import create_app
 from scan2cad_recovery import api, scan_cleaning
 from fastapi.testclient import TestClient
 from conftest import PLY,project_and_import
+pytestmark = pytest.mark.integration
 
 
 def test_upload_uses_only_explicit_file_unit_metadata(fixture_client):

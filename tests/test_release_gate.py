@@ -2,6 +2,8 @@ import hashlib
 import json
 
 from scan2cad_recovery.release_gate import evaluate
+import pytest
+pytestmark = pytest.mark.slow
 
 
 def test_acceptance_report_alone_cannot_claim_independent_physical_evidence(tmp_path):

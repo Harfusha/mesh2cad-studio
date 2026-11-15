@@ -1,69 +1,109 @@
 # Scan2CAD Studio
 
-Scan2CAD převádí 3D sken na upravitelný CAD návrh. Sken zkontroluje automaticky a zeptá se jen tehdy, když chybí údaj potřebný k bezpečnému pokračování.
+Parametrický reverzní inženýring 3D skenů do editovatelných CAD modelů (STEP, DXF).
 
-Výstup je kandidát ke kontrole. Geometrická validace ani výpočtové porovnání se skenem nepotvrzují vyrobitelnost, úplnost skenu nebo fyzickou metrologickou certifikaci.
+**Verze produktu:** 1.0.0 · **Jádro engine:** 0.6.0 · **Kanál:** Beta (`BETA_NON_CERTIFIED`)  
+Scan2CAD automaticky zpracuje 3D sken a vytvoří parametrický CAD návrh. Ptá se pouze tehdy, když chybí klíčový údaj (např. fyzické měřítko nebo potvrzení os).
 
-- [Směr produktu a kritéria přijetí](docs/SCAN2CAD_PRODUCT_SPEC.md)
-- [MCP: nástroje a hranice podpory](docs/MCP_CAPABILITY_MATRIX.md)
+Výstup je inženýrský kandidát ke kontrole. Výpočetní odchylka nenahrazuje fyzické měření ani nezávislou metrologickou certifikaci.
 
-## Studio
+---
 
-Vyžaduje Python 3.11 nebo novější a závislosti projektu.
+## Rychlá instalace a spuštění
 
+### 1. Požadavky na systém
+- **Operační systém:** Windows 11 / Windows 10 (x64) nebo Linux (Ubuntu 22.04+)
+- **Python:** 3.11 nebo novější
+- **Správce balíčků:** `uv` verze 0.11.30 (doporučeno) nebo standardní `pip`
+- **Hardware:** CPU min. 4 jádra, 8 GB RAM. NVIDIA GPU s CUDA je volitelná pro zrychlení výpočtů.
+
+### 2. Spuštění přes `uv`
 ```powershell
-python -m pip install -e .
-python -m scan2cad_recovery.server --data-dir ./.local-workspace --port 8765
+# Klonování repozitáře a instalace uzamčeného prostředí
+uv sync --locked --extra test
+# Spuštění lokálního serveru na striktním loopbacku
+uv run python -m scan2cad_recovery.server --data-dir ./.local-workspace --port 8765
 ```
+Otevřete v prohlížeči: `http://127.0.0.1:8765/studio/`
 
-Otevřete `http://127.0.0.1:8765/studio/`.
-
-MCP může číst místní vstupní soubory pouze z adresáře workspace nebo z kořenů výslovně povolených v `SCAN2CAD_ALLOWED_FILE_ROOTS` (absolutní cesty oddělené systémovým oddělovačem). Terminál ConPTY je ve výchozím stavu vypnutý; zapne se jen přepínačem `--enable-terminal`.
-
-1. Nahrajte soubor PLY, OBJ nebo STL.
-2. Pokud soubor neobsahuje jednotky, zadejte ověřené měřítko podle fyzické reference. Aplikace ho nebude hádat.
-3. Prohlédněte kandidáta a dostupné kontroly.
-4. Stáhněte STEP, pokud vám výsledek vyhovuje. ZIP a další formáty jsou doplňkové.
-
-Studio ukládá projekty do zadaného místního adresáře. Relaci prohlížeče ověří samo; token se nekopíruje do formuláře.
-
-PyTorch s CUDA je volitelný a pro CPU Studio není potřeba. Pro jeho zapnutí nainstalujte GPU extra:
-
+Pro běh s GPU akcelerací (PyTorch CUDA):
 ```powershell
 uv sync --locked --extra gpu
 ```
 
-## Použití přes MCP v Codexu
+---
 
-MCP server běží jako lokální proces přes standardní vstup a výstup. Spusťte ho ve stejném Python prostředí a se stejnou cestou `--data-dir` jako Studio:
+## Prvních pět kroků pro uživatele
+
+1. **Nahrání skenu:** Vyberte soubor `.ply`, `.stl` nebo `.obj`. Podporovány jsou i velké skeny (do 500k+ bodů/trojúhelníků).
+2. **Potvrzení měřítka:** Zadejte fyzicky ověřené měřítko (např. 1 mm na jednotku) nebo referenční rozměr. Scan2CAD měřítko neuhaduje.
+3. **Příprava a čištění:** Prohlédněte díl ve 3D zobrazení. V případě potřeby odstraňte držák či podložku nástrojem pro řez rovinou se zachováním tenkých stěn a otvorů.
+4. **Rekonstrukce:** Aplikace automaticky detekuje konstrukční prvky (rovinné plochy, válcové otvory, B-spline profily).
+5. **Export CAD modelu:** Stáhněte hotový model ve formátu `model.step` (ISO 10303-21 AP242/AP214), výrobní výkres `model.dxf` nebo šifrovanou zálohu `.s2cbak`.
+
+---
+
+## Podporované formáty a standardy
+
+| Oblast | Formáty | Podrobnosti |
+|---|---|---|
+| **Vstupní skeny** | `.ply`, `.stl`, `.obj` | ASCII i binární little-endian; podpora velkých souřadnic přes `PLY_COORDINATE_FRAME_V1` |
+| **Referenční fotografie** | `.png`, `.jpg`, `.jpeg` | Vizuální reference, kalibrace zkreslení objektivu a polohy kamery (Brown-Conrady PnP) |
+| **CAD výstupy** | `.step` (STP), `.dxf`, `.json` | ISO 10303-21 B-Rep solid nebo otevřený povrch (`OPEN_SURFACE`), CAD IR JSON |
+| **Metrologie** | `.json`, `.html` | Protokoly tolerancí ISO 2768-m, odchylky bod-plocha (RMS, P95, maximum) |
+| **Zálohování** | `.s2cbak`, `.s2cenc` | Přenositelný archív projektu s SHA-256 ověřením integrity a volitelným šifrováním |
+
+---
+
+## Bezpečnost dat a offline politika
+
+- **Striktní loopback:** Scan2CAD váže své sokety výhradně na `127.0.0.1`. Síťová komunikace na `0.0.0.0` je blokována release bránou.
+- **Žádné odesílání dat:** Vaše 3D skeny, fotografie ani CAD geometrie nikdy neopouštějí váš počítač.
+- **Redakce tokenů:** Všechny relační klíče a tokeny jsou v protokolech a chybových zprávách automaticky maskovány (`[redacted]`).
+- **Pracovní data:** Ukládají se do lokální SQLite databáze v adresáři `.scan2cad-recovery` nebo v uživatelem zvoleném `--data-dir`.
+
+---
+
+## Pro vývojáře a AI agenty
+
+Pokyny pro přispěvatele a AI agenty (Antigravity, Claude Code, Codex, Cursor) jsou v souboru
+[AGENTS.md](AGENTS.md). Zahrnují:
+
+- jak spouštět testy cíleně pomocí pytest markerů (`unit`, `integration`, `gpu`, `browser`, `e2e`, `slow`)
+- jak psát nové testy a správně je označovat
+- přehled GPU akcelerace a CPU fallbacků
+- konvence projektu (uv, ruff, Python 3.11+)
+
+---
+
+## Použití přes MCP (Model Context Protocol)
+
+Scan2CAD poskytuje plnohodnotný lokální MCP server pro AI agenty (Codex, Antigravity, Claude):
 
 ```powershell
-python -m scan2cad_recovery.mcp_server --transport stdio --data-dir ./.local-workspace
+uv run python -m scan2cad_recovery.mcp_server --transport stdio --data-dir ./.local-workspace
 ```
 
-Přidejte příkaz jako stdio MCP server s pracovním adresářem tohoto repozitáře. Studio a MCP pak sdílejí projekty.
+Dostupné nástroje:
+- `scan_to_cad` – kompletní přechod ze skenu na CAD kandidát
+- `cad_validate` – ověření platnosti B-Rep tělesa před předáním
+- `cad_get_artifact` – stažení vygenerovaného souboru STEP
+- `scan2cad_server_status` – zjištění manifestu verze a běžících schopností jádra
 
-Pro běžný tok začněte nástrojem `scan_to_cad`. Pokud měřítko není doloženo metadaty, nástroj vrátí otázku; po odpovědi pokračujte ve stejném projektu. Projekty lze najít přes `project_list`, stav načíst přes `project_get_context` a čekající otázky obsloužit přes `question_get_pending` a `question_resolve`.
+---
 
-Před předáním souboru ověřte kandidáta přes `cad_validate`. STEP stáhněte přes `cad_get_artifact`; ZIP a DXF připraví `cad_export_bundle` a `cad_export_dxf`. `cad_export_metrology_report` je dostupný jen s uloženými daty odchylek a výslovně není certifikátem.
+## Řešení potíží (Troubleshooting)
 
-Pokročilé zarovnání nabízí `frame_propose_alignment`. Návrh os může být nejednoznačný; jeho uložení přes `frame_register` vyžaduje výslovné potvrzení uživatele.
+- **Chybějící měřítko (`MISSING_SCALE`):** Zadejte koeficient měřítka v mm a referenční ID kalibru. Aplikace odmítá pokračovat bez potvrzení.
+- **Otevřený povrch (`OPEN_SURFACE`):** Pokud sken neobsahuje uzavřený plášť (např. chybí spodní strana), model je vygenerován jako otevřená plocha. Pro těleso doplňte sken zakrytých míst.
+- **Omezená paměť GPU (`VRAM_HEADROOM_INSUFFICIENT`):** Pokud na grafické kartě běží lokální jazykový model (llama.cpp/Ollama), GPU scheduler automaticky přesměruje CAD výpočty na CPU bez pádu.
+- **Běh bez GPU:** Nastavte proměnnou prostředí `SCAN2CAD_FORCE_CPU=1` pro vynucení čistě procesorového režimu.
 
-MCP pokrývá hlavní projektový tok, ale není kopií všech REST endpointů. Viz [matice MCP](docs/MCP_CAPABILITY_MATRIX.md) pro funkce dostupné jen ve Studiu nebo přes API.
+---
 
-## Testy
+## Dokumentace a odkazy
 
-```powershell
-python -m pytest -q
-node tests/test_studio_copy.cjs
-node tests/test_error_copy.cjs
-node tests/test_download_integrity.cjs
-```
-
-Výsledek testů se může lišit podle prostředí. Nepovažujte dřívější počet testů ani release gate z jiné revize za aktuální stav.
-
-## Limity
-
-- Měřítko musí pocházet z metadat souboru nebo z výslovného uživatelského zadání.
-- Návrh geometrie a zarovnání může vyžadovat kontrolu člověkem.
-- Výpočetní validace a porovnání se skenem nenahrazují fyzické měření, posouzení vyrobitelnosti ani schválení k výrobě.
+- [Dokumentace licenční shody](docs/LICENSE_INVENTORY.md)
+- [Manifest závislostí projektu](docs/DEPENDENCY_MANIFEST.json)
+- [Technická specifikace a release brána](docs/SCAN2CAD_PRODUCT_SPEC.md)
+- [Matice MCP nástrojů](docs/MCP_CAPABILITY_MATRIX.md)

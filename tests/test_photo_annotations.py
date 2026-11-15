@@ -10,6 +10,7 @@ from scan2cad_recovery.photo_annotations import (
     validate_photo_annotation,
 )
 from scan2cad_recovery.store import Store
+pytestmark = pytest.mark.integration
 
 
 def test_photo_annotation_is_image_only_and_preserves_normalized_polygon():

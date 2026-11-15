@@ -1,6 +1,8 @@
 import re
 
 from scan2cad_recovery.metrology import generate_html_certificate
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_generated_metrology_report_uses_external_csp_compatible_styles():

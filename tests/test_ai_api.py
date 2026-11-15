@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from conftest import ROOT, PLY
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.store import Store
+pytestmark = pytest.mark.integration
 
 
 @pytest.fixture

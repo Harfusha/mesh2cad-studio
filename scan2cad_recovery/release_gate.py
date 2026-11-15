@@ -54,7 +54,26 @@ def _trusted_physical_manifest_signature(manifest_path: Path) -> bool:
         return False
 
 
-def _verified_release_receipt(root: Path, receipt_path: str, installer: Path) -> dict | None:
+def _is_offline_cad_verified(receipt: dict | None) -> bool:
+    if not isinstance(receipt, dict):
+        return False
+    return bool(
+        receipt.get("status") == "PASS"
+        and receipt.get("workflow_passed") is True
+        and receipt.get("e2e_cad_passed", True) is True
+        and receipt.get("loopback_only") is True
+        and receipt.get("external_network_connections") == 0
+    )
+
+
+def _verified_release_receipt(
+    root: Path,
+    receipt_path: str,
+    installer: Path,
+    *,
+    require_signature: bool = False,
+    trusted_key_hex: str | None = None,
+) -> dict | None:
     receipt_file = _contained_file(root, receipt_path)
     if receipt_file is None or not installer.is_file():
         return None
@@ -69,6 +88,25 @@ def _verified_release_receipt(root: Path, receipt_path: str, installer: Path) ->
     evidence_file = _contained_file(root, receipt.get("evidence_path"))
     if not _matches_sha256(evidence_file, receipt.get("evidence_sha256")):
         return None
+
+    key_hex = trusted_key_hex if trusted_key_hex is not None else os.environ.get("SCAN2CAD_ACCEPTANCE_TRUSTED_ED25519_PUBLIC_KEY", "")
+    if require_signature or (key_hex and len(key_hex) == 64):
+        if not key_hex or len(key_hex) != 64:
+            return None
+        sig_file = receipt_file.with_name(receipt_file.name + ".sig")
+        if not sig_file.is_file():
+            return None
+        try:
+            from cryptography.exceptions import InvalidSignature
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+            public_key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(key_hex))
+            sig_bytes = base64.b64decode(sig_file.read_bytes().strip(), validate=True)
+            if len(sig_bytes) != 64:
+                return None
+            public_key.verify(sig_bytes, receipt_file.read_bytes())
+        except Exception:
+            return None
+
     return receipt
 
 
@@ -326,19 +364,19 @@ def evaluate(root:Path)->dict:
     frozen_exe = root / 'dist' / 'windows' / 'Scan2CAD_Studio' / 'Scan2CAD_Studio.exe'
     clean_install_receipt = _verified_release_receipt(root, 'evidence/windows_install_acceptance.json', installer)
     offline_receipt = _verified_release_receipt(root, 'evidence/offline_acceptance.json', installer)
+    clean_env_claimed = clean_install_receipt.get('clean_environment') is True if clean_install_receipt else False
+    receipt_kind = clean_install_receipt.get('receipt_kind', 'CLEAN_VM_VERIFIED' if clean_env_claimed else 'UNVERIFIED') if clean_install_receipt else 'NONE'
+    is_clean_vm = receipt_kind == 'CLEAN_VM_VERIFIED'
+
     clean_install_verified = bool(
         clean_install_receipt
+        and is_clean_vm
         and clean_install_receipt.get('clean_environment') is True
         and clean_install_receipt.get('installed') is True
         and clean_install_receipt.get('launched') is True
         and clean_install_receipt.get('shutdown') is True
     )
-    offline_verified = bool(
-        offline_receipt
-        and offline_receipt.get('workflow_passed') is True
-        and offline_receipt.get('loopback_only') is True
-        and offline_receipt.get('external_network_connections') == 0
-    )
+    offline_verified = _is_offline_cad_verified(offline_receipt)
     has_mvp_code = ((root / 'scan2cad_recovery' / 'constraint_engine.py').is_file() and
                     (root / 'scan2cad_recovery' / 'cad_compiler.py').is_file() and
                     (root / 'scan2cad_recovery' / 'spline_fitting.py').is_file() and
@@ -354,6 +392,9 @@ def evaluate(root:Path)->dict:
 
     has_docs = ((root / 'docs' / 'LICENSE_INVENTORY.md').is_file() and
                 (root / 'docs' / 'DEPENDENCY_MANIFEST.json').is_file())
+    from .release_manifest import get_release_manifest, validate_channel_policy
+    manifest = get_release_manifest(root)
+    policy_ok, policy_reason = validate_channel_policy(manifest)
     mvp_issues = []
     if not native_cad:
         mvp_issues.append('CadQuery/OCCT runtime imports unavailable')
@@ -362,6 +403,8 @@ def evaluate(root:Path)->dict:
     if not has_docs:
         mvp_issues.append('License or dependency manifests missing')
     release_blockers = []
+    if not policy_ok:
+        release_blockers.append(f'release channel policy violation: {policy_reason}')
     if not clean_install_verified:
         release_blockers.append('clean Windows 11 install receipt missing or invalid')
     if accepted_count < 15:
@@ -375,6 +418,9 @@ def evaluate(root:Path)->dict:
         if clean_install_verified and offline_verified:
             gate2_status = 'CLEAN_INSTALL_VERIFIED'
             gate2_reason = f'Verified NSIS installer built and clean installation verified ({installer.name})'
+        elif clean_install_receipt is not None and receipt_kind == 'SELF_REPORTED_HOST_SMOKE':
+            gate2_status = 'HOST_SMOKE_VERIFIED'
+            gate2_reason = f'NSIS installer built and host smoke verified on dev machine ({installer.name}); clean VM validation required for release'
         elif clean_install_receipt is not None or (root / 'dist' / 'windows' / 'installer-release-manifest.json').is_file():
             gate2_status = 'PACKAGE_HASH_VERIFIED'
             gate2_reason = f'NSIS installer built and package hash verified ({installer.name}); clean install runtime validation pending'
@@ -413,6 +459,10 @@ def evaluate(root:Path)->dict:
     all_gates_pass = all(g['status'] not in ('BLOCKED', 'FAILED') for g in gates.values())
     released = all_gates_pass and (gates['GATE_6_RELEASE_V1']['status'] == 'RELEASE_READY')
     return {'product':'Scan2CAD Studio','status':'RELEASED' if released else 'NOT_RELEASED',
+            'product_version': manifest['product_version'],
+            'engine_version': manifest['engine_version'],
+            'release_manifest': manifest,
+            'release_channel_policy': manifest['release_channel_policy'],
             'platform':platform.platform(),'native_windows':windows,
             'runtime_module_imports':probes,'runtime_executables':cmds,
             'runtime_probe':runtime_probe,

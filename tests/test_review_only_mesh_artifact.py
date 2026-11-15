@@ -1,4 +1,6 @@
 from scan2cad_recovery.artifact_registry import artifact_type_for_path, max_bytes_for_path
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def test_review_only_best_effort_ply_is_a_bounded_candidate_mesh_artifact():

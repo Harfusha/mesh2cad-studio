@@ -3,6 +3,8 @@ import ast
 from pathlib import Path
 
 from scan2cad_recovery.scan_cleaning import apply_fixture_mesh_review, propose_manual_region_mask
+import pytest
+pytestmark = pytest.mark.integration
 
 
 def _triangle(center_x):

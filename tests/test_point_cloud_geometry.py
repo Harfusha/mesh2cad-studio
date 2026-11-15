@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery.geometry import GeometryError, fit_point_cloud_circular_section
+pytestmark = pytest.mark.unit
 
 
 def _cloud_with_two_sections():

@@ -8,6 +8,7 @@ from scan2cad_recovery.viewer_preview import (
     sample_point_cloud_feature_aware,
     sample_mesh_for_viewer,
 )
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture

@@ -20,6 +20,8 @@ from scan2cad_recovery.result_quality import (
     classify_reconstruction_result,
     source_validation_summary,
 )
+import pytest
+pytestmark = pytest.mark.unit
 
 
 class ReconstructionResultQualityTests(unittest.TestCase):

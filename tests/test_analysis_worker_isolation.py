@@ -9,6 +9,7 @@ import pytest
 from conftest import project_and_import
 from scan2cad_recovery import api as api_module
 from scan2cad_recovery import analysis_worker
+pytestmark = pytest.mark.integration
 
 
 def calibrated(c):

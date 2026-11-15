@@ -4,6 +4,8 @@ import torch
 
 from scan2cad_recovery.gpu_pointcloud import get_torch_device
 from scan2cad_recovery.gpu_runtime import cuda_is_usable
+import pytest
+pytestmark = pytest.mark.gpu
 
 
 def _probe(*, available, device_count):

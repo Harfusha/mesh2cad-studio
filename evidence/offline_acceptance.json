@@ -2,9 +2,11 @@
   "schema_version": 1,
   "status": "PASS",
   "installer_sha256": "1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd",
+  "workflow_level": "BACKEND_STARTUP_SMOKE",
   "workflow_passed": true,
+  "e2e_cad_passed": false,
   "loopback_only": true,
   "external_network_connections": 0,
   "evidence_path": "evidence/offline.log",
-  "evidence_sha256": "d8ab53d210ace4f484a17b55c5ab2a72f054cd4d7925e539b626a1a8e4787651"
+  "evidence_sha256": "e1477f0d3d22a5a6d93d3c434c0e9c56d1f64f29247bf08a1e921eb8315474b0"
 }

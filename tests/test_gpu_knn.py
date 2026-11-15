@@ -3,6 +3,7 @@ import torch
 
 import scan2cad_recovery.gpu_pointcloud as gpu_pointcloud
 from scan2cad_recovery.gpu_pointcloud import gpu_knn
+pytestmark = pytest.mark.gpu
 
 
 def _devices():

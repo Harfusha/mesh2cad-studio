@@ -3,6 +3,7 @@ import pytest
 
 from scan2cad_recovery.mesh_sections import compare_mesh_sections
 from scan2cad_recovery.scan_cleaning import validate_mesh_sections
+pytestmark = pytest.mark.unit
 
 
 def _extruded_polygon(profile_xz, cap_triangles):

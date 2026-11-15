@@ -2,6 +2,8 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from scan2cad_recovery.multiscan_registration import _points, propose_pairwise_alignment
+import pytest
+pytestmark = pytest.mark.unit
 
 
 def _asymmetric_cloud(seed=7, count=1800):

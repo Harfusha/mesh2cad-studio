@@ -3,6 +3,7 @@ import pytest
 
 from scan2cad_recovery.scan_cleaning import review_fixture_mesh_faces, apply_fixture_mesh_review
 from scan2cad_recovery.mcp_server import _fixture_mesh_review
+pytestmark = pytest.mark.unit
 
 
 def test_mesh_review_distinguishes_full_partial_and_unmatched_faces():

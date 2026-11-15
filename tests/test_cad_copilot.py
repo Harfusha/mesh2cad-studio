@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from conftest import ROOT, PLY
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.cad_copilot import CadCopilot
+pytestmark = pytest.mark.integration
 
 
 def test_cad_copilot_unit_tuning_and_consult():

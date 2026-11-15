@@ -6,6 +6,7 @@ from scan2cad_recovery import mcp_server
 from scan2cad_recovery.general_reconstruction import HAS_OCP
 from scan2cad_recovery.store import Conflict
 from test_manual_fixture_flow import setup_project
+pytestmark = pytest.mark.integration
 
 
 def build_candidate(project, asset):

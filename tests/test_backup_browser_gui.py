@@ -13,6 +13,7 @@ import httpx
 import pytest
 from scan2cad_recovery.workspace_backup import verify
 from conftest import ROOT,PLY,find_chrome
+pytestmark = pytest.mark.browser
 
 
 def test_chromium_workspace_download_confirmation_and_restorable_zip(tmp_path):

@@ -19,6 +19,25 @@ def _finite(val: Any) -> bool:
     return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
 
 
+def split_train_holdout(
+    points: np.ndarray,
+    holdout_ratio: float = 0.2,
+    min_points: int = 20,
+) -> tuple[np.ndarray, np.ndarray | None, np.ndarray, np.ndarray | None, str]:
+    """Deterministically partition points into strictly disjoint train and holdout sets (§S2C-413)."""
+    n = len(points)
+    if n < min_points or holdout_ratio <= 0.0 or holdout_ratio >= 0.5:
+        train_idx = np.arange(n)
+        return points, None, train_idx, None, "IN_SAMPLE_RESIDUAL"
+
+    step = max(2, int(round(1.0 / holdout_ratio)))
+    holdout_mask = np.zeros(n, dtype=bool)
+    holdout_mask[::step] = True
+    train_idx = np.flatnonzero(~holdout_mask)
+    holdout_idx = np.flatnonzero(holdout_mask)
+    return points[train_idx], points[holdout_idx], train_idx, holdout_idx, "HOLDOUT_VALIDATION"
+
+
 def fit_spline_profile(
     points_mm: np.ndarray,
     target_control_points: int = 12,
@@ -44,18 +63,22 @@ def fit_spline_profile(
     if any(d < 0.1 for d in dims):
         raise SplineFittingError("DEGENERATE_POINT_CLOUD_DIMENSIONS")
 
+    train_pts, holdout_pts, train_idx, holdout_idx, val_mode = split_train_holdout(
+        pts, holdout_ratio=0.2, min_points=20
+    )
+
     # Height along Z (extrusion direction)
     height = float(dims[2])
     base_z = float(low[2])
 
-    # 2D cross-section on XY plane
-    xy_pts = pts[:, :2]
+    # 2D cross-section on XY plane from training points only
+    xy_train = train_pts[:, :2]
 
-    # Compute 2D Convex Hull for boundary contour
+    # Compute 2D Convex Hull for boundary contour using training points only
     try:
-        hull = ConvexHull(xy_pts)
+        hull = ConvexHull(xy_train)
         hull_indices = hull.vertices
-        boundary_pts = xy_pts[hull_indices]
+        boundary_pts = xy_train[hull_indices]
     except Exception as exc:
         raise SplineFittingError(f"CONVEX_HULL_FAILED: {exc}") from exc
 
@@ -83,6 +106,7 @@ def fit_spline_profile(
 
     # Format control points as [[x, y], ...] rounded to 4 decimals
     spline_points = [[round(float(p[0]), 4), round(float(p[1]), 4)] for p in control_pts]
+    spline_pts_arr = np.array(spline_points)
 
     parameters = {
         "extrude_height": round(height, 4),
@@ -116,24 +140,34 @@ def fit_spline_profile(
         "result_feature_id": "fitted_spline_body",
     }
 
-    # Evaluate contour fit residuals
-    # Distance from boundary points to closest control point
-    dists = np.min(np.linalg.norm(boundary_pts[:, None, :2] - np.array(spline_points)[None, :, :2], axis=2), axis=1)
+    # Evaluate contour fit residuals on training boundary points
+    dists = np.min(np.linalg.norm(boundary_pts[:, None, :2] - spline_pts_arr[None, :, :2], axis=2), axis=1)
     train_rms = float(np.sqrt(np.mean(dists ** 2)))
-    holdout_pts_2d = xy_pts[::max(1, len(xy_pts) // 50)]
-    holdout_dists = np.min(np.linalg.norm(holdout_pts_2d[:, None, :2] - np.array(spline_points)[None, :, :2], axis=2), axis=1)
-    holdout_rms = float(np.sqrt(np.mean(holdout_dists ** 2)))
+
+    # Evaluate holdout residuals on out-of-sample holdout points
+    if holdout_pts is not None and len(holdout_pts) > 0:
+        xy_holdout = holdout_pts[:, :2]
+        holdout_dists = np.min(np.linalg.norm(xy_holdout[:, None, :2] - spline_pts_arr[None, :, :2], axis=2), axis=1)
+        holdout_rms = float(np.sqrt(np.mean(holdout_dists ** 2)))
+        holdout_val = round(holdout_rms, 4)
+    else:
+        holdout_val = None
 
     return {
         "family": "ORGANIC_SPLINE_PROFILE",
         "status": "REVIEW_REQUIRED",
+        "validation_mode": val_mode,
         "parameters": parameters,
         "cad_ir": cad_ir,
         "points_count": len(pts),
+        "train_points_count": len(train_pts),
+        "holdout_points_count": len(holdout_pts) if holdout_pts is not None else 0,
+        "train_indices": train_idx.tolist(),
+        "holdout_indices": holdout_idx.tolist() if holdout_idx is not None else [],
         "confidence": 0.88,
         "fit_confidence": 0.88,
         "train_fit_residual_rms_mm": round(train_rms, 4),
-        "holdout_validation_residual_rms_mm": round(holdout_rms, 4),
+        "holdout_validation_residual_rms_mm": holdout_val,
         "topological_accuracy": 1.0,
     }
 
@@ -153,16 +187,9 @@ def fit_wavy_surface(
     if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) < 16:
         raise SplineFittingError("SURFACE_FITTING_REQUIRES_AT_LEAST_16_POINTS")
 
-    n = len(pts)
-    if 0.0 < holdout_ratio < 0.5 and n >= 20:
-        step = max(2, int(round(1.0 / holdout_ratio)))
-        holdout_mask = np.zeros(n, dtype=bool)
-        holdout_mask[::step] = True
-        train_pts = pts[~holdout_mask]
-        holdout_pts = pts[holdout_mask]
-    else:
-        train_pts = pts
-        holdout_pts = pts
+    train_pts, holdout_pts, train_idx, holdout_idx, val_mode = split_train_holdout(
+        pts, holdout_ratio=holdout_ratio, min_points=20
+    )
 
     def _build_poly_basis(p: np.ndarray) -> np.ndarray:
         px = p[:, 0]
@@ -187,21 +214,28 @@ def fit_wavy_surface(
     train_max_err = float(np.max(np.abs(train_residuals)))
 
     # Holdout validation residuals
-    A_holdout = _build_poly_basis(holdout_pts)
-    z_holdout_pred = A_holdout @ coeffs
-    holdout_residuals = holdout_pts[:, 2] - z_holdout_pred
-    holdout_rms = float(np.sqrt(np.mean(holdout_residuals ** 2)))
-    holdout_max_err = float(np.max(np.abs(holdout_residuals)))
+    if holdout_pts is not None and len(holdout_pts) > 0:
+        A_holdout = _build_poly_basis(holdout_pts)
+        z_holdout_pred = A_holdout @ coeffs
+        holdout_residuals = holdout_pts[:, 2] - z_holdout_pred
+        holdout_rms = float(np.sqrt(np.mean(holdout_residuals ** 2)))
+        holdout_max_err = float(np.max(np.abs(holdout_residuals)))
+        eval_rms = holdout_rms
+        holdout_val = round(holdout_rms, 6)
+    else:
+        holdout_rms = None
+        holdout_max_err = train_max_err
+        eval_rms = train_rms
+        holdout_val = None
 
-    # Fail-closed: evaluation RMS uses holdout residual to avoid claiming overfitted accuracy
-    eval_rms = holdout_rms if len(holdout_pts) > 0 else train_rms
     fit_conf = float(np.clip(1.0 / (1.0 + eval_rms * 10.0), 0.0, 1.0))
 
     return {
         "status": "SURFACE_FITTED" if eval_rms <= max_rms_mm else "TOLERANCE_EXCEEDED",
+        "validation_mode": val_mode,
         "rms_error_mm": round(eval_rms, 6),
         "train_fit_residual_rms_mm": round(train_rms, 6),
-        "holdout_validation_residual_rms_mm": round(holdout_rms, 6),
+        "holdout_validation_residual_rms_mm": holdout_val,
         "topological_accuracy": 1.0,
         "fit_confidence": round(fit_conf, 4),
         "max_error_mm": round(max(train_max_err, holdout_max_err), 6),
@@ -209,6 +243,8 @@ def fit_wavy_surface(
         "coefficient_count": len(coeffs),
         "points_count": len(pts),
         "train_points_count": len(train_pts),
-        "holdout_points_count": len(holdout_pts),
+        "holdout_points_count": len(holdout_pts) if holdout_pts is not None else 0,
+        "train_indices": train_idx.tolist(),
+        "holdout_indices": holdout_idx.tolist() if holdout_idx is not None else [],
         "coefficients": [round(float(c), 6) for c in coeffs],
     }

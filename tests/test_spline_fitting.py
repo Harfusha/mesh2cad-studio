@@ -10,6 +10,7 @@ from scan2cad_recovery.spline_fitting import (
     SplineFittingError,
 )
 from scan2cad_recovery.cad_compiler import CadCompiler
+pytestmark = pytest.mark.unit
 
 
 def test_spline_contour_fitting_cad():
