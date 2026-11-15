@@ -194,6 +194,8 @@ def active_photo_pose_confirmation(
             payload = json.loads(row["payload"])
         except (TypeError, ValueError):
             continue
+        if not isinstance(payload, dict):
+            continue
         if (payload.get("photo_id") != photo_id
                 or payload.get("confirmed_revision") != expected_revision
                 or payload.get("asset_id") != asset_id
