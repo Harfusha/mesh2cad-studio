@@ -15,3 +15,23 @@ def test_photo_pose_action_is_explained_as_a_review_only_estimate():
     assert "estimatePhotoCameraPose" in javascript
     assert "/camera-pose" in javascript
     assert "Měřítko ani sken se nezměnily" in javascript
+
+
+def test_audit6_camera_pose_requires_explicit_confirm_and_receipt_in_browser():
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert 'id="photo-camera-pose-confirm"' in html
+    assert "confirmPhotoCameraPose" in javascript
+    assert "/camera-pose/confirm" in javascript
+    assert "pose_review_sha256" in javascript
+    assert "confirmed_pose_workflow_id" in javascript
+    assert "confirmedPoseWorkflowId" in javascript
+
+
+def test_audit6_camera_pose_rest_and_mcp_expose_same_confirm_contract():
+    api = (ROOT / "scan2cad_recovery" / "api.py").read_text(encoding="utf-8")
+    mcp = (ROOT / "scan2cad_recovery" / "mcp_server.py").read_text(encoding="utf-8")
+    assert "confirm_reference_photo_camera_pose" in api
+    assert "pose_review_sha256=body['pose_review_sha256']" in api
+    assert "project_confirm_photo_camera_pose" in mcp
+    assert "confirmed_pose_workflow_id=confirmed_pose_workflow_id" in mcp
