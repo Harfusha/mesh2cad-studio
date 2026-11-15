@@ -334,3 +334,31 @@ def test_audit15_random_float64_knn_matches_independent_distance_order(algorithm
             rtol=1e-11, atol=1e-11,
         )
     gpu_pointcloud.clear_tree_cache()
+
+
+def test_audit15_oversized_tiled_parameters_adapt_to_distance_budget(monkeypatch):
+    # Avoid millions of computations: temporarily reduce the same hard cap
+    # both the inner distance kernel and the auto-tiler consult.
+    monkeypatch.setattr(gpu_pointcloud, "MAX_PAIRWISE_DISTANCE_ELEMENTS", 40)
+    reference = torch.tensor([
+        [float(i), float(i) / 3., 0.] for i in range(13)
+    ], dtype=torch.float64)
+    query = reference[:7].clone()
+    expected = torch.cdist(query, reference, p=2,
+                           compute_mode="donot_use_mm_for_euclid_dist")
+    stats = {}
+    distances, indices = gpu_knn(
+        query, 3, reference_points=reference, algorithm="tiled",
+        query_chunk_size=100, reference_chunk_size=100,
+        stats=stats,
+    )
+    assert stats["effective_query_chunk_size"] == 7
+    assert stats["effective_reference_chunk_size"] == 5
+    assert (stats["effective_query_chunk_size"]
+            * stats["effective_reference_chunk_size"] <= 40)
+    oracle_indices = torch.argsort(expected, dim=1)[:, :3]
+    assert torch.equal(indices, oracle_indices)
+    torch.testing.assert_close(
+        distances, torch.gather(expected, 1, oracle_indices),
+        rtol=1e-12, atol=1e-12,
+    )
