@@ -168,3 +168,46 @@ def confirmed_photo_pose(
         "needs_user_confirmation": False,
         "confirmed_pose_workflow_id": confirmed_pose_workflow_id,
     }
+
+
+def active_photo_pose_confirmation(
+    store, project_id: str, photo_id: str, *, expected_revision: int,
+    asset_id: str | None = None, registration_workflow_id: str | None = None,
+) -> dict:
+    """Recover a previously approved pose only for the exact current revision.
+
+    This permits a browser reload without treating a locally cached workflow ID
+    or an old approval as authoritative. Every returned approval is reverified
+    against live project/photo/scan/calibration/registration bindings.
+    """
+    if type(expected_revision) is not int or expected_revision < 0:
+        raise ValueError("INVALID_PROJECT_REVISION")
+    with store.connect() as c:
+        store.check(c, project_id, expected_revision)
+        rows = c.execute(
+            "SELECT id,payload FROM workflows WHERE project_id=? AND type=? "
+            "AND status='CONFIRMED' ORDER BY created_at DESC,id DESC LIMIT 128",
+            (project_id, "PHOTO_CAMERA_POSE"),
+        ).fetchall()
+    for row in rows:
+        try:
+            payload = json.loads(row["payload"])
+        except (TypeError, ValueError):
+            continue
+        if (payload.get("photo_id") != photo_id
+                or payload.get("confirmed_revision") != expected_revision
+                or payload.get("asset_id") != asset_id
+                or payload.get("registration_workflow_id") != registration_workflow_id):
+            continue
+        pose = confirmed_photo_pose(
+            store, project_id, photo_id, expected_revision=expected_revision,
+            confirmed_pose_workflow_id=row["id"], asset_id=asset_id,
+            registration_workflow_id=registration_workflow_id,
+        )
+        return {
+            "status": "PHOTO_POSE_CONFIRMED",
+            "workflow_id": row["id"],
+            "project_revision": expected_revision,
+            "pose": pose,
+        }
+    return {"status": "NOT_CONFIRMED", "project_revision": expected_revision}
