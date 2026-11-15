@@ -39,6 +39,27 @@ class ModelEndpointRef:
 
 
 @dataclass
+def _identity_matches_requested_model(
+    requested_id: str, entry: "ModelEntry | None", identity: dict[str, Any],
+) -> bool:
+    """Accept only verified exact registered names or exact GGUF filenames.
+
+    Similar families/sizes (e.g. Qwen 7B vs 14B) are never interchangeable.
+    Missing runtime identity is not evidence of a matching model.
+    """
+    if not identity.get("verified") or not identity.get("model_id"):
+        return False
+    observed = str(identity["model_id"]).strip().casefold()
+    aliases = {str(requested_id).strip().casefold()}
+    if entry is not None and entry.runtime == "llama.cpp":
+        aliases.add(entry.model_id.casefold())
+        if entry.model_path:
+            model_name = Path(entry.model_path).name.casefold()
+            aliases.add(model_name)
+            aliases.add(Path(model_name).stem)
+    return observed in aliases or Path(observed).name in aliases
+
+
 class VramBudget:
     """NVIDIA CUDA VRAM Allocation and Hardware Budget (§32.3)."""
     total_vram_mb: int = 0
@@ -796,7 +817,12 @@ class ModelRegistry:
             identity = srv.probe_model_identity(timeout=1.5)
             health = srv.probe_health(timeout=1.5)
             health_status = "HEALTHY" if health.get("online") and health.get("status") == "ok" else ("LOADING" if health.get("status") == "loading" else "OFFLINE")
-            error_kind = None if identity.get("verified") else ("MODEL_IDENTITY_UNVERIFIED" if health.get("online") else "RUNTIME_UNAVAILABLE")
+            identity_matches = _identity_matches_requested_model(target_id, entry, identity)
+            error_kind = (
+                None if identity_matches else
+                ("MODEL_IDENTITY_MISMATCH" if identity.get("verified") and identity.get("model_id")
+                 else "MODEL_IDENTITY_UNVERIFIED" if health.get("online") else "RUNTIME_UNAVAILABLE")
+            )
             return ModelEndpointRef(
                 provider="llama.cpp",
                 endpoint=f"http://{srv.host}:{srv.port}",
@@ -804,7 +830,7 @@ class ModelRegistry:
                 model_digest=None,
                 capabilities=entry.capabilities if entry else ["TEXT", "STRUCTURED_OUTPUT"],
                 health_status=health_status,
-                identity_verified_at=datetime.now(timezone.utc).isoformat() if identity.get("verified") else None,
+                identity_verified_at=datetime.now(timezone.utc).isoformat() if identity_matches else None,
                 context_size=entry.context_size if entry else 8192,
                 error_kind=error_kind,
             )
@@ -850,8 +876,12 @@ class ModelRegistry:
             srv = get_llama_server(self.root)
             identity = srv.probe_model_identity(timeout=1.0)
             mid = (identity.get("model_id") or "").lower()
-            is_expected_qwen = "qwen2.5-coder-7b" in mid or ("qwen" in mid and "coder" in mid and "7b" in mid)
-            if identity.get("verified") and is_expected_qwen:
+            is_expected_qwen = _identity_matches_requested_model(
+                "qwen2.5-coder-7b-gguf-cuda",
+                self.models.get("qwen2.5-coder-7b-gguf-cuda"),
+                identity,
+            )
+            if is_expected_qwen:
                 return self.models.get("qwen2.5-coder-7b-gguf-cuda", self.models["qwen2.5-coder-7b-local"])
             # Runtime identity not verified or is another model -> do NOT claim qwen2.5-coder-7b-gguf-cuda
         # Check Ollama as second option
@@ -896,28 +926,20 @@ class ModelRegistry:
             if ls_probe.get("online") and ls_probe.get("status") == "ok":
                 srv = get_llama_server(self.root)
                 identity = srv.probe_model_identity(timeout=min(timeout, 2.0))
-                actual_mid = identity.get("model_id") or ""
-                req_norm = model_id.lower()
-                act_norm = actual_mid.lower()
-                is_match = False
-                if not act_norm:
-                    is_match = True  # Could not probe specific model id, accept if server online
-                elif req_norm in act_norm or act_norm in req_norm:
-                    is_match = True
-                elif ("qwen" in req_norm and "coder" in req_norm) and ("qwen" in act_norm and "coder" in act_norm):
-                    is_match = True
-
-                if not is_match and actual_mid:
+                actual_mid = str(identity.get("model_id") or "")
+                identity_ok = _identity_matches_requested_model(model_id, entry, identity)
+                if not identity_ok:
+                    error_kind = (
+                        "MODEL_IDENTITY_MISMATCH" if identity.get("verified") and actual_mid
+                        else "MODEL_IDENTITY_UNVERIFIED"
+                    )
                     return {
-                        "response": "",
-                        "provider": "llama.cpp",
+                        "response": "", "provider": "llama.cpp",
                         "model_id": model_id,
                         "requested_model_id": model_id,
-                        "actual_model_id": actual_mid,
-                        "identity_verified": False,
-                        "fallback_used": False,
-                        "error": "MODEL_IDENTITY_MISMATCH",
-                        "reason": f"llama-server served model '{actual_mid}' does not match requested '{model_id}'",
+                        "actual_model_id": actual_mid or None,
+                        "identity_verified": False, "fallback_used": False,
+                        "error": error_kind,
                     }
 
                 max_tok = num_predict if num_predict > 0 else (num_ctx - 128)
@@ -928,8 +950,8 @@ class ModelRegistry:
                         "provider": "llama.cpp",
                         "model_id": model_id,
                         "requested_model_id": model_id,
-                        "actual_model_id": actual_mid or model_id,
-                        "identity_verified": True,
+                        "actual_model_id": actual_mid,
+                        "identity_verified": identity_ok,
                         "fallback_used": False,
                         "error": None,
                     }
