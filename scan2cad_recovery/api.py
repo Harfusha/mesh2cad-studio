@@ -482,15 +482,37 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
 
     @app.post('/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose',dependencies=[Depends(auth)])
     def estimate_reference_photo_camera_pose(pid:str,photo_id:str,body:dict):
-        from .photo_pose import estimate_project_photo_pose
+        from .photo_pose_review import estimate_photo_pose_for_review
         if 'expected_revision' not in body:
             raise HTTPException(422,detail={'code':'PROJECT_REVISION_REQUIRED'})
         try:
-            return estimate_project_photo_pose(
+            return estimate_photo_pose_for_review(
                 store,pid,photo_id,expected_revision=body['expected_revision'],
                 asset_id=body.get('asset_id'),
                 registration_workflow_id=body.get('registration_workflow_id'),
             )
+        except KeyError as exc:
+            raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
+        except ValueError as exc:
+            raise HTTPException(422,detail={'code':str(exc)}) from exc
+
+    @app.post('/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirm',dependencies=[Depends(auth)])
+    def confirm_reference_photo_camera_pose(pid:str,photo_id:str,body:dict):
+        from .photo_pose_review import confirm_photo_pose
+        required={'expected_revision','pose_review_sha256','user_confirmed'}
+        if not required.issubset(body):
+            raise HTTPException(422,detail={'code':'PHOTO_POSE_CONFIRMATION_FIELDS_REQUIRED'})
+        try:
+            return confirm_photo_pose(
+                store,pid,photo_id,
+                expected_revision=body['expected_revision'],
+                pose_review_sha256=body['pose_review_sha256'],
+                user_confirmed=body['user_confirmed'],
+                asset_id=body.get('asset_id'),
+                registration_workflow_id=body.get('registration_workflow_id'),
+            )
+        except Conflict:
+            raise
         except KeyError as exc:
             raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
         except ValueError as exc:
@@ -506,6 +528,7 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                 store,pid,photo_id,expected_revision=body['expected_revision'],
                 asset_id=body.get('asset_id'),
                 registration_workflow_id=body.get('registration_workflow_id'),
+                confirmed_pose_workflow_id=body.get('confirmed_pose_workflow_id'),
             )
         except Conflict:
             raise
