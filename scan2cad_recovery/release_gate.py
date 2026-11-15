@@ -419,6 +419,8 @@ def evaluate(root:Path)->dict:
     if not has_docs:
         mvp_issues.append('License or dependency manifests missing')
     release_blockers = []
+    if not manifest.get("build_sha"):
+        release_blockers.append("immutable build commit identity missing")
     if not policy_ok:
         release_blockers.append(f'release channel policy violation: {policy_reason}')
     if not clean_install_verified:
