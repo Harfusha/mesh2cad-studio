@@ -257,3 +257,54 @@ def test_audit9_roi_chunk_boundary_does_not_change_empty_projection():
     assert result["status"] == "READY_FOR_REVIEW"
     assert result["regions"][0]["visible_face_count"] == 0
     assert result["regions"][0]["ambiguous_face_count"] == 0
+
+
+def test_audit10_equal_depth_different_faces_in_one_tile_are_ambiguous():
+    # Two different triangles with different vertex indices at almost equal
+    # depth in a shared 16-pixel tile: no duplicate-topology signature exists,
+    # but neither face is independently proven visible.
+    vertices = np.array([
+        [0., 0., 2.], [1., 0., 2.], [0., 1., 2.],
+        [.1, .1, 2.00001], [1.1, .1, 2.00001], [.1, 1.1, 2.00001],
+    ])
+    faces = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64)
+    mask = photo_projection._find_depth_ties(
+        np.array([0, 1]), np.array([True, True]),
+        np.array([2., 2.00001]), faces,
+        face_uv=np.array([[.5, .5], [.503, .503]]),
+        tolerance=np.array([0.0001, 0.0001]),
+        vis_cells=np.array([10, 10]), points=vertices,
+    )
+    assert mask.tolist() == [True, True]
+
+
+def test_audit10_different_depths_or_tiles_do_not_cause_false_ties():
+    vertices = np.array([
+        [0., 0., 2.], [1., 0., 2.], [0., 1., 2.],
+        [.1, .1, 4.], [1.1, .1, 4.], [.1, 1.1, 4.],
+        [.1, .1, 2.], [1.1, .1, 2.], [.1, 1.1, 2.],
+    ])
+    faces = np.array([[0, 1, 2], [3, 4, 5], [6, 7, 8]], dtype=np.int64)
+    mask = photo_projection._find_depth_ties(
+        np.arange(3), np.ones(3, dtype=bool),
+        np.array([2., 4., 2.]), faces,
+        face_uv=np.array([[.5, .5], [.503, .503], [.9, .9]]),
+        tolerance=np.full(3, .0001),
+        vis_cells=np.array([10, 10, 11]), points=vertices,
+    )
+    assert mask.tolist() == [False, False, False]
+
+
+def test_audit10_invalid_visibility_tolerances_fail_closed():
+    vertices = np.array([
+        [0., 0., 2.], [1., 0., 2.], [0., 1., 2.],
+        [.1, .1, 2.], [1.1, .1, 2.], [.1, 1.1, 2.],
+    ])
+    faces = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64)
+    with pytest.raises(ValueError, match="INVALID_PHOTO_VISIBILITY_TOLERANCE"):
+        photo_projection._find_depth_ties(
+            np.array([0, 1]), np.array([True, True]),
+            np.array([2., 2.]), faces, np.zeros((2, 2)),
+            tolerance=np.array([float("nan"), .0001]),
+            vis_cells=np.array([10, 10]), points=vertices,
+        )
