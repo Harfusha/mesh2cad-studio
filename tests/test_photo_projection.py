@@ -228,6 +228,9 @@ def test_project_photo_region_proposal_binds_checked_mesh_and_keeps_source_uncha
 def _bound_pose(project_id, photo_id, asset_id, asset_sha, photo_sha, revision):
     return {
         **_pose(),
+        "user_confirmed": False,
+        "geometry_changed": False,
+        "needs_user_confirmation": True,
         "project_id": project_id,
         "project_revision": revision,
         "photo_id": photo_id,
@@ -337,7 +340,6 @@ def test_photo_pose_confirmation_rejects_stale_revision_and_unreviewed_input(tmp
 def test_rest_photo_pose_confirmation_rejects_forged_digest(tmp_path, monkeypatch):
     from scan2cad_recovery import photo_pose_review
     store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
-    _approve_fixture_pose = lambda: None
     def estimate_mock(_store, _project_id, _photo_id, **kwargs):
         return _bound_pose(pid, photo_id, asset_id, asset_sha, photo_sha,
                            kwargs["expected_revision"])
