@@ -324,16 +324,32 @@ async function restoreConfirmedPhotoPose(){
  const {projectId,photoId}=photoAnnotationState;
  const assetId=$('photo-correspondence-asset')?.value||'';
  const registrationWorkflowId=$('photo-camera-pose-registration')?.value||null;
- if(!projectId||!photoId||!assetId)return;
+ if(!projectId||!photoId)return;
  try{
   const project=await api(`/projects/${projectId}`);
-  const query=new URLSearchParams({expected_revision:String(project.revision),asset_id:assetId});
+  const query=new URLSearchParams({expected_revision:String(project.revision)});
+  if(assetId)query.set('asset_id',assetId);
   if(registrationWorkflowId)query.set('registration_workflow_id',registrationWorkflowId);
   const approval=await api(`/projects/${projectId}/reference-photos/${photoId}/camera-pose/confirmed?${query}`);
   if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId
    ||$('photo-correspondence-asset')?.value!==assetId
    ||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
   if(approval.status==='PHOTO_POSE_CONFIRMED'&&approval.pose?.status==='READY_FOR_REVIEW'){
+   const approvedAssetId=approval.asset_id||approval.pose.asset_id;
+   const approvedRegistrationId=approval.registration_workflow_id||null;
+   const assetMenu=$('photo-correspondence-asset');
+   const registrationMenu=$('photo-camera-pose-registration');
+   // Never silently replace a user's explicit source selection.
+   if(assetId&&approvedAssetId!==assetId)return;
+   if(registrationWorkflowId&&approvedRegistrationId!==registrationWorkflowId)return;
+   if(!assetId){
+    if(!approvedAssetId||!Array.from(assetMenu.options).some(opt=>opt.value===approvedAssetId))return;
+    assetMenu.value=approvedAssetId;
+   }
+   if(!registrationWorkflowId&&approvedRegistrationId){
+    if(!Array.from(registrationMenu.options).some(opt=>opt.value===approvedRegistrationId))return;
+    registrationMenu.value=approvedRegistrationId;
+   }
    photoAnnotationState.cameraPoseProposal=approval.pose;
    photoAnnotationState.confirmedPoseWorkflowId=approval.workflow_id;
    renderPhotoCameraPoseResult(approval.pose);
