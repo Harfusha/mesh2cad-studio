@@ -43,6 +43,20 @@ uv sync --locked --extra gpu
 
 ---
 
+## Kontrola fotografií a 3D skenu
+
+V průvodci lze připojit referenční fotografii, označit shodné body na fotografii a v kalibrovaném 3D skenu a nechat aplikaci navrhnout polohu kamery. Tento krok je **pouze návrh k revizi**.
+
+1. Uložte alespoň 6 platných dvojic bodů, ideálně rozmístěných také v hloubce dílu.
+2. Klikněte na **Odhadnout polohu kamery** a zkontrolujte reprojekční chybu, jistotu a upozornění.
+3. Klikněte na **Potvrdit odhad polohy kamery**. Backend uloží schválení konkrétního SHA-256 odhadu a revize projektu.
+4. Teprve poté klikněte na **Promítnout označené oblasti na sken**. Bez potvrzení nebo při změně vstupů projekce odmítne pokračovat.
+5. Výsledek označuje **pozorované a nejisté plochy**. Projekce nemění geometrii, nevytváří schválený CAD model a její viditelnost je stále přibližná (hloubková mřížka).
+
+Při změně projektu, fotografií, anotací nebo jejich zdrojových vazeb je nutné znovu vytvořit a potvrdit nový odhad.
+
+---
+
 ## Podporované formáty a standardy
 
 | Oblast | Formáty | Podrobnosti |
