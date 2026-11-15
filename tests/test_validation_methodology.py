@@ -97,3 +97,19 @@ def test_r19_topological_metrics_and_hole_preservation():
     assert "worst_region_residual_mm" in metrics
     assert metrics["topological_accuracy"] < 1.0
     assert metrics.get("holes_preserved") is False
+
+
+def test_audit6_cmm_acceptance_metrics_do_not_claim_independent_holdout_or_brep():
+    from scan2cad_recovery import acceptance_validator
+    pts = np.zeros((100, 3), dtype=np.float64)
+    recon = {"length": 50.0, "width": 20.0, "thickness": 4.0,
+             "hole_diameter": 5.0, "pitch_x": 25.0, "pitch_y": 10.0}
+    proposal = {"parameters": recon, "quality": {"hole_circles": [1, 2, 3, 4]}}
+    metrics = acceptance_validator._compute_scenario_metrics(
+        pts, "PLATE_FOUR_HOLES", recon, proposal, {})
+    assert metrics["validation_mode"] == "IN_SAMPLE_SUBSAMPLED"
+    assert metrics["independent_holdout_verified"] is False
+    assert metrics["holdout_validation_residual_rms_mm"] is None
+    assert metrics["subsampled_residual_rms_mm"] >= 0.0
+    assert metrics["topology_verified_on_exported_brep"] is False
+    assert metrics["topology_evidence_kind"] == "PARAMETER_AND_DETECTOR_PROXY_ONLY"
