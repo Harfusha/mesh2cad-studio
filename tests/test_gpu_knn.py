@@ -308,3 +308,29 @@ def test_audit15_explicit_self_index_snapshot_survives_caller_mutation(monkeypat
     assert indices.tolist() == [[5]]
     assert distances.tolist() == [[0.]]
     clear_tree_cache()
+
+
+@pytest.mark.parametrize("algorithm", ["tiled", "kdtree", "kdtree_cached", "auto"])
+@pytest.mark.parametrize("seed", [7, 109])
+def test_audit15_random_float64_knn_matches_independent_distance_order(algorithm, seed):
+    """Nondegenerate nearest-neighbor outputs must agree across backends."""
+    rng = torch.Generator().manual_seed(seed)
+    reference = torch.randn((67, 3), generator=rng, dtype=torch.float64)
+    query = reference[:9].clone()
+    identity = torch.arange(9)
+    oracle_distances = torch.cdist(
+        query, reference, p=2, compute_mode="donot_use_mm_for_euclid_dist"
+    )
+    for k in (1, 3, 7):
+        expected = torch.argsort(oracle_distances, dim=1, stable=True)[:, :k]
+        distances, indices = gpu_knn(
+            query, k, reference_points=reference,
+            query_indices=identity, algorithm=algorithm,
+            query_chunk_size=4, reference_chunk_size=13,
+        )
+        assert torch.equal(indices, expected)
+        torch.testing.assert_close(
+            distances, torch.gather(oracle_distances, 1, expected),
+            rtol=1e-11, atol=1e-11,
+        )
+    gpu_pointcloud.clear_tree_cache()
