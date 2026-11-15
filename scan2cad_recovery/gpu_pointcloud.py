@@ -123,6 +123,14 @@ def gpu_knn(
         or (len(query_indices) and (query_indices.min() < 0 or query_indices.max() >= len(reference_points)))
     ):
         raise ValueError("KNN_QUERY_INDICES_INVALID")
+    if query_indices is not None:
+        # Caller-owned index tensors can be changed through .data after
+        # validation. Freeze the identity map for the entire operation.
+        query_indices = query_indices.detach().clone()
+        if len(query_indices) and (
+            query_indices.min() < 0 or query_indices.max() >= len(reference_points)
+        ):
+            raise ValueError("KNN_QUERY_INDICES_INVALID")
     if query_indices is not None and not implicit_self_indices:
         # An arbitrary in-range index must not silently force distance zero:
         # both the tiled and cKDTree paths must prove the claimed self-map.
