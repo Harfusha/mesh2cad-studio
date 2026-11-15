@@ -386,34 +386,48 @@ def propose_photo_region_projection(
     ).reshape(-1)
 
     regions = []
-    # Filter triangle–polygon overlap by vectorized bounding boxes first.
-    # Existing centroid/two-vertex heuristic misses thin strips crossing a face.
-    projected_triangles = vertex_uv[triangles]
-    triangle_bbox_min = np.min(projected_triangles, axis=1)
-    triangle_bbox_max = np.max(projected_triangles, axis=1)
+    # Process ROI masks and triangle bounding boxes in bounded face chunks:
+    # 2M faces previously allocated a full (2M, 3, 2) float64 projection
+    # plus two (2M, 2) AABBs (~160 MiB of avoidable temporaries).
     for annotation, region_type, polygon in normalized_annotations:
-        c_in = in_image & _inside_polygon(face_uv, polygon)
-        if np.any(c_in & ~fully_projectable_faces):
-            return {
-                "status": "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED",
-                "question": "Některé trojúhelníky protínají rovinu kamery; bez ořezu nelze určit viditelnost.",
-                "regions": [], "unknown_regions": len(annotations),
-                "geometry_changed": False, "candidate_created": False,
-                "needs_user_confirmation": True,
-            }
-        v0_in = _inside_polygon(vertex_uv[triangles[:, 0]], polygon)
-        v1_in = _inside_polygon(vertex_uv[triangles[:, 1]], polygon)
-        v2_in = _inside_polygon(vertex_uv[triangles[:, 2]], polygon)
-        v_in_count = v0_in.astype(int) + v1_in.astype(int) + v2_in.astype(int)
-        inside = in_image & (c_in | (v_in_count >= 2))
+        centroid_inside = in_image & _inside_polygon(face_uv, polygon)
+        inside = np.zeros(len(triangles), dtype=bool)
         poly_min = np.min(polygon, axis=0)
         poly_max = np.max(polygon, axis=0)
-        candidate_boxes = (
-            projectable & ~inside
-            & np.all(triangle_bbox_min <= poly_max, axis=1)
-            & np.all(triangle_bbox_max >= poly_min, axis=1)
+        candidate_chunks = []
+        candidate_count = 0
+        for start in range(0, len(triangles), _FACE_CHUNK_SIZE):
+            stop = min(start + _FACE_CHUNK_SIZE, len(triangles))
+            tri_uv = vertex_uv[triangles[start:stop]]
+            vertex_count = sum(
+                _inside_polygon(tri_uv[:, corner, :], polygon).astype(np.uint8)
+                for corner in range(3)
+            )
+            local_inside = in_image[start:stop] & (
+                centroid_inside[start:stop] | (vertex_count >= 2)
+            )
+            inside[start:stop] = local_inside
+            local_boxes = (
+                projectable[start:stop] & ~local_inside
+                & np.all(np.min(tri_uv, axis=1) <= poly_max, axis=1)
+                & np.all(np.max(tri_uv, axis=1) >= poly_min, axis=1)
+            )
+            matches = np.flatnonzero(local_boxes)
+            candidate_count += len(matches)
+            if matches.size:
+                candidate_chunks.append(matches + start)
+            if (candidate_count > 100_000
+                    or candidate_count * len(polygon) > 250_000):
+                return {
+                    "status": "PHOTO_ROI_INTERSECTION_BUDGET_EXCEEDED",
+                    "regions": [], "geometry_changed": False,
+                    "needs_user_confirmation": False,
+                    "unknown_regions": len(annotations),
+                }
+        candidate_overlap_indices = (
+            np.concatenate(candidate_chunks)
+            if candidate_chunks else np.empty(0, dtype=np.int64)
         )
-        candidate_overlap_indices = np.flatnonzero(candidate_boxes)
         # An O(vertices*triangles) adversarial ROI must fail closed, not make
         # unbounded Python edge-crossing calls on a desktop server thread.
         if (len(candidate_overlap_indices) > 100_000
@@ -425,7 +439,7 @@ def propose_photo_region_projection(
             }
         crossing_uncertain = []
         for face_index in candidate_overlap_indices:
-            if triangle_polygon_overlap_2d(projected_triangles[face_index], polygon):
+            if triangle_polygon_overlap_2d(vertex_uv[triangles[face_index]], polygon):
                 if in_image[face_index]:
                     inside[face_index] = True
                 else:
