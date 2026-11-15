@@ -114,3 +114,50 @@ def test_audit9_knn_does_not_collapse_distinct_close_neighbors_into_zero():
     assert distances[0, 0] == 0.
     assert distances[0, 1] > 0.009
     assert distances[0, 2] > distances[0, 1]
+
+
+@pytest.mark.parametrize("algorithm", ["tiled", "kdtree", "kdtree_cached"])
+@pytest.mark.parametrize("k", [1, 2, 3])
+def test_audit14_duplicate_points_keep_explicit_self_identity(algorithm, k):
+    # cKDTree returns arbitrary zero-distance duplicate indices; callers
+    # passing a validated self-map must get that exact index first.
+    reference = torch.tensor([[0., 0., 0.]] * 7 + [[1., 0., 0.]])
+    query_indices = torch.tensor([5, 7], dtype=torch.long)
+    queries = reference.index_select(0, query_indices)
+    distances, indices = gpu_knn(
+        queries, k, reference_points=reference, query_indices=query_indices,
+        algorithm=algorithm, query_chunk_size=1, reference_chunk_size=3,
+    )
+    assert indices[:, 0].tolist() == [5, 7]
+    assert torch.equal(distances[:, 0], torch.zeros(2))
+    assert torch.all(distances[:, 1:] >= 0)
+    gpu_pointcloud.clear_tree_cache()
+
+
+@pytest.mark.parametrize("algorithm", ["tiled", "kdtree", "kdtree_cached"])
+def test_audit14_bogus_explicit_self_mapping_never_forges_zero_distance(algorithm):
+    reference = torch.tensor([[0., 0., 0.], [3., 0., 0.]])
+    queries = torch.tensor([[1., 0., 0.]])
+    with pytest.raises(ValueError, match="KNN_QUERY_INDICES_COORDINATE_MISMATCH"):
+        gpu_knn(
+            queries, 1, reference_points=reference,
+            query_indices=torch.tensor([0]), algorithm=algorithm,
+        )
+
+
+@pytest.mark.parametrize("invalid", [torch.tensor([0.]), torch.tensor([True]),
+                                      torch.tensor([0], dtype=torch.int16)])
+def test_audit14_self_mapping_rejects_nonnative_index_dtypes(invalid):
+    reference = torch.tensor([[0., 0., 0.]])
+    with pytest.raises(ValueError, match="KNN_QUERY_INDICES_INVALID"):
+        gpu_knn(
+            reference.clone(), 1, reference_points=reference,
+            query_indices=invalid,
+        )
+
+
+@pytest.mark.parametrize("bad_k", [True, 1.0])
+def test_audit14_invalid_k_types_are_rejected(bad_k):
+    reference = torch.tensor([[0., 0., 0.]])
+    with pytest.raises(ValueError):
+        gpu_knn(reference, bad_k)

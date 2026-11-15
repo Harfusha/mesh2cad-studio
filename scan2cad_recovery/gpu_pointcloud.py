@@ -97,19 +97,34 @@ def gpu_knn(
         raise ValueError("Reference points must be an N by 3 tensor")
     if reference_points.device != points.device:
         raise ValueError("Query and reference points must use the same device")
-    if not isinstance(k, int) or k < 1 or k > len(reference_points):
+    if type(k) is not int or k < 1 or k > len(reference_points):
         raise ValueError("k must be between 1 and the reference point count")
-    if query_chunk_size < 1 or reference_chunk_size < 1:
+    if (type(query_chunk_size) is not int or query_chunk_size < 1
+            or type(reference_chunk_size) is not int or reference_chunk_size < 1):
         raise ValueError("Nearest-neighbor chunk sizes must be positive")
-    if query_indices is None and reference_points is points:
+    implicit_self_indices = query_indices is None and reference_points is points
+    if implicit_self_indices:
         query_indices = torch.arange(len(points), device=points.device)
     if query_indices is not None and (
-        query_indices.ndim != 1
+        not isinstance(query_indices, torch.Tensor)
+        or query_indices.ndim != 1
         or len(query_indices) != len(points)
         or query_indices.device != points.device
+        or query_indices.dtype not in (torch.int32, torch.int64)
         or (len(query_indices) and (query_indices.min() < 0 or query_indices.max() >= len(reference_points)))
     ):
-        raise ValueError("Query indices must map each query to a reference point")
+        raise ValueError("KNN_QUERY_INDICES_INVALID")
+    if query_indices is not None and not implicit_self_indices:
+        # An arbitrary in-range index must not silently force distance zero:
+        # both the tiled and cKDTree paths must prove the claimed self-map.
+        # Check by chunks to avoid allocating a full point-cloud gather.
+        for start in range(0, len(points), query_chunk_size):
+            stop = min(start + query_chunk_size, len(points))
+            referenced = reference_points.index_select(
+                0, query_indices[start:stop].to(torch.long)
+            )
+            if not torch.equal(points[start:stop], referenced):
+                raise ValueError("KNN_QUERY_INDICES_COORDINATE_MISMATCH")
 
     count = len(points)
     reference_count = len(reference_points)
@@ -217,6 +232,24 @@ def gpu_knn(
         if k == 1:
             dists_np = dists_np[:, None]
             idxs_np = idxs_np[:, None]
+        if query_indices is not None and count:
+            # cKDTree may choose another identical-coordinate vertex when
+            # duplicate scan points tie at distance zero. With an explicit
+            # validated self-map, identity must take priority (even for k=1).
+            self_ref = query_indices.detach().cpu().numpy()
+            matches = idxs_np == self_ref[:, None]
+            matched_position = np.argmax(matches, axis=1)
+            matched_position[~np.any(matches, axis=1)] = k - 1
+            rows = np.arange(count)
+            dists_np = np.array(dists_np, copy=True)
+            idxs_np = np.array(idxs_np, copy=True)
+            dists_np[rows, matched_position] = 0.0
+            idxs_np[rows, matched_position] = self_ref
+            rank = np.broadcast_to(np.arange(k, dtype=np.int64), (count, k)).copy()
+            rank[rows, matched_position] = -1
+            order = np.argsort(rank, axis=1, kind="stable")
+            dists_np = np.take_along_axis(dists_np, order, axis=1)
+            idxs_np = np.take_along_axis(idxs_np, order, axis=1)
         dtype = torch.float32 if points.dtype == torch.float32 else torch.float64
         out_dists = torch.from_numpy(dists_np).to(dtype=dtype, device=points.device)
         out_idxs = torch.from_numpy(idxs_np).to(dtype=torch.long, device=points.device)
