@@ -71,7 +71,7 @@ function isOpenSurfaceCandidate(candidate) {
 }
 const state={project:null,projects:[],asset:null,proposal:null,candidate:null,designProposal:null,frame:null,cleanWorkflow:null,cadReconstructionAvailable:null,smartGpuReconstructionAvailable:null,pendingMultiscanAssetIds:null,pendingMultiscanCalibratedIds:null};
 window.state = state;
-const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null};
+const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
 let designGeneration=0;
 let savedProjectGeneration=0;
 const plateKeys=['length','width','thickness','hole_diameter','pitch_x','pitch_y'];
@@ -247,8 +247,18 @@ function updatePhotoPoseControls(){
  if(registration&&!covering.some(item=>item.workflow_id===registration.value))registration.value='';
  const hasRegistration=!needsRegistration||covering.some(item=>item.workflow_id===registration?.value);
  button.hidden=!enough;button.disabled=!enough||!assetId||(needsRegistration?!sourceIds.includes(assetId)||(totalCount<6):((counts.get(assetId)||0)<6))||!hasRegistration;
+ const ready=photoAnnotationState.cameraPoseProposal?.status==='READY_FOR_REVIEW';
+ const approved=!!photoAnnotationState.confirmedPoseWorkflowId;
+ const confirmButton=$('photo-camera-pose-confirm');
+ if(confirmButton){
+  confirmButton.hidden=!ready||approved;
+  confirmButton.disabled=!ready||approved||!photoAnnotationState.cameraPoseProposal?.pose_review_sha256;
+ }
  const projectionButton=$('photo-region-project');
- if(projectionButton){const ready=photoAnnotationState.cameraPoseProposal?.status==='READY_FOR_REVIEW';projectionButton.hidden=!ready;projectionButton.disabled=!ready||!assetId||!photoAnnotationState.annotations.length}
+ if(projectionButton){
+  projectionButton.hidden=!ready||!approved;
+  projectionButton.disabled=!ready||!approved||!assetId||!photoAnnotationState.annotations.length;
+ }
 }
 function renderPhotoCameraPoseResult(result){
  const panel=$('photo-camera-pose-result');if(!panel)return;panel.replaceChildren();panel.hidden=false;
@@ -292,14 +302,15 @@ function renderPhotoRegionProjectionResult(result){
  panel.append(limitation);
 }
 async function projectPhotoRegions(){
- const {projectId,photoId,cameraPoseProposal}=photoAnnotationState;
+ const {projectId,photoId,cameraPoseProposal,confirmedPoseWorkflowId}=photoAnnotationState;
  const assetId=$('photo-correspondence-asset').value,registrationWorkflowId=$('photo-camera-pose-registration')?.value||null,button=$('photo-region-project');
- if(!projectId||!photoId||!assetId||cameraPoseProposal?.status!=='READY_FOR_REVIEW'||button.disabled)return;
+ if(!projectId||!photoId||!assetId||!confirmedPoseWorkflowId||cameraPoseProposal?.status!=='READY_FOR_REVIEW'||button.disabled)return;
  button.disabled=true;setPhotoAnnotationStatus('Promítám označené oblasti pro kontrolu…');
  try{
   const project=await api(`/projects/${projectId}`);
   const result=await api(`/projects/${projectId}/reference-photos/${photoId}/region-projection`,'POST',
-   {expected_revision:project.revision,asset_id:assetId,registration_workflow_id:registrationWorkflowId});
+   {expected_revision:project.revision,asset_id:assetId,registration_workflow_id:registrationWorkflowId,
+    confirmed_pose_workflow_id:confirmedPoseWorkflowId});
   if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId||photoAnnotationState.cameraPoseProposal!==cameraPoseProposal||$('photo-correspondence-asset').value!==assetId||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
   renderPhotoRegionProjectionResult(result);
   setPhotoAnnotationStatus(result.status==='READY_FOR_REVIEW'?'Projekce je připravena ke kontrole; geometrie se nezměnila.':'Projekce vyžaduje další kontrolu.');
@@ -308,6 +319,33 @@ async function projectPhotoRegions(){
   renderPhotoRegionProjectionResult({status:'FAILED',question:error.message||'Projekci označených oblastí se nepodařilo připravit.'});
   setPhotoAnnotationStatus('Projekci označených oblastí se nepodařilo připravit.');
  }finally{if(photoAnnotationState.projectId===projectId&&photoAnnotationState.photoId===photoId)updatePhotoPoseControls()}
+}
+async function confirmPhotoCameraPose(){
+ const {projectId,photoId,cameraPoseProposal}=photoAnnotationState;
+ const assetId=$('photo-correspondence-asset')?.value||'';
+ const registrationWorkflowId=$('photo-camera-pose-registration')?.value||null;
+ const button=$('photo-camera-pose-confirm');
+ if(!projectId||!photoId||!assetId||!cameraPoseProposal?.pose_review_sha256||button?.disabled)return;
+ button.disabled=true;setPhotoAnnotationStatus('Potvrzuji přesně zobrazený návrh kamery…');
+ try{
+  const project=await api(`/projects/${projectId}`);
+  if(project.revision!==cameraPoseProposal.project_revision)throw Error('Projekt se změnil. Odhadněte polohu kamery znovu.');
+  const confirmation=await api(`/projects/${projectId}/reference-photos/${photoId}/camera-pose/confirm`,'POST',{
+   expected_revision:project.revision,pose_review_sha256:cameraPoseProposal.pose_review_sha256,
+   user_confirmed:true,asset_id:assetId,registration_workflow_id:registrationWorkflowId,
+  });
+  if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId
+   ||photoAnnotationState.cameraPoseProposal!==cameraPoseProposal||$('photo-correspondence-asset').value!==assetId
+   ||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
+  photoAnnotationState.confirmedPoseWorkflowId=confirmation.workflow_id;
+  updateRevision(confirmation.revision);
+  setPhotoAnnotationStatus('Poloha kamery je potvrzena pro aktuální revizi. Nyní lze promítnout oblasti bez změny geometrie.');
+ }catch(error){
+  if(photoAnnotationState.projectId===projectId&&photoAnnotationState.photoId===photoId)
+   setPhotoAnnotationStatus(error.message||'Potvrzení polohy kamery se nepodařilo.');
+ }finally{
+  if(photoAnnotationState.projectId===projectId&&photoAnnotationState.photoId===photoId)updatePhotoPoseControls();
+ }
 }
 function drawPhotoAnnotationCanvas(){
  const canvas=$('photo-annotation-canvas'),ctx=canvas?.getContext('2d');if(!canvas||!ctx)return;
@@ -338,7 +376,7 @@ function renderPhotoAnnotationList(){
 }
 async function loadPhotoAnnotationEditor(projectId,photo){
  window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;$('photo-correspondence-cancel-point').hidden=true;
- photoAnnotationState.projectId=projectId;photoAnnotationState.photoId=photo.photo_id;photoAnnotationState.points=[];photoAnnotationState.annotations=[];photoAnnotationState.correspondences=[];photoAnnotationState.cameraPoseProposal=null;
+ photoAnnotationState.projectId=projectId;photoAnnotationState.photoId=photo.photo_id;photoAnnotationState.points=[];photoAnnotationState.annotations=[];photoAnnotationState.correspondences=[];photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;
  $('photo-camera-pose-result').hidden=true;
  $('photo-region-projection-result').hidden=true;$('photo-region-project').hidden=true;$('photo-region-project').disabled=true;
  $('photo-annotation-note').value='';
@@ -417,6 +455,7 @@ async function loadPhotoAnnotationEditor(projectId,photo){
   $('photo-annotation-clear').onclick=()=>{const correspondence=$('photo-annotation-input-mode').value==='correspondence';if(correspondence)photoAnnotationState.correspondences=[];else photoAnnotationState.points=[];drawPhotoAnnotationCanvas();setPhotoAnnotationStatus(correspondence?'Vazební body zrušeny.':'Obrys zrušen.')};
   $('photo-annotation-save').onclick=savePhotoAnnotation;
   $('photo-camera-pose-estimate').onclick=estimatePhotoCameraPose;
+  $('photo-camera-pose-confirm').onclick=confirmPhotoCameraPose;
   $('photo-region-project').onclick=projectPhotoRegions;
  }
  const result=await api(`/projects/${projectId}/reference-photos/${photo.photo_id}/annotations`);
@@ -428,7 +467,7 @@ async function loadPhotoAnnotationEditor(projectId,photo){
  for(const asset of assets.filter(item=>item.calibrated===true))assetMenu.add(new Option(asset.original_name,asset.asset_id));
  const savedAssetIds=[...new Set(photoAnnotationState.annotations.filter(item=>item.scan_correspondences?.length).map(item=>item.geometry_link?.asset_id).filter(Boolean))];
  if(savedAssetIds.length===1)assetMenu.value=savedAssetIds[0];
- assetMenu.onchange=()=>{window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;$('photo-correspondence-cancel-point').hidden=true;$('photo-correspondence-point-status').textContent='Načtěte vybraný sken do 3D náhledu.';photoAnnotationState.cameraPoseProposal=null;$('photo-camera-pose-result').hidden=true;updatePhotoPoseControls()};updatePhotoPoseControls();
+ assetMenu.onchange=()=>{window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;$('photo-correspondence-cancel-point').hidden=true;$('photo-correspondence-point-status').textContent='Načtěte vybraný sken do 3D náhledu.';photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;$('photo-camera-pose-result').hidden=true;updatePhotoPoseControls()};updatePhotoPoseControls();
  const registrationMenu=$('photo-camera-pose-registration');registrationMenu.replaceChildren(new Option('Vyberte potvrzené zarovnání…',''));
  const registrations=await api(`/projects/${projectId}/multiscan`);
  if(photoAnnotationState.photoId!==photo.photo_id||photoAnnotationState.projectId!==projectId)return;
@@ -438,7 +477,7 @@ async function loadPhotoAnnotationEditor(projectId,photo){
   const label=registration.source_asset_ids.map(id=>assetNames.get(id)||id).join(' + ');
   registrationMenu.add(new Option(`${label} — ${registration.workflow_id}`,registration.workflow_id));
  }
- registrationMenu.onchange=()=>{photoAnnotationState.cameraPoseProposal=null;$('photo-camera-pose-result').hidden=true;$('photo-region-projection-result').hidden=true;$('photo-region-project').hidden=true;updatePhotoPoseControls()};updatePhotoPoseControls();
+ registrationMenu.onchange=()=>{photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;$('photo-camera-pose-result').hidden=true;$('photo-region-projection-result').hidden=true;$('photo-region-project').hidden=true;updatePhotoPoseControls()};updatePhotoPoseControls();
  if(assetMenu.options.length===1)$('photo-correspondence-controls').querySelector('p').textContent='Nejprve potvrďte kalibraci alespoň jednoho skenu. Souřadnice se ukládají v mm.';
  const image=new Image();await new Promise(resolve=>{
   image.onload=()=>{
@@ -458,7 +497,7 @@ async function estimatePhotoCameraPose(){
   const result=await api(`/projects/${projectId}/reference-photos/${photoId}/camera-pose`,'POST',
    {expected_revision:project.revision,asset_id:assetId,registration_workflow_id:$('photo-camera-pose-registration')?.value||null});
   if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId)return;
-  photoAnnotationState.cameraPoseProposal=result;renderPhotoCameraPoseResult(result);
+  photoAnnotationState.cameraPoseProposal=result;photoAnnotationState.confirmedPoseWorkflowId=null;renderPhotoCameraPoseResult(result);
   setPhotoAnnotationStatus(result.status==='READY_FOR_REVIEW'?'Odhad je připraven ke kontrole.':'Odhad vyžaduje další kontrolu.');
  }catch(error){
   if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId)return;
