@@ -159,3 +159,48 @@ def test_audit7_roi_crossing_triangle_with_centroid_outside_image_is_ambiguous()
     assert region["ambiguous_face_indices"] == [0]
     assert region["roi_crossing_faces_with_outside_centroid_uncertain"] == 1
     assert result["geometry_changed"] is False
+
+
+def test_audit9_topology_vectorized_duplicate_vertex_permutations():
+    # Row-wise lexsort must sort 3D vertex triplets, not X/Y/Z columns.
+    rng = np.random.default_rng(901)
+    base = rng.uniform(-25, 25, (128, 3, 3))
+    mirrored = np.copy(base)
+    mirrored[:, [0, 1, 2]] = base[:, [2, 0, 1]]
+    all_faces = np.concatenate((base, mirrored), axis=0)
+    vertices = all_faces.reshape(-1, 3)
+    triangles = np.arange(len(vertices), dtype=np.int64).reshape(-1, 3)
+    indices = np.arange(len(triangles))
+    tied = photo_projection._find_depth_ties(
+        indices, np.ones(len(indices), dtype=bool),
+        np.ones(len(indices)), triangles, np.zeros((len(indices), 2)),
+        tolerance=0.0001, points=vertices,
+    )
+    assert tied.tolist() == [True] * len(indices)
+
+
+def test_audit9_duplicate_triangles_at_large_world_translation():
+    base = np.array([
+        [0., 0., 0.], [2., 1., 0.], [1., 0., 2.],
+    ], dtype=np.float64)
+    translation = np.array([1e12, -1e12, 2e12])
+    vertices = np.concatenate([base + translation, base[[2, 0, 1]] + translation])
+    triangles = np.array([[0, 1, 2], [3, 4, 5]])
+    tied = photo_projection._find_depth_ties(
+        np.array([0, 1]), np.array([True, True]), np.ones(2),
+        triangles, np.zeros((2, 2)), tolerance=0.001, points=vertices,
+    )
+    assert tied.tolist() == [True, True]
+
+
+def test_audit9_topology_unrepresentable_int64_quantization_fails_closed():
+    vertices = np.array([
+        [0., 0., 0.], [1., 0., 0.], [0., 1., 0.],
+        [1e16, 0., 0.], [1e16+10., 0., 0.], [1e16, 10., 0.],
+    ], dtype=np.float64)
+    triangles = np.array([[0, 1, 2], [3, 4, 5]])
+    tied = photo_projection._find_depth_ties(
+        np.array([0, 1]), np.array([True, True]), np.ones(2),
+        triangles, np.zeros((2, 2)), tolerance=0.01, points=vertices,
+    )
+    assert tied.tolist() == [True, True]
