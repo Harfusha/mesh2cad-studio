@@ -362,3 +362,49 @@ def test_rest_photo_pose_confirmation_rejects_forged_digest(tmp_path, monkeypatc
                   "user_confirmed": True})
         assert confirmed.status_code == 200, confirmed.text
         assert confirmed.json()["status"] == "PHOTO_POSE_CONFIRMED"
+
+
+def test_audit6_pose_fingerprint_is_revision_invariant_but_source_sensitive():
+    from scan2cad_recovery.photo_pose_review import pose_fingerprint
+    base = _bound_pose("p", "photo", "asset", "a" * 64, "b" * 64, 17)
+    changed_revision = {**base, "project_revision": 18}
+    assert pose_fingerprint(base) == pose_fingerprint(changed_revision)
+    changed_scan = json.loads(json.dumps(base))
+    changed_scan["source_assets"][0]["sha256"] = "c" * 64
+    assert pose_fingerprint(base) != pose_fingerprint(changed_scan)
+    changed_photo = {**base, "photo_sha256": "d" * 64}
+    assert pose_fingerprint(base) != pose_fingerprint(changed_photo)
+
+
+def test_audit6_confirmed_pose_rejects_source_binding_drift_without_revision(tmp_path, monkeypatch):
+    from scan2cad_recovery import photo_pose_review
+    from scan2cad_recovery.store import Conflict
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
+    approval = _approve_fixture_pose(
+        monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, revision)
+    def drifted_estimate(_store, _pid, _photo_id, **kwargs):
+        return {**_bound_pose(pid, photo_id, asset_id, "e" * 64, photo_sha,
+                              kwargs["expected_revision"]),
+                "user_confirmed": False, "geometry_changed": False}
+    monkeypatch.setattr(photo_pose_review, "estimate_project_photo_pose", drifted_estimate)
+    with pytest.raises(Conflict, match="PHOTO_POSE_SOURCE_BINDING_CHANGED"):
+        photo_pose_review.confirmed_photo_pose(
+            store, pid, photo_id, expected_revision=approval["revision"],
+            confirmed_pose_workflow_id=approval["workflow_id"], asset_id=asset_id)
+
+
+def test_audit6_confirmed_pose_rejects_other_asset_and_registration(tmp_path, monkeypatch):
+    from scan2cad_recovery import photo_pose_review
+    from scan2cad_recovery.store import Conflict
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
+    approval = _approve_fixture_pose(
+        monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, revision)
+    with pytest.raises(Conflict, match="PHOTO_POSE_CONFIRMATION_STALE"):
+        photo_pose_review.confirmed_photo_pose(
+            store, pid, photo_id, expected_revision=approval["revision"],
+            confirmed_pose_workflow_id=approval["workflow_id"], asset_id="other-asset")
+    with pytest.raises(Conflict, match="PHOTO_POSE_CONFIRMATION_STALE"):
+        photo_pose_review.confirmed_photo_pose(
+            store, pid, photo_id, expected_revision=approval["revision"],
+            confirmed_pose_workflow_id=approval["workflow_id"], asset_id=asset_id,
+            registration_workflow_id="other-registration")
