@@ -341,7 +341,7 @@ def test_audit15_oversized_tiled_parameters_adapt_to_distance_budget(monkeypatch
     # both the inner distance kernel and the auto-tiler consult.
     monkeypatch.setattr(gpu_pointcloud, "MAX_PAIRWISE_DISTANCE_ELEMENTS", 40)
     reference = torch.tensor([
-        [float(i), float(i) / 3., 0.] for i in range(13)
+        [float(i * i) + .17 * i, float(i) / 3., 0.] for i in range(13)
     ], dtype=torch.float64)
     query = reference[:7].clone()
     expected = torch.cdist(query, reference, p=2,
