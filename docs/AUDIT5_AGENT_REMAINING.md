@@ -6,8 +6,8 @@ This document describes work **remaining after direct commits to `master`**, not
 ## Already changed in source; run tests before claiming VERIFIED
 
 - S2C-501/527: pytest-testmon is opt-in, CI invokes `--no-testmon`.
-- S2C-504: section distances now use exact AABB/BVH pruning; new long-segment tests. Benchmark and random oracle still require execution.
-- S2C-505/533: explicit-only cKDTree cache with tensor-version key and estimated 256 MiB cap. Check `tensor.data`, GC and RAM accuracy.
+- S2C-504: section distances use exact AABB/BVH pruning; additional fix removes incorrect 1e-18 squared-length floor for microscopic segments and guards overflows when spacing is extremely small. Tests added for zero-length, tiny segments and over-budget spacing. Full randomized oracle/benchmark still require execution.
+- S2C-505/533: explicit-only cKDTree cache now uses **both tensor version and SHA-256 of actual content**, builds cKDTree on an isolated immutable copy (`copy_data=True`), with estimated 256 MiB cap. A standalone PyTorch/SciPy experiment verified that `tensor.data` bypasses `_version` and that a snapshot tree remains unchanged. Check memory accounting and real performance in the full suite.
 - S2C-506/509: in-process VRAM leases are now atomically reserved and inputs validated. This is **not** a cross-process hard guarantee.
 - S2C-507: main `get_torch_device()` observes `SCAN2CAD_FORCE_CPU`; extend to all GPU workers.
 - S2C-510/511: llama.cpp inference refuses unverified or approximate model matches; test runtime digest, reload races and alias policy.
@@ -30,10 +30,18 @@ This document describes work **remaining after direct commits to `master`**, not
 - Keep future S2C-503 tasks scoped to integrated real UI browser E2E, durable UX across navigation/reload, source-binding security adversarial tests and optional immutable pose serialization, not reimplementation of the already delivered API.
 - Do not count a purely synthetic imported scan or papered-over failing test as evidence that the real 3D scanner + photo workflow works.
 
+## Audit 7 follow-up — further direct GitHub implementation, NOT full release verification
+
+- **Photo pose rehydration**: `photo_pose_review.py` now stores the approved full pose snapshot in a confirmed workflow, checks the snapshot hash, rechecks live photo/scan/registration bindings, and provides `active_photo_pose_confirmation()`. New REST `GET .../camera-pose/confirmed`, MCP `project_get_confirmed_photo_camera_pose`, GUI `restoreConfirmedPhotoPose()`. Tests exercise browser reload contract, project revision expiration, snapshot tampering and fresh Store instances.
+- **kNN content integrity**: cached tree key now checks SHA-256 on real tensor contents on every cached use; tree constructor uses `copy_data=True`. Tests specifically mutate through `tensor.data` without bumping tensor `_version`.
+- **Exact geometry corner cases**: degenerate segment remains a point; nonzero microscopic segment uses its true squared length; sample budget rejects floating overflow *before* int64 casting.
+- **Runtime/CI blocker**: latest known completed CI prior to this batch still had three failed jobs (`frontend`, `rust-check`, `python-windows`) with `steps: []` and unavailable logs. Diagnose runner provisioning, Actions spending/usage limits and workflow permissions from the GitHub Actions UI; do not infer a test failure without a runner log.
+- **Verification level**: code committed and additional regressions committed; project-wide tests and native Windows GUI E2E have **not** been executed successfully. One isolated PyTorch/SciPy behavior demonstration passed, which is not equivalent to a full test.
+
 ## P0 — complete before other work
 
 1. **CI:** capture real runner/job logs and make Windows Python/Rust and Linux frontend checks green on exact HEAD. Prior jobs repeatedly reported `failure` with `steps:[]`; reason was not available. Check runner availability/settings before assuming code failures.
-2. **Photo pose integration validation:** persist/confirm path now implemented in REST/MCP/UI; run full browser and Windows E2E, verify hash/revision binding with real annotated photo and multiple registered scans, and ensure approval remains visible after navigation/reload. Keep `user_confirmed` fail-closed.
+2. **Photo pose integration validation:** persisted immutable confirmed pose + REST/MCP/UI reload retrieval are implemented; run full browser and Windows E2E, verify automatic recovery from real annotated photos and multiple registered scans, session races, hash/revision binding. Keep `user_confirmed` fail-closed.
 3. **Exact geometric metrology:** run BVH random/adversarial oracle, degenerate and zero-length segments, rotation/translation invariance and 10k×500 performance without sacrificing exactness.
 4. **Windows E2E:** run actual NSIS/Tauri/WebView2 and frozen sidecar with a representative scan. Verify import -> calibration -> reconstruction -> candidate review -> valid closed-solid STEP download and independent readback, alongside OPEN_SURFACE negative case. Correct real defects encountered.
 5. **GPU:** core smart reconstruction now uses a context-local in-process lease and CPU fallback; validate hardware execution and multithread stability. Extend admission to cross-process workers and external AI runtimes or explicitly downgrade capability status. Add GPU-specific runtime probes on target Windows/NVIDIA machine.
@@ -47,7 +55,7 @@ This document describes work **remaining after direct commits to `master`**, not
 10. S2C-516–521/532/537: signed release manifest and independently attested clean Windows VM, host vs desktop vs full E2E receipts with build/installer SHA binding. Keep formal certification distinct from 15 physical tests.
 11. S2C-522/523/525/526/534: migrate scan/candidate/metrology REST, MCP and CLI paths to shared domain services, preserving CAS, SHA, event history, OPEN_SURFACE vs SOLID.
 12. S2C-524/530/531: placeholder holdout/certification claims are now removed; implement a genuine pre-fit train/holdout split, B-Rep geometry distance oracle, exported topology checks and dimension-aware tolerance methodology.
-13. S2C-533: immutable snapshot strategy and byte-accurate bounded LRU with memory stress.
+13. S2C-533: immutable cKDTree snapshot + per-call content hash now implemented; measure throughput, RSS and VRAM, enforce a byte-accurate bounded LRU and stress GC/alias/view mutability under real pipeline.
 
 ## P2 — finish and verify product quality
 
