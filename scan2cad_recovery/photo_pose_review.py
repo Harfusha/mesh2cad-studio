@@ -166,6 +166,20 @@ def confirmed_photo_pose(
             or fresh.get("pose_review_sha256") != payload.get("pose_review_sha256")
             or fresh.get("photo_sha256") != payload.get("photo_sha256")):
         raise Conflict("PHOTO_POSE_SOURCE_BINDING_CHANGED")
+    # Estimation performs CPU work outside the original read transaction.
+    # A concurrent writer can advance the revision after estimate rechecked
+    # its own inputs but before this function returns an authoritative
+    # confirmed pose. Recheck the CAS immediately before returning it.
+    with store.connect() as c:
+        store.check(c, project_id, expected_revision)
+        current = c.execute(
+            "SELECT type,status,payload FROM workflows WHERE id=? AND project_id=?",
+            (confirmed_pose_workflow_id, project_id),
+        ).fetchone()
+        if (current is None or current["type"] != "PHOTO_CAMERA_POSE"
+                or current["status"] != "CONFIRMED"
+                or current["payload"] != entry["payload"]):
+            raise Conflict("PHOTO_POSE_CONFIRMATION_STALE")
     return {
         **snapshot,
         "project_revision": expected_revision,
