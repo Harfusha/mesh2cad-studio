@@ -35,6 +35,7 @@ def _pose(confidence: float = 0.9) -> dict:
     return {
         "status": "READY_FOR_REVIEW",
         "confidence": confidence,
+        "user_confirmed": True,
         "projection_matrix": [
             [1.0, 0.0, 0.0, 0.0],
             [0.0, 1.0, 0.0, 0.0],
@@ -204,35 +205,19 @@ def _project_fixture(tmp_path):
 
 
 def test_project_photo_region_proposal_binds_checked_mesh_and_keeps_source_unchanged(tmp_path, monkeypatch):
-    from scan2cad_recovery import photo_pose
+    from scan2cad_recovery.photo_projection import propose_project_photo_regions
 
-    store, project_id, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
-    pose = {
-        **_pose(),
-        "project_id": project_id,
-        "project_revision": revision,
-        "photo_id": photo_id,
-        "photo_sha256": photo_sha,
-        "asset_id": asset_id,
-        "source_asset_ids": [asset_id],
-        "source_assets": [{
-            "asset_id": asset_id,
-            "sha256": asset_sha,
-            "calibration_binding": {
-                "scale_mm_per_source_unit": 1.0,
-                "calibration_reference": "user-confirmed-mm",
-                "calibration_created_at": "2026-01-01T00:00:00Z",
-                "calibration_uncertainty_mm": 0.1,
-            },
-            "transform_to_world_4x4": None,
-        }],
-    }
-    monkeypatch.setattr(photo_pose, "estimate_project_photo_pose", lambda *args, **kwargs: pose)
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
+    approval = _approve_fixture_pose(monkeypatch, store, pid, photo_id, asset_id,
+                                    asset_sha, photo_sha, revision)
+    refused = propose_project_photo_regions(
+        store, pid, photo_id, expected_revision=approval["revision"], asset_id=asset_id)
+    assert refused["status"] == "NEEDS_POSE_CONFIRMATION"
 
     result = propose_project_photo_regions(
-        store, project_id, photo_id, expected_revision=revision, asset_id=asset_id,
+        store, pid, photo_id, expected_revision=approval["revision"], asset_id=asset_id,
+        confirmed_pose_workflow_id=approval["workflow_id"],
     )
-
     assert result["status"] == "READY_FOR_REVIEW"
     assert result["source_assets"][0]["sha256"] == asset_sha
     assert result["regions"][0]["visible_face_indices"] == [0]
@@ -263,21 +248,40 @@ def _bound_pose(project_id, photo_id, asset_id, asset_sha, photo_sha, revision):
     }
 
 
-def test_rest_photo_region_projection_returns_review_only_proposal(tmp_path, monkeypatch):
-    from scan2cad_recovery import photo_pose
+def _approve_fixture_pose(monkeypatch, store, project_id, photo_id, asset_id,
+                          asset_sha, photo_sha, revision):
+    from scan2cad_recovery import photo_pose_review
 
-    store, project_id, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
-    monkeypatch.setattr(
-        photo_pose, "estimate_project_photo_pose",
-        lambda *args, **kwargs: _bound_pose(project_id, photo_id, asset_id, asset_sha, photo_sha, revision),
-    )
+    def estimate_mock(_store, _project_id, _photo_id, **kwargs):
+        assert _project_id == project_id and _photo_id == photo_id
+        return {
+            **_bound_pose(project_id, photo_id, asset_id, asset_sha, photo_sha,
+                          kwargs["expected_revision"]),
+            "user_confirmed": False,
+            "needs_user_confirmation": True,
+            "geometry_changed": False,
+        }
+    monkeypatch.setattr(photo_pose_review, "estimate_project_photo_pose", estimate_mock)
+    review = photo_pose_review.estimate_photo_pose_for_review(
+        store, project_id, photo_id, expected_revision=revision, asset_id=asset_id)
+    assert review["status"] == "READY_FOR_REVIEW"
+    assert review["pose_review_sha256"]
+    return photo_pose_review.confirm_photo_pose(
+        store, project_id, photo_id, expected_revision=revision, asset_id=asset_id,
+        pose_review_sha256=review["pose_review_sha256"], user_confirmed=True)
+
+
+def test_rest_photo_region_projection_returns_review_only_proposal(tmp_path, monkeypatch):
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
+    approval = _approve_fixture_pose(
+        monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, rev)
     app = create_app(tmp_path, token="P" * 48)
     with TestClient(app, base_url="http://127.0.0.1", headers={"Authorization": "Bearer " + "P" * 48}) as client:
         response = client.post(
-            f"/api/v1/projects/{project_id}/reference-photos/{photo_id}/region-projection",
-            json={"expected_revision": revision, "asset_id": asset_id},
+            f"/api/v1/projects/{pid}/reference-photos/{photo_id}/region-projection",
+            json={"expected_revision": approval["revision"], "asset_id": asset_id,
+                  "confirmed_pose_workflow_id": approval["workflow_id"]},
         )
-
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["status"] == "READY_FOR_REVIEW"
@@ -288,20 +292,71 @@ def test_rest_photo_region_projection_returns_review_only_proposal(tmp_path, mon
 
 
 def test_mcp_photo_region_projection_returns_review_only_proposal(tmp_path, monkeypatch):
-    from scan2cad_recovery import mcp_server as ms, photo_pose
+    from scan2cad_recovery import mcp_server as ms
 
-    store, project_id, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
     monkeypatch.setattr(ms, "_data_dir", tmp_path)
     monkeypatch.setattr(ms, "_store_instance", store)
-    monkeypatch.setattr(
-        photo_pose, "estimate_project_photo_pose",
-        lambda *args, **kwargs: _bound_pose(project_id, photo_id, asset_id, asset_sha, photo_sha, revision),
+    approval = _approve_fixture_pose(
+        monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, rev)
+    result = ms.project_photo_region_projection(
+        pid, photo_id, approval["revision"], asset_id=asset_id,
+        confirmed_pose_workflow_id=approval["workflow_id"],
     )
-
-    result = ms.project_photo_region_projection(project_id, photo_id, revision, asset_id=asset_id)
-
     assert result["status"] == "READY_FOR_REVIEW"
     assert result["source_assets"][0]["sha256"] == asset_sha
     assert result["regions"][0]["visible_face_indices"] == [0]
     assert result["geometry_changed"] is False
     assert result["candidate_created"] is False
+
+
+def test_photo_pose_confirmation_rejects_stale_revision_and_unreviewed_input(tmp_path, monkeypatch):
+    from scan2cad_recovery import photo_pose_review
+    from scan2cad_recovery.store import Conflict
+
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
+    approval = _approve_fixture_pose(
+        monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, revision)
+    with pytest.raises(Conflict, match="PROJECT_REVISION_CONFLICT"):
+        photo_pose_review.confirm_photo_pose(
+            store, pid, photo_id, expected_revision=revision, asset_id=asset_id,
+            pose_review_sha256=approval["pose_review_sha256"], user_confirmed=True)
+    with pytest.raises(Conflict, match="PHOTO_POSE_USER_CONFIRMATION_REQUIRED"):
+        photo_pose_review.confirm_photo_pose(
+            store, pid, photo_id, expected_revision=approval["revision"],
+            asset_id=asset_id, pose_review_sha256=approval["pose_review_sha256"],
+            user_confirmed=False)
+    with store.transaction() as c:
+        store.bump(c, pid, approval["revision"])
+    with pytest.raises(Conflict, match="PHOTO_POSE_CONFIRMATION_STALE"):
+        photo_pose_review.confirmed_photo_pose(
+            store, pid, photo_id, expected_revision=approval["revision"] + 1,
+            confirmed_pose_workflow_id=approval["workflow_id"], asset_id=asset_id)
+
+
+def test_rest_photo_pose_confirmation_rejects_forged_digest(tmp_path, monkeypatch):
+    from scan2cad_recovery import photo_pose_review
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
+    _approve_fixture_pose = lambda: None
+    def estimate_mock(_store, _project_id, _photo_id, **kwargs):
+        return _bound_pose(pid, photo_id, asset_id, asset_sha, photo_sha,
+                           kwargs["expected_revision"])
+    monkeypatch.setattr(photo_pose_review, "estimate_project_photo_pose", estimate_mock)
+    app = create_app(tmp_path, token="P" * 48)
+    with TestClient(app, base_url="http://127.0.0.1", headers={"Authorization": "Bearer " + "P" * 48}) as client:
+        proposal = client.post(f"/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose",
+            json={"expected_revision": revision, "asset_id": asset_id})
+        assert proposal.status_code == 200, proposal.text
+        reviewed = proposal.json()
+        assert reviewed.get("pose_review_sha256")
+        refused = client.post(f"/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirm",
+            json={"expected_revision": revision, "asset_id": asset_id,
+                  "pose_review_sha256": "0" * 64, "user_confirmed": True})
+        assert refused.status_code == 409
+        assert "PHOTO_POSE_REVIEW_HASH_CHANGED" in refused.text
+        confirmed = client.post(f"/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirm",
+            json={"expected_revision": revision, "asset_id": asset_id,
+                  "pose_review_sha256": reviewed["pose_review_sha256"],
+                  "user_confirmed": True})
+        assert confirmed.status_code == 200, confirmed.text
+        assert confirmed.json()["status"] == "PHOTO_POSE_CONFIRMED"
