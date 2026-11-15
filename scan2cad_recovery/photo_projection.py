@@ -11,6 +11,9 @@ import numpy as np
 _MIN_CONFIDENCE = 0.7
 _MAX_ANNOTATIONS = 64
 _MAX_FACES = 2_000_000
+# An N-face triangle mesh can reference at most 3*N distinct vertices.
+# Reject excessive unreferenced vertex payloads before full-scene projection.
+_MAX_VERTICES = 3 * _MAX_FACES
 _MAX_IMAGE_DIMENSION = 16_000
 _MAX_OUTPUT_FACES_PER_REGION = 10_000
 _MAX_OUTPUT_RLE_RUNS_PER_REGION = 10_000
@@ -67,8 +70,11 @@ def _valid_projection_inputs(vertices, faces, pose, image_width, image_height):
     except (TypeError, ValueError):
         raise ValueError("INVALID_PHOTO_PROJECTION_MESH") from None
 
-    if (points.ndim != 2 or points.shape[1] != 3 or not len(points)
-            or not np.isfinite(points).all()):
+    if points.ndim != 2 or points.shape[1] != 3 or not len(points):
+        raise ValueError("INVALID_PHOTO_PROJECTION_VERTICES")
+    if len(points) > _MAX_VERTICES:
+        raise ValueError("PHOTO_PROJECTION_VERTEX_LIMIT_EXCEEDED")
+    if not np.isfinite(points).all():
         raise ValueError("INVALID_PHOTO_PROJECTION_VERTICES")
     if (triangles.ndim != 2 or triangles.shape[1] != 3 or not len(triangles)
             or not np.issubdtype(triangles.dtype, np.integer)
