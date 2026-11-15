@@ -829,3 +829,44 @@ def test_audit17_excess_unreferenced_mesh_vertices_are_rejected_early(monkeypatc
     )
     assert result["status"] == "READY_FOR_REVIEW"
     assert result["regions"][0]["visible_face_indices"] == [0]
+
+
+def test_audit17_vertex_limit_refuses_oversized_sequence_before_numpy_allocation(monkeypatch):
+    import scan2cad_recovery.photo_projection as projection
+
+    monkeypatch.setattr(projection, "_MAX_VERTICES", 4)
+
+    class TooManyVertices:
+        def __len__(self):
+            return 5
+
+        def __array__(self, *args, **kwargs):
+            pytest.fail("Oversized vertex payload must not be converted to NumPy")
+
+        def __iter__(self):
+            pytest.fail("Oversized vertex payload must not be iterated")
+
+    with pytest.raises(ValueError, match="PHOTO_PROJECTION_VERTEX_LIMIT_EXCEEDED"):
+        projection.propose_photo_region_projection(
+            TooManyVertices(), np.array([[0, 1, 2]], dtype=np.int64),
+            [_annotation()], _pose(), image_width=1000, image_height=1000,
+        )
+
+
+def test_audit17_face_limit_refuses_oversized_sequence_before_numpy_allocation(monkeypatch):
+    import scan2cad_recovery.photo_projection as projection
+
+    monkeypatch.setattr(projection, "_MAX_FACES", 1)
+
+    class TooManyFaces:
+        def __len__(self):
+            return 2
+
+        def __array__(self, *args, **kwargs):
+            pytest.fail("Oversized face payload must not be converted to NumPy")
+
+    with pytest.raises(ValueError, match="INVALID_PHOTO_PROJECTION_FACES"):
+        projection.propose_photo_region_projection(
+            _face_at_depth(2.), TooManyFaces(),
+            [_annotation()], _pose(), image_width=1000, image_height=1000,
+        )
