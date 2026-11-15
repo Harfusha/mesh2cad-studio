@@ -278,7 +278,15 @@ function renderPhotoCameraPoseResult(result){
 function renderPhotoRegionProjectionResult(result){
  const panel=$('photo-region-projection-result');if(!panel)return;panel.replaceChildren();panel.hidden=false;
  const title=document.createElement('strong');
- title.textContent=result.question||({READY_FOR_REVIEW:'Projekce oblastí je připravena ke kontrole.',NEEDS_POSE_REVIEW:'Nejprve zkontrolujte polohu kamery.',NEEDS_SURFACE:'Vybraný sken neobsahuje použitelný povrch.'}[result.status]||`Projekci nelze dokončit (${result.status||'NEZNÁMÝ STAV'}).`);
+ title.textContent=result.question||({
+  READY_FOR_REVIEW:'Projekce oblastí je připravena ke kontrole.',
+  NEEDS_POSE_REVIEW:'Nejprve zkontrolujte polohu kamery.',
+  NEEDS_SURFACE:'Vybraný sken neobsahuje použitelný povrch.',
+  PHOTO_NEAR_PLANE_CLIPPING_REQUIRED:'Některé stěny protínají rovinu kamery; jejich projekci zatím nelze bezpečně ověřit.',
+  PHOTO_ROI_INTERSECTION_BUDGET_EXCEEDED:'Příliš mnoho složitých průniků stěn a označené oblasti. Zjednodušte oblast.',
+  PHOTO_ROI_PRECHECK_BUDGET_EXCEEDED:'Počet stěn a složitost označených oblastí překračuje bezpečný výpočetní limit.',
+  PHOTO_MASK_RLE_LIMIT_EXCEEDED:'Maska obsahuje příliš mnoho oddělených stěn; upravte oblast nebo zjednodušte sken.',
+ }[result.status]||`Projekci nelze dokončit (${result.status||'NEZNÁMÝ STAV'}).`);
  panel.append(title);
  const regions=Array.isArray(result.regions)?result.regions:[];
  for(const [index,region] of regions.entries()){
@@ -288,6 +296,11 @@ function renderPhotoRegionProjectionResult(result){
   const uncertain=Number.isFinite(region.ambiguous_face_count)?region.ambiguous_face_count:(region.ambiguous_face_indices||[]).length;
   row.textContent=`${photoAnnotationTypeLabel(region.region_type)} ${index+1}: viditelné stěny ${visible}, zakryté ${occluded}, nejisté ${uncertain}.`;
   if(region.visible_indices_truncated)row.textContent+=' Seznam viditelných stěn je zkrácen.';
+  if(Number.isFinite(region.partial_roi_or_image_face_uncertain)
+   &&region.partial_roi_or_image_face_uncertain>0){
+   row.textContent+=` Částečně zachycené stěny: ${region.partial_roi_or_image_face_uncertain} (nejisté).`;
+  }
+  if(region.roi_is_convex===false)row.textContent+=' Oblast má nekonvexní tvar; její průniky jsou hodnocené konzervativně.';
   panel.append(row);
  }
  const unknown=Number.isFinite(result.unknown_regions)?result.unknown_regions:0;
