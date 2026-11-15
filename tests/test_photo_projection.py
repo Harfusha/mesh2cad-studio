@@ -473,3 +473,40 @@ def test_audit7_rest_photo_pose_confirmation_recovers_after_reload(tmp_path, mon
         assert response.status_code == 200, response.text
         assert response.json()["workflow_id"] == confirmed["workflow_id"]
         assert response.json()["pose"]["user_confirmed"] is True
+
+
+def test_audit8_near_plane_crossing_is_not_silently_marked_visible():
+    """Centroid inside the image does not legitimize a triangle behind camera."""
+    verts = np.array([
+        [0.5, 0.5, -1.0],
+        [1.0, 1.0, 2.0],
+        [1.0, 0.0, 2.0],
+    ])
+    faces = np.array([[0, 1, 2]], dtype=np.int64)
+    roi = {
+        "annotation_id": "clip-test", "region_type": "fixture",
+        "polygon": [
+            {"x": .75, "y": .40}, {"x": .95, "y": .40},
+            {"x": .95, "y": .60}, {"x": .75, "y": .60},
+        ],
+    }
+    result = propose_photo_region_projection(
+        verts, faces, [roi], _pose(), image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED"
+    assert result["regions"] == []
+    assert result["geometry_changed"] is False
+
+
+def test_audit8_all_vertices_behind_camera_never_visible():
+    verts = np.array([
+        [.5, .5, -1], [.6, .5, -1], [.5, .6, -1],
+    ], dtype=np.float64)
+    faces = np.array([[0, 1, 2]], dtype=np.int64)
+    result = propose_photo_region_projection(
+        verts, faces, [_annotation()], _pose(),
+        image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "READY_FOR_REVIEW"
+    assert result["regions"][0]["visible_face_indices"] == []
+    assert result["geometry_changed"] is False
