@@ -301,7 +301,7 @@ def propose_photo_region_projection(
     if (pose.get("status") not in ("READY_FOR_REVIEW", "READY")
             or float(pose.get("confidence", 0.0)) < _MIN_CONFIDENCE
             or pose.get("status") == "NEEDS_POSE_REVIEW"
-            or pose.get("user_confirmed") is False):
+            or pose.get("user_confirmed") is not True):
         return {
             "status": "NEEDS_POSE_REVIEW",
             "regions": [],
@@ -414,13 +414,15 @@ def propose_project_photo_regions(
     expected_revision: int,
     asset_id: str | None = None,
     registration_workflow_id: str | None = None,
+    confirmed_pose_workflow_id: str | None = None,
 ) -> dict:
     """Project saved photo regions onto verified project meshes without mutation."""
     import io
     import trimesh
 
     from .photo_annotations import list_photo_annotations
-    from .photo_pose import _validated_rigid_transform, estimate_project_photo_pose
+    from .photo_pose import _validated_rigid_transform
+    from .photo_pose_review import confirmed_photo_pose
     from .store import Conflict
 
     if (isinstance(expected_revision, bool) or not isinstance(expected_revision, int)
@@ -435,9 +437,19 @@ def propose_project_photo_regions(
     if photo is None:
         raise KeyError("REFERENCE_PHOTO_NOT_FOUND")
 
-    pose = estimate_project_photo_pose(
+    if not confirmed_pose_workflow_id:
+        return {
+            "status": "NEEDS_POSE_CONFIRMATION",
+            "question": "Nejprve schvalte odhad polohy kamery.",
+            "project_id": project_id,
+            "photo_id": photo_id,
+            "geometry_changed": False,
+            "candidate_created": False,
+        }
+    pose = confirmed_photo_pose(
         store, project_id, photo_id, expected_revision=expected_revision,
         asset_id=asset_id, registration_workflow_id=registration_workflow_id,
+        confirmed_pose_workflow_id=confirmed_pose_workflow_id,
     )
     if (pose.get("status") != "READY_FOR_REVIEW"
             or isinstance(pose.get("confidence"), bool)
