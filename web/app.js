@@ -327,9 +327,10 @@ async function restoreConfirmedPhotoPose(){
  if(!projectId||!photoId)return;
  try{
   const project=await api(`/projects/${projectId}`);
+  // Discover the server-approved source, then validate it against any
+  // explicit UI choice below. This also restores a persisted registration
+  // when the saved annotations preselect a scan but not a registration.
   const query=new URLSearchParams({expected_revision:String(project.revision)});
-  if(assetId)query.set('asset_id',assetId);
-  if(registrationWorkflowId)query.set('registration_workflow_id',registrationWorkflowId);
   const approval=await api(`/projects/${projectId}/reference-photos/${photoId}/camera-pose/confirmed?${query}`);
   if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId
    ||$('photo-correspondence-asset')?.value!==assetId
