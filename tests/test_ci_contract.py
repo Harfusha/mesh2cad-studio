@@ -119,3 +119,17 @@ def test_audit16_local_windows_ci_must_fail_closed_on_missing_execution_evidence
     assert "$summary.status -ne 'PASSED'" in script
     assert script.count("finally {") == 1
     assert script.count("function Invoke-CiStep") == 1
+
+
+def test_audit16_local_ci_receipt_requires_clean_versioned_source():
+    script = (REPO_ROOT / "scripts" / "run_local_ci.ps1").read_text(encoding="utf-8")
+    for token in (
+        "git status --porcelain --untracked-files=normal",
+        "$workingTreeStatus = 'CLEAN'",
+        "$workingTreeStatus = 'DIRTY'",
+        "$steps['source-worktree'] = 'DIRTY'",
+        "GIT_STATUS_FAILED",
+        "working_tree_status = $workingTreeStatus",
+    ):
+        assert token in script, f"CI receipt missing source integrity check: {token}"
+    assert "$summary.status -ne 'PASSED'" in script
