@@ -24,7 +24,7 @@ ProductStatus = Literal["SOURCE_PREVIEW_NOT_RELEASED", "BETA_NON_CERTIFIED", "ME
 MetrologyStatus = Literal["UNVERIFIED", "HASH_LINKED", "INDEPENDENT_PHYSICAL_VALIDATION_PASSED", "METROLOGY_CERTIFIED"]
 
 
-def get_build_sha(repo_root: Path | None = None) -> str:
+def get_build_sha(repo_root: Path | None = None) -> str | None:
     """Resolve active build Git commit SHA or fallback."""
     env_sha = os.environ.get("SCAN2CAD_BUILD_SHA")
     if env_sha and re.fullmatch(r"[0-9a-fA-F]{40}", env_sha.strip()):
@@ -51,9 +51,7 @@ def get_build_sha(repo_root: Path | None = None) -> str:
 
 def get_installer_sha256(repo_root: Path | None = None) -> str | None:
     """Return SHA-256 digest of built NSIS installer if present."""
-    env_hash = os.environ.get("SCAN2CAD_INSTALLER_SHA256")
-    if env_hash and len(env_hash.strip()) == 64:
-        return env_hash.strip().lower()
+    # Environment variables are not trusted installer hash evidence.
     if repo_root is None:
         repo_root = Path(__file__).resolve().parents[1]
     candidates = [
@@ -134,7 +132,7 @@ def get_release_manifest(
         "product_version": PRODUCT_VERSION,
         "engine_version": ENGINE_VERSION,
         "build_sha": build_sha,
-        "build_identity_status": "SOURCE_REF_VERIFIED" if build_sha else "UNVERIFIED",
+        "build_identity_status": "SOURCE_REF_UNATTESTED" if build_sha else "UNVERIFIED",
         "channel": channel,
         "product_status": product_status,
         "metrology_status": metrology_status,
