@@ -32,7 +32,7 @@ jobs:
       - name: Run Python suite with JUnit diagnostics
         env:
           SCAN2CAD_REQUIRE_BROWSER_E2E: "1"
-        run: uv run --locked pytest -q --junitxml=reports/junit.xml
+        run: uv run --locked pytest -q --no-testmon --junitxml=reports/junit.xml
       - name: Upload test reports and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
