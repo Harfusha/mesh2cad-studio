@@ -496,6 +496,24 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
         except ValueError as exc:
             raise HTTPException(422,detail={'code':str(exc)}) from exc
 
+    @app.get('/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirmed',dependencies=[Depends(auth)])
+    def get_confirmed_reference_photo_camera_pose(
+        pid:str,photo_id:str,expected_revision:int=Query(ge=0),
+        asset_id:str|None=None,registration_workflow_id:str|None=None,
+    ):
+        from .photo_pose_review import active_photo_pose_confirmation
+        try:
+            return active_photo_pose_confirmation(
+                store,pid,photo_id,expected_revision=expected_revision,
+                asset_id=asset_id,registration_workflow_id=registration_workflow_id,
+            )
+        except Conflict:
+            raise
+        except KeyError as exc:
+            raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
+        except ValueError as exc:
+            raise HTTPException(422,detail={'code':str(exc)}) from exc
+
     @app.post('/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirm',dependencies=[Depends(auth)])
     def confirm_reference_photo_camera_pose(pid:str,photo_id:str,body:dict):
         from .photo_pose_review import confirm_photo_pose
