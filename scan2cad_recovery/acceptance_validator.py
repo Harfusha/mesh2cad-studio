@@ -105,6 +105,11 @@ def _compute_scenario_metrics(
         train_pts = pts
         holdout_pts = pts
 
+    # Frozen reference extrema are derived once from the fitting subset.
+    # Holdout observations must never redefine their own comparison surface.
+    reference_min = train_pts.min(axis=0)
+    reference_max = train_pts.max(axis=0)
+
     def _eval_pts_dist(p: np.ndarray) -> np.ndarray:
         if not len(p):
             return np.array([0.0], dtype=np.float64)
@@ -114,7 +119,7 @@ def _compute_scenario_metrics(
             h = float(recon.get("height", 0.0))
             r = np.sqrt(p[:, 0] ** 2 + p[:, 1] ** 2)
             d_cyl = np.minimum(np.abs(r - r_out), np.abs(r - r_bore))
-            lo_z = float(p[:, 2].min())
+            lo_z = float(reference_min[2])
             d_caps = np.minimum(np.abs(p[:, 2] - lo_z), np.abs(p[:, 2] - (lo_z + h)))
             return np.minimum(d_cyl, d_caps)
         elif family == "ANGLE_BRACKET_L":
@@ -123,8 +128,8 @@ def _compute_scenario_metrics(
             d_z = np.abs(p[:, 2])
             return np.minimum(d_x, np.minimum(d_y, d_z))
         else:  # PLATE_FOUR_HOLES
-            lo = p.min(axis=0)
-            hi = p.max(axis=0)
+            lo = reference_min
+            hi = reference_max
             d_z = np.minimum(np.abs(p[:, 2] - lo[2]), np.abs(p[:, 2] - hi[2]))
             d_x = np.minimum(np.abs(p[:, 0] - lo[0]), np.abs(p[:, 0] - hi[0]))
             d_y = np.minimum(np.abs(p[:, 1] - lo[1]), np.abs(p[:, 1] - hi[1]))
