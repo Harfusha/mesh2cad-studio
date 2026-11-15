@@ -110,3 +110,57 @@ def test_benchmark_suite_harness():
     assert bench["exactness_verified"] is True
     assert "median_seconds" in bench["knn_c_kdtree"]
     assert "p95_seconds" in bench["knn_c_kdtree"]
+
+
+def test_audit5_knn_mutation_invalidates_explicit_cache():
+    clear_tree_cache()
+    pts = torch.tensor([[0., 0., 0.], [1., 0., 0.], [2., 0., 0.], [3., 0., 0.]])
+    first_stats = {}
+    gpu_knn(pts, 2, algorithm="kdtree_cached", stats=first_stats)
+    second_stats = {}
+    gpu_knn(pts, 2, algorithm="kdtree_cached", stats=second_stats)
+    assert second_stats["cache_hit"] is True
+    with torch.no_grad():
+        pts[1].add_(torch.tensor([100., 0., 0.]))
+    mutated_stats = {}
+    d_changed, idx_changed = gpu_knn(pts, 2, algorithm="kdtree_cached", stats=mutated_stats)
+    d_fresh, idx_fresh = gpu_knn(pts, 2, algorithm="kdtree", use_tree_cache=False)
+    assert mutated_stats["cache_hit"] is False
+    torch.testing.assert_close(d_changed, d_fresh)
+    assert torch.equal(idx_changed, idx_fresh)
+
+
+def test_audit5_gpu_lease_atomic_under_concurrency(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from scan2cad_recovery.model_manager import VramBudget
+    import scan2cad_recovery.gpu_scheduler as scheduling
+
+    monkeypatch.delenv("SCAN2CAD_FORCE_CPU", raising=False)
+    monkeypatch.setattr(GPUScheduler, "is_gpu_available", classmethod(lambda cls: True))
+    monkeypatch.setattr(VramBudget, "query_hardware", classmethod(
+        lambda cls: VramBudget(usable_budget_mb=2048, current_used_mb=0)))
+    barrier = Barrier(2)
+    def exercise():
+        with GPUScheduler.lease_vram(1536) as backend:
+            barrier.wait(timeout=10)
+            return backend
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: exercise(), range(2)))
+    assert sorted(results) == ["cpu", "cuda"]
+    assert scheduling._ACTIVE_RESERVATIONS_MB == 0
+
+
+@pytest.mark.parametrize("invalid", [0, -1, True, 1.5, float("nan"), 2_000_000])
+def test_audit5_gpu_reservation_refuses_invalid_values(invalid):
+    with pytest.raises(ValueError, match="INVALID_VRAM_RESERVATION"):
+        GPUScheduler.admit_task("test", required_vram_mb=invalid)
+    with pytest.raises(ValueError, match="INVALID_VRAM_RESERVATION"):
+        with GPUScheduler.lease_vram(invalid):
+            pass
+
+
+def test_audit5_force_cpu_applies_to_main_knn_device(monkeypatch):
+    from scan2cad_recovery.gpu_pointcloud import get_torch_device
+    monkeypatch.setenv("SCAN2CAD_FORCE_CPU", "1")
+    assert get_torch_device().type == "cpu"
