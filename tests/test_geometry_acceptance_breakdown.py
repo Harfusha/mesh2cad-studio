@@ -83,7 +83,10 @@ def test_physical_acceptance_dataset_residual_and_confidence():
     assert cmm_report.is_file()
 
     val_report = validate_physical_acceptance_dataset(evidence_dir, cmm_report)
-    assert val_report["stratified_holdout_evaluated"] is True
+    assert val_report["stratified_holdout_evaluated"] is False
+    assert val_report["independent_holdout_verified"] is False
+    assert val_report["mean_holdout_validation_residual_rms_mm"] is None
+    assert "mean_subsampled_residual_rms_mm" in val_report
     assert "mean_train_fit_residual_rms_mm" in val_report
     assert "mean_holdout_validation_residual_rms_mm" in val_report
     assert "topological_accuracy" in val_report
@@ -93,6 +96,9 @@ def test_physical_acceptance_dataset_residual_and_confidence():
     for item in val_report["results"]:
         if item.get("status") == "ACCEPTED":
             assert "train_fit_residual_rms_mm" in item
-            assert "holdout_validation_residual_rms_mm" in item
+            assert item["holdout_validation_residual_rms_mm"] is None
+            assert item["validation_mode"] == "IN_SAMPLE_SUBSAMPLED"
+            assert "subsampled_residual_rms_mm" in item
+            assert item["topology_verified_on_exported_brep"] is False
             assert "topological_accuracy" in item
             assert "fit_confidence" in item
