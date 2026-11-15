@@ -70,5 +70,8 @@
       "reason": "hash-linked independent physical evidence (0/15)"
     }
   },
-  "note": "This report is a preflight assessment, not proof of target-platform compliance."
+  "note": "Historical audit3 result only. Never use as current release evidence; regenerate from current commit and independently verified receipts.",
+  "report_kind": "HISTORICAL_SNAPSHOT_NOT_CURRENT",
+  "source_commit_sha": "6ec8646f41fc388c903add042c4cb9bd5cc53e5a",
+  "not_valid_for_current_head": true
 }
