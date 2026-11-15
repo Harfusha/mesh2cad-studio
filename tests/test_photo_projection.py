@@ -659,3 +659,67 @@ def test_audit11_photo_roi_refuses_unbounded_rle_serialization(monkeypatch):
     assert result["status"] == "PHOTO_MASK_RLE_LIMIT_EXCEEDED"
     assert result["regions"] == []
     assert result["geometry_changed"] is False
+
+
+def test_audit13_confirmed_pose_rechecks_project_revision_after_reestimate(tmp_path, monkeypatch):
+    """Prevent stale confirmation when concurrent writer commits mid-estimation."""
+    from scan2cad_recovery import photo_pose_review
+    from scan2cad_recovery.store import Conflict
+
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
+    approved = _approve_fixture_pose(
+        monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, rev,
+    )
+    revision_after_approval = approved["revision"]
+    called = False
+
+    def mutate_during_estimate(_store, _pid, _photo_id, **kwargs):
+        nonlocal called
+        assert not called
+        called = True
+        assert kwargs["expected_revision"] == revision_after_approval
+        # Simulates a concurrent source-edit / annotation mutation after the
+        # original approval read, before confirmed_photo_pose returns.
+        with store.transaction() as conn:
+            store.bump(conn, pid, revision_after_approval)
+        return _bound_pose(
+            pid, photo_id, asset_id, asset_sha, photo_sha,
+            revision_after_approval,
+        )
+
+    monkeypatch.setattr(photo_pose_review, "estimate_project_photo_pose", mutate_during_estimate)
+    with pytest.raises(Conflict, match="PROJECT_REVISION_CONFLICT"):
+        photo_pose_review.confirmed_photo_pose(
+            store, pid, photo_id, expected_revision=revision_after_approval,
+            confirmed_pose_workflow_id=approved["workflow_id"],
+            asset_id=asset_id,
+        )
+    assert called
+
+
+def test_audit13_confirmed_pose_detects_workflow_receipt_tamper_during_reestimate(tmp_path, monkeypatch):
+    from scan2cad_recovery import photo_pose_review
+    from scan2cad_recovery.store import Conflict
+
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
+    approved = _approve_fixture_pose(
+        monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, rev,
+    )
+    expected_revision = approved["revision"]
+
+    def change_receipt(_store, _pid, _photo_id, **kwargs):
+        with store.transaction() as conn:
+            conn.execute(
+                "UPDATE workflows SET status='REVOKED' WHERE id=? AND project_id=?",
+                (approved["workflow_id"], pid),
+            )
+        return _bound_pose(
+            pid, photo_id, asset_id, asset_sha, photo_sha, expected_revision,
+        )
+
+    monkeypatch.setattr(photo_pose_review, "estimate_project_photo_pose", change_receipt)
+    with pytest.raises(Conflict, match="PHOTO_POSE_CONFIRMATION_STALE"):
+        photo_pose_review.confirmed_photo_pose(
+            store, pid, photo_id, expected_revision=expected_revision,
+            confirmed_pose_workflow_id=approved["workflow_id"], asset_id=asset_id,
+        )
