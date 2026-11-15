@@ -185,7 +185,7 @@ def execute_offline_cad_workflow(port: int, session_token: str) -> tuple[bool, d
         ]
         lines.extend(" ".join(str(value) for value in point) for point in vertices)
         lines.extend("3 " + " ".join(str(index) for index in face) for face in triangles)
-        scan_bytes = ("\\n".join(lines) + "\\n").encode("ascii")
+        scan_bytes = ("\n".join(lines) + "\n").encode("ascii")
         upload = urllib.request.Request(
             f"{base}/{pid}/upload?expected_revision={revision}&filename=acceptance.ply",
             data=scan_bytes,
