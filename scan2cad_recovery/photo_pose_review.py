@@ -187,33 +187,43 @@ def active_photo_pose_confirmation(
     """
     if type(expected_revision) is not int or expected_revision < 0:
         raise ValueError("INVALID_PROJECT_REVISION")
+    # A fixed LIMIT 128 on *all* project workflows can conceal a still-valid
+    # approval when many unrelated photo confirmations have been recorded.
+    # Walk a bounded-size cursor until the matching revision/photo is found.
+    matched_id = None
     with store.connect() as c:
         store.check(c, project_id, expected_revision)
-        rows = c.execute(
+        cursor = c.execute(
             "SELECT id,payload FROM workflows WHERE project_id=? AND type=? "
-            "AND status='CONFIRMED' ORDER BY created_at DESC,id DESC LIMIT 128",
+            "AND status='CONFIRMED' ORDER BY created_at DESC,id DESC",
             (project_id, "PHOTO_CAMERA_POSE"),
-        ).fetchall()
-    for row in rows:
-        try:
-            payload = json.loads(row["payload"])
-        except (TypeError, ValueError):
-            continue
-        if not isinstance(payload, dict):
-            continue
-        if (payload.get("photo_id") != photo_id
-                or payload.get("confirmed_revision") != expected_revision
-                or payload.get("asset_id") != asset_id
-                or payload.get("registration_workflow_id") != registration_workflow_id):
-            continue
+        )
+        while matched_id is None:
+            rows = cursor.fetchmany(128)
+            if not rows:
+                break
+            for row in rows:
+                try:
+                    payload = json.loads(row["payload"])
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+                if (payload.get("photo_id") == photo_id
+                        and payload.get("confirmed_revision") == expected_revision
+                        and payload.get("asset_id") == asset_id
+                        and payload.get("registration_workflow_id") == registration_workflow_id):
+                    matched_id = row["id"]
+                    break
+    if matched_id is not None:
         pose = confirmed_photo_pose(
             store, project_id, photo_id, expected_revision=expected_revision,
-            confirmed_pose_workflow_id=row["id"], asset_id=asset_id,
+            confirmed_pose_workflow_id=matched_id, asset_id=asset_id,
             registration_workflow_id=registration_workflow_id,
         )
         return {
             "status": "PHOTO_POSE_CONFIRMED",
-            "workflow_id": row["id"],
+            "workflow_id": matched_id,
             "project_revision": expected_revision,
             "pose": pose,
         }
