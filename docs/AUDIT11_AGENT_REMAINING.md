@@ -1,5 +1,8 @@
 # Scan2CAD Studio — Audit 11: regression fixes, bounded ROI outputs, verification
 
+**Follow-up:** [AUDIT12_AGENT_REMAINING.md](./AUDIT12_AGENT_REMAINING.md) tightens whole-face ROI/image visibility classification, handles concave regions conservatively, and introduces an aggregate polygon-work budget. Review this newer delta before assigning work.
+
+
 **Date:** 2026-11-15  
 **Audit-10 baseline:** `aab5a66dd81cb91b6818c9ca0504b780f6c45ceb`.  
 **Last verified source HEAD before this document:** `cfb98040202199403fbe3c925b7b7a6dc3ff5ec6`.  
