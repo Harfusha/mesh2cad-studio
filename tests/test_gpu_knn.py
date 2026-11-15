@@ -192,3 +192,28 @@ def test_audit14_knn_rejects_dtype_mismatch_instead_of_changing_oracle(algorithm
         source = torch.zeros((1, 3), dtype=dtype)
         with pytest.raises(ValueError, match="KNN_POINT_DTYPE_MISMATCH"):
             gpu_knn(source, 1, algorithm=algorithm)
+
+
+@pytest.mark.parametrize("algorithm", ["tiled", "kdtree", "kdtree_cached", "auto"])
+def test_audit15_rejects_oversized_dense_knn_results_before_indexing(algorithm):
+    # 4,097 x 4,097 > 8,388,608 entries. No dense N×k allocation and
+    # no cKDTree construction should happen, even for an explicit backend.
+    points = torch.zeros((4097, 3), dtype=torch.float32)
+    with pytest.raises(ValueError, match="KNN_OUTPUT_RESOURCE_LIMIT"):
+        gpu_knn(points, 4097, algorithm=algorithm)
+
+
+@pytest.mark.parametrize("invalid", [0, -1, True, 1.5, float("nan")])
+def test_audit15_invalid_auto_backend_comparison_budget_is_rejected(invalid):
+    points = torch.tensor([[0., 0., 0.]])
+    with pytest.raises(ValueError, match="KNN_COMPARISON_BUDGET_INVALID"):
+        gpu_knn(points, 1, max_tiled_comparisons=invalid)
+
+
+def test_audit15_small_knn_results_remain_unaffected_by_output_budget():
+    points = torch.tensor([[0., 0., 0.], [1., 0., 0.], [2., 0., 0.]])
+    for algorithm in ("tiled", "kdtree", "kdtree_cached", "auto"):
+        distances, indices = gpu_knn(points, 3, algorithm=algorithm)
+        assert distances.shape == (3, 3)
+        assert indices.shape == (3, 3)
+        assert indices[:, 0].tolist() == [0, 1, 2]
