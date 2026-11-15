@@ -93,7 +93,11 @@ def _compute_scenario_metrics(
     proposal: dict[str, Any],
     deviations: dict[str, Any],
 ) -> dict[str, float]:
-    """Compute train-fit residual RMS, holdout validation residual RMS, topological accuracy, and fit confidence."""
+    """Compute in-sample scan/CAD proxies without pretending independent validation.
+
+    The reconstruction was fitted on the entire scan upstream. Withholding
+    points only *after fitting* is not a legitimate out-of-sample holdout.
+    """
     n_pts = len(pts)
     if n_pts >= 20:
         step = 5  # 20% stratified holdout split
@@ -149,8 +153,8 @@ def _compute_scenario_metrics(
     p99 = float(np.percentile(train_dists, 99)) if len(train_dists) else 0.0
     worst_region = float(np.max(train_dists)) if len(train_dists) else 0.0
 
-    holdout_dists = _eval_pts_dist(holdout_pts)
-    holdout_rms = float(np.sqrt(np.mean(holdout_dists ** 2))) if len(holdout_dists) else 0.0
+    sampled_dists = _eval_pts_dist(holdout_pts)
+    sampled_rms = float(np.sqrt(np.mean(sampled_dists ** 2))) if len(sampled_dists) else 0.0
 
     # Topological accuracy and hole preservation (§S2C-423)
     holes_preserved = True
@@ -167,16 +171,21 @@ def _compute_scenario_metrics(
 
     diffs = [v["diff_mm"] for v in deviations.values() if isinstance(v, dict) and "diff_mm" in v]
     mean_diff = float(np.mean(diffs)) if diffs else 0.0
-    fit_conf = float(np.clip(1.0 - (mean_diff / 0.15) * 0.5 - min(0.5, holdout_rms), 0.1, 1.0))
+    fit_conf = float(np.clip(1.0 - (mean_diff / 0.15) * 0.5 - min(0.5, sampled_rms), 0.1, 1.0))
 
     return {
         "train_fit_residual_rms_mm": round(train_rms, 6),
-        "holdout_validation_residual_rms_mm": round(holdout_rms, 6),
+        "holdout_validation_residual_rms_mm": None,
+        "subsampled_residual_rms_mm": round(sampled_rms, 6),
+        "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+        "independent_holdout_verified": False,
         "p95_residual_mm": round(p95, 4),
         "p99_residual_mm": round(p99, 4),
         "worst_region_residual_mm": round(worst_region, 4),
         "holes_preserved": holes_preserved,
         "topological_accuracy": round(topological_accuracy, 4),
+        "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+        "topology_verified_on_exported_brep": False,
         "fit_confidence": round(fit_conf, 4),
     }
 
@@ -361,7 +370,7 @@ def validate_physical_acceptance_dataset(
 
     valid_metrics = [r for r in results if "train_fit_residual_rms_mm" in r]
     mean_train_rms = float(np.mean([r["train_fit_residual_rms_mm"] for r in valid_metrics])) if valid_metrics else 0.0
-    mean_holdout_rms = float(np.mean([r["holdout_validation_residual_rms_mm"] for r in valid_metrics])) if valid_metrics else 0.0
+    mean_sampled_rms = float(np.mean([r["subsampled_residual_rms_mm"] for r in valid_metrics])) if valid_metrics else 0.0
     mean_topo = float(np.mean([r["topological_accuracy"] for r in valid_metrics])) if valid_metrics else 0.0
     mean_conf = float(np.mean([r["fit_confidence"] for r in valid_metrics])) if valid_metrics else 0.0
 
@@ -377,10 +386,13 @@ def validate_physical_acceptance_dataset(
         "rejected_count": rejected_count,
         "all_accepted": accepted_count == REQUIRED_PHYSICAL_SCENARIOS,
         "mean_train_fit_residual_rms_mm": round(mean_train_rms, 6),
-        "mean_holdout_validation_residual_rms_mm": round(mean_holdout_rms, 6),
+        "mean_holdout_validation_residual_rms_mm": None,
+        "mean_subsampled_residual_rms_mm": round(mean_sampled_rms, 6),
+        "independent_holdout_verified": False,
         "topological_accuracy": round(mean_topo, 4),
         "fit_confidence": round(mean_conf, 4),
-        "stratified_holdout_evaluated": True,
+        "stratified_holdout_evaluated": False,
+        "validation_methodology_note": "Models were fitted to the full source scan. Post-fit subsampling is in-sample evaluation, not independent holdout.",
         "results": results,
     }
     return report
