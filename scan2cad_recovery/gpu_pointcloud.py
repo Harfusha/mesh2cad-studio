@@ -22,39 +22,43 @@ def get_torch_device() -> torch.device:
 
 
 def gpu_pairwise_dist(x: torch.Tensor, y: torch.Tensor, chunk_cols: int = 2048) -> torch.Tensor:
-    """Robust, tensor-core accelerated pairwise Euclidean distance on GPU without host instruction faults."""
+    """Euclidean distances without unstable squared-norm dot-product cancellation.
+
+    The previous GEMM identity ||x||²+||y||²-2x·y could report *zero*
+    for distinct points within a cloud (e.g. 1000.00 vs 1000.01 mm).
+    This is not acceptable for nearest-neighbor geometry and metrology.
+    Use PyTorch's direct Euclidean kernel, explicitly disabling its GEMM
+    fast path; preserve bounded column tiling and the pairwise resource cap.
+    """
     if x.ndim != 2 or y.ndim != 2 or x.shape[1] != y.shape[1]:
         raise ValueError("PAIRWISE_DISTANCE_SHAPE_INVALID")
-    if chunk_cols < 1:
+    if x.device != y.device or x.dtype != y.dtype or not x.is_floating_point():
+        raise ValueError("PAIRWISE_DISTANCE_TENSOR_MISMATCH")
+    if type(chunk_cols) is not int or chunk_cols < 1:
         raise ValueError("PAIRWISE_DISTANCE_CHUNK_INVALID")
     if x.shape[0] * y.shape[0] > MAX_PAIRWISE_DISTANCE_ELEMENTS:
         raise ValueError("PAIRWISE_DISTANCE_RESOURCE_LIMIT")
+    if not bool(torch.isfinite(x).all()) or not bool(torch.isfinite(y).all()):
+        raise ValueError("PAIRWISE_DISTANCE_NONFINITE_INPUT")
+    if x.shape[0] == 0 or y.shape[0] == 0:
+        return torch.empty((x.shape[0], y.shape[0]), dtype=x.dtype, device=x.device)
 
-    # The norm-expansion formula loses small distances when coordinates share a
-    # large world translation. Rebase both clouds to one common origin first;
-    # this keeps the GPU tensors local while preserving their input precision.
-    if x.shape[0]:
-        origin = x[0]
-    elif y.shape[0]:
-        origin = y[0]
-    else:
-        origin = torch.zeros(x.shape[1], dtype=x.dtype, device=x.device)
+    # A shared rebase limits the magnitude of intermediate subtractions,
+    # while the direct kernel avoids catastrophic cancellation of norms.
+    origin = x[0].clone()
     x_local = x - origin
     y_local = y - origin
-    x_norm = (x_local**2).sum(dim=1, keepdim=True)
     if y.shape[0] <= chunk_cols:
-        y_norm = (y_local**2).sum(dim=1, keepdim=True)
-        dist_sq = (x_norm + y_norm.T - 2.0 * torch.matmul(x_local, y_local.T)).clamp(min=0.0)
-        return torch.sqrt(dist_sq)
-
+        return torch.cdist(
+            x_local, y_local, p=2, compute_mode="donot_use_mm_for_euclid_dist",
+        )
     dists = []
     for j in range(0, y.shape[0], chunk_cols):
-        y_sub = y_local[j : j + chunk_cols]
-        y_norm = (y_sub**2).sum(dim=1, keepdim=True)
-        d_sq = (x_norm + y_norm.T - 2.0 * torch.matmul(x_local, y_sub.T)).clamp(min=0.0)
-        dists.append(torch.sqrt(d_sq))
+        dists.append(torch.cdist(
+            x_local, y_local[j:j + chunk_cols], p=2,
+            compute_mode="donot_use_mm_for_euclid_dist",
+        ))
     return torch.cat(dists, dim=1)
-
 
 # Explicit opt-in: every cache lookup verifies a content SHA-256 fingerprint.
 # CPU cKDTree data must be copied to an immutable snapshot, since PyTorch CPU
