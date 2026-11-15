@@ -172,6 +172,17 @@ finally {
             $workingTreeStatus = 'UNKNOWN'
         }
     }
+    # Transcript finalization belongs to the evidence gate too. Write the
+    # JSON receipt only after it has successfully closed, so a broken log
+    # cannot accompany a reported PASS.
+    if ($transcriptStarted) {
+        try {
+            Stop-Transcript | Out-Null
+        }
+        catch {
+            $steps['transcript'] = 'STOP_FAILED'
+        }
+    }
     $failed = @($steps.GetEnumerator() | Where-Object { $_.Value -ne 'PASSED' })
     $summary = [ordered]@{
         schema_version = 1
@@ -194,9 +205,6 @@ finally {
     $summary | ConvertTo-Json -Depth 8 | Set-Content -Path $summaryFile -Encoding UTF8
     Write-Host ("[scan2cad-ci] Summary: " + $summaryFile)
     Write-Host ("[scan2cad-ci] Overall result: " + $summary.status)
-    if ($transcriptStarted) {
-        Stop-Transcript | Out-Null
-    }
 }
 if ($summary.status -ne 'PASSED') { exit 1 }
 exit 0
