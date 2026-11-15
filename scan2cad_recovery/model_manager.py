@@ -38,7 +38,6 @@ class ModelEndpointRef:
     error_kind: str | None = None
 
 
-@dataclass
 def _identity_matches_requested_model(
     requested_id: str, entry: "ModelEntry | None", identity: dict[str, Any],
 ) -> bool:
@@ -60,6 +59,7 @@ def _identity_matches_requested_model(
     return observed in aliases or Path(observed).name in aliases
 
 
+@dataclass
 class VramBudget:
     """NVIDIA CUDA VRAM Allocation and Hardware Budget (§32.3)."""
     total_vram_mb: int = 0
