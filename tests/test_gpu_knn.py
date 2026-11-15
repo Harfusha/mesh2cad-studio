@@ -277,3 +277,34 @@ def test_audit15_noncached_tree_uses_frozen_query_during_construction(monkeypatc
     assert mutated["done"]
     assert distances.tolist() == [[0.]]
     assert indices.tolist() == [[0]]
+
+
+def test_audit15_explicit_self_index_snapshot_survives_caller_mutation(monkeypatch):
+    from scan2cad_recovery.gpu_pointcloud import clear_tree_cache
+
+    clear_tree_cache()
+    reference = torch.tensor([[0., 0., 0.]] * 7 + [[1., 0., 0.]])
+    query = reference[5:6].clone()
+    identity = torch.tensor([5])
+    original_sha = gpu_pointcloud.hashlib.sha256
+    changed = {"done": False}
+
+    def replace_requested_identity_after_snapshot(data=b""):
+        digest = original_sha(data)
+        if not changed["done"]:
+            changed["done"] = True
+            # Both references have identical coordinates; coordinates alone
+            # cannot detect a forged identity when caller mutates indices.
+            identity.data[0] = 1
+        return digest
+
+    monkeypatch.setattr(gpu_pointcloud.hashlib, "sha256", replace_requested_identity_after_snapshot)
+    distances, indices = gpu_knn(
+        query, 1, reference_points=reference,
+        query_indices=identity, algorithm="kdtree_cached",
+    )
+    assert changed["done"]
+    assert identity.tolist() == [1]
+    assert indices.tolist() == [[5]]
+    assert distances.tolist() == [[0.]]
+    clear_tree_cache()
