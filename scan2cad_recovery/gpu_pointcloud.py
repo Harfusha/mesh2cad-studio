@@ -304,9 +304,21 @@ def gpu_knn(
             candidate_distances = torch.cat((best_distances, tile_distances), dim=1)
             candidate_indices = torch.cat((best_indices, tile_indices), dim=1)
             keep = min(k, candidate_distances.shape[1])
-            best_distances, order = torch.topk(
-                candidate_distances, keep, dim=1, largest=False, sorted=True
+            if self_indices is not None:
+                # When a scan has >k exact duplicate coordinates, topk can
+                # discard the requested self index before its reference tile
+                # is visited. Rank a *validated* self-map ahead of zero-distance
+                # ties, but return actual nonnegative Euclidean distances.
+                self_mask = candidate_indices == self_indices[:, None]
+                ranking_distances = torch.where(
+                    self_mask, -torch.inf, candidate_distances
+                )
+            else:
+                ranking_distances = candidate_distances
+            _, order = torch.topk(
+                ranking_distances, keep, dim=1, largest=False, sorted=True
             )
+            best_distances = torch.gather(candidate_distances, 1, order)
             best_indices = torch.gather(candidate_indices, 1, order)
 
         distances[query_start:query_end] = best_distances
