@@ -134,9 +134,34 @@ def _inside_polygon(points, polygon):
 
 
 def _segments_intersect_2d(p1, p2, p3, p4) -> bool:
-    def ccw(a, b, c):
-        return (c[1] - a[1]) * (b[0] - a[0]) > (b[1] - a[1]) * (c[0] - a[0])
-    return (ccw(p1, p3, p4) != ccw(p2, p3, p4)) and (ccw(p1, p2, p3) != ccw(p1, p2, p4))
+    """Closed segment intersection, including endpoint touch and collinearity."""
+    a, b, c, d = [np.asarray(p, dtype=np.float64) for p in (p1, p2, p3, p4)]
+    scale = max(1.0, float(np.max(np.abs(np.vstack((a, b, c, d))))))
+    tol = 1e-12 * scale * scale
+
+    def cross(u, v, w):
+        x, y = v - u, w - u
+        return float(x[0] * y[1] - x[1] * y[0])
+
+    def on_segment(u, v, w):
+        return (
+            min(u[0], v[0]) - 1e-12 <= w[0] <= max(u[0], v[0]) + 1e-12
+            and min(u[1], v[1]) - 1e-12 <= w[1] <= max(u[1], v[1]) + 1e-12
+        )
+
+    o1, o2 = cross(a, b, c), cross(a, b, d)
+    o3, o4 = cross(c, d, a), cross(c, d, b)
+    if (o1 * o2 < -tol * tol) and (o3 * o4 < -tol * tol):
+        return True
+    if abs(o1) <= tol and on_segment(a, b, c):
+        return True
+    if abs(o2) <= tol and on_segment(a, b, d):
+        return True
+    if abs(o3) <= tol and on_segment(c, d, a):
+        return True
+    if abs(o4) <= tol and on_segment(c, d, b):
+        return True
+    return False
 
 
 def _point_in_triangle_2d(pt, tri) -> bool:
@@ -344,6 +369,11 @@ def propose_photo_region_projection(
     ).reshape(-1)
 
     regions = []
+    # Filter triangle–polygon overlap by vectorized bounding boxes first.
+    # Existing centroid/two-vertex heuristic misses thin strips crossing a face.
+    projected_triangles = vertex_uv[triangles]
+    triangle_bbox_min = np.min(projected_triangles, axis=1)
+    triangle_bbox_max = np.max(projected_triangles, axis=1)
     for annotation, region_type, polygon in normalized_annotations:
         c_in = in_image & _inside_polygon(face_uv, polygon)
         v0_in = _inside_polygon(vertex_uv[triangles[:, 0]], polygon)
@@ -351,6 +381,23 @@ def propose_photo_region_projection(
         v2_in = _inside_polygon(vertex_uv[triangles[:, 2]], polygon)
         v_in_count = v0_in.astype(int) + v1_in.astype(int) + v2_in.astype(int)
         inside = in_image & (c_in | (v_in_count >= 2))
+        poly_min = np.min(polygon, axis=0)
+        poly_max = np.max(polygon, axis=0)
+        candidate_boxes = (
+            in_image & ~inside
+            & np.all(triangle_bbox_min <= poly_max, axis=1)
+            & np.all(triangle_bbox_max >= poly_min, axis=1)
+        )
+        candidate_overlap_indices = np.flatnonzero(candidate_boxes)
+        if len(candidate_overlap_indices) > 100_000:
+            return {
+                "status": "PHOTO_ROI_INTERSECTION_BUDGET_EXCEEDED",
+                "regions": [], "geometry_changed": False,
+                "needs_user_confirmation": False, "unknown_regions": len(annotations),
+            }
+        for face_index in candidate_overlap_indices:
+            if triangle_polygon_overlap_2d(projected_triangles[face_index], polygon):
+                inside[face_index] = True
         candidate_indices = np.flatnonzero(inside)
         candidate_cells = cell[candidate_indices]
         nearest = z_min_neighborhood[candidate_cells]
@@ -385,7 +432,7 @@ def propose_photo_region_projection(
             "confidence": float(pose["confidence"]),
             "visibility_method": "COARSE_FACE_CENTROID_DEPTH_GRID",
             "visibility_is_approximate": True,
-            "coverage_status": "OBSERVED_FACE_CENTROIDS_AND_VERTICES",
+            "coverage_status": "OBSERVED_FACE_CENTROIDS_AND_TRIANGLE_POLYGON_OVERLAP",
             "unobserved_polygon_area_is_unknown": True,
         })
     return {
