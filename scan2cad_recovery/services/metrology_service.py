@@ -22,9 +22,15 @@ class MetrologyService:
 
     @staticmethod
     def evaluate_residuals(residuals_mm: np.ndarray, tolerance_mm: float = 0.2) -> dict:
-        r = np.asarray(residuals_mm, dtype=np.float64)
-        if len(r) == 0:
-            return {"status": "EMPTY_RESIDUALS"}
+        if (isinstance(tolerance_mm, bool) or not isinstance(tolerance_mm, (int, float))
+                or not np.isfinite(tolerance_mm) or tolerance_mm <= 0):
+            raise ValueError("INVALID_METROLOGY_TOLERANCE")
+        try:
+            r = np.asarray(residuals_mm, dtype=np.float64)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("INVALID_METROLOGY_RESIDUALS") from exc
+        if r.ndim != 1 or len(r) == 0 or not np.isfinite(r).all():
+            raise ValueError("INVALID_METROLOGY_RESIDUALS")
         abs_r = np.abs(r)
         mean_val = float(np.mean(abs_r))
         rms_val = float(np.sqrt(np.mean(r ** 2)))
@@ -33,6 +39,8 @@ class MetrologyService:
         passes = max_val <= tolerance_mm
 
         return {
+            "status": "WITHIN_TOLERANCE" if passes else "DEVIATION_EXCEEDED",
+            "certified": False,
             "mean_residual_mm": round(mean_val, 4),
             "rms_residual_mm": round(rms_val, 4),
             "p95_residual_mm": round(p95_val, 4),
