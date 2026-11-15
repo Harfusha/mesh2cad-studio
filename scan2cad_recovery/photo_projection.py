@@ -383,10 +383,22 @@ def propose_photo_region_projection(
         (annotation, *_annotation_polygon(annotation)) for annotation in annotations
     ]
     vertex_uv = _project_vertices(points, projection, rotation, translation)
-    # If a triangle crosses the camera near plane, its projected polygon
-    # cannot be used without homogeneous clipping. A valid centroid alone
-    # must never make that triangle a verified visible surface.
-    fully_projectable_faces = np.isfinite(vertex_uv[triangles]).all(axis=(1, 2))
+    # A triangle with both projectable and nonprojectable vertices needs
+    # homogeneous near-plane clipping. The ROI optimization removed an older
+    # centroid-only guard; merely checking whether two vertices hit an ROI
+    # could therefore falsely mark a partially clipped face as visible.
+    # Scan in bounded chunks instead of materializing all 2M face vertices.
+    for face_start in range(0, len(triangles), _FACE_CHUNK_SIZE):
+        face_end = min(face_start + _FACE_CHUNK_SIZE, len(triangles))
+        vertex_valid = np.isfinite(vertex_uv[triangles[face_start:face_end]]).all(axis=2)
+        if np.any(vertex_valid.any(axis=1) & ~vertex_valid.all(axis=1)):
+            return {
+                "status": "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED",
+                "question": "Některé trojúhelníky protínají rovinu kamery a musí se před projekcí oříznout.",
+                "regions": [], "unknown_regions": len(annotations),
+                "geometry_changed": False, "candidate_created": False,
+                "needs_user_confirmation": True,
+            }
     face_uv, depth, projectable = _project_face_centroids(
         points, triangles, projection, rotation, translation,
     )
