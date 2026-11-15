@@ -723,3 +723,36 @@ def test_audit13_confirmed_pose_detects_workflow_receipt_tamper_during_reestimat
             store, pid, photo_id, expected_revision=expected_revision,
             confirmed_pose_workflow_id=approved["workflow_id"], asset_id=asset_id,
         )
+
+
+def test_audit13_region_projection_checks_revision_after_file_verification(tmp_path, monkeypatch):
+    """Late project edit must not leak an authoritative stale face mask."""
+    from scan2cad_recovery.photo_projection import propose_project_photo_regions
+    from scan2cad_recovery.store import Conflict
+
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
+    approved = _approve_fixture_pose(
+        monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, rev,
+    )
+    expected_revision = approved["revision"]
+    original_verify = store.verify_checked
+    calls = 0
+
+    def verify_then_bump(*args, **kwargs):
+        nonlocal calls
+        result = original_verify(*args, **kwargs)
+        calls += 1
+        # Last hash integrity check runs *after* the old revision snapshot.
+        if calls == 2:
+            with store.transaction() as connection:
+                store.bump(connection, pid, expected_revision)
+        return result
+
+    monkeypatch.setattr(store, "verify_checked", verify_then_bump)
+    with pytest.raises(Conflict, match="PROJECT_REVISION_CONFLICT"):
+        propose_project_photo_regions(
+            store, pid, photo_id, expected_revision=expected_revision,
+            asset_id=asset_id,
+            confirmed_pose_workflow_id=approved["workflow_id"],
+        )
+    assert calls == 2
