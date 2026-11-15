@@ -108,6 +108,14 @@ def gpu_knn(
         raise ValueError("KNN_POINT_DTYPE_MISMATCH")
     if type(k) is not int or k < 1 or k > len(reference_points):
         raise ValueError("k must be between 1 and the reference point count")
+    # Refuse inherently unallocatable N×k requests *before* copying index
+    # tensors or running an O(N) coordinate-to-reference mapping check.
+    count = len(points)
+    reference_count = len(reference_points)
+    if count * k > MAX_KNN_OUTPUT_ELEMENTS:
+        raise ValueError("KNN_OUTPUT_RESOURCE_LIMIT")
+    if type(max_tiled_comparisons) is not int or max_tiled_comparisons < 1:
+        raise ValueError("KNN_COMPARISON_BUDGET_INVALID")
     if (type(query_chunk_size) is not int or query_chunk_size < 1
             or type(reference_chunk_size) is not int or reference_chunk_size < 1):
         raise ValueError("Nearest-neighbor chunk sizes must be positive")
@@ -142,13 +150,6 @@ def gpu_knn(
             )
             if not torch.equal(points[start:stop], referenced):
                 raise ValueError("KNN_QUERY_INDICES_COORDINATE_MISMATCH")
-
-    count = len(points)
-    reference_count = len(reference_points)
-    if count * k > MAX_KNN_OUTPUT_ELEMENTS:
-        raise ValueError("KNN_OUTPUT_RESOURCE_LIMIT")
-    if type(max_tiled_comparisons) is not int or max_tiled_comparisons < 1:
-        raise ValueError("KNN_COMPARISON_BUDGET_INVALID")
 
     if algorithm not in ("auto", "kdtree", "kdtree_cached", "tiled"):
         raise ValueError("UNSUPPORTED_KNN_ALGORITHM")
