@@ -268,6 +268,37 @@ def _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, tole
     _, inv, counts = np.unique(sorted_faces, axis=0, return_inverse=True, return_counts=True)
     tied_mask = counts[inv] > 1
 
+    # Two *different* faces at practically the same depth in the same
+    # coarse image tile are also ambiguous. The older implementation only
+    # marked identical vertex triplets and could certify overlapping
+    # coplanar surfaces as unequivocally visible. This is conservative:
+    # equal-depth but disjoint faces in one tile may remain UNKNOWN.
+    if vis_cells is not None:
+        cells = np.asarray(vis_cells)
+        tolerances = np.asarray(tolerance, dtype=np.float64)
+        if cells.shape != (len(vis_idx),):
+            raise ValueError("INVALID_PHOTO_VISIBILITY_CELLS")
+        if tolerances.ndim == 0:
+            tolerances = np.full(len(vis_idx), float(tolerances))
+        if (tolerances.shape != (len(vis_idx),)
+                or not np.isfinite(tolerances).all()
+                or np.any(tolerances < 0)):
+            raise ValueError("INVALID_PHOTO_VISIBILITY_TOLERANCE")
+        depths = np.asarray(depth, dtype=np.float64)[vis_idx]
+        if not np.isfinite(depths).all():
+            raise ValueError("INVALID_PHOTO_VISIBILITY_DEPTH")
+        order = np.lexsort((depths, cells))
+        cell_ordered = cells[order]
+        depth_ordered = depths[order]
+        tol_ordered = tolerances[order]
+        conflicts = (
+            (cell_ordered[:-1] == cell_ordered[1:])
+            & (np.abs(np.diff(depth_ordered))
+               <= np.maximum(tol_ordered[:-1], tol_ordered[1:]))
+        )
+        tied_mask[order[:-1][conflicts]] = True
+        tied_mask[order[1:][conflicts]] = True
+
     # 2. Duplicate faces by quantized 3D coordinates (if different vertex indices but identical geometry)
     if points is not None and not np.all(tied_mask):
         untied_locs = np.flatnonzero(~tied_mask)
