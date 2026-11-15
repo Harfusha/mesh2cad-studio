@@ -427,3 +427,35 @@ def test_audit12_convex_roi_wholly_contains_triangle_remains_visible():
     assert region["visible_face_indices"] == [0]
     assert region["ambiguous_face_indices"] == []
     assert region["roi_is_convex"] is True
+
+
+def test_audit12_polygon_work_preflight_refuses_expensive_roi_before_projection(monkeypatch):
+    from scan2cad_recovery.photo_projection import propose_photo_region_projection
+    # A valid 128-vertex convex ROI on a 100k-face scan would require
+    # 51.2M centroid/vertex edge checks. Reject before materializing any
+    # projected mesh or entering the expensive point-in-polygon loops.
+    theta = np.linspace(0., 2. * np.pi, 128, endpoint=False)
+    polygon = [
+        {"x": float(.5 + .08 * np.cos(t)), "y": float(.5 + .08 * np.sin(t))}
+        for t in theta
+    ]
+    vertices = np.array([[.8,.8,2.],[1.2,.8,2.],[1.,1.2,2.]])
+    faces = np.tile(np.array([[0,1,2]], dtype=np.int64), (100_000,1))
+    pose = {
+        "status":"READY_FOR_REVIEW","confidence":.95,"user_confirmed":True,
+        "projection_matrix":[[1.,0.,0.,0.],[0.,1.,0.,0.],[0.,0.,1.,0.]],
+        "rotation_world_to_camera":np.eye(3).tolist(),
+        "translation_world_to_camera_mm":[0.,0.,0.],
+    }
+    def must_not_project(*args, **kwargs):
+        pytest.fail("Expensive vertex projection must not start above the preflight budget")
+    monkeypatch.setattr(photo_projection, "_project_vertices", must_not_project)
+    result = propose_photo_region_projection(
+        vertices, faces, [{"annotation_id":"budget","region_type":"fixture","polygon":polygon}],
+        pose, image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "PHOTO_ROI_PRECHECK_BUDGET_EXCEEDED"
+    assert result["estimated_polygon_edge_checks"] == 51_200_000
+    assert result["polygon_edge_check_limit"] == 50_000_000
+    assert result["regions"] == []
+    assert result["geometry_changed"] is False
