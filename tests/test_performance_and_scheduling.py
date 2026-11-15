@@ -164,3 +164,36 @@ def test_audit5_force_cpu_applies_to_main_knn_device(monkeypatch):
     from scan2cad_recovery.gpu_pointcloud import get_torch_device
     monkeypatch.setenv("SCAN2CAD_FORCE_CPU", "1")
     assert get_torch_device().type == "cpu"
+
+
+def test_audit6_scheduler_lease_controls_actual_pointcloud_device(monkeypatch):
+    from scan2cad_recovery.gpu_pointcloud import get_torch_device
+    from scan2cad_recovery.model_manager import VramBudget
+
+    monkeypatch.delenv("SCAN2CAD_FORCE_CPU", raising=False)
+    monkeypatch.setattr(GPUScheduler, "is_gpu_available", classmethod(lambda cls: True))
+    monkeypatch.setattr(VramBudget, "query_hardware", classmethod(
+        lambda cls: VramBudget(usable_budget_mb=1024, current_used_mb=0)))
+    assert GPUScheduler.task_backend() is None
+    with GPUScheduler.lease_vram(required_vram_mb=2048) as backend:
+        assert backend == "cpu"
+        assert GPUScheduler.task_backend() == "cpu"
+        assert get_torch_device().type == "cpu"
+    assert GPUScheduler.task_backend() is None
+
+
+def test_audit6_gpu_scheduler_context_reset_on_exception(monkeypatch):
+    from scan2cad_recovery.model_manager import VramBudget
+    import scan2cad_recovery.gpu_scheduler as sched
+
+    monkeypatch.delenv("SCAN2CAD_FORCE_CPU", raising=False)
+    monkeypatch.setattr(GPUScheduler, "is_gpu_available", classmethod(lambda cls: True))
+    monkeypatch.setattr(VramBudget, "query_hardware", classmethod(
+        lambda cls: VramBudget(usable_budget_mb=10000, current_used_mb=0)))
+    with pytest.raises(RuntimeError, match="simulated"):
+        with GPUScheduler.lease_vram(required_vram_mb=1024) as backend:
+            assert backend == "cuda"
+            assert GPUScheduler.task_backend() == "cuda"
+            raise RuntimeError("simulated")
+    assert GPUScheduler.task_backend() is None
+    assert sched._ACTIVE_RESERVATIONS_MB == 0
