@@ -58,9 +58,11 @@ def _is_offline_cad_verified(receipt: dict | None) -> bool:
     if not isinstance(receipt, dict):
         return False
     return bool(
-        receipt.get("status") == "PASS"
+        receipt.get("schema_version") == 2
+        and receipt.get("status") == "PASS"
+        and receipt.get("workflow_level") == "OFFLINE_CAD_E2E"
         and receipt.get("workflow_passed") is True
-        and receipt.get("e2e_cad_passed", True) is True
+        and receipt.get("e2e_cad_passed") is True
         and receipt.get("loopback_only") is True
         and receipt.get("external_network_connections") == 0
     )
@@ -81,7 +83,7 @@ def _verified_release_receipt(
         receipt = json.loads(receipt_file.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
-    if not isinstance(receipt, dict) or receipt.get("schema_version") != 1 or receipt.get("status") != "PASS":
+    if not isinstance(receipt, dict) or receipt.get("schema_version") not in (1, 2) or receipt.get("status") != "PASS":
         return None
     if not _matches_sha256(installer, receipt.get("installer_sha256")):
         return None
@@ -365,8 +367,21 @@ def evaluate(root:Path)->dict:
     clean_install_receipt = _verified_release_receipt(root, 'evidence/windows_install_acceptance.json', installer)
     offline_receipt = _verified_release_receipt(root, 'evidence/offline_acceptance.json', installer)
     clean_env_claimed = clean_install_receipt.get('clean_environment') is True if clean_install_receipt else False
-    receipt_kind = clean_install_receipt.get('receipt_kind', 'CLEAN_VM_VERIFIED' if clean_env_claimed else 'UNVERIFIED') if clean_install_receipt else 'NONE'
-    is_clean_vm = receipt_kind == 'CLEAN_VM_VERIFIED'
+    receipt_kind = clean_install_receipt.get('receipt_kind', 'UNVERIFIED') if clean_install_receipt else 'NONE'
+    # A caller-controlled environment variable cannot attest a clean VM.
+    # Release verification requires independently signed VM evidence.
+    trusted_key_configured = bool(os.environ.get("SCAN2CAD_ACCEPTANCE_TRUSTED_ED25519_PUBLIC_KEY"))
+    is_clean_vm = bool(
+        clean_install_receipt
+        and clean_install_receipt.get("schema_version") == 2
+        and receipt_kind == "CLEAN_VM_VERIFIED"
+        and clean_install_receipt.get("vm_attestation_verified") is True
+        and trusted_key_configured
+        and _verified_release_receipt(
+            root, 'evidence/windows_install_acceptance.json', installer,
+            require_signature=True,
+        ) is not None
+    )
 
     clean_install_verified = bool(
         clean_install_receipt
@@ -375,6 +390,7 @@ def evaluate(root:Path)->dict:
         and clean_install_receipt.get('installed') is True
         and clean_install_receipt.get('launched') is True
         and clean_install_receipt.get('shutdown') is True
+        and clean_install_receipt.get('desktop_lifecycle_passed') is True
     )
     offline_verified = _is_offline_cad_verified(offline_receipt)
     has_mvp_code = ((root / 'scan2cad_recovery' / 'constraint_engine.py').is_file() and
