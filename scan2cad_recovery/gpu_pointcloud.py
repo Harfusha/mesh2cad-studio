@@ -314,15 +314,28 @@ def gpu_knn(
     distances = torch.empty((count, k), dtype=points.dtype, device=points.device)
     indices = torch.empty((count, k), dtype=torch.long, device=points.device)
 
-    for query_start in range(0, count, query_chunk_size):
-        query = points[query_start : query_start + query_chunk_size]
+    # Independently caller-chosen positive tile dimensions can multiply to
+    # more than the pairwise-distance cap (e.g. 4,096×4,096). Adapt the two
+    # steps to the cap rather than failing in the inner distance kernel.
+    # The final output itself has a separate N×k resource ceiling above.
+    effective_query_chunk = min(query_chunk_size, MAX_PAIRWISE_DISTANCE_ELEMENTS)
+    effective_reference_chunk = min(
+        reference_chunk_size,
+        max(1, MAX_PAIRWISE_DISTANCE_ELEMENTS // effective_query_chunk),
+    )
+    if stats is not None:
+        stats["effective_query_chunk_size"] = effective_query_chunk
+        stats["effective_reference_chunk_size"] = effective_reference_chunk
+
+    for query_start in range(0, count, effective_query_chunk):
+        query = points[query_start : query_start + effective_query_chunk]
         best_distances = torch.empty((len(query), 0), dtype=points.dtype, device=points.device)
         best_indices = torch.empty((len(query), 0), dtype=torch.long, device=points.device)
 
         query_end = min(query_start + len(query), count)
         self_indices = query_indices[query_start:query_end] if query_indices is not None else None
-        for reference_start in range(0, reference_count, reference_chunk_size):
-            reference_end = min(reference_start + reference_chunk_size, reference_count)
+        for reference_start in range(0, reference_count, effective_reference_chunk):
+            reference_end = min(reference_start + effective_reference_chunk, reference_count)
             reference = reference_points[reference_start:reference_end]
             tile_distances = gpu_pairwise_dist(query, reference)
             if self_indices is not None:
