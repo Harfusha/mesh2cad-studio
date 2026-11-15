@@ -22,13 +22,13 @@ uv pip install -e ".[test,gpu]"      # also installs torch+cu130
 
 ### Testmon — inteligentní cache (výchozí)
 
-`pytest-testmon` je zapnut v `addopts` ve výchozím stavu. Po první kompletní sadě testů si
+`pytest-testmon` je nyní opt-in; výchozí běh spouští všechny vybrané testy bez cache. Po první kompletní sadě testů si
 zapamatuje, které zdrojové soubory každý test pokrývá. Při dalším spuštění přeskočí testy,
 jejichž zdrojové závislosti se nezměnily.
 
 ```powershell
-# Běžná vývojová smyčka — automaticky spustí jen dotčené testy
-pytest -m unit
+# Běžná vývojová smyčka — selektivní lokální testmon
+pytest -m unit --testmon
 
 # Vynucení spuštění všech testů a aktualizace testmon databáze
 pytest -m "unit or integration" --testmon-noselect
@@ -48,7 +48,7 @@ pytest -m "unit or integration" --no-testmon --cov --cov-report=html
 ### Marker-based test selection (always use `-m`)
 
 Every test file carries a `pytestmark` module-level variable.
-**Always run a targeted subset — never the full suite without `-m`.**
+**V lokálním edit loopu používej `-m`; v release CI musí běžet kompletní příslušná sada bez testmon selekce.**
 
 | Marker | What it covers | Typical command |
 |---|---|---|
@@ -138,7 +138,7 @@ All GPU paths fall back to CPU automatically — no code change needed to run wi
 
 ## Do not
 
-- Do not run `pytest` without `-m` in CI (the full suite requires Chromium + GPU).
+- In release CI run the complete applicable suite with `--no-testmon`; install Chromium in browser jobs and report skipped GPU-only tests explicitly.
 - Do not add `import pytest` inside a multiline `from X import (…)` block — always
   place it as a standalone top-level import *before* or *after* the import group.
 - Do not add markers not listed in `pyproject.toml`; add them there first.
