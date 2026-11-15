@@ -35,3 +35,14 @@ def test_audit6_camera_pose_rest_and_mcp_expose_same_confirm_contract():
     assert "pose_review_sha256=body['pose_review_sha256']" in api
     assert "project_confirm_photo_camera_pose" in mcp
     assert "confirmed_pose_workflow_id=confirmed_pose_workflow_id" in mcp
+
+
+def test_audit7_photo_pose_approval_restores_after_browser_reload():
+    javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    api = (ROOT / "scan2cad_recovery" / "api.py").read_text(encoding="utf-8")
+    mcp = (ROOT / "scan2cad_recovery" / "mcp_server.py").read_text(encoding="utf-8")
+    assert "async function restoreConfirmedPhotoPose()" in javascript
+    assert "/camera-pose/confirmed?" in javascript
+    assert "await restoreConfirmedPhotoPose();" in javascript
+    assert "get_confirmed_reference_photo_camera_pose" in api
+    assert "project_get_confirmed_photo_camera_pose" in mcp
