@@ -604,10 +604,12 @@ def propose_photo_region_projection(
             np.asarray(crossing_uncertain, dtype=np.int64),
         ))
         hidden_indices = candidate_indices[~visible & verified_footprint[candidate_indices]]
+        # Distinguish true ROI/image boundary uncertainty from zero-area
+        # faces. The two reasons are disjoint for accurate UI counts.
         boundary_uncertain_count = int(
-            np.count_nonzero(~full_visible)
-            + len(uncertain_hidden)
-            + len(crossing_uncertain)
+            np.count_nonzero(~full_visible & ~projected_face_degenerate[vis_indices])
+            + np.count_nonzero(~projected_face_degenerate[uncertain_hidden])
+            + np.count_nonzero(~projected_face_degenerate[crossing_uncertain])
         )
 
         rle, rle_total_runs = _compute_rle(safe_indices)
