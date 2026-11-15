@@ -773,6 +773,7 @@ def test_audit17_repeated_vertex_face_is_uncertain_not_observed_surface():
     assert region["occluded_face_indices"] == []
     assert region["ambiguous_face_indices"] == [0]
     assert region["degenerate_projected_face_uncertain"] == 1
+    assert region["partial_roi_or_image_face_uncertain"] == 0
     assert result["degenerate_projected_face_count"] == 1
     assert result["geometry_changed"] is False
 
