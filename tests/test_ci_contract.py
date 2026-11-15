@@ -136,6 +136,10 @@ def test_audit16_local_ci_receipt_requires_clean_versioned_source():
     assert "$summary.status -ne 'PASSED'" in script
     # Evidence must be checked both before and after the test workload.
     assert script.count("git status --porcelain --untracked-files=normal") == 2
+    assert "$steps['transcript'] = 'STOP_FAILED'" in script
+    assert script.index("Stop-Transcript | Out-Null") < script.index(
+        "$failed = @($steps.GetEnumerator()"
+    )
 
 
 def test_audit16_windows_ci_script_parses_in_native_powershell():
