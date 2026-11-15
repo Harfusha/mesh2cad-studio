@@ -339,6 +339,10 @@ def propose_photo_region_projection(
         (annotation, *_annotation_polygon(annotation)) for annotation in annotations
     ]
     vertex_uv = _project_vertices(points, projection, rotation, translation)
+    # If a triangle crosses the camera near plane, its projected polygon
+    # cannot be used without homogeneous clipping. A valid centroid alone
+    # must never make that triangle a verified visible surface.
+    fully_projectable_faces = np.isfinite(vertex_uv[triangles]).all(axis=(1, 2))
     face_uv, depth, projectable = _project_face_centroids(
         points, triangles, projection, rotation, translation,
     )
@@ -376,6 +380,14 @@ def propose_photo_region_projection(
     triangle_bbox_max = np.max(projected_triangles, axis=1)
     for annotation, region_type, polygon in normalized_annotations:
         c_in = in_image & _inside_polygon(face_uv, polygon)
+        if np.any(c_in & ~fully_projectable_faces):
+            return {
+                "status": "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED",
+                "question": "Některé trojúhelníky protínají rovinu kamery; bez ořezu nelze určit viditelnost.",
+                "regions": [], "unknown_regions": len(annotations),
+                "geometry_changed": False, "candidate_created": False,
+                "needs_user_confirmation": True,
+            }
         v0_in = _inside_polygon(vertex_uv[triangles[:, 0]], polygon)
         v1_in = _inside_polygon(vertex_uv[triangles[:, 1]], polygon)
         v2_in = _inside_polygon(vertex_uv[triangles[:, 2]], polygon)
