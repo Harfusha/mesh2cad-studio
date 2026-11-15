@@ -408,3 +408,68 @@ def test_audit6_confirmed_pose_rejects_other_asset_and_registration(tmp_path, mo
             store, pid, photo_id, expected_revision=approval["revision"],
             confirmed_pose_workflow_id=approval["workflow_id"], asset_id=asset_id,
             registration_workflow_id="other-registration")
+
+
+def test_audit7_photo_pose_confirmation_survives_new_store_instance(tmp_path, monkeypatch):
+    from scan2cad_recovery.photo_pose_review import (
+        active_photo_pose_confirmation, confirmed_photo_pose,
+    )
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
+    confirmed = _approve_fixture_pose(monkeypatch, store, pid, photo_id, asset_id,
+                                     asset_sha, photo_sha, rev)
+    reopened_store = Store(tmp_path)
+    recovered = active_photo_pose_confirmation(
+        reopened_store, pid, photo_id, expected_revision=confirmed["revision"],
+        asset_id=asset_id,
+    )
+    assert recovered["status"] == "PHOTO_POSE_CONFIRMED"
+    assert recovered["workflow_id"] == confirmed["workflow_id"]
+    assert recovered["pose"]["user_confirmed"] is True
+    assert recovered["pose"]["project_revision"] == confirmed["revision"]
+    assert recovered["pose"]["projection_matrix"] == _pose()["projection_matrix"]
+
+
+def test_audit7_active_photo_pose_not_reused_after_revision_change(tmp_path, monkeypatch):
+    from scan2cad_recovery.photo_pose_review import active_photo_pose_confirmation
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
+    confirmed = _approve_fixture_pose(monkeypatch, store, pid, photo_id, asset_id,
+                                     asset_sha, photo_sha, rev)
+    with store.transaction() as conn:
+        store.bump(conn, pid, confirmed["revision"])
+    recovered = active_photo_pose_confirmation(
+        store, pid, photo_id, expected_revision=confirmed["revision"] + 1, asset_id=asset_id)
+    assert recovered["status"] == "NOT_CONFIRMED"
+
+
+def test_audit7_photo_pose_snapshot_corruption_is_detected(tmp_path, monkeypatch):
+    from scan2cad_recovery.photo_pose_review import confirmed_photo_pose
+    from scan2cad_recovery.store import Conflict
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
+    confirmed = _approve_fixture_pose(monkeypatch, store, pid, photo_id, asset_id,
+                                     asset_sha, photo_sha, rev)
+    with store.transaction() as conn:
+        entry = conn.execute("SELECT payload FROM workflows WHERE id=?",
+                             (confirmed["workflow_id"],)).fetchone()
+        tampered = json.loads(entry["payload"])
+        tampered["pose_snapshot"]["projection_matrix"][0][0] = 0.0
+        conn.execute("UPDATE workflows SET payload=? WHERE id=?",
+                     (json.dumps(tampered), confirmed["workflow_id"]))
+    with pytest.raises(Conflict, match="PHOTO_POSE_SNAPSHOT_INVALID"):
+        confirmed_photo_pose(
+            store, pid, photo_id, expected_revision=confirmed["revision"],
+            confirmed_pose_workflow_id=confirmed["workflow_id"], asset_id=asset_id)
+
+
+def test_audit7_rest_photo_pose_confirmation_recovers_after_reload(tmp_path, monkeypatch):
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
+    confirmed = _approve_fixture_pose(monkeypatch, store, pid, photo_id, asset_id,
+                                     asset_sha, photo_sha, rev)
+    app = create_app(tmp_path, token="P" * 48)
+    with TestClient(app, base_url="http://127.0.0.1",
+                    headers={"Authorization": "Bearer " + "P" * 48}) as client:
+        response = client.get(
+            f"/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirmed",
+            params={"expected_revision": confirmed["revision"], "asset_id": asset_id})
+        assert response.status_code == 200, response.text
+        assert response.json()["workflow_id"] == confirmed["workflow_id"]
+        assert response.json()["pose"]["user_confirmed"] is True
