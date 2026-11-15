@@ -604,11 +604,37 @@ def project_estimate_photo_camera_pose(
     registration_workflow_id: str | None = None,
 ) -> dict:
     """Propose a review-only camera pose from checked ties and an optional confirmed multi-scan registration."""
-    from .photo_pose import estimate_project_photo_pose
+    from .photo_pose_review import estimate_photo_pose_for_review
     try:
-        return estimate_project_photo_pose(
+        return estimate_photo_pose_for_review(
             get_store(), project_id, photo_id, expected_revision=expected_revision, asset_id=asset_id,
             registration_workflow_id=registration_workflow_id,
+        )
+    except Conflict as exc:
+        return {"status": "CONFLICT", "error": str(exc), "geometry_changed": False}
+    except KeyError as exc:
+        return {"status": "NOT_FOUND", "error": str(exc).strip("'"), "geometry_changed": False}
+    except ValueError as exc:
+        return {"status": "REFUSED", "error": str(exc), "geometry_changed": False}
+    except Corrupt as exc:
+        return {"status": "CONFLICT", "error": str(exc), "geometry_changed": False}
+
+
+@mcp.tool()
+def project_confirm_photo_camera_pose(
+    project_id: str, photo_id: str, expected_revision: int,
+    pose_review_sha256: str, user_confirmed: bool,
+    asset_id: str | None = None, registration_workflow_id: str | None = None,
+) -> dict:
+    """Confirm a specific hash/revision-bound photo camera pose before face projection."""
+    from .photo_pose_review import confirm_photo_pose
+    try:
+        return confirm_photo_pose(
+            get_store(), project_id, photo_id,
+            expected_revision=expected_revision,
+            pose_review_sha256=pose_review_sha256,
+            user_confirmed=user_confirmed,
+            asset_id=asset_id, registration_workflow_id=registration_workflow_id,
         )
     except Conflict as exc:
         return {"status": "CONFLICT", "error": str(exc), "geometry_changed": False}
@@ -624,6 +650,7 @@ def project_estimate_photo_camera_pose(
 def project_photo_region_projection(
     project_id: str, photo_id: str, expected_revision: int, asset_id: str | None = None,
     registration_workflow_id: str | None = None,
+    confirmed_pose_workflow_id: str | None = None,
 ) -> dict:
     """Project annotated photo regions onto verified scan faces for review; never edits geometry."""
     from .photo_projection import propose_project_photo_regions
@@ -631,6 +658,7 @@ def project_photo_region_projection(
         return propose_project_photo_regions(
             get_store(), project_id, photo_id, expected_revision=expected_revision, asset_id=asset_id,
             registration_workflow_id=registration_workflow_id,
+            confirmed_pose_workflow_id=confirmed_pose_workflow_id,
         )
     except Conflict as exc:
         return {"status": "CONFLICT", "error": str(exc), "geometry_changed": False}
