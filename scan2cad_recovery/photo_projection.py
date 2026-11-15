@@ -478,14 +478,9 @@ def propose_photo_region_projection(
     z_min_neighborhood = _neighbor_grid(
         z_min.reshape(grid_height, grid_width), operation="minimum",
     ).reshape(-1)
-    visible_count = np.zeros(cell_count, dtype=np.int32)
-    depth_tolerance = np.maximum(1e-4, z_min_neighborhood * 1e-4)
-    safe_cell = np.maximum(cell, 0)
-    near = in_image & (depth <= z_min_neighborhood[safe_cell] + depth_tolerance[safe_cell])
-    np.add.at(visible_count, cell[near], 1)
-    visible_count_neighborhood = _neighbor_grid(
-        visible_count.reshape(grid_height, grid_width), operation="sum",
-    ).reshape(-1)
+    # A former 3×3 visible-face-count grid was never consumed by the
+    # classifier. Avoid allocating, scattering, and summing a million-cell
+    # auxiliary image for every ROI projection.
 
     regions = []
     # Process ROI masks and triangle bounding boxes in bounded face chunks:
