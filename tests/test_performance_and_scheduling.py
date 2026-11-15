@@ -235,3 +235,28 @@ def test_audit7_knn_copied_tree_is_immune_to_mutable_cpu_source():
     _, idx_after = gpu_knn(query, 1, reference_points=reference, algorithm="kdtree_cached")
     assert idx_before.flatten().tolist() == [0, 2]
     assert idx_after.flatten().tolist() == [1, 2]
+
+
+def test_audit8_knn_cache_safe_under_concurrent_lookup_and_eviction():
+    from concurrent.futures import ThreadPoolExecutor
+    from scan2cad_recovery.gpu_pointcloud import gpu_knn
+
+    clear_tree_cache()
+    points = torch.arange(0, 1024, dtype=torch.float32).reshape(-1, 1).repeat(1, 3)
+    references = [points + float(index) for index in range(12)]
+
+    def exercise(task_index):
+        source = references[task_index % len(references)]
+        stats = {}
+        distances, indices = gpu_knn(source, 3, algorithm="kdtree_cached", stats=stats)
+        assert distances.shape == (1024, 3)
+        assert indices.shape == (1024, 3)
+        assert torch.isfinite(distances).all()
+        assert stats["cache_validation"] == "CONTENT_SHA256"
+        return stats["tree_cache_bytes_estimated"]
+
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        sizes = list(executor.map(exercise, range(48)))
+    assert sizes
+    assert max(sizes) <= 256 * 1024 * 1024
+    clear_tree_cache()
