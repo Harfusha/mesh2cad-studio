@@ -260,3 +260,38 @@ def test_audit8_knn_cache_safe_under_concurrent_lookup_and_eviction():
     assert sizes
     assert max(sizes) <= 256 * 1024 * 1024
     clear_tree_cache()
+
+
+def test_audit9_knn_cache_hash_and_tree_use_same_frozen_snapshot(monkeypatch):
+    import scan2cad_recovery.gpu_pointcloud as pc
+
+    clear_tree_cache()
+    query = torch.tensor([[0., 0., 0.]])
+    reference = torch.tensor([[0., 0., 0.], [2., 0., 0.]])
+    original_sha = pc.hashlib.sha256
+    modified = {"done": False}
+
+    def mutate_after_snapshot_read(data=b""):
+        digest = original_sha(data)
+        if not modified["done"]:
+            modified["done"] = True
+            # Deterministic concurrent-mutation simulation: source changes
+            # after content hashing, before spatial tree construction.
+            reference.data[0] = torch.tensor([100., 0., 0.])
+        return digest
+
+    monkeypatch.setattr(pc.hashlib, "sha256", mutate_after_snapshot_read)
+    old_snapshot_dist, old_snapshot_idx = gpu_knn(
+        query, 1, reference_points=reference, algorithm="kdtree_cached")
+    assert modified["done"]
+    assert old_snapshot_idx.item() == 0
+    assert old_snapshot_dist.item() == 0.
+
+    # The next query observes the new SHA and must rebuild rather than
+    # accidentally reusing the old copied tree.
+    new_stats = {}
+    new_dist, new_idx = gpu_knn(
+        query, 1, reference_points=reference, algorithm="kdtree_cached", stats=new_stats)
+    assert new_stats["cache_hit"] is False
+    assert new_idx.item() == 1
+    assert new_dist.item() == 2.
