@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Audit 9: numeric fidelity, ROI memory, and spatial-index integrity
 
+**Newer update:** [AUDIT10_AGENT_REMAINING.md](./AUDIT10_AGENT_REMAINING.md) extends this audit with same-depth photo ambiguity, camera approval source/registration restoration, and self-kNN immutable query snapshots. All changes remain source-implemented pending full CI.
+
 **Date:** 2026-11-15  
 **Baseline:** `b609b9ddd588d6e1bedcda12d045000263a40a64` (audit 8)  
 **Status:** SOURCE IMPLEMENTED; full-suite / Windows E2E **NOT VERIFIED**.  
