@@ -133,3 +133,31 @@ def test_audit16_local_ci_receipt_requires_clean_versioned_source():
     ):
         assert token in script, f"CI receipt missing source integrity check: {token}"
     assert "$summary.status -ne 'PASSED'" in script
+
+
+def test_audit16_windows_ci_script_parses_in_native_powershell():
+    """Actual PowerShell parser catches corruption static string tests miss.
+
+    On Linux/macOS systems without PowerShell this integration prerequisite
+    is unavailable and must not be misreported as a real Windows syntax pass.
+    """
+    import shutil
+    import subprocess
+    script_path = REPO_ROOT / "scripts" / "run_local_ci.ps1"
+    host = shutil.which("pwsh") or shutil.which("powershell")
+    if not host:
+        pytest.skip("Native PowerShell is required for script syntax validation")
+    quoted = str(script_path).replace("'", "''")
+    command = (
+        "$tokens=$null; $errors=$null; "
+        "[System.Management.Automation.Language.Parser]::ParseFile("
+        f"'{quoted}', [ref]$tokens, [ref]$errors) | Out-Null; "
+        "if ($errors.Count -gt 0) { "
+        "$errors | ForEach-Object { Write-Output $_.ToString() }; exit 1 "
+        "}; exit 0"
+    )
+    result = subprocess.run(
+        [host, "-NoProfile", "-NonInteractive", "-Command", command],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stdout + "\n" + result.stderr
