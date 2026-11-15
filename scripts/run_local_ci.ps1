@@ -153,6 +153,25 @@ catch {
     Write-Warning ("Unexpected local CI runner failure: " + $unexpectedFailure)
 }
 finally {
+    # Inspect the worktree again AFTER running the suite: a test or build may
+    # have changed tracked source, invalidating attribution to the entry SHA.
+    if ($commit -match '^[0-9a-fA-F]{40}$') {
+        try {
+            $finalStatusOutput = @(& git status --porcelain --untracked-files=normal 2>$null)
+            if ($LASTEXITCODE -ne 0) {
+                $steps['source-worktree'] = 'GIT_STATUS_FAILED'
+                $workingTreeStatus = 'UNKNOWN'
+            }
+            elseif ($finalStatusOutput.Count -gt 0) {
+                $steps['source-worktree'] = 'DIRTY'
+                $workingTreeStatus = 'DIRTY'
+            }
+        }
+        catch {
+            $steps['source-worktree'] = 'GIT_STATUS_FAILED'
+            $workingTreeStatus = 'UNKNOWN'
+        }
+    }
     $failed = @($steps.GetEnumerator() | Where-Object { $_.Value -ne 'PASSED' })
     $summary = [ordered]@{
         schema_version = 1
