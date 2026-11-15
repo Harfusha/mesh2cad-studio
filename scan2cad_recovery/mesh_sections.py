@@ -102,68 +102,88 @@ def _sample_segments(segments, spacing_mm, max_samples):
 
 
 def _sampled_distances(points, segments, max_pair_evaluations):
+    """Exact nearest point-to-segment distances using an AABB branch-and-bound tree.
+
+    The box bound is a *lower* bound on distance to every contained segment.
+    Unlike a fixed number of closest midpoint/sampled-point candidates, pruning
+    on this bound cannot miss a longer intersecting segment. If the exact
+    evaluation budget is exhausted the result is unknown (None), never a
+    silently approximate metrology value.
+    """
+    import heapq
+
+    points = np.asarray(points, dtype=np.float64)
+    segments = np.asarray(segments, dtype=np.float64)
     if len(points) == 0 or len(segments) == 0:
         return np.zeros(len(points), dtype=np.float64)
-    pair_count = len(points) * len(segments)
+
     starts = segments[:, 0]
     ends = segments[:, 1]
     directions = ends - starts
     squared_lengths = np.maximum(np.einsum("ij,ij->i", directions, directions), 1e-18)
+    segment_mins = np.minimum(starts, ends)
+    segment_maxs = np.maximum(starts, ends)
+    midpoints = (starts + ends) * 0.5
 
-    # For small pair counts (<= 25,000), evaluate directly
-    if pair_count <= 25_000:
-        if pair_count > max_pair_evaluations:
-            return None
-        distances = np.empty(len(points), dtype=np.float64)
-        for start in range(0, len(points), 128):
-            chunk = points[start:start + 128]
-            nearest = np.full(len(chunk), np.inf, dtype=np.float64)
-            for seg_start in range(0, len(segments), 512):
-                seg_end = seg_start + 512
-                seg_starts = starts[seg_start:seg_end]
-                seg_dirs = directions[seg_start:seg_end]
-                seg_sq = squared_lengths[seg_start:seg_end]
-                offsets = chunk[:, None, :] - seg_starts[None, :, :]
-                positions = np.einsum("pse,se->ps", offsets, seg_dirs) / seg_sq[None, :]
-                np.clip(positions, 0.0, 1.0, out=positions)
-                closest = seg_starts[None, :, :] + positions[:, :, None] * seg_dirs[None, :, :]
-                cur_min = np.min(np.linalg.norm(chunk[:, None, :] - closest, axis=2), axis=1)
-                nearest = np.minimum(nearest, cur_min)
-            distances[start:start + len(chunk)] = nearest
-        return distances
+    # A compact immutable tree; build once per section, not once per query.
+    # Nodes are (bbox_min, bbox_max, left, right, leaf_segment_ids).
+    nodes = []
 
-    # 2D spatial indexing with adaptive subdivision ensuring exact distance bounds (§S2C-407, §S2C-417)
-    from scipy.spatial import cKDTree
-    lens = np.sqrt(squared_lengths)
-    max_step = max(0.5, float(np.percentile(lens, 25) if len(lens) > 4 else np.median(lens)))
-    samples_list = []
-    seg_idx_list = []
-    for i in range(len(segments)):
-        n_sub = max(2, min(500, int(np.ceil(lens[i] / max_step))))
-        ts_sub = np.linspace(0.0, 1.0, n_sub)
-        s_pts = starts[i][None, :] + ts_sub[:, None] * directions[i][None, :]
-        samples_list.append(s_pts)
-        seg_idx_list.extend([i] * n_sub)
+    def build(indices):
+        node_id = len(nodes)
+        low = np.min(segment_mins[indices], axis=0)
+        high = np.max(segment_maxs[indices], axis=0)
+        nodes.append(None)
+        if len(indices) <= 16:
+            nodes[node_id] = (low, high, -1, -1, indices)
+        else:
+            axis = int(np.argmax(np.ptp(midpoints[indices], axis=0)))
+            ordered = indices[np.argsort(midpoints[indices, axis], kind="mergesort")]
+            middle = len(ordered) // 2
+            left = build(ordered[:middle])
+            right = build(ordered[middle:])
+            nodes[node_id] = (low, high, left, right, None)
+        return node_id
 
-    all_samples = np.vstack(samples_list)
-    seg_map = np.array(seg_idx_list)
-    tree = cKDTree(all_samples)
-    K = min(32, len(all_samples))
-    if len(points) * K > max_pair_evaluations:
-        return None
+    root = build(np.arange(len(segments), dtype=np.int64))
+    distances = np.empty(len(points), dtype=np.float64)
+    evaluated_pairs = 0
 
-    _, sample_indices = tree.query(points, k=K)
-    if K == 1:
-        sample_indices = sample_indices[:, None]
-    candidate_seg_indices = seg_map[sample_indices]
+    def lower_bound_squared(point, node_id):
+        low, high = nodes[node_id][:2]
+        delta = np.maximum(np.maximum(low - point, point - high), 0.0)
+        return float(np.dot(delta, delta))
 
-    c_starts = starts[candidate_seg_indices]
-    c_dirs = directions[candidate_seg_indices]
-    c_sq = squared_lengths[candidate_seg_indices]
-    offsets = points[:, None, :] - c_starts
-    positions = np.clip(np.sum(offsets * c_dirs, axis=-1) / c_sq, 0.0, 1.0)
-    closest = c_starts + positions[:, :, None] * c_dirs
-    return np.min(np.linalg.norm(points[:, None, :] - closest, axis=-1), axis=1)
+    for row, point in enumerate(points):
+        best_sq = float("inf")
+        pending = [(lower_bound_squared(point, root), root)]
+        while pending:
+            bound_sq, node_id = heapq.heappop(pending)
+            if bound_sq > best_sq:
+                break
+            _, _, left, right, ids = nodes[node_id]
+            if ids is not None:
+                evaluated_pairs += len(ids)
+                if evaluated_pairs > max_pair_evaluations:
+                    return None
+                offsets = point - starts[ids]
+                projections = np.clip(
+                    np.einsum("ij,ij->i", offsets, directions[ids]) / squared_lengths[ids],
+                    0.0, 1.0,
+                )
+                closest = starts[ids] + projections[:, None] * directions[ids]
+                residual = closest - point
+                candidates = np.einsum("ij,ij->i", residual, residual)
+                best_sq = min(best_sq, float(np.min(candidates)))
+            else:
+                left_bound = lower_bound_squared(point, left)
+                right_bound = lower_bound_squared(point, right)
+                if left_bound <= best_sq:
+                    heapq.heappush(pending, (left_bound, left))
+                if right_bound <= best_sq:
+                    heapq.heappush(pending, (right_bound, right))
+        distances[row] = np.sqrt(best_sq)
+    return distances
 
 
 def compare_mesh_sections(
