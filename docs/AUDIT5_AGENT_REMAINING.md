@@ -26,6 +26,7 @@ This document describes work **remaining after direct commits to `master`**, not
 - S2C-503 / photo pose: new `scan2cad_recovery/photo_pose_review.py` persists a hash-bound, one-revision user-approval workflow. REST `POST /api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirm`, MCP `project_confirm_photo_camera_pose`, and GUI button are connected. `propose_project_photo_regions` now requires `confirmed_pose_workflow_id` and recalculates/rechecks source binding before read-only projection. New regression tests cover review hash, stale revision and REST/MCP paths. **Implementation present; full browser/Windows/physical test unverified.**
 - S2C-506/507/508 / GPU: `GPUScheduler.lease_vram` now establishes a context-local admitted backend, which `gpu_pointcloud.get_torch_device()` reads; the actual `smart_gpu_reconstruct` REST path now holds a lease during `SmartGPUEngine.process_and_reconstruct()` and records admitted backend where the engine exposes execution metadata. Multithread and exception release tests added. Still not cross-process or external llama.cpp coordination.
 - S2C-515 (partial): photo ROI detection now includes triangle-polygon intersection after bounding-box filtering, handling crossing triangles and collinear boundaries. Depth visibility still uses a **coarse centroid grid** and is not an exact raster visibility solver.
+- S2C-530/531 (partial): `acceptance_validator.py` no longer presents post-fit subsampling of a model already trained on the entire scan as independent holdout. It now reports `IN_SAMPLE_SUBSAMPLED`, `holdout_validation_residual_rms_mm: null` and `topology_verified_on_exported_brep: false`. Tests assert these honesty gates. Real holdout must split BEFORE reconstruction and validate the actual exported B-Rep.
 - Keep future S2C-503 tasks scoped to integrated real UI browser E2E, durable UX across navigation/reload, source-binding security adversarial tests and optional immutable pose serialization, not reimplementation of the already delivered API.
 - Do not count a purely synthetic imported scan or papered-over failing test as evidence that the real 3D scanner + photo workflow works.
 
@@ -45,7 +46,7 @@ This document describes work **remaining after direct commits to `master`**, not
 9. S2C-515: polygon overlap and collinear segments now implemented; still need exact-ish bounded occlusion/visibility oracle beyond coarse centroid grid, with CPU/GPU performance and adversarial imagery.
 10. S2C-516–521/532/537: signed release manifest and independently attested clean Windows VM, host vs desktop vs full E2E receipts with build/installer SHA binding. Keep formal certification distinct from 15 physical tests.
 11. S2C-522/523/525/526/534: migrate scan/candidate/metrology REST, MCP and CLI paths to shared domain services, preserving CAS, SHA, event history, OPEN_SURFACE vs SOLID.
-12. S2C-524/530/531: proper geometry reference from CAD/B-Rep, contour-only holdout and dimension-aware tolerance methodology.
+12. S2C-524/530/531: placeholder holdout/certification claims are now removed; implement a genuine pre-fit train/holdout split, B-Rep geometry distance oracle, exported topology checks and dimension-aware tolerance methodology.
 13. S2C-533: immutable snapshot strategy and byte-accurate bounded LRU with memory stress.
 
 ## P2 — finish and verify product quality
