@@ -129,3 +129,33 @@ def test_audit6_roi_boundary_touches_and_collinearity():
     assert _segments_intersect_2d([0., 0.], [2., 0.], [1., 0.], [3., 0.])
     assert _segments_intersect_2d([0., 0.], [1., 1.], [1., 1.], [2., 0.])
     assert not _segments_intersect_2d([0., 0.], [1., 0.], [2., 0.], [3., 0.])
+
+
+def test_audit7_roi_crossing_triangle_with_centroid_outside_image_is_ambiguous():
+    from scan2cad_recovery.photo_projection import propose_photo_region_projection
+    # Two vertices are near the image center, but triangle's third vertex
+    # is far beyond the right image edge. Centroid is outside [0,1].
+    vertices = np.array([
+        [0.8, 0.8, 2.0], [1.2, 0.8, 2.0], [6.0, 4.0, 2.0],
+    ], dtype=np.float64)
+    faces = np.array([[0, 1, 2]], dtype=np.int64)
+    pose = {
+        "status": "READY_FOR_REVIEW", "confidence": 0.95, "user_confirmed": True,
+        "projection_matrix": [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]],
+        "rotation_world_to_camera": np.eye(3).tolist(),
+        "translation_world_to_camera_mm": [0., 0., 0.],
+    }
+    roi = {
+        "region_type": "fixture", "annotation_id": "outside-centroid",
+        "polygon": [{"x": x, "y": y} for x, y in [
+            (0.47, 0.42), (0.53, 0.42), (0.53, 0.46), (0.47, 0.46),
+        ]],
+    }
+    result = propose_photo_region_projection(
+        vertices, faces, [roi], pose, image_width=1000, image_height=1000)
+    assert result["status"] == "READY_FOR_REVIEW"
+    region = result["regions"][0]
+    assert region["visible_face_indices"] == []
+    assert region["ambiguous_face_indices"] == [0]
+    assert region["roi_crossing_faces_with_outside_centroid_uncertain"] == 1
+    assert result["geometry_changed"] is False
