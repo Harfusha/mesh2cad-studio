@@ -162,6 +162,12 @@ def gpu_knn(
         else:
             pts_np = points.detach().numpy()
 
+        # PyTorch CPU .numpy() aliases mutable tensor storage. Freeze *query*
+        # coordinates as well as reference coordinates: a caller can otherwise
+        # mutate a query after the self-index check but before cKDTree.query.
+        # The tree may then return an index for another location while the
+        # identity override incorrectly assigns a distance of zero.
+        pts_np = np.array(pts_np, order="C", copy=True)
         if not np.isfinite(pts_np).all():
             raise ValueError("KNN_NONFINITE_QUERY_POINTS")
         ref_id = id(reference_points)
@@ -246,6 +252,13 @@ def gpu_knn(
             dists_np = dists_np[:, None]
             idxs_np = idxs_np[:, None]
         if query_indices is not None and count:
+            # The preflight torch.equal check can race a tensor write when
+            # reference and query arrays are separate. The authoritative
+            # coordinate check must use the *actual frozen KDTree coordinates*
+            # and the *frozen query coordinates* used for this operation.
+            frozen_indices = query_indices.detach().cpu().numpy()
+            if not np.array_equal(pts_np, tree.data[frozen_indices]):
+                raise ValueError("KNN_QUERY_INDICES_COORDINATE_MISMATCH")
             # cKDTree may choose another identical-coordinate vertex when
             # duplicate scan points tie at distance zero. With an explicit
             # validated self-map, identity must take priority (even for k=1).
