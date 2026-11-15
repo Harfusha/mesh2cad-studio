@@ -279,16 +279,26 @@ def _compute_rle(indices: np.ndarray) -> tuple[list[list[int]], int]:
 
 
 def _project_vertices(points, projection, rotation, translation):
+    """Project vertices with bounded temporary arrays and conservative clipping.
+
+    One scan can contain millions of vertices even with comparatively few
+    triangles. Previously this function allocated full-scene camera,
+    homogeneous and projection arrays before ROI/near-plane checks.
+    """
     count = len(points)
     uv = np.full((count, 2), np.nan, dtype=np.float64)
-    camera = (rotation @ points.T).T + translation
-    projected = (projection @ np.column_stack((points, np.ones(count))).T).T
-    denominator = projected[:, 2]
-    good = (np.isfinite(camera).all(axis=1) & np.isfinite(projected).all(axis=1)
-            & (camera[:, 2] > 1e-9) & (np.abs(denominator) > 1e-12))
-    rows = np.flatnonzero(good)
-    if len(rows):
-        uv[rows] = projected[rows, :2] / denominator[rows, None]
+    for start in range(0, count, _FACE_CHUNK_SIZE):
+        stop = min(start + _FACE_CHUNK_SIZE, count)
+        chunk = points[start:stop]
+        camera = (rotation @ chunk.T).T + translation
+        homogeneous = np.column_stack((chunk, np.ones(len(chunk))))
+        projected = (projection @ homogeneous.T).T
+        denominator = projected[:, 2]
+        good = (np.isfinite(camera).all(axis=1) & np.isfinite(projected).all(axis=1)
+                & (camera[:, 2] > 1e-9) & (np.abs(denominator) > 1e-12))
+        rows = np.flatnonzero(good)
+        if len(rows):
+            uv[start + rows] = projected[rows, :2] / denominator[rows, None]
     return uv
 
 
