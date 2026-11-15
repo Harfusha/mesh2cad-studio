@@ -756,3 +756,53 @@ def test_audit13_region_projection_checks_revision_after_file_verification(tmp_p
             confirmed_pose_workflow_id=approved["workflow_id"],
         )
     assert calls == 2
+
+
+def test_audit17_repeated_vertex_face_is_uncertain_not_observed_surface():
+    """A face with two identical indices has zero area in the photo."""
+    verts = np.array([
+        [.9, 1.0, 2.0], [1.1, 1.0, 2.0],
+    ], dtype=np.float64)
+    result = propose_photo_region_projection(
+        verts, np.array([[0, 1, 1]], dtype=np.int64),
+        [_annotation()], _pose(), image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "READY_FOR_REVIEW"
+    region = result["regions"][0]
+    assert region["visible_face_indices"] == []
+    assert region["occluded_face_indices"] == []
+    assert region["ambiguous_face_indices"] == [0]
+    assert region["degenerate_projected_face_uncertain"] == 1
+    assert result["degenerate_projected_face_count"] == 1
+    assert result["geometry_changed"] is False
+
+
+def test_audit17_edge_on_face_is_uncertain_despite_nonzero_world_area():
+    """A genuine 3D triangle can project into a single line from the camera."""
+    verts = np.array([
+        [1., .9, 2.], [2., 2., 4.], [1.5, 1.65, 3.],
+    ])
+    assert np.linalg.norm(np.cross(verts[1]-verts[0], verts[2]-verts[0])) > .01
+    result = propose_photo_region_projection(
+        verts, np.array([[0, 1, 2]], dtype=np.int64),
+        [_annotation()], _pose(), image_width=1000, image_height=1000,
+    )
+    region = result["regions"][0]
+    assert region["visible_face_indices"] == []
+    assert region["ambiguous_face_indices"] == [0]
+    assert region["degenerate_projected_face_uncertain"] == 1
+
+
+def test_audit17_thin_but_nonzero_projected_face_is_still_observable():
+    """Avoid silently discarding real thin features through area thresholding."""
+    verts = np.array([
+        [.9, 1., 2.], [1.1, 1., 2.], [1., 1.0000002, 2.],
+    ])
+    result = propose_photo_region_projection(
+        verts, np.array([[0, 1, 2]], dtype=np.int64),
+        [_annotation()], _pose(), image_width=1000, image_height=1000,
+    )
+    region = result["regions"][0]
+    assert region["visible_face_indices"] == [0]
+    assert region["ambiguous_face_indices"] == []
+    assert result["degenerate_projected_face_count"] == 0
