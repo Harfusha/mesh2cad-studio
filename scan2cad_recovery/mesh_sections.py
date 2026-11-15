@@ -89,10 +89,15 @@ def _project_segments(segments, origin, first_axis, second_axis):
 
 def _sample_segments(segments, spacing_mm, max_samples):
     lengths = np.linalg.norm(segments[:, 1] - segments[:, 0], axis=1)
-    intervals = np.maximum(1, np.ceil(lengths / spacing_mm).astype(np.int64))
-    sample_count = int(np.sum(intervals + 1))
-    if sample_count > max_samples:
+    # Guard BEFORE converting to int64: tiny spacings can overflow or turn
+    # infinity into a negative integer, silently defeating the sample budget.
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        raw_intervals = np.maximum(1.0, np.ceil(lengths / spacing_mm))
+    if (not np.isfinite(raw_intervals).all()
+            or np.any(raw_intervals > max_samples)
+            or float(np.sum(raw_intervals + 1.0)) > max_samples):
         return None
+    intervals = raw_intervals.astype(np.int64)
     samples = [
         segments[index, 0] + np.linspace(0.0, 1.0, int(count) + 1)[:, None]
         * (segments[index, 1] - segments[index, 0])
@@ -120,7 +125,9 @@ def _sampled_distances(points, segments, max_pair_evaluations):
     starts = segments[:, 0]
     ends = segments[:, 1]
     directions = ends - starts
-    squared_lengths = np.maximum(np.einsum("ij,ij->i", directions, directions), 1e-18)
+    # Degenerate segments are points, but *nonzero* microscopic segments must
+    # remain segments. Arbitrarily clamping squared lengths breaks exactness.
+    squared_lengths = np.einsum("ij,ij->i", directions, directions)
     segment_mins = np.minimum(starts, ends)
     segment_maxs = np.maximum(starts, ends)
     midpoints = (starts + ends) * 0.5
@@ -167,8 +174,13 @@ def _sampled_distances(points, segments, max_pair_evaluations):
                 if evaluated_pairs > max_pair_evaluations:
                     return None
                 offsets = point - starts[ids]
+                projected_lengths = np.einsum("ij,ij->i", offsets, directions[ids])
                 projections = np.clip(
-                    np.einsum("ij,ij->i", offsets, directions[ids]) / squared_lengths[ids],
+                    np.divide(
+                        projected_lengths, squared_lengths[ids],
+                        out=np.zeros(len(ids), dtype=np.float64),
+                        where=squared_lengths[ids] > 0,
+                    ),
                     0.0, 1.0,
                 )
                 closest = starts[ids] + projections[:, None] * directions[ids]
