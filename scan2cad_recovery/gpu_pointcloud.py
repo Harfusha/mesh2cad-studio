@@ -318,7 +318,7 @@ def gpu_knn(
     # more than the pairwise-distance cap (e.g. 4,096×4,096). Adapt the two
     # steps to the cap rather than failing in the inner distance kernel.
     # The final output itself has a separate N×k resource ceiling above.
-    effective_query_chunk = min(query_chunk_size, MAX_PAIRWISE_DISTANCE_ELEMENTS)
+    effective_query_chunk = min(query_chunk_size, max(1, count), MAX_PAIRWISE_DISTANCE_ELEMENTS)
     effective_reference_chunk = min(
         reference_chunk_size,
         max(1, MAX_PAIRWISE_DISTANCE_ELEMENTS // effective_query_chunk),
