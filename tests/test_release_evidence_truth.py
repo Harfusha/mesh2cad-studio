@@ -97,3 +97,37 @@ def test_s2c_415_nonblocking_stream_reader():
     line = reader.readline(timeout=0.2)
     assert line is None, "LineReader must return None on timeout rather than blocking indefinitely"
     reader.stop()
+
+
+def test_audit5_v1_or_incomplete_offline_receipt_is_not_release_evidence():
+    from scan2cad_recovery.release_gate import _is_offline_cad_verified
+    valid = {
+        "schema_version": 2, "status": "PASS", "workflow_level": "OFFLINE_CAD_E2E",
+        "workflow_passed": True, "e2e_cad_passed": True,
+        "loopback_only": True, "external_network_connections": 0,
+    }
+    assert _is_offline_cad_verified(valid)
+    for field in valid:
+        corrupted = dict(valid)
+        corrupted.pop(field)
+        assert not _is_offline_cad_verified(corrupted), field
+    stale = dict(valid, schema_version=1)
+    assert not _is_offline_cad_verified(stale)
+    smoke = dict(valid, workflow_level="BACKEND_STARTUP_SMOKE")
+    assert not _is_offline_cad_verified(smoke)
+
+
+def test_audit5_unidentified_build_does_not_have_invented_sha(tmp_path, monkeypatch):
+    from scan2cad_recovery.release_manifest import get_build_sha
+    monkeypatch.delenv("SCAN2CAD_BUILD_SHA", raising=False)
+    assert get_build_sha(tmp_path) is None
+
+
+def test_audit5_installer_digest_recomputed_even_if_neighbor_is_forged(tmp_path, monkeypatch):
+    from scan2cad_recovery.release_manifest import get_installer_sha256
+    path = tmp_path / "src-tauri/target/release/bundle/nsis/Scan2CAD Studio_1.0.0_x64-setup.exe"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"real installer bytes")
+    path.with_name(path.name + ".sha256").write_text("a" * 64, encoding="utf-8")
+    monkeypatch.delenv("SCAN2CAD_INSTALLER_SHA256", raising=False)
+    assert get_installer_sha256(tmp_path) == hashlib.sha256(b"real installer bytes").hexdigest()
