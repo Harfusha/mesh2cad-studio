@@ -1,5 +1,8 @@
 # Scan2CAD Studio — Audit 14: kNN self-identity and numerical consistency
 
+**Newer continuation:** [AUDIT15_AGENT_REMAINING.md](./AUDIT15_AGENT_REMAINING.md) adds immutable query/index snapshots, dense-output limits, adaptive tiles and cross-backend numerical regressions. Read audit 15 before assigning further tasks.
+
+
 **Date:** 2026-11-15  
 **Audit 13 baseline:** `27c4e8f9cb90efaa8c7e3d61dfc6149db854162c`.  
 **Source changes:** `0a3308a34e9a3b3217ba56d38000833159f8fc87`, `7c9b9f69bfb91e769ae75d86e39da1fded3bfa2f`, `9c740ecb898808e326efb1965391065cdf96574b`.  
