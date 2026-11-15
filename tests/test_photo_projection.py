@@ -542,3 +542,42 @@ def test_audit8_approved_pose_found_after_128_unrelated_confirmations(tmp_path, 
     )
     assert recovered["status"] == "PHOTO_POSE_CONFIRMED"
     assert recovered["workflow_id"] == approved["workflow_id"]
+
+
+def test_audit10_pose_approval_autodiscovers_bound_source_on_reload(tmp_path, monkeypatch):
+    from scan2cad_recovery.photo_pose_review import active_photo_pose_confirmation
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
+    approved = _approve_fixture_pose(
+        monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, rev)
+    # Frontend reload has no selected asset yet. The backend may reveal only
+    # a receipt that survives the source/revision/hash verification.
+    recovered = active_photo_pose_confirmation(
+        store, pid, photo_id, expected_revision=approved["revision"])
+    assert recovered["status"] == "PHOTO_POSE_CONFIRMED"
+    assert recovered["asset_id"] == asset_id
+    assert recovered["registration_workflow_id"] is None
+    assert recovered["workflow_id"] == approved["workflow_id"]
+
+    # Explicitly selecting another scan must never return the old approval.
+    wrong_source = active_photo_pose_confirmation(
+        store, pid, photo_id, expected_revision=approved["revision"],
+        asset_id="asset-" + "d" * 24)
+    assert wrong_source["status"] == "NOT_CONFIRMED"
+
+
+def test_audit10_rest_pose_autodiscovery_verifies_source_binding(tmp_path, monkeypatch):
+    store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
+    approved = _approve_fixture_pose(
+        monkeypatch, store, pid, photo_id, asset_id, asset_sha, photo_sha, rev)
+    app = create_app(tmp_path, token="P" * 48)
+    with TestClient(
+        app, base_url="http://127.0.0.1",
+        headers={"Authorization": "Bearer " + "P" * 48},
+    ) as client:
+        response = client.get(
+            f"/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirmed",
+            params={"expected_revision": approved["revision"]},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["asset_id"] == asset_id
+        assert response.json()["workflow_id"] == approved["workflow_id"]
