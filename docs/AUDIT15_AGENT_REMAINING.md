@@ -1,5 +1,8 @@
 # Scan2CAD Studio — Audit 15: safe kNN snapshots, output limits and adaptive tiling
 
+**Newest continuation:** [AUDIT16_AGENT_REMAINING.md](./AUDIT16_AGENT_REMAINING.md) hardens clean-SHA Windows CI evidence, creates a traceable Actions blocker and moves kNN resource refusal ahead of expensive index validation. Read audit 16 before continuing.
+
+
 Date: 2026-11-15
 Base SHA: `093ee6d31ad5ef767e60582309c4315b11102d8d` (audit 14)
 Status: **IMPLEMENTED_UNVERIFIED** (full project pytest, Windows installer, and CI logs remain unavailable)
