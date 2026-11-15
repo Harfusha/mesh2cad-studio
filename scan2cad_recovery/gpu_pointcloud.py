@@ -12,6 +12,10 @@ from .world_transform import WorldTransform
 MAX_PAIRWISE_DISTANCE_ELEMENTS = 8_388_608
 
 def get_torch_device() -> torch.device:
+    # Respect the same administrative CPU-only policy as the GPU scheduler.
+    from .gpu_scheduler import GPUScheduler
+    if GPUScheduler.is_cpu_forced():
+        return torch.device("cpu")
     return torch.device("cuda" if cuda_is_usable(torch) else "cpu")
 
 
