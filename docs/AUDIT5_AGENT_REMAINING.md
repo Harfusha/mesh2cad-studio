@@ -24,6 +24,7 @@ This document describes work **remaining after direct commits to `master`**, not
 ## Audit 6 follow-up (2026-11-15) — direct GitHub changes, NOT YET VERIFIED IN CI
 
 - S2C-503 / photo pose: new `scan2cad_recovery/photo_pose_review.py` persists a hash-bound, one-revision user-approval workflow. REST `POST /api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirm`, MCP `project_confirm_photo_camera_pose`, and GUI button are connected. `propose_project_photo_regions` now requires `confirmed_pose_workflow_id` and recalculates/rechecks source binding before read-only projection. New regression tests cover review hash, stale revision and REST/MCP paths. **Implementation present; full browser/Windows/physical test unverified.**
+- S2C-506/507/508 / GPU: `GPUScheduler.lease_vram` now establishes a context-local admitted backend, which `gpu_pointcloud.get_torch_device()` reads; the actual `smart_gpu_reconstruct` REST path now holds a lease during `SmartGPUEngine.process_and_reconstruct()` and records admitted backend where the engine exposes execution metadata. Multithread and exception release tests added. Still not cross-process or external llama.cpp coordination.
 - S2C-515 (partial): photo ROI detection now includes triangle-polygon intersection after bounding-box filtering, handling crossing triangles and collinear boundaries. Depth visibility still uses a **coarse centroid grid** and is not an exact raster visibility solver.
 - Keep future S2C-503 tasks scoped to integrated real UI browser E2E, durable UX across navigation/reload, source-binding security adversarial tests and optional immutable pose serialization, not reimplementation of the already delivered API.
 - Do not count a purely synthetic imported scan or papered-over failing test as evidence that the real 3D scanner + photo workflow works.
@@ -34,7 +35,7 @@ This document describes work **remaining after direct commits to `master`**, not
 2. **Photo pose integration validation:** persist/confirm path now implemented in REST/MCP/UI; run full browser and Windows E2E, verify hash/revision binding with real annotated photo and multiple registered scans, and ensure approval remains visible after navigation/reload. Keep `user_confirmed` fail-closed.
 3. **Exact geometric metrology:** run BVH random/adversarial oracle, degenerate and zero-length segments, rotation/translation invariance and 10k×500 performance without sacrificing exactness.
 4. **Windows E2E:** run actual NSIS/Tauri/WebView2 and frozen sidecar with a representative scan. Verify import -> calibration -> reconstruction -> candidate review -> valid closed-solid STEP download and independent readback, alongside OPEN_SURFACE negative case. Correct real defects encountered.
-5. **GPU:** validate and stress cKDTree invalidation and concurrent leases. Extend advisory in-process VRAM accounting to cross-process workers and external AI runtimes or explicitly downgrade capability status.
+5. **GPU:** core smart reconstruction now uses a context-local in-process lease and CPU fallback; validate hardware execution and multithread stability. Extend admission to cross-process workers and external AI runtimes or explicitly downgrade capability status. Add GPU-specific runtime probes on target Windows/NVIDIA machine.
 
 ## P1 — essential production closure
 
