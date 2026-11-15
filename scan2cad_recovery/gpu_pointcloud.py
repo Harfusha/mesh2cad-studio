@@ -158,6 +158,11 @@ def gpu_knn(
             if not np.isfinite(source_snapshot).all():
                 raise ValueError("KNN_NONFINITE_REFERENCE_POINTS")
             content_sha256 = hashlib.sha256(source_snapshot.tobytes()).digest()
+            if reference_points is points:
+                # Self-kNN must query exactly the same frozen points that
+                # backed the content hash and the tree, even if an external
+                # writer mutates the source tensor immediately afterward.
+                pts_np = source_snapshot
         cache_key = (
             ref_id, ref_ptr, reference_count, tuple(reference_points.shape),
             str(reference_points.dtype), str(reference_points.device),
