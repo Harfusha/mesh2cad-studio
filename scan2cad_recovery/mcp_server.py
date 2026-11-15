@@ -621,6 +621,28 @@ def project_estimate_photo_camera_pose(
 
 
 @mcp.tool()
+def project_get_confirmed_photo_camera_pose(
+    project_id: str, photo_id: str, expected_revision: int,
+    asset_id: str | None = None, registration_workflow_id: str | None = None,
+) -> dict:
+    """Return a confirmed photo pose for the current revision; never trust cached IDs."""
+    from .photo_pose_review import active_photo_pose_confirmation
+    try:
+        return active_photo_pose_confirmation(
+            get_store(),project_id,photo_id,expected_revision=expected_revision,
+            asset_id=asset_id,registration_workflow_id=registration_workflow_id,
+        )
+    except Conflict as exc:
+        return {"status": "CONFLICT", "error": str(exc), "geometry_changed": False}
+    except KeyError as exc:
+        return {"status": "NOT_FOUND", "error": str(exc).strip("'"), "geometry_changed": False}
+    except ValueError as exc:
+        return {"status": "REFUSED", "error": str(exc), "geometry_changed": False}
+    except Corrupt as exc:
+        return {"status": "CONFLICT", "error": str(exc), "geometry_changed": False}
+
+
+@mcp.tool()
 def project_confirm_photo_camera_pose(
     project_id: str, photo_id: str, expected_revision: int,
     pose_review_sha256: str, user_confirmed: bool,
