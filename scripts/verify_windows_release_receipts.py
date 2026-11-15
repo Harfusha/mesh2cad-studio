@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import threading
+import tempfile
+import atexit
 import time
 import urllib.request
 import urllib.error
@@ -138,121 +140,126 @@ def verify_desktop_binary_lifecycle(studio_exe: Path) -> dict:
 
 
 def execute_offline_cad_workflow(port: int, session_token: str) -> tuple[bool, dict]:
-    """Execute complete offline scan-to-CAD roundtrip without network access (§S2C-403)."""
+    """Exercise *real* REST routes, with no invented endpoints or false success.
+
+    Uses a synthetic closed cube purely to test plumbing; its result is never
+    counted as independent physical metrology or formal certification.
+    """
+    base = f"http://127.0.0.1:{port}/api/v1/projects"
     headers = {
         "Authorization": f"Bearer {session_token}",
         "Content-Type": "application/json",
         "User-Agent": "Scan2CAD-Release-Verify",
     }
-    base = f"http://127.0.0.1:{port}"
-    details = {}
+    details = {"dataset_class": "SYNTHETIC_TEST_FIXTURE", "workflow": []}
+
+    def json_request(url: str, body: dict | None, timeout: float = 30.0):
+        request = urllib.request.Request(
+            url, data=json.dumps(body).encode("utf-8") if body is not None else None,
+            headers=headers, method="POST" if body is not None else "GET",
+        )
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
 
     try:
-        # 1. Create project
-        create_req = urllib.request.Request(
-            f"{base}/api/v1/projects",
-            data=json.dumps({"name": "OfflineVerificationProject"}).encode(),
-            headers=headers,
+        project = json_request(base, {"name": "Synthetic Offline Acceptance"})
+        pid = project["id"]
+        revision = project["revision"]
+        details["workflow"].append("CREATE_PROJECT")
+
+        # Closed cuboid, 8 vertices, 12 triangles; not a physical scan.
+        vertices = [
+            (0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0),
+            (0, 0, 4), (10, 0, 4), (10, 10, 4), (0, 10, 4),
+        ]
+        triangles = [
+            (0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7),
+            (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5),
+            (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7),
+        ]
+        lines = [
+            "ply", "format ascii 1.0", "comment synthetic acceptance fixture",
+            "element vertex 8", "property float x", "property float y",
+            "property float z", "element face 12",
+            "property list uchar int vertex_indices", "end_header",
+        ]
+        lines.extend(" ".join(str(value) for value in point) for point in vertices)
+        lines.extend("3 " + " ".join(str(index) for index in face) for face in triangles)
+        scan_bytes = ("\\n".join(lines) + "\\n").encode("ascii")
+        upload = urllib.request.Request(
+            f"{base}/{pid}/upload?expected_revision={revision}&filename=acceptance.ply",
+            data=scan_bytes,
+            headers={
+                "Authorization": f"Bearer {session_token}",
+                "Content-Type": "application/octet-stream",
+                "User-Agent": "Scan2CAD-Release-Verify",
+            },
             method="POST",
         )
-        with urllib.request.urlopen(create_req, timeout=10.0) as resp:
-            proj = json.loads(resp.read().decode())
-            project_id = proj.get("id")
-        details["project_id"] = project_id
-        if not project_id:
-            return False, {"error": "PROJECT_CREATION_FAILED"}
+        with urllib.request.urlopen(upload, timeout=20.0) as response:
+            asset = json.loads(response.read().decode("utf-8"))
+        aid = asset["asset_id"]
+        revision = asset["revision"]
+        details["workflow"].append("UPLOAD_SYNTHETIC_SCAN")
 
-        # 2. Upload asset
-        ply_content = (
-            "ply\n"
-            "format ascii 1.0\n"
-            "element vertex 4\n"
-            "property float x\n"
-            "property float y\n"
-            "property float z\n"
-            "element face 2\n"
-            "property list uchar int vertex_indices\n"
-            "end_header\n"
-            "0 0 0\n"
-            "10 0 0\n"
-            "10 10 0\n"
-            "0 10 0\n"
-            "3 0 1 2\n"
-            "3 0 2 3\n"
-        ).encode("utf-8")
-        boundary = "----Scan2CadFormBoundaryXyz"
-        body = (
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="file"; filename="sample.ply"\r\n'
-            f"Content-Type: application/octet-stream\r\n\r\n"
-        ).encode("utf-8") + ply_content + f"\r\n--{boundary}--\r\n".encode("utf-8")
-
-        upload_headers = {
-            "Authorization": f"Bearer {session_token}",
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
-            "User-Agent": "Scan2CAD-Release-Verify",
-        }
-        asset_req = urllib.request.Request(
-            f"{base}/api/v1/projects/{project_id}/assets",
-            data=body,
-            headers=upload_headers,
-            method="POST",
+        calibration = json_request(
+            f"{base}/{pid}/calibrate",
+            {
+                "expected_revision": revision, "asset_id": aid,
+                "scale_mm_per_source_unit": 1.0,
+                "reference_id": "SYNTHETIC_RELEASE_FIXTURE_MM",
+                "source_coordinate_unit": "mm", "user_confirmed": True,
+            },
         )
-        with urllib.request.urlopen(asset_req, timeout=10.0) as resp:
-            asset = json.loads(resp.read().decode())
-            asset_id = asset.get("asset_id") or asset.get("id")
-        details["asset_id"] = asset_id
+        revision = calibration["revision"]
+        details["workflow"].append("CALIBRATE_SYNTHETIC_SCAN")
 
-        # 3. Create candidate
-        cand_req = urllib.request.Request(
-            f"{base}/api/v1/projects/{project_id}/candidates",
-            data=json.dumps({"source_asset_id": asset_id, "kind": "mesh_plate"}).encode(),
-            headers=headers,
-            method="POST",
+        cad = json_request(
+            f"{base}/{pid}/smart-gpu/reconstruct",
+            {
+                "expected_revision": revision, "asset_id": aid,
+                "user_confirmed": True, "enable_design_intent": False,
+            },
+            timeout=120.0,
         )
-        with urllib.request.urlopen(cand_req, timeout=10.0) as resp:
-            cand = json.loads(resp.read().decode())
-            candidate_id = cand.get("candidate_id") or cand.get("id")
-        details["candidate_id"] = candidate_id
+        cid = cad.get("candidate_id")
+        if not cid:
+            return False, {"error": "CAD_CANDIDATE_NOT_CREATED", "details": details}
+        details["workflow"].append("RECONSTRUCT_CAD_CANDIDATE")
+        details["candidate_id"] = cid
+        details["validation_status"] = cad.get("validation", {}).get("status")
 
-        # 4. Confirm candidate change
-        if candidate_id:
-            confirm_req = urllib.request.Request(
-                f"{base}/api/v1/projects/{project_id}/candidates/{candidate_id}/confirm",
-                data=json.dumps({"approved": True}).encode(),
-                headers=headers,
-                method="POST",
-            )
-            with urllib.request.urlopen(confirm_req, timeout=10.0) as resp:
-                details["confirm_status"] = resp.status
+        artifacts = cad.get("artifacts") or {}
+        step_artifact = artifacts.get("model.step") or {}
+        step_id = step_artifact.get("id")
+        if not step_id:
+            return False, {"error": "STEP_ARTIFACT_MISSING", "details": details}
 
-        # 5. Export STEP
-        export_req = urllib.request.Request(
-            f"{base}/api/v1/projects/{project_id}/exports",
-            data=json.dumps({"candidate_id": candidate_id, "format": "step"}).encode(),
-            headers=headers,
-            method="POST",
+        download_req = urllib.request.Request(
+            f"{base}/{pid}/artifacts/{step_id}",
+            headers={"Authorization": f"Bearer {session_token}",
+                     "User-Agent": "Scan2CAD-Release-Verify"},
         )
-        with urllib.request.urlopen(export_req, timeout=15.0) as resp:
-            export_data = json.loads(resp.read().decode())
-            export_id = export_data.get("export_id") or export_data.get("id")
-        details["export_id"] = export_id
+        with urllib.request.urlopen(download_req, timeout=30.0) as response:
+            step_bytes = response.read()
+            expected_sha = response.headers.get("X-Content-SHA256")
+        if expected_sha and hashlib.sha256(step_bytes).hexdigest() != expected_sha:
+            return False, {"error": "STEP_HASH_MISMATCH", "details": details}
 
-        # 6. Readback/download STEP and assert ISO-10303-21 header
-        if export_id:
-            download_req = urllib.request.Request(
-                f"{base}/api/v1/projects/{project_id}/exports/{export_id}/download",
-                headers={"Authorization": f"Bearer {session_token}", "User-Agent": "Scan2CAD-Release-Verify"},
-            )
-            with urllib.request.urlopen(download_req, timeout=10.0) as resp:
-                step_bytes = resp.read()
-                details["step_bytes_len"] = len(step_bytes)
-                if b"ISO-10303-21" not in step_bytes:
-                    return False, {"error": "INVALID_STEP_HEADER", "details": details}
-
+        # Only an actual OCC-parsed closed solid qualifies for this full
+        # synthetic CAD E2E; an OPEN_SURFACE preview is not equivalent.
+        from scan2cad_recovery.services.cad_service import CadService
+        valid, reason = CadService(None).validate_step_bytes(step_bytes)
+        details["step_sha256"] = hashlib.sha256(step_bytes).hexdigest()
+        details["step_size_bytes"] = len(step_bytes)
+        details["step_validation"] = reason
+        if not valid:
+            return False, {"error": "CAD_STEP_ROUNDTRIP_FAILED", "details": details}
+        details["workflow"].append("DOWNLOAD_AND_VALIDATE_CLOSED_STEP")
         details["offline_e2e_complete"] = True
         return True, details
     except Exception as exc:
+        details["exception_type"] = type(exc).__name__
         details["exception"] = str(exc)
         return False, details
 
@@ -293,11 +300,16 @@ def main():
     session_token = "release-acceptance-offline-token-xyz123"
     print("[2/3] Launching backend server with non-blocking watchdog...")
 
+    # Never test against a user's persistent projects or put auth tokens on
+    # the process command line.
+    verification_workspace = Path(tempfile.mkdtemp(prefix="scan2cad-release-verify-"))
+    atexit.register(lambda: shutil.rmtree(verification_workspace, ignore_errors=True))
     proc = subprocess.Popen(
-        [str(server_exe), "--port", "0", "--token", session_token],
+        [str(server_exe), "--port", "0", "--data-dir", str(verification_workspace)],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        env={**os.environ, "SCAN2CAD_SESSION_TOKEN": session_token},
     )
 
     port = None
