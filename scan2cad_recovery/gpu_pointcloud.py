@@ -2,6 +2,7 @@
 from __future__ import annotations
 import math
 import numbers
+import weakref
 from typing import Tuple, Optional
 import numpy as np
 import torch
@@ -49,7 +50,11 @@ def gpu_pairwise_dist(x: torch.Tensor, y: torch.Tensor, chunk_cols: int = 2048) 
     return torch.cat(dists, dim=1)
 
 
-_TREE_CACHE: dict[tuple, tuple[object, int]] = {}
+# Explicit opt-in only: cached trees assume the caller does not mutate via
+# unsafe tensor.data/storage APIs. Normal and auto kNN requests always rebuild.
+_TREE_CACHE: dict[tuple, tuple[object, int, object, int]] = {}
+_TREE_CACHE_MAX_BYTES = 256 * 1024 * 1024
+
 
 
 def clear_tree_cache() -> None:
@@ -95,9 +100,13 @@ def gpu_knn(
     count = len(points)
     reference_count = len(reference_points)
 
+    if algorithm not in ("auto", "kdtree", "kdtree_cached", "tiled"):
+        raise ValueError("UNSUPPORTED_KNN_ALGORITHM")
     use_kdtree = algorithm in ("kdtree", "kdtree_cached") or (
         algorithm == "auto" and (count * reference_count > max_tiled_comparisons)
     )
+    # Never cache mutable inputs implicitly, even if use_tree_cache=True.
+    cache_enabled = use_tree_cache and algorithm == "kdtree_cached"
     is_cuda = points.is_cuda
     device_to_host_bytes = 0
     host_to_device_bytes = 0
@@ -113,24 +122,42 @@ def gpu_knn(
 
         ref_id = id(reference_points)
         ref_ptr = reference_points.data_ptr() if hasattr(reference_points, "data_ptr") else None
-        cache_key = (ref_id, ref_ptr, reference_count)
+        cache_key = (
+            ref_id, ref_ptr, reference_count, tuple(reference_points.shape),
+            str(reference_points.dtype), str(reference_points.device),
+            int(reference_points._version),
+        )
 
         tree = None
         cache_hit = False
-        if use_tree_cache and cache_key in _TREE_CACHE:
-            tree = _TREE_CACHE[cache_key][0]
+        cached = _TREE_CACHE.get(cache_key) if cache_enabled else None
+        if cached is not None and cached[2]() is reference_points:
+            tree = cached[0]
             cache_hit = True
         else:
             if is_cuda:
-                device_to_host_bytes += reference_points.element_size() * reference_points.numel()
-                ref_np = reference_points.detach().cpu().numpy()
+                if reference_points is points:
+                    ref_np = pts_np
+                else:
+                    device_to_host_bytes += reference_points.element_size() * reference_points.numel()
+                    ref_np = reference_points.detach().cpu().numpy()
             else:
                 ref_np = reference_points.detach().numpy()
             tree = cKDTree(ref_np)
-            if use_tree_cache:
-                if len(_TREE_CACHE) >= 8:
+            if cache_enabled:
+                # Drop stale versions for the same mutable tensor immediately.
+                for key, value in list(_TREE_CACHE.items()):
+                    if key[0] == ref_id or value[2]() is None:
+                        _TREE_CACHE.pop(key, None)
+                memory_bytes = int(ref_np.nbytes * 3 + reference_count * 64)
+                if memory_bytes <= _TREE_CACHE_MAX_BYTES:
+                    _TREE_CACHE[cache_key] = (
+                        tree, reference_count, weakref.ref(reference_points), memory_bytes,
+                    )
+                while len(_TREE_CACHE) > 8 or sum(
+                    value[3] for value in _TREE_CACHE.values()
+                ) > _TREE_CACHE_MAX_BYTES:
                     _TREE_CACHE.pop(next(iter(_TREE_CACHE)))
-                _TREE_CACHE[cache_key] = (tree, reference_count)
 
         dists_np, idxs_np = tree.query(pts_np, k=k)
         if k == 1:
@@ -149,6 +176,8 @@ def gpu_knn(
             stats["device_to_host_bytes"] = device_to_host_bytes
             stats["host_to_device_bytes"] = host_to_device_bytes
             stats["exact_matches_verified"] = True
+            stats["verified_against_oracle"] = False
+            stats["tree_cache_bytes_estimated"] = sum(value[3] for value in _TREE_CACHE.values())
 
         return out_dists, out_idxs
 
