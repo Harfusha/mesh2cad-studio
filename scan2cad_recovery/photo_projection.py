@@ -13,6 +13,7 @@ _MAX_ANNOTATIONS = 64
 _MAX_FACES = 2_000_000
 _MAX_IMAGE_DIMENSION = 16_000
 _MAX_OUTPUT_FACES_PER_REGION = 10_000
+_MAX_OUTPUT_RLE_RUNS_PER_REGION = 10_000
 _FACE_CHUNK_SIZE = 100_000
 _DEPTH_TILE_PIXELS = 16
 
@@ -230,18 +231,29 @@ def _neighbor_grid(grid, *, operation):
     return result
 
 
-def _compute_rle(indices: np.ndarray) -> list[list[int]]:
+def _compute_rle(indices: np.ndarray) -> tuple[list[list[int]], int]:
+    """Bound the JSON mask, preserving the *full* run count for fail-closed use.
+
+    Even with a 10k visible_face_indices list cap, a checkerboard mask can
+    contain a million singleton RLE runs. Never serialize an unbounded list.
+    The caller must refuse the projection if total_runs exceeds this limit.
+    """
     if len(indices) == 0:
-        return []
+        return [], 0
     sorted_idx = np.sort(indices)
     diffs = np.diff(sorted_idx)
     break_points = np.flatnonzero(diffs > 1)
-    starts = np.insert(break_points + 1, 0, 0)
-    ends = np.append(break_points, len(sorted_idx) - 1)
-    runs = []
-    for s, e in zip(starts, ends):
-        runs.append([int(sorted_idx[s]), int(sorted_idx[e] - sorted_idx[s] + 1)])
-    return runs
+    total_runs = len(break_points) + 1
+    limited = min(total_runs, _MAX_OUTPUT_RLE_RUNS_PER_REGION)
+    starts = np.concatenate(([0], break_points[:limited - 1] + 1))
+    ends = np.concatenate((break_points[:limited - 1], [len(sorted_idx) - 1]))
+    # If truncated, the last retained run ends at the *next* breakpoint,
+    # never at the end of the full mask; the entire proposal will be refused.
+    if limited < total_runs:
+        ends[-1] = break_points[limited - 1]
+    lengths = sorted_idx[ends] - sorted_idx[starts] + 1
+    runs = np.stack((sorted_idx[starts], lengths), axis=1).tolist()
+    return runs, total_runs
 
 
 def _project_vertices(points, projection, rotation, translation):
@@ -507,7 +519,15 @@ def propose_photo_region_projection(
         ))
         hidden_indices = candidate_indices[~visible]
 
-        rle = _compute_rle(safe_indices)
+        rle, rle_total_runs = _compute_rle(safe_indices)
+        if rle_total_runs > _MAX_OUTPUT_RLE_RUNS_PER_REGION:
+            return {
+                "status": "PHOTO_MASK_RLE_LIMIT_EXCEEDED",
+                "regions": [], "unknown_regions": len(annotations),
+                "geometry_changed": False, "candidate_created": False,
+                "needs_user_confirmation": True,
+                "reason": "The face mask requires too many RLE runs for a bounded review response.",
+            }
         mask_digest = hashlib.sha256(np.asarray(safe_indices, dtype=np.int64).tobytes()).hexdigest()
         regions.append({
             "annotation_id": annotation.get("annotation_id"),
