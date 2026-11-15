@@ -7,6 +7,7 @@ and modular hooks for DirectML/ROCm/Metal backends.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import os
 import threading
 from typing import Generator, Literal
@@ -15,6 +16,9 @@ DeviceBackend = Literal["cpu", "cuda", "directml", "rocm", "metal"]
 
 _LOCK = threading.Lock()
 _ACTIVE_RESERVATIONS_MB = 0
+_TASK_BACKEND: contextvars.ContextVar[DeviceBackend | None] = contextvars.ContextVar(
+    "scan2cad_task_backend", default=None,
+)
 
 
 class GPUScheduler:
@@ -22,6 +26,11 @@ class GPUScheduler:
 
     def __init__(self, default_reservation_mb: int = 1024):
         self.default_reservation_mb = default_reservation_mb
+
+    @staticmethod
+    def task_backend() -> DeviceBackend | None:
+        """Backend admitted for the current async/thread-local task, if leased."""
+        return _TASK_BACKEND.get()
 
     @staticmethod
     def is_cpu_forced() -> bool:
@@ -124,9 +133,11 @@ class GPUScheduler:
             if not cls.is_cpu_forced() and available - _ACTIVE_RESERVATIONS_MB >= required_vram_mb:
                 _ACTIVE_RESERVATIONS_MB += required_vram_mb
                 backend = "cuda"
+        token = _TASK_BACKEND.set(backend)
         try:
             yield backend
         finally:
+            _TASK_BACKEND.reset(token)
             if backend == "cuda":
                 with _LOCK:
                     _ACTIVE_RESERVATIONS_MB -= required_vram_mb
