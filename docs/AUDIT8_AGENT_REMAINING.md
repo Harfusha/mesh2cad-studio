@@ -4,6 +4,8 @@
 **Baseline:** `7db5da5d3887516464efb62dcb87024de75e0bd7` (audit 7).  
 **Evidence class:** **IMPLEMENTED_UNVERIFIED**. No complete green CI / installed Windows E2E has been observed.
 
+**Newer work:** [AUDIT9_AGENT_REMAINING.md](./AUDIT9_AGENT_REMAINING.md) covers cancellation-safe direct point-cloud distance calculations, vectorized and bounded-memory ROI processing, and immutable kNN cache hash/snapshot atomicity. These changes are source-implemented but still need complete CI and Windows release testing.
+
 This is a delta to [AUDIT5_AGENT_REMAINING.md](./AUDIT5_AGENT_REMAINING.md), not a replacement. Work directly against **the latest master HEAD**, not this file's baseline. Do not redo completed changes.
 
 ## Implemented in audit 8
