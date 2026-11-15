@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from pathlib import Path
 from pydantic import BaseModel, Field
 
@@ -39,11 +40,13 @@ class ScanService:
         reference_id: str,
         user_confirmed: bool,
     ) -> tuple[bool, str]:
-        if not user_confirmed:
+        if user_confirmed is not True:
             return False, "SCALE_USER_CONFIRMATION_REQUIRED"
-        if not (0.0 < scale <= 1e6):
+        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not math.isfinite(scale) or not (0.0 < scale <= 1e6):
             return False, "INVALID_SCALE"
-        ref = reference_id.strip() if reference_id else ""
+        if not isinstance(reference_id, str):
+            return False, "INVALID_REFERENCE_ID"
+        ref = reference_id.strip()
         if len(ref) < 3 or len(ref) > 160:
             return False, "INVALID_REFERENCE_ID"
         return True, "OK"
