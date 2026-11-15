@@ -120,7 +120,10 @@ def test_audit6_photo_roi_intersection_without_two_vertices_inside():
     result = propose_photo_region_projection(
         vertices, faces, [roi], pose, image_width=1000, image_height=1000)
     assert result["status"] == "READY_FOR_REVIEW"
-    assert result["regions"][0]["visible_face_indices"] == [0]
+    # A thin ROI crossing part of a triangle cannot certify visibility of the
+    # *entire* face. Preserve the observation as uncertain, not fully visible.
+    assert result["regions"][0]["visible_face_indices"] == []
+    assert result["regions"][0]["ambiguous_face_indices"] == [0]
     assert result["geometry_changed"] is False
 
 
@@ -308,3 +311,119 @@ def test_audit10_invalid_visibility_tolerances_fail_closed():
             tolerance=np.array([float("nan"), .0001]),
             vis_cells=np.array([10, 10]), points=vertices,
         )
+
+
+def test_audit12_projected_triangle_crosses_image_boundary_is_uncertain():
+    from scan2cad_recovery.photo_projection import propose_photo_region_projection
+    # Centroid and two vertices fall inside the image/ROI, third x is > 1.
+    vertices = np.array([
+        [0.8, 0.8, 2.0], [2.8, 0.8, 2.0], [1.2, 1.2, 2.0],
+    ], dtype=np.float64)
+    faces = np.array([[0, 1, 2]], dtype=np.int64)
+    pose = {
+        "status": "READY_FOR_REVIEW", "confidence": .95, "user_confirmed": True,
+        "projection_matrix": [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.]],
+        "rotation_world_to_camera": np.eye(3).tolist(),
+        "translation_world_to_camera_mm": [0., 0., 0.],
+    }
+    roi = {
+        "annotation_id": "partial-image", "region_type": "fixture",
+        "polygon": [{"x": x, "y": y} for x, y in [
+            (.2, .2), (.9, .2), (.9, .9), (.2, .9),
+        ]],
+    }
+    result = propose_photo_region_projection(
+        vertices, faces, [roi], pose, image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "READY_FOR_REVIEW"
+    region = result["regions"][0]
+    assert region["visible_face_indices"] == []
+    assert region["ambiguous_face_indices"] == [0]
+    assert region["partial_roi_or_image_face_uncertain"] == 1
+    assert region["roi_is_convex"] is True
+
+
+def test_audit12_roi_boundary_crossing_is_uncertain_even_when_centroid_inside():
+    from scan2cad_recovery.photo_projection import propose_photo_region_projection
+    vertices = np.array([
+        [.8, .8, 2.], [1.2, .8, 2.], [1., 1.8, 2.],
+    ], dtype=np.float64)
+    faces = np.array([[0, 1, 2]], dtype=np.int64)
+    pose = {
+        "status": "READY_FOR_REVIEW", "confidence": .9, "user_confirmed": True,
+        "projection_matrix": [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.]],
+        "rotation_world_to_camera": np.eye(3).tolist(),
+        "translation_world_to_camera_mm": [0., 0., 0.],
+    }
+    roi = {
+        "annotation_id": "partial-roi", "region_type": "fixture",
+        "polygon": [{"x": x, "y": y} for x, y in [
+            (.45, .4), (.6, .4), (.6, .7), (.45, .7),
+        ]],
+    }
+    result = propose_photo_region_projection(
+        vertices, faces, [roi], pose, image_width=1000, image_height=1000,
+    )
+    region = result["regions"][0]
+    assert region["visible_face_indices"] == []
+    assert region["ambiguous_face_indices"] == [0]
+
+
+def test_audit12_concave_polygon_vertices_inside_do_not_certify_whole_triangle():
+    from scan2cad_recovery.photo_projection import propose_photo_region_projection
+    # U-shaped polygon: all triangle vertices are in the arms/base,
+    # but its interior crosses the unannotated notch.
+    polygon = [
+        (.1,.1),(.9,.1),(.9,.9),(.7,.9),
+        (.7,.3),(.3,.3),(.3,.9),(.1,.9),
+    ]
+    vertices = np.array([
+        [.4, 1.6, 2.], [1.6, 1.6, 2.], [1.0, .4, 2.],
+    ])
+    pose = {
+        "status": "READY_FOR_REVIEW", "confidence": .9, "user_confirmed": True,
+        "projection_matrix": [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.]],
+        "rotation_world_to_camera": np.eye(3).tolist(),
+        "translation_world_to_camera_mm": [0., 0., 0.],
+    }
+    roi = {
+        "annotation_id": "concave-u", "region_type": "fixture",
+        "polygon": [{"x": x, "y": y} for x,y in polygon],
+    }
+    result = propose_photo_region_projection(
+        vertices, np.array([[0,1,2]]), [roi], pose,
+        image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "READY_FOR_REVIEW"
+    region = result["regions"][0]
+    assert region["roi_is_convex"] is False
+    assert region["visible_face_indices"] == []
+    assert region["ambiguous_face_indices"] == [0]
+
+
+def test_audit12_convex_roi_wholly_contains_triangle_remains_visible():
+    from scan2cad_recovery.photo_projection import propose_photo_region_projection
+    vertices = np.array([
+        [.9, .9, 2.], [1.1, .9, 2.], [1., 1.1, 2.],
+    ])
+    pose = {
+        "status": "READY_FOR_REVIEW", "confidence": .9, "user_confirmed": True,
+        "projection_matrix": [[1.,0.,0.,0.], [0.,1.,0.,0.], [0.,0.,1.,0.]],
+        "rotation_world_to_camera": np.eye(3).tolist(),
+        "translation_world_to_camera_mm": [0., 0., 0.],
+    }
+    roi = {
+        "annotation_id": "fully-inside", "region_type": "fixture",
+        "polygon": [{"x": x, "y": y} for x,y in [
+            (.4,.4),(.6,.4),(.6,.6),(.4,.6),
+        ]],
+    }
+    result = propose_photo_region_projection(
+        vertices, np.array([[0,1,2]]), [roi], pose,
+        image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "READY_FOR_REVIEW"
+    region = result["regions"][0]
+    assert region["visible_face_indices"] == [0]
+    assert region["ambiguous_face_indices"] == []
+    assert region["roi_is_convex"] is True
