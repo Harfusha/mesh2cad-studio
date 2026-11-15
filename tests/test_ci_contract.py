@@ -66,3 +66,19 @@ def test_ci_contract_deliberate_drift_failure():
     m_ci = re.search(r'version:\s*"([^"]+)"', fake_ci_old)
     assert m_py and m_ci
     assert m_py.group(1) != m_ci.group(1), "Deliberate drift must be detected"
+
+
+def test_audit6_ci_full_suite_must_not_use_testmon_test_selection():
+    import tomllib
+    config = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+    args = config["tool"]["pytest"]["ini_options"]["addopts"]
+    ci = CI_YML.read_text(encoding="utf-8")
+    assert "--testmon" not in args, "Opt-in only; developers may use --testmon locally"
+    assert "--no-testmon" in ci, "Release CI must explicitly disable test selection"
+
+
+def test_audit6_ci_release_gate_failure_not_ignored():
+    ci = CI_YML.read_text(encoding="utf-8")
+    assert "continue-on-error: true" not in ci
+    assert "--junitxml=" in ci
+    assert "if: always()" in ci
