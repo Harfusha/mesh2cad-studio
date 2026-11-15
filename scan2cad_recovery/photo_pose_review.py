@@ -187,10 +187,13 @@ def active_photo_pose_confirmation(
     """
     if type(expected_revision) is not int or expected_revision < 0:
         raise ValueError("INVALID_PROJECT_REVISION")
-    # A fixed LIMIT 128 on *all* project workflows can conceal a still-valid
-    # approval when many unrelated photo confirmations have been recorded.
-    # Walk a bounded-size cursor until the matching revision/photo is found.
+    # When the browser has not selected an asset yet, discover the *recorded*
+    # source binding of the only receipt valid at this project revision. A
+    # supplied binding is always matched exactly and cannot be substituted.
+    autodiscover = asset_id is None and registration_workflow_id is None
     matched_id = None
+    matched_asset_id = None
+    matched_registration_id = None
     with store.connect() as c:
         store.check(c, project_id, expected_revision)
         cursor = c.execute(
@@ -211,20 +214,26 @@ def active_photo_pose_confirmation(
                     continue
                 if (payload.get("photo_id") == photo_id
                         and payload.get("confirmed_revision") == expected_revision
-                        and payload.get("asset_id") == asset_id
-                        and payload.get("registration_workflow_id") == registration_workflow_id):
+                        and (autodiscover or (
+                            payload.get("asset_id") == asset_id
+                            and payload.get("registration_workflow_id") == registration_workflow_id
+                        ))):
                     matched_id = row["id"]
+                    matched_asset_id = payload.get("asset_id")
+                    matched_registration_id = payload.get("registration_workflow_id")
                     break
     if matched_id is not None:
         pose = confirmed_photo_pose(
             store, project_id, photo_id, expected_revision=expected_revision,
-            confirmed_pose_workflow_id=matched_id, asset_id=asset_id,
-            registration_workflow_id=registration_workflow_id,
+            confirmed_pose_workflow_id=matched_id, asset_id=matched_asset_id,
+            registration_workflow_id=matched_registration_id,
         )
         return {
             "status": "PHOTO_POSE_CONFIRMED",
             "workflow_id": matched_id,
             "project_revision": expected_revision,
+            "asset_id": matched_asset_id,
+            "registration_workflow_id": matched_registration_id,
             "pose": pose,
         }
     return {"status": "NOT_CONFIRMED", "project_revision": expected_revision}
