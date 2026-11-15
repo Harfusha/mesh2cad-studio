@@ -18,6 +18,7 @@ from .importers import file_sha256,load_scan,ScanError,MAX_BYTES,sampling_proven
 from .reference_photos import ReferencePhotoError, inspect_reference_photo
 from .candidate_comparison import annotate_candidate_geometry
 from .store import Store,Conflict,Corrupt,utc,sha,ident
+from .services.project_service import ProjectService
 from .scale_metadata import detect_declared_units_file, reference_is_estimated
 from .scale_transfer import SCAN_KINDS, confirmed_scan_scale_source
 from .frame_registration import rigid_matrix,registered_document,transform_points,RegistrationError,propose_automatic_frame
@@ -58,6 +59,7 @@ def _new_smart_gpu_engine():
 def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
     if len(token)<32:raise ValueError('SESSION_TOKEN_TOO_SHORT')
     store=Store(data_dir)
+    project_service=ProjectService(store)
     app=FastAPI(title='Scan2CAD Studio API',version='0.6.0')
 
     @app.middleware('http')
@@ -156,19 +158,15 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
         }
     @app.get('/api/v1/projects',dependencies=[Depends(auth)])
     def list_projects():
-        with store.connect() as c:return [dict(r) for r in c.execute('SELECT * FROM projects ORDER BY created_at')]
+        return project_service.list_projects()
     @app.post('/api/v1/projects',status_code=201,dependencies=[Depends(auth)])
     def create_project(body:ProjectCreate):
-        name=body.name.strip()
-        if not name:raise HTTPException(422,detail={'code':'EMPTY_PROJECT_NAME'})
-        pid=ident('project')
-        with store.transaction() as c:
-            c.execute('INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)',(pid,name,0,utc()))
-            store.event(c,pid,'PROJECT_CREATED',{'name':name})
-        return {'id':pid,'name':name,'revision':0}
+        if not body.name.strip():
+            raise HTTPException(422,detail={'code':'EMPTY_PROJECT_NAME'})
+        return project_service.create_project(body.name)
     @app.get('/api/v1/projects/{pid}',dependencies=[Depends(auth)])
     def project(pid:str):
-        with store.connect() as c:return store.project(c,pid)
+        return project_service.get_project(pid)
 
     @app.post('/api/v1/projects/{pid}/frame/register',status_code=201,dependencies=[Depends(auth)])
     def register_frame(pid:str,body:ConfirmFrame):
