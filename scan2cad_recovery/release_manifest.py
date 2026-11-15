@@ -21,15 +21,14 @@ ENGINE_VERSION = "0.6.0"
 
 ReleaseChannel = Literal["alpha", "beta", "stable"]
 ProductStatus = Literal["SOURCE_PREVIEW_NOT_RELEASED", "BETA_NON_CERTIFIED", "METROLOGY_CERTIFIED"]
-MetrologyStatus = Literal["UNVERIFIED", "HASH_LINKED", "METROLOGY_CERTIFIED"]
+MetrologyStatus = Literal["UNVERIFIED", "HASH_LINKED", "INDEPENDENT_PHYSICAL_VALIDATION_PASSED", "METROLOGY_CERTIFIED"]
 
 
-@functools.lru_cache(maxsize=16)
 def get_build_sha(repo_root: Path | None = None) -> str:
     """Resolve active build Git commit SHA or fallback."""
     env_sha = os.environ.get("SCAN2CAD_BUILD_SHA")
-    if env_sha and len(env_sha.strip()) >= 7:
-        return env_sha.strip()
+    if env_sha and re.fullmatch(r"[0-9a-fA-F]{40}", env_sha.strip()):
+        return env_sha.strip().lower()
     if repo_root is None:
         repo_root = Path(__file__).resolve().parents[1]
     head_file = repo_root / ".git" / "HEAD"
@@ -39,15 +38,17 @@ def get_build_sha(repo_root: Path | None = None) -> str:
             if content.startswith("ref: "):
                 ref_path = repo_root / ".git" / content[5:]
                 if ref_path.is_file():
-                    return ref_path.read_text(encoding="utf-8").strip()[:40]
-            elif len(content) == 40:
-                return content
+                    resolved = ref_path.read_text(encoding="utf-8").strip()
+                    if re.fullmatch(r"[0-9a-fA-F]{40}", resolved):
+                        return resolved.lower()
+            elif re.fullmatch(r"[0-9a-fA-F]{40}", content):
+                return content.lower()
         except OSError:
             pass
-    return "465cf0e9af1ee8d124cc7936c53a3fcd1a1b018f"
+    # Never label an unidentifiable frozen build with an invented commit.
+    return None
 
 
-@functools.lru_cache(maxsize=16)
 def get_installer_sha256(repo_root: Path | None = None) -> str | None:
     """Return SHA-256 digest of built NSIS installer if present."""
     env_hash = os.environ.get("SCAN2CAD_INSTALLER_SHA256")
@@ -61,14 +62,8 @@ def get_installer_sha256(repo_root: Path | None = None) -> str | None:
     ]
     for candidate in candidates:
         if candidate.is_file():
+            # A neighboring .sha256 text file is not trusted evidence.
             sidecar = candidate.with_name(candidate.name + ".sha256")
-            if sidecar.is_file():
-                try:
-                    content = sidecar.read_text(encoding="utf-8").strip().split()[0]
-                    if len(content) == 64:
-                        return content.lower()
-                except OSError:
-                    pass
             try:
                 digest = hashlib.sha256()
                 with candidate.open("rb") as f:
@@ -85,7 +80,6 @@ def get_installer_sha256(repo_root: Path | None = None) -> str | None:
     return None
 
 
-@functools.lru_cache(maxsize=16)
 def determine_metrology_status(repo_root: Path | None = None) -> MetrologyStatus:
     """Fail-closed metrology gate check based on independent physical scan reports."""
     if repo_root is None:
@@ -95,7 +89,8 @@ def determine_metrology_status(repo_root: Path | None = None) -> MetrologyStatus
         acc_report_file = repo_root / "reports" / "acceptance_report.json"
         accepted_count = _verified_independent_acceptance_count(repo_root, acc_report_file)
         if accepted_count >= 15:
-            return "METROLOGY_CERTIFIED"
+            # Independent physical acceptance is not formal/accredited certification.
+            return "INDEPENDENT_PHYSICAL_VALIDATION_PASSED"
         elif accepted_count > 0:
             return "HASH_LINKED"
     except Exception:
@@ -139,6 +134,7 @@ def get_release_manifest(
         "product_version": PRODUCT_VERSION,
         "engine_version": ENGINE_VERSION,
         "build_sha": build_sha,
+        "build_identity_status": "SOURCE_REF_VERIFIED" if build_sha else "UNVERIFIED",
         "channel": channel,
         "product_status": product_status,
         "metrology_status": metrology_status,
