@@ -272,13 +272,26 @@ def _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, tole
     if points is not None and not np.all(tied_mask):
         untied_locs = np.flatnonzero(~tied_mask)
         untied_faces = vis_idx[untied_locs]
-        quantized_tri_pts = np.round(points[triangles[untied_faces]] * 1e4).astype(np.int64)
-        # Lexicographically sort the 3 vertices of each triangle as complete (X, Y, Z) triplets (§S2C-408)
-        sorted_tri_pts = np.empty_like(quantized_tri_pts)
-        for i in range(len(untied_faces)):
-            tri = quantized_tri_pts[i]
-            order = np.lexsort((tri[:, 2], tri[:, 1], tri[:, 0]))
-            sorted_tri_pts[i] = tri[order]
+        # Quantize in a common *relative* frame: absolute world positions
+        # can be large, and their 1e4 scaling could overflow int64.
+        raw_xyz = points[triangles[untied_faces]]
+        origin = raw_xyz[0, 0].copy()
+        scaled = (raw_xyz - origin) * 1e4
+        if (not np.isfinite(scaled).all()
+                or np.any(np.abs(scaled) >= 2**62)):
+            # Unverifiable topology must never silently classify faces safe.
+            return np.ones(len(vis_idx), dtype=bool)
+        quantized_tri_pts = np.rint(scaled).astype(np.int64)
+        # Sort *complete vertex triplets* across all faces vectorially.
+        # Python loop over 2M faces was prohibitively expensive.
+        order = np.lexsort((
+            quantized_tri_pts[:, :, 2],
+            quantized_tri_pts[:, :, 1],
+            quantized_tri_pts[:, :, 0],
+        ), axis=1)
+        sorted_tri_pts = np.take_along_axis(
+            quantized_tri_pts, order[:, :, None], axis=1,
+        )
         flat_keys = sorted_tri_pts.reshape(len(untied_faces), 9)
         _, q_inv, q_counts = np.unique(flat_keys, axis=0, return_inverse=True, return_counts=True)
         q_dup = q_counts[q_inv] > 1
