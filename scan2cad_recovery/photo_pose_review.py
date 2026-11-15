@@ -141,7 +141,12 @@ def confirmed_photo_pose(
         ).fetchone()
     if entry is None or entry["type"] != "PHOTO_CAMERA_POSE" or entry["status"] != "CONFIRMED":
         raise Conflict("PHOTO_POSE_CONFIRMATION_NOT_FOUND")
-    payload = json.loads(entry["payload"])
+    try:
+        payload = json.loads(entry["payload"])
+    except (TypeError, ValueError) as exc:
+        raise Conflict("PHOTO_POSE_SNAPSHOT_INVALID") from exc
+    if not isinstance(payload, dict):
+        raise Conflict("PHOTO_POSE_SNAPSHOT_INVALID")
     if (payload.get("photo_id") != photo_id
             or payload.get("confirmed_revision") != expected_revision
             or payload.get("asset_id") != asset_id
