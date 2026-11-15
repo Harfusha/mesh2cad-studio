@@ -40,6 +40,10 @@ This document describes work **remaining after direct commits to `master`**, not
 - **Runtime/CI blocker**: latest known completed CI prior to this batch still had three failed jobs (`frontend`, `rust-check`, `python-windows`) with `steps: []` and unavailable logs. Diagnose runner provisioning, Actions spending/usage limits and workflow permissions from the GitHub Actions UI; do not infer a test failure without a runner log.
 - **Verification level**: code committed and additional regressions committed; project-wide tests and native Windows GUI E2E have **not** been executed successfully. One isolated PyTorch/SciPy behavior demonstration passed, which is not equivalent to a full test.
 
+## Audit 8 follow-up
+
+**See [AUDIT8_AGENT_REMAINING.md](./AUDIT8_AGENT_REMAINING.md) for the current detailed delta and next-agent work.** This update adds: fail-closed near-plane ROI projection and regression tests, bounded-batch recovery of approved photo poses after more than 128 historical workflows, and thread-safe shared cKDTree cache operations and concurrent stress tests. These changes are **IMPLEMENTED_UNVERIFIED** until executed on exact HEAD. GitHub runner/log accessibility remains an external verification blocker.
+
 ## P0 — complete before other work
 
 1. **CI:** capture real runner/job logs and make Windows Python/Rust and Linux frontend checks green on exact HEAD. Prior jobs repeatedly reported `failure` with `steps:[]`; reason was not available. Check runner availability/settings before assuming code failures.
