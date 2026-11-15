@@ -130,9 +130,12 @@ def test_audit16_local_ci_receipt_requires_clean_versioned_source():
         "$steps['source-worktree'] = 'DIRTY'",
         "GIT_STATUS_FAILED",
         "working_tree_status = $workingTreeStatus",
+        "$finalStatusOutput = @(& git status --porcelain --untracked-files=normal",
     ):
         assert token in script, f"CI receipt missing source integrity check: {token}"
     assert "$summary.status -ne 'PASSED'" in script
+    # Evidence must be checked both before and after the test workload.
+    assert script.count("git status --porcelain --untracked-files=normal") == 2
 
 
 def test_audit16_windows_ci_script_parses_in_native_powershell():
