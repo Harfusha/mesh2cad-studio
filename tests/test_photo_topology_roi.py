@@ -459,3 +459,34 @@ def test_audit12_polygon_work_preflight_refuses_expensive_roi_before_projection(
     assert result["polygon_edge_check_limit"] == 50_000_000
     assert result["regions"] == []
     assert result["geometry_changed"] is False
+
+
+def test_audit13_vertex_projection_chunking_matches_independent_camera_oracle():
+    """Projection must preserve every point over the 100k-vertex chunk border."""
+    from scan2cad_recovery.photo_projection import _project_vertices
+
+    rng = np.random.default_rng(1301)
+    vertices = rng.normal(size=(200_003, 3)).astype(np.float64)
+    vertices[:, 2] += 10.0
+    vertices[0] = [0.2, 0.3, -1.0]
+    vertices[99_999] = [0.8, 0.6, 2.0]
+    vertices[100_000] = [1.8, 1.6, 4.0]
+    vertices[100_001] = [0.1, 0.1, -1.0]
+    vertices[-1] = [4.0, 5.0, 8.0]
+    projection = np.array([
+        [1., 0., 0., 0.],
+        [0., 1., 0., 0.],
+        [0., 0., 1., 0.],
+    ])
+    actual = _project_vertices(
+        vertices, projection, np.eye(3), np.zeros(3),
+    )
+    expected = np.full((len(vertices), 2), np.nan, dtype=np.float64)
+    positive = vertices[:, 2] > 1e-9
+    expected[positive] = vertices[positive, :2] / vertices[positive, 2:3]
+    np.testing.assert_allclose(actual, expected, atol=1e-12, rtol=1e-12, equal_nan=True)
+    assert np.isnan(actual[0]).all()
+    assert np.isnan(actual[100_001]).all()
+    np.testing.assert_allclose(actual[99_999], [0.4, 0.3])
+    np.testing.assert_allclose(actual[100_000], [0.45, 0.4])
+    np.testing.assert_allclose(actual[-1], [0.5, 0.625])
