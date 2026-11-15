@@ -581,3 +581,46 @@ def test_audit10_rest_pose_autodiscovery_verifies_source_binding(tmp_path, monke
         assert response.status_code == 200, response.text
         assert response.json()["asset_id"] == asset_id
         assert response.json()["workflow_id"] == approved["workflow_id"]
+
+
+def test_audit11_roi_two_front_vertices_cannot_hide_near_plane_crossing():
+    """The two-visible-vertices ROI shortcut must not pass a clipped triangle.
+
+    Centroid projects to (~0.8, ~0.73), outside the annotated region, while
+    two front vertices project inside the polygon. The third is behind camera.
+    Previous ROI chunking dropped the near-plane guard entirely and returned
+    the face as safely visible.
+    """
+    vertices = np.array([
+        [1.0, 1.0, 2.0],
+        [1.2, 1.0, 2.0],
+        [0.2, 0.2, -1.0],
+    ], dtype=np.float64)
+    faces = np.array([[0, 1, 2]], dtype=np.int64)
+    roi = {
+        "annotation_id": "partial-crossing", "region_type": "fixture",
+        "polygon": [
+            {"x": .45, "y": .45}, {"x": .65, "y": .45},
+            {"x": .65, "y": .55}, {"x": .45, "y": .55},
+        ],
+    }
+    result = propose_photo_region_projection(
+        vertices, faces, [roi], _pose(), image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED"
+    assert result["regions"] == []
+    assert result["geometry_changed"] is False
+
+
+def test_audit11_near_plane_guard_stays_bounded_across_face_chunks():
+    verts = np.array([
+        [.8, .8, 2.], [1.2, .8, 2.], [1., 1.2, 2.],
+        [1., 1., 2.], [1.2, 1., 2.], [.2, .2, -1.],
+    ], dtype=np.float64)
+    faces = np.tile([[0, 1, 2]], (100_000, 1)).astype(np.int64)
+    faces = np.vstack([faces, [[3, 4, 5]]])
+    result = propose_photo_region_projection(
+        verts, faces, [_annotation()], _pose(), image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED"
+    assert result["regions"] == []
