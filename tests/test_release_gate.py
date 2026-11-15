@@ -319,11 +319,11 @@ def test_release_gate_requires_hashed_clean_install_and_offline_receipts(tmp_pat
 
     verified = release_gate.evaluate(tmp_path)
 
-    assert verified["release_receipts"] == {"clean_install": "VERIFIED", "offline": "VERIFIED"}
-    assert verified["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["status"] == "CLEAN_INSTALL_VERIFIED"
-    assert "verified nsis installer" in verified["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["reason"].lower()
-    assert verified["gates"]["GATE_6_RELEASE_V1"]["status"] == "RELEASE_READY"
-    assert verified["status"] == "RELEASED"
+    # Legacy v1 self-reported receipts cannot make the application releasable.
+    assert verified["release_receipts"] == {"clean_install": "UNVERIFIED", "offline": "UNVERIFIED"}
+    assert verified["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["status"] == "PACKAGE_HASH_VERIFIED"
+    assert verified["gates"]["GATE_6_RELEASE_V1"]["status"] == "BLOCKED"
+    assert verified["status"] == "NOT_RELEASED"
 
 
 def test_legacy_physical_scan_directory_is_registered_as_synthetic():
