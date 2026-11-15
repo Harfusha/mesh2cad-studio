@@ -419,11 +419,13 @@ function renderPhotoAnnotationList(){
 }
 async function loadPhotoAnnotationEditor(projectId,photo){
  window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;$('photo-correspondence-cancel-point').hidden=true;
- photoAnnotationState.projectId=projectId;photoAnnotationState.photoId=photo.photo_id;photoAnnotationState.points=[];photoAnnotationState.annotations=[];photoAnnotationState.correspondences=[];photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;
+ photoAnnotationState.projectId=projectId;photoAnnotationState.photoId=photo.photo_id;photoAnnotationState.image=null;photoAnnotationState.points=[];photoAnnotationState.annotations=[];photoAnnotationState.correspondences=[];photoAnnotationState.cameraPoseProposal=null;photoAnnotationState.confirmedPoseWorkflowId=null;
  $('photo-camera-pose-result').hidden=true;
  $('photo-region-projection-result').hidden=true;$('photo-region-project').hidden=true;$('photo-region-project').disabled=true;
  $('photo-annotation-note').value='';
  const canvas=$('photo-annotation-canvas');
+ // Do not show the previous photo while the newly selected image downloads.
+ canvas.getContext('2d')?.clearRect(0,0,canvas.width,canvas.height);
  if(!canvas.dataset.bound){
   canvas.dataset.bound='true';
   canvas.addEventListener('click',event=>{
@@ -525,11 +527,15 @@ async function loadPhotoAnnotationEditor(projectId,photo){
  if(assetMenu.options.length===1)$('photo-correspondence-controls').querySelector('p').textContent='Nejprve potvrďte kalibraci alespoň jednoho skenu. Souřadnice se ukládají v mm.';
  const image=new Image();await new Promise(resolve=>{
   image.onload=()=>{
-   if(photoAnnotationState.photoId!==photo.photo_id){resolve();return}const scale=Math.min(1,1200/image.naturalWidth,900/image.naturalHeight);
+   if(photoAnnotationState.photoId!==photo.photo_id||photoAnnotationState.projectId!==projectId){resolve();return}const scale=Math.min(1,1200/image.naturalWidth,900/image.naturalHeight);
    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
-   photoAnnotationState.image=image;drawPhotoAnnotationCanvas();setPhotoAnnotationStatus('Klikáním označte oblast. Označení zůstává jen ve fotce.');resolve();
+   photoAnnotationState.image=image;drawPhotoAnnotationCanvas();
+   setPhotoAnnotationStatus(photoAnnotationState.confirmedPoseWorkflowId
+    ?'Potvrzená poloha kamery byla obnovena pro aktuální revizi.'
+    :'Klikáním označte oblast. Označení zůstává jen ve fotce.');
+   resolve();
   };
-  image.onerror=()=>{setPhotoAnnotationStatus('Fotku se nepodařilo načíst.');resolve()};image.src=photo.url;
+  image.onerror=()=>{if(photoAnnotationState.photoId===photo.photo_id&&photoAnnotationState.projectId===projectId)setPhotoAnnotationStatus('Fotku se nepodařilo načíst.');resolve()};image.src=photo.url;
  });
 }
 async function estimatePhotoCameraPose(){
