@@ -806,3 +806,25 @@ def test_audit17_thin_but_nonzero_projected_face_is_still_observable():
     assert region["visible_face_indices"] == [0]
     assert region["ambiguous_face_indices"] == []
     assert result["degenerate_projected_face_count"] == 0
+
+
+def test_audit17_excess_unreferenced_mesh_vertices_are_rejected_early(monkeypatch):
+    import scan2cad_recovery.photo_projection as projection
+    monkeypatch.setattr(projection, "_MAX_VERTICES", 4)
+    vertices = np.array([
+        [.9, 1., 2.], [1.1, 1., 2.], [1., 1.1, 2.],
+        [300., 200., 50.], [400., 200., 50.],
+    ])
+    with pytest.raises(ValueError, match="PHOTO_PROJECTION_VERTEX_LIMIT_EXCEEDED"):
+        projection.propose_photo_region_projection(
+            vertices, np.array([[0, 1, 2]], dtype=np.int64),
+            [_annotation()], _pose(), image_width=1000, image_height=1000,
+        )
+
+    # The same mesh plus only one unused vertex stays within the cap.
+    result = projection.propose_photo_region_projection(
+        vertices[:4], np.array([[0, 1, 2]], dtype=np.int64),
+        [_annotation()], _pose(), image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "READY_FOR_REVIEW"
+    assert result["regions"][0]["visible_face_indices"] == [0]
