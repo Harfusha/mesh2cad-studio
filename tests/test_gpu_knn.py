@@ -95,3 +95,22 @@ def test_gpu_knn_rejects_invalid_dimensions_and_tile_sizes():
     ):
         with pytest.raises(ValueError):
             gpu_knn(points, **kwargs)
+
+
+def test_audit9_knn_does_not_collapse_distinct_close_neighbors_into_zero():
+    # For large intra-cloud coordinates, squared-norm expansion rounded
+    # 1000.00 vs 1000.01 and 1000.02 to the same zero distance.
+    refs = torch.tensor([
+        [1000., 1000., 1000.],
+        [1000.01, 1000., 1000.],
+        [1000.02, 1000., 1000.],
+    ], dtype=torch.float32)
+    query = refs[:1].clone()
+    distances, indices = gpu_knn(
+        query, 3, reference_points=refs, algorithm="tiled",
+        query_chunk_size=1, reference_chunk_size=2,
+    )
+    assert indices.tolist() == [[0, 1, 2]]
+    assert distances[0, 0] == 0.
+    assert distances[0, 1] > 0.009
+    assert distances[0, 2] > distances[0, 1]
