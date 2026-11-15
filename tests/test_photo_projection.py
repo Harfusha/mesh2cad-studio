@@ -624,3 +624,38 @@ def test_audit11_near_plane_guard_stays_bounded_across_face_chunks():
     )
     assert result["status"] == "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED"
     assert result["regions"] == []
+
+
+def test_audit11_rle_encoder_caps_pathological_checkerboard_mask():
+    from scan2cad_recovery.photo_projection import _compute_rle
+    faces = np.arange(0, 50_000, 2, dtype=np.int64)
+    encoded, total_runs = _compute_rle(faces)
+    assert total_runs == len(faces)
+    assert len(encoded) == 10_000
+    assert encoded[0] == [0, 1]
+    assert encoded[-1] == [19_998, 1]
+    assert _compute_rle(np.array([1, 2, 3, 9, 10])) == ([[1, 3], [9, 2]], 2)
+    assert _compute_rle(np.array([], dtype=np.int64)) == ([], 0)
+
+
+def test_audit11_photo_roi_refuses_unbounded_rle_serialization(monkeypatch):
+    import scan2cad_recovery.photo_projection as projection
+
+    # Alternate ROI and outside-ROI faces. Avoid the duplicate-surface oracle
+    # here to isolate and test only the response-size limiter.
+    vertices = np.vstack((
+        _face_at_projected(2.0, 0.5, 0.5),
+        _face_at_projected(2.0, 0.9, 0.9),
+    ))
+    faces = np.tile(np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64), (10_001, 1))
+    monkeypatch.setattr(
+        projection, "_find_depth_ties",
+        lambda candidate_indices, visible, *args, **kwargs:
+            np.zeros(np.count_nonzero(visible), dtype=bool),
+    )
+    result = projection.propose_photo_region_projection(
+        vertices, faces, [_annotation()], _pose(), image_width=1000, image_height=1000,
+    )
+    assert result["status"] == "PHOTO_MASK_RLE_LIMIT_EXCEEDED"
+    assert result["regions"] == []
+    assert result["geometry_changed"] is False
