@@ -147,6 +147,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 basic_page.locator('#wizard-file-input').set_input_files(str(PLY))
                 wait_for_browser_condition(basic_page, "document.querySelector('#asset').textContent.includes(name)",arg=Path(PLY).name)
                 basic_page.locator('.wizard-scale-preset[data-unit="mm"]').click()
+                basic_page.wait_for_function("() => document.querySelector('#wizard-run-btn')?.disabled === false", timeout=15_000)
                 assert basic_page.locator('#wizard-run-btn').is_enabled()
                 assert not basic_page.locator('#advanced-tools-section').evaluate('(node) => node.open')
                 basic_page.locator('#wizard-run-btn').click()
@@ -195,6 +196,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 page.set_viewport_size({'width':640,'height':720})
                 assert workspace.evaluate("node => getComputedStyle(node).gridTemplateColumns.trim().split(/\\s+/).length")==1
                 drawer=page.locator('#jobs-diagnostics-drawer')
+                page.wait_for_function("() => document.querySelector('#jobs-diagnostics-drawer')?.open === false", timeout=5_000)
                 assert not drawer.evaluate('(node) => node.open')
                 drawer.locator('summary').click()
                 assert drawer.evaluate('(node) => node.open') and page.locator('#log').is_visible()
@@ -294,13 +296,21 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 assert 'Návrh polohy kamery je připraven ke kontrole.' in page.locator('#photo-camera-pose-result').text_content()
                 assert 'Orientační jistota návrhu:' in page.locator('#photo-camera-pose-result').text_content()
                 assert page.locator('#project').text_content()==project_revision_before_pose
+                confirm_button=page.locator('#photo-camera-pose-confirm')
+                assert confirm_button.is_visible() and confirm_button.is_enabled()
+                confirm_button.click()
+                wait_for_browser_condition(page, "document.querySelector('#photo-annotation-status').textContent.includes('Poloha kamery je potvrzena')")
+                assert page.locator('#project').text_content()!=project_revision_before_pose
+                project_revision_after_confirmation=page.locator('#project').text_content()
+                wait_for_browser_condition(page, "document.querySelector('#photo-region-project').hidden===false")
                 assert page.locator('#photo-region-project').is_visible()
+                assert page.locator('#photo-region-project').is_enabled()
                 page.locator('#photo-region-project').click()
                 wait_for_browser_condition(page, "document.querySelector('#photo-region-projection-result').hidden===false")
                 projection_text=page.locator('#photo-region-projection-result').text_content()
                 assert 'Neznámé plochy fotky:' in projection_text
                 assert 'Neznámé oblasti zůstávají neznámé' in projection_text
-                assert page.locator('#project').text_content()==project_revision_before_pose
+                assert page.locator('#project').text_content()==project_revision_after_confirmation
                 page.evaluate("""() => {
                     const viewer=window.scan2cadViewer;
                     viewer.setPreview({status:'PREVIEW_ONLY',source_kind:'SCAN_POINT_CLOUD',units:'mm',
@@ -338,7 +348,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 page.locator('#unlock-edited').check()
                 page.locator('#rebuild-confirm').check()
                 page.locator('#rebuild').click()
-                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 7')",timeout=85_000)
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 8')",timeout=85_000)
                 wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length===3")
                 assert page.locator('#candidate-list option').count()==3
                 wait_for_browser_condition(page, "document.querySelector('#lineage').textContent.includes('úpravou předchozího modelu')")
@@ -368,7 +378,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 page.locator('#refresh-projects').click()
                 wait_for_browser_condition(page, "document.querySelector('#project-list').options.length>1")
                 page.locator('#project-list').select_option(saved_project)
-                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 7')")
+                wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 8')")
                 page.locator('#asset-list').select_option(index=1)
                 page.locator('#load-proposal').click()
                 wait_for_browser_condition(page, "document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
@@ -835,6 +845,7 @@ def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
                 page.locator('#wizard-file-input').set_input_files(str(source))
                 wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
                 page.locator('.scale-preset-btn[data-unit="mm"]').click()
+                page.wait_for_function("() => document.querySelector('#wizard-run-btn')?.disabled === false", timeout=15_000)
                 assert page.locator('#wizard-run-btn').is_enabled()
                 page.locator('#wizard-run-btn').click()
                 try:
@@ -1778,6 +1789,7 @@ def test_chromium_200_percent_zoom_and_responsive_accessibility(tmp_path):
                 assert mm_preset.is_visible()
                 mm_preset.click()
                 run_btn = page.locator('#wizard-run-btn')
+                page.wait_for_function("() => document.querySelector('#wizard-run-btn')?.disabled === false", timeout=15_000)
                 assert run_btn.is_enabled()
                 btn_box = run_btn.bounding_box()
                 assert btn_box and btn_box['width'] > 80 and btn_box['height'] > 30

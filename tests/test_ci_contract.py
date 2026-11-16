@@ -88,9 +88,12 @@ def test_audit13_windows_local_ci_fallback_keeps_release_gates():
     """Local fallback must not silently turn release CI into a smoke-only run."""
     script = (REPO_ROOT / "scripts" / "run_local_ci.ps1").read_text(encoding="utf-8")
     for contract in (
-        "uv-sync", "--locked", "--extra", "test",
+        "uv-sync", "--locked", "--extra", "test", "gpu",
         "playwright-chromium", "SCAN2CAD_REQUIRE_BROWSER_E2E",
-        "python-full-suite", "--no-testmon", "--junitxml=reports/local-ci-junit.xml",
+        "python-non-browser-suite", "python-browser-suite",
+        "--no-testmon", "-m', 'not browser", "-m', 'browser",
+        "--junitxml=reports/local-ci-non-browser.xml",
+        "--junitxml=reports/local-ci-browser.xml", "junit_paths = if ($Quick)",
         "node-", "--check",
         "rust-format", "rust-check", "Cargo.toml",
         "local-ci-summary.json", "local-ci-transcript.txt",

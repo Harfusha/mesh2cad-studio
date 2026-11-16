@@ -19,7 +19,10 @@ _MAX_OUTPUT_FACES_PER_REGION = 10_000
 _MAX_OUTPUT_RLE_RUNS_PER_REGION = 10_000
 _MAX_ROI_POLYGON_EDGE_CHECKS = 50_000_000
 _FACE_CHUNK_SIZE = 100_000
-_DEPTH_TILE_PIXELS = 16
+# shortcut: sample centers miss some subpixel visibility; upgrade before masks become metrology evidence.
+_MAX_VISIBILITY_GRID_CELLS = 1_000_000
+_MAX_DEPTH_RASTER_TESTS = 50_000_000
+_CAMERA_NEAR_MM = 1e-6
 
 
 def compute_multi_asset_face_ranges(assets: list[dict]) -> tuple[int, int, list[dict]]:
@@ -131,7 +134,7 @@ def _project_face_centroids(vertices, faces, projection, rotation, translation):
         projected = (projection @ np.column_stack((centers, np.ones(len(centers)))).T).T
         denominator = projected[:, 2]
         good = (np.isfinite(camera).all(axis=1) & np.isfinite(projected).all(axis=1)
-                & (camera[:, 2] > 1e-9) & (np.abs(denominator) > 1e-12))
+                & (camera[:, 2] > _CAMERA_NEAR_MM) & (np.abs(denominator) > 1e-12))
         rows = np.flatnonzero(good)
         if len(rows):
             uv[start + rows] = projected[rows, :2] / denominator[rows, None]
@@ -314,11 +317,192 @@ def _project_vertices(points, projection, rotation, translation):
         projected = (projection @ homogeneous.T).T
         denominator = projected[:, 2]
         good = (np.isfinite(camera).all(axis=1) & np.isfinite(projected).all(axis=1)
-                & (camera[:, 2] > 1e-9) & (np.abs(denominator) > 1e-12))
+                & (camera[:, 2] > _CAMERA_NEAR_MM) & (np.abs(denominator) > 1e-12))
         rows = np.flatnonzero(good)
         if len(rows):
             uv[start + rows] = projected[rows, :2] / denominator[rows, None]
     return uv
+
+
+def _clip_camera_triangles(camera_triangles):
+    """Clip camera-space triangles against the bounded positive near plane."""
+    triangles = np.asarray(camera_triangles, dtype=np.float64)
+    if triangles.ndim != 3 or triangles.shape[1:] != (3, 3):
+        raise ValueError("INVALID_PHOTO_CAMERA_TRIANGLES")
+    if not np.isfinite(triangles).all():
+        raise ValueError("INVALID_PHOTO_CAMERA_TRIANGLES")
+
+    count = len(triangles)
+    rows = np.arange(count)
+    inside = triangles[:, :, 2] > _CAMERA_NEAR_MM
+    inside_count = inside.sum(axis=1)
+    polygons = np.full((count, 4, 3), np.nan, dtype=np.float64)
+    all_inside = inside_count == 3
+    polygons[all_inside, :3] = triangles[all_inside]
+
+    one_inside = np.flatnonzero(inside_count == 1)
+    if len(one_inside):
+        vertex = inside[one_inside].argmax(axis=1)
+        center = triangles[one_inside, vertex]
+        following = triangles[one_inside, (vertex + 1) % 3]
+        previous = triangles[one_inside, (vertex + 2) % 3]
+        t_next = (_CAMERA_NEAR_MM - center[:, 2]) / (following[:, 2] - center[:, 2])
+        t_previous = (_CAMERA_NEAR_MM - center[:, 2]) / (previous[:, 2] - center[:, 2])
+        polygons[one_inside, 0] = center
+        polygons[one_inside, 1] = center + t_next[:, None] * (following - center)
+        polygons[one_inside, 2] = center + t_previous[:, None] * (previous - center)
+        polygons[one_inside, 1:3, 2] = _CAMERA_NEAR_MM
+
+    two_inside = np.flatnonzero(inside_count == 2)
+    if len(two_inside):
+        outside_vertex = (~inside[two_inside]).argmax(axis=1)
+        outside = triangles[two_inside, outside_vertex]
+        following = triangles[two_inside, (outside_vertex + 1) % 3]
+        previous = triangles[two_inside, (outside_vertex + 2) % 3]
+        t_following = (_CAMERA_NEAR_MM - outside[:, 2]) / (following[:, 2] - outside[:, 2])
+        t_previous = (_CAMERA_NEAR_MM - outside[:, 2]) / (previous[:, 2] - outside[:, 2])
+        polygons[two_inside, 0] = outside + t_following[:, None] * (following - outside)
+        polygons[two_inside, 1] = following
+        polygons[two_inside, 2] = previous
+        polygons[two_inside, 3] = outside + t_previous[:, None] * (previous - outside)
+        polygons[two_inside[:, None], [0, 3], 2] = _CAMERA_NEAR_MM
+    return polygons, np.where(inside_count == 1, 3, np.where(inside_count == 2, 4, np.where(all_inside, 3, 0)))
+
+
+def _clip_triangle_to_near_plane(camera_triangle):
+    triangle = np.asarray(camera_triangle, dtype=np.float64)
+    if triangle.shape != (3, 3):
+        raise ValueError("INVALID_PHOTO_CAMERA_TRIANGLES")
+    polygons, counts = _clip_camera_triangles(triangle[None, :, :])
+    return polygons[0, :counts[0]].copy()
+
+
+def _project_camera_polygons(polygons, counts, projection, rotation, translation):
+    camera = np.asarray(polygons, dtype=np.float64)
+    valid = np.arange(camera.shape[1])[None, :] < np.asarray(counts)[:, None]
+    world = (camera.reshape(-1, 3) - translation) @ rotation
+    homogeneous = np.column_stack((world, np.ones(len(world))))
+    projected = (projection @ homogeneous.T).T.reshape(len(camera), camera.shape[1], 3)
+    denominator = projected[:, :, 2]
+    good = valid & np.isfinite(projected).all(axis=2) & (np.abs(denominator) > 1e-12)
+    uv = np.full(camera.shape[:2] + (2,), np.nan, dtype=np.float64)
+    rows, cols = np.nonzero(good)
+    uv[rows, cols] = projected[rows, cols, :2] / denominator[rows, cols, None]
+    if np.any(valid & ~good):
+        raise ValueError("INVALID_PHOTO_CAMERA_PROJECTION")
+    return uv
+
+
+def _clip_polygon_to_image(uv, depth):
+    """Clip a projected polygon to image bounds with perspective-correct depth."""
+    polygon = [(point.copy(), 1.0 / float(z)) for point, z in zip(uv, depth, strict=True)]
+    for axis, boundary, keep_greater in ((0, 0.0, True), (0, 1.0, False),
+                                          (1, 0.0, True), (1, 1.0, False)):
+        if not polygon:
+            break
+        clipped = []
+        previous_uv, previous_inv_z = polygon[-1]
+        previous_inside = previous_uv[axis] >= boundary if keep_greater else previous_uv[axis] <= boundary
+        for current_uv, current_inv_z in polygon:
+            current_inside = current_uv[axis] >= boundary if keep_greater else current_uv[axis] <= boundary
+            if current_inside != previous_inside:
+                fraction = (boundary - previous_uv[axis]) / (current_uv[axis] - previous_uv[axis])
+                intersection = previous_uv + fraction * (current_uv - previous_uv)
+                intersection[axis] = boundary
+                inv_z = previous_inv_z + fraction * (current_inv_z - previous_inv_z)
+                if inv_z > 0 and math.isfinite(inv_z):
+                    clipped.append((intersection, inv_z))
+            if current_inside:
+                clipped.append((current_uv, current_inv_z))
+            previous_uv, previous_inv_z = current_uv, current_inv_z
+            previous_inside = current_inside
+        polygon = clipped
+    if len(polygon) < 3:
+        return np.empty((0, 2), dtype=np.float64), np.empty(0, dtype=np.float64)
+    return (np.asarray([item[0] for item in polygon], dtype=np.float64),
+            1.0 / np.asarray([item[1] for item in polygon], dtype=np.float64))
+
+
+def _rasterize_triangle_samples(triangle_uv, triangle_depth, image_width, image_height, sample_step):
+    uv = np.asarray(triangle_uv, dtype=np.float64)
+    depth = np.asarray(triangle_depth, dtype=np.float64)
+    empty = np.empty(0, dtype=np.int64)
+    if (uv.shape != (3, 2) or depth.shape != (3,) or not np.isfinite(uv).all()
+            or not np.isfinite(depth).all() or np.any(depth <= 0)):
+        return empty, np.empty(0, dtype=np.float64), 0
+    if (uv[:, 0].max() < 0 or uv[:, 0].min() > 1
+            or uv[:, 1].max() < 0 or uv[:, 1].min() > 1):
+        return empty, np.empty(0, dtype=np.float64), 0
+
+    grid_width = (image_width + sample_step - 1) // sample_step
+    grid_height = (image_height + sample_step - 1) // sample_step
+    min_x, max_x = np.clip([uv[:, 0].min(), uv[:, 0].max()], 0.0, 1.0)
+    min_y, max_y = np.clip([uv[:, 1].min(), uv[:, 1].max()], 0.0, 1.0)
+    col0 = max(0, int(math.ceil(min_x * image_width / sample_step - 0.5)))
+    col1 = min(grid_width - 1, int(math.floor(max_x * image_width / sample_step - 0.5)))
+    row0 = max(0, int(math.ceil(min_y * image_height / sample_step - 0.5)))
+    row1 = min(grid_height - 1, int(math.floor(max_y * image_height / sample_step - 0.5)))
+    if col0 > col1 or row0 > row1:
+        return empty, np.empty(0, dtype=np.float64), 0
+
+    rows, cols = np.mgrid[row0:row1 + 1, col0:col1 + 1]
+    checks = rows.size
+    px = np.minimum((cols + 0.5) * sample_step, image_width - 0.5) / image_width
+    py = np.minimum((rows + 0.5) * sample_step, image_height - 0.5) / image_height
+    a, b, c = uv
+    denominator = ((b[1] - c[1]) * (a[0] - c[0])
+                   + (c[0] - b[0]) * (a[1] - c[1]))
+    if abs(denominator) <= 1e-15:
+        return empty, np.empty(0, dtype=np.float64), checks
+    w0 = ((b[1] - c[1]) * (px - c[0]) + (c[0] - b[0]) * (py - c[1])) / denominator
+    w1 = ((c[1] - a[1]) * (px - c[0]) + (a[0] - c[0]) * (py - c[1])) / denominator
+    w2 = 1.0 - w0 - w1
+    covered = (w0 >= -1e-12) & (w1 >= -1e-12) & (w2 >= -1e-12)
+    inverse_depth = w0 / depth[0] + w1 / depth[1] + w2 / depth[2]
+    covered &= np.isfinite(inverse_depth) & (inverse_depth > 0)
+    cells = (rows[covered] * grid_width + cols[covered]).astype(np.int64, copy=False)
+    return cells, 1.0 / inverse_depth[covered], checks
+
+
+def _build_triangle_depth_buffer(points, triangles, projection, rotation, translation, image_width, image_height):
+    sample_step = max(1, math.ceil(math.sqrt(
+        image_width * image_height / _MAX_VISIBILITY_GRID_CELLS,
+    )))
+    grid_width = (image_width + sample_step - 1) // sample_step
+    grid_height = (image_height + sample_step - 1) // sample_step
+    depth_buffer = np.full(grid_width * grid_height, np.inf, dtype=np.float64)
+    raster_tests = 0
+
+    for start in range(0, len(triangles), _FACE_CHUNK_SIZE):
+        face_chunk = triangles[start:start + _FACE_CHUNK_SIZE]
+        # Repeated source faces add no depth evidence; discard them per bounded chunk.
+        unique_rows = np.unique(np.sort(face_chunk, axis=1), axis=0, return_index=True)[1]
+        world_triangles = points[face_chunk[unique_rows]]
+        camera_triangles = world_triangles @ rotation.T + translation
+        if not np.isfinite(camera_triangles).all():
+            raise ValueError("INVALID_PHOTO_CAMERA_COORDINATES")
+        camera_polygons, counts = _clip_camera_triangles(camera_triangles)
+        polygon_uv = _project_camera_polygons(
+            camera_polygons, counts, projection, rotation, translation,
+        )
+        for face_index in np.flatnonzero(counts >= 3):
+            polygon_count = int(counts[face_index])
+            clipped_uv, clipped_depth = _clip_polygon_to_image(
+                polygon_uv[face_index, :polygon_count],
+                camera_polygons[face_index, :polygon_count, 2],
+            )
+            for fan_index in range(1, len(clipped_uv) - 1):
+                cells, depths, checks = _rasterize_triangle_samples(
+                    clipped_uv[[0, fan_index, fan_index + 1]],
+                    clipped_depth[[0, fan_index, fan_index + 1]],
+                    image_width, image_height, sample_step,
+                )
+                raster_tests += checks
+                if raster_tests > _MAX_DEPTH_RASTER_TESTS:
+                    return None, sample_step, raster_tests
+                if len(cells):
+                    np.minimum.at(depth_buffer, cells, depths)
+    return depth_buffer, sample_step, raster_tests
 
 
 def _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, tolerance, vis_cells=None, points=None):
@@ -422,8 +606,8 @@ def propose_photo_region_projection(
 ) -> dict:
     """Return review-only face IDs visible inside annotated photo regions.
 
-    A coarse depth grid deliberately errs toward hiding/uncertainty. It never edits
-    vertices, faces, annotations, scan assets, or candidate history.
+    A bounded triangle depth buffer deliberately errs toward uncertainty. It
+    never edits vertices, faces, annotations, scan assets, or candidate history.
     """
     points, triangles, projection, rotation, translation = _valid_projection_inputs(
         vertices, faces, pose, image_width, image_height,
@@ -463,13 +647,9 @@ def propose_photo_region_projection(
             "polygon_edge_check_limit": _MAX_ROI_POLYGON_EDGE_CHECKS,
         }
     vertex_uv = _project_vertices(points, projection, rotation, translation)
-    # A triangle with both projectable and nonprojectable vertices needs
-    # homogeneous near-plane clipping. The ROI optimization removed an older
-    # centroid-only guard; merely checking whether two vertices hit an ROI
-    # could therefore falsely mark a partially clipped face as visible.
-    # Scan in bounded chunks instead of materializing all 2M face vertices.
     fully_in_image = np.zeros(len(triangles), dtype=bool)
     projected_face_degenerate = np.zeros(len(triangles), dtype=bool)
+    near_plane_crossing = np.zeros(len(triangles), dtype=bool)
     for face_start in range(0, len(triangles), _FACE_CHUNK_SIZE):
         face_end = min(face_start + _FACE_CHUNK_SIZE, len(triangles))
         triangle_uv = vertex_uv[triangles[face_start:face_end]]
@@ -495,37 +675,33 @@ def propose_photo_region_projection(
                 axis=1,
             )
         )
-        if np.any(vertex_valid.any(axis=1) & ~vertex_valid.all(axis=1)):
-            return {
-                "status": "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED",
-                "question": "Některé trojúhelníky protínají rovinu kamery a musí se před projekcí oříznout.",
-                "regions": [], "unknown_regions": len(annotations),
-                "geometry_changed": False, "candidate_created": False,
-                "needs_user_confirmation": True,
-            }
+        near_plane_crossing[face_start:face_end] = (
+            vertex_valid.any(axis=1) & ~vertex_valid.all(axis=1)
+        )
     face_uv, depth, projectable = _project_face_centroids(
         points, triangles, projection, rotation, translation,
     )
     in_image = (projectable & (face_uv[:, 0] >= 0.0) & (face_uv[:, 0] <= 1.0)
                 & (face_uv[:, 1] >= 0.0) & (face_uv[:, 1] <= 1.0))
-    grid_width = (image_width + _DEPTH_TILE_PIXELS - 1) // _DEPTH_TILE_PIXELS
-    grid_height = (image_height + _DEPTH_TILE_PIXELS - 1) // _DEPTH_TILE_PIXELS
-    cell_count = grid_width * grid_height
-    if cell_count > 1_000_000:
-        raise ValueError("PHOTO_PROJECTION_GRID_TOO_LARGE")
+    z_min, sample_step, raster_tests = _build_triangle_depth_buffer(
+        points, triangles, projection, rotation, translation, image_width, image_height,
+    )
+    if z_min is None:
+        return {
+            "status": "PHOTO_VISIBILITY_RASTER_BUDGET_EXCEEDED",
+            "regions": [], "unknown_regions": len(annotations),
+            "geometry_changed": False, "candidate_created": False,
+            "needs_user_confirmation": True,
+            "raster_tests": raster_tests,
+            "raster_test_limit": _MAX_DEPTH_RASTER_TESTS,
+        }
+    total_raster_tests = raster_tests
+    grid_width = (image_width + sample_step - 1) // sample_step
     cell = np.full(len(faces), -1, dtype=np.int64)
     if np.any(in_image):
         pixel_x = np.minimum((face_uv[in_image, 0] * image_width).astype(np.int64), image_width - 1)
         pixel_y = np.minimum((face_uv[in_image, 1] * image_height).astype(np.int64), image_height - 1)
-        cell[in_image] = (pixel_y // _DEPTH_TILE_PIXELS) * grid_width + pixel_x // _DEPTH_TILE_PIXELS
-    z_min = np.full(cell_count, np.inf, dtype=np.float64)
-    np.minimum.at(z_min, cell[in_image], depth[in_image])
-    z_min_neighborhood = _neighbor_grid(
-        z_min.reshape(grid_height, grid_width), operation="minimum",
-    ).reshape(-1)
-    # A former 3×3 visible-face-count grid was never consumed by the
-    # classifier. Avoid allocating, scattering, and summing a million-cell
-    # auxiliary image for every ROI projection.
+        cell[in_image] = (pixel_y // sample_step) * grid_width + pixel_x // sample_step
 
     regions = []
     # Process ROI masks and triangle bounding boxes in bounded face chunks:
@@ -593,35 +769,91 @@ def propose_photo_region_projection(
                     # image has no trustworthy depth-tile assignment.
                     # Surface overlap is known; visibility remains UNKNOWN.
                     crossing_uncertain.append(int(face_index))
+        near_plane_roi_uncertain = []
+        near_indices = np.flatnonzero(near_plane_crossing)
+        if len(near_indices) * len(polygon) > 250_000:
+            return {
+                "status": "PHOTO_ROI_INTERSECTION_BUDGET_EXCEEDED",
+                "regions": [], "geometry_changed": False,
+                "needs_user_confirmation": False, "unknown_regions": len(annotations),
+            }
+        for face_index in near_indices:
+            face = triangles[face_index]
+            camera_triangle = (rotation @ points[face].T).T + translation
+            clipped = _clip_triangle_to_near_plane(camera_triangle)
+            if len(clipped) < 3:
+                continue
+            camera_polygon = np.full((1, 4, 3), np.nan, dtype=np.float64)
+            camera_polygon[0, :len(clipped)] = clipped
+            projected_polygon = _project_camera_polygons(
+                camera_polygon, np.asarray([len(clipped)]),
+                projection, rotation, translation,
+            )[0, :len(clipped)]
+            clipped_uv, _ = _clip_polygon_to_image(projected_polygon, clipped[:, 2])
+            if any(
+                triangle_polygon_overlap_2d(clipped_uv[[0, i, i + 1]], polygon)
+                for i in range(1, len(clipped_uv) - 1)
+            ):
+                inside[face_index] = True
+                near_plane_roi_uncertain.append(int(face_index))
         candidate_indices = np.flatnonzero(inside)
-        candidate_cells = cell[candidate_indices]
-        nearest = z_min_neighborhood[candidate_cells]
-        tolerance = np.maximum(1e-4, nearest * 1e-4)
-        visible = depth[candidate_indices] <= nearest + tolerance
+        visible = np.zeros(len(candidate_indices), dtype=bool)
+        hidden = np.zeros(len(candidate_indices), dtype=bool)
+        region_raster_tests = 0
+        for local_index, face_index in enumerate(candidate_indices):
+            if near_plane_crossing[face_index]:
+                continue
+            face = triangles[face_index]
+            camera_triangle = (rotation @ points[face].T).T + translation
+            cells, face_depths, checks = _rasterize_triangle_samples(
+                vertex_uv[face], camera_triangle[:, 2],
+                image_width, image_height, sample_step,
+            )
+            region_raster_tests += checks
+            total_raster_tests += checks
+            if total_raster_tests > _MAX_DEPTH_RASTER_TESTS:
+                return {
+                    "status": "PHOTO_VISIBILITY_RASTER_BUDGET_EXCEEDED",
+                    "regions": [], "unknown_regions": len(annotations),
+                    "geometry_changed": False, "candidate_created": False,
+                    "needs_user_confirmation": True,
+                    "raster_tests": total_raster_tests,
+                    "raster_test_limit": _MAX_DEPTH_RASTER_TESTS,
+                }
+            if not len(cells):
+                continue
+            nearest = z_min[cells]
+            tolerance = np.maximum(1e-4, face_depths * 1e-4)
+            sample_visible = np.isfinite(nearest) & (np.abs(face_depths - nearest) <= tolerance)
+            sample_hidden = np.isfinite(nearest) & (face_depths > nearest + tolerance)
+            visible[local_index] = bool(np.all(sample_visible))
+            hidden[local_index] = bool(np.all(sample_hidden))
 
         vis_indices = candidate_indices[visible]
-        vis_tol = tolerance[visible]
-        vis_cells = candidate_cells[visible]
+        vis_tol = np.maximum(1e-4, depth[vis_indices] * 1e-4)
+        vis_cells = cell[vis_indices]
         tied_submask = _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, vis_tol, vis_cells=vis_cells, points=points)
-        # A face that merely *crosses* the ROI or image edge is not wholly
-        # observed. Centroid-depth occlusion cannot certify its entire surface.
-        # All three projected vertices inside a convex ROI and the full image
-        # is a conservative minimum for a whole-face visible/hidden label.
+        # Whole-face labels require all original vertices inside the convex ROI
+        # and image; raster samples alone cannot certify clipped boundaries.
         verified_footprint = fully_in_image & fully_in_roi
         full_visible = verified_footprint[vis_indices]
         safe_indices = vis_indices[~tied_submask & full_visible]
-        uncertain_hidden = candidate_indices[~visible & ~verified_footprint[candidate_indices]]
-        uncertain_indices = np.concatenate((
+        uncertain_hidden = candidate_indices[
+            ~(visible | hidden) | (hidden & ~verified_footprint[candidate_indices])
+        ]
+        uncertain_indices = np.unique(np.concatenate((
             vis_indices[tied_submask | ~full_visible],
             uncertain_hidden,
             np.asarray(crossing_uncertain, dtype=np.int64),
-        ))
-        hidden_indices = candidate_indices[~visible & verified_footprint[candidate_indices]]
-        # Distinguish true ROI/image boundary uncertainty from zero-area
-        # faces. The two reasons are disjoint for accurate UI counts.
+            np.asarray(near_plane_roi_uncertain, dtype=np.int64),
+        )))
+        hidden_indices = candidate_indices[hidden & verified_footprint[candidate_indices]]
         boundary_uncertain_count = int(
             np.count_nonzero(~full_visible & ~projected_face_degenerate[vis_indices])
-            + np.count_nonzero(~projected_face_degenerate[uncertain_hidden])
+            + np.count_nonzero(
+                hidden[~verified_footprint[candidate_indices]]
+                & ~projected_face_degenerate[candidate_indices[~verified_footprint[candidate_indices]]]
+            )
             + np.count_nonzero(~projected_face_degenerate[crossing_uncertain])
         )
 
@@ -651,15 +883,19 @@ def propose_photo_region_projection(
             "unprojectable_face_count": int(np.count_nonzero(~projectable)),
             "outside_image_face_count": int(np.count_nonzero(projectable & ~in_image)),
             "roi_crossing_faces_with_outside_centroid_uncertain": len(crossing_uncertain),
+            "near_plane_clipped_face_uncertain": len(near_plane_roi_uncertain),
             "partial_roi_or_image_face_uncertain": boundary_uncertain_count,
             "degenerate_projected_face_uncertain": int(np.count_nonzero(
                 projected_face_degenerate[uncertain_indices]
             )),
             "roi_is_convex": roi_is_convex,
             "confidence": float(pose["confidence"]),
-            "visibility_method": "COARSE_FACE_CENTROID_DEPTH_GRID",
+            "visibility_method": "BOUNDED_TRIANGLE_DEPTH_BUFFER",
             "visibility_is_approximate": True,
-            "coverage_status": "WHOLE_FACE_CONVEX_ROI_WITH_CENTROID_DEPTH_AND_BOUNDARY_UNCERTAINTY",
+            "visibility_sample_step_pixels": sample_step,
+            "visibility_raster_tests": region_raster_tests,
+            "depth_sample_uncertain_face_count": int(np.count_nonzero(~(visible | hidden))),
+            "coverage_status": "WHOLE_FACE_CONVEX_ROI_WITH_BOUNDED_TRIANGLE_DEPTH_SAMPLES",
             "unobserved_polygon_area_is_unknown": True,
         })
     return {
@@ -670,11 +906,15 @@ def propose_photo_region_projection(
         "unprojectable_face_count": int(np.count_nonzero(~projectable)),
         "outside_image_face_count": int(np.count_nonzero(projectable & ~in_image)),
         "degenerate_projected_face_count": int(np.count_nonzero(projected_face_degenerate)),
+        "visibility_method": "BOUNDED_TRIANGLE_DEPTH_BUFFER",
+        "visibility_is_approximate": True,
+        "visibility_sample_step_pixels": sample_step,
+        "visibility_raster_tests": total_raster_tests,
         "geometry_changed": False,
         "needs_user_confirmation": True,
         "limitations": [
             "Projekce vychází z odhadnuté kamery bez korekce zkreslení objektivu.",
-            "Viditelnost je přibližná a vyhodnocuje středy trojúhelníků v hrubé hloubkové mřížce.",
+            "Viditelnost je přibližná: porovnává hloubku ve středech vzorkované mřížky; podpixelové a hraniční případy zůstávají nejisté.",
             "Návrh označuje jen pozorované plochy; zakryté a nepromítnutelné plochy zůstávají neznámé.",
             "Geometrie se nezměnila; před navazující úpravou musí uživatel návrh potvrdit.",
         ],

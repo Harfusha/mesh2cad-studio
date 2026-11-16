@@ -4,10 +4,13 @@ import pytest
 
 from scan2cad_recovery.photo_projection import propose_photo_region_projection, _compute_rle
 
+pytestmark = pytest.mark.unit
+
 
 def _pose(confidence: float = 0.9) -> dict:
     return {
         "status": "READY_FOR_REVIEW",
+        "user_confirmed": True,
         "confidence": confidence,
         "projection_matrix": [
             [1.0, 0.0, 0.0, 0.0],
@@ -70,8 +73,7 @@ def test_coplanar_adjacent_triangles_not_marked_ambiguous():
 
 
 def test_partial_triangle_intersection_with_annotation_polygon():
-    # T3-06: Create a triangle where 2 vertices are strictly inside the polygon,
-    # but the centroid is outside or on the boundary.
+    # A partially covered triangle is unknown even when two vertices lie in the ROI.
     depth = 2.0
     # Polygon is [0.4, 0.4] to [0.6, 0.6]
     # Triangle vertices at depth 2.0:
@@ -96,9 +98,10 @@ def test_partial_triangle_intersection_with_annotation_polygon():
     )
 
     region = result["regions"][0]
-    # Because 2 out of 3 vertices are inside, triangle must be captured!
-    assert region["visible_face_count"] == 1
-    assert region["visible_face_indices"] == [0]
+    assert region["visible_face_count"] == 0
+    assert region["visible_face_indices"] == []
+    assert region["ambiguous_face_indices"] == [0]
+    assert region["partial_roi_or_image_face_uncertain"] == 1
 
 
 def test_dense_mesh_safe_mask_representation_over_10k_faces():

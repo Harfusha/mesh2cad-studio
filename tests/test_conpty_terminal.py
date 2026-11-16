@@ -1,6 +1,6 @@
 """Tests for Windows ConPTY terminal and WebSocket integration (§33)."""
 from __future__ import annotations
-import asyncio, time
+import asyncio, threading, time
 import pytest
 from fastapi.testclient import TestClient
 from scan2cad_recovery.api import create_app
@@ -10,28 +10,32 @@ pytestmark = pytest.mark.integration
 
 def test_conpty_session_lifecycle():
     collected = []
+    marker_seen = threading.Event()
+    marker = b"CONPTY_VERIFIED_12345"
 
     def on_out(data: bytes):
         collected.append(data)
+        if marker in b"".join(collected):
+            marker_seen.set()
 
     session = ConPTYSession(cols=80, rows=24)
     started = session.start(output_callback=on_out)
     assert started is True
     assert session.is_alive() is True
 
-    # Send command
-    session.write("echo CONPTY_VERIFIED_12345\n")
-    time.sleep(1.0)
+    try:
+        session.write("echo CONPTY_VERIFIED_12345\n")
+        assert marker_seen.wait(timeout=5.0)
 
-    session.resize(100, 30)
-    assert session.cols == 100
-    assert session.rows == 30
-
-    session.close()
+        session.resize(100, 30)
+        assert session.cols == 100
+        assert session.rows == 30
+    finally:
+        session.close()
     assert session.is_alive() is False
 
     text_received = "".join(c.decode("utf-8", errors="replace") for c in collected)
-    assert "CONPTY_VERIFIED_12345" in text_received or "OpenCode" in text_received or "Windows" in text_received
+    assert marker.decode("ascii") in text_received
 
 
 def test_terminal_websocket_unauthorized(tmp_path):

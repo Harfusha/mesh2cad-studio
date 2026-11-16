@@ -857,7 +857,7 @@ def test_open_surface_draft_in_browser(tmp_path):
             except httpx.TransportError:pass
             time.sleep(.1)
         else:pytest.fail('server did not start')
-        capabilities=httpx.get(base+'/version',timeout=2,trust_env=False).json()['capabilities']
+        capabilities=httpx.get(base+'/version',timeout=10,trust_env=False).json()['capabilities']
         assert capabilities['cad_reconstruction'] is True
         with playwright.sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=chrome,headless=True)
@@ -919,6 +919,7 @@ def test_open_surface_draft_in_browser(tmp_path):
             page.locator('#wizard-step-2').wait_for(state='visible')
             assert page.locator('#wizard-scale-entry').count()==1 and page.locator('#wizard-scale-entry').is_hidden()
             assert 'Měřítko je uložené' in page.locator('#calibration-report').text_content()
+            page.wait_for_function("() => document.querySelector('#wizard-run-btn')?.disabled === false", timeout=15_000)
             assert page.locator('#wizard-run-btn').is_enabled()
             source2=tmp_path/'other-open.stl';source2.write_bytes(source.read_bytes())
             page.locator('#wizard-change-file-btn').click()

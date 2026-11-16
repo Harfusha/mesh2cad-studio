@@ -46,26 +46,18 @@
 
 ## Verification / blocker status
 
-- Source and regression tests are committed directly to master. The current authorized context cannot execute private GitHub source via the local container or remote CI because private Git HTTPS is unavailable and all monitored GitHub Actions jobs finish with no usable steps/logs.
-- Recent GitHub Actions runs in the audit-17 series still show `completed/failure` for all three jobs, and issue #1 remains open. Verify latest exact SHA in the Actions UI; do not infer that Python/Cargo/Node tests failed based solely on missing-step failure.
+- Source and regression tests for earlier audit items are committed directly to master. Current follow-up changes remain local and uncommitted.
+- GitHub Actions owner state remains unavailable: `gh run list` reports no CLI authentication, and public fetch of issue #1 returns HTTP 404. Prior audit evidence showed failed runs without usable steps/logs; owner-side billing, runner provisioning and repository Actions policy remain unverified.
 - No full pytest, no native PowerShell syntax/run, no clean Windows installer test, no independently read STEP output, and no physical CMM validation was performed this round.
 - The 15 independently measured physical parts required for release acceptance remain unevidenced (last supported 0/15).
 
-## Next P0 implementation tasks
+## Remaining P0 release gates
 
-1. Restore GitHub Actions execution and actual readable run steps/artifacts under [issue #1](https://github.com/Harfusha/mesh2cad-studio/issues/1). Check owner Actions billing/usage limits, runner provisioning, organization/repo Actions policy and detailed run UI diagnostics; do **not** disable quality gates.
-2. Run the exact latest checkout:
-   ```powershell
-   uv sync --locked --extra test
-   uv run --locked pytest -q --no-testmon tests/test_photo_projection.py tests/test_photo_topology_roi.py tests/test_photo_pose_ui.py
-   uv run --locked pytest -q --no-testmon tests/test_gpu_knn.py tests/test_performance_and_scheduling.py tests/regression/test_gpu_precision.py
-   uv run --locked pytest -q --no-testmon --junitxml=reports/junit.xml
-   powershell -ExecutionPolicy Bypass -File .\scripts\run_local_ci.ps1
-   ```
-   Record SHA, operating system, actual exit code and JUnit/test counts. Fix concrete failures; do not only append more hypothetical tests.
-3. Implement real camera near-plane triangle clipping (including bound checks), per-triangle screen-depth/z-buffer visibility, and independently verified occlusion/ROI clipping. Current coarse centroid grid can miss occluders with centroids far from the pixels they cover. Until exact visibility exists, surface the classification explicitly as approximate and avoid using it as immutable metrology evidence.
-4. Test the full registered photo + two scan sources + approval confirmation + reload + conflict mutation path on a real and independent fixture set.
-5. Perform clean Windows Tauri/NSIS/sidecar/offline E2E with independent STEP B-Rep readback; then 15 true CMM-measured physical reference objects with prefit held-out acceptance.
+1. **EXTERNAL_BLOCKED — GitHub Actions.** Inspect owner billing/usage, runner provisioning and repository Actions policy; restore readable run steps/artifacts under [issue #1](https://github.com/Harfusha/mesh2cad-studio/issues/1). Local `gh` has no authentication; public issue fetch returns HTTP 404. Keep quality gates enabled.
+2. **VERIFIED — local test matrix, working tree based on `f2dae88`.** Full `not browser` and `browser` suites, JS syntax checks, Rust format and Cargo check passed; counts and commands are in the verification sections below. Local runner's aggregate receipt remains `FAILED`: it requires a clean tree, and the first run also captured the now-fixed stale contract assertion. Rerun from a clean committed checkout for a `PASSED` receipt.
+3. **IMPLEMENTED_UNVERIFIED — photo visibility.** Near-plane clipping, image bounds, bounded per-triangle depth sampling and explicit approximate/unknown classification are implemented. Exact pixel coverage/occlusion and an independent ROI oracle remain open; do not use approximate visibility as immutable metrology evidence.
+4. **OPEN — integration fixture.** Test registered photo + two scan sources + approval confirmation + reload + conflict mutation on a real, independent fixture set.
+5. **OPEN — release/physical acceptance.** Clean Windows Tauri/NSIS/sidecar/offline E2E, independent STEP B-Rep readback and 15 CMM-measured physical references with prefit held-out acceptance. Current evidence: 0/15.
 
 ## P1 follow-up
 
@@ -77,3 +69,35 @@
 ## Done policy
 
 Every item requires source SHA, actual executed command, log/JUnit artifact, environment, and status `VERIFIED`, `IMPLEMENTED_UNVERIFIED`, `OPEN`, or `EXTERNAL_BLOCKED`. A code commit or isolated NumPy calculation cannot establish release readiness.
+
+## Local follow-up 2026-11-15 (working tree based on `f2dae88`)
+
+Implemented the Audit 17 P0-3 visibility follow-up in `scan2cad_recovery/photo_projection.py` with regression coverage in `tests/test_photo_projection.py`:
+
+- Triangles crossing the camera near plane are clipped and remain reviewable as UNKNOWN where the original face crosses the plane; bounded batch processing continues past such faces.
+- Vertex, centroid, and triangle projection use the same positive near-plane threshold.
+- Projected triangles are clipped to the image rectangle before depth sampling. The bounded per-triangle sample-center depth buffer detects off-center occluders that the old centroid tile could miss.
+- Visibility metadata identifies `BOUNDED_TRIANGLE_DEPTH_BUFFER` and explicitly reports that the result is approximate. Partial, near-plane, subpixel, and budget-limited cases remain uncertain rather than being certified visible.
+- Targeted verification on this checkout: `uv run --locked --no-sync pytest -m "unit or integration" --no-testmon -q --tb=short tests/test_photo_projection.py tests/test_photo_topology_roi.py tests/test_photo_pose_ui.py` — **66 passed**, one existing Starlette/httpx deprecation warning (2026-11-15).
+
+This does not independently verify exact pixel coverage/occlusion, the full registered-photo/two-scan approval and reload path, the full test suite, CI, installer/STEP readback, or physical CMM acceptance. The changes are local and uncommitted; they are not evidence of release completion.
+
+## Verification update 2026-11-16 (working tree based on `f2dae88`)
+
+- `uv run --locked --no-sync pytest -m "not browser" --no-testmon --tb=short -q` — **1586 passed, 6 skipped, 86 deselected; 44 subtests passed**, one existing Starlette/httpx deprecation warning.
+- `uv run --locked --no-sync pytest -m browser --no-testmon --tb=short -q` — **85 passed, 1 skipped, 1592 deselected**, one existing Starlette/httpx deprecation warning.
+- `node --check` — all **15** `web/*.js` files passed.
+- `cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check` — passed.
+- `cargo check --manifest-path src-tauri/Cargo.toml` — passed.
+- `git diff --check` — passed before this documentation-only update.
+
+The aggregate Python runs supersede the “no full test suite” statement above for this working-tree checkout. CI runner changes and later execution are recorded below. These checks do not establish clean installer/STEP readback or physical CMM acceptance; all changes remain uncommitted.
+
+## CI and regression follow-up 2026-11-16
+
+- Updated `.github/workflows/ci.yml` and `scripts/run_local_ci.ps1` to split pytest into explicit `not browser` and `browser` marker runs with separate JUnit reports. Both sync the existing `gpu` extra because 11 collected test modules import Torch; `uv sync --extra test` alone removes Torch and fails collection.
+- Updated the local CI contract test for the new step names, marker arguments, and report paths.
+- Full non-browser rerun after these changes: `uv run --locked --no-sync pytest -m "not browser" --no-testmon --tb=short -q` — **1586 passed, 6 skipped, 86 deselected; 44 subtests passed**; one existing Starlette/httpx deprecation warning. The ConPTY lifecycle test now waits up to five seconds for its echo marker and closes the process in `finally`; three isolated repeats and the full suite passed.
+- Full browser suite through the local runner: **85 passed, 1 skipped**. All 15 `web/*.js` files passed `node --check`; Rust `cargo fmt --check` and `cargo check` passed.
+- Local runner summary still reports `FAILED`: it requires a clean worktree, and its first run recorded the now-fixed stale CI-contract assertion. Current rerun evidence above is green, but an end-to-end `PASSED` receipt was not produced from a clean committed checkout.
+- GitHub Actions remains unverified for the authentication/visibility reasons above. No clean installer/NSIS/sidecar/offline E2E, independent STEP B-Rep readback, or physical CMM acceptance (0/15) was performed.

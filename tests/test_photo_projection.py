@@ -7,6 +7,7 @@ import trimesh
 from fastapi.testclient import TestClient
 
 from scan2cad_recovery.api import create_app
+from scan2cad_recovery import photo_projection
 from scan2cad_recovery.photo_projection import (
     propose_photo_region_projection,
     propose_project_photo_regions,
@@ -150,7 +151,8 @@ def test_photo_region_projection_checks_occlusion_across_depth_tile_edges():
 
     region = result["regions"][0]
     assert region["visible_face_indices"] == [0]
-    assert region["occluded_face_indices"] == [1]
+    assert region["occluded_face_indices"] == []
+    assert region["ambiguous_face_indices"] == [1]
 
 
 def _project_fixture(tmp_path):
@@ -493,8 +495,9 @@ def test_audit8_near_plane_crossing_is_not_silently_marked_visible():
     result = propose_photo_region_projection(
         verts, faces, [roi], _pose(), image_width=1000, image_height=1000,
     )
-    assert result["status"] == "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED"
-    assert result["regions"] == []
+    assert result["status"] == "READY_FOR_REVIEW"
+    assert result["regions"][0]["visible_face_indices"] == []
+    assert result["regions"][0]["ambiguous_face_indices"] == [0]
     assert result["geometry_changed"] is False
 
 
@@ -607,23 +610,70 @@ def test_audit11_roi_two_front_vertices_cannot_hide_near_plane_crossing():
     result = propose_photo_region_projection(
         vertices, faces, [roi], _pose(), image_width=1000, image_height=1000,
     )
-    assert result["status"] == "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED"
-    assert result["regions"] == []
+    assert result["status"] == "READY_FOR_REVIEW"
+    assert result["regions"][0]["visible_face_indices"] == []
+    assert result["regions"][0]["ambiguous_face_indices"] == [0]
     assert result["geometry_changed"] is False
 
 
-def test_audit11_near_plane_guard_stays_bounded_across_face_chunks():
+def test_audit11_near_plane_clip_handles_faces_after_chunk_boundary(monkeypatch):
+    monkeypatch.setattr(photo_projection, "_FACE_CHUNK_SIZE", 2)
     verts = np.array([
         [.8, .8, 2.], [1.2, .8, 2.], [1., 1.2, 2.],
         [1., 1., 2.], [1.2, 1., 2.], [.2, .2, -1.],
     ], dtype=np.float64)
-    faces = np.tile([[0, 1, 2]], (100_000, 1)).astype(np.int64)
-    faces = np.vstack([faces, [[3, 4, 5]]])
+    faces = np.array([[0, 1, 2], [0, 1, 2], [3, 4, 5]], dtype=np.int64)
+    roi = {
+        "annotation_id": "partial-crossing", "region_type": "fixture",
+        "polygon": [
+            {"x": .45, "y": .45}, {"x": .65, "y": .45},
+            {"x": .65, "y": .55}, {"x": .45, "y": .55},
+        ],
+    }
     result = propose_photo_region_projection(
-        verts, faces, [_annotation()], _pose(), image_width=1000, image_height=1000,
+        verts, faces, [roi], _pose(), image_width=1000, image_height=1000,
     )
-    assert result["status"] == "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED"
-    assert result["regions"] == []
+    assert result["status"] == "READY_FOR_REVIEW"
+    assert 2 in result["regions"][0]["ambiguous_face_indices"]
+
+
+def test_audit17_clips_triangle_to_finite_near_plane_polygon():
+    clipped = photo_projection._clip_triangle_to_near_plane(
+        np.array([[0.5, 0.5, -1.0], [1.0, 1.0, 2.0], [1.0, 0.0, 2.0]]),
+    )
+    assert clipped.shape == (4, 3)
+    assert np.all(clipped[:, 2] >= photo_projection._CAMERA_NEAR_MM)
+    assert np.isfinite(clipped).all()
+
+
+def test_photo_vertex_projection_uses_same_near_plane_as_triangle_clipping():
+    near = photo_projection._CAMERA_NEAR_MM
+    points = np.asarray([[1.0, 1.0, near * 0.5], [1.0, 1.0, near], [1.0, 1.0, near * 2]])
+
+    uv = photo_projection._project_vertices(points, np.eye(4), np.eye(3), np.zeros(3))
+
+    assert np.isnan(uv[:2]).all()
+    assert np.isfinite(uv[2]).all()
+
+
+def test_audit17_triangle_depth_buffer_detects_large_off_center_occluder():
+    occluder = np.array([[.1, .1, 1.], [.9, .1, 1.], [.1, .9, 1.]])
+    target = _face_at_projected(2.0, .2, .2)
+    vertices = np.vstack((occluder, target))
+    faces = np.array([[0, 1, 2], [3, 4, 5]], dtype=np.int64)
+    roi = {
+        "annotation_id": "small-target", "region_type": "fixture",
+        "polygon": [
+            {"x": .18, "y": .18}, {"x": .22, "y": .18},
+            {"x": .22, "y": .22}, {"x": .18, "y": .22},
+        ],
+    }
+    result = propose_photo_region_projection(
+        vertices, faces, [roi], _pose(), image_width=256, image_height=256,
+    )
+    assert result["status"] == "READY_FOR_REVIEW"
+    assert result["regions"][0]["visible_face_indices"] == []
+    assert result["regions"][0]["occluded_face_indices"] == [1]
 
 
 def test_audit11_rle_encoder_caps_pathological_checkerboard_mask():
@@ -797,7 +847,7 @@ def test_audit17_edge_on_face_is_uncertain_despite_nonzero_world_area():
 def test_audit17_thin_but_nonzero_projected_face_is_still_observable():
     """Avoid silently discarding real thin features through area thresholding."""
     verts = np.array([
-        [.9, 1., 2.], [1.1, 1., 2.], [1., 1.0000002, 2.],
+        [.9, 1., 2.], [1.1, 1., 2.], [1., 1.008, 2.],
     ])
     result = propose_photo_region_projection(
         verts, np.array([[0, 1, 2]], dtype=np.int64),

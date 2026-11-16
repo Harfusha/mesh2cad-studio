@@ -25,14 +25,16 @@ jobs:
           cache-dependency-glob: uv.lock
       - name: Verify uv version
         run: uv --version
-      - name: Install locked CPU test environment
-        run: uv sync --locked --extra test
+      - name: Install locked test environment with Torch CPU fallback
+        run: uv sync --locked --extra test --extra gpu
       - name: Install Playwright Chromium
         run: uv run --locked playwright install chromium
-      - name: Run Python suite with JUnit diagnostics
+      - name: Run non-browser Python suite with JUnit diagnostics
+        run: uv run --locked pytest -q --no-testmon -m "not browser" --junitxml=reports/junit-non-browser.xml
+      - name: Run browser Python suite with JUnit diagnostics
         env:
           SCAN2CAD_REQUIRE_BROWSER_E2E: "1"
-        run: uv run --locked pytest -q --no-testmon --junitxml=reports/junit.xml
+        run: uv run --locked pytest -q --no-testmon -m browser --junitxml=reports/junit-browser.xml
       - name: Upload test reports and diagnostics
         if: always()
         uses: actions/upload-artifact@v4

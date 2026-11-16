@@ -102,7 +102,7 @@ try {
     Write-Host ("[scan2cad-ci] Quick smoke: " + [bool]$Quick)
 
     $env:SCAN2CAD_REQUIRE_BROWSER_E2E = if ($Quick) { '0' } else { '1' }
-    $dependenciesOk = Invoke-CiStep 'uv-sync' 'uv' @('sync', '--locked', '--extra', 'test')
+    $dependenciesOk = Invoke-CiStep 'uv-sync' 'uv' @('sync', '--locked', '--extra', 'test', '--extra', 'gpu')
     if ($dependenciesOk) {
         if (-not $Quick -and -not $SkipBrowserInstall) {
             [void](Invoke-CiStep 'playwright-chromium' 'uv' @('run', '--locked', 'playwright', 'install', 'chromium'))
@@ -116,14 +116,18 @@ try {
                 'tests/regression/test_gpu_precision.py',
                 'tests/test_gpu_knn.py'
             )
-            $args = @('run', '--locked', 'pytest', '-q', '--no-testmon',
+            $args = @('run', '--locked', 'pytest', '-q', '--no-testmon', '-m', 'not browser',
                       '--junitxml=reports/local-ci-junit.xml') + $selected
             [void](Invoke-CiStep 'python-selected-tests' 'uv' $args)
         }
         else {
-            [void](Invoke-CiStep 'python-full-suite' 'uv' @(
-                'run', '--locked', 'pytest', '-q', '--no-testmon',
-                '--junitxml=reports/local-ci-junit.xml'
+            [void](Invoke-CiStep 'python-non-browser-suite' 'uv' @(
+                'run', '--locked', 'pytest', '-q', '--no-testmon', '-m', 'not browser',
+                '--junitxml=reports/local-ci-non-browser.xml'
+            ))
+            [void](Invoke-CiStep 'python-browser-suite' 'uv' @(
+                'run', '--locked', 'pytest', '-q', '--no-testmon', '-m', 'browser',
+                '--junitxml=reports/local-ci-browser.xml'
             ))
         }
     }
@@ -198,7 +202,12 @@ finally {
         status = if ($failed.Count -eq 0) { 'PASSED' } else { 'FAILED' }
         failed_steps = @($failed | ForEach-Object { $_.Key })
         unexpected_error = $unexpectedFailure
-        junit_path = 'reports/local-ci-junit.xml'
+        junit_paths = if ($Quick) {
+            @('reports/local-ci-junit.xml')
+        }
+        else {
+            @('reports/local-ci-non-browser.xml', 'reports/local-ci-browser.xml')
+        }
         log_path = 'reports/local-ci-transcript.txt'
     }
     $summaryFile = Join-Path $reportDir 'local-ci-summary.json'

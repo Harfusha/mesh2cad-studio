@@ -151,7 +151,7 @@ def gpu_knn(
             if not torch.equal(points[start:stop], referenced):
                 raise ValueError("KNN_QUERY_INDICES_COORDINATE_MISMATCH")
 
-    if algorithm not in ("auto", "kdtree", "kdtree_cached", "tiled"):
+    if algorithm not in ("auto", "kdtree", "kdtree_cached", "tiled", "exact_tiled"):
         raise ValueError("UNSUPPORTED_KNN_ALGORITHM")
     use_kdtree = algorithm in ("kdtree", "kdtree_cached") or (
         algorithm == "auto" and (count * reference_count > max_tiled_comparisons)
