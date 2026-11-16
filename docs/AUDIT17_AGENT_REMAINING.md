@@ -46,15 +46,15 @@
 
 ## Verification / blocker status
 
-- Source and regression tests for earlier audit items are committed directly to master. Current follow-up changes remain local and uncommitted.
+- Source and regression tests for earlier audit items are committed directly to master. Current follow-up commit `05ed86e` is local and not pushed.
 - GitHub Actions owner state remains unavailable: `gh run list` reports no CLI authentication, and public fetch of issue #1 returns HTTP 404. Prior audit evidence showed failed runs without usable steps/logs; owner-side billing, runner provisioning and repository Actions policy remain unverified.
-- No full pytest, no native PowerShell syntax/run, no clean Windows installer test, no independently read STEP output, and no physical CMM validation was performed this round.
+- Full marker-based pytest suites and the native PowerShell CI runner passed locally at commit `05ed86e`; no clean Windows installer test, independently read STEP output, or physical CMM validation was performed.
 - The 15 independently measured physical parts required for release acceptance remain unevidenced (last supported 0/15).
 
 ## Remaining P0 release gates
 
 1. **EXTERNAL_BLOCKED — GitHub Actions.** Inspect owner billing/usage, runner provisioning and repository Actions policy; restore readable run steps/artifacts under [issue #1](https://github.com/Harfusha/mesh2cad-studio/issues/1). Local `gh` has no authentication; public issue fetch returns HTTP 404. Keep quality gates enabled.
-2. **VERIFIED — local test matrix, working tree based on `f2dae88`.** Full `not browser` and `browser` suites, JS syntax checks, Rust format and Cargo check passed; counts and commands are in the verification sections below. Local runner's aggregate receipt remains `FAILED`: it requires a clean tree, and the first run also captured the now-fixed stale contract assertion. Rerun from a clean committed checkout for a `PASSED` receipt.
+2. **VERIFIED — local test matrix, commit `05ed86e`.** Full `not browser` and `browser` suites, JS syntax checks, Rust format and Cargo check passed. Clean local runner returned `PASSED`/exit 0; exact command, environment, JUnit paths and counts are below.
 3. **IMPLEMENTED_UNVERIFIED — photo visibility.** Near-plane clipping, image bounds, bounded per-triangle depth sampling and explicit approximate/unknown classification are implemented. Exact pixel coverage/occlusion and an independent ROI oracle remain open; do not use approximate visibility as immutable metrology evidence.
 4. **OPEN — integration fixture.** Test registered photo + two scan sources + approval confirmation + reload + conflict mutation on a real, independent fixture set.
 5. **OPEN — release/physical acceptance.** Clean Windows Tauri/NSIS/sidecar/offline E2E, independent STEP B-Rep readback and 15 CMM-measured physical references with prefit held-out acceptance. Current evidence: 0/15.
@@ -91,7 +91,7 @@ This does not independently verify exact pixel coverage/occlusion, the full regi
 - `cargo check --manifest-path src-tauri/Cargo.toml` — passed.
 - `git diff --check` — passed before this documentation-only update.
 
-The aggregate Python runs supersede the “no full test suite” statement above for this working-tree checkout. CI runner changes and later execution are recorded below. These checks do not establish clean installer/STEP readback or physical CMM acceptance; all changes remain uncommitted.
+The aggregate Python runs supersede the “no full test suite” statement above. CI runner changes and later execution are recorded below. Installer/STEP readback and physical CMM acceptance remain unverified.
 
 ## CI and regression follow-up 2026-11-16
 
@@ -99,5 +99,7 @@ The aggregate Python runs supersede the “no full test suite” statement above
 - Updated the local CI contract test for the new step names, marker arguments, and report paths.
 - Full non-browser rerun after these changes: `uv run --locked --no-sync pytest -m "not browser" --no-testmon --tb=short -q` — **1586 passed, 6 skipped, 86 deselected; 44 subtests passed**; one existing Starlette/httpx deprecation warning. The ConPTY lifecycle test now waits up to five seconds for its echo marker and closes the process in `finally`; three isolated repeats and the full suite passed.
 - Full browser suite through the local runner: **85 passed, 1 skipped**. All 15 `web/*.js` files passed `node --check`; Rust `cargo fmt --check` and `cargo check` passed.
-- Local runner summary still reports `FAILED`: it requires a clean worktree, and its first run recorded the now-fixed stale CI-contract assertion. Current rerun evidence above is green, but an end-to-end `PASSED` receipt was not produced from a clean committed checkout.
+- Clean-checkout local runner: `powershell -ExecutionPolicy Bypass -File .\scripts\run_local_ci.ps1 -SkipBrowserInstall` — exit **0**, summary **PASSED**, source SHA `05ed86eb141e1b9a03cab52c554932b4d0ddc080`, working tree `CLEAN`, Windows `10.0.26300.0`, PowerShell `5.1.26100.9818`. Browser installation was skipped; existing Chromium ran browser suite.
+- JUnit: `reports/local-ci-non-browser.xml` — **1636 testcases, 0 failures, 0 errors, 6 skipped** (includes 44 subtests); `reports/local-ci-browser.xml` — **86 testcases, 0 failures, 0 errors, 1 skipped**. Runner also passed all 15 JS syntax checks, Rust format and Cargo check.
+- Commit `05ed86e` remains local and is not pushed.
 - GitHub Actions remains unverified for the authentication/visibility reasons above. No clean installer/NSIS/sidecar/offline E2E, independent STEP B-Rep readback, or physical CMM acceptance (0/15) was performed.
