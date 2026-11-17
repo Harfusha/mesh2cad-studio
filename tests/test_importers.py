@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 import struct
 import sys
+import tracemalloc
 import types
 
 import numpy as np
@@ -204,6 +205,26 @@ def test_ascii_ply_rejects_truncated_face_index_list(tmp_path):
 
     with pytest.raises(ScanError, match="INVALID_PLY_RECORD"):
         load_scan(source, "ply")
+
+
+def test_binary_ply_rejects_oversized_polygon_before_reading_indices(tmp_path):
+    source = tmp_path / "oversized-polygon.ply"
+    header = (
+        b"ply\nformat binary_little_endian 1.0\nelement vertex 3\n"
+        b"property float x\nproperty float y\nproperty float z\n"
+        b"element face 1\nproperty list uint int vertex_indices\nend_header\n"
+    )
+    vertices = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+    source.write_bytes(header + vertices + struct.pack("<I", importers.MAX_TRIANGLES * 3))
+
+    tracemalloc.start()
+    try:
+        with pytest.raises(ScanError, match="UNSUPPORTED_PLY_POLYGON"):
+            load_scan(source, "ply")
+        _, peak_bytes = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak_bytes < 1024 * 1024
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])

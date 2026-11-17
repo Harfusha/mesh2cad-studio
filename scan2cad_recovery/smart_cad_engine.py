@@ -4,7 +4,7 @@ import json
 import math
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Callable, Dict, List, Optional, Any, Tuple
 import numpy as np
 import torch
 
@@ -15,8 +15,48 @@ from .gpu_implicit import repair_and_remesh_gpu
 from .gpu_metrology import GPUMetrologyInspector
 from .vision_assistant import VisionDesignAssistant
 from .result_quality import classify_reconstruction_result
+from .reconstruction_checkpoints import ReconstructionCheckpointStore
 
 OPEN_SURFACE_PREFLIGHT_BYTES = 32 * 1024 * 1024
+RECONSTRUCTION_STAGES = (
+    "scan_loaded",
+    "point_cloud_analyzed",
+    "primitives_segmented",
+    "design_intent_inferred",
+    "mesh_prepared",
+    "solid_exported",
+    "metrology_complete",
+)
+
+
+def _checkpoint_pack(value, arrays, prefix):
+    is_tensor = isinstance(value, torch.Tensor)
+    if is_tensor:
+        value = value.detach().cpu().numpy()
+    if isinstance(value, np.ndarray):
+        key = f"{prefix}_{len(arrays)}"
+        arrays[key] = value
+        return {"__array__": key, "__tensor__": is_tensor}
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, dict):
+        return {str(key): _checkpoint_pack(item, arrays, prefix) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_checkpoint_pack(item, arrays, prefix) for item in value]
+    if value is None or type(value) in (str, int, float, bool):
+        return value
+    raise ValueError("CHECKPOINT_STATE_INVALID")
+
+
+def _checkpoint_unpack(value, arrays):
+    if isinstance(value, dict):
+        if set(value) == {"__array__", "__tensor__"}:
+            array = arrays[value["__array__"]]
+            return torch.as_tensor(array) if value["__tensor__"] else array
+        return {key: _checkpoint_unpack(item, arrays) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_checkpoint_unpack(item, arrays) for item in value]
+    return value
 
 try:
     import cadquery as cq
@@ -169,21 +209,55 @@ class SmartGPUEngine:
         scale_mm: float = 1.0,
         enable_design_intent: bool = True,
         dist_thresh_mm: float = 0.4,
+        *,
+        checkpoint_store: ReconstructionCheckpointStore | None = None,
+        progress_callback: Callable[[dict[str, Any]], None] | None = None,
     ) -> Dict[str, Any]:
         """Execute the full Smart GPU-accelerated Reverse Engineering Pipeline."""
         start_time = time.perf_counter()
         output_dir.mkdir(parents=True, exist_ok=True)
+        checkpoint_chain = checkpoint_store.load_chain() if checkpoint_store else {}
+        latest_stage = next(reversed(checkpoint_chain), None)
+
+        def report(stage, status):
+            if progress_callback:
+                progress_callback({
+                    "type": f"STAGE_{status}",
+                    "stage": stage,
+                    "completed_stages": RECONSTRUCTION_STAGES.index(stage) + (status == "COMPLETED"),
+                    "total_stages": len(RECONSTRUCTION_STAGES),
+                })
+
+        def save_checkpoint(stage, arrays, state):
+            if checkpoint_store:
+                checkpoint_store.save(stage, arrays, state)
+            report(stage, "COMPLETED")
+
+        def load_stage(stage):
+            return checkpoint_chain.get(stage)
+
+        def reached(stage):
+            return latest_stage is not None and RECONSTRUCTION_STAGES.index(latest_stage) >= RECONSTRUCTION_STAGES.index(stage)
+
+        if latest_stage:
+            report(latest_stage, "RESUMED")
+        if latest_stage == "metrology_complete":
+            arrays, state = load_stage("metrology_complete")
+            report("metrology_complete", "COMPLETED")
+            return _checkpoint_unpack(state["result"], arrays)
 
         # 1. Load scan points (and faces if mesh)
         suffix = input_path.suffix.lower().lstrip(".")
         kind = "ply" if "ply" in suffix else ("obj" if "obj" in suffix else "stl")
+        if latest_stage is None:
+            report("scan_loaded", "STARTED")
 
         # Dense triangle soups are expensive to merge and fit as analytic primitives.
         # Large inputs get a direct topology check. Smaller inputs use the loaded
         # mesh topology too; byte size must not decide whether open geometry survives.
         topology_probe = None
         needs_open_surface_preflight = False
-        if kind in ("stl", "obj", "ply"):
+        if latest_stage is None and kind in ("stl", "obj", "ply"):
             needs_open_surface_preflight = (
                 input_path.stat().st_size >= OPEN_SURFACE_PREFLIGHT_BYTES
             )
@@ -251,91 +325,142 @@ class SmartGPUEngine:
                     "reconstruction_seconds": elapsed,
                 }
 
-        raw_pts = load_scan(input_path, kind) * scale_mm
-        clean_pts = raw_pts
+        if latest_stage and RECONSTRUCTION_STAGES.index(latest_stage) >= 0:
+            arrays, state = load_stage("scan_loaded")
+            kind = state["kind"]
+            raw_pts = arrays["raw_pts"]
+            mesh_vertices = arrays.get("mesh_vertices")
+            faces_to_sew = arrays.get("faces_to_sew")
+            clean_pts = raw_pts
+        else:
+            raw_pts = load_scan(input_path, kind) * scale_mm
+            clean_pts = raw_pts
 
-        mesh_vertices = None
-        faces_to_sew = None
-        if kind in ("stl", "obj", "ply"):
-            try:
-                import trimesh
-                tm = topology_probe if topology_probe is not None else trimesh.load(
-                    str(input_path), file_type=kind, process=True
-                )
-                if hasattr(tm, "faces") and len(tm.faces) > 0:
-                    mesh_vertices = np.asarray(tm.vertices, dtype=np.float64) * scale_mm
-                    faces_to_sew = np.asarray(tm.faces, dtype=np.int64)
-            except Exception as exc:
-                if kind in ("stl", "obj"):
-                    raise ValueError(
-                        "Unable to preserve input mesh topology; reconstruction stopped"
-                    ) from exc
+            mesh_vertices = None
+            faces_to_sew = None
+            if kind in ("stl", "obj", "ply"):
+                try:
+                    import trimesh
+                    tm = topology_probe if topology_probe is not None else trimesh.load(
+                        str(input_path), file_type=kind, process=True
+                    )
+                    if hasattr(tm, "faces") and len(tm.faces) > 0:
+                        mesh_vertices = np.asarray(tm.vertices, dtype=np.float64) * scale_mm
+                        faces_to_sew = np.asarray(tm.faces, dtype=np.int64)
+                except Exception as exc:
+                    if kind in ("stl", "obj"):
+                        raise ValueError(
+                            "Unable to preserve input mesh topology; reconstruction stopped"
+                        ) from exc
 
-        if faces_to_sew is None or len(faces_to_sew) == 0:
-            from .general_reconstruction import GeneralReconstructionError, reconstruct_arbitrary_scan
+            if faces_to_sew is None or len(faces_to_sew) == 0:
+                from .general_reconstruction import GeneralReconstructionError, reconstruct_arbitrary_scan
 
-            try:
-                point_cloud_candidate = reconstruct_arbitrary_scan(
-                    input_path, output_dir, scale_mm=scale_mm
-                )
-            except GeneralReconstructionError as exc:
-                reason_code = str(exc)
-                point_cloud_failure = reason_code.startswith("POINT_CLOUD_TOPOLOGY_REQUIRED:")
-                message = (
-                    "Z bodů nelze bezpečně určit souvislou plochu. Návrh jsem zastavil, abych nevytvořil falešnou geometrii."
-                    if point_cloud_failure else reason_code
-                )
-                question = (
-                    "Můžete přidat další sken stejného dílu z jiné strany, aby šlo ověřit zachycené plochy?"
-                    if point_cloud_failure else
-                    "Můžete dodat sken s vytvořenou povrchovou sítí ve formátu STL, OBJ nebo PLY?"
-                )
+                try:
+                    point_cloud_candidate = reconstruct_arbitrary_scan(
+                        input_path, output_dir, scale_mm=scale_mm
+                    )
+                except GeneralReconstructionError as exc:
+                    reason_code = str(exc)
+                    point_cloud_failure = reason_code.startswith("POINT_CLOUD_TOPOLOGY_REQUIRED:")
+                    message = (
+                        "Z bodů nelze bezpečně určit souvislou plochu. Návrh jsem zastavil, abych nevytvořil falešnou geometrii."
+                        if point_cloud_failure else reason_code
+                    )
+                    question = (
+                        "Můžete přidat další sken stejného dílu z jiné strany, aby šlo ověřit zachycené plochy?"
+                        if point_cloud_failure else
+                        "Můžete dodat sken s vytvořenou povrchovou sítí ve formátu STL, OBJ nebo PLY?"
+                    )
+                    return {
+                        "status": "SURFACE_TOPOLOGY_REQUIRED" if point_cloud_failure else "INVALID_GEOMETRY",
+                        "reason_code": reason_code,
+                        "surface_topology": getattr(exc, "details", {}),
+                        "question": question,
+                        "message": message,
+                        "next_step": question,
+                    }
                 return {
-                    "status": "SURFACE_TOPOLOGY_REQUIRED" if point_cloud_failure else "INVALID_GEOMETRY",
-                    "reason_code": reason_code,
-                    "surface_topology": getattr(exc, "details", {}),
-                    "question": question,
-                    "message": message,
-                    "next_step": question,
+                    **point_cloud_candidate,
+                    "execution": {
+                        "mode": "CPU_POINT_CLOUD_SURFACE_RECONSTRUCTION",
+                        "device": "CPU",
+                        "fallback_reason": "POINT_CLOUD_REQUIRES_LOCAL_SURFACE_TRIANGULATION",
+                    },
                 }
-            return {
-                **point_cloud_candidate,
-                "execution": {
-                    "mode": "CPU_POINT_CLOUD_SURFACE_RECONSTRUCTION",
-                    "device": "CPU",
-                    "fallback_reason": "POINT_CLOUD_REQUIRES_LOCAL_SURFACE_TRIANGULATION",
-                },
-            }
+            save_checkpoint("scan_loaded", {
+                "raw_pts": raw_pts,
+                **({"mesh_vertices": mesh_vertices} if mesh_vertices is not None else {}),
+                **({"faces_to_sew": faces_to_sew} if faces_to_sew is not None else {}),
+            }, {"kind": kind})
 
         # 2. Bounded point processing. Keep the complete sampled surface for
         # reconstruction; use a deterministic analysis subset for quadratic k-NN/RANSAC.
-        analysis_points = sample_analysis_points(
-            clean_pts,
-            max_points=4_096,
-            seed=int.from_bytes(file_sha256(input_path)[:8], "big"),
-        )
+        if reached("point_cloud_analyzed"):
+            arrays, state = load_stage("point_cloud_analyzed")
+            analysis_points = arrays["analysis_points"]
+            gpu_pc = GPUPointCloud(analysis_points, device=self.device)
+            gpu_pc.normals = torch.as_tensor(arrays["normals"], device=self.device)
+            gpu_pc.curvatures = torch.as_tensor(arrays["curvatures"], device=self.device)
+            gpu_pc.normal_orientation = state["normal_orientation"]
+            gpu_pc.normal_orientation_uncertainty = state["normal_orientation_uncertainty"]
+            if "normal_orientation_confidence" in arrays:
+                gpu_pc.normal_orientation_confidence = torch.as_tensor(
+                    arrays["normal_orientation_confidence"], device=self.device
+                )
+        else:
+            report("point_cloud_analyzed", "STARTED")
+            analysis_points = sample_analysis_points(
+                clean_pts,
+                max_points=4_096,
+                seed=int.from_bytes(file_sha256(input_path)[:8], "big"),
+            )
+            gpu_pc = GPUPointCloud(analysis_points, device=self.device)
+            normals, curvatures = gpu_pc.estimate_normals(k_neighbors=25)
+            save_checkpoint("point_cloud_analyzed", {
+                "analysis_points": analysis_points,
+                "normals": gpu_pc.normals.detach().cpu().numpy(),
+                "curvatures": gpu_pc.curvatures.detach().cpu().numpy(),
+                **({"normal_orientation_confidence": gpu_pc.normal_orientation_confidence.detach().cpu().numpy()}
+                   if gpu_pc.normal_orientation_confidence is not None else {}),
+            }, {
+                "normal_orientation": gpu_pc.normal_orientation,
+                "normal_orientation_uncertainty": gpu_pc.normal_orientation_uncertainty,
+            })
 
-        gpu_pc = GPUPointCloud(analysis_points, device=self.device)
-        normals, curvatures = gpu_pc.estimate_normals(k_neighbors=25)
-
-        # 3. GPU Multi-Primitive Parallel RANSAC
-        raw_primitives = self.ransac.segment_all_primitives(
-            gpu_pc.points,
-            normals=gpu_pc.normals,
-            min_inliers=max(30, int(len(analysis_points) * 0.02)),
-            max_primitives=6,
-            num_candidates=1_024,
-            dist_thresh=dist_thresh_mm,
-        )
-        raw_primitives = gpu_pc.to_world_primitives(raw_primitives)
+        if reached("primitives_segmented"):
+            arrays, state = load_stage("primitives_segmented")
+            raw_primitives = _checkpoint_unpack(state["primitives"], arrays)
+        else:
+            report("primitives_segmented", "STARTED")
+            raw_primitives = self.ransac.segment_all_primitives(
+                gpu_pc.points,
+                normals=gpu_pc.normals,
+                min_inliers=max(30, int(len(analysis_points) * 0.02)),
+                max_primitives=6,
+                num_candidates=1_024,
+                dist_thresh=dist_thresh_mm,
+            )
+            raw_primitives = gpu_pc.to_world_primitives(raw_primitives)
+            arrays = {}
+            packed = _checkpoint_pack(raw_primitives, arrays, "primitive")
+            save_checkpoint("primitives_segmented", arrays, {"primitives": packed})
 
         # 4. Local Vision-LLM Assistant: Design Intent & Nominal Snapping
-        refined_primitives = self.vision.infer_design_intent(
-            raw_primitives,
-            enable_nominal_snapping=enable_design_intent,
-        )
-        # Render multi-view projection depth maps
-        views = self.vision.render_orthographic_depth_maps(clean_pts, output_dir=output_dir / "projections")
+        if reached("design_intent_inferred"):
+            arrays, state = load_stage("design_intent_inferred")
+            refined_primitives = _checkpoint_unpack(state["primitives"], arrays)
+        else:
+            report("design_intent_inferred", "STARTED")
+            refined_primitives = self.vision.infer_design_intent(
+                raw_primitives,
+                enable_nominal_snapping=enable_design_intent,
+            )
+            # Render multi-view projection depth maps.
+            self.vision.render_orthographic_depth_maps(clean_pts, output_dir=output_dir / "projections")
+            arrays = {}
+            packed = _checkpoint_pack(refined_primitives, arrays, "refined")
+            save_checkpoint("design_intent_inferred", arrays, {"primitives": packed})
 
         # 5. CAD Solid Construction (Analytic B-Rep or Watertight Manifold Sewing)
         solid_status = "UNKNOWN"
@@ -346,74 +471,100 @@ class SmartGPUEngine:
 
         from .mesh_quality_budget import FaceBudgetExhausted
         from .scan_cleaning import prepare_reviewed_mesh
-        try:
-            prepared_mesh = _prepare_with_adaptive_detail(
-                mesh_vertices, faces_to_sew, prepare=prepare_reviewed_mesh
-            )
-        except FaceBudgetExhausted as exc:
-            return {
-                "status": "REVIEW_REQUIRED",
-                "question": "Sken obsahuje více detailů, než lze bezpečně zachovat v aktuálním rozpočtu. Dodejte podrobnější sken, nebo výslovně změňte limit odchylky.",
-                "message": str(exc),
-                "maximum_faces": exc.maximum_faces,
-            }
-        mesh_vertices = prepared_mesh["vertices"]
-        faces_to_sew = prepared_mesh["faces"]
-        mesh_simplification = {
-            "deviation": prepared_mesh["deviation"],
-            "face_budget": prepared_mesh["face_budget"],
-        }
-        clean_vertices, clean_faces = repair_and_remesh_gpu(
-            mesh_vertices, faces_to_sew, fill_holes=False
-        )
-
-        topology = mesh_surface_topology(clean_vertices, clean_faces)
-        if HAS_OCP:
-            # OpenCASCADE sewing into TopoDS_Solid
-            from OCP.gp import gp_Pnt
-            sewing = BRepBuilderAPI_Sewing(1e-2)
-            for tri in clean_faces:
-                p1 = gp_Pnt(float(clean_vertices[tri[0], 0]), float(clean_vertices[tri[0], 1]), float(clean_vertices[tri[0], 2]))
-                p2 = gp_Pnt(float(clean_vertices[tri[1], 0]), float(clean_vertices[tri[1], 1]), float(clean_vertices[tri[1], 2]))
-                p3 = gp_Pnt(float(clean_vertices[tri[2], 0]), float(clean_vertices[tri[2], 1]), float(clean_vertices[tri[2], 2]))
-                poly = BRepBuilderAPI_MakePolygon(p1, p2, p3, True)
-                if poly.IsDone():
-                    face_maker = BRepBuilderAPI_MakeFace(poly.Wire())
-                    if face_maker.IsDone():
-                        sewing.Add(face_maker.Face())
-
-            sewing.Perform()
-            sewed_shape = sewing.SewedShape()
-
-            solid_result = None
-            if topology["all_components_watertight"]:
-                solid_result = _closed_solid_compound(
-                    sewed_shape, expected_count=topology["closed_component_count"]
+        if reached("mesh_prepared"):
+            arrays, state = load_stage("mesh_prepared")
+            clean_vertices = arrays["clean_vertices"]
+            clean_faces = arrays["clean_faces"]
+            mesh_simplification = state["mesh_simplification"]
+        else:
+            report("mesh_prepared", "STARTED")
+            try:
+                prepared_mesh = _prepare_with_adaptive_detail(
+                    mesh_vertices, faces_to_sew, prepare=prepare_reviewed_mesh
                 )
+            except FaceBudgetExhausted as exc:
+                return {
+                    "status": "REVIEW_REQUIRED",
+                    "question": "Sken obsahuje více detailů, než lze bezpečně zachovat v aktuálním rozpočtu. Dodejte podrobnější sken, nebo výslovně změňte limit odchylky.",
+                    "message": str(exc),
+                    "maximum_faces": exc.maximum_faces,
+                }
+            mesh_vertices = prepared_mesh["vertices"]
+            faces_to_sew = prepared_mesh["faces"]
+            mesh_simplification = {
+                "deviation": prepared_mesh["deviation"],
+                "face_budget": prepared_mesh["face_budget"],
+            }
+            clean_vertices, clean_faces = repair_and_remesh_gpu(
+                mesh_vertices, faces_to_sew, fill_holes=False
+            )
+            save_checkpoint("mesh_prepared", {
+                "clean_vertices": clean_vertices,
+                "clean_faces": clean_faces,
+            }, {"mesh_simplification": mesh_simplification})
 
-            if solid_result is not None:
-                solid, solid_count = solid_result
-                solid_status = "SOLID_WATERTIGHT"
-            else:
-                solid = cq.Shape(sewed_shape)
-                if topology["nonmanifold_edges"] > 0:
-                    solid_status = "INVALID_GEOMETRY"
-                elif topology["boundary_edges"] > 0:
-                    solid_status = "OPEN_SURFACE"
+        if reached("solid_exported"):
+            _, state = load_stage("solid_exported")
+            topology = state["topology"]
+            solid_status = state["solid_status"]
+            solid_count = state["solid_count"]
+            volume_mm3 = state["volume_mm3"]
+        else:
+            report("solid_exported", "STARTED")
+            topology = mesh_surface_topology(clean_vertices, clean_faces)
+            if HAS_OCP:
+                # OpenCASCADE sewing into TopoDS_Solid.
+                from OCP.gp import gp_Pnt
+                sewing = BRepBuilderAPI_Sewing(1e-2)
+                for tri in clean_faces:
+                    p1 = gp_Pnt(float(clean_vertices[tri[0], 0]), float(clean_vertices[tri[0], 1]), float(clean_vertices[tri[0], 2]))
+                    p2 = gp_Pnt(float(clean_vertices[tri[1], 0]), float(clean_vertices[tri[1], 1]), float(clean_vertices[tri[1], 2]))
+                    p3 = gp_Pnt(float(clean_vertices[tri[2], 0]), float(clean_vertices[tri[2], 1]), float(clean_vertices[tri[2], 2]))
+                    poly = BRepBuilderAPI_MakePolygon(p1, p2, p3, True)
+                    if poly.IsDone():
+                        face_maker = BRepBuilderAPI_MakeFace(poly.Wire())
+                        if face_maker.IsDone():
+                            sewing.Add(face_maker.Face())
+
+                sewing.Perform()
+                sewed_shape = sewing.SewedShape()
+
+                solid_result = None
+                if topology["all_components_watertight"]:
+                    solid_result = _closed_solid_compound(
+                        sewed_shape, expected_count=topology["closed_component_count"]
+                    )
+
+                if solid_result is not None:
+                    solid, solid_count = solid_result
+                    solid_status = "SOLID_WATERTIGHT"
                 else:
-                    solid_status = "INVALID_GEOMETRY"
+                    solid = cq.Shape(sewed_shape)
+                    if topology["nonmanifold_edges"] > 0:
+                        solid_status = "INVALID_GEOMETRY"
+                    elif topology["boundary_edges"] > 0:
+                        solid_status = "OPEN_SURFACE"
+                    else:
+                        solid_status = "INVALID_GEOMETRY"
 
-            from OCP.GProp import GProp_GProps
-            from OCP.BRepGProp import BRepGProp
-            props = GProp_GProps()
-            BRepGProp.VolumeProperties_s(solid.wrapped, props)
-            volume_mm3 = float(props.Mass())
+                from OCP.GProp import GProp_GProps
+                from OCP.BRepGProp import BRepGProp
+                props = GProp_GProps()
+                BRepGProp.VolumeProperties_s(solid.wrapped, props)
+                volume_mm3 = float(props.Mass())
 
-            # Export STEP & STL via CadQuery Shape exporters
-            solid.exportStep(str(step_path))
-            solid.exportStl(str(stl_path))
+                # Export STEP & STL via CadQuery Shape exporters.
+                solid.exportStep(str(step_path))
+                solid.exportStl(str(stl_path))
+            save_checkpoint("solid_exported", {}, {
+                "topology": topology,
+                "solid_status": solid_status,
+                "solid_count": solid_count,
+                "volume_mm3": volume_mm3,
+            })
 
-        # 6. GPU Real-time CMM Metrology Deviation Inspection
+        # 6. GPU Real-time CMM Metrology Deviation Inspection.
+        report("metrology_complete", "STARTED")
         metrology_report = self.metrology.compute_deviation(
             scan_points=clean_pts,
             cad_vertices=clean_vertices,
@@ -517,7 +668,7 @@ class SmartGPUEngine:
             encoding="utf-8",
         )
 
-        return {
+        result = {
             "status": result_quality["status"],
             "validation_status": result_quality["validation_status"],
             "validation_reason": result_quality["reason"],
@@ -538,3 +689,7 @@ class SmartGPUEngine:
             },
             "execution_time_seconds": round(time.perf_counter() - start_time, 3),
         }
+        arrays = {}
+        packed_result = _checkpoint_pack(result, arrays, "result")
+        save_checkpoint("metrology_complete", arrays, {"result": packed_result})
+        return result

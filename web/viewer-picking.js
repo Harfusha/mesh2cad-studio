@@ -43,6 +43,27 @@
     }
     return best;
   }
+  function pickProjectedBoundTriangle(triangles, bindings, project, x, y) {
+    if(!Array.isArray(bindings)||bindings.length!==triangles.length)return null;
+    const hit=pickProjectedTriangles(triangles,project,x,y);
+    return hit&&bindings[hit.face_index]?{...hit,binding:bindings[hit.face_index]}:null;
+  }
+  function pickProjectedFeaturePoints(points, triangles, bindings, project, maxDistance, featureId) {
+    if(!Array.isArray(points)||!Array.isArray(triangles)||!Array.isArray(bindings)||
+       bindings.length!==triangles.length||typeof project!=='function'||!Number.isFinite(maxDistance)||maxDistance<=0||
+       typeof featureId!=='string')return [];
+    const maxDistanceSquared=maxDistance*maxDistance,selected=[];
+    for(const point of points){
+      if(!Array.isArray(point)||point.length!==3||!point.every(Number.isFinite))continue;
+      const projected=project(point);
+      if(!Array.isArray(projected)||projected.length<2||!Number.isFinite(projected[0])||!Number.isFinite(projected[1]))continue;
+      const [x,y]=projected;
+      const hit=pickProjectedBoundTriangle(triangles,bindings,project,x,y);
+      if(!hit||hit.binding.feature_id!==featureId)continue;
+      if(point.reduce((sum,value,index)=>sum+(value-hit.point[index])**2,0)<=maxDistanceSquared)selected.push(point);
+    }
+    return selected;
+  }
   function pointInPolygon(point, polygon) {
     let inside=false;
     for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){
@@ -76,5 +97,5 @@
     for(let i=0;i<selected.length&&bounded.length<limit;i+=stride)bounded.push(selected[i].point);
     return bounded;
   }
-  return {pickProjectedPoint, pickProjectedTriangles, pickProjectedPointsInPolygon};
+  return {pickProjectedPoint, pickProjectedTriangles, pickProjectedBoundTriangle, pickProjectedFeaturePoints, pickProjectedPointsInPolygon};
 });

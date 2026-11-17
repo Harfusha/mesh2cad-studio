@@ -7,7 +7,20 @@ name = "scan2cad-recovery-module"
 version = "0.6.0"
 description = "Offline deterministic plate scan to parametric CAD vertical-slice and release-gate harness"
 requires-python = ">=3.11"
-dependencies = ["fastapi>=0.110", "uvicorn>=0.27", "pydantic>=2", "numpy>=1.24", "scipy>=1.11", "cadquery>=2.4", "trimesh>=4", "pymeshlab>=2025.7", "mcp>=1.0,<2", "Pillow>=10", "cryptography>=42,<51"]
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.27",
+    "pydantic>=2",
+    "numpy>=1.24",
+    "scipy>=1.11",
+    "cadquery>=2.4",
+    "trimesh>=4",
+    "pymeshlab>=2025.7",
+    "mcp>=1.0,<2",
+    "Pillow>=10",
+    "cryptography>=42,<51",
+    "websockets>=17.4",
+]
 
 [project.optional-dependencies]
 gpu = ["torch==2.12.1+cu130"]

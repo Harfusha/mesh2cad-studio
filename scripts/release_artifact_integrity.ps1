@@ -44,3 +44,32 @@ function Get-FreshInstallerArtifact {
 
     $candidates | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
 }
+
+function Copy-SidecarManifestFile {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$SourcePath,
+        [Parameter(Mandatory)][string]$DestinationPath
+    )
+
+    if (-not (Test-Path -LiteralPath $SourcePath -PathType Leaf)) {
+        throw "SIDECAR_MANIFEST_SOURCE_NOT_FOUND"
+    }
+    if (Test-Path -LiteralPath $DestinationPath -PathType Container) {
+        $entries = @(Get-ChildItem -LiteralPath $DestinationPath -Force)
+        if ($entries.Count -ne 1 -or $entries[0].Name -ne "sidecar-manifest.json" -or
+            $entries[0].PSIsContainer -or ($entries[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "SIDECAR_MANIFEST_DESTINATION_UNEXPECTED"
+        }
+        Remove-Item -LiteralPath (Join-Path $DestinationPath "sidecar-manifest.json") -Force
+        Remove-Item -LiteralPath $DestinationPath -Force
+    } elseif ((Test-Path -LiteralPath $DestinationPath) -and
+        -not (Test-Path -LiteralPath $DestinationPath -PathType Leaf)) {
+        throw "SIDECAR_MANIFEST_DESTINATION_UNEXPECTED"
+    }
+
+    Copy-Item -LiteralPath $SourcePath -Destination $DestinationPath -Force
+    if (-not (Test-Path -LiteralPath $DestinationPath -PathType Leaf)) {
+        throw "SIDECAR_MANIFEST_COPY_FAILED"
+    }
+}

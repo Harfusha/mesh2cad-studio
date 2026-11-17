@@ -18,6 +18,7 @@ from scan2cad_recovery.result_quality import (
     build_reconstruction_assessment,
     build_reconstruction_assessment_from_validation,
     classify_reconstruction_result,
+    confirm_reconstruction_assessment,
     source_validation_summary,
 )
 import pytest
@@ -464,6 +465,56 @@ class ReconstructionResultQualityTests(unittest.TestCase):
         self.assertEqual(assessment["artifact_kind"], "OPEN_SURFACE_STEP")
         self.assertEqual(assessment["transport_status"], "STEP_ROUNDTRIP_VALID")
         self.assertEqual(assessment["validation_status"], "INSUFFICIENT_DATA")
+
+
+def test_classification_rejects_bad_state_types_and_distinguishes_unverified_roundtrip():
+    with pytest.raises(ValueError, match="INVALID_RECONSTRUCTION_RESULT_STATE"):
+        classify_reconstruction_result(None, None, solid_count=0, volume_mm3=None)
+    with pytest.raises(ValueError, match="INVALID_RECONSTRUCTION_RESULT_STATE"):
+        classify_reconstruction_result("SOLID_WATERTIGHT", 1, solid_count=1, volume_mm3=1)
+
+    open_surface = classify_reconstruction_result(
+        "OPEN_SURFACE", None, solid_count=0, volume_mm3=None,
+    )
+    assert open_surface["reason"] == "STEP_ROUNDTRIP_UNVERIFIED"
+    solid = classify_reconstruction_result(
+        "SOLID_WATERTIGHT", None, solid_count=1, volume_mm3=1.0,
+    )
+    assert solid["reason"] == "STEP_ROUNDTRIP_UNVERIFIED"
+
+
+def test_validation_builder_requires_mapping_and_supports_legacy_count_keys():
+    identity = {
+        "source_asset_id": "asset-1", "source_sha256": "a" * 64,
+        "candidate_id": "candidate-1", "candidate_sha256": "b" * 64,
+    }
+    with pytest.raises(ValueError, match="INVALID_CANDIDATE_VALIDATION"):
+        build_reconstruction_assessment_from_validation(None, **identity)
+
+    for count_key in ("solids", "solid_count", "solids_count"):
+        validation = {
+            "step_roundtrip": True, "brep_valid": True,
+            count_key: 1, "volume_mm3": 42.0, "validation_status": "VALID",
+        }
+        assessment = build_reconstruction_assessment_from_validation(validation, **identity)
+        assert assessment["geometry_status"] == "VALID_BREP"
+        assert assessment["solid_count"] == 1
+
+
+def test_confirmation_rejects_non_mapping_assessment():
+    with pytest.raises(ValueError, match="INVALID_RECONSTRUCTION_ASSESSMENT"):
+        confirm_reconstruction_assessment(None)
+
+
+def test_confirmation_marks_only_a_valid_hash_bound_assessment():
+    assessment = build_reconstruction_assessment(
+        "SOLID_WATERTIGHT", True, solid_count=1, volume_mm3=42.0,
+        source_asset_id="asset-1", source_sha256="a" * 64,
+        candidate_id="candidate-1", candidate_sha256="b" * 64,
+        validation_status="VALID",
+    )
+
+    assert confirm_reconstruction_assessment(assessment)["user_confirmed"] is True
 
 
 if __name__ == "__main__":

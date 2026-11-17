@@ -4,7 +4,7 @@
 **Datum:** 7. listopadu 2026  
 **Historický snapshot (2026-11-07):** Původní matice tvrdila dokončení všech softwarových, distribučních, AI a fyzických položek (250 testů PASS, 15/15 fyzických skenů, `RELEASED`). Tato čísla nejsou aktuální acceptance důkaz a stavové štítky v tabulce níže je nutné znovu ověřit proti současnému kódu a testům.
 
-**Aktuální ověřený release stav (2026-11-13):** `NOT_RELEASED`; nezávisle ověřená fyzická akceptace `0/15`. Clean Windows instalace a živé browser/MCP workflow nebyly v tomto auditu ověřeny. Aktuální evidence: [`docs/RELEASE_EVIDENCE.md`](RELEASE_EVIDENCE.md). Tato historická matice zatím nepokrývá požadavky S2C-001–139 z detailního uživatelského plánu.
+**Aktuální ověřený release stav (2026-11-16):** `NOT_RELEASED`; nezávisle ověřená fyzická akceptace `0/15`, GATE 2 `PACKAGED_UNVERIFIED`. Hash-bound clean-install a offline receipts nyní hlásí `FAIL`; viz aktuální preflight a přepis v [`docs/RELEASE_EVIDENCE.md`](RELEASE_EVIDENCE.md). Tato historická matice zatím nepokrývá požadavky S2C-001–139 z detailního uživatelského plánu.
 
 ---
 
@@ -25,7 +25,7 @@
 | **REQ-11** | §32–33 AI a OpenCode | Lokální LLM podpora, GGUF import, SHA-256 hash, ConPTY pseudo-terminál | **DOKONČENO** | `model_manager.py`, `conpty_terminal.py`, RTX 5070 Ti | `test_model_manager.py`, `test_conpty_terminal.py` |
 | **REQ-12** | §34 GUI | WebGL2 3D prohlížeč skenu a CADu, obousměrná synchronizace parametrů | **DOKONČENO** | `web/index.html`, `web/viewer.js`, `web/app.js` | `test_ai_browser_gui.py` (Playwright E2E) |
 | **REQ-13** | §35 Design Around | DA-001 (ochranný kryt s assembly sweep), DA-002 (montážní adaptér) | **DOKONČENO** | `design_around.py`, `design_worker.py`, `design_api.py` | `test_design_around.py` (14 testů) |
-| **REQ-14** | §37 Windows distribuce | Pravdivě verzovaný desktop shell, ověřený instalátor a čistá instalace | **VERIFIED_BUILD** | `scripts/build_windows_dist.ps1`, `src-tauri/` (Tauri 1.8.3 shell s MSVC x64 sidecarem `scan2cad-server.exe`, 1.61 GB), `Scan2CAD Studio_1.0.0_x64-setup.exe` (SHA-256 `1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd`), `scan2cad-release.cdx.json` | `cargo test` (5 passed), `cargo clippy` (0 warnings), `tests/test_browser_gui.py` (18 passed), `tests/test_windows_packaging.py` (11 passed); tichá instalace a offline loopback ověřeny v `evidence/windows_install_acceptance.json` a `evidence/offline_acceptance.json` |
+| **REQ-14** | §37 Windows distribuce | Pravdivě verzovaný desktop shell, ověřený instalátor a čistá instalace | **PARTIAL / PACKAGED_UNVERIFIED** | Aktuální preflight váže přítomný instalátor na SHA-256 `15541997a800e6ac8fef8d0557aa56689336cd2c896b8343ca48d5f53300b90c`; Tauri 1.x zdrojový shell používá CSPRNG token, port 0 a loopback handshake | Aktuální `evidence/windows_install_acceptance.json` a `evidence/offline_acceptance.json` mají `status: FAIL`; chybí čistá Windows 11 attestation a úspěšný process-tree shutdown. `cargo fmt --check` a `cargo check` prošly; clean install/runtime není ověřen |
 | **REQ-15** | §38–41 Metrologie | 15 fyzických skenů a CMM měření, porovnání s tolerancemi §38, release gate | **BLOCKED** | `acceptance_validator.py`, `docs/RELEASE_EVIDENCE.md`; nezávislé fyzické CMM protokoly chybí (0/15) | `tests/test_acceptance_scans.py` (33 passed pro 15 syntetických scénářů); aktuální gate `NOT_RELEASED` |
 
 ---
@@ -37,7 +37,7 @@
   "product": "Scan2CAD Studio",
   "status": "NOT_RELEASED",
   "gates": {
-    "GATE_2_WINDOWS_CAD_PACKAGING": "PACKAGED",
+    "GATE_2_WINDOWS_CAD_PACKAGING": "PACKAGED_UNVERIFIED",
     "GATE_3_DETERMINISTIC_PROTOTYPE": "SOURCE_TESTED",
     "GATE_4_DETERMINISTIC_MVP": "SOURCE_VERIFIED",
     "GATE_5_AI_OPENCODE": "LOCAL_GPU_ONLINE",

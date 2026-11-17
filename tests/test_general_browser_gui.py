@@ -39,6 +39,7 @@ def test_general_arbitrary_browser_gui_flow(tmp_path):
                 time.sleep(0.15)
             else:
                 raise AssertionError('local server did not start')
+            resumable_reconstruction = client.get('/version').json()['capabilities']['smart_reconstruction']
 
             with sync.sync_playwright() as play:
                 browser = play.chromium.launch(executable_path=chrome, headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
@@ -63,10 +64,24 @@ def test_general_arbitrary_browser_gui_flow(tmp_path):
                 page.locator('#analyze').click()
                 wait_for_browser_condition(page, "document.querySelector('#downloads').children.length > 0", timeout=60000)
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 3')")
+                assert page.locator('#wizard-reconstruction-progress').get_attribute('max') == '7'
+                progress = page.locator('#wizard-reconstruction-progress').evaluate('(element) => element.value')
+                if resumable_reconstruction:
+                    assert progress == 7, page.locator('#wizard-reconstruction-status').inner_text()
+                else:
+                    assert progress == 0
+                    assert 'CPU náhradní cesta bez uložených mezifází' in page.locator('#wizard-reconstruction-status').inner_text()
+                jobs = client.get('/api/v1/projects/' + page.locator('#project-list').input_value() + '/workflows', headers={'Authorization': 'Bearer ' + token}).json()
+                assert any(job['type'] == 'SMART_GPU_RECONSTRUCTION' and job['status'] == 'COMPLETED' for job in jobs)
 
                 downloads = page.locator('#downloads a').all_inner_texts()
                 assert 'model.step' in downloads
                 assert 'model.stl' in downloads
+                page.locator('#viewer-layer-options').evaluate('(element) => { element.open = true; }')
+                assert not page.locator('#viewer-heatmap-mode option[value="deviation"]').is_disabled()
+                page.locator('#viewer-heatmap-mode').select_option('deviation')
+                wait_for_browser_condition(page, "document.querySelector('#viewer-heatmap-legend').textContent.includes('CAD–sken [mm]')")
+                assert 'orientační mapa' in page.locator('#viewer-heatmap-legend').inner_text()
                 browser.close()
     finally:
         proc.terminate()

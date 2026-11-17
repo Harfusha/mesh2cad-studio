@@ -67,8 +67,6 @@ class ReconstructionAssessment(Strict):
                 raise ValueError('OPEN_SURFACE_CANNOT_BE_SOLID')
             if self.volume_mm3 not in (None, 0):
                 raise ValueError('OPEN_SURFACE_VOLUME_MUST_BE_ZERO_OR_UNKNOWN')
-            if self.validation_status == 'VALID':
-                raise ValueError('OPEN_SURFACE_CANNOT_VALIDATE_AS_SOLID')
         if self.user_confirmed and (
             self.geometry_status != 'VALID_BREP' or self.validation_status != 'VALID'
         ):

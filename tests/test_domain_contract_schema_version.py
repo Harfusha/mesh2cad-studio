@@ -57,3 +57,8 @@ def test_request_contracts_default_to_schema_version_one_and_reject_unknown_vers
 def test_ai_repair_parameters_reject_non_finite_values(value):
     with pytest.raises(ValidationError):
         AiRepairRequest(family="PLATE_FOUR_HOLES", parameters={"length": value})
+
+
+def test_ai_repair_accepts_finite_parameters():
+    request = AiRepairRequest(family="PLATE_FOUR_HOLES", parameters={"length": 10.0})
+    assert request.parameters == {"length": 10.0}

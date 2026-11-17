@@ -196,3 +196,7 @@ def test_cad_candidate_preview(client_env):
     assert "bounds" in pv_data
     assert "min" in pv_data["bounds"]
     assert "max" in pv_data["bounds"]
+    bindings = pv_data.get("display_face_bindings")
+    assert bindings is not None and len(bindings) == len(pv_data["display_faces"])
+    assert any(binding and binding["parameter_key"] == "hole_diameter"
+               and binding["surface_type"] == "CYLINDER" for binding in bindings)

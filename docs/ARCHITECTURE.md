@@ -152,6 +152,8 @@ Při úpravě parametrů již existujícího modelu:
 - Původní kandidátní soubory se **nikdy nepřepisují**. Vzniká nový potomkovský uzel s vlastním ID a záznamem v `lineage.json`.
 - SQLite transakce uplatňuje revizní CAS (`expected_revision`), který brání přepsání souběžným požadavkem.
 
+Viewer zpřístupňuje jen jednoznačně svázané válcové B-Rep plochy `HOLE_PATTERN` s existujícím editovatelným parametrem. API poskytne toto mapování pouze tehdy, když objem a bounds B-Rep shodují STL preview; jinak zůstává vazba vypnutá. Výběr CAD plochy, prvku ve stromu a skenového bodu synchronizuje příslušný parametr. Scan correspondence vyžaduje shodné ID rámce, jednotky mm a známé rozlišení obou vzorků; jinak se skenový bod nepovažuje za navázaný. Browser ověření používá syntetická data a nedokládá fyzickou přesnost.
+
 ---
 
 ## 6. Design Around Scan (§35)
@@ -290,6 +292,8 @@ Modul `scan2cad_recovery/acceptance_validator.py` implementuje verifikační apa
 - Report `reports/geometry_acceptance_report.json` potvrzuje 15/15 geometrických porovnání, ale uvádí `dataset_class: synthetic`, `physical_evidence_status: UNVERIFIED` a `real_scan_acceptance_count: 0`. `all_accepted: true` znamená pouze průchod geometrických porovnání.
 - Fyzická brána `GATE_6_RELEASE_V1` zůstává neověřená, dokud nebude dodán a nezávisle ověřen reálný scan a CMM protokol.
 - Výpočet metrologického souhrnu (Pass/Fail na součást, maximální odchylka, identifikace nevyhovujících prvků).
+
+Lokální preflight z 16. listopadu 2026 po instalaci uzamčených `[test,gpu]` závislostí ověřil CAD/Python runtime, GATE 3 `SOURCE_TESTED`, GATE 4 `SOURCE_VERIFIED` a jednoprvkovou CUDA inference pro GATE 5 `LOCAL_GPU_ONLINE`. GATE 6 zůstává `BLOCKED`: clean Windows 11 a offline receipt nejsou platné a reálná fyzická evidence zůstává 0/15.
 
 ---
 

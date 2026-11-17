@@ -1,11 +1,13 @@
 === Scan2CAD Studio Offline Workflow Verification Receipt ===
-Timestamp: 2026-11-15T07:39:56Z
-Installer SHA-256: 1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd
+Timestamp: 2026-11-16T01:55:52Z
+Installer SHA-256: 15541997a800e6ac8fef8d0557aa56689336cd2c896b8343ca48d5f53300b90c
 Bound Host: 127.0.0.1
-Bound Port: 54476
+Bound Port: 51883
 Health Check: status=200, response={"status": "ok"}
-Version Check: status=200, response={"name": "scan2cad-recovery", "version": "0.6.0", "product_status": "SOURCE_PREVIEW_NOT_RELEASED", "runtime": {"status": "OK", "server": "scan2cad-studio", "protocol_version": "scan2cad.mcp.v1", "build_id": null, "source_sha256": null}, "capabilities": {"multiscan_registration": true, "cad_reconstruction": true, "smart_reconstruction": false, "smart_gpu_reconstruction": false}}
+Version Check: status=200, response={"name": "scan2cad-recovery", "product_name": "Scan2CAD Studio", "product_version": "1.0.0", "engine_version": "0.6.0", "version": "0.6.0", "schema_version": 1, "build_sha": null, "channel": "beta", "product_status": "BETA_NON_CERTIFIED", "metrology_status": "UNVERIFIED", "release_manifest": {"schema_version": 1, "product_name": "Scan2CAD Studio", "product_version": "1.0.0", "engine_version": "0.6.0", "build_sha": null, "build_identity_status": "UNVERIFIED", "channel": "beta", "product_status": "BETA_NON_CERTIFIED", "metrology_status": "UNVERIFIED", "installer_sha256": null, "release_channel_policy": {"channel": "beta", "certified": false, "stable_requires_metrology_certified": true, "is_beta_non_certified": true}}, "runtime": {"status": "OK", "server": "scan2cad-studio", "protocol_version": "scan2cad.mcp.v1", "build_id": null, "source_sha256": null}, "capabilities": {"multiscan_registration": true, "cad_reconstruction": true, "smart_reconstruction": false, "smart_gpu_reconstruction": false}}
 External Network Connections Count: 0
 Loopback Only: True
 Backend Startup Smoke Passed: True
-Offline CAD E2E Passed: False
+Offline CAD E2E Passed: True
+Backend Process Tree Shutdown: False
+Verifier Note: PyInstaller child PID 51760 remained alive after parent PID 16812 exited; release receipt invalid.

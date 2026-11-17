@@ -8,6 +8,14 @@
 
 > **Aktualizace 13. listopadu 2026:** Tento soubor je historický plánovací snapshot. Navazující audit2 plán dodaný pro tuto práci přepisuje jeho staré completion claims. Aktuální release preflight je v `reports/audit2_release_gate_current.json`.
 
+> **Evidence follow-up 16. listopadu 2026:** Nové browser cesty S2C-073/076 a vrstva heatmap S2C-064 jsou zaznamenány v [auditní trasovatelnosti](SCAN2CAD_AUDIT_TRACEABILITY.md); stav je syntetické ověření, ne fyzická akceptace. Znovu spuštěno `pytest -m "not browser" --no-testmon`: 1 607 passed, 6 skipped, 86 deselected, 44 subtests; a `pytest -m browser --no-testmon`: 85 passed, 1 skipped, 1 613 deselected. `cargo test --locked` zkompilovalo binár, ale testovací proces se neukončil. Čistá Windows VM, nativní desktop runtime, lint a fyzická metrologie ověřeny nebyly. Ve veřejných zdrojích nalezen software a ukázky exportu Ferret PLY, nikoli použitelný balík 15 licencovaných Ferret skenů, registrovaných fotografií a nezávislých CMM protokolů. Příklad [3BUUTscan](https://github.com/gegirti/tribuutscan) dokládá exportní workflow, nikoli naše akceptační data; [oficiální download centrum Creality](https://www.creality.com/download/cr-scan-ferret-3d-scanner) nabízí software a dokumentaci. S2C-047 a brána B-01 proto zůstávají blokované do dodání fyzických podkladů; release gate zůstává `NOT_RELEASED`.
+
+> **Preflight follow-up 16. listopadu 2026:** Po `uv sync --locked --extra test --extra gpu` prošla znovu celá markerová matice: 1 599 ne-browser testů (6 skipped), 85 browser testů (1 skipped; i s `SCAN2CAD_REQUIRE_BROWSER_E2E=1`) a 236 GPU testů na RTX 5070 Ti. Krátká inference instalovaným `qwen2.5-coder:3b` na RTX 5070 Ti ověřila GATE 5 jako `LOCAL_GPU_ONLINE`; CAD/runtime importy jsou dostupné, GATE 3 `SOURCE_TESTED` a GATE 4 `SOURCE_VERIFIED`. CI definované kontroly všech `web/*.js`, `cargo fmt --check` a `cargo check` prošly lokálně. GATE 6 zůstává `BLOCKED`: instalátor není doložen čistým Windows 11 attestation, offline receipt má `backend_process_tree_shutdown: false` a nezávislá fyzická evidence je 0/15. Release gate správně zůstává `NOT_RELEASED` (návratový kód 1).
+
+> **Reconstruction follow-up 16. listopadu 2026:** Po S2C-084 změnách: 1 607 ne-browser PASS / 6 SKIP; plná browser sada po poslední JS opravě 85 PASS / 1 SKIP; dva dotčené browser testy po opravě 2 PASS. Pořadí a rozsah jsou zaznamenány v [baseline 2026-11-16](SCAN2CAD_AUDIT_BASELINE_2026-11-16.md). GPU marker po těchto změnách znovu spuštěn nebyl. S2C-084 zůstává částečný: CPU náhrada stále nemá checkpointy a přímé browser ověření pause/resume/cancel chybí.
+
+> **Dataset registry follow-up 16. listopadu 2026:** S2C-003 registry je ověřen pro čtyři evidence třídy. Redwood 3D Scan a 3D-ARD mají původní a stažitelné URL, provenienci a licence v `fixtures/dataset_registry.json`; oba remote `artifact_sha256` zůstává `null`, protože jejich balíky nejsou lokálně stažené. Redwood plný archiv je přibližně 4 TB. Reference nedokládají Ferret původ, registrovanou fotku stejného objektu ani nezávislé CMM měření. Cílený `tests/test_dataset_registry.py`: 1 PASS. Fyzická přejímka zůstává 0/15 a release `NOT_RELEASED`.
+
 ---
 
 ## 1. Závazná pravidla pro navazujícího agenta
@@ -292,7 +300,7 @@ Následující stav je aktualizován proti aktuálnímu preflight reportu z 13. 
    - Audit2 položky S2C-201 až S2C-230 a 16 bran zůstávají vedené v aktivním plánu; syntetické unit/regression výsledky nejsou live acceptance.
    - Procesní limity a lifecycle mají cílené testy; reálné runtime limity a cross-domain provoz nejsou tímto doloženy.
 3. **Distribuce:** [ČÁSTEČNĚ OVĚŘENO]
-   - Aktuální preflight vidí zabalený NSIS artefakt (`GATE_2_WINDOWS_CAD_PACKAGING: PACKAGED`); čistá instalace na cílovém stroji a celý offline provoz nebyly ověřeny.
+   - Aktuální preflight vidí NSIS artefakt, ale klasifikuje jej `GATE_2_WINDOWS_CAD_PACKAGING: PACKAGED_UNVERIFIED`; clean-VM receipt chybí a offline receipt selhává na `backend_process_tree_shutdown: false`.
 4. **Fyzická validace:** [BLOKOVÁNO]
    - Dostupných 15 případů je syntetických; real-scan acceptance je 0/15 a fyzická evidence je `UNVERIFIED`.
    - Aktuální release preflight vrací `NOT_RELEASED`; historický report `RELEASED` se nepovažuje za aktuální důkaz.

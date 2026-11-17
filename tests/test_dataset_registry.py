@@ -28,7 +28,15 @@ def test_dataset_registry_class_coverage_is_explicit_and_fail_closed():
         }
         assert set(row["dataset_ids"]) == registered
 
-    assert class_rows["community/reference"]["status"] == "NOT_REGISTERED"
+    assert class_rows["community/reference"]["status"] == "CATALOGUED_REFERENCE_ONLY"
+    assert set(class_rows["community/reference"]["dataset_ids"]) == {"redwood_3dscan", "3d_ard"}
+    for dataset_id in ("redwood_3dscan", "3d_ard"):
+        dataset = datasets[dataset_id]
+        assert dataset["status"] == "CATALOGUED_REMOTE_NOT_DOWNLOADED"
+        assert dataset["source_url"].startswith("https://")
+        assert dataset["download_url"].startswith("https://")
+        assert dataset["artifact_sha256"] is None
+        assert "not downloaded or hash-verified" in dataset["license_status"]
     assert class_rows["real-measured-independent"]["status"] == "NOT_REGISTERED"
     assert class_rows["real-unmeasured"]["status"] == "AWAITING_REAL_SCANS"
     assert datasets["creality_ferret_multiscan_acceptance"]["scan_files"] == []

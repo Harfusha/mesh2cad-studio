@@ -132,3 +132,33 @@ def test_cleaning_gate_returns_matching_section_evidence():
     )
 
     assert results[0]["status"] == "WITHIN_TOLERANCE"
+
+
+def test_general_reconstruction_candidate_preserves_source_height_section(tmp_path):
+    trimesh = pytest.importorskip("trimesh")
+    pytest.importorskip("cadquery")
+    from scan2cad_recovery.general_reconstruction import reconstruct_arbitrary_scan
+
+    source_vertices, source_faces = _stepped_prism()
+    source_mesh = trimesh.Trimesh(
+        vertices=source_vertices, faces=source_faces, process=False,
+    )
+    source_path = tmp_path / "stepped-source.stl"
+    source_mesh.export(source_path)
+
+    result = reconstruct_arbitrary_scan(
+        source_path, tmp_path / "reconstruction", scale_mm=1.0,
+    )
+    candidate_mesh = trimesh.load(result["files"]["stl"], force="mesh", process=False)
+    checks = validate_mesh_sections(
+        source_vertices,
+        source_faces,
+        candidate_mesh.vertices,
+        candidate_mesh.faces,
+        section_planes=[{"origin": [0.0, 0.5, 0.0], "normal": [0.0, 1.0, 0.0]}],
+        sample_spacing_mm=0.1,
+        allowed_deviation_mm=0.5,
+    )
+
+    assert checks[0]["status"] == "WITHIN_TOLERANCE"
+    assert checks[0]["sample_count"] > 0

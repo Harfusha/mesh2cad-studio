@@ -286,6 +286,9 @@ def read_ply_with_metadata(path: Path, *, apply_origin_offset: bool = False) -> 
                             count = int(np.frombuffer(raw_count, dtype=count_dtype, count=1)[0])
                             if count < 0 or count > MAX_TRIANGLES * 3:
                                 raise ScanError('INVALID_PLY_LIST_COUNT')
+                            if (element['name'] == 'face' and prop[-1] in ('vertex_indices', 'vertex_index')
+                                    and count != 3):
+                                raise ScanError('UNSUPPORTED_PLY_POLYGON')
                             raw = fh.read(count * item_dtype.itemsize)
                             if len(raw) != count * item_dtype.itemsize:
                                 raise ScanError('INVALID_PLY_RECORD')

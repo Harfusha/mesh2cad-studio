@@ -65,6 +65,7 @@ def _is_offline_cad_verified(receipt: dict | None) -> bool:
         and receipt.get("e2e_cad_passed") is True
         and receipt.get("loopback_only") is True
         and receipt.get("external_network_connections") == 0
+        and receipt.get("backend_process_tree_shutdown") is True
     )
 
 

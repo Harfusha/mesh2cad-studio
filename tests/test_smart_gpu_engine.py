@@ -11,6 +11,7 @@ from scan2cad_recovery.gpu_ransac import GPUMultiPrimitiveRANSAC
 from scan2cad_recovery.gpu_metrology import GPUMetrologyInspector
 from scan2cad_recovery.vision_assistant import VisionDesignAssistant, snap_to_nominal_dimension
 from scan2cad_recovery.smart_cad_engine import SmartGPUEngine, HAS_OCP, sample_analysis_points, validate_step_roundtrip, mesh_surface_topology, _prepare_with_adaptive_detail
+from scan2cad_recovery.reconstruction_checkpoints import ReconstructionCheckpointStore
 pytestmark = [pytest.mark.integration, pytest.mark.gpu]
 
 FANDISK = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans" / "fandisk.ply"
@@ -115,6 +116,51 @@ def test_point_cloud_does_not_invent_a_convex_solid(tmp_path):
     assert result['status'] == 'SURFACE_TOPOLOGY_REQUIRED'
     assert result['question']
     assert not (out / 'model.step').exists()
+
+
+def test_reconstruction_resumes_after_last_persisted_engine_stage(tmp_path):
+    import hashlib
+
+    source_hash = hashlib.sha256(FANDISK.read_bytes()).hexdigest()
+    checkpoints = ReconstructionCheckpointStore(
+        tmp_path / "checkpoints",
+        source_sha256=source_hash,
+        parameters={"scale_mm": 1.0, "enable_design_intent": True, "dist_thresh_mm": 0.4},
+    )
+    engine = SmartGPUEngine(device=torch.device("cpu"))
+    segment_calls = []
+
+    def segment(*args, **kwargs):
+        segment_calls.append(True)
+        return []
+
+    engine.ransac.segment_all_primitives = segment
+
+    def interrupt_after_primitives(event):
+        if event["type"] == "STAGE_STARTED" and event["stage"] == "design_intent_inferred":
+            raise RuntimeError("SIMULATED_RESTART")
+
+    with pytest.raises(RuntimeError, match="SIMULATED_RESTART"):
+        engine.process_and_reconstruct(
+            FANDISK, tmp_path / "output", checkpoint_store=checkpoints,
+            progress_callback=interrupt_after_primitives,
+        )
+    assert len(segment_calls) == 1
+    assert checkpoints.load_latest()[0] == "primitives_segmented"
+
+    resumed_events = []
+    engine.ransac.segment_all_primitives = lambda *_args, **_kwargs: pytest.fail(
+        "resume repeated RANSAC instead of restoring its checkpoint"
+    )
+    result = engine.process_and_reconstruct(
+        FANDISK, tmp_path / "output", checkpoint_store=checkpoints,
+        progress_callback=resumed_events.append,
+    )
+
+    assert result["status"]
+    assert resumed_events[0]["type"] == "STAGE_RESUMED"
+    assert resumed_events[0]["stage"] == "primitives_segmented"
+    assert checkpoints.load_latest()[0] == "metrology_complete"
 
 
 def test_api_point_cloud_candidate_is_reviewable_open_surface(fixture_client):

@@ -300,6 +300,9 @@ def test_step_export_merges_planar_ring_without_filling_hole_or_claiming_solid(t
     )
 
     cad_ir = json.loads((output / "model.cad.json").read_text(encoding="utf-8"))
+    import hashlib
+    scan_graph = cad_ir["scan_feature_graph"]
+    source_sha256 = hashlib.sha256(source_path.read_bytes()).hexdigest()
     shape = cq.importers.importStep(str(output / "model.step")).val()
     assert shape.isValid()
     assert len(shape.Solids()) == 0
@@ -309,6 +312,13 @@ def test_step_export_merges_planar_ring_without_filling_hole_or_claiming_solid(t
     assert result["planar_patch_aggregation"]["merged_face_count"] == 8
     assert result["planar_patch_aggregation"]["exported_face_count"] == 1
     assert cad_ir["primitives"]["planar_faces"][0]["fit_tolerance_mm"] == pytest.approx(1e-7)
+    assert scan_graph["source_sha256"] == source_sha256
+    assert scan_graph["source_hash_basis"] == "SOURCE_FILE_BYTES"
+    assert scan_graph["nodes"]
+    assert all(node["source_sha256"] == source_sha256 for node in scan_graph["nodes"])
+    assert scan_graph["fallback_feature_id"] == cad_ir["result_feature"]
+    assert scan_graph["unknown_regions"] == cad_ir["geometry_evidence"]["unknown_regions"]
+    assert scan_graph["editable_operations"] == []
     assert source_path.read_bytes() == source
 
 

@@ -288,3 +288,5 @@ def test_openapi_contract_and_legacy_default_is_stable(tmp_path):
     analyze=openapi['components']['schemas']['Analyze']['properties']['family']
     assert analyze.get('default') in ('PLATE_FOUR_HOLES', 'GENERAL_ARBITRARY')
     assert 'COAXIAL_THROUGH_BORE_SLEEVE' in analyze['enum']
+    generated=Path(__file__).resolve().parents[1]/'contracts/openapi_generated.json'
+    assert json.loads(generated.read_text(encoding='utf-8')) == openapi

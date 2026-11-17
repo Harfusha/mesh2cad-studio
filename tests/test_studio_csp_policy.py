@@ -163,18 +163,23 @@ def _directives(policy):
 
 
 def test_studio_css_is_external_and_inline_style_elements_are_blocked():
-    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    html_files = list((ROOT / "web").rglob("*.html"))
+    index_html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     styles = ROOT / "web" / "studio.css"
 
-    assert "<style" not in html.lower()
-    assert re.search(r"<script\b(?![^>]*\bsrc\s*=)[^>]*>\s*\S", html, re.IGNORECASE) is None
-    assert re.search(r"\son[a-z0-9_-]+\s*=", html, re.IGNORECASE) is None
-    assert '<link rel="stylesheet" href="/studio/studio.css">' in html
-    assert '<link rel="stylesheet" href="/studio/csp-migration.css">' in html
+    assert (ROOT / "web" / "index.html") in html_files
+    for path in html_files:
+        html = path.read_text(encoding="utf-8")
+        assert "<style" not in html.lower(), path.name
+        assert re.search(r"<script\b(?![^>]*\bsrc\s*=)[^>]*>\s*\S", html, re.IGNORECASE) is None, path.name
+        assert re.search(r"\son[a-z0-9_-]+\s*=", html, re.IGNORECASE) is None, path.name
+    assert '<link rel="stylesheet" href="/studio/studio.css">' in index_html
+    assert '<link rel="stylesheet" href="/studio/csp-migration.css">' in index_html
     assert styles.is_file() and styles.stat().st_size > 0
     assert (ROOT / "web" / "csp-migration.css").is_file()
 
     directives = _directives(STUDIO_CSP)
+    assert directives["script-src"] == ["'self'"]
     assert directives["style-src"] == ["'self'"]
     assert directives["style-src-elem"] == ["'self'"]
     assert "style-src-attr" not in directives
@@ -184,6 +189,7 @@ def test_tauri_csp_matches_studio_style_restrictions():
     config = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
     directives = _directives(config["tauri"]["security"]["csp"])
 
+    assert directives["script-src"] == ["'self'"]
     assert directives["style-src"] == ["'self'"]
     assert directives["style-src-elem"] == ["'self'"]
     assert "style-src-attr" not in directives

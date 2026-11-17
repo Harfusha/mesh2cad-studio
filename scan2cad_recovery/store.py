@@ -182,10 +182,14 @@ class Store:
         ceiling=_artifact_size_ceiling(relative)
         try:
             fd=open_confined(path,self.root,os.O_RDONLY)
-            with os.fdopen(fd,'rb') as f:raw=f.read(ceiling+1)
+            with os.fdopen(fd,'rb') as f:
+                size=os.fstat(f.fileno()).st_size
+                if size>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
+                raw=f.read(size+1)
+                if len(raw)!=size or os.fstat(f.fileno()).st_size!=size:
+                    raise Corrupt('REFERENCED_FILE_HASH_MISMATCH')
         except FileNotFoundError as exc:raise Corrupt('REFERENCED_FILE_MISSING') from exc
         except OSError as exc:raise Corrupt('UNSAFE_STORED_PATH') from exc
-        if len(raw)>ceiling:raise Corrupt('REFERENCED_FILE_SIZE_LIMIT')
         if sha(raw)!=digest:raise Corrupt('REFERENCED_FILE_HASH_MISMATCH')
         return raw
     def verify_checked(self,project_id,relative,digest):

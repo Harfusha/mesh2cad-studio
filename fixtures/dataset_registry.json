@@ -12,8 +12,11 @@
     },
     {
       "dataset_class": "community/reference",
-      "status": "NOT_REGISTERED",
-      "dataset_ids": []
+      "status": "CATALOGUED_REFERENCE_ONLY",
+      "dataset_ids": [
+        "redwood_3dscan",
+        "3d_ard"
+      ]
     },
     {
       "dataset_class": "real-unmeasured",
@@ -27,6 +30,28 @@
     }
   ],
   "datasets": [
+    {
+      "dataset_id": "redwood_3dscan",
+      "dataset_class": "community/reference",
+      "status": "CATALOGUED_REMOTE_NOT_DOWNLOADED",
+      "source_url": "https://www.redwood-data.org/3dscan/",
+      "download_url": "https://github.com/isl-org/redwood-3dscan",
+      "source_page_checked": "2026-11-16",
+      "artifact_sha256": null,
+      "provenance": "Public-domain collection of real consumer-grade object scans. The dataset page says depth images are registered to color images. Scanner identity is not CR-Scan Ferret; no independent CMM measurements or same-object registered reference photograph have been established for Scan2CAD acceptance.",
+      "license_status": "Public domain; cite attribution per dataset page. The full remote archive is about 4 TB and was not downloaded or hash-verified."
+    },
+    {
+      "dataset_id": "3d_ard",
+      "dataset_class": "community/reference",
+      "status": "CATALOGUED_REMOTE_NOT_DOWNLOADED",
+      "source_url": "https://3dard.cnrs.fr/",
+      "download_url": "https://www.archeogrid.fr/project/6762",
+      "source_page_checked": "2026-11-16",
+      "artifact_sha256": null,
+      "provenance": "Research collection documents raw scans from laser scanning, photogrammetry and micro-tomography, cleaned clouds and meshes, expert-modeled versions, and photographs of physical items. The page does not establish CR-Scan Ferret provenance, registered photographs, or independent CMM measurements for Scan2CAD acceptance.",
+      "license_status": "Free for non-commercial use under Creative Commons per project page; item-level terms and remote artifacts not downloaded or hash-verified."
+    },
     {
       "dataset_id": "acceptance_scans",
       "dataset_class": "synthetic",

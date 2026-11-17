@@ -143,6 +143,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                     "element => element.add(new Option('Testovací kandidát', 'cad-review-parent'))"
                 )
                 proposal_state = {"number": 0, "preview": None}
+                malicious_reply = '</div><img src=x onerror=alert(1)><svg onload=alert(2)></svg><script>alert(3)</script>[klikni](javascript:alert(4)) **tučně**'
 
                 def copilot_proposal(route):
                     proposal_state["number"] += 1
@@ -158,7 +159,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                     }
                     route.fulfill(json={
                         "action": "PROPOSAL",
-                        "reply": "Změna je připravena ke kontrole.",
+                        "reply": malicious_reply,
                         **proposal_state["preview"],
                         "revision": proposal_state["preview"]["proposal_revision"],
                     })
@@ -205,6 +206,9 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 page.locator("#copilot-input").fill("Změň tloušťku")
                 page.locator("#copilot-send-btn").click()
                 sync.expect(review_card).to_be_visible()
+                assistant_message = page.locator(".copilot-message-assistant").last
+                assert malicious_reply in assistant_message.evaluate("element => element.textContent")
+                assert assistant_message.locator("img, svg, script, a, iframe, object, style").count() == 0
                 sync.expect(page.locator("#copilot-change-diff")).to_contain_text("thickness: 5 → 7")
                 page.locator("#copilot-change-reject").click()
                 sync.expect(review_card).to_be_hidden()

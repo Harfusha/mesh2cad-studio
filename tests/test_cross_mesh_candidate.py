@@ -57,6 +57,75 @@ def test_cross_preview_confirmation_creates_verified_new_candidate(tmp_path,monk
     assert lineage['engine']=='REVIEWED_CROSS_MESH' and lineage['unknown_regions']
 
 
+def test_candidate_write_failure_rolls_back_new_artifacts_and_preserves_history(tmp_path, monkeypatch):
+    store, project, _, _, _ = _project_with_scans(tmp_path)
+    monkeypatch.setattr(mcp_server, '_data_dir', tmp_path)
+    monkeypatch.setattr(mcp_server, '_store_instance', store)
+    from scan2cad_recovery.store import ident, utc
+
+    previous = ident('cad')
+    previous_path = f'cad/{previous}/model.step'
+    previous_data = b'previous immutable candidate'
+    previous_hash = store.publish(project, previous_path, previous_data)
+    with store.transaction() as c:
+        c.execute('INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)',
+                  (ident('artifact'), project, previous, 'model.step', previous_path, previous_hash, utc()))
+
+    vertices, faces = mesh()
+    source = tmp_path / 'rollback-part.stl'
+    trimesh.Trimesh(vertices=vertices, faces=faces, process=False).export(source)
+    scan = mcp_server.project_add_scan(project, str(source), 3)
+    calibrated = mcp_server.scan_set_scale(project, scan['asset_id'], scan['revision'], 1., 'test scanner units')
+    preview = mcp_server.symmetry_repair_propose(project, scan['asset_id'], 'MIRROR_CROSS', calibrated['revision'],
+        cross_origin=[0, 0, 0], normal_u=[1, 0, 0], normal_v=[0, 1, 0])
+    review = preview['mesh_review']
+    assert preview['status'] == 'REVIEW_REQUIRED' and review['status'] == 'REVIEW_REQUIRED'
+    with store.connect() as c:
+        source_row = store.row(c, 'assets', scan['asset_id'], project)
+    assert hashlib.sha256(store.read_checked(project, source_row['relative_path'], source_row['sha256'])).hexdigest() == source_row['sha256']
+    import scan2cad_recovery.general_reconstruction as reconstruction
+
+    def fake_reconstruct(source_path, stage, **kwargs):
+        stage.mkdir(parents=True)
+        (stage / 'model.step').write_bytes(b'test step')
+        (stage / 'model.stl').write_bytes(b'test mesh')
+        (stage / 'model.cad.json').write_text(json.dumps({'family': 'GENERAL_ARBITRARY_BREP'}), encoding='utf-8')
+        (stage / 'model.py').write_text('# test', encoding='utf-8')
+        (stage / 'validation.json').write_text(json.dumps({'status': 'OPEN_SURFACE'}), encoding='utf-8')
+        return {'status': 'SUCCESS', 'candidate_kind': 'OPEN_SURFACE'}
+
+    monkeypatch.setattr(reconstruction, 'reconstruct_arbitrary_scan', fake_reconstruct)
+    original_event = store.event
+
+    event_calls = []
+
+    def fail_candidate_event(c, project_id, kind, detail):
+        event_calls.append(kind)
+        if kind == 'SCAN_CLEANING_CANDIDATE_BUILT':
+            raise RuntimeError('injected candidate event failure')
+        return original_event(c, project_id, kind, detail)
+
+    monkeypatch.setattr(store, 'event', fail_candidate_event)
+    sequence = iter(range(20))
+    monkeypatch.setattr(mcp_server, 'ident', lambda kind: f"{kind}-{next(sequence):024x}")
+    failure_result = mcp_server.scan_cleaning_confirm(project, preview['workflow_id'], preview['revision'], True,
+        mesh_mask_sha256=review['mask_sha256'], proposal_sha256=preview['proposal_sha256'])
+    assert failure_result['status'] == 'RECONSTRUCTION_ERROR'
+    assert event_calls[-1] == 'SCAN_CLEANING_CANDIDATE_BUILT'
+
+    with store.connect() as c:
+        project_row = c.execute('SELECT revision FROM projects WHERE id=?', (project,)).fetchone()
+        workflow = store.row(c, 'workflows', preview['workflow_id'], project)
+        candidate_ids = {row['candidate_id'] for row in c.execute(
+            'SELECT DISTINCT candidate_id FROM artifacts WHERE project_id=?', (project,)).fetchall()}
+    assert project_row['revision'] == preview['revision']
+    assert 'candidate_id' not in json.loads(workflow['payload'])
+    assert candidate_ids == {previous}
+    assert store.read_checked(project, previous_path, previous_hash) == previous_data
+    candidate_step = store.path(project, f"cad/cad-{0:024x}/model.step")
+    assert not candidate_step.parent.exists() or not list(candidate_step.parent.iterdir())
+
+
 @pytest.mark.skipif(not HAS_OCP, reason='OpenCASCADE required')
 def test_cross_protected_region_invalidates_previous_mask(tmp_path,monkeypatch):
     _,project,_,_,_=_project_with_scans(tmp_path)

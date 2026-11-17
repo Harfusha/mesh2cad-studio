@@ -206,11 +206,25 @@ class CadCompiler:
             elif op == "CYLINDER":
                 radius = self._resolve_val(params.get("radius", 5.0))
                 height = self._resolve_val(params.get("height", 10.0))
-                solid = cq.Workplane("XY").circle(radius).extrude(height)
-                pos = params.get("position") or params.get("translate") or params.get("origin")
-                if pos:
-                    pos = self._resolve_val(pos)
-                    solid = solid.translate((float(pos[0]), float(pos[1]), float(pos[2])))
+                axis_direction = params.get("axis_direction")
+                if axis_direction is not None:
+                    axis_direction = self._resolve_val(axis_direction)
+                    origin = self._resolve_val(params.get("origin", [0.0, 0.0, 0.0]))
+                    if (not isinstance(axis_direction, (list, tuple)) or len(axis_direction) != 3
+                            or not isinstance(origin, (list, tuple)) or len(origin) != 3
+                            or any(isinstance(value, bool) or not isinstance(value, (int, float))
+                                   or not math.isfinite(value) for value in (*axis_direction, *origin))
+                            or math.sqrt(sum(value * value for value in axis_direction)) <= 1e-12):
+                        raise CompilerError(f"INVALID_CYLINDER_AXIS_ORIGIN: {fid}")
+                    solid = cq.Workplane(
+                        cq.Plane(origin=origin, normal=axis_direction)
+                    ).circle(radius).extrude(height)
+                else:
+                    solid = cq.Workplane("XY").circle(radius).extrude(height)
+                    pos = params.get("position") or params.get("translate") or params.get("origin")
+                    if pos:
+                        pos = self._resolve_val(pos)
+                        solid = solid.translate((float(pos[0]), float(pos[1]), float(pos[2])))
 
             elif op == "REVOLVE":
                 profile_pts = self._resolve_val(params.get("profile", []))
@@ -385,6 +399,36 @@ class CadCompiler:
             raise CompilerError("RESULT_NOT_A_SINGLE_VALID_SOLID")
 
         return result_solid
+
+    def feature_face_bindings(self, shape=None) -> list[dict[str, Any]]:
+        """Map final analytic hole faces to explicit HOLE_PATTERN parameter references."""
+        if not hasattr(self, "built_solids"):
+            raise CompilerError("GEOMETRY_NOT_COMPILED")
+        final_faces = (shape or self.built_solids[self.result_feature_id].val()).Faces()
+        candidates: dict[int, list[dict[str, Any]]] = {}
+        # shortcut: only unmodified HOLE_PATTERN cylinders have stable ownership; extend with proven operation history.
+        for feature in self.features:
+            if feature.get("operation") != "HOLE_PATTERN":
+                continue
+            params = feature.get("parameters", {})
+            raw_diameter = feature.get("diameter", params.get("diameter"))
+            if not isinstance(raw_diameter, str) or raw_diameter not in self.resolved_params:
+                continue
+            target_id = feature.get("target") or next(iter(feature.get("depends_on", [])), None)
+            if target_id not in self.built_solids:
+                continue
+            before_faces = self.built_solids[target_id].val().Faces()
+            feature_faces = self.built_solids[feature["id"]].val().Faces()
+            generated = [face for face in feature_faces if face.geomType() == "CYLINDER"
+                         and not any(face.isSame(before) for before in before_faces)]
+            for face in generated:
+                matches = [index for index, final in enumerate(final_faces) if face.isSame(final)]
+                if len(matches) == 1:
+                    candidates.setdefault(matches[0], []).append({
+                        "face_index": matches[0], "feature_id": feature["id"],
+                        "parameter_key": raw_diameter, "surface_type": "CYLINDER",
+                    })
+        return [items[0] for items in candidates.values() if len(items) == 1]
 
     compile_to_brep = compile_geometry
 

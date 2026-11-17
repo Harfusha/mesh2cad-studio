@@ -19,7 +19,66 @@ pytestmark = pytest.mark.integration
 FANDISK = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans" / "fandisk.ply"
 
 
-@pytest.mark.parametrize("scale", [0.1, 1.0, 1000.0])
+@pytest.mark.parametrize("scale_mm", [0.0, -1.0, float("nan"), float("inf"), True, 10**400])
+def test_general_reconstruction_rejects_invalid_scale_before_output(tmp_path, monkeypatch, scale_mm):
+    monkeypatch.setattr(general_reconstruction, "HAS_OCP", True)
+    output = tmp_path / "invalid-scale"
+
+    with pytest.raises(general_reconstruction.GeneralReconstructionError, match="INVALID_SCALE_MM"):
+        reconstruct_arbitrary_scan(tmp_path / "missing.ply", output, scale_mm=scale_mm)
+
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("scale_mm", [0.0, -1.0, float("nan"), float("inf"), True, 10**400])
+def test_open_surface_draft_rejects_invalid_scale_before_load(tmp_path, scale_mm):
+    with pytest.raises(general_reconstruction.GeneralReconstructionError, match="INVALID_INPUT"):
+        general_reconstruction.prepare_open_surface_draft(
+            b"mesh", "ply", scale_mm, tmp_path / "draft",
+        )
+
+
+def test_general_reconstruction_rejects_scale_overflow(tmp_path, monkeypatch):
+    import trimesh
+
+    monkeypatch.setattr(general_reconstruction, "HAS_OCP", True)
+    mesh = trimesh.Trimesh(
+        vertices=np.asarray([[1e200, 0., 0.], [0., 1e200, 0.], [0., 0., 1e200]]),
+        faces=np.asarray([[0, 1, 2]]),
+        process=False,
+    )
+
+    with pytest.raises(general_reconstruction.GeneralReconstructionError, match="SCALE_OVERFLOW"):
+        reconstruct_arbitrary_scan(
+            tmp_path / "preloaded.ply", tmp_path / "overflow", scale_mm=1e200,
+            preloaded_mesh=mesh,
+        )
+
+
+def test_open_surface_draft_rejects_scale_overflow_before_topology(tmp_path, monkeypatch):
+    import trimesh
+
+    vertices = np.asarray([[1e200, 0., 0.], [0., 1e200, 0.], [0., 0., 1e200]])
+    mesh = trimesh.Trimesh(vertices=vertices, faces=np.asarray([[0, 1, 2]]), process=False)
+    monkeypatch.setattr(general_reconstruction.trimesh, "load", lambda *args, **kwargs: mesh)
+    monkeypatch.setattr(
+        general_reconstruction, "deduplicate_mesh",
+        lambda vertices, faces, **kwargs: (vertices.copy(), faces, "cpu"),
+    )
+
+    with pytest.raises(general_reconstruction.GeneralReconstructionError, match="SCALE_OVERFLOW"):
+        general_reconstruction.prepare_open_surface_draft(
+            b"mesh", "ply", 1e200, tmp_path / "draft",
+        )
+
+
+@pytest.mark.parametrize(
+    "scale",
+    [
+        0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0,
+        10.0, 25.4, 30.0, 100.0, 300.0, 1_000.0, 10_000.0,
+    ],
+)
 def test_automatic_planar_tolerance_scales_with_scan_and_respects_cap(scale):
     vertices = np.asarray([
         [0.0, 0.0, 0.0], [scale, 0.0, 0.0],

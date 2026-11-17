@@ -5,6 +5,37 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 
+def tessellate_brep_for_viewer(shape, face_bindings: list[dict]) -> tuple[np.ndarray, np.ndarray, list[dict | None]]:
+    """Tessellate each B-Rep face separately so preview triangles retain feature ownership."""
+    faces = shape.Faces()
+    if not faces or len(faces) > 10_000 or not isinstance(face_bindings, list) or len(face_bindings) > 10_000:
+        raise ValueError("VIEWER_BREP_LIMIT_INVALID")
+    bindings = {}
+    for binding in face_bindings:
+        if (not isinstance(binding, dict) or isinstance(binding.get("face_index"), bool)
+                or not isinstance(binding.get("face_index"), int)
+                or not 0 <= binding["face_index"] < len(faces)
+                or not all(isinstance(binding.get(key), str) and binding[key]
+                           for key in ("feature_id", "parameter_key", "surface_type"))
+                or binding["face_index"] in bindings):
+            raise ValueError("VIEWER_BREP_BINDING_INVALID")
+        bindings[binding["face_index"]] = {key: binding[key] for key in
+            ("face_index", "feature_id", "parameter_key", "surface_type")}
+
+    vertices, triangles, triangle_bindings = [], [], []
+    for face_index, face in enumerate(faces):
+        face_vertices, face_triangles = face.tessellate(0.1)
+        if len(triangles) + len(face_triangles) > 250_000:
+            raise ValueError("VIEWER_BREP_TRIANGLE_LIMIT")
+        offset = len(vertices)
+        vertices.extend(vertex.toTuple() for vertex in face_vertices)
+        triangles.extend(tuple(offset + index for index in triangle) for triangle in face_triangles)
+        triangle_bindings.extend([bindings.get(face_index)] * len(face_triangles))
+    if not triangles:
+        raise ValueError("VIEWER_BREP_EMPTY")
+    return np.asarray(vertices, dtype=np.float64), np.asarray(triangles, dtype=np.int64), triangle_bindings
+
+
 def sample_point_cloud_feature_aware(
     points: np.ndarray,
     max_points: int = 5_000,
@@ -207,6 +238,7 @@ def sample_mesh_for_viewer(
     seed: int,
     max_display_faces: int = 10_000,
     max_display_points: int = 5_000,
+    face_bindings: list[dict | None] | None = None,
 ) -> dict:
     """Return actual source triangles and points; no surface is interpolated or filled."""
     vertices = np.asarray(vertices, dtype=np.float64)
@@ -218,6 +250,12 @@ def sample_mesh_for_viewer(
         raise ValueError("VIEWER_MESH_INVALID")
     if not 1 <= max_display_faces <= 10_000 or not 1 <= max_display_points <= 5_000:
         raise ValueError("VIEWER_SAMPLE_LIMIT_INVALID")
+    if face_bindings is not None and (not isinstance(face_bindings, list) or len(face_bindings) != len(faces)
+            or any(binding is not None and (not isinstance(binding, dict)
+                or not all(isinstance(binding.get(key), str) and binding[key]
+                           for key in ("feature_id", "parameter_key", "surface_type")))
+                for binding in face_bindings)):
+        raise ValueError("VIEWER_FACE_BINDINGS_INVALID")
     triangles = vertices[faces]
     cross = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
     areas = np.linalg.norm(cross, axis=1) * 0.5
@@ -241,9 +279,21 @@ def sample_mesh_for_viewer(
     else:
         sampling_p = area_weights
 
-    display_indices = rng.choice(
-        valid_faces, size=display_count, replace=False, p=sampling_p
-    )
+    if face_bindings is None:
+        display_indices = rng.choice(valid_faces, size=display_count, replace=False, p=sampling_p)
+    else:
+        mandatory, seen = [], set()
+        for index, binding in enumerate(face_bindings):
+            if binding is not None and binding["face_index"] not in seen:
+                seen.add(binding["face_index"]); mandatory.append(index)
+        if len(mandatory) > display_count:
+            raise ValueError("VIEWER_FEATURE_FACE_LIMIT")
+        remaining = np.setdiff1d(valid_faces, np.asarray(mandatory, dtype=np.int64), assume_unique=False)
+        weights = np.asarray([sampling_p[np.searchsorted(valid_faces, index)] for index in remaining])
+        if len(remaining): weights /= weights.sum()
+        extra = rng.choice(remaining, size=display_count - len(mandatory), replace=False, p=weights) \
+            if display_count > len(mandatory) else np.array([], dtype=np.int64)
+        display_indices = np.concatenate((np.asarray(mandatory, dtype=np.int64), extra))
     point_count = max_display_points
     point_indices = rng.choice(
         valid_faces, size=point_count, replace=True, p=sampling_p
@@ -261,7 +311,7 @@ def sample_mesh_for_viewer(
     render_triangles = triangles[display_indices]
     render_vertices = render_triangles.reshape(-1, 3)
     render_faces = np.arange(len(render_vertices), dtype=np.uint32).reshape(-1, 3)
-    return {
+    result = {
         "display_points": display_points.tolist(),
         "display_vertices": render_vertices.tolist(),
         "display_faces": render_faces.tolist(),
@@ -269,3 +319,6 @@ def sample_mesh_for_viewer(
         "display_sampling": "FEATURE_AWARE_TRIANGLE_SAMPLE",
         "sampling_resolution_mm_estimate": float(np.sqrt(np.median(areas[display_indices]))),
     }
+    if face_bindings is not None:
+        result["display_face_bindings"] = [face_bindings[index] for index in display_indices]
+    return result

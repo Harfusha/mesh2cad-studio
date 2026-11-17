@@ -27,6 +27,10 @@
 
 Původní rozsáhlý projekt nemáme k dispozici: tyto soubory **nelze** bez srovnání API/DB a opakování jeho celých testů přepsat přes předchozí implementaci.
 
+## Stav samostatného recovery modulu — 16. listopadu 2026
+
+V samostatném checkoutu jsou synteticky ověřeny editace jednoznačně mapovaného parametru `HOLE_PATTERN` a synchronizace výběru CAD/feature/registrovaného bodu skenu. Změna nedokládá port do původního rozsáhlejšího projektu ani kompatibilitu jeho API, UI nebo databáze. Lokální matice prošla: 1 599 ne-browser testů (6 přeskočeno), 85 browser testů (1 přeskočen, včetně CI režimu `SCAN2CAD_REQUIRE_BROWSER_E2E=1`) a 236 dedikovaných GPU testů na RTX 5070 Ti. CI definované kontroly Node, `cargo fmt --check` a `cargo check` také prošly. Preflight ověřil GATE 3 `SOURCE_TESTED`, GATE 4 `SOURCE_VERIFIED` a GATE 5 `LOCAL_GPU_ONLINE`; clean Windows 11, offline receipt a fyzická Ferret/CMM akceptace ověřeny nejsou. Srovnejte aktuální [audit trasovatelnosti](SCAN2CAD_AUDIT_TRACEABILITY.md) před jakýmkoli portem.
+
 ## Doplnění Recovery 0.3.0 — Design Around Scan [D]
 
 Nově integrované moduly: `scan2cad_recovery.design_around` (konzervativní geometrie + swept AABB), `design_geometry_worker` (izolované měření), `design_worker` (CadQuery a STEP reimport), `design_api` (FastAPI + SQLite revize + explicitní potvrzení). `Store` přidává tabulku `design_proposals` a schválené cesty `design_proposals/` a `designs/`. `audit` kontroluje i tyto nové hashované reference. Frontend obsahuje sekci 7.

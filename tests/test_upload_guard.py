@@ -8,7 +8,15 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("payload", [
-    b"PK\x03\x04archive", b"PK\x05\x06archive", b"\x1f\x8bgzip", b"7z\xbc\xaf'\x1carchive",
+    b"PK\x03\x04archive",
+    b"PK\x05\x06archive",
+    b"PK\x07\x08archive",
+    b"\x1f\x8bgzip",
+    b"BZhcompressed",
+    b"\xfd7zXZ\x00compressed",
+    b"\x28\xb5\x2f\xfdcompressed",
+    b"7z\xbc\xaf'\x1carchive",
+    b"Rar!\x1a\x07archive",
 ])
 def test_rejects_compressed_or_archived_scan_payloads(tmp_path, payload):
     source = tmp_path / "scan.ply"
@@ -183,3 +191,104 @@ def test_preview_worker_requires_approved_workspace_and_writes_within_it(tmp_pat
     assert main(["--source", str(source), "--kind", "ply", "--scale", "1", "--max-points", "100",
                  "--output", str(output), "--workspace-root", str(tmp_path)]) == 0
     assert json.loads(output.read_text(encoding="utf-8"))["status"] == "PREVIEW_ONLY"
+
+
+@pytest.mark.parametrize(("payload", "error"), [
+    (b"x" * 1025, "INVALID_PLY_HEADER"),
+    (b"\xff\nend_header\n", "INVALID_PLY_HEADER"),
+    (b"element vertex no\nend_header\n", "INVALID_PLY_ELEMENT_COUNT"),
+    (b"element vertex -1\nend_header\n", "INVALID_PLY_ELEMENT_COUNT"),
+    (b"end_header\n", "MISSING_VERTEX_ELEMENT"),
+])
+def test_ply_preflight_rejects_malformed_headers(tmp_path, payload, error):
+    source = tmp_path / "bad-header.ply"
+    source.write_bytes(payload)
+
+    with pytest.raises(UploadRejected, match=error):
+        upload_guard._preflight_ply_counts(source)
+
+
+def test_ply_preflight_rejects_header_limit_without_end_header(tmp_path):
+    source = tmp_path / "header-without-end.ply"
+    source.write_bytes(b"\n" * 16_384)
+
+    with pytest.raises(UploadRejected, match="INVALID_PLY_HEADER"):
+        upload_guard._preflight_ply_counts(source)
+
+
+@pytest.mark.parametrize(("payload", "error"), [
+    (b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2\n", "INVALID_FACE"),
+    (b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n\xff", "INVALID_OBJ_ENCODING"),
+])
+def test_obj_preflight_rejects_invalid_records(tmp_path, payload, error):
+    source = tmp_path / "bad-record.obj"
+    source.write_bytes(payload)
+
+    with pytest.raises(UploadRejected, match=error):
+        upload_guard._preflight_obj_counts(source)
+
+
+def test_obj_preflight_enforces_vertex_and_triangle_budgets(tmp_path, monkeypatch):
+    source = tmp_path / "over-budget.obj"
+    monkeypatch.setattr(upload_guard, "MAX_SCAN_VERTICES", 3)
+    source.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n", encoding="ascii")
+    with pytest.raises(UploadRejected, match="VERTEX_COUNT_LIMIT"):
+        upload_guard._preflight_obj_counts(source)
+
+    monkeypatch.setattr(upload_guard, "MAX_SCAN_VERTICES", 10)
+    monkeypatch.setattr(upload_guard, "MAX_SCAN_TRIANGLES", 1)
+    source.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3 4\n", encoding="ascii")
+    with pytest.raises(UploadRejected, match="TRIANGLE_COUNT_LIMIT"):
+        upload_guard._preflight_obj_counts(source)
+
+
+def test_obj_preflight_accepts_other_records_and_a_valid_face(tmp_path):
+    source = tmp_path / "valid.obj"
+    source.write_text(
+        "o part\n# scan\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+        encoding="ascii",
+    )
+    upload_guard._preflight_obj_counts(source)
+
+
+def test_scan_signature_rejects_empty_oversized_bad_magic_and_unsupported(tmp_path):
+    source = tmp_path / "scan.ply"
+    source.write_bytes(b"")
+    with pytest.raises(UploadRejected, match="EMPTY_SCAN"):
+        validate_scan_signature(source, "ply")
+
+    source.write_bytes(b"not ply")
+    with pytest.raises(UploadRejected, match="FILE_SIZE_LIMIT"):
+        validate_scan_signature(source, "ply", max_bytes=1)
+    with pytest.raises(UploadRejected, match="INVALID_PLY_MAGIC"):
+        validate_scan_signature(source, "ply")
+    validate_scan_media_type("ply", "model/ply")
+    with pytest.raises(UploadRejected, match="UNSUPPORTED_SCAN_TYPE"):
+        validate_scan_signature(source, "step")
+    with pytest.raises(UploadRejected, match="UNSUPPORTED_SCAN_TYPE"):
+        validate_scan_media_type("step", "application/octet-stream")
+
+
+def test_stl_preflight_accepts_one_binary_facet_and_rejects_empty_ascii(tmp_path):
+    source = tmp_path / "one-triangle.stl"
+    source.write_bytes(b"binary STL".ljust(80, b" ") + (1).to_bytes(4, "little") + bytes(50))
+    validate_scan_signature(source, "stl")
+
+    source.write_bytes(b"solid empty\n" + b"#" * 80 + b"\nendsolid empty\n")
+    with pytest.raises(UploadRejected, match="INVALID_STL_HEADER"):
+        upload_guard._preflight_stl_count(source, source.stat().st_size)
+
+    source.write_bytes(b"solid mesh\n" + b"#" * 80 + b"\nfacet normal 0 0 1\nendsolid mesh\n")
+    upload_guard._preflight_stl_count(source, source.stat().st_size)
+
+
+def test_preflight_reports_missing_sources(tmp_path):
+    missing = tmp_path / "missing.scan"
+    with pytest.raises(UploadRejected, match="INVALID_SCAN_FILE"):
+        validate_scan_signature(missing, "ply")
+    with pytest.raises(UploadRejected, match="INVALID_SCAN_FILE"):
+        upload_guard._preflight_ply_counts(missing)
+    with pytest.raises(UploadRejected, match="INVALID_SCAN_FILE"):
+        upload_guard._preflight_obj_counts(missing)
+    with pytest.raises(UploadRejected, match="INVALID_SCAN_FILE"):
+        upload_guard._preflight_stl_count(missing, 0)

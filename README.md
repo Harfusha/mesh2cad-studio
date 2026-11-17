@@ -55,6 +55,10 @@ V průvodci lze připojit referenční fotografii, označit shodné body na foto
 
 Při změně projektu, fotografií, anotací nebo jejich zdrojových vazeb je nutné znovu vytvořit a potvrdit nový odhad.
 
+## Úprava parametrického CAD kandidáta
+
+U podporovaného uloženého kandidáta lze ve vieweru vybrat jednoznačně navázanou válcovou plochu `HOLE_PATTERN`, odemknout její existující parametr a vytvořit nový potomský kandidát po výslovném potvrzení. Výběr ve stromu prvků, na B-Rep ploše a na registrovaném bodu skenu se synchronizuje jen při známém rámci, jednotkách mm a vzorkování. Nejednoznačné plochy, neznámé rámce a kandidáti pouze ze sítě tuto vazbu nedostanou. Syntetické browser testy tuto cestu ověřují; reálné Ferret skeny ani CMM přesnost tím ověřeny nejsou.
+
 ---
 
 ## Podporované formáty a standardy
@@ -87,6 +91,8 @@ Pokyny pro přispěvatele a AI agenty (Antigravity, Claude Code, Codex, Cursor) 
 - jak psát nové testy a správně je označovat
 - přehled GPU akcelerace a CPU fallbacků
 - konvence projektu (uv, ruff, Python 3.11+)
+
+Lokální testy 16. listopadu 2026: poslední plná ne-browser sada dala 1 607 passed a 6 skipped; plná browser sada po konečné změně GUI dala 85 passed a 1 skipped. Pozdější cílené browser testy: 2 passed; `node --check web/app.js`, Python `py_compile` změněných modulů a `git diff --check` prošly. Dřívější samostatný GPU běh (236 passed) nebyl po změnách rekonstrukce zopakován. Jde o kontroly lokálního zdrojového prostředí; clean-VM instalaci ani fyzickou metrologii neprokazují. Aktuální baseline: [SCAN2CAD_AUDIT_BASELINE_2026-11-16.md](docs/SCAN2CAD_AUDIT_BASELINE_2026-11-16.md).
 
 ---
 

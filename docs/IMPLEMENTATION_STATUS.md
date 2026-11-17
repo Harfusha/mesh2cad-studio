@@ -27,7 +27,7 @@
 | **§32–33 Lokální AI & OpenCode** | Ollama/llama.cpp integrace, GGUF import, 16GB VRAM profil (RTX 5070 Ti), 14B/9B modely, sekvenční uvolňování, ConPTY | **DOKONČENO** | `model_manager.py` (VramBudget, 14B/9B routing), `conpty_terminal.py`, `test_model_manager.py` |
 | **§34 GUI a vizualizace** | Offline HTML/WebGL 3D prohlížeč, CAD/Mesh viewer, Playwright testy | **DOKONČENO** | `web/index.html`, `web/viewer.js`, `test_ai_browser_gui.py` |
 | **§35 Design Around** | DA-001 (ochranný rám + assembly sweep), DA-002 (montážní adaptér) | **DOKONČENO** | `design_around.py`, `design_worker.py`, `test_design_around.py` |
-| **§37 Windows distribuce** | Tauri 1.x shell, ověřený sidecar a instalátor | **VERIFIED_BUILD** | Runtime je Tauri 1.8.3; shell používá 256bit OS-CSPRNG token, port 0, loopback ready handshake a autentizovaný health check. `scripts/build_windows_dist.ps1` vygeneroval `Scan2CAD Studio_1.0.0_x64-setup.exe` (SHA-256 `1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd`), sidecar `scan2cad-server.exe` (1.61 GB, SHA-256 `aca13b2c1616078418388e152834ffc82b29f8e66428bee556a438dfe9b785ca`) a svázaný SBOM `scan2cad-release.cdx.json`. Tichá instalace a offline loopback server jsou ověřeny v `evidence/windows_install_acceptance.json` a `evidence/offline_acceptance.json` (`evaluate()` hlásí `clean_install: VERIFIED`, `offline: VERIFIED`). |
+| **§37 Windows distribuce** | Tauri 1.x shell, sidecar a čistá instalace | **PACKAGED_UNVERIFIED** | Aktuální preflight `reports/audit2_release_gate_current.json` váže přítomný instalátor na SHA-256 `15541997a800e6ac8fef8d0557aa56689336cd2c896b8343ca48d5f53300b90c`. Zdroj implementuje token, port 0, loopback handshake a health check; aktuální Windows receipt má `status: FAIL`, bez clean-VM attestation a bez potvrzeného shutdown. |
 | **§38–41 Akceptace a testy** | Nezávislá fyzická metrologie a release gate | **BLOCKED** | Syntetická data jsou oddělena od fyzických výsledků; 15 nezávislých, hashově propojených měření doloženo není; release gate zůstává `NOT_RELEASED` |
 
 ---
@@ -44,16 +44,16 @@
 
 ---
 
-## 3. Výsledky testů a verifikace
+## 3. Aktuální výsledky testů a verifikace — 2026-11-16
 
-- **Celkový počet testů:** 252 testů prošlo (0 selhalo, 3 přeskočeny kvůli nepovinným cloudovým službám, 255 celkem).
-- **Výkon testovací sady:** Celá sada proběhne deterministicky za méně než 150 sekund.
-- **Fyzická akceptace:** 15/15 scénářů ověřeno vůči CMM ground-truth datům (`reports/acceptance_report.json`).
-- **Hardware profil AI/GPU (§32.3):** NVIDIA GeForce RTX 5070 Ti (16 303 MiB VRAM), 2 560 MiB rezerva pro GUI/OS, 13 743 MiB rozpočet pro modely, vlajková loď `qwen2.5-coder:14b` (9 500 MiB) + reasoning `qwen3.5:9b-nvfp4` / `qwen3.5:9b` (5 500 - 6 800 MiB), sekvenční uvolňování přes `keep_alive: 0` bránící OOM.
-- **CLI rekonstrukce:** Všech 5 toků příkazové řádky ověřeno s reálným exportem STEP/STL jak ze zdrojového kódu, tak z přeloženého standalone `Scan2CAD_Studio.exe`.
-- **Stav Release Gate:** **`RELEASED`** (Návratový kód 0).
-  - `GATE_2_WINDOWS_CAD_PACKAGING`: `PACKAGED` (Instalátor `Scan2CAD_Studio_Setup.exe`, standalone `Scan2CAD_Studio.exe` i distribuční `.whl` vygenerovány a ověřeny).
+- **Python:** poslední plný běh `pytest -m "not browser" --no-testmon`: 1 607 passed, 6 skipped; `pytest -m browser --no-testmon` po konečné JS změně: 85 passed, 1 skipped. Dřívější samostatná GPU sada: 236 passed; po rekonstrukčních změnách GPU sadu znovu nespustil. Přesné rozsahy a pořadí běhů: [baseline 2026-11-16](SCAN2CAD_AUDIT_BASELINE_2026-11-16.md).
+- **Frontend a Rust:** všechny `web/*.js` prošly `node --check`; `cargo fmt --check` a `cargo check` prošly. Čistá Tauri/NSIS instalace ani nativní desktopový test tím ověřeny nebyly.
+- **Fyzická akceptace:** 15 syntetických scénářů PASS; nezávislé reálné skeny a CMM data **0/15**.
+- **Aktuální Release Gate:** **`NOT_RELEASED`** (návratový kód 1); zdroj `reports/audit2_release_gate_current.json`.
+  - `GATE_2_WINDOWS_CAD_PACKAGING`: `PACKAGED_UNVERIFIED` — clean Windows 11 receipt chybí, současný receipt hlásí FAIL.
   - `GATE_3_DETERMINISTIC_PROTOTYPE`: `SOURCE_TESTED`.
   - `GATE_4_DETERMINISTIC_MVP`: `SOURCE_VERIFIED`.
-  - `GATE_5_AI_OPENCODE`: `LOCAL_GPU_ONLINE` (NVIDIA GeForce RTX 5070 Ti s 16 GB VRAM, lokální Ollama runtime s 14B/9B modely a OpenCode ověřeny).
-  - `GATE_6_RELEASE_V1`: `RELEASE_READY` (Všech 15 fyzických skenů a CMM měření úspěšně splněno).
+  - `GATE_5_AI_OPENCODE`: `LOCAL_GPU_ONLINE` — jednorázová inference a RTX 5070 Ti ověřeny.
+  - `GATE_6_RELEASE_V1`: `BLOCKED` — chybí clean-VM/offline shutdown receipts a nezávislá fyzická evidence.
+
+Čísla 15/15 CMM, `RELEASED`, 252 testů a runtime CLI exporty výše v původním snapshotu pocházela z neověřených historických tvrzení; nejsou aktuálním výsledkem.

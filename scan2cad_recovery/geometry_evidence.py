@@ -41,6 +41,139 @@ def stable_geometry_feature_id(kind: str, measurements: dict[str, Any]) -> str:
     return f"{kind.strip().lower()}_{digest}"
 
 
+def build_scan_feature_graph(
+    primitives: dict[str, Any],
+    *,
+    source_sha256: str,
+    source_hash_basis: str,
+    fallback_feature_id: str,
+    unknown_regions: list[dict[str, Any]],
+    editable_operations: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Bind measured scan features to their source while retaining B-Rep fallback."""
+    if (not isinstance(primitives, dict)
+            or not isinstance(source_sha256, str)
+            or len(source_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in source_sha256)
+            or not isinstance(source_hash_basis, str)
+            or source_hash_basis not in {"SOURCE_FILE_BYTES", "RECONSTRUCTED_MESH_ARRAYS"}
+            or not isinstance(fallback_feature_id, str)
+            or not fallback_feature_id
+            or not isinstance(unknown_regions, list)
+            or any(not isinstance(region, dict) for region in unknown_regions)):
+        raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+
+    nodes = []
+    feature_ids = set()
+    for group, geometry_kind in (
+        ("planar_faces", "PLANE"),
+        ("cylindrical_patches", "CYLINDER"),
+        ("circular_patches", "CIRCLE"),
+        ("holes", "HOLE_CANDIDATE"),
+    ):
+        features = primitives.get(group, [])
+        if not isinstance(features, list):
+            raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+        for feature in features:
+            if not isinstance(feature, dict):
+                raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+            feature_id = feature.get("feature_id")
+            support_faces = feature.get("support_face_indices", [])
+            if not isinstance(feature_id, str) or not feature_id or feature_id in feature_ids:
+                raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+            if (not isinstance(support_faces, list)
+                    or any(type(index) is not int or index < 0 for index in support_faces)):
+                raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+            feature_ids.add(feature_id)
+            nodes.append({
+                "id": f"scan_feature_{feature_id}",
+                "geometry_kind": geometry_kind,
+                "source_feature_id": feature_id,
+                "source_sha256": source_sha256,
+                "status": feature.get("status", "OBSERVED"),
+                "confidence": feature.get("confidence"),
+                "uncertainty_mm": feature.get("uncertainty_mm", feature.get("fit_residual_mm")),
+                "support_face_indices": support_faces,
+                "measurements": feature,
+            })
+
+    nodes.sort(key=lambda node: node["id"])
+    node_ids = {node["source_feature_id"]: node["id"] for node in nodes}
+    raw_edges = primitives.get("feature_adjacency", [])
+    if not isinstance(raw_edges, list):
+        raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+    edges = set()
+    for edge in raw_edges:
+        source_id = edge.get("source") if isinstance(edge, dict) else None
+        target_id = edge.get("target") if isinstance(edge, dict) else None
+        if (not isinstance(edge, dict)
+                or edge.get("relation") != "ADJACENT_ON_SCAN"
+                or not isinstance(source_id, str)
+                or not isinstance(target_id, str)
+                or source_id not in node_ids
+                or target_id not in node_ids
+                or source_id == target_id):
+            raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+        source, target = sorted((node_ids[source_id], node_ids[target_id]))
+        edges.add((source, target, edge["relation"]))
+    operations = [] if editable_operations is None else editable_operations
+    if not isinstance(operations, list):
+        raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+    operation_ids = [operation.get("id") if isinstance(operation, dict) else None
+                     for operation in operations]
+    if (any(not isinstance(operation_id, str) or not operation_id for operation_id in operation_ids)
+            or len(set(operation_ids)) != len(operation_ids)):
+        raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+    operation_nodes = []
+    for operation in operations:
+        if (not isinstance(operation, dict)
+                or not isinstance(operation.get("id"), str)
+                or operation["id"] in {node["id"] for node in nodes}
+                or not isinstance(operation.get("operation"), str)
+                or not isinstance(operation.get("parameters"), dict)
+                or operation.get("user_confirmed") is not False
+                or operation.get("parameters_locked") is not False):
+            raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+        source_features = operation.get("source_feature_ids")
+        dependencies = operation.get("depends_on", [])
+        if (not isinstance(source_features, list) or not source_features
+                or any(source_id not in node_ids for source_id in source_features)
+                or not isinstance(dependencies, list)
+                or any(not isinstance(dep, str) for dep in dependencies)):
+            raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+        operation_nodes.append({
+            "id": operation["id"],
+            "node_kind": "CAD_OPERATION",
+            "operation": operation["operation"],
+            "status": "PROPOSED",
+            "parameters": operation["parameters"],
+            "user_confirmed": False,
+            "parameters_locked": False,
+        })
+        for source_id in source_features:
+            edges.add((node_ids[source_id], operation["id"], "SUPPORTS_OPERATION_PARAMETERS"))
+        for dependency in dependencies:
+            if dependency not in operation_ids or dependency == operation["id"]:
+                raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+            edges.add((dependency, operation["id"], "DEPENDS_ON"))
+    all_nodes = sorted([*nodes, *operation_nodes], key=lambda node: node["id"])
+    return {
+        "schema_version": 1,
+        "mode": "EVIDENCE_ONLY",
+        "status": "PARTIAL",
+        "source_sha256": source_sha256,
+        "source_hash_basis": source_hash_basis,
+        "editable_operations": operations,
+        "nodes": all_nodes,
+        "edges": [
+            {"source": source, "target": target, "relation": relation}
+            for source, target, relation in sorted(edges)
+        ],
+        "fallback_feature_id": fallback_feature_id,
+        "unknown_regions": unknown_regions,
+    }
+
+
 def classify_geometry_family(
     *,
     source_geometry_kind: str,

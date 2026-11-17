@@ -116,7 +116,7 @@ try {
     }
     $targetReleaseManifest = Join-Path $repoRoot "src-tauri/target/release/sidecar-manifest.json"
     New-Item -ItemType Directory -Path (Split-Path -Parent $targetReleaseManifest) -Force | Out-Null
-    Copy-Item -LiteralPath $manifestPath -Destination $targetReleaseManifest -Force
+    Copy-SidecarManifestFile -SourcePath $manifestPath -DestinationPath $targetReleaseManifest
     $dependencySbomPath = Join-Path $outputPath "scan2cad-dependencies.cdx.json"
     & $uvCommand.Source export --locked --no-dev --extra release --extra gpu --python $PythonExe --format cyclonedx1.5 --preview-features sbom-export --output-file $dependencySbomPath *> $null
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $dependencySbomPath -PathType Leaf)) {

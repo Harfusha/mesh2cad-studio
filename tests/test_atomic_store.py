@@ -36,6 +36,25 @@ def test_bounded_read_rejects_externally_expanded_asset(tmp_path,monkeypatch):
         store.read_checked(pid,rel,sha(b'OK'))
 
 
+def test_read_checked_reads_actual_asset_size_not_maximum_ceiling(tmp_path,monkeypatch):
+    store=Store(tmp_path/'workspace');pid=ident('project');rel='raw/'+ident('asset')+'.ply'
+    data=b'tiny raw scan'
+    monkeypatch.setattr('scan2cad_recovery.store.MAX_BYTES',8*1024*1024)
+    store.publish(pid,rel,data)
+    read_sizes=[];original_fdopen=os.fdopen
+    class Reader:
+        def __init__(self,inner):self.inner=inner
+        def __enter__(self):self.inner.__enter__();return self
+        def __exit__(self,*args):return self.inner.__exit__(*args)
+        def read(self,size=-1):read_sizes.append(size);return self.inner.read(size)
+        def fileno(self):return self.inner.fileno()
+    def tracked_fdopen(fd,*args,**kwargs):return Reader(original_fdopen(fd,*args,**kwargs))
+    monkeypatch.setattr(os,'fdopen',tracked_fdopen)
+
+    assert store.read_checked(pid,rel,sha(data))==data
+    assert read_sizes==[len(data)+1]
+
+
 def test_read_rejects_open_handle_outside_root(tmp_path,monkeypatch):
     if os.name!='nt':pytest.skip('Windows handle path verification')
     store=Store(tmp_path/'workspace');pid=ident('project');rel='raw/'+ident('asset')+'.ply'

@@ -132,8 +132,11 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                     assert not page.locator('#wizard-source-options').evaluate('(node) => node.open')
                     assert not page.locator('#wizard-design-options').evaluate('(node) => node.open')
                     progress=page.locator('#wizard-step-3 .pipeline-checklist li')
-                    assert progress.count()==2
-                    assert 'živý průběh výpočtu ani jeho přerušení' in page.locator('#wizard-step-3').inner_text()
+                    assert progress.count()==7
+                    assert page.locator('#wizard-reconstruction-pause').count()==1
+                    assert page.locator('#wizard-reconstruction-resume').count()==1
+                    assert page.locator('#wizard-reconstruction-cancel').count()==1
+                    assert 'bezpečném dokončení běžící fáze' in page.locator('#wizard-step-3').inner_text()
                     assert page.locator('#wizard-reconstruction-status').get_attribute('aria-live')=='polite'
                     if open_advanced:
                         page.locator('#advanced-tools-section > summary').click()
@@ -341,10 +344,100 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 page.locator('#refresh-candidates').click()
                 wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length===2")
                 page.locator('#candidate-list').select_option(index=1)
-                page.locator('#load-candidate').click()
+                candidate_id=page.locator('#candidate-list').input_value()
+                with page.expect_response(lambda response:response.request.method=='GET' and response.url.endswith(f'/cad/candidates/{candidate_id}/validate')) as validation_response:
+                    page.locator('#load-candidate').click()
                 wait_for_browser_condition(page, "!!document.querySelector('#edit-thickness')")
                 assert float(page.locator('#edit-thickness').input_value())==pytest.approx(5.,abs=.001)
-                page.locator('#edit-thickness').fill('5.5')
+                assessment=validation_response.value.json()['result_assessment']
+                geometry_label={
+                    'VALID_BREP':'Uzavřené BREP těleso','OPEN_SURFACE':'Otevřený povrch',
+                    'INSUFFICIENT_DATA':'Nedostatek dat','AMBIGUOUS':'Nejednoznačný výsledek',
+                    'FAILED':'Neplatná geometrie','REVIEW_REQUIRED':'Čeká na kontrolu',
+                }[assessment['geometry_status']]
+                validation_label={
+                    'VALID':'Validní','INVALID':'Neplatná',
+                    'INSUFFICIENT_DATA':'Nedostatek dat','REVIEW_REQUIRED':'Čeká na kontrolu',
+                }[assessment['validation_status']]
+                assert f'Geometrie: {geometry_label}. Validace: {validation_label}.' in page.locator('#lineage').text_content()
+                assessment_case={}
+                def assess_candidate(route):
+                    response=route.fetch()
+                    document=response.json()
+                    document['result_assessment']={
+                        'geometry_status':assessment_case['geometry_status'],
+                        'validation_status':assessment_case['validation_status'],
+                        'transport_status':'STEP_ROUNDTRIP_VALID',
+                        'user_confirmed':False,
+                    }
+                    route.fulfill(response=response,json=document)
+                candidate_route=f'**/cad/candidates/{candidate_id}'
+                validation_route=f'{candidate_route}/validate'
+                page.route(candidate_route,assess_candidate)
+                page.route(validation_route,assess_candidate)
+                geometry_statuses=(
+                    ('VALID_BREP','Uzavřené BREP těleso'),
+                    ('OPEN_SURFACE','Otevřený povrch'),
+                    ('INSUFFICIENT_DATA','Nedostatek dat'),
+                    ('AMBIGUOUS','Nejednoznačný výsledek'),
+                    ('FAILED','Neplatná geometrie'),
+                    ('REVIEW_REQUIRED','Čeká na kontrolu'),
+                )
+                for geometry_status,label in geometry_statuses:
+                    assessment_case.update(geometry_status=geometry_status,validation_status='INVALID')
+                    page.locator('#load-candidate').click()
+                    page.wait_for_function("label => document.querySelector('#lineage').textContent.includes('Geometrie: '+label+'.')",arg=label)
+                    assert page.locator('#candidate-confirm').is_hidden()
+                validation_statuses=(
+                    ('VALID','Validní',True),
+                    ('INVALID','Neplatná',False),
+                    ('INSUFFICIENT_DATA','Nedostatek dat',False),
+                    ('REVIEW_REQUIRED','Čeká na kontrolu',False),
+                )
+                for validation_status,label,confirmable in validation_statuses:
+                    assessment_case.update(geometry_status='VALID_BREP',validation_status=validation_status)
+                    page.locator('#load-candidate').click()
+                    page.wait_for_function("label => document.querySelector('#lineage').textContent.includes('Validace: '+label+'.')",arg=label)
+                    assert page.locator('#candidate-confirm').is_visible()==confirmable
+                page.unroute(candidate_route,assess_candidate)
+                page.unroute(validation_route,assess_candidate)
+                page.locator('#cad-view-load').click()
+                wait_for_browser_condition(page, "document.querySelector('#cad-feature-select-status').textContent.includes('jednoznačnou vazbou')")
+                assert page.locator('#cad-feature-tree button').count()==1
+                page.locator('#cad-feature-select').click()
+                assert 'Klikněte na parametrickou plochu' in page.locator('#cad-feature-select-status').text_content()
+                viewport=page.locator('#scan-viewport');viewport.scroll_into_view_if_needed()
+                box=viewport.bounding_box();assert box is not None
+                for row in range(11):
+                    for column in range(11):
+                        viewport.click(position={'x':box['width']*(column+.5)/11,'y':box['height']*(row+.5)/11})
+                        if 'Vybrána plocha' in page.locator('#cad-feature-select-status').text_content():
+                            break
+                    if 'Vybrána plocha' in page.locator('#cad-feature-select-status').text_content():
+                        break
+                assert 'Vybrána plocha' in page.locator('#cad-feature-select-status').text_content()
+                assert page.evaluate("document.activeElement.id==='edit-hole_diameter'")
+                assert float(page.locator('#edit-hole_diameter').input_value())==pytest.approx(5.,abs=.001)
+                tree_feature=page.locator('#cad-feature-tree button').first
+                assert tree_feature.get_attribute('aria-pressed')=='true'
+                tree_feature.click()
+                assert page.evaluate("document.activeElement.id==='edit-hole_diameter'")
+                page.evaluate("""() => {
+                    const viewer=window.scan2cadViewer;
+                    const featureId=document.querySelector('#cad-feature-tree button').dataset.featureId;
+                    viewer.setPreview({status:'PREVIEW_ONLY',units:'mm',frame_id:'SYNTHETIC_PART',sampling_resolution_mm:.1,
+                        display_points:[[1,1,0]],total_sampled_surface_points:1,
+                        bounds:{min:[-2,-2,-1],max:[4,4,1],extents:[6,6,2]}});
+                    viewer.setCadPreview({status:'PREVIEW_ONLY',units:'mm',frame_id:'SYNTHETIC_PART',sampling_resolution_mm_estimate:.1,
+                        display_vertices:[[-2,-2,0],[4,-2,0],[-2,4,0]],display_faces:[[0,1,2]],
+                        display_face_bindings:[{feature_id:featureId,parameter_key:'hole_diameter',label:'Ø6 otvor'}],
+                        bounds:{min:[-2,-2,0],max:[4,4,0],extents:[6,6,0]}});
+                }""")
+                page.locator('#cad-feature-select').click()
+                viewport.click(position={'x':box['width']/2,'y':box['height']/2})
+                assert 'oblast skenu odpovídající feature' in page.locator('#cad-feature-select-status').text_content()
+                assert page.evaluate("document.activeElement.id==='edit-hole_diameter' && window.scan2cadViewer.getFeatureScanSelectionCount()===1")
+                page.locator('#edit-hole_diameter').fill('6')
                 page.locator('#unlock-edited').check()
                 page.locator('#rebuild-confirm').check()
                 page.locator('#rebuild').click()
@@ -361,7 +454,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 shape=cq.importers.importStep(str(updated_file)).val()
                 assert shape.isValid() and len(shape.Solids())==1
                 from math import pi
-                assert shape.Volume()==pytest.approx(80*40*5.5-4*pi*2.5**2*5.5,abs=.001)
+                assert shape.Volume()==pytest.approx(80*40*5-4*pi*3**2*5,abs=.001)
                 page.locator('#name').fill('GUI E2E recovery')
                 page.locator('#create').click()
                 wait_for_browser_condition(page, "document.querySelectorAll('#project-list option').length >= 3")
@@ -634,6 +727,9 @@ def test_first_multi_scan_upload_waits_for_scale_then_reviews_alignment(tmp_path
                 except Exception as error:raise AssertionError(page.locator('#log').inner_text()) from error
                 assert 'neznám' in page.locator('#wizard-multiscan-unknown').inner_text().lower()
                 assert 'mm odchylka' in page.locator('#wizard-multiscan-pairs').inner_text()
+                pair_report=page.locator('#wizard-multiscan-pairs').inner_text()
+                assert 'překryv' in pair_report and 'mez: překryv' in pair_report, pair_report
+                assert 'PCA + vzájemné nejbližší body + ICP' in pair_report, pair_report
                 assert page.locator('#wizard-multiscan-confirm').is_disabled()
                 assert page.locator('#wizard-multiscan-question').is_visible()
                 assert 'Zarovnání je nejisté' in page.locator('#log').inner_text()
@@ -986,13 +1082,13 @@ def test_chromium_guided_wizard_recovers_when_reconstruction_fails(tmp_path):
                 page=browser.new_page(viewport={'width':1280,'height':960})
                 page.route('**/version',lambda route:route.fulfill(status=200,content_type='application/json',
                 body='{"version":"0.6.0","capabilities":{"multiscan_registration":true,"cad_reconstruction":true,"smart_gpu_reconstruction":true}}'))
-                page.route('**/smart-gpu/reconstruct',lambda route:route.fulfill(
+                page.route('**/smart-gpu/reconstruction-jobs',lambda route:route.fulfill(
                     status=503,content_type='application/json',body='{"detail":"ENGINE_UNAVAILABLE"}'))
                 page.goto(base+'/studio/')
                 page.locator('#wizard-file-input').set_input_files(str(PLY))
                 wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
                 page.locator('.scale-preset-btn[data-unit="mm"]').click()
-                with page.expect_response('**/smart-gpu/reconstruct') as response:
+                with page.expect_response('**/smart-gpu/reconstruction-jobs') as response:
                     page.locator('#wizard-run-btn').click()
                 assert response.value.status==503
                 wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
@@ -1071,12 +1167,22 @@ def test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs(tmp_path):
                 if page.locator('#wizard-multiscan-confirm').is_disabled():
                     fields=page.locator('#wizard-multiscan-adjust-controls fieldset')
                     assert fields.count()==1
+                    labels=fields.nth(0).locator('label').all_inner_texts()
+                    assert any('Posun X (mm)' in label for label in labels), labels
+                    assert any('Otočení X (°)' in label for label in labels), labels
+                    assert fields.nth(0).locator('[data-reset-multiscan-asset]').is_visible()
                     fields.nth(0).locator('input[data-kind="translation"][data-axis="x"]').fill('0.1')
                     with page.expect_response(lambda response:response.url.endswith('/adjust'),timeout=30_000) as adjusted:
                         page.locator('#wizard-multiscan-adjust-apply').click()
                     adjustment_result=adjusted.value.json()
                     assert adjustment_result['alignment_state']=='USER_ADJUSTED'
                     assert adjustment_result['needs_user_input'] is False
+                    compare=page.locator('#wizard-multiscan-preview-toggle')
+                    assert compare.is_visible()
+                    compare.click()
+                    assert compare.inner_text()=='Zobrazit polohu po úpravě'
+                    compare.click()
+                    assert compare.inner_text()=='Porovnat s polohou před úpravou'
                     page.locator('#log').filter(has_text='Potvrzení vytvoří nový zdroj').wait_for(state='visible')
                     assert not page.locator('#wizard-multiscan-confirm').is_disabled(), (
                         f"result={adjustment_result!r}; log={page.locator('#log').inner_text()!r}")
@@ -1795,6 +1901,163 @@ def test_chromium_200_percent_zoom_and_responsive_accessibility(tmp_path):
                 assert btn_box and btn_box['width'] > 80 and btn_box['height'] > 30
 
                 ctx_200.close()
+                browser.close()
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=10)
+
+
+@pytest.mark.parametrize('smart_available', [True, False], ids=['smart-engine', 'cpu-fallback'])
+def test_chromium_reconstruction_job_pause_resume_cancel_controls(tmp_path, smart_available):
+    import json
+
+    playwright = pytest.importorskip('playwright.sync_api')
+    chrome = find_chrome()
+    if chrome is None:
+        pytest.skip('Chromium unavailable')
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        port = s.getsockname()[1]
+    token = 'browser-resume-token-' + 'c' * 40
+    env = {**os.environ, 'SCAN2CAD_SESSION_TOKEN': token, 'PYTHONPATH': str(ROOT)}
+    server = subprocess.Popen([
+        sys.executable, '-m', 'scan2cad_recovery.server',
+        '--data-dir', str(tmp_path / 'workspace'), '--port', str(port),
+    ], cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        base = f'http://127.0.0.1:{port}'
+        with httpx.Client(base_url=base, timeout=85, trust_env=False) as client:
+            for _ in range(120):
+                try:
+                    if client.get('/health').status_code == 200:
+                        break
+                except httpx.TransportError:
+                    pass
+                time.sleep(.1)
+            else:
+                raise AssertionError('HTTP server did not start')
+
+            with playwright.sync_playwright() as pw:
+                browser = pw.chromium.launch(
+                    executable_path=chrome, headless=True,
+                    args=['--no-sandbox', '--disable-dev-shm-usage'],
+                )
+                page = browser.new_page(viewport={'width': 1280, 'height': 960})
+                state = {'status': 'RUNNING', 'resume_reads': None,
+                         'status_history': [], 'actions': []}
+
+                def version(route):
+                    response = route.fetch()
+                    payload = response.json()
+                    payload.setdefault('capabilities', {})['smart_reconstruction'] = smart_available
+                    payload['capabilities']['cad_reconstruction'] = True
+                    route.fulfill(response=response, json=payload)
+
+                def job_api(route):
+                    request = route.request
+                    url = request.url
+                    if request.method == 'POST' and url.endswith('/reconstruction-jobs'):
+                        state['actions'].append('create')
+                        route.fulfill(status=202, json={
+                            'id': 'workflow-browser-e2e', 'status': 'RUNNING',
+                            'current_step': 'scan_loaded',
+                            'progress': {'type': 'QUEUED', 'stage': 'scan_loaded',
+                                         'completed_stages': 0,
+                                         'total_stages': 7 if smart_available else 1},
+                            'events_url': '/unused',
+                        })
+                        return
+                    if request.method == 'GET':
+                        if state['resume_reads'] is not None:
+                            if state['resume_reads'] == 0:
+                                state['status'] = 'RUNNING'
+                                state['resume_reads'] = 1
+                            elif state['resume_reads'] <= 4:
+                                state['status'] = 'RUNNING'
+                                state['resume_reads'] += 1
+                            else:
+                                state['status'] = 'PAUSED'
+                                state['resume_reads'] = None
+                        state['status_history'].append(state['status'])
+                        route.fulfill(json={
+                            'id': 'workflow-browser-e2e', 'status': state['status'],
+                            'current_step': 'scan_loaded',
+                            'last_saved_stage': 'scan_loaded' if state['status'] == 'PAUSED' else None,
+                            'progress': {'type': 'STAGE_STARTED',
+                                         'stage': ('point_cloud_analyzed' if smart_available
+                                                   else 'cpu_general_reconstruction'),
+                                         'completed_stages': 1,
+                                         'total_stages': 7 if smart_available else 1},
+                            'resume_available': state['status'] == 'PAUSED',
+                        })
+                        return
+                    route.continue_()
+
+                def workflow_api(route):
+                    action = route.request.url.rsplit('/', 1)[-1]
+                    state['actions'].append(action)
+                    if action == 'pause':
+                        state['status'] = 'PAUSED'
+                    elif action == 'resume':
+                        state['status'] = 'RUNNING'
+                        state['resume_reads'] = 0
+                    elif action == 'cancel':
+                        state['status'] = 'CANCELLED'
+                    route.fulfill(json={'status': state['status']})
+
+                page.route('**/api/v1/version', version)
+                page.route('**/api/v1/projects/*/smart-gpu/reconstruction-jobs**', job_api)
+                page.route('**/api/v1/workflows/workflow-browser-e2e/*', workflow_api)
+                page.goto(base + '/studio/')
+                page.locator('#name').fill('Job controls')
+                page.locator('#create').click()
+                page.locator('#project').filter(has_text='revize 0').wait_for(state='visible')
+                page.locator('#wizard-file-input').set_input_files(str(PLY))
+                wait_for_browser_condition(
+                    page, "document.querySelector('#asset').textContent.includes(name)",
+                    arg=Path(PLY).name,
+                )
+                page.locator('.wizard-scale-preset[data-unit="mm"]').click()
+                run_button = page.locator('#wizard-run-btn')
+                deadline = time.monotonic() + 15
+                while not run_button.is_enabled():
+                    if time.monotonic() >= deadline:
+                        raise AssertionError('reconstruction button did not become enabled')
+                    page.wait_for_timeout(100)
+                run_button.click()
+                page.locator('#wizard-reconstruction-pause').wait_for(state='visible')
+                page.locator('#wizard-reconstruction-pause').click()
+                page.locator('#wizard-reconstruction-resume').wait_for(state='visible')
+                assert 'Úloha je přerušena' in page.locator('#wizard-reconstruction-status').inner_text()
+
+                page.locator('#wizard-reconstruction-resume').click()
+                wait_for_browser_condition(
+                    page,
+                    "document.querySelector('#wizard-reconstruction-status').textContent.includes('"
+                    + ('Analýza povrchu' if smart_available else 'CPU rekonstrukce povrchu')
+                    + "')",
+                    timeout=5_000,
+                )
+                page.locator('#wizard-reconstruction-resume').wait_for(state='visible', timeout=5_000)
+                page.locator('#wizard-reconstruction-cancel').click()
+                page.locator('#wizard-reconstruction-cancel').wait_for(state='hidden')
+                wait_for_browser_condition(
+                    page,
+                    "document.querySelector('#wizard-reconstruction-status').textContent.includes('Úloha byla zrušena.')",
+                    timeout=2_000,
+                )
+                page.wait_for_timeout(600)
+                assert page.locator('#wizard-reconstruction-status').inner_text() == 'Úloha byla zrušena.'
+                assert state['actions'] == ['create', 'pause', 'resume', 'cancel']
+                assert state['status_history'][:2] == ['RUNNING', 'PAUSED']
+                assert 'RUNNING' in state['status_history'][2:]
+                assert 'PAUSED' in state['status_history'][3:-1]
+                assert state['status_history'][-1] == 'CANCELLED'
                 browser.close()
     finally:
         server.terminate()

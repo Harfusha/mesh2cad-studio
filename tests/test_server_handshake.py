@@ -199,8 +199,8 @@ def test_live_websocket_rejects_bad_host_origin_and_auth_before_accept(tmp_path)
     import threading
     import importlib.util
 
-    if not (importlib.util.find_spec('websockets') or importlib.util.find_spec('wsproto')):
-        pytest.skip('Uvicorn WebSocket backend unavailable in this environment')
+    assert importlib.util.find_spec('websockets') or importlib.util.find_spec('wsproto'), \
+        'The server requires an installed Uvicorn WebSocket backend'
 
     token='live-websocket-guard-token-'+'w'*40
     process=subprocess.Popen([sys.executable,'-m','scan2cad_recovery.server',

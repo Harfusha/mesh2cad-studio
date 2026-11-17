@@ -26,7 +26,13 @@ def _fibonacci_cap(point_count: int, scale: float, minimum_z: float) -> np.ndarr
     return scale * np.column_stack((radius * np.cos(angle), radius * np.sin(angle), z))
 
 
-@pytest.mark.parametrize("scale", [1.0, 25.4])
+@pytest.mark.parametrize(
+    "scale",
+    [
+        0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0,
+        10.0, 25.4, 30.0, 100.0, 300.0, 1_000.0, 10_000.0,
+    ],
+)
 def test_uniform_point_scan_survives_spacing_derived_pivot_radius(scale):
     points = _fibonacci_sphere(5_000, scale)
 

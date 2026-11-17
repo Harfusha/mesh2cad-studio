@@ -210,11 +210,26 @@
       <div class="wizard-step-3-title">Rekonstrukce skenu</div>
       <div class="wizard-step-3-copy" id="wizard-reconstruction-status" role="status" aria-live="polite" aria-atomic="true">Připravuji požadavek na server.</div>
     </div>
+    <label for="wizard-reconstruction-progress" class="muted">Dokončené fáze</label>
+    <progress id="wizard-reconstruction-progress" max="7" value="0">0 z 7</progress>
+    <div id="wizard-reconstruction-skeleton" class="reconstruction-skeleton" aria-hidden="true" hidden>
+      <span></span><span></span><span></span>
+    </div>
     <ul class="pipeline-checklist">
-      <li id="chk-pc" class="active"><span>⚡</span> <strong>1. Sken:</strong> Kontrola souboru a měřítka</li>
-      <li id="chk-ransac"><span>⏳</span> <strong>2. Server:</strong> Čeká se na výsledek rekonstrukce</li>
+      <li id="reconstruction-step-scan_loaded"><span>1.</span> Kontrola skenu a měřítka</li>
+      <li id="reconstruction-step-point_cloud_analyzed"><span>2.</span> Analýza povrchu</li>
+      <li id="reconstruction-step-primitives_segmented"><span>3.</span> Hledání pozorovaných tvarů</li>
+      <li id="reconstruction-step-design_intent_inferred"><span>4.</span> Návrhy geometrických vztahů</li>
+      <li id="reconstruction-step-mesh_prepared"><span>5.</span> Příprava povrchové sítě</li>
+      <li id="reconstruction-step-solid_exported"><span>6.</span> Sestavení CAD podkladu</li>
+      <li id="reconstruction-step-metrology_complete"><span>7.</span> Kontrola odchylek</li>
     </ul>
-    <p class="muted">Server zatím neposkytuje živý průběh výpočtu ani jeho přerušení. Tento stav se změní až po odpovědi serveru.</p>
+    <div class="wizard-run-row">
+      <button id="wizard-reconstruction-pause" type="button" hidden>Pozastavit po fázi</button>
+      <button id="wizard-reconstruction-resume" type="button" hidden>Pokračovat od uložené fáze</button>
+      <button id="wizard-reconstruction-cancel" type="button" hidden>Zrušit úlohu</button>
+    </div>
+    <p class="muted">Pauza se provede po bezpečném dokončení běžící fáze. Návrh zůstává neověřeným kandidátem ke kontrole.</p>
   </div>
 
   <!-- Step 4 View: Deliverables & Downloads -->
@@ -388,6 +403,13 @@
 <p id="scan-viewport-status" role="status" class="muted">Náhled skenu není načten.</p>
 <details id="viewer-layer-options" class="muted viewer-layer-options">
   <summary class="viewer-layer-summary">Vrstvy náhledu</summary>
+  <label for="viewer-heatmap-mode">Režim mapy</label>
+  <select id="viewer-heatmap-mode" aria-label="Režim mapy odchylek">
+    <option value="scan">Sken · původní barvy</option>
+    <option value="deviation" disabled>CAD–sken · odchylka</option>
+    <option value="symmetry" disabled>Symetrie · odchylka</option>
+  </select>
+  <p id="viewer-heatmap-legend" class="muted" role="status" aria-live="polite" hidden></p>
   <fieldset class="viewer-layer-fieldset" aria-label="Zobrazované vrstvy 3D náhledu">
     <label><input type="checkbox" data-view-layer="scan" checked disabled> Sken · modře</label>
     <label><input type="checkbox" data-view-layer="cad" checked disabled> Model · zeleně</label>
@@ -512,6 +534,9 @@
 <button id="load-candidate" disabled>Vybrat model k úpravě</button>
 <button id="continue-candidate" disabled>Pokračovat v úpravě vybraného modelu</button>
 <pre id="lineage">Historie parametrického modelu není načtena.</pre>
+<button id="cad-feature-select" type="button" disabled>Vybrat parametrickou plochu v 3D</button>
+<p id="cad-feature-select-status" class="muted" role="status">Načtěte BREP náhled pro výběr plochy.</p>
+<ul id="cad-feature-tree" aria-label="Upravitelná CAD feature" hidden></ul>
 <button id="candidate-confirm" type="button" hidden>Schválit tento ověřený BREP kandidát</button>
 <p id="candidate-cannot-confirm-reason" class="muted" role="status" hidden></p>
 <details id="editor-open-surface-help" class="wizard-help-details" hidden>
@@ -706,6 +731,10 @@
     <p id="clean-exclusions" class="muted">Žádná oblast není vyloučena.</p>
     <ul id="clean-exclusions-list" aria-label="Chráněné oblasti"></ul>
   </details>
+<div id="clean-symmetry-map-controls" class="wizard-card" hidden>
+  <label><input id="clean-symmetry-map-confirm" type="checkbox"> Potvrzuji navrženou rovinu nebo osu pro porovnání symetrie.</label>
+  <p class="muted">Mapa porovnává jen páry v zobrazeném vzorku a známém měřítku. Neodpovídající nebo vyloučená místa jsou neznámá; mapa není CMM měření ani návrh opravy.</p>
+</div>
 <button id="clean-propose" type="button" disabled>Zobrazit návrh úpravy</button>
 <button id="clean-adjust" type="button" hidden>Znovu zobrazit návrh po úpravě</button>
 <div id="clean-review" class="status" role="status" aria-live="polite">Nejdřív vyberte projekt a skeny.</div>
@@ -767,6 +796,8 @@
  <script src="/studio/viewer-lifecycle.js"></script>
 <script src="/studio/unknown-region-geometry.js"></script>
 <script src="/studio/camera-projection.js"></script>
+<script src="/studio/symmetry-heatmap.js"></script>
+<script src="/studio/deviation-heatmap.js"></script>
 <script src="/studio/viewer.js"></script>
 <script src="/studio/error-copy.js"></script>
 <script src="/studio/download-integrity.js"></script>

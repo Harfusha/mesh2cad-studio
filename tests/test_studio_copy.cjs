@@ -209,7 +209,7 @@ test('mirror cross uses the actual two plane normals instead of an arbitrary bas
 
 test('saved-candidate API requests abort and report a timeout', async () => {
   const start = app.indexOf('async function api(');
-  const end = app.indexOf('async function run(', start);
+  const end = app.indexOf('\nconst reconstructionStageLabels=', start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   let aborted = false;

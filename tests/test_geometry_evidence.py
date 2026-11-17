@@ -145,6 +145,94 @@ def test_reconstruction_strategy_uses_input_kind_and_topology(route, expected_st
     assert selected["geometry_classification"] == expected_classification
 
 
+@pytest.mark.parametrize(
+    'name,route,expected_strategy,expected_classification,expected_family',
+    [
+        ('point-cloud-empty', {'source_geometry_kind': 'POINT_CLOUD', 'face_count': 0,
+         'boundary_edge_count': 0, 'nonmanifold_edge_count': 0},
+         'POINT_CLOUD_BALL_PIVOTING', 'POINT_CLOUD', 'POINT_CLOUD'),
+        ('point-cloud-topology-ignored', {'source_geometry_kind': 'POINT_CLOUD', 'face_count': 30_000,
+         'boundary_edge_count': 300, 'nonmanifold_edge_count': 0},
+         'POINT_CLOUD_BALL_PIVOTING', 'POINT_CLOUD', 'POINT_CLOUD'),
+        ('point-cloud-fits-not-mesh', {'source_geometry_kind': 'POINT_CLOUD', 'face_count': 4,
+         'boundary_edge_count': 0, 'nonmanifold_edge_count': 0, 'primitive_patch_count': 2,
+         'primitive_evidence': {'planar_faces': [{'confidence': .99, 'fit_residual_mm': 0,
+         'support_face_indices': [0, 1]}]}},
+         'POINT_CLOUD_BALL_PIVOTING', 'POINT_CLOUD', 'POINT_CLOUD'),
+        ('open-small-no-fit', {'source_geometry_kind': 'MESH', 'face_count': 19_999,
+         'boundary_edge_count': 2, 'nonmanifold_edge_count': 0},
+         'OPEN_MESH_INDEXED_EDGE_SHELL', 'GENERAL_SURFACE_UNCLASSIFIED',
+         'GENERAL_SURFACE_UNCLASSIFIED'),
+        ('open-at-threshold-no-fit', {'source_geometry_kind': 'MESH', 'face_count': 20_000,
+         'boundary_edge_count': 2, 'nonmanifold_edge_count': 0},
+         'OPEN_MESH_AP242_TESSELLATED_PRESERVE', 'GENERAL_SURFACE_UNCLASSIFIED',
+         'GENERAL_SURFACE_UNCLASSIFIED'),
+        ('open-large-no-analytic-fit', {'source_geometry_kind': 'MESH', 'face_count': 40_000,
+         'boundary_edge_count': 20, 'nonmanifold_edge_count': 0, 'analytic_fit_requested': False},
+         'OPEN_MESH_AP242_TESSELLATED_PRESERVE', 'GENERAL_SURFACE_UNCLASSIFIED',
+         'GENERAL_SURFACE_UNCLASSIFIED'),
+        ('open-small-primitive-candidate', {'source_geometry_kind': 'MESH', 'face_count': 1_000,
+         'boundary_edge_count': 20, 'nonmanifold_edge_count': 0, 'primitive_patch_count': 1},
+         'OPEN_MESH_PRIMITIVE_AWARE_SURFACE', 'PRIMITIVE_PATCH_CANDIDATE',
+         'GENERAL_SURFACE_UNCLASSIFIED'),
+        ('open-large-supported-analytic-fit', {'source_geometry_kind': 'MESH', 'face_count': 40_000,
+         'boundary_edge_count': 20, 'nonmanifold_edge_count': 0, 'primitive_patch_count': 1,
+         'analytic_fit_requested': True},
+         'OPEN_MESH_PRIMITIVE_AWARE_SURFACE', 'PRIMITIVE_PATCH_CANDIDATE',
+         'GENERAL_SURFACE_UNCLASSIFIED'),
+        ('open-large-fit-request-without-fit', {'source_geometry_kind': 'MESH', 'face_count': 40_000,
+         'boundary_edge_count': 20, 'nonmanifold_edge_count': 0, 'analytic_fit_requested': True},
+         'OPEN_MESH_AP242_TESSELLATED_PRESERVE', 'GENERAL_SURFACE_UNCLASSIFIED',
+         'GENERAL_SURFACE_UNCLASSIFIED'),
+        ('closed-general', {'source_geometry_kind': 'MESH', 'face_count': 1_000,
+         'boundary_edge_count': 0, 'nonmanifold_edge_count': 0},
+         'CLOSED_MESH_BREP_CANDIDATE', 'GENERAL_SHAPE_UNCLASSIFIED',
+         'GENERAL_SHAPE_UNCLASSIFIED'),
+        ('closed-one-primitive', {'source_geometry_kind': 'MESH', 'face_count': 1_000,
+         'boundary_edge_count': 0, 'nonmanifold_edge_count': 0, 'primitive_patch_count': 1},
+         'CLOSED_MESH_BREP_CANDIDATE', 'PRIMITIVE_PATCH_CANDIDATE',
+         'GENERAL_SHAPE_UNCLASSIFIED'),
+        ('closed-two-supported-fits', {'source_geometry_kind': 'MESH', 'face_count': 4,
+         'boundary_edge_count': 0, 'nonmanifold_edge_count': 0, 'primitive_patch_count': 2,
+         'primitive_evidence': {'planar_faces': [
+         {'confidence': .9, 'fit_residual_mm': .01, 'support_face_indices': [0, 1]},
+         {'confidence': .8, 'fit_residual_mm': .02, 'support_face_indices': [2, 3]}]}},
+         'CLOSED_MESH_BREP_CANDIDATE', 'PRIMITIVE_PATCH_CANDIDATE',
+         'MECHANICAL_PRIMITIVE_CANDIDATE'),
+        ('closed-duplicate-support-is-one-fit', {'source_geometry_kind': 'MESH', 'face_count': 4,
+         'boundary_edge_count': 0, 'nonmanifold_edge_count': 0, 'primitive_patch_count': 2,
+         'primitive_evidence': {'planar_faces': [
+         {'confidence': .9, 'fit_residual_mm': .01, 'support_face_indices': [0, 1]},
+         {'confidence': .8, 'fit_residual_mm': .02, 'support_face_indices': [0, 1]}]}},
+         'CLOSED_MESH_BREP_CANDIDATE', 'PRIMITIVE_PATCH_CANDIDATE',
+         'GENERAL_SHAPE_UNCLASSIFIED'),
+        ('closed-low-confidence-does-not-prove-mechanical', {'source_geometry_kind': 'MESH', 'face_count': 2,
+         'boundary_edge_count': 0, 'nonmanifold_edge_count': 0, 'primitive_patch_count': 2,
+         'primitive_evidence': {'planar_faces': [
+         {'confidence': .64, 'fit_residual_mm': .01, 'support_face_indices': [0]},
+         {'confidence': .61, 'fit_residual_mm': .02, 'support_face_indices': [1]}]}},
+         'CLOSED_MESH_BREP_CANDIDATE', 'PRIMITIVE_PATCH_CANDIDATE',
+         'GENERAL_SHAPE_UNCLASSIFIED'),
+        ('nonmanifold-refused', {'source_geometry_kind': 'MESH', 'face_count': 2,
+         'boundary_edge_count': 1, 'nonmanifold_edge_count': 1},
+         'NONMANIFOLD_MESH', None, None),
+    ],
+    ids=lambda value: value if isinstance(value, str) else None,
+)
+def test_reconstruction_strategy_15_scenario_decision_matrix(
+    name, route, expected_strategy, expected_classification, expected_family,
+):
+    if expected_strategy == 'NONMANIFOLD_MESH':
+        with pytest.raises(ValueError, match='NONMANIFOLD_MESH'):
+            select_reconstruction_strategy(**route)
+        return
+
+    selected = select_reconstruction_strategy(**route)
+    assert selected['strategy'] == expected_strategy, name
+    assert selected['geometry_classification'] == expected_classification, name
+    assert selected['family_classification']['classification'] == expected_family, name
+
+
 def test_reconstruction_strategy_refuses_nonmanifold_mesh():
     with pytest.raises(ValueError, match="NONMANIFOLD_MESH"):
         select_reconstruction_strategy(

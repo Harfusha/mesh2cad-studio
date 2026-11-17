@@ -1,6 +1,8 @@
 """Token-protected loopback FastAPI review workflow and orchestrator conforming to Master Spec v10.0."""
 from __future__ import annotations
-import asyncio,hashlib,hmac,json,os,secrets,shutil,subprocess,sys,tempfile,time
+import asyncio,hashlib,hmac,json,os,secrets,shutil,subprocess,sys,tempfile,time,threading
+from contextvars import ContextVar
+from contextlib import asynccontextmanager,nullcontext
 from importlib.util import find_spec
 from pathlib import Path
 from .runtime_identity import runtime_identity
@@ -49,6 +51,39 @@ except (ImportError, OSError, ValueError, RuntimeError):
     SMART_GPU_RECONSTRUCTION_AVAILABLE = False
 
 ROOT=Path(__file__).resolve().parent.parent
+_RECONSTRUCTION_JOB_CONTEXT: ContextVar[dict | None] = ContextVar(
+    "reconstruction_job_context", default=None
+)
+
+
+class ReconstructionPauseRequested(Exception):
+    pass
+
+
+class ReconstructionCancelRequested(Exception):
+    pass
+
+
+@asynccontextmanager
+async def _api_lifespan(app):
+    store=app.state.project_store
+    with store.transaction() as c:
+        rows=c.execute(
+            "SELECT id,project_id,payload FROM workflows WHERE type='SMART_GPU_RECONSTRUCTION' AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"
+        ).fetchall()
+        for row in rows:
+            payload=json.loads(row['payload'])
+            payload.pop('pause_requested',None)
+            payload.pop('cancel_requested',None)
+            c.execute(
+                'UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?',
+                ('INTERRUPTED',json.dumps(payload,sort_keys=True),utc(),row['id']),
+            )
+            store.event(c,row['project_id'],'RECONSTRUCTION_INTERRUPTED',{
+                'workflow_id':row['id'],'reason':'SERVER_RESTARTED',
+                'last_saved_stage':payload.get('last_saved_stage'),
+            })
+    yield
 
 
 def _new_smart_gpu_engine():
@@ -60,7 +95,9 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
     if len(token)<32:raise ValueError('SESSION_TOKEN_TOO_SHORT')
     store=Store(data_dir)
     project_service=ProjectService(store)
-    app=FastAPI(title='Scan2CAD Studio API',version='0.6.0')
+    app=FastAPI(title='Scan2CAD Studio API',version='0.6.0',lifespan=_api_lifespan)
+    app.state.project_store=store
+    reconstruction_threads: dict[str, threading.Thread] = {}
 
     @app.middleware('http')
     async def origin_guard(request:Request,call_next):
@@ -1103,9 +1140,13 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             scale=float(cal['scale'])
             verified=store.read_checked(pid,asset['relative_path'],asset['sha256'])
 
-        candidate_id=ident('cad')
-        with tempfile.TemporaryDirectory(prefix='smart-gpu-') as tmp:
+        job_context=_RECONSTRUCTION_JOB_CONTEXT.get()
+        candidate_id=(job_context.get('candidate_id') if job_context else None) or ident('cad')
+        temp_context=(nullcontext(job_context['directory']) if job_context
+                      else tempfile.TemporaryDirectory(prefix='smart-gpu-'))
+        with temp_context as tmp:
             asset_path=Path(tmp)/('source.'+asset['kind'])
+            if asset_path.is_symlink():raise Corrupt('RECONSTRUCTION_INPUT_PATH_UNSAFE')
             asset_path.write_bytes(verified)
             started=time.perf_counter()
             if SMART_RECONSTRUCTION_AVAILABLE:
@@ -1117,7 +1158,65 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                     with GPUScheduler.lease_vram(required_vram_mb=2048) as task_backend:
                         engine = _new_smart_gpu_engine()
                         stage=Path(tmp)/'out'
-                        res=engine.process_and_reconstruct(asset_path,stage,scale_mm=scale,enable_design_intent=body.enable_design_intent)
+                        if job_context and stage.is_symlink():
+                            raise Corrupt('RECONSTRUCTION_OUTPUT_PATH_UNSAFE')
+                        engine_options={}
+                        if job_context:
+                            from .reconstruction_checkpoints import ReconstructionCheckpointStore
+                            checkpoint_dir=Path(tmp)/'checkpoints'
+                            checkpoint_store=ReconstructionCheckpointStore(
+                                checkpoint_dir,
+                                source_sha256=asset['sha256'],
+                                parameters={
+                                    'scale_mm':scale,
+                                    'enable_design_intent':body.enable_design_intent,
+                                    'dist_thresh_mm':0.4,
+                                },
+                            )
+                            def report_progress(event):
+                                stop_now=None
+                                with store.transaction() as progress_connection:
+                                    workflow=progress_connection.execute(
+                                        'SELECT payload,status FROM workflows WHERE id=? AND project_id=?',
+                                        (job_context['workflow_id'],pid),
+                                    ).fetchone()
+                                    if not workflow:raise Conflict('RECONSTRUCTION_JOB_NOT_FOUND')
+                                    progress_payload=json.loads(workflow['payload'])
+                                    progress_payload['progress']=event
+                                    if event.get('type')=='STAGE_COMPLETED':
+                                        progress_payload['last_saved_stage']=event.get('stage')
+                                    pause_requested=bool(progress_payload.get('pause_requested'))
+                                    cancel_requested=bool(progress_payload.get('cancel_requested'))
+                                    progress_connection.execute(
+                                        'UPDATE workflows SET current_step=?,payload=?,updated_at=? WHERE id=?',
+                                        (event.get('stage'),json.dumps(progress_payload,sort_keys=True),utc(),job_context['workflow_id']),
+                                    )
+                                    store.event(progress_connection,pid,'RECONSTRUCTION_PROGRESS',{
+                                        'workflow_id':job_context['workflow_id'],**event,
+                                    })
+                                    if (pause_requested or cancel_requested) and event.get('type') in ('STAGE_STARTED','STAGE_COMPLETED'):
+                                        status='CANCELLED' if cancel_requested else 'PAUSED'
+                                        progress_payload.pop('cancel_requested' if cancel_requested else 'pause_requested',None)
+                                        progress_connection.execute(
+                                            'UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?',
+                                            (status,json.dumps(progress_payload,sort_keys=True),utc(),job_context['workflow_id']),
+                                        )
+                                        store.event(progress_connection,pid,'RECONSTRUCTION_'+status,{
+                                            'workflow_id':job_context['workflow_id'],
+                                            'last_saved_stage':progress_payload.get('last_saved_stage'),
+                                        })
+                                        stop_now=status
+                                if stop_now=='PAUSED':raise ReconstructionPauseRequested()
+                                if stop_now=='CANCELLED':raise ReconstructionCancelRequested()
+                            engine_options={
+                                'checkpoint_store':checkpoint_store,
+                                'progress_callback':report_progress,
+                            }
+                        res=engine.process_and_reconstruct(
+                            asset_path,stage,scale_mm=scale,
+                            enable_design_intent=body.enable_design_intent,
+                            **engine_options,
+                        )
                         if isinstance(res,dict):
                             execution_doc=res.get('execution')
                             if isinstance(execution_doc,dict):
@@ -1144,79 +1243,152 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                 from .general_reconstruction import GeneralReconstructionError
                 execution_fallback={'mode':'CPU_GENERAL_RECONSTRUCTION','device':'CPU',
                                     'fallback_reason':'SMART_RECONSTRUCTION_UNAVAILABLE'}
-                try:
-                    # Open meshes are observations, not solids. Route them through
-                    # the source-preserving surface path before general fitting can
-                    # close a boundary or present an invented volume as valid CAD.
-                    from .general_reconstruction import prepare_open_surface_draft
-                    try:
-                        draft=prepare_open_surface_draft(
-                            verified,asset['kind'],scale,Path(tmp)/'open-draft'
-                        )
-                    except GeneralReconstructionError as preflight_error:
-                        if str(preflight_error) not in {
-                            'SOURCE_NOT_OPEN_SURFACE',
-                            'TOPOLOGY_REQUIRED',
-                        }:
-                            raise
-                        draft=None
-                    if draft is not None:
-                        stage=Path(tmp)/'open-draft'
-                        cpu_result={
-                            'status':'OPEN_SURFACE_DRAFT',
-                            'metrology':{},
-                            'unknown_regions':draft['unknown_regions'],
-                            'observed_open_boundaries':draft.get('observed_open_boundaries',[]),
-                            'surface_representation':draft.get('surface_representation'),
-                            'simplification_deviation':draft.get('simplification_deviation'),
-                            'simplification_face_budget':draft.get('simplification_face_budget'),
-                            'review_only_candidate':draft.get('review_only_candidate'),
-                            'planar_patch_aggregation':draft.get('planar_patch_aggregation'),
-                            'mesh_preprocessing':draft.get('mesh_preprocessing'),
-                            'stage_timings_seconds':draft.get('stage_timings_seconds',{}),
-                            'execution':{
-                                'mode':'CPU_OPEN_SURFACE_FALLBACK',
-                                'device':'CPU',
-                                'fallback_reason':'OPEN_SURFACE_REQUIRES_REVIEW',
-                            },
+                cpu_result=(job_context or {}).get('cpu_fallback_result')
+                if cpu_result is not None:
+                    output_name=(job_context or {}).get('cpu_fallback_output','cpu-reconstruction')
+                    if output_name not in {'cpu-reconstruction','open-draft'}:
+                        raise Corrupt('RECONSTRUCTION_OUTPUT_PATH_UNSAFE')
+                    stage=Path(tmp)/output_name
+                if job_context and stage.is_symlink():
+                    raise Corrupt('RECONSTRUCTION_OUTPUT_PATH_UNSAFE')
+                if cpu_result is None:
+                    if job_context:
+                        progress_event={
+                            'type':'STAGE_STARTED','stage':'cpu_general_reconstruction',
+                            'completed_stages':0,'total_stages':1,
                         }
-                    else:
-                        cpu_result=reconstruct_arbitrary_scan(asset_path,stage,scale_mm=scale)
-                except GeneralReconstructionError as exc:
-                    code=str(exc)
-                    error_details=getattr(exc,'details',{})
-                    surface_report=error_details.get('surface_reconstruction',{})
-                    partial_surface=(
-                        code.startswith('POINT_CLOUD_PARTIAL_OPEN_SURFACE:')
-                        and surface_report.get('status')=='PARTIAL_OPEN_SURFACE'
-                    )
-                    point_cloud_failure=(
-                        code.startswith('POINT_CLOUD_TOPOLOGY_REQUIRED:')
-                        or partial_surface
-                    )
-                    res={'status':'PARTIAL_OPEN_SURFACE' if partial_surface else
-                         'SURFACE_TOPOLOGY_REQUIRED' if 'TOPOLOGY_REQUIRED' in code
-                         else 'INVALID_GEOMETRY','reason_code':code,
-                         'surface_topology':error_details,
-                         'surface_reconstruction':surface_report if partial_surface else None,
-                         'message':('Povrch nebylo možné bezpečně sestavit. Zachoval jsem sken a nevytvořil CAD; nepozorované oblasti zůstávají neznámé.'
-                                    if partial_surface else
-                                    'Z bodů nelze bezpečně určit souvislou plochu. Návrh jsem zastavil, abych nevytvořil falešnou geometrii.'
-                                    if point_cloud_failure else
-                                    'Některé hrany spojují tři nebo více trojúhelníků. Opravu proto zastavuji.'
-                                    if code=='NONMANIFOLD_MESH' else code),
-                         'next_step':('Přidejte další překrývající se sken nebo dodejte ověřenou povrchovou síť.'
-                                      if partial_surface else
-                                      'Přidejte další sken stejného dílu z jiné strany nebo sken s vytvořenou povrchovou sítí.'
-                                      if point_cloud_failure else
-                                      'Dodejte čistší sken těchto míst nebo opravte zdrojovou síť.'
-                                      if code=='NONMANIFOLD_MESH' else None),
-                         'clarifying_question':('Můžete dodat překrývající se sken nebo ověřenou síť, abychom určili pozorované plochy?'
-                                                if partial_surface else
-                                                'Můžete přidat další sken z jiné strany, aby šlo ověřit, které plochy dílu jsou skutečně zachycené?'
-                                                if point_cloud_failure else None),
-                         'execution':execution_fallback}
-                else:
+                        with store.transaction() as progress_connection:
+                            workflow=progress_connection.execute(
+                                'SELECT payload FROM workflows WHERE id=? AND project_id=?',
+                                (job_context['workflow_id'],pid),
+                            ).fetchone()
+                            if not workflow:raise Conflict('RECONSTRUCTION_JOB_NOT_FOUND')
+                            progress_payload=json.loads(workflow['payload'])
+                            progress_payload['progress']=progress_event
+                            progress_connection.execute(
+                                'UPDATE workflows SET current_step=?,payload=?,updated_at=? WHERE id=?',
+                                ('cpu_general_reconstruction',json.dumps(progress_payload,sort_keys=True),utc(),job_context['workflow_id']),
+                            )
+                            store.event(progress_connection,pid,'RECONSTRUCTION_PROGRESS',{
+                                'workflow_id':job_context['workflow_id'],**progress_event,
+                            })
+                    # shortcut: pause waits for this CPU stage to finish; add internal checkpoints if its latency becomes unacceptable.
+                    try:
+                        # Open meshes are observations, not solids. Route them through
+                        # the source-preserving surface path before general fitting can
+                        # close a boundary or present an invented volume as valid CAD.
+                        from .general_reconstruction import prepare_open_surface_draft
+                        open_draft_stage=Path(tmp)/'open-draft'
+                        if job_context and open_draft_stage.is_symlink():
+                            raise Corrupt('RECONSTRUCTION_OUTPUT_PATH_UNSAFE')
+                        try:
+                            draft=prepare_open_surface_draft(
+                                verified,asset['kind'],scale,open_draft_stage
+                            )
+                        except GeneralReconstructionError as preflight_error:
+                            if str(preflight_error) not in {
+                                'SOURCE_NOT_OPEN_SURFACE',
+                                'TOPOLOGY_REQUIRED',
+                            }:
+                                raise
+                            draft=None
+                        if draft is not None:
+                            stage=open_draft_stage
+                            cpu_result={
+                                'status':'OPEN_SURFACE_DRAFT',
+                                'metrology':{},
+                                'unknown_regions':draft['unknown_regions'],
+                                'observed_open_boundaries':draft.get('observed_open_boundaries',[]),
+                                'surface_representation':draft.get('surface_representation'),
+                                'simplification_deviation':draft.get('simplification_deviation'),
+                                'simplification_face_budget':draft.get('simplification_face_budget'),
+                                'review_only_candidate':draft.get('review_only_candidate'),
+                                'planar_patch_aggregation':draft.get('planar_patch_aggregation'),
+                                'mesh_preprocessing':draft.get('mesh_preprocessing'),
+                                'stage_timings_seconds':draft.get('stage_timings_seconds',{}),
+                                'execution':{
+                                    'mode':'CPU_OPEN_SURFACE_FALLBACK',
+                                    'device':'CPU',
+                                    'fallback_reason':'OPEN_SURFACE_REQUIRES_REVIEW',
+                                },
+                            }
+                        else:
+                            cpu_result=reconstruct_arbitrary_scan(asset_path,stage,scale_mm=scale)
+                    except GeneralReconstructionError as exc:
+                        code=str(exc)
+                        error_details=getattr(exc,'details',{})
+                        surface_report=error_details.get('surface_reconstruction',{})
+                        partial_surface=(
+                            code.startswith('POINT_CLOUD_PARTIAL_OPEN_SURFACE:')
+                            and surface_report.get('status')=='PARTIAL_OPEN_SURFACE'
+                        )
+                        point_cloud_failure=(
+                            code.startswith('POINT_CLOUD_TOPOLOGY_REQUIRED:')
+                            or partial_surface
+                        )
+                        res={'status':'PARTIAL_OPEN_SURFACE' if partial_surface else
+                             'SURFACE_TOPOLOGY_REQUIRED' if 'TOPOLOGY_REQUIRED' in code
+                             else 'INVALID_GEOMETRY','reason_code':code,
+                             'surface_topology':error_details,
+                             'surface_reconstruction':surface_report if partial_surface else None,
+                             'message':('Povrch nebylo možné bezpečně sestavit. Zachoval jsem sken a nevytvořil CAD; nepozorované oblasti zůstávají neznámé.'
+                                        if partial_surface else
+                                        'Z bodů nelze bezpečně určit souvislou plochu. Návrh jsem zastavil, abych nevytvořil falešnou geometrii.'
+                                        if point_cloud_failure else
+                                        'Některé hrany spojují tři nebo více trojúhelníků. Opravu proto zastavuji.'
+                                        if code=='NONMANIFOLD_MESH' else code),
+                             'next_step':('Přidejte další překrývající se sken nebo dodejte ověřenou povrchovou síť.'
+                                          if partial_surface else
+                                          'Přidejte další sken stejného dílu z jiné strany nebo sken s vytvořenou povrchovou sítí.'
+                                          if point_cloud_failure else
+                                          'Dodejte čistší sken těchto míst nebo opravte zdrojovou síť.'
+                                          if code=='NONMANIFOLD_MESH' else None),
+                             'clarifying_question':('Můžete dodat překrývající se sken nebo ověřenou síť, abychom určili pozorované plochy?'
+                                                    if partial_surface else
+                                                    'Můžete přidat další sken z jiné strany, aby šlo ověřit, které plochy dílu jsou skutečně zachycené?'
+                                                    if point_cloud_failure else None),
+                             'execution':execution_fallback}
+                    if cpu_result is not None and job_context:
+                        saved_result=json.loads(json.dumps(cpu_result,sort_keys=True))
+                        stop_now=None
+                        with store.transaction() as progress_connection:
+                            workflow=progress_connection.execute(
+                                'SELECT payload FROM workflows WHERE id=? AND project_id=?',
+                                (job_context['workflow_id'],pid),
+                            ).fetchone()
+                            if not workflow:raise Conflict('RECONSTRUCTION_JOB_NOT_FOUND')
+                            progress_payload=json.loads(workflow['payload'])
+                            progress_payload['cpu_fallback_result']=saved_result
+                            progress_payload['cpu_fallback_output']=stage.name
+                            progress_payload['last_saved_stage']='cpu_general_reconstruction'
+                            progress_event={
+                                'type':'STAGE_COMPLETED','stage':'cpu_general_reconstruction',
+                                'completed_stages':1,'total_stages':1,
+                            }
+                            progress_payload['progress']=progress_event
+                            pause_requested=bool(progress_payload.get('pause_requested'))
+                            cancel_requested=bool(progress_payload.get('cancel_requested'))
+                            progress_connection.execute(
+                                'UPDATE workflows SET current_step=?,payload=?,updated_at=? WHERE id=?',
+                                ('cpu_general_reconstruction',json.dumps(progress_payload,sort_keys=True),utc(),job_context['workflow_id']),
+                            )
+                            store.event(progress_connection,pid,'RECONSTRUCTION_PROGRESS',{
+                                'workflow_id':job_context['workflow_id'],**progress_event,
+                            })
+                            if pause_requested or cancel_requested:
+                                stop_now='CANCELLED' if cancel_requested else 'PAUSED'
+                                progress_payload.pop('cancel_requested' if cancel_requested else 'pause_requested',None)
+                                progress_connection.execute(
+                                    'UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?',
+                                    (stop_now,json.dumps(progress_payload,sort_keys=True),utc(),job_context['workflow_id']),
+                                )
+                                store.event(progress_connection,pid,'RECONSTRUCTION_'+stop_now,{
+                                    'workflow_id':job_context['workflow_id'],
+                                    'last_saved_stage':progress_payload.get('last_saved_stage'),
+                                })
+                        if stop_now=='PAUSED':raise ReconstructionPauseRequested()
+                        if stop_now=='CANCELLED':raise ReconstructionCancelRequested()
+                if cpu_result is not None:
                     if cpu_result.get('status')=='OPEN_SURFACE_DRAFT':
                         res=cpu_result
                     else:
@@ -1735,13 +1907,36 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             raise HTTPException(422, detail={'code': 'CAD_PREVIEW_MESH_INVALID'})
         from .viewer_preview import sample_mesh_for_viewer
         try:
-            display = sample_mesh_for_viewer(
-                mesh.vertices,
-                mesh.faces,
-                seed=int.from_bytes(hashlib.sha256(raw).digest()[:8], 'big'),
-                max_display_faces=10_000,
-                max_display_points=min(5_000, max(10, max_points)),
-            )
+            seed = int.from_bytes(hashlib.sha256(raw).digest()[:8], 'big')
+            display = None
+            try:
+                from .cad_compiler import CadCompiler
+                from .viewer_preview import tessellate_brep_for_viewer
+                import numpy as np
+
+                compiler = CadCompiler(docs['model.cad.json'])
+                brep = compiler.compile_geometry().val()
+                bindings = compiler.feature_face_bindings(brep)
+                if bindings:
+                    feature_vertices, feature_faces, triangle_bindings = tessellate_brep_for_viewer(brep, bindings)
+                    feature_bounds = np.stack((feature_vertices.min(axis=0), feature_vertices.max(axis=0)))
+                    bounds_tolerance = max(1e-5, float(np.max(mesh.extents)) * 1e-6)
+                    same_bounds = np.allclose(feature_bounds, mesh.bounds, rtol=1e-7, atol=bounds_tolerance)
+                    same_volume = abs(float(brep.Volume()) - abs(float(mesh.volume))) <= max(
+                        1e-4, abs(float(mesh.volume)) * 0.01)
+                    if same_bounds and same_volume:
+                        display = sample_mesh_for_viewer(
+                            feature_vertices, feature_faces, seed=seed, max_display_faces=10_000,
+                            max_display_points=min(5_000, max(10, max_points)),
+                            face_bindings=triangle_bindings,
+                        )
+            except Exception:
+                display = None
+            if display is None:
+                display = sample_mesh_for_viewer(
+                    mesh.vertices, mesh.faces, seed=seed, max_display_faces=10_000,
+                    max_display_points=min(5_000, max(10, max_points)),
+                )
         except ValueError:
             raise HTTPException(422, detail={'code': 'CAD_PREVIEW_MESH_INVALID'})
         pts_list = display['display_points']
@@ -1757,6 +1952,211 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             'units': 'mm',
             'candidate_id': candidate_id,
         }
+
+    def reconstruction_job_directory(pid:str,wid:str)->Path:
+        base=store.root/'reconstruction-jobs'
+        project_dir=base/pid
+        job_dir=project_dir/wid
+        for directory in (base,project_dir,job_dir):
+            if directory.is_symlink():raise Corrupt('RECONSTRUCTION_JOB_PATH_UNSAFE')
+            directory.mkdir(parents=True,exist_ok=True)
+        if not job_dir.resolve().is_relative_to(store.root):
+            raise Corrupt('RECONSTRUCTION_JOB_PATH_UNSAFE')
+        return job_dir
+
+    def recovered_candidate_result(pid:str,candidate_id:str):
+        with store.connect() as c:
+            if not c.execute(
+                'SELECT 1 FROM artifacts WHERE project_id=? AND candidate_id=? LIMIT 1',
+                (pid,candidate_id),
+            ).fetchone():return None
+            kinds,docs=candidate_documents(c,pid,candidate_id,verify_payloads=True)
+            lineage=docs['lineage.json'];validation=docs['validation.json']
+            revision=store.project(c,pid)['revision']
+        return {
+            'candidate_id':candidate_id,'revision':revision,
+            'status':lineage['status'],'result_assessment':lineage['result_assessment'],
+            'validation':validation,'source_validation':lineage.get('source_validation'),
+            'artifacts':{kind:{'id':row['id'],'sha256':row['sha256'],'url':f'/api/v1/projects/{pid}/artifacts/{row["id"]}'} for kind,row in kinds.items()},
+            'metrology':lineage.get('metrology'),
+            'surface_representation':lineage.get('surface_representation') or validation.get('surface_representation'),
+            'review_only_candidate':lineage.get('review_only_candidate') or validation.get('review_only_candidate'),
+            'simplification_deviation':lineage.get('simplification_deviation'),
+            'simplification_face_budget':lineage.get('simplification_face_budget'),
+            'planar_patch_aggregation':lineage.get('planar_patch_aggregation') or validation.get('planar_patch_aggregation'),
+            'mesh_preprocessing':lineage.get('mesh_preprocessing') or validation.get('mesh_preprocessing'),
+            'stage_timings_seconds':lineage.get('stage_timings_seconds') or validation.get('stage_timings_seconds',{}),
+            'execution':lineage.get('execution'),
+        }
+
+    def start_reconstruction_job(pid:str,wid:str)->None:
+        current=reconstruction_threads.get(wid)
+        if current and current.is_alive():return
+        with store.connect() as c:
+            workflow=c.execute(
+                'SELECT payload FROM workflows WHERE id=? AND project_id=? AND type=?',
+                (wid,pid,'SMART_GPU_RECONSTRUCTION'),
+            ).fetchone()
+            if not workflow:raise HTTPException(404,detail={'code':'RECONSTRUCTION_JOB_NOT_FOUND'})
+            payload=json.loads(workflow['payload'])
+        request_body=SmartGpuReconstructRequest(**payload['request'])
+        directory=reconstruction_job_directory(pid,wid)
+        context={
+            'workflow_id':wid,'directory':directory,
+            'candidate_id':payload['candidate_id'],
+            'cpu_fallback_result':payload.get('cpu_fallback_result'),
+            'cpu_fallback_output':payload.get('cpu_fallback_output'),
+        }
+
+        def run():
+            token=_RECONSTRUCTION_JOB_CONTEXT.set(context)
+            try:
+                result=recovered_candidate_result(pid,context['candidate_id'])
+                if result is None:
+                    result=smart_gpu_reconstruct(pid,request_body)
+                with store.transaction() as c:
+                    row=c.execute(
+                        'SELECT payload,status FROM workflows WHERE id=? AND project_id=?',
+                        (wid,pid),
+                    ).fetchone()
+                    if not row:return
+                    final_payload=json.loads(row['payload'])
+                    final_payload['result']=result
+                    c.execute(
+                        'UPDATE workflows SET status=?,current_step=?,payload=?,updated_at=? WHERE id=?',
+                        ('COMPLETED','candidate_ready',json.dumps(final_payload,sort_keys=True),utc(),wid),
+                    )
+                    store.event(c,pid,'RECONSTRUCTION_COMPLETED',{
+                        'workflow_id':wid,'candidate_id':result['candidate_id'],
+                    })
+            except (ReconstructionPauseRequested,ReconstructionCancelRequested):
+                pass
+            except HTTPException as exc:
+                detail=exc.detail
+                code=detail.get('code') if isinstance(detail,dict) else str(detail)
+                with store.transaction() as c:
+                    row=c.execute('SELECT payload,status FROM workflows WHERE id=?',(wid,)).fetchone()
+                    if row and row['status'] not in ('PAUSED','CANCELLED'):
+                        failed=json.loads(row['payload'])
+                        failed['error']=(detail if isinstance(detail,dict) else {'code':code or f'HTTP_{exc.status_code}'})
+                        c.execute(
+                            'UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?',
+                            ('FAILED_TERMINAL',json.dumps(failed,sort_keys=True),utc(),wid),
+                        )
+                        store.event(c,pid,'RECONSTRUCTION_FAILED',{
+                            'workflow_id':wid,'code':code or f'HTTP_{exc.status_code}',
+                        })
+            except Exception as exc:
+                with store.transaction() as c:
+                    row=c.execute('SELECT payload,status FROM workflows WHERE id=?',(wid,)).fetchone()
+                    if row and row['status'] not in ('PAUSED','CANCELLED'):
+                        failed=json.loads(row['payload'])
+                        failed['error']={'code':type(exc).__name__}
+                        c.execute(
+                            'UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?',
+                            ('FAILED_TERMINAL',json.dumps(failed,sort_keys=True),utc(),wid),
+                        )
+                        store.event(c,pid,'RECONSTRUCTION_FAILED',{
+                            'workflow_id':wid,'code':type(exc).__name__,
+                        })
+            finally:
+                _RECONSTRUCTION_JOB_CONTEXT.reset(token)
+                reconstruction_threads.pop(wid,None)
+
+        thread=threading.Thread(target=run,name=f'scan2cad-reconstruction-{wid}',daemon=True)
+        reconstruction_threads[wid]=thread
+        thread.start()
+
+    def ensure_reconstruction_slot(c,wid:str|None=None)->None:
+        query="SELECT id FROM workflows WHERE type='SMART_GPU_RECONSTRUCTION' AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"
+        params=()
+        if wid is not None:
+            query+=' AND id<>?';params=(wid,)
+        if c.execute(query+' LIMIT 1',params).fetchone():
+            raise Conflict('RECONSTRUCTION_JOB_ALREADY_RUNNING')
+
+    @app.post('/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs',status_code=202,dependencies=[Depends(auth)])
+    def create_reconstruction_job(pid:str,body:SmartGpuReconstructRequest):
+        if not SMART_RECONSTRUCTION_AVAILABLE and not CAD_RECONSTRUCTION_AVAILABLE:
+            raise HTTPException(503,detail={'code':'RESUMABLE_RECONSTRUCTION_UNAVAILABLE'})
+        if not body.user_confirmed:raise Conflict('CAD_CONFIRMATION_REQUIRED')
+        with store.connect() as c:
+            store.check(c,pid,body.expected_revision)
+            asset=store.row(c,'assets',body.asset_id,pid)
+            cal=c.execute('SELECT scale,reference_id FROM calibrations WHERE asset_id=?',(body.asset_id,)).fetchone()
+            if not cal:raise Conflict('CALIBRATION_REQUIRED')
+            if cal['reference_id']=='CAD_EXPORT_MM':raise Conflict('DERIVED_SOURCE_NOT_PHYSICAL_SCAN')
+            store.read_checked(pid,asset['relative_path'],asset['sha256'])
+            scale=float(cal['scale'])
+        wid=ident('wf')
+        candidate_id=ident('cad')
+        request_data={
+            'expected_revision':body.expected_revision,
+            'asset_id':body.asset_id,
+            'user_confirmed':body.user_confirmed,
+            'enable_design_intent':body.enable_design_intent,
+        }
+        payload={
+            'request':request_data,'asset_id':asset['id'],
+            'source_sha256':asset['sha256'],'scale_mm':scale,
+            'candidate_id':candidate_id,
+            'progress':{'type':'QUEUED','stage':'scan_loaded','completed_stages':0,
+                         'total_stages':7 if SMART_RECONSTRUCTION_AVAILABLE else 1},
+        }
+        with store.transaction() as c:
+            store.check(c,pid,body.expected_revision)
+            ensure_reconstruction_slot(c)
+            now=utc()
+            c.execute(
+                'INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',
+                (wid,pid,'SMART_GPU_RECONSTRUCTION','RUNNING','scan_loaded',json.dumps(payload,sort_keys=True),now,now),
+            )
+            store.event(c,pid,'RECONSTRUCTION_QUEUED',{
+                'workflow_id':wid,'asset_id':asset['id'],'source_sha256':asset['sha256'],
+            })
+        start_reconstruction_job(pid,wid)
+        return {
+            'id':wid,'project_id':pid,'type':'SMART_GPU_RECONSTRUCTION',
+            'status':'RUNNING','current_step':'scan_loaded','progress':payload['progress'],
+            'events_url':f'/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs/{wid}/events',
+        }
+
+    @app.get('/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs/{wid}',dependencies=[Depends(auth)])
+    def reconstruction_job_status(pid:str,wid:str):
+        with store.connect() as c:
+            store.project(c,pid)
+            row=c.execute(
+                'SELECT * FROM workflows WHERE id=? AND project_id=? AND type=?',
+                (wid,pid,'SMART_GPU_RECONSTRUCTION'),
+            ).fetchone()
+        if not row:raise HTTPException(404,detail={'code':'RECONSTRUCTION_JOB_NOT_FOUND'})
+        payload=json.loads(row['payload'])
+        return {
+            'id':wid,'project_id':pid,'status':row['status'],
+            'current_step':row['current_step'],'progress':payload.get('progress'),
+            'result':payload.get('result'),'error':payload.get('error'),
+            'last_saved_stage':payload.get('last_saved_stage'),
+            'resume_available':row['status'] in ('PAUSED','INTERRUPTED'),
+        }
+
+    @app.get('/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs/{wid}/events',dependencies=[Depends(auth)])
+    def reconstruction_job_events(pid:str,wid:str,after_seq:int=0):
+        with store.connect() as c:
+            store.project(c,pid)
+            if not c.execute(
+                'SELECT 1 FROM workflows WHERE id=? AND project_id=? AND type=?',
+                (wid,pid,'SMART_GPU_RECONSTRUCTION'),
+            ).fetchone():raise HTTPException(404,detail={'code':'RECONSTRUCTION_JOB_NOT_FOUND'})
+            rows=c.execute(
+                'SELECT sequence,type,payload,created_at FROM events WHERE project_id=? AND sequence>? ORDER BY sequence',
+                (pid,after_seq),
+            ).fetchall()
+        return [
+            {'sequence':row['sequence'],'type':row['type'],'payload':json.loads(row['payload']),'created_at':row['created_at']}
+            for row in rows
+            if json.loads(row['payload']).get('workflow_id')==wid
+            and row['type'].startswith('RECONSTRUCTION_')
+        ]
 
     @app.get('/api/v1/projects/{pid}/events', dependencies=[Depends(auth)])
     def project_events(pid: str):
@@ -1811,6 +2211,14 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
         with store.transaction() as c:
             r = c.execute('SELECT * FROM workflows WHERE id=?', (wid,)).fetchone()
             if not r: raise HTTPException(404, detail={'code': 'WORKFLOW_NOT_FOUND'})
+            if r['type']=='SMART_GPU_RECONSTRUCTION':
+                if r['status']!='RUNNING':
+                    raise HTTPException(409,detail={'code':'RECONSTRUCTION_JOB_NOT_RUNNING','current_status':r['status']})
+                payload=json.loads(r['payload']);payload['pause_requested']=True
+                c.execute('UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?',
+                          ('PAUSE_REQUESTED',json.dumps(payload,sort_keys=True),utc(),wid))
+                store.event(c,r['project_id'],'RECONSTRUCTION_PAUSE_REQUESTED',{'workflow_id':wid})
+                return {'id':wid,'status':'PAUSE_REQUESTED','message':'Výpočet se bezpečně přeruší po právě běžící fázi.'}
             if r['status'] != 'RUNNING':
                 raise HTTPException(409, detail={'code': 'WORKFLOW_NOT_IN_PAUSABLE_STATE', 'current_status': r['status']})
             c.execute('UPDATE workflows SET status=?, updated_at=? WHERE id=?', ('PAUSED', utc(), wid))
@@ -1819,20 +2227,64 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
 
     @app.post('/api/v1/workflows/{wid}/resume', dependencies=[Depends(auth)])
     def resume_workflow(wid: str):
+        reconstruction_project_id=None
+        current_thread=reconstruction_threads.get(wid)
+        with store.connect() as c:
+            current=c.execute('SELECT type,status FROM workflows WHERE id=?',(wid,)).fetchone()
+        if (current and current['type']=='SMART_GPU_RECONSTRUCTION'
+                and current['status'] in ('PAUSED','INTERRUPTED')
+                and current_thread and current_thread.is_alive()):
+            current_thread.join(timeout=2)
+            if current_thread.is_alive():
+                raise HTTPException(409,detail={'code':'RECONSTRUCTION_JOB_STOPPING'})
         with store.transaction() as c:
             r = c.execute('SELECT * FROM workflows WHERE id=?', (wid,)).fetchone()
             if not r: raise HTTPException(404, detail={'code': 'WORKFLOW_NOT_FOUND'})
-            if r['status'] != 'PAUSED':
-                raise HTTPException(409, detail={'code': 'WORKFLOW_NOT_PAUSED', 'current_status': r['status']})
-            c.execute('UPDATE workflows SET status=?, updated_at=? WHERE id=?', ('RUNNING', utc(), wid))
-            store.event(c, r['project_id'], 'WORKFLOW_RESUMED', {'workflow_id': wid})
-            return {'id': wid, 'status': 'RUNNING'}
+            if r['type']=='SMART_GPU_RECONSTRUCTION':
+                if r['status'] not in ('PAUSED','INTERRUPTED'):
+                    raise HTTPException(409,detail={'code':'RECONSTRUCTION_JOB_NOT_RESUMABLE','current_status':r['status']})
+                payload=json.loads(r['payload'])
+                request_data=payload['request']
+                store.check(c,r['project_id'],request_data['expected_revision'])
+                ensure_reconstruction_slot(c,wid)
+                payload.pop('pause_requested',None);payload.pop('cancel_requested',None)
+                c.execute('UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?',
+                          ('RUNNING',json.dumps(payload,sort_keys=True),utc(),wid))
+                store.event(c,r['project_id'],'RECONSTRUCTION_RESUME_REQUESTED',{
+                    'workflow_id':wid,'from_stage':payload.get('progress',{}).get('stage'),
+                })
+                reconstruction_project_id=r['project_id']
+            else:
+                if r['status'] != 'PAUSED':
+                    raise HTTPException(409, detail={'code': 'WORKFLOW_NOT_PAUSED', 'current_status': r['status']})
+                c.execute('UPDATE workflows SET status=?, updated_at=? WHERE id=?', ('RUNNING', utc(), wid))
+                store.event(c, r['project_id'], 'WORKFLOW_RESUMED', {'workflow_id': wid})
+                return {'id': wid, 'status': 'RUNNING'}
+        if reconstruction_project_id:
+            start_reconstruction_job(reconstruction_project_id,wid)
+            return {'id':wid,'status':'RUNNING','resumed_from_saved_stage':True}
 
     @app.post('/api/v1/workflows/{wid}/cancel', dependencies=[Depends(auth)])
     def cancel_workflow(wid: str):
         with store.transaction() as c:
             r = c.execute('SELECT * FROM workflows WHERE id=?', (wid,)).fetchone()
             if not r: raise HTTPException(404, detail={'code': 'WORKFLOW_NOT_FOUND'})
+            if r['type']=='SMART_GPU_RECONSTRUCTION':
+                if r['status'] in ('PAUSED','INTERRUPTED'):
+                    payload=json.loads(r['payload']);payload.pop('pause_requested',None);payload.pop('cancel_requested',None)
+                    c.execute('UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?',
+                              ('CANCELLED',json.dumps(payload,sort_keys=True),utc(),wid))
+                    store.event(c,r['project_id'],'RECONSTRUCTION_CANCELLED',{
+                        'workflow_id':wid,'last_saved_stage':payload.get('last_saved_stage'),
+                    })
+                    return {'id':wid,'status':'CANCELLED'}
+                if r['status'] not in ('RUNNING','PAUSE_REQUESTED'):
+                    raise HTTPException(409,detail={'code':'RECONSTRUCTION_JOB_NOT_CANCELLABLE','current_status':r['status']})
+                payload=json.loads(r['payload']);payload.pop('pause_requested',None);payload['cancel_requested']=True
+                c.execute('UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?',
+                          ('CANCEL_REQUESTED',json.dumps(payload,sort_keys=True),utc(),wid))
+                store.event(c,r['project_id'],'RECONSTRUCTION_CANCEL_REQUESTED',{'workflow_id':wid})
+                return {'id':wid,'status':'CANCEL_REQUESTED','message':'Výpočet se zastaví po právě běžící fázi.'}
             if r['status'] in ('COMPLETED', 'FAILED_TERMINAL', 'CANCELLED'):
                 raise HTTPException(409, detail={'code': 'WORKFLOW_ALREADY_TERMINAL', 'current_status': r['status']})
             c.execute('UPDATE workflows SET status=?, updated_at=? WHERE id=?', ('CANCELLED', utc(), wid))

@@ -144,6 +144,15 @@ def test_manual_cut_preview_change_and_candidate_in_browser(tmp_path, monkeypatc
             wait_for_browser_condition(page, "document.querySelector('#wizard-stat-details').textContent.includes('nejde o nový sken')", timeout=30000)
             assert page.locator('#asset-list').input_value() == derived_id
             assert page.locator('#asset-list option').count() == 3
+            page.locator('#asset-list').select_option(asset)
+            page.locator('#cleaning-kind').select_option('manual')
+            for key, value in {'px': '0', 'py': '0', 'pz': '2.1', 'nx': '0', 'ny': '0', 'nz': '1'}.items():
+                page.locator('#clean-cut-' + key).fill(value)
+            page.locator('#clean-propose').click()
+            page.locator('#clean-comparison').wait_for(state='visible', timeout=30000)
+            assert page.locator('#asset-list').input_value() == asset
+            assert page.locator('#clean-accept').is_disabled()
+            assert page.locator('#asset-list option').count() == 3
             browser.close()
     finally:
         server.terminate(); server.wait(timeout=10)

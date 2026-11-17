@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from copy import deepcopy
 from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
@@ -71,6 +72,36 @@ def test_cad_compiler_plate_four_holes(tmp_path):
     assert "# Operation" not in py_code
     py_vol = _execute_python_and_get_volume(py_code)
     assert abs(py_vol - report["volume_mm3"]) < 1e-4
+
+
+def test_cad_compiler_maps_hole_faces_to_their_parameter():
+    compiler = CadCompiler({
+        "schema_version": 1, "units": "mm", "frame_id": "PART_LOCAL",
+        "parameters": {"length": 80., "width": 40., "thickness": 6.,
+                       "hole_diameter": 5., "pitch_x": 50., "pitch_y": 24.},
+        "features": [
+            {"id": "base_plate", "operation": "EXTRUDED_RECTANGLE",
+             "parameters": {"length": "length", "width": "width", "height": "thickness"}},
+            {"id": "holes", "operation": "HOLE_PATTERN", "depends_on": ["base_plate"],
+             "target": "base_plate", "diameter": "hole_diameter",
+             "pitch_x": "pitch_x", "pitch_y": "pitch_y", "depth_mode": "THROUGH"},
+        ],
+        "result_feature_id": "holes",
+    })
+
+    shape = compiler.compile_geometry().val()
+    bindings = compiler.feature_face_bindings(shape)
+
+    assert len(bindings) == 4
+    assert len({binding['face_index'] for binding in bindings}) == 4
+    assert {binding['feature_id'] for binding in bindings} == {'holes'}
+    assert {binding['parameter_key'] for binding in bindings} == {'hole_diameter'}
+    assert all(binding['surface_type'] == 'CYLINDER' for binding in bindings)
+    ir = deepcopy(compiler.cad_ir)
+    ir['features'][1]['diameter'] = 5.
+    literal_compiler = CadCompiler(ir)
+    literal_compiler.compile_geometry()
+    assert literal_compiler.feature_face_bindings() == []
 
 
 def test_cad_compiler_sleeve_cylinder_cut(tmp_path):

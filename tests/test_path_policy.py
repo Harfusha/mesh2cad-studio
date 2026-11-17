@@ -1,5 +1,7 @@
 from pathlib import Path
 import os
+import shutil
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -76,6 +78,49 @@ def test_junctioned_path_components_and_roots_are_rejected(tmp_path, monkeypatch
     assert resolve_approved_path(source, [junction], must_exist=True) is None
 
 
+@pytest.mark.skipif(os.name != "nt", reason="real junction creation requires Windows")
+def test_real_windows_junction_cannot_escape_approved_root(tmp_path):
+    powershell = shutil.which("pwsh") or shutil.which("powershell")
+    if not powershell:
+        pytest.skip("PowerShell is unavailable")
+
+    approved = tmp_path / "approved"
+    outside = tmp_path / "outside"
+    approved.mkdir()
+    outside.mkdir()
+    source = outside / "part.ply"
+    source.write_text("ply", encoding="ascii")
+    junction = approved / "linked"
+    env = {
+        **os.environ,
+        "SCAN2CAD_JUNCTION_PATH": str(junction),
+        "SCAN2CAD_JUNCTION_TARGET": str(outside),
+    }
+    result = subprocess.run(
+        [
+            powershell,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "New-Item -ItemType Junction -Path $env:SCAN2CAD_JUNCTION_PATH "
+            "-Target $env:SCAN2CAD_JUNCTION_TARGET | Out-Null",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    try:
+        assert result.returncode == 0, result.stderr
+        assert resolve_approved_path(junction / source.name, [approved], must_exist=True) is None
+        assert resolve_approved_path(junction / "future.step", [approved], must_exist=False) is None
+        assert resolve_approved_path(source, [junction], must_exist=True) is None
+    finally:
+        if junction.exists():
+            junction.rmdir()
+
+
 def test_reparse_point_attributes_are_rejected_without_is_junction(tmp_path, monkeypatch):
     approved = tmp_path / "approved"
     approved.mkdir()
@@ -123,4 +168,167 @@ def test_open_confined_rejects_handle_redirected_after_path_check(tmp_path, monk
 
     with pytest.raises(OSError, match="escaped its approved root"):
         path_policy.open_confined(target, approved, os.O_RDONLY)
+
+
+def test_reparse_detection_handles_symlinks_junctions_attributes_and_os_errors():
+    assert path_policy._is_symlink_or_junction(SimpleNamespace(is_symlink=lambda: True))
+    assert path_policy._is_symlink_or_junction(SimpleNamespace(
+        is_symlink=lambda: False, is_junction=lambda: True,
+    ))
+    assert path_policy._is_symlink_or_junction(SimpleNamespace(
+        is_symlink=lambda: False, is_junction=lambda: False,
+        lstat=lambda: SimpleNamespace(st_file_attributes=0x400),
+    ))
+    assert not path_policy._is_symlink_or_junction(SimpleNamespace(
+        is_symlink=lambda: False, is_junction=lambda: False,
+        lstat=lambda: (_ for _ in ()).throw(OSError("unavailable")),
+    ))
+
+
+def test_approved_path_rejects_invalid_roots_and_resolution_errors(tmp_path, monkeypatch):
+    approved = tmp_path / "approved"
+    approved.mkdir()
+    target = approved / "part.ply"
+    target.write_text("ply", encoding="ascii")
+    root_file = tmp_path / "root-file"
+    root_file.write_text("not a directory", encoding="ascii")
+
+    assert resolve_approved_path(
+        target, ["relative-root", root_file, tmp_path / "missing-root"], must_exist=True,
+    ) is None
+
+    original_resolve = Path.resolve
+
+    def failing_resolve(path, *args, **kwargs):
+        if path == target:
+            raise OSError("cannot resolve target")
+        return original_resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", failing_resolve)
+    assert resolve_approved_path(target, [approved], must_exist=True) is None
+
+
+def test_verify_open_handle_rejects_non_regular_and_reparse_objects(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import stat
+
+    monkeypatch.setattr(path_policy, "os", SimpleNamespace(
+        name=os.name, fstat=lambda fd: SimpleNamespace(st_mode=0),
+    ))
+    with pytest.raises(OSError, match="not a regular file"):
+        path_policy._verify_open_handle(-1, tmp_path)
+
+    path_policy.os.fstat = lambda fd: SimpleNamespace(
+        st_mode=stat.S_IFREG | 0o600, st_file_attributes=0x400,
+    )
+    with pytest.raises(OSError, match="reparse point"):
+        path_policy._verify_open_handle(-1, tmp_path)
+
+
+def test_windows_handle_path_normalizes_extended_and_unc_prefixes(monkeypatch):
+    import ctypes
+    import msvcrt
+
+    current = {"value": ""}
+
+    def get_path(handle, buffer, size, flags):
+        if buffer is None:
+            return len(current["value"])
+        buffer.value = current["value"]
+        return len(current["value"])
+
+    get_path.argtypes = None
+    get_path.restype = None
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: SimpleNamespace(
+        GetFinalPathNameByHandleW=get_path,
+    ))
+    monkeypatch.setattr(msvcrt, "get_osfhandle", lambda fd: fd)
+
+    for value, expected in (
+        (r"\\?\UNC\server\share\part.ply", r"\\server\share\part.ply"),
+        (r"\\?\C:\workspace\part.ply", r"C:\workspace\part.ply"),
+        (r"C:\workspace\part.ply", r"C:\workspace\part.ply"),
+    ):
+        current["value"] = value
+        assert path_policy._windows_handle_path(1) == Path(expected)
+
+
+@pytest.mark.parametrize("fail_initial_query", [True, False])
+def test_windows_handle_path_reports_failed_win32_queries(monkeypatch, fail_initial_query):
+    import ctypes
+    import msvcrt
+
+    def get_path(handle, buffer, size, flags):
+        if buffer is None:
+            return 0 if fail_initial_query else 16
+        return 0
+
+    get_path.argtypes = None
+    get_path.restype = None
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: SimpleNamespace(
+        GetFinalPathNameByHandleW=get_path,
+    ))
+    monkeypatch.setattr(msvcrt, "get_osfhandle", lambda fd: fd)
+
+    with pytest.raises(OSError, match="GetFinalPathNameByHandleW failed"):
+        path_policy._windows_handle_path(1)
+
+
+def test_open_confined_rejects_relative_and_outside_paths(tmp_path):
+    approved = tmp_path / "approved"
+    approved.mkdir()
+    outside = tmp_path / "outside.ply"
+    outside.write_bytes(b"scan")
+
+    with pytest.raises(OSError, match="must be absolute"):
+        path_policy.open_confined("relative.ply", approved, os.O_RDONLY)
+    with pytest.raises(OSError, match="outside its approved root"):
+        path_policy.open_confined(outside, approved, os.O_RDONLY)
+
+
+def test_approved_root_reparse_point_is_rejected(tmp_path, monkeypatch):
+    approved = tmp_path / "approved"
+    approved.mkdir()
+    separate = tmp_path / "separate"
+    separate.mkdir()
+    target = separate / "part.ply"
+    target.write_bytes(b"ply")
+    monkeypatch.setattr(Path, "is_junction", lambda path: path == approved, raising=False)
+
+    assert resolve_approved_path(target, [approved], must_exist=True) is None
+
+
+def test_open_confined_uses_descriptor_relative_posix_path_walk(tmp_path, monkeypatch):
+    root = tmp_path / "workspace"
+    nested = root / "nested"
+    nested.mkdir(parents=True)
+    target = nested / "part.ply"
+    target.write_bytes(b"ply")
+    real_os = path_policy.os
+    opened = []
+    closed = []
+
+    def open_fd(path, flags, mode=0o777, *, dir_fd=None):
+        opened.append((path, flags, dir_fd))
+        return 10 + len(opened)
+
+    fake_os = SimpleNamespace(
+        name="posix", open=open_fd, supports_dir_fd={open_fd},
+        O_RDONLY=real_os.O_RDONLY, O_CREAT=real_os.O_CREAT,
+        O_DIRECTORY=getattr(real_os, "O_DIRECTORY", 0), O_NOFOLLOW=getattr(real_os, "O_NOFOLLOW", 0),
+        close=closed.append, fstat=lambda fd: SimpleNamespace(st_mode=0o100600),
+        path=SimpleNamespace(exists=lambda path: True, realpath=lambda path: str(target)),
+    )
+    monkeypatch.setattr(path_policy, "os", fake_os)
+
+    fd = path_policy.open_confined(target, root, real_os.O_RDONLY)
+
+    directory_flags = real_os.O_RDONLY | fake_os.O_DIRECTORY | fake_os.O_NOFOLLOW
+    assert fd == 13
+    assert opened == [
+        (root, directory_flags, None),
+        ("nested", directory_flags, 11),
+        ("part.ply", real_os.O_RDONLY | fake_os.O_NOFOLLOW, 12),
+    ]
+    assert closed == [11, 12]
 

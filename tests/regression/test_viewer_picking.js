@@ -4,6 +4,8 @@ const {
   pickProjectedPoint,
   pickProjectedPointsInPolygon,
   pickProjectedTriangles,
+  pickProjectedBoundTriangle,
+  pickProjectedFeaturePoints,
 } = require('../../web/viewer-picking.js');
 
 const points=[
@@ -41,4 +43,25 @@ assert.equal(
   pickProjectedTriangles([front],project,1.75,1.75),
   null,
   'triangle picking leaves unobserved space empty instead of filling a hole',
+);
+assert.equal(
+  pickProjectedBoundTriangle([front,back],[null,{parameter_key:'hole_diameter'}],project,0.5,0.5),
+  null,
+  'an unbound visible face blocks selection of a mapped face hidden behind it',
+);
+assert.equal(
+  pickProjectedBoundTriangle([front],[{parameter_key:'hole_diameter'}],project,0.5,0.5).binding.parameter_key,
+  'hole_diameter',
+);
+assert.deepEqual(
+  pickProjectedFeaturePoints([[0.5,0.5,2],[0.5,0.5,2.5]], [front],
+    [{feature_id:'holes',parameter_key:'hole_diameter'}], project, 0.1, 'holes'),
+  [[0.5,0.5,2]],
+  'only scan points close to the selected visible feature surface are linked',
+);
+assert.deepEqual(
+  pickProjectedFeaturePoints([[0.5,0.5,5]], [front,back],
+    [null,{feature_id:'holes',parameter_key:'hole_diameter'}], project, 0.1, 'holes'),
+  [],
+  'scan points do not link through a nearer unbound CAD face',
 );

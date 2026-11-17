@@ -102,7 +102,7 @@ def test_open_surface_best_effort_preview_is_registered_without_replacing_source
     assert hashlib.sha256(downloaded.content).hexdigest() == artifact['sha256']
 
 
-def test_full_http_cad_roundtrip(fixture_client):
+def test_full_http_cad_roundtrip(fixture_client, monkeypatch):
     c,root=fixture_client
     pid,aid=project_and_import(c); base=f'/api/v1/projects/{pid}'
     assert c.post(base+'/analyze',json={'expected_revision':1,'asset_id':aid}).status_code==409
@@ -122,6 +122,14 @@ def test_full_http_cad_roundtrip(fixture_client):
     assert resp.status_code==201,resp.text
     model=resp.json();assert model['validation']['status']=='INSUFFICIENT_DATA'
     assert model['validation']['step_roundtrip']
+    from scan2cad_recovery import mcp_server
+    monkeypatch.setattr(mcp_server,'get_store',lambda:c.app.state.project_store)
+    rest_validation=c.get(f"{base}/cad/candidates/{model['candidate_id']}/validate")
+    assert rest_validation.status_code==200,rest_validation.text
+    mcp_validation=mcp_server.cad_validate(pid,model['candidate_id'])
+    assert mcp_validation['candidate_id']==model['candidate_id']
+    assert mcp_validation['result_assessment']==rest_validation.json()['result_assessment']
+    assert mcp_validation['result_assessment']['candidate_sha256']==model['artifacts']['model.step']['sha256']
     lineage_response=c.get(model['artifacts']['lineage.json']['url'])
     assert lineage_response.status_code==200
     lineage=json.loads(lineage_response.content)

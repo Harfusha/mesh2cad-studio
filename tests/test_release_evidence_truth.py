@@ -106,6 +106,7 @@ def test_audit5_v1_or_incomplete_offline_receipt_is_not_release_evidence():
         "schema_version": 2, "status": "PASS", "workflow_level": "OFFLINE_CAD_E2E",
         "workflow_passed": True, "e2e_cad_passed": True,
         "loopback_only": True, "external_network_connections": 0,
+        "backend_process_tree_shutdown": True,
     }
     assert _is_offline_cad_verified(valid)
     for field in valid:

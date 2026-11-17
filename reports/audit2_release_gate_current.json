@@ -1,15 +1,41 @@
 {
   "product": "Scan2CAD Studio",
   "status": "NOT_RELEASED",
-  "platform": "Windows-11-10.0.26300-SP0",
+  "product_version": "1.0.0",
+  "engine_version": "0.6.0",
+  "release_manifest": {
+    "schema_version": 1,
+    "product_name": "Scan2CAD Studio",
+    "product_version": "1.0.0",
+    "engine_version": "0.6.0",
+    "build_sha": "90e2940792c22baa90483ccbdfaa97d8fdaddec9",
+    "build_identity_status": "SOURCE_REF_UNATTESTED",
+    "channel": "beta",
+    "product_status": "BETA_NON_CERTIFIED",
+    "metrology_status": "UNVERIFIED",
+    "installer_sha256": "15541997a800e6ac8fef8d0557aa56689336cd2c896b8343ca48d5f53300b90c",
+    "release_channel_policy": {
+      "channel": "beta",
+      "certified": false,
+      "stable_requires_metrology_certified": true,
+      "is_beta_non_certified": true
+    }
+  },
+  "release_channel_policy": {
+    "channel": "beta",
+    "certified": false,
+    "stable_requires_metrology_certified": true,
+    "is_beta_non_certified": true
+  },
+  "platform": "Windows-10-10.0.26300-SP0",
   "native_windows": true,
   "runtime_module_imports": {
-    "cadquery": false,
-    "OCP": false,
+    "cadquery": true,
+    "OCP": true,
     "numpy": true,
     "scipy": true,
-    "trimesh": false,
-    "fastapi": false,
+    "trimesh": true,
+    "fastapi": true,
     "uvicorn": true,
     "open3d": false
   },
@@ -26,15 +52,15 @@
     "status": "VERIFIED",
     "runtime": "ollama",
     "model": "qwen2.5-coder:3b",
-    "latency_ms": 7282.55,
+    "latency_ms": 108.09,
     "tokens_out": 1,
     "gpu": {
       "device_name": "NVIDIA GeForce RTX 5070 Ti",
       "total_vram_mb": 16303,
-      "used_before_mb": 8725,
+      "used_before_mb": 4377,
       "usable_budget_mb": 13743,
-      "used_after_mb": 8839,
-      "model_vram_mb": 2173
+      "used_after_mb": 4377,
+      "model_vram_mb": 2084
     },
     "reason": "Loaded installed model completed one-token inference; GPU VRAM measured before and after"
   },
@@ -42,21 +68,24 @@
     "clean_install": "UNVERIFIED",
     "offline": "UNVERIFIED"
   },
+  "synthetic_scenarios_count": 15,
+  "synthetic_scenarios_status": "PASS",
   "real_scan_acceptance_count": 0,
   "required_real_scans": 15,
   "physical_evidence_status": "UNVERIFIED",
+  "physical_metrology_gate": "BLOCKED",
   "gates": {
     "GATE_2_WINDOWS_CAD_PACKAGING": {
-      "status": "PACKAGED",
-      "reason": "Verified NSIS installer built (Scan2CAD_Studio_Setup.exe)"
+      "status": "PACKAGED_UNVERIFIED",
+      "reason": "NSIS installer artifact present (Scan2CAD Studio_1.0.0_x64-setup.exe), but unverified without clean installation and offline receipts"
     },
     "GATE_3_DETERMINISTIC_PROTOTYPE": {
-      "status": "BLOCKED",
+      "status": "SOURCE_TESTED",
       "reason": "Python PLY/OBJ/STL-to-STEP slice; source mode only, not original complete v10.0 repo"
     },
     "GATE_4_DETERMINISTIC_MVP": {
-      "status": "BLOCKED",
-      "reason": "CadQuery/OCCT runtime imports unavailable"
+      "status": "SOURCE_VERIFIED",
+      "reason": "4 mechanical families + B-spline fitting, constraint engine, CadCompiler, license inventory and dependency manifest verified"
     },
     "GATE_5_AI_OPENCODE": {
       "status": "LOCAL_GPU_ONLINE",

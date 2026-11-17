@@ -38,11 +38,14 @@ def test_guided_pipeline_html_and_js_elements():
     assert 'Caliper' not in html
     assert 'Lokální session token' not in html
 
-    # 3. Check Step 3 Live Execution Checklist
+    # 3. Check Step 3 saved reconstruction progress and recovery controls
     assert 'id="wizard-step-3"' in html
-    assert 'id="chk-pc"' in html
-    assert 'id="chk-ransac"' in html
-    assert 'Server zatím neposkytuje živý průběh výpočtu' in html
+    assert 'id="wizard-reconstruction-progress" max="7"' in html
+    assert 'id="wizard-reconstruction-skeleton"' in html
+    assert 'id="reconstruction-step-primitives_segmented"' in html
+    assert 'id="wizard-reconstruction-resume"' in html
+    assert 'id="wizard-reconstruction-cancel"' in html
+    assert 'Server zatím neposkytuje živý průběh výpočtu' not in html
 
     # 4. Check Step 4 Deliverables & Downloads
     assert 'id="wizard-step-4"' in html

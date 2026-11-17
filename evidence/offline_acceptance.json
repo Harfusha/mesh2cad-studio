@@ -1,12 +1,13 @@
 {
-  "schema_version": 1,
-  "status": "PASS",
-  "installer_sha256": "1c45769d9a766efb4e78f03f02adb71b2fad26447fc7fa7e4accfb71be88a2bd",
-  "workflow_level": "BACKEND_STARTUP_SMOKE",
+  "schema_version": 2,
+  "status": "FAIL",
+  "installer_sha256": "15541997a800e6ac8fef8d0557aa56689336cd2c896b8343ca48d5f53300b90c",
+  "workflow_level": "OFFLINE_CAD_E2E",
   "workflow_passed": true,
-  "e2e_cad_passed": false,
+  "e2e_cad_passed": true,
   "loopback_only": true,
   "external_network_connections": 0,
+  "backend_process_tree_shutdown": false,
   "evidence_path": "evidence/offline.log",
-  "evidence_sha256": "e1477f0d3d22a5a6d93d3c434c0e9c56d1f64f29247bf08a1e921eb8315474b0"
+  "evidence_sha256": "3AA678889A8798BD14A0658F9D64E8B6A1CA87981A5877B6A233160C3094A066"
 }

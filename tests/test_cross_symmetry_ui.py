@@ -237,6 +237,128 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
             assert page.locator('#clean-sector-review').locator('.wizard-card').count() == 4
             assert page.locator('#clean-axis-center').inner_text() != previous
             assert 'záměrně nesouměrné' in page.locator('#clean-review').inner_text()
+            assert page.locator('#clean-symmetry-map-controls').is_visible()
+            page.locator('#clean-symmetry-map-confirm').click()
+            assert not page.locator('#clean-symmetry-map-confirm').is_checked()
+            assert 'měřítko v mm' in page.locator('#clean-review').inner_text()
+            handle = page.locator('#scan-axis-overlay [data-axis-drag-handle]')
+            assert handle.is_visible()
+            handle.scroll_into_view_if_needed()
+            origin_before = page.evaluate('window.scan2cadViewer.symmetryAxis.origin')
+            box = handle.bounding_box(); assert box is not None
+            page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+            page.mouse.down(); page.mouse.move(box['x'] + box['width'] / 2 + 25, box['y'] + box['height'] / 2 + 10, steps=5); page.mouse.up()
+            origin_after_drag = page.evaluate('window.scan2cadViewer.symmetryAxis.origin')
+            assert origin_after_drag != origin_before
+            handle.focus(); page.keyboard.press('ArrowRight')
+            assert page.evaluate('window.scan2cadViewer.symmetryAxis.origin') != origin_after_drag
+            assert page.evaluate('window.scan2cadViewer.proposalCount') == 0
+            mcp_server.scan_set_scale(project, scan['asset_id'], scan['revision'], 1., 'test scanner units')
+            page.reload()
+            page.locator('#advanced-tools-section > summary').click()
+            page.locator('#refresh-projects').click()
+            page.locator('#project-list').select_option(project)
+            wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
+            page.locator('#asset-list').select_option(scan['asset_id'])
+            page.locator('#scan-cleaning-panel > summary').click()
+            page.locator('#cleaning-kind').select_option('symmetry')
+            page.locator('#clean-symmetry-mode').select_option('MIRROR_CROSS')
+            page.get_by_text('Chránit oblast dílu před úpravou', exact=True).click()
+            for key, value in {'x': '100', 'y': '100', 'z': '100', 'radius': '0.5'}.items():
+                page.locator('#clean-ex-' + key).fill(value)
+            page.locator('#clean-add-exclusion').click()
+            assert page.locator('#clean-exclusions-list li').count() == 1
+            page.locator('#clean-propose').click()
+            wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('Orientační skóre')")
+            assert page.locator('#clean-symmetry-map-controls').is_visible()
+            page.locator('#clean-symmetry-map-confirm').click()
+            assert not page.locator('#clean-symmetry-map-confirm').is_checked()
+            assert 'známým rozlišením' in page.locator('#clean-review').inner_text()
+            page.evaluate("""() => {
+                window.scan2cadViewer.setPreview({status:'PREVIEW_ONLY',units:'mm',sampling_resolution_mm:.1,
+                  display_points:[[1.05,0,0],[-1,0,0],[.5,1,0]],
+                  bounds:{min:[-1,0,0],max:[1.05,1,0],extents:[2.05,1,0]},total_sampled_surface_points:3});
+                window.scan2cadViewer.setSymmetryHeatmap({mode:'MIRROR_PLANE',plane:{point:[0,0,0],normal:[1,0,0]}});
+            }""")
+            page.locator('#viewer-layer-options').evaluate('(element) => { element.open = true; }')
+            assert page.locator('#viewer-heatmap-mode').input_value() == 'symmetry'
+            assert 'mm' in page.locator('#viewer-heatmap-legend').inner_text()
+            assert '2 porovnáno, 1 neznámé' in page.locator('#viewer-heatmap-legend').inner_text()
+            legends = page.evaluate("""() => {
+                const viewer=window.scan2cadViewer,legend=document.querySelector('#viewer-heatmap-legend');
+                const set=(points,options)=>{
+                  viewer.setPreview({status:'PREVIEW_ONLY',units:'mm',sampling_resolution_mm:.1,display_points:points,
+                    bounds:{min:[-1, -1, 0],max:[1, 1, 0],extents:[2, 2, 0]},total_sampled_surface_points:points.length});
+                  viewer.setSymmetryHeatmap(options);return legend.textContent;
+                };
+                return {
+                  cross:set([[1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0]],{mode:'MIRROR_CROSS',cross:{origin:[0,0,0],normals:[[1,0,0],[0,1,0]]}}),
+                  rotation:set([[1,0,0],[0,1,0],[-1,0,0],[0,-1,0]],{mode:'ROTATIONAL_AXIS',axis:{origin:[0,0,0],direction:[0,0,1]}}),
+                  excluded:set([[1,0,0],[-1,0,0]],{mode:'MIRROR_PLANE',plane:{point:[0,0,0],normal:[1,0,0]},exclusions:[{center:[1,0,0],radius:.1}]})
+                };
+            }""")
+            assert '4 porovnáno, 0 neznámé' in legends['cross']
+            assert '4 porovnáno, 0 neznámé' in legends['rotation']
+            assert '0 porovnáno, 2 neznámé' in legends['excluded']
+            page.locator('#viewer-heatmap-mode').select_option('scan')
+            assert not page.locator('#viewer-heatmap-legend').is_visible()
+            page.locator('#viewer-heatmap-mode').select_option('symmetry')
+            assert page.locator('#viewer-heatmap-legend').is_visible()
+            page.evaluate("window.scan2cadViewer.setAxisGizmo({origin:[0,0,0],direction:[0,0,1],gizmo:'line'})")
+            assert page.locator('#viewer-heatmap-mode option[value="symmetry"]').is_disabled()
+            assert not page.locator('#viewer-heatmap-legend').is_visible()
+            page.evaluate("window.scan2cadViewer.setPreview({status:'PREVIEW_ONLY',units:'mm',sampling_resolution_mm:.1,display_points:[[0,0,0]],bounds:{min:[0,0,0],max:[0,0,0],extents:[0,0,0]},total_sampled_surface_points:1})")
+            assert page.locator('#viewer-heatmap-mode option[value="symmetry"]').is_disabled()
+            assert not page.locator('#viewer-heatmap-legend').is_visible()
+            page.evaluate("""() => {
+                const ply='ply\\nformat ascii 1.0\\nelement vertex 2\\nproperty float x\\nproperty float y\\nproperty float z\\nproperty uchar red\\nproperty uchar green\\nproperty uchar blue\\nend_header\\n0 0 0 0 0 127\\n1 0 0 255 0 0\\n';
+                const parsed=window.Scan2CADDeviationHeatmap.parseDeviationPly(new TextEncoder().encode(ply));
+                window.scan2cadViewer.setDeviationAvailable(true);
+                window.scan2cadViewer.setDeviationHeatmap(parsed);
+            }""")
+            assert page.locator('#viewer-heatmap-mode').input_value() == 'deviation'
+            assert 'CAD–sken [mm]' in page.locator('#viewer-heatmap-legend').inner_text()
+            page.evaluate('window.scan2cadViewer.setDeviationAvailable(false)')
+            assert page.locator('#viewer-heatmap-mode option[value="deviation"]').is_disabled()
+
+            software_page = browser.new_page()
+            software_page.add_init_script("""(() => {
+                const original=HTMLCanvasElement.prototype.getContext;
+                HTMLCanvasElement.prototype.getContext=function(kind,...args){
+                  if(kind==='webgl2'){window.__webglBlocked=true;return null;}
+                  return original.call(this,kind,...args);
+                };
+            })()""")
+            software_page.goto(base + '/studio/')
+            software_page.evaluate("""() => {
+                const viewer=window.scan2cadViewer;
+                viewer.setPreview({status:'PREVIEW_ONLY',units:'mm',sampling_resolution_mm:.1,
+                  display_points:[[0,0,0],[1,0,0],[-1,0,0],[.3,.4,0]],
+                  bounds:{min:[-1,-1,0],max:[1,1,0],extents:[2,2,0]},total_sampled_surface_points:4});
+                viewer.startPointSelection(point=>{window.__pickedPoint=point;return false;});
+                viewer.setSymmetryHeatmap({mode:'MIRROR_PLANE',plane:{point:[0,0,0],normal:[1,0,0]}});
+            }""")
+            software_page.locator('#viewer-layer-options').evaluate('(element) => { element.open = true; }')
+            assert software_page.evaluate('window.__webglBlocked')
+            software_page.locator('#scan-viewport').click(position={'x': 218, 'y': 164})
+            assert software_page.evaluate('Array.isArray(window.__pickedPoint)')
+            colors = software_page.evaluate("""() => {
+                const canvas=document.querySelector('#scan-viewport'),ctx=canvas.getContext('2d');
+                const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+                const count=(r,g,b)=>{let n=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i]===r&&pixels[i+1]===g&&pixels[i+2]===b)n++;return n;};
+                return {known:count(37,99,235),unknown:count(156,163,175),selected:count(255,230,38)};
+            }""")
+            assert colors['known'] > 0 and colors['unknown'] > 0 and colors['selected'] > 0, {
+                'counts': colors,
+                'legend': software_page.locator('#viewer-heatmap-legend').inner_text(),
+                'mode': software_page.locator('#viewer-heatmap-mode').input_value(),
+            }
+            software_page.locator('#viewer-heatmap-mode').select_option('scan')
+            assert software_page.evaluate("""() => {
+                const c=document.querySelector('#scan-viewport'),p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+                for(let i=0;i<p.length;i+=4)if(p[i]===255&&p[i+1]===230&&p[i+2]===38)return true;return false;
+            }""")
+            software_page.close()
             browser.close()
     finally:
         server.terminate(); server.wait(timeout=10)

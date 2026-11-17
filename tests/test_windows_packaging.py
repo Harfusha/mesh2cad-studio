@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import pytest
 pytestmark = [pytest.mark.integration, pytest.mark.e2e, pytest.mark.slow]
 
@@ -117,6 +119,56 @@ def test_official_tauri_build_fails_closed_on_missing_payload_and_binds_release_
     assert "$releaseManifestCheck.installer.sha256 -ne $installerHash" in build_script
     assert "$releaseManifestCheck.sidecar.sha256 -ne $sidecarHash" in build_script
     assert "$releaseManifestCheck.sbom.sha256 -ne $releaseSbomHash" in build_script
+
+
+@pytest.mark.parametrize("unexpected_entry", [False, True])
+def test_sidecar_manifest_copy_repairs_only_its_known_nested_directory(tmp_path, unexpected_entry):
+    if os.name != "nt":
+        pytest.skip("release manifest helper is Windows PowerShell")
+    powershell = shutil.which("pwsh") or shutil.which("powershell")
+    if not powershell:
+        pytest.skip("PowerShell is unavailable")
+
+    source = tmp_path / "source.json"
+    source.write_text('{"schema_version":1}', encoding="utf-8")
+    destination = tmp_path / "release" / "sidecar-manifest.json"
+    destination.mkdir(parents=True)
+    nested = destination / "sidecar-manifest.json"
+    nested.write_text('{"schema_version":0}', encoding="utf-8")
+    extra = destination / "keep.txt"
+    if unexpected_entry:
+        extra.write_text("preserve", encoding="utf-8")
+
+    helper = ROOT / "scripts" / "release_artifact_integrity.ps1"
+    env = {
+        **os.environ,
+        "SCAN2CAD_TEST_HELPER": str(helper),
+        "SCAN2CAD_TEST_SOURCE": str(source),
+        "SCAN2CAD_TEST_DESTINATION": str(destination),
+    }
+    command = (
+        "$helperPath = $env:SCAN2CAD_TEST_HELPER; . $helperPath; "
+        "Copy-SidecarManifestFile -SourcePath $env:SCAN2CAD_TEST_SOURCE "
+        "-DestinationPath $env:SCAN2CAD_TEST_DESTINATION"
+    )
+    result = subprocess.run(
+        [powershell, "-NoProfile", "-NonInteractive", "-Command", command],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    if unexpected_entry:
+        assert result.returncode != 0
+        assert "SIDECAR_MANIFEST_DESTINATION_UNEXPECTED" in result.stderr
+        assert extra.read_text(encoding="utf-8") == "preserve"
+        assert nested.read_text(encoding="utf-8") == '{"schema_version":0}'
+    else:
+        assert result.returncode == 0, result.stderr
+        assert destination.is_file()
+        assert destination.read_text(encoding="utf-8") == source.read_text(encoding="utf-8")
 
 
 def test_official_release_uses_locked_python_dependencies_and_hash_bound_sbom():
