@@ -238,3 +238,42 @@ def test_compact_hud_exposes_offline_pair_count_and_upload_state():
     assert "capture.IsOfflineUploading" in hud
     assert '"pairs | B: Upload"' in hud
     assert "public void UploadOffline()" in hud
+
+
+def test_evidence_point_budgets_agree_across_server_unity_and_immutable_ply():
+    backend = (ROOT / "scan2cad_recovery" / "quest_live.py").read_text(encoding="utf-8")
+    fusion = (ROOT / "scan2cad_recovery" / "quest_fusion.py").read_text(encoding="utf-8")
+    observations = (
+        ROOT / "scan2cad_recovery" / "quest_observations.py"
+    ).read_text(encoding="utf-8")
+    streamer = _cs_source("QuestRealtimeStreamer.cs")
+    assert "limit: int = 1800" in backend
+    assert "fusion = BoundedReviewFusion(max_points=25_000" in backend
+    assert "MAX_REVIEW_POINTS = 25_000" in observations
+    assert "max_points: int = 25_000" in fusion
+    assert "values.Length > 3 * 2000" in streamer
+    assert "fusion.snapshot()" in backend
+    assert "fusion.add(preview[" in backend
+
+
+def test_native_model_preview_rejects_untrusted_or_missing_geometry_arrays():
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    assert "preview.xyz_vertices != null && preview.xyz_points != null" in workspace
+    assert "preview.triangle_indices != null" in workspace
+    assert "preview.model_type == expectedModelType" in workspace
+    assert "viewport.ClearPreview();" in workspace
+    assert "preview.vertex_count * 3 == preview.xyz_vertices.Length" in workspace
+    assert "preview.point_count * 3 == preview.xyz_points.Length" in workspace
+
+
+def test_headless_pcvr_builder_has_nonblocking_unity_and_windows_build_gates():
+    builder = BUILDER.read_text(encoding="utf-8")
+    script = (ROOT / "scripts" / "build_pcvr_windows.ps1").read_text(encoding="utf-8")
+    build = (UNITY / "Editor" / "QuestPcvrBuild.cs").read_text(encoding="utf-8")
+    assert "Application.isBatchMode" in builder
+    assert "XRGeneralSettingsPerBuildTarget" in build
+    assert "OpenXR" in build
+    assert "QuestPcvrSceneBuilder.Generate" in script
+    assert "QuestPcvrBuild.BuildWindows" in script
+    assert "Get-FileHash" in script
+    assert "SCAN2CAD_SESSION_TOKEN" in script
