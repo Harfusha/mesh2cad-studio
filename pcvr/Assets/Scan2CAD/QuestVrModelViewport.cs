@@ -10,6 +10,7 @@ namespace Scan2CAD.PCVR
     {
         [SerializeField] private Transform head;
         [SerializeField] private Transform trackingSpace;
+        [SerializeField] private QuestVrHudPointer hudPointer;
         [SerializeField] private Material sourceSurface;
         [SerializeField] private Material cadSurface;
         [SerializeField] private Material sourcePoints;
@@ -247,7 +248,8 @@ namespace Scan2CAD.PCVR
             pivot.position += motion * (.36f * Time.unscaledDeltaTime);
             pivot.Rotate(Vector3.up, rightStick.x * 110f * Time.unscaledDeltaTime, Space.World);
             pivot.Rotate(head.right, -rightStick.y * 75f * Time.unscaledDeltaTime, Space.World);
-            float plus = OVRInput.Get(OVRInput.Axis1D.SecondaryIndexTrigger);
+            float plus = hudPointer != null && hudPointer.IsPointingAtUI
+                ? 0f : OVRInput.Get(OVRInput.Axis1D.SecondaryIndexTrigger);
             float minus = OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger);
             if (Mathf.Abs(plus - minus) > .07f)
                 Zoom(Mathf.Exp((plus - minus) * 1.2f * Time.unscaledDeltaTime));
