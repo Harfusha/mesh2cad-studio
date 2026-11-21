@@ -50,6 +50,20 @@ namespace Scan2CAD.PCVR
             pivot.gameObject.SetActive(false);
         }
 
+        public void ClearPreview()
+        {
+            if (geometryRoot != null) Destroy(geometryRoot);
+            if (mesh != null) Destroy(mesh);
+            if (pointsMesh != null) Destroy(pointsMesh);
+            geometryRoot = null;
+            mesh = null;
+            pointsMesh = null;
+            ModelLabel = "No model loaded";
+            Units = "unknown";
+            IsCad = false;
+            if (pivot != null) pivot.gameObject.SetActive(false);
+        }
+
         public void SetInspectMode(bool enabled)
         {
             controlsEnabled = enabled;
