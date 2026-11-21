@@ -20,6 +20,17 @@ namespace Scan2CAD.PCVR
         [SerializeField] private bool startInInspectionMode = true;
         [SerializeField, Range(3f, 60f)] private float catalogRefreshSeconds = 12f;
 
+        [Serializable] private sealed class ProjectItem
+        {
+            public string id, name;
+            public int revision;
+        }
+        [Serializable] private sealed class ProjectChooser
+        {
+            public string schema;
+            public ProjectItem[] projects;
+            public bool truncated;
+        }
         [Serializable] private sealed class SourceItem
         {
             public string asset_id, label, kind, sha256;
@@ -64,6 +75,9 @@ namespace Scan2CAD.PCVR
         }
 
         private Catalog catalog;
+        private ProjectItem[] projects;
+        private int selectedProjectIndex;
+        private bool loadingProjects;
         private int selectedModelIndex;
         private int selectedWorkflowIndex;
         private bool busy, runningCatalog;
@@ -74,6 +88,16 @@ namespace Scan2CAD.PCVR
 
         public bool IsInspectionMode { get; private set; }
         public string Status => status;
+        public string ProjectChoiceLabel
+        {
+            get
+            {
+                if (projects == null || projects.Length == 0)
+                    return "No projects available";
+                int at = Mathf.Clamp(selectedProjectIndex, 0, projects.Length - 1);
+                return (at + 1) + "/" + projects.Length + ": " + projects[at].name;
+            }
+        }
         public string ProjectLabel => catalog == null ? "No project" :
             catalog.project_name + " | revision " + catalog.revision;
         public string SelectedModelLabel => viewport == null ? "Preview unavailable" : viewport.ModelLabel;
@@ -96,17 +120,18 @@ namespace Scan2CAD.PCVR
         {
             IsInspectionMode = startInInspectionMode;
             ApplyMode();
-            // Bootstrap injects project and token from the PC process environment.
+            // The only mandatory local setting is the backend bearer secret.
+            // The headset fetches a project picker, no manual IDs required.
             float started = Time.realtimeSinceStartup;
-            while (bridge != null && string.IsNullOrEmpty(bridge.ProjectId) &&
+            while (bridge != null && string.IsNullOrEmpty(bridge.BearerToken) &&
                    Time.realtimeSinceStartup - started < 20f)
                 yield return null;
-            if (bridge == null || string.IsNullOrEmpty(bridge.ProjectId))
+            if (bridge == null || string.IsNullOrEmpty(bridge.BearerToken))
             {
-                status = "No project configured. Configure SCAN2CAD_PCVR_* on the PC.";
+                status = "Pair with your local Scan2CAD backend first.";
                 yield break;
             }
-            yield return FetchCatalog(true);
+            yield return FetchProjects(true);
             nextRefresh = Time.unscaledTime + catalogRefreshSeconds;
         }
 
@@ -161,8 +186,7 @@ namespace Scan2CAD.PCVR
                     status = "Finish live capture before changing the source.";
                     return;
                 }
-                bridge.Configure(catalog.project_id, selected.asset_id,
-                    catalog.revision, bridge.BearerToken);
+                bridge.SelectCaptureSource(selected.asset_id, catalog.revision);
                 physicalSource?.LoadOriginalScan();
             }
             IsInspectionMode = !IsInspectionMode;
