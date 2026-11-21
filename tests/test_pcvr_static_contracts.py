@@ -203,3 +203,15 @@ def test_rotating_target_overlay_does_not_freeze_on_last_tracked_pose():
     assert "guidanceMarker.gameObject.SetActive(false);" in stream
     assert "alignedObject.gameObject.SetActive(true);" in stream
     assert "ApplyObservedMarkerPose(response.tracking)" in stream
+
+
+def test_passthrough_hud_defaults_to_compact_and_expands_on_demand():
+    hud = _cs_source("QuestCaptureHud.cs")
+    builder = BUILDER.read_text(encoding="utf-8")
+    assert "private bool startCompact = true;" in hud
+    assert "public void ToggleCompact()" in hud
+    assert "compactPanel.SetActive(!hidden && compact);" in hud
+    assert "panel.SetActive(!hidden && !compact);" in hud
+    assert 'Assign(hud, "compactPanel", compactPanel);' in builder
+    assert 'Button(compactPanel.transform, "Tools"' in builder
+    assert 'Button(panel.transform, "Minimize"' in builder
