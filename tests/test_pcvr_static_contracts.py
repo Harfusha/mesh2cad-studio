@@ -335,3 +335,18 @@ def test_optical_calibration_and_auto_snap_static_contracts():
     shader = (ROOT / "pcvr" / "Assets" / "Scan2CAD" / "Shaders" / "PointCloud.shader").read_text(encoding="utf-8")
     assert "float4 color : COLOR;" in shader
     assert "o.color = hasColor > 0.01 ? v.color : _Color;" in shader
+
+
+def test_quest_in_hand_capture_component_contract():
+    inhand = _cs_source("QuestInHandCapture.cs")
+    assert "public enum InHandMode" in inhand
+    assert "BareHandKeyframe" in inhand
+    assert "FiducialPuck" in inhand
+    assert "ControllerAnchor" in inhand
+    assert "dwellTimeThresholdSeconds" in inhand
+    assert "IsStillEnoughForCapture" in inhand
+
+    streamer = _cs_source("QuestRealtimeStreamer.cs")
+    assert "inHandCapture != null" in streamer
+    assert "BARE_HAND_KEYFRAME" in streamer
+

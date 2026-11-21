@@ -18,6 +18,7 @@ namespace Scan2CAD.PCVR
     {
         [SerializeField] private QuestCaptureBridge bridge;
         [SerializeField] private QuestMarkerConfig markerConfig;
+        [SerializeField] private QuestInHandCapture inHandCapture;
         [SerializeField] private Transform alignedObject;
         [SerializeField] private Transform guidanceMarker;
         [SerializeField] private Material experimentalPointMaterial;
@@ -101,6 +102,18 @@ namespace Scan2CAD.PCVR
 
         private GameObject cloudNode;
 
+        private void OnEnable()
+        {
+            if (inHandCapture != null)
+                inHandCapture.OnDwellCaptureTriggered += CaptureKeyframe;
+        }
+
+        private void OnDisable()
+        {
+            if (inHandCapture != null)
+                inHandCapture.OnDwellCaptureTriggered -= CaptureKeyframe;
+        }
+
         public void ResetPreview()
         {
             if (IsSessionActive)
@@ -146,16 +159,32 @@ namespace Scan2CAD.PCVR
                     Query = ""
                 }.Uri;
                 await socket.ConnectAsync(socketUri, cancellation.Token);
+                string motionMode = "MANUAL_KEYFRAME";
+                if (inHandCapture != null)
+                {
+                    if (inHandCapture.Mode == QuestInHandCapture.InHandMode.BareHandKeyframe)
+                        motionMode = "BARE_HAND_KEYFRAME";
+                    else if (inHandCapture.Mode == QuestInHandCapture.InHandMode.FiducialPuck)
+                        motionMode = "FIDUCIAL_PUCK";
+                    else if (inHandCapture.Mode == QuestInHandCapture.InHandMode.ControllerAnchor)
+                        motionMode = "CONTROLLER_ANCHOR";
+                }
+                else if (markerConfig != null && markerConfig.IsConfigured)
+                {
+                    motionMode = "OBJECT_POSE_PER_FRAME";
+                }
+                else if (enableAutomaticCaptureForStaticOrTrackedPart)
+                {
+                    motionMode = "STATIC";
+                }
+
                 await SendText(JsonUtility.ToJson(new Start
                 {
                     scan_asset_id = bridge.ScanAssetId,
                     expected_revision = bridge.CurrentRevision,
                     marker = markerConfig != null && markerConfig.IsConfigured
                         ? markerConfig.CreateSettings() : null,
-                    motion_mode = markerConfig != null && markerConfig.IsConfigured
-                        ? "OBJECT_POSE_PER_FRAME"
-                        : (enableAutomaticCaptureForStaticOrTrackedPart
-                            ? "STATIC" : "MANUAL_KEYFRAME")
+                    motion_mode = motionMode
                 }));
                 var reply = JsonUtility.FromJson<Feedback>(await ReadText());
                 if (reply == null || reply.type != "ready")
