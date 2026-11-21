@@ -67,7 +67,8 @@ namespace Scan2CAD.PCVR
         private string bearerToken;
         private int expectedRevision;
         private bool uploading;
-        private long lastCapturedStereoTimestampUs;
+        private long lastCapturedLeftTimestampUs;
+        private long lastCapturedRightTimestampUs;
         public string LastStatus { get; private set; } = "Not configured";
         public int FrameCount => frames.Count;
         public string ProjectId => projectId;
@@ -122,40 +123,51 @@ namespace Scan2CAD.PCVR
             }
             // Cameras need not update in exactly the same Unity rendering frame.
             // Match by sensor timestamp and never reuse a stale stereo pair.
-            long leftTs = new DateTimeOffset(left.Timestamp.ToUniversalTime())
-                .ToUnixTimeMilliseconds() * 1000;
-            long rightTs = new DateTimeOffset(right.Timestamp.ToUniversalTime())
-                .ToUnixTimeMilliseconds() * 1000;
-            long newer = Math.Max(leftTs, rightTs);
-            if (Math.Abs(leftTs - rightTs) > 40000 || newer <= lastCapturedStereoTimestampUs)
+            long leftTs = TimestampMicroseconds(left.Timestamp);
+            long rightTs = TimestampMicroseconds(right.Timestamp);
+            if (leftTs <= 0 || rightTs <= 0 || Math.Abs(leftTs - rightTs) > 40000 ||
+                leftTs <= lastCapturedLeftTimestampUs ||
+                rightTs <= lastCapturedRightTimestampUs)
             {
-                LastStatus = "Waiting for a new synchronized left/right pair";
+                LastStatus = "Waiting for a fresh synchronized stereo pair";
                 return;
             }
-            lastCapturedStereoTimestampUs = newer;
 
             // Snapshot object pose for this pair. An external object tracker can
             // later drive alignedObject; manual pose is NOT verified metrology.
             Matrix4x4 objectMatrix = alignedObject.localToWorldMatrix;
-            var first = CaptureEye(left, "left", objectMatrix);
-            var second = CaptureEye(right, "right", objectMatrix);
-            if (StereoPairCaptured != null)
+            try
             {
-                StereoPairCaptured.Invoke(first, images[first.file], second, images[second.file]);
+                var first = CaptureEye(left, "left", objectMatrix);
+                var second = CaptureEye(right, "right", objectMatrix);
+                // Mark timestamps consumed only after both camera reads succeed.
+                lastCapturedLeftTimestampUs = leftTs;
+                lastCapturedRightTimestampUs = rightTs;
+                if (StereoPairCaptured != null)
+                {
+                    StereoPairCaptured.Invoke(first, images[first.file], second, images[second.file]);
+                    frames.Clear();
+                    images.Clear();
+                    LastStatus = "Live stereopair queued";
+                }
+                else
+                {
+                    LastStatus = "Captured " + frames.Count + " images";
+                }
+            }
+            catch (Exception exc)
+            {
+                // A partial stereo pair cannot be imported as a valid capture.
                 frames.Clear();
                 images.Clear();
-                LastStatus = "Live stereopair queued";
-            }
-            else
-            {
-                LastStatus = "Captured " + frames.Count + " images";
+                LastStatus = "Stereo capture failed: " + exc.GetType().Name;
             }
         }
 
         private Frame CaptureEye(PassthroughCameraAccess camera, string eye, Matrix4x4 objectMatrix)
         {
             var size = camera.CurrentResolution;
-            var timestamp = new DateTimeOffset(camera.Timestamp.ToUniversalTime()).ToUnixTimeMilliseconds() * 1000;
+            var timestamp = TimestampMicroseconds(camera.Timestamp);
             if (timestamp < 1000000000000L) throw new InvalidOperationException("Camera timestamp unavailable");
             var cameraPose = camera.GetCameraPose();
             var intrinsics = camera.Intrinsics;
@@ -199,6 +211,13 @@ namespace Scan2CAD.PCVR
             frames.Add(frame);
             images.Add(filename, jpeg);
             return frame;
+        }
+
+        private static long TimestampMicroseconds(DateTime timestamp)
+        {
+            if (timestamp == default(DateTime)) return 0;
+            var value = timestamp.ToUniversalTime();
+            return (value.Ticks - DateTime.UnixEpoch.Ticks) / 10L;
         }
 
         private static float[] Flatten(Matrix4x4 m)
