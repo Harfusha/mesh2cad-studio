@@ -222,7 +222,7 @@ namespace Scan2CAD.EditorTools
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.worldCamera = head.GetComponent<Camera>();
             var rect = canvasObject.GetComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(900, 840);
+            rect.sizeDelta = new Vector2(900, 980);
 
             var panel = new GameObject("Cockpit panel", typeof(RectTransform), typeof(Image));
             panel.transform.SetParent(canvasObject.transform, false);
@@ -303,6 +303,12 @@ namespace Scan2CAD.EditorTools
                 new Color(.22f, .28f, .43f), workspace.OpenFullStudioOnDesktop);
             Button(panel.transform, "Reload overlay", 283, -380,
                 new Color(.23f, .30f, .40f), hud.ReloadSource);
+            Button(panel.transform, "Prev project", -283, -448,
+                new Color(.16f, .24f, .35f), workspace.PreviousProject);
+            Button(panel.transform, "Refresh list", 0, -448,
+                new Color(.17f, .31f, .34f), workspace.RefreshProjects);
+            Button(panel.transform, "Next project", 283, -448,
+                new Color(.16f, .24f, .35f), workspace.NextProject);
         }
 
         private static Text Text(Transform parent, string name, int fontSize,
