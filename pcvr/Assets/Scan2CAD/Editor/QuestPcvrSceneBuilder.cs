@@ -41,6 +41,21 @@ namespace Scan2CAD.EditorTools
             if (cameraRig == null || manager == null || cameraRig.centerEyeAnchor == null)
                 throw new InvalidOperationException("OVRCameraRig prefab lacks the required Meta XR components");
             manager.isInsightPassthroughEnabled = true;
+            // Meta XR serializes the Camera API startup permission toggle in
+            // OVRManager. The exact private field name may vary by SDK version.
+            var managerProperties = new SerializedObject(manager);
+            var cursor = managerProperties.GetIterator();
+            if (cursor.NextVisible(true))
+            {
+                do
+                {
+                    if (cursor.propertyType == SerializedPropertyType.Boolean &&
+                        cursor.name.IndexOf("PassthroughCameraAccess",
+                            StringComparison.OrdinalIgnoreCase) >= 0)
+                        cursor.boolValue = true;
+                } while (cursor.NextVisible(false));
+                managerProperties.ApplyModifiedPropertiesWithoutUndo();
+            }
             var passthrough = rigObject.GetComponent<OVRPassthroughLayer>();
             if (passthrough == null) passthrough = rigObject.AddComponent<OVRPassthroughLayer>();
             passthrough.overlayType = OVROverlay.OverlayType.Underlay;
