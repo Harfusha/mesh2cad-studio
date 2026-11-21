@@ -119,7 +119,7 @@ namespace Scan2CAD.PCVR
                     marker = markerConfig != null && markerConfig.IsConfigured
                         ? markerConfig.CreateSettings() : null,
                     motion_mode = markerConfig != null && markerConfig.IsConfigured
-                        ? "OBJECT_POSE_PER_FRAME" : "STATIC"
+                        ? "OBJECT_POSE_PER_FRAME" : "MANUAL_KEYFRAME"
                 }));
                 var reply = JsonUtility.FromJson<Feedback>(await ReadText());
                 if (reply.type != "ready")
