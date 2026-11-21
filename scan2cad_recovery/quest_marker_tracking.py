@@ -104,7 +104,8 @@ def track_stereo_marker(frames: list[dict], blobs: dict[str, bytes], settings: d
     for frame in frames:
         try:
             detection = _find_marker(frame, blobs[frame["file"]], settings)
-        except (ValueError, RuntimeError, OverflowError, AttributeError, OSError):
+        except (ValueError, RuntimeError, OverflowError, AttributeError,
+                OSError, cv2.error):
             detection = None
         if detection is None:
             return frames, {"status": "TRACKING_LOST", "reason": "MARKER_NOT_VISIBLE_IN_BOTH_CAMERAS"}
