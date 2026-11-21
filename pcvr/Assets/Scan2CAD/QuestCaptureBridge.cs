@@ -69,6 +69,19 @@ namespace Scan2CAD.PCVR
         private bool uploading;
         public string LastStatus { get; private set; } = "Not configured";
         public int FrameCount => frames.Count;
+        public string ProjectId => projectId;
+        public string ScanAssetId => scanAssetId;
+        public int CurrentRevision => expectedRevision;
+        public string BearerToken => bearerToken;
+        public string LoopbackBackend => backend;
+        public event Action<Frame, byte[], Frame, byte[]> StereoPairCaptured;
+
+        public void SetRealtimeRevision(int revision)
+        {
+            if (revision < expectedRevision) throw new ArgumentException("Revision rollback");
+            expectedRevision = revision;
+        }
+
 
         // Do not store a bearer token in a scene, prefab or PlayerPrefs.
         // Call after starting the existing loopback Scan2CAD server.
@@ -101,12 +114,22 @@ namespace Scan2CAD.PCVR
             // Snapshot object pose for this pair. An external object tracker can
             // later drive alignedObject; manual pose is NOT verified metrology.
             Matrix4x4 objectMatrix = alignedObject.localToWorldMatrix;
-            CaptureEye(left, "left", objectMatrix);
-            CaptureEye(right, "right", objectMatrix);
-            LastStatus = "Captured " + frames.Count + " images";
+            var first = CaptureEye(left, "left", objectMatrix);
+            var second = CaptureEye(right, "right", objectMatrix);
+            if (StereoPairCaptured != null)
+            {
+                StereoPairCaptured.Invoke(first, images[first.file], second, images[second.file]);
+                frames.Clear();
+                images.Clear();
+                LastStatus = "Live stereopair queued";
+            }
+            else
+            {
+                LastStatus = "Captured " + frames.Count + " images";
+            }
         }
 
-        private void CaptureEye(PassthroughCameraAccess camera, string eye, Matrix4x4 objectMatrix)
+        private Frame CaptureEye(PassthroughCameraAccess camera, string eye, Matrix4x4 objectMatrix)
         {
             var size = camera.CurrentResolution;
             var timestamp = new DateTimeOffset(camera.Timestamp.ToUniversalTime()).ToUnixTimeMilliseconds() * 1000;
@@ -147,6 +170,7 @@ namespace Scan2CAD.PCVR
             };
             frames.Add(frame);
             images.Add(filename, jpeg);
+            return frame;
         }
 
         private static float[] Flatten(Matrix4x4 m)
