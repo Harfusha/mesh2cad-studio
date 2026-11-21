@@ -182,6 +182,10 @@ def test_quest_source_overlay_reuses_verified_scan_preview(fixture_client):
     assert doc["metrology_certified"] is False
     assert doc["point_count"] == 120
     assert len(doc["xyz_mm"]) == doc["point_count"] * 3
+    # Typical raw PLY sources report open_boundary=None; the Quest
+    # overlay must treat that as zero hints, not raise AttributeError.
+    assert doc["open_boundary_xyz_mm"] == []
+    assert doc["open_boundary_status"] == "POSSIBLE_MESH_OPEN_EDGES_NOT_CONFIRMED_HOLES"
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
 
 
