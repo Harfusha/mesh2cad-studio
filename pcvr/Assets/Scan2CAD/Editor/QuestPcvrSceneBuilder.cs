@@ -255,7 +255,7 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "title", Text(panel.transform, "Title", 28, 0, 351, 820, 55, Color.white));
             Assign(hud, "workspaceLabel", Text(panel.transform, "Project / mode", 17, 0, 293, 842, 75,
                 new Color(.73f, .87f, .95f)));
-            Assign(hud, "modelLabel", Text(panel.transform, "Selected model", 19, 0, 241, 835, 44, Color.white));
+            Assign(hud, "modelLabel", Text(panel.transform, "Selected model", 16, 0, 225, 835, 84, Color.white));
             Assign(hud, "workflowLabel", Text(panel.transform, "Workflow", 16, 0, 195, 830, 44,
                 new Color(.78f, .83f, .97f)));
             Assign(hud, "status", Text(panel.transform, "Live status", 16, 0, 139, 825, 65,
