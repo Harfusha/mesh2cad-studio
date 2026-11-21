@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scan2cad_recovery.quest_marker_tracking import parse_marker_settings, track_stereo_marker
 from scan2cad_recovery.quest_stereo_preview import provisional_stereo_points
+from scan2cad_recovery.quest_dense_preview import dense_review_points
 
 
 def matrix(*, x: float = 0, z: float = 0):
@@ -121,6 +122,23 @@ def run() -> int:
                     f"Yaw {yaw_deg}: {len(cloud)} points, "
                     f"plane error {median_plane_error_mm:.2f} mm"
                 )
+            dense = dense_review_points(
+                tracked[0], tracked[1],
+                images[tracked[0]["file"]], images[tracked[1]["file"]],
+            )
+            if dense.get("status") != "EXPERIMENTAL_DENSE_STEREO_POINTS":
+                raise AssertionError(f"Yaw {yaw_deg}: dense stereo failed: {dense}")
+            dense_cloud = np.asarray(dense["xyz_mm"]).reshape((-1, 3))
+            dense_median_error = float(np.median(np.abs(dense_cloud[:, 2])))
+            if len(dense_cloud) < 200 or dense_median_error > 20:
+                raise AssertionError(
+                    f"Yaw {yaw_deg}: {len(dense_cloud)} dense review points; "
+                    f"plane median error {dense_median_error:.2f} mm"
+                )
+            print(
+                f"PASS dense yaw={yaw_deg:.0f} deg  points={len(dense_cloud)}  "
+                f"plane_median_error={dense_median_error:.2f} mm (SYNTHETIC ONLY)"
+            )
             print(
                 f"PASS yaw={yaw_deg:.0f} deg  points={len(cloud)}  "
                 f"marker_error={position_error_mm:.2f} mm  "
