@@ -26,8 +26,8 @@ from .quest_stereo_preview import provisional_stereo_points
 from .reference_photos import inspect_reference_photo_bytes, ReferencePhotoError
 from .store import Conflict, Corrupt
 
-MAX_LIVE_MESSAGE = 2 * 1024 * 1024
-MAX_JPEG_BYTES = 512 * 1024
+MAX_LIVE_MESSAGE = 4 * 1024 * 1024
+MAX_JPEG_BYTES = 1024 * 1024
 FLUSH_AFTER_PAIRS = 6
 MAX_SESSION_PAIRS = 240
 
