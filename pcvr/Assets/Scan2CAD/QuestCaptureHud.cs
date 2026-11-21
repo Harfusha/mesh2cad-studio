@@ -8,6 +8,10 @@ namespace Scan2CAD.PCVR
     public sealed class QuestCaptureHud : MonoBehaviour
     {
         [SerializeField] private QuestRealtimeStreamer realtime;
+        [SerializeField] private QuestVrWorkspace workspace;
+        [SerializeField] private Text workspaceLabel;
+        [SerializeField] private Text modelLabel;
+        [SerializeField] private Text workflowLabel;
         [SerializeField] private QuestCaptureBridge capture;
         [SerializeField] private QuestSourceScanOverlay sourceOverlay;
         [SerializeField] private QuestSessionBootstrap session;
@@ -23,12 +27,23 @@ namespace Scan2CAD.PCVR
         private void Update()
         {
             // Controllers are available even when UI ray interaction isn't configured.
-            if (OVRInput.GetDown(OVRInput.Button.Three)) StartLive();
-            if (OVRInput.GetDown(OVRInput.Button.Four)) FinishLive();
+            if (workspace == null || !workspace.IsInspectionMode)
+            {
+                if (OVRInput.GetDown(OVRInput.Button.Three)) StartLive();
+                if (OVRInput.GetDown(OVRInput.Button.Four)) FinishLive();
+            }
             if (OVRInput.GetDown(OVRInput.Button.Start)) TogglePanel();
             if (Time.unscaledTime < nextUpdate) return;
             nextUpdate = Time.unscaledTime + updateInterval;
-            if (title != null) title.text = "Scan2CAD | QUEST PCVR";
+            if (title != null) title.text = "SCAN2CAD STUDIO | PCVR";
+            if (workspaceLabel != null && workspace != null)
+                workspaceLabel.text = (workspace.IsInspectionMode ? "INSPECT | " : "CAPTURE | ") +
+                    workspace.ProjectLabel + "\n" + workspace.Status;
+            if (modelLabel != null && workspace != null)
+                modelLabel.text = "Model: " + workspace.SelectedModelLabel;
+            if (workflowLabel != null && workspace != null)
+                workflowLabel.text = "Workflow: " + workspace.SelectedWorkflowLabel +
+                    " | Questions: " + workspace.PendingQuestions;
             if (status != null)
             {
                 status.text = realtime != null
@@ -38,9 +53,13 @@ namespace Scan2CAD.PCVR
             }
             if (advice != null)
             {
-                advice.text = "A: Capture stereo pair\nX: Start live  |  Y: Finish\n" +
-                              "Joysticks: Align scan  |  Menu: Hide panel\n" +
-                              "Colored dots are NOT verified geometry.";
+                advice.text = workspace != null && workspace.IsInspectionMode
+                    ? "X/Y: previous/next model | Right stick: rotate | Left: move\n" +
+                      "Grip: move/two-hand scale | Triggers: zoom | Click stick: reset\n" +
+                      "Right-stick click: capture mode | Menu: hide interface"
+                    : "A: Capture stereo pair | X: Start live | Y: Finish\n" +
+                      "Sticks: align to real part | Right-stick click: inspect\n" +
+                      "Stereo observations are NOT verified CAD geometry.";
                 if (capture != null && !string.IsNullOrEmpty(capture.LastStatus) &&
                     !capture.LastStatus.StartsWith("Captured"))
                     advice.text += "\n" + capture.LastStatus;
