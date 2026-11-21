@@ -120,3 +120,33 @@ def test_vr_workspace_rejects_bad_models_and_host_origin(fixture_client):
     )
     assert forbidden.status_code == 403
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+
+
+def test_vr_project_picker_is_bounded_authenticated_and_updates(fixture_client):
+    client, pid, aid = _project(fixture_client)
+    project_two = client.post("/api/v1/projects", json={"name": "Second VR project"})
+    assert project_two.status_code == 201, project_two.text
+    second_id = project_two.json()["id"]
+
+    response = client.get("/api/v1/quest/projects")
+    assert response.status_code == 200, response.text
+    listing = response.json()
+    assert listing["schema"] == "scan2cad.vr.projects.v1"
+    assert listing["truncated"] is False
+    assert {x["id"] for x in listing["projects"]} == {pid, second_id}
+    assert all(set(p) == {"id", "name", "revision"} for p in listing["projects"])
+    assert all(x["revision"] >= 0 for x in listing["projects"])
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+    assert client.get(f"/api/v1/projects/{second_id}").json()["revision"] == 0
+
+    forbidden = client.get(
+        "/api/v1/quest/projects",
+        headers={"Origin": "http://attacker.example"},
+    )
+    assert forbidden.status_code == 403
+
+    unauthenticated = client.get(
+        "/api/v1/quest/projects",
+        headers={"Authorization": "Bearer invalid"},
+    )
+    assert unauthenticated.status_code in (401, 403)
