@@ -179,6 +179,7 @@ namespace Scan2CAD.PCVR
             // Snapshot object pose for this pair. An external object tracker can
             // later drive alignedObject; manual pose is NOT verified metrology.
             Matrix4x4 objectMatrix = alignedObject.localToWorldMatrix;
+            int beforePairCount = frames.Count;
             try
             {
                 var first = CaptureEye(left, "left", objectMatrix);
@@ -200,9 +201,15 @@ namespace Scan2CAD.PCVR
             }
             catch (Exception exc)
             {
-                // A partial stereo pair cannot be imported as a valid capture.
-                frames.Clear();
-                images.Clear();
+                // Roll back ONLY this incomplete stereo pair. Previously
+                // accepted offline keyframes must never disappear on one
+                // camera read/encoding failure.
+                while (frames.Count > beforePairCount)
+                {
+                    var last = frames[frames.Count - 1];
+                    images.Remove(last.file);
+                    frames.RemoveAt(frames.Count - 1);
+                }
                 LastStatus = "Stereo capture failed: " + exc.GetType().Name;
             }
         }
