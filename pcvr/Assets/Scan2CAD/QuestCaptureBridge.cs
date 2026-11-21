@@ -78,6 +78,26 @@ namespace Scan2CAD.PCVR
         public int CurrentRevision => expectedRevision;
         public string BearerToken => bearerToken;
         public string LoopbackBackend => backend;
+        public string CameraStatus
+        {
+            get
+            {
+                if (left == null || right == null)
+                    return "Stereo cameras not configured";
+                if (!left.IsPlaying || !right.IsPlaying)
+                    return "Quest camera access unavailable: verify Link permissions";
+                long lt = TimestampMicroseconds(left.Timestamp);
+                long rt = TimestampMicroseconds(right.Timestamp);
+                if (lt <= 0 || rt <= 0)
+                    return "Waiting for camera sensor timestamps";
+                float deltaMs = (float)(Math.Abs(lt - rt) / 1000.0);
+                return "Stereo " + left.CurrentResolution.x + "x" +
+                    left.CurrentResolution.y + " / " +
+                    right.CurrentResolution.x + "x" + right.CurrentResolution.y +
+                    " | sync " + deltaMs.ToString("0.#") + " ms" +
+                    (deltaMs > 40f ? " (not synchronized)" : "");
+            }
+        }
         public event Action<Frame, byte[], Frame, byte[]> StereoPairCaptured;
 
         public void SetRealtimeRevision(int revision)
