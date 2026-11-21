@@ -62,13 +62,22 @@ def preview(path:Path,kind:str,scale:float,max_points:int,registration:dict|None
             open_boundary={'edge_count':int(edge_count),'display_points':shown.round(5).tolist()}
             if max_mesh_faces:
                 from .viewer_preview import sample_mesh_for_viewer
+                # Keep the interactive view conversion bounded even when
+                # an imported scan has millions of triangles. These are
+                # existing faces, not synthetic hole-filling.
+                vr_faces=np.asarray(mesh.faces,dtype=np.int64)
+                source_faces=int(len(vr_faces))
+                if source_faces>120_000:
+                    vr_faces=vr_faces[np.linspace(
+                        0,source_faces-1,120_000,dtype=np.int64)]
                 mesh_result=sample_mesh_for_viewer(
-                    exact,np.asarray(mesh.faces,dtype=np.int64),seed=42,
+                    exact,vr_faces,seed=42,
                     max_display_faces=max_mesh_faces,max_display_points=max_points)
                 sampled_mesh={
                     'display_vertices':np.asarray(mesh_result['display_vertices']).round(5).tolist(),
                     'display_faces':mesh_result['display_faces'],
                     'display_triangle_count':len(mesh_result['display_faces']),
+                    'display_mesh_source_face_count':source_faces,
                     'display_mesh_lod':'REAL_SOURCE_TRIANGLES_SAMPLED_NOT_COMPLETE',
                 }
     from .viewer_preview import sample_point_cloud_feature_aware
