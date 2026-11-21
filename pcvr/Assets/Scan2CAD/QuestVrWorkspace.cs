@@ -501,6 +501,58 @@ namespace Scan2CAD.PCVR
             selectedWorkflowIndex = (selectedWorkflowIndex + 1) % catalog.workflows.Length;
         }
 
+        public void AcceptReviewedObservations()
+        {
+            if (!IsInspectionMode || busy || catalog == null || bridge == null ||
+                (realtime != null && realtime.IsConnected))
+            {
+                status = "Finish capturing before reviewing stereo observations.";
+                return;
+            }
+            int sourceCount = catalog.assets?.Length ?? 0;
+            int cadCount = catalog.candidates?.Length ?? 0;
+            int reviewIndex = selectedModelIndex - sourceCount - cadCount;
+            if (catalog.observations == null || reviewIndex < 0 ||
+                reviewIndex >= catalog.observations.Length)
+            {
+                status = "Select an UNVERIFIED Quest observation cloud first.";
+                return;
+            }
+            var observed = catalog.observations[reviewIndex];
+            if (observed.accepted)
+            {
+                status = "This observation has already been imported as a separate scan.";
+                return;
+            }
+            if (observed.point_count < 10 || string.IsNullOrEmpty(observed.sha256))
+            {
+                status = "Observation not ready for explicit review import.";
+                return;
+            }
+            if (acceptArmedWorkflow != observed.workflow_id ||
+                Time.unscaledTime > acceptArmedUntil)
+            {
+                acceptArmedWorkflow = observed.workflow_id;
+                acceptArmedUntil = Time.unscaledTime + 10f;
+                status = "WARNING: Points are NOT calibrated/verified. " +
+                    "Original scan is preserved; new scan requires independent registration. " +
+                    "Press Accept again within 10 seconds to acknowledge the risk.";
+                return;
+            }
+            acceptArmedWorkflow = null;
+            acceptArmedUntil = 0;
+            var body = new ObservationAcceptRequest
+            {
+                expected_revision = catalog.revision,
+                artifact_sha256 = observed.sha256,
+            };
+            StartCoroutine(Post(
+                "/api/v1/projects/" + Uri.EscapeDataString(bridge.ProjectId) +
+                "/quest/captures/" + Uri.EscapeDataString(observed.workflow_id) +
+                "/observations/accept",
+                JsonUtility.ToJson(body)));
+        }
+
         public void AnalyzeSelectedScan()
         {
             if (!IsInspectionMode || busy || bridge == null || catalog == null ||
