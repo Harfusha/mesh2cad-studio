@@ -190,6 +190,12 @@ namespace Scan2CAD.PCVR
                 status = "Finish live capture before entering model inspection.";
                 return;
             }
+            if (!IsInspectionMode && bridge != null &&
+                (bridge.IsOfflineUploading || bridge.FrameCount > 0))
+            {
+                status = "Upload the pending offline stereopairs before changing mode.";
+                return;
+            }
             if (IsInspectionMode)
             {
                 var selected = SelectedSourceForCapture();
