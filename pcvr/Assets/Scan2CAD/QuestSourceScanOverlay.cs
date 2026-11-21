@@ -16,6 +16,8 @@ namespace Scan2CAD.PCVR
         [SerializeField] private Material possibleOpenEdgesMaterial;
         private Mesh mesh;
         private Mesh edgeMesh;
+        private GameObject scanNode;
+        private GameObject openEdgeNode;
 
         [Serializable] private sealed class Preview
         {
@@ -72,7 +74,15 @@ namespace Scan2CAD.PCVR
                         data.xyz_mm[i * 3 + 1] * 0.001f,
                         -data.xyz_mm[i * 3 + 2] * 0.001f);
                 }
+                if (scanNode != null) Destroy(scanNode);
+                if (openEdgeNode != null) Destroy(openEdgeNode);
+                if (mesh != null) Destroy(mesh);
+                if (edgeMesh != null) Destroy(edgeMesh);
+                openEdgeNode = null;
+                edgeMesh = null;
+
                 var node = new GameObject("Scan2CAD immutable source preview");
+                scanNode = node;
                 node.transform.SetParent(alignedObject, false);
                 var filter = node.AddComponent<MeshFilter>();
                 var renderer = node.AddComponent<MeshRenderer>();
@@ -97,6 +107,7 @@ namespace Scan2CAD.PCVR
                             markers[i * 3 + 1] * .001f,
                             -markers[i * 3 + 2] * .001f);
                     var edges = new GameObject("Potential missing scan edges (unverified)");
+                    openEdgeNode = edges;
                     edges.transform.SetParent(alignedObject, false);
                     var edgeFilter = edges.AddComponent<MeshFilter>();
                     var edgeRenderer = edges.AddComponent<MeshRenderer>();
