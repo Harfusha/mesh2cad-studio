@@ -219,3 +219,79 @@ def test_stereo_tracker_rejects_inconsistent_rotating_object_pose():
     assert status["status"] == "TRACKING_LOST", status
     assert status["reason"] == "STEREO_MARKER_POSES_DISAGREE"
     assert status["translation_disagreement_mm"] > 40
+
+
+def test_rotating_textured_target_end_to_end_marker_and_stereo_reconstruction():
+    """Synthetic Quest pair exercises both tracking and camera projection.
+
+    An 80mm AprilTag occupies the centre of a 240mm textured plane, physically
+    rotated 30 degrees. No external calibrated object is needed for this unit
+    test. A successful test is NOT real-headset metrology certification.
+    """
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "aruco"):
+        pytest.skip("OpenCV contrib ArUco unavailable")
+    size = 720
+    rng = np.random.default_rng(120)
+    target = rng.integers(0, 256, (size, size), dtype=np.uint8)
+    tag = cv2.aruco.generateImageMarker(
+        cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11),
+        0, 240,
+    )
+    # Physical board 240mm across; tag 240/720 * 240mm = exactly 80mm.
+    offset = (size - 240) // 2
+    target[offset - 10:offset + 250, offset - 10:offset + 250] = 255
+    target[offset:offset + 240, offset:offset + 240] = tag
+    yaw = np.deg2rad(30.)
+    rotation = np.array([
+        [np.cos(yaw), 0., np.sin(yaw)],
+        [0., 1., 0.],
+        [-np.sin(yaw), 0., np.cos(yaw)],
+    ])
+    board_corners = np.asarray([
+        [-.12, .12, 0], [.12, .12, 0],
+        [.12, -.12, 0], [-.12, -.12, 0],
+    ], dtype=float)
+    source_corners = np.asarray([
+        [0, 0], [size - 1, 0],
+        [size - 1, size - 1], [0, size - 1]
+    ], dtype=np.float32)
+    settings = parse_marker_settings(
+        {"id": 0, "size_mm": 80., "object_to_marker": _matrix()}
+    )
+    frames, images = [], {}
+    for eye, eye_x in (("left", -.03), ("right", .03)):
+        frame = _camera(
+            eye, eye_x, width=1280, height=960, focal=1000., object_z=.0
+        )
+        # Incoming pose deliberately wrong; stereo tag detector must correct.
+        frames.append(frame)
+        world_corners = board_corners @ rotation.T + [0., 0., .6]
+        camera_xyz = world_corners - [eye_x, 0., 0.]
+        target_pixels = np.column_stack((
+            1000. * camera_xyz[:, 0] / camera_xyz[:, 2] + 640.,
+            -1000. * camera_xyz[:, 1] / camera_xyz[:, 2] + 480.,
+        )).astype(np.float32)
+        rendered = cv2.warpPerspective(
+            target, cv2.getPerspectiveTransform(source_corners, target_pixels),
+            (1280, 960), borderValue=255,
+        )
+        images[frame["file"]] = _jpeg(rendered)
+
+    tracked, status = track_stereo_marker(frames, images, settings)
+    assert status["status"] == "STEREO_MARKER_TRACKED_REVIEW", status
+    assert status["geometry_verified"] is False
+    observed_pose = np.asarray(tracked[0]["object_to_stage"])
+    assert np.linalg.norm(observed_pose[:3, 3] - [0., 0., .6]) < .02
+
+    preview = provisional_stereo_points(
+        tracked[0], tracked[1],
+        images[tracked[0]["file"]], images[tracked[1]["file"]],
+    )
+    assert preview["status"] == "EXPERIMENTAL_STEREO_POINTS", preview
+    assert preview["point_count"] >= 60
+    assert preview["certified"] is False
+    assert preview["geometry_changed"] is False
+    local_points = np.asarray(preview["xyz_mm"]).reshape(-1, 3)
+    assert np.median(np.abs(local_points[:, 2])) < 25.
+    assert np.max(np.abs(local_points)) < 400
