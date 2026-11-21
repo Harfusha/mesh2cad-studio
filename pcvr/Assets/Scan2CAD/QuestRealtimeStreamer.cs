@@ -355,17 +355,23 @@ namespace Scan2CAD.PCVR
                 preview.xyz_mm == null || preview.xyz_mm.Length % 3 != 0) return;
             var values = preview.xyz_mm;
             if (values.Length / 3 != preview.point_count || values.Length > 3 * 2000) return;
-            // 2 mm display voxels avoid repeatedly drawing identical stereo samples.
-            for (int i = 0; i < values.Length; i += 3)
+            // Match server-side floor-based 2 mm voxels. Stop recording
+            // occupied cells when the display budget is full: the old code
+            // kept growing the HashSet even after points were capped, causing
+            // session-long memory growth for moving textured objects.
+            for (int i = 0; i < values.Length && points.Count < maxDisplayedPoints; i += 3)
             {
                 var p = new Vector3(values[i], values[i + 1], values[i + 2]) * 0.001f;
                 if (float.IsNaN(p.x) || float.IsNaN(p.y) || float.IsNaN(p.z) ||
-                    float.IsInfinity(p.x) || float.IsInfinity(p.y) || float.IsInfinity(p.z)) continue;
+                    float.IsInfinity(p.x) || float.IsInfinity(p.y) || float.IsInfinity(p.z))
+                    continue;
+                if (Mathf.Abs(p.x) > .4f || Mathf.Abs(p.y) > .4f || Mathf.Abs(p.z) > .4f)
+                    continue;
                 var cell = new Vector3Int(
-                    Mathf.RoundToInt(p.x / 0.002f),
-                    Mathf.RoundToInt(p.y / 0.002f),
-                    Mathf.RoundToInt(p.z / 0.002f));
-                if (occupiedCells.Add(cell) && points.Count < maxDisplayedPoints)
+                    Mathf.FloorToInt(p.x / 0.002f),
+                    Mathf.FloorToInt(p.y / 0.002f),
+                    Mathf.FloorToInt(p.z / 0.002f));
+                if (occupiedCells.Add(cell))
                     points.Add(p);
             }
             if (points.Count == 0) return;
