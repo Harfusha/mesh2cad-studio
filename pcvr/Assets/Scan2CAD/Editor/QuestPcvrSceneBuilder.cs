@@ -230,6 +230,18 @@ namespace Scan2CAD.EditorTools
             panelRect.sizeDelta = rect.sizeDelta;
             panel.GetComponent<Image>().color = new Color(.025f, .045f, .07f, .82f);
 
+            // Default mode: only a small, high-offset translucent status
+            // strip is visible. The full tool cockpit is opened on demand
+            // so it does not obscure the physical object in passthrough.
+            var compactPanel = new GameObject(
+                "Compact passthrough HUD", typeof(RectTransform), typeof(Image));
+            compactPanel.transform.SetParent(canvasObject.transform, false);
+            var compactRect = compactPanel.GetComponent<RectTransform>();
+            compactRect.sizeDelta = new Vector2(520, 165);
+            compactRect.anchoredPosition = new Vector2(150, 320);
+            compactPanel.GetComponent<Image>().color =
+                new Color(.025f, .045f, .07f, .72f);
+
             var laser = new GameObject("Quest right-controller UI ray");
             var rayLine = laser.AddComponent<LineRenderer>();
             rayLine.useWorldSpace = true;
@@ -252,7 +264,13 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "sourceOverlay", overlay);
             Assign(hud, "session", bootstrap);
             Assign(hud, "panel", panel);
+            Assign(hud, "compactPanel", compactPanel);
+            Assign(hud, "compactStatus", Text(
+                compactPanel.transform, "Compact status", 17,
+                -72, 0, 360, 130, Color.white));
             Assign(hud, "hudPointer", pointer);
+            Button(compactPanel.transform, "Tools", 180, 0,
+                new Color(.12f, .32f, .39f), hud.ToggleCompact);
             Assign(hud, "title", Text(panel.transform, "Title", 28, 0, 351, 820, 55, Color.white));
             Assign(hud, "workspaceLabel", Text(panel.transform, "Project / mode", 17, 0, 293, 842, 75,
                 new Color(.73f, .87f, .95f)));
@@ -264,6 +282,8 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "advice", Text(panel.transform, "Instructions", 14, 0, 54, 830, 90,
                 new Color(.85f, .9f, .95f)));
 
+            Button(panel.transform, "Minimize", 342, 422,
+                new Color(.15f, .26f, .34f), hud.ToggleCompact);
             Button(panel.transform, "Prev model", -283, -20, new Color(.11f, .24f, .4f),
                 workspace.PreviousModel);
             Button(panel.transform, "Next model", 0, -20, new Color(.11f, .24f, .4f),
