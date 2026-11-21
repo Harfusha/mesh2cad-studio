@@ -357,3 +357,48 @@ def test_known_camera_epipolar_geometry_handles_toed_in_stereo_rig():
     assert not _epipolar_consistency(
         left, right, P1, P2, u1, inverted, 1., 1.,
     ).any()
+
+
+def test_opencv_native_exception_fails_closed_in_stereo_preview(monkeypatch):
+    cv2 = pytest.importorskip("cv2")
+    original = cv2.ORB_create
+    def raise_native_error(*args, **kwargs):
+        raise cv2.error("TEST_NATIVE_OPENCV_ERROR")
+    monkeypatch.setattr(cv2, "ORB_create", raise_native_error)
+    try:
+        left, right = _camera("left", -.03), _camera("right", .03)
+        rng = np.random.default_rng(2)
+        image = _jpeg(rng.integers(0, 256, (480, 640), dtype=np.uint8))
+        result = provisional_stereo_points(left, right, image, image)
+        assert result["status"] == "PREVIEW_UNAVAILABLE"
+        assert result["reason"] == "STEREO_NUMERIC_OR_IMAGE_FAILURE"
+        assert result["xyz_mm"] == []
+        assert result["geometry_changed"] is False
+    finally:
+        monkeypatch.setattr(cv2, "ORB_create", original)
+
+
+def test_opencv_native_exception_fails_closed_in_tag_detection(monkeypatch):
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "aruco"):
+        pytest.skip("OpenCV contrib ArUco unavailable")
+    original = cv2.solvePnP
+    def raise_native_error(*args, **kwargs):
+        raise cv2.error("TEST_NATIVE_OPENCV_ERROR")
+    monkeypatch.setattr(cv2, "solvePnP", raise_native_error)
+    try:
+        frames = [
+            _camera("left", -.03, width=1280, height=960, focal=1000.),
+            _camera("right", .03, width=1280, height=960, focal=1000.),
+        ]
+        blobs = {frames[0]["file"]: _draw_apriltag(-.03),
+                 frames[1]["file"]: _draw_apriltag(.03)}
+        settings = parse_marker_settings({
+            "id": 0, "size_mm": 80., "object_to_marker": _matrix(),
+        })
+        unchanged, tracking = track_stereo_marker(frames, blobs, settings)
+        assert unchanged is frames
+        assert tracking["status"] == "TRACKING_LOST"
+        assert tracking["reason"] == "MARKER_NOT_VISIBLE_IN_BOTH_CAMERAS"
+    finally:
+        monkeypatch.setattr(cv2, "solvePnP", original)
