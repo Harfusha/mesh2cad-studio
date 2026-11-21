@@ -620,8 +620,12 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             raise HTTPException(422,detail={'code':str(exc)}) from exc
 
     @app.get('/api/v1/projects/{pid}/assets/{aid}/preview',dependencies=[Depends(auth)])
-    def scan_viewer_preview(pid:str,aid:str,max_points:int=Query(default=2500,ge=100,le=5000),scan_frame:bool=False,mesh_faces:int=Query(default=0,ge=0,le=3000)):
+    def scan_viewer_preview(pid:str,aid:str,max_points:int=Query(default=2500,ge=100,le=5000),scan_frame:bool=False,mesh_faces:int=0):
         """Server-bounded viewer sample; never claims measurement completeness."""
+        # This route is also called directly from Quest overlay/workspace code,
+        # so use an actual integer default instead of a FastAPI Query object.
+        if type(mesh_faces) is not int or not 0 <= mesh_faces <= 3000:
+            raise HTTPException(422,detail={'code':'INVALID_VR_MESH_BUDGET'})
         with store.connect() as c:
             item=store.row(c,'assets',aid,pid)
             cal=c.execute('SELECT scale FROM calibrations WHERE project_id=? AND asset_id=?',(pid,aid)).fetchone()
