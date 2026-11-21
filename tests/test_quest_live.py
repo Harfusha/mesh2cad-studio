@@ -183,3 +183,23 @@ def test_quest_source_overlay_reuses_verified_scan_preview(fixture_client):
     assert doc["point_count"] == 120
     assert len(doc["xyz_mm"]) == doc["point_count"] * 3
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
+
+
+def test_static_live_mode_refuses_target_motion(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json({
+            **start(aid), "motion_mode": "STATIC",
+        })
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json(pair(0))
+        assert ws.receive_json()["type"] == "feedback"
+        moved = pair(1)
+        for frame in moved["frames"]:
+            frame["object_to_stage"][3] = 0.08
+        ws.send_json(moved)
+        feedback = ws.receive_json()
+        assert feedback["type"] == "error"
+        assert feedback["code"] == "QUEST_STATIC_OBJECT_MOVED"
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
