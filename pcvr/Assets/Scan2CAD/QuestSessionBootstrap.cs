@@ -9,6 +9,7 @@ namespace Scan2CAD.PCVR
     {
         [SerializeField] private QuestCaptureBridge capture;
         [SerializeField] private QuestRealtimeStreamer realtime;
+        [SerializeField] private QuestVrWorkspace workspace;
         [SerializeField] private QuestSourceScanOverlay sourceOverlay;
         [SerializeField] private bool autoStart = true;
         public string LastStatus { get; private set; } = "Not initialized";
@@ -30,8 +31,13 @@ namespace Scan2CAD.PCVR
             }
             capture.Configure(pid, aid, revision, token);
             LastStatus = "Session configured";
-            if (sourceOverlay != null) sourceOverlay.LoadOriginalScan();
-            realtime.StartRealtime();
+            if (workspace == null)
+            {
+                // Legacy capture-only mode. VR workspace starts in inspection
+                // and must not begin camera recording behind the user's back.
+                if (sourceOverlay != null) sourceOverlay.LoadOriginalScan();
+                realtime.StartRealtime();
+            }
         }
 
         public void Finish() => realtime?.FinishRealtime();
