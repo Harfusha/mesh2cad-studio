@@ -21,6 +21,9 @@ namespace Scan2CAD.PCVR
         [SerializeField] private Transform guidanceMarker;
         [SerializeField] private Material experimentalPointMaterial;
         [SerializeField, Range(0.25f, 3.0f)] private float captureIntervalSeconds = 0.65f;
+        // Off by default: continuously capturing a rotating part without a real
+        // object tracker would invent incorrect object-to-stage transforms.
+        [SerializeField] private bool enableAutomaticCaptureForStaticOrTrackedPart = false;
         [SerializeField, Range(1000, 40000)] private int maxDisplayedPoints = 16000;
 
         [Serializable] private sealed class Start
@@ -111,13 +114,20 @@ namespace Scan2CAD.PCVR
                 connected = true;
                 bridge.StereoPairCaptured += OnStereoCaptured;
                 LastStatus = "Realtime capture connected";
-                loop = StartCoroutine(CaptureLoop());
+                if (enableAutomaticCaptureForStaticOrTrackedPart)
+                    loop = StartCoroutine(CaptureLoop());
             }
             catch (Exception exc)
             {
                 LastStatus = "Realtime connection failed: " + exc.GetType().Name;
                 await CloseSocket();
             }
+        }
+
+        public void CaptureKeyframe()
+        {
+            if (connected && !pending && bridge != null)
+                bridge.CaptureStereoPair();
         }
 
         private IEnumerator CaptureLoop()
