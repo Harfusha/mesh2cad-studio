@@ -103,6 +103,26 @@ def register_quest_workspace_routes(
     app, store: Store, auth: Callable,
     scan_preview: Callable, candidate_preview: Callable,
 ) -> None:
+    navigator = APIRouter(prefix="/api/v1/quest", dependencies=[Depends(auth)])
+
+    @navigator.get("/projects")
+    def vr_projects() -> dict:
+        # A bounded project chooser. VR does not need to deserialize every
+        # event, workflow payload, original asset or absolute path at startup.
+        with store.connect() as c:
+            projects = c.execute(
+                "SELECT id,name,revision FROM projects "
+                "ORDER BY created_at DESC,id DESC LIMIT 128"
+            ).fetchall()
+        return {
+            "schema": "scan2cad.vr.projects.v1",
+            "projects": [
+                {"id": r["id"], "name": r["name"][:120],
+                 "revision": r["revision"]} for r in projects
+            ],
+            "truncated": len(projects) == 128,
+        }
+
     router = APIRouter(
         prefix="/api/v1/projects/{pid}/quest/workspace",
         dependencies=[Depends(auth)],
@@ -202,4 +222,5 @@ def register_quest_workspace_routes(
         except ValueError as exc:
             raise HTTPException(422, detail={"code": str(exc)}) from exc
 
+    app.include_router(navigator)
     app.include_router(router)
