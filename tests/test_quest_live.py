@@ -34,7 +34,7 @@ def project(client):
 def start(asset, revision=1):
     return {
         "type": "start", "expected_revision": revision,
-        "scan_asset_id": asset, "motion_mode": "OBJECT_POSE_PER_FRAME",
+        "scan_asset_id": asset, "motion_mode": "MANUAL_KEYFRAME",
         "timestamp_source": "SENSOR",
     }
 
@@ -209,7 +209,7 @@ def test_live_moving_mode_requires_real_marker_configuration(fixture_client):
     client, _ = fixture_client
     pid, aid = project(client)
     with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
-        ws.send_json(start(aid, revision=1))
+        ws.send_json({**start(aid, revision=1), "motion_mode": "OBJECT_POSE_PER_FRAME"})
         result = ws.receive_json()
         assert result["type"] == "error"
         assert result["code"] == "QUEST_MOVING_OBJECT_TRACKER_REQUIRED"
