@@ -197,3 +197,34 @@ Synthetic verification commands with optional OpenCV contrib installed:
     pytest -q tests/test_quest_dense_preview.py tests/test_quest_fusion.py tests/test_quest_geometry.py tests/test_quest_live.py
 
 **Important:** stereo depth assumes no camera lens distortion until verified calibration data are available. There is no trusted object/background segmentation, true surface meshing or automatic geometric gap closure. The cloud may include unverified background pixels and must be physically registered and measured before CAD acceptance. Full native advanced CAD editor functionality and actual Quest 3 / Meta Link testing are still outstanding.
+
+## Safety and robustness corrections (2026-11-21)
+
+- The headset project picker returns **at most 128** entries. `truncated`
+  is true only when there is a 129th project, not merely 128 projects.
+- Switching projects in inspection mode is blocked when offline stereo
+  photographs remain queued, the ZIP is uploading, or a WebSocket session is
+  active. The selected project label changes only after the capture bridge
+  accepts the switch.
+- Model preview responses are validated for identity, expected model type,
+  unchanged geometry, explicit review status, non-null arrays and bounded
+  counts. Invalid or incomplete responses cannot leave stale geometry from
+  another selected project visible.
+- Offline photos are **retained** until the server confirms the expected
+  workflow ID, revision increment, complete image count, and review-required
+  status. Network ambiguity still needs manual reconciliation; this is not
+  crash-safe offline persistence.
+- Unity's live 2mm display voxel set stops growing when its point limit is
+  reached. All three axes use floor-based voxels, matching Python and avoiding
+  an unbounded auxiliary `HashSet`.
+- Deterministic multiview voxel-fusion tie-breaking now handles 32-bit hash
+  collisions independently of camera order.
+- When a tracked physical object is lost, switching between inspection and
+  capture modes cannot accidentally reactivate an outdated 1:1 overlay.
+- The camera timestamp conversion uses UTC epoch ticks compatible with
+  Unity's supported C# compatibility profiles.
+
+These safeguards are committed, but the branch remains a **Draft PR**.
+Live Quest 3 camera/image-origin verification, Unity compilation, full
+desktop CAD feature parity and independent measurement accuracy remain
+unverified and therefore cannot be called complete.
