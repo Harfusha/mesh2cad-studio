@@ -99,6 +99,7 @@ namespace Scan2CAD.PCVR
         private string currentPreviewId = "";
         private string status = "Connecting to local Scan2CAD...";
         private float cancelArmedUntil;
+        private string cancelArmedWorkflow;
         private float acceptArmedUntil;
         private string acceptArmedWorkflow;
 
@@ -499,6 +500,8 @@ namespace Scan2CAD.PCVR
         {
             if (catalog?.workflows == null || catalog.workflows.Length == 0) return;
             selectedWorkflowIndex = (selectedWorkflowIndex + 1) % catalog.workflows.Length;
+            cancelArmedWorkflow = null;
+            cancelArmedUntil = 0;
         }
 
         public void AcceptReviewedObservations()
@@ -596,12 +599,19 @@ namespace Scan2CAD.PCVR
         public void ResumeSelectedWorkflow() => ChangeWorkflow("resume");
         public void CancelSelectedWorkflow()
         {
-            if (Time.unscaledTime > cancelArmedUntil)
+            if (!IsInspectionMode || catalog?.workflows == null ||
+                catalog.workflows.Length == 0 || busy) return;
+            string id = catalog.workflows[Mathf.Clamp(
+                selectedWorkflowIndex, 0, catalog.workflows.Length - 1)].workflow_id;
+            if (cancelArmedWorkflow != id || cancelArmedUntil <= 0 ||
+                Time.unscaledTime > cancelArmedUntil)
             {
+                cancelArmedWorkflow = id;
                 cancelArmedUntil = Time.unscaledTime + 8f;
-                status = "Press CANCEL again within eight seconds to confirm.";
+                status = "Press CANCEL again within eight seconds to stop " + id + ".";
                 return;
             }
+            cancelArmedWorkflow = null;
             cancelArmedUntil = 0;
             ChangeWorkflow("cancel");
         }
