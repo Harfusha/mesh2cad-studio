@@ -8,6 +8,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Meta.XR;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -87,13 +88,8 @@ namespace Scan2CAD.PCVR
 
         // Do not store a bearer token in a scene, prefab or PlayerPrefs.
         // Call after starting the existing loopback Scan2CAD server.
-        public void Configure(string project, string asset, int revision, string token = null)
+        public void ConfigureConnection(string token = null)
         {
-            if (revision < 0 || string.IsNullOrEmpty(project) || string.IsNullOrEmpty(asset))
-                throw new ArgumentException("Project, scan asset and revision are required.");
-            projectId = project;
-            scanAssetId = asset;
-            expectedRevision = revision;
             bearerToken = token ?? Environment.GetEnvironmentVariable("SCAN2CAD_SESSION_TOKEN");
             string server = Environment.GetEnvironmentVariable("SCAN2CAD_PCVR_SERVER");
             if (!string.IsNullOrWhiteSpace(server))
@@ -101,13 +97,56 @@ namespace Scan2CAD.PCVR
                 if (!Uri.TryCreate(server, UriKind.Absolute, out var uri) ||
                     uri.Scheme != "http" ||
                     (uri.Host != "127.0.0.1" && uri.Host != "localhost") ||
-                    uri.AbsolutePath != "/")
-                    throw new InvalidOperationException("SCAN2CAD_PCVR_SERVER must be http://127.0.0.1:PORT");
+                    uri.AbsolutePath != "/" || !string.IsNullOrEmpty(uri.Query) ||
+                    !string.IsNullOrEmpty(uri.Fragment) ||
+                    !string.IsNullOrEmpty(uri.UserInfo))
+                    throw new InvalidOperationException(
+                        "SCAN2CAD_PCVR_SERVER must be http://127.0.0.1:PORT");
                 backend = uri.GetLeftPart(UriPartial.Authority);
             }
+            if (string.IsNullOrEmpty(bearerToken) || bearerToken.Length < 32)
+                throw new InvalidOperationException("SCAN2CAD_SESSION_TOKEN must contain 32+ characters");
+            LastStatus = "Connected to local Scan2CAD server configuration";
+        }
+
+        public void SelectProject(string project, int revision)
+        {
+            if (!Regex.IsMatch(project ?? "", @"^project-[0-9a-f]{24}$") || revision < 0)
+                throw new ArgumentException("Invalid project selection or revision");
             if (string.IsNullOrEmpty(bearerToken))
-                throw new InvalidOperationException("SCAN2CAD_SESSION_TOKEN is not set.");
-            LastStatus = "Ready for stereopair capture";
+                throw new InvalidOperationException("Configure connection before selecting a project");
+            projectId = project;
+            scanAssetId = null;
+            expectedRevision = revision;
+            lastCapturedLeftTimestampUs = 0;
+            lastCapturedRightTimestampUs = 0;
+            frames.Clear();
+            images.Clear();
+            LastStatus = "Project selected; choose a calibrated source to scan";
+        }
+
+        public void SelectCaptureSource(string asset, int revision)
+        {
+            if (string.IsNullOrEmpty(projectId) ||
+                !Regex.IsMatch(asset ?? "", @"^asset-[0-9a-f]{24}$") ||
+                revision < 0)
+                throw new ArgumentException("Invalid capture source or project");
+            if (uploading || StereoPairCaptured != null)
+                throw new InvalidOperationException("Finish active capture before changing source");
+            scanAssetId = asset;
+            expectedRevision = revision;
+            frames.Clear();
+            images.Clear();
+            lastCapturedLeftTimestampUs = 0;
+            lastCapturedRightTimestampUs = 0;
+            LastStatus = "Capture source selected";
+        }
+
+        public void Configure(string project, string asset, int revision, string token = null)
+        {
+            ConfigureConnection(token);
+            SelectProject(project, revision);
+            SelectCaptureSource(asset, revision);
         }
 
         // Bind this action to a VR button or hand interaction in Unity.
