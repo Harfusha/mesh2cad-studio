@@ -53,6 +53,11 @@ namespace Scan2CAD.PCVR
             // Controllers are available even when UI ray interaction isn't configured.
             if (workspace == null || !workspace.IsInspectionMode)
             {
+                // Exactly ONE component owns controller buttons in capture
+                // mode. AlignmentControls only manipulates the transform.
+                // Without this guard A could encode two pairs in one frame.
+                if (OVRInput.GetDown(OVRInput.Button.One)) CaptureKeyframe();
+                if (OVRInput.GetDown(OVRInput.Button.Two)) UploadOffline();
                 if (OVRInput.GetDown(OVRInput.Button.Three)) StartLive();
                 if (OVRInput.GetDown(OVRInput.Button.Four)) FinishLive();
             }
@@ -97,8 +102,8 @@ namespace Scan2CAD.PCVR
                     ? "X/Y: previous/next model | Right stick: rotate | Left: move\n" +
                       "Grip: move/two-hand scale | Triggers: zoom | Click stick: reset\n" +
                       "Right-stick click: capture mode | Menu: hide interface"
-                    : "A: Capture stereo pair | X: Start live | Y: Finish\n" +
-                      "Sticks: align to real part | Right-stick click: inspect\n" +
+                    : "A: Capture stereo pair | B: Upload offline photos\n" +
+                      "X: Start live | Y: Finish | Right-stick click: inspect\n" +
                       "Stereo observations are NOT verified CAD geometry.";
                 if (capture != null && !string.IsNullOrEmpty(capture.LastStatus) &&
                     !capture.LastStatus.StartsWith("Captured"))
@@ -115,7 +120,17 @@ namespace Scan2CAD.PCVR
         public void CaptureKeyframe()
         {
             if (workspace != null && workspace.IsInspectionMode) return;
-            realtime?.CaptureKeyframe();
+            if (realtime != null && realtime.IsConnected)
+                realtime.CaptureKeyframe();
+            else if (realtime == null || !realtime.IsSessionActive)
+                capture?.CaptureStereoPair();
+        }
+
+        public void UploadOffline()
+        {
+            if (workspace != null && workspace.IsInspectionMode) return;
+            if (realtime != null && realtime.IsSessionActive) return;
+            capture?.UploadCapturedSession();
         }
 
         public void FinishLive() => realtime?.FinishRealtime();
