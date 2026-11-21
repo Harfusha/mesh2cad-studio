@@ -47,6 +47,13 @@ namespace Scan2CAD.PCVR
             public ProposalItem[] proposals;
             public WorkflowItem[] workflows;
         }
+        [Serializable] private sealed class AnalysisRequest
+        {
+            public int expected_revision;
+            public string asset_id;
+            public string family = "GENERAL_ARBITRARY";
+        }
+
         [Serializable] private sealed class Preview
         {
             public string schema, status, model_type, model_id, frame_id, units;
@@ -356,9 +363,11 @@ namespace Scan2CAD.PCVR
                 status = "Select a physically calibrated source scan for CAD analysis.";
                 return;
             }
-            string body = "{\\\"expected_revision\\\":" + catalog.revision +
-                ",\\\"asset_id\\\":\\\"" + source.asset_id +
-                "\\",\\\"family\\\":\\\"GENERAL_ARBITRARY\\\"}";
+            string body = JsonUtility.ToJson(new AnalysisRequest
+            {
+                expected_revision = catalog.revision,
+                asset_id = source.asset_id,
+            });
             status = "Analyzing selected source; output remains a review-only proposal.";
             StartCoroutine(Post(
                 "/api/v1/projects/" + Uri.EscapeDataString(bridge.ProjectId) + "/analyze",
