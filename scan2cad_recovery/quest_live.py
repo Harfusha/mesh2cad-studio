@@ -127,7 +127,7 @@ def _stereo_rig_quality(pair: list[dict]) -> dict:
     }
 
 
-def _merge_review_stereo(sparse: dict, dense: dict, *, limit: int = 2400) -> dict:
+def _merge_review_stereo(sparse: dict, dense: dict, *, limit: int = 1800) -> dict:
     """Merge bounded unverified stereo evidence; never infer a continuous face."""
     if (sparse.get("status") != "EXPERIMENTAL_STEREO_POINTS" or
             dense.get("status") != "EXPERIMENTAL_DENSE_STEREO_POINTS"):
