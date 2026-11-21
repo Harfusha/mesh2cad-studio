@@ -152,6 +152,8 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
     # Quest Link runs on the same host. Reuse existing bearer auth and Host/Origin guard.
     from .quest_capture_api import register_quest_capture_routes
     register_quest_capture_routes(app, store, auth)
+    from .quest_live import register_quest_live_routes
+    register_quest_live_routes(app, store, token)
 
     @app.exception_handler(RequestValidationError)
     async def request_invalid(_,exc):
