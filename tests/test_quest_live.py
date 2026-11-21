@@ -155,3 +155,31 @@ def test_live_capture_prevents_wrong_project_revision(fixture_client):
         assert response["type"] == "error"
         assert response["code"] == "PROJECT_REVISION_CONFLICT"
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+
+
+def test_quest_source_overlay_reuses_verified_scan_preview(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    url = f"/api/v1/projects/{pid}/quest/source-preview?asset_id={aid}&max_points=120"
+    missing_scale = client.get(url)
+    assert missing_scale.status_code == 200, missing_scale.text
+    assert missing_scale.json()["status"] == "SCALE_REQUIRED"
+    assert missing_scale.json()["xyz_mm"] == []
+
+    calibration = client.post(
+        f"/api/v1/projects/{pid}/calibrate",
+        json={"expected_revision": 1, "asset_id": aid,
+              "scale_mm_per_source_unit": 1.0,
+              "reference_id": "measured-physical-caliper",
+              "user_confirmed": True},
+    )
+    assert calibration.status_code == 200, calibration.text
+    overlay = client.get(url)
+    assert overlay.status_code == 200, overlay.text
+    doc = overlay.json()
+    assert doc["status"] == "PREVIEW_ONLY"
+    assert doc["units"] == "mm"
+    assert doc["metrology_certified"] is False
+    assert doc["point_count"] == 120
+    assert len(doc["xyz_mm"]) == doc["point_count"] * 3
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
