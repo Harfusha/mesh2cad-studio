@@ -1,0 +1,301 @@
+// Live PCVR: Unity capture -> authenticated loopback WebSocket -> Scan2CAD.
+// Feedback is advisory. Point data is an unverified preview, not original scan.
+// Requires a PC Unity project running with Meta Horizon Link + MRUK.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.WebSockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Scan2CAD.PCVR
+{
+    public sealed class QuestRealtimeStreamer : MonoBehaviour
+    {
+        [SerializeField] private QuestCaptureBridge bridge;
+        [SerializeField] private Transform alignedObject;
+        [SerializeField] private Transform guidanceMarker;
+        [SerializeField] private Material experimentalPointMaterial;
+        [SerializeField, Range(0.25f, 3.0f)] private float captureIntervalSeconds = 0.65f;
+        [SerializeField, Range(1000, 40000)] private int maxDisplayedPoints = 16000;
+
+        [Serializable] private sealed class Start
+        {
+            public string type = "start";
+            public string scan_asset_id;
+            public int expected_revision;
+            public string motion_mode = "OBJECT_POSE_PER_FRAME";
+            public string timestamp_source = "SENSOR";
+        }
+
+        [Serializable] private sealed class Hint
+        {
+            public string status;
+            public float yaw_deg;
+            public float pitch_deg;
+            public bool coverage_verified;
+        }
+
+        [Serializable] private sealed class Preview
+        {
+            public string status;
+            public int point_count;
+            public string coordinate_frame;
+            public float[] xyz_mm;
+            public bool certified;
+        }
+
+        [Serializable] private sealed class Feedback
+        {
+            public string type;
+            public string status;
+            public string code;
+            public int revision, pair_count;
+            public string committed_workflow_id;
+            public Hint next_view;
+            public Preview stereo_preview;
+        }
+
+        private ClientWebSocket socket;
+        private CancellationTokenSource cancellation;
+        private Coroutine loop;
+        private bool pending;
+        private bool connected;
+        private SynchronizationContext unityContext;
+        private readonly List<Vector3> points = new List<Vector3>();
+        private readonly HashSet<Vector3Int> occupiedCells = new HashSet<Vector3Int>();
+        private Mesh cloudMesh;
+        private MeshFilter meshFilter;
+        public string LastStatus { get; private set; } = "Realtime disconnected";
+        public int LivePoints => points.Count;
+        public bool IsConnected => connected;
+
+        private void Awake() => unityContext = SynchronizationContext.Current;
+
+        public async void StartRealtime()
+        {
+            if (connected || socket != null || bridge == null || alignedObject == null)
+                return;
+            if (string.IsNullOrEmpty(bridge.BearerToken) || string.IsNullOrEmpty(bridge.ProjectId))
+            {
+                LastStatus = "Configure the Scan2CAD project and token first";
+                return;
+            }
+            try
+            {
+                cancellation = new CancellationTokenSource();
+                socket = new ClientWebSocket();
+                socket.Options.SetRequestHeader("Authorization", "Bearer " + bridge.BearerToken);
+                var baseUri = new Uri(bridge.LoopbackBackend);
+                if (baseUri.Host != "localhost" && baseUri.Host != "127.0.0.1")
+                    throw new InvalidOperationException("PCVR requires a local Scan2CAD server");
+                var socketUri = new UriBuilder(baseUri)
+                {
+                    Scheme = "ws",
+                    Path = "/api/v1/projects/" + Uri.EscapeDataString(bridge.ProjectId) + "/quest/live",
+                    Query = ""
+                }.Uri;
+                await socket.ConnectAsync(socketUri, cancellation.Token);
+                await SendText(JsonUtility.ToJson(new Start
+                {
+                    scan_asset_id = bridge.ScanAssetId,
+                    expected_revision = bridge.CurrentRevision
+                }));
+                var reply = JsonUtility.FromJson<Feedback>(await ReadText());
+                if (reply.type != "ready")
+                    throw new InvalidOperationException("Server did not accept the capture session");
+                connected = true;
+                bridge.StereoPairCaptured += OnStereoCaptured;
+                LastStatus = "Realtime capture connected";
+                loop = StartCoroutine(CaptureLoop());
+            }
+            catch (Exception exc)
+            {
+                LastStatus = "Realtime connection failed: " + exc.GetType().Name;
+                await CloseSocket();
+            }
+        }
+
+        private IEnumerator CaptureLoop()
+        {
+            while (connected)
+            {
+                if (!pending) bridge.CaptureStereoPair();
+                yield return new WaitForSecondsRealtime(captureIntervalSeconds);
+            }
+        }
+
+        private void OnStereoCaptured(
+            QuestCaptureBridge.Frame left, byte[] leftImage,
+            QuestCaptureBridge.Frame right, byte[] rightImage)
+        {
+            if (pending || !connected) return;
+            pending = true;
+            _ = SendStereoPair(left, leftImage, right, rightImage);
+        }
+
+        private async Task SendStereoPair(
+            QuestCaptureBridge.Frame left, byte[] leftImage,
+            QuestCaptureBridge.Frame right, byte[] rightImage)
+        {
+            try
+            {
+                string payload = "{\"type\":\"pair\",\"frames\":[" +
+                    FrameJson(left, leftImage) + "," + FrameJson(right, rightImage) + "]}";
+                if (Encoding.UTF8.GetByteCount(payload) > 2 * 1024 * 1024)
+                    throw new InvalidOperationException("Stereo pair too large");
+                await SendText(payload);
+                var response = JsonUtility.FromJson<Feedback>(await ReadText());
+                if (response.type != "feedback")
+                    throw new InvalidOperationException(response.code ?? "Unexpected feedback");
+                bridge.SetRealtimeRevision(response.revision);
+                LastStatus = "Realtime: " + response.pair_count + " pairs; " + response.status;
+                DisplayAdvisoryPreview(response.stereo_preview);
+                DisplayNextView(response.next_view);
+            }
+            catch (Exception exc)
+            {
+                LastStatus = "Realtime transport stopped: " + exc.GetType().Name;
+                StopRealtime();
+            }
+            finally { pending = false; }
+        }
+
+        private static string FrameJson(QuestCaptureBridge.Frame frame, byte[] jpeg)
+        {
+            string encoded = Convert.ToBase64String(jpeg);
+            string raw = JsonUtility.ToJson(frame);
+            return raw.Substring(0, raw.Length - 1) +
+                ",\"image_base64\":\"" + encoded + "\"}";
+        }
+
+        private async Task SendText(string message)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(message);
+            await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true,
+                cancellation.Token);
+        }
+
+        private async Task<string> ReadText()
+        {
+            using (var stream = new MemoryStream())
+            {
+                byte[] chunk = new byte[8192];
+                while (true)
+                {
+                    var result = await socket.ReceiveAsync(new ArraySegment<byte>(chunk), cancellation.Token);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                        throw new IOException("Server closed the capture stream");
+                    if (result.MessageType != WebSocketMessageType.Text)
+                        throw new IOException("Unexpected binary reply");
+                    stream.Write(chunk, 0, result.Count);
+                    if (stream.Length > 3 * 1024 * 1024)
+                        throw new IOException("Capture reply too large");
+                    if (result.EndOfMessage)
+                        return Encoding.UTF8.GetString(stream.ToArray());
+                }
+            }
+        }
+
+        private void DisplayNextView(Hint hint)
+        {
+            if (hint == null || hint.status != "VIEW_DIVERSITY_SUGGESTION" ||
+                guidanceMarker == null) return;
+            var ray = Quaternion.Euler(-hint.pitch_deg, hint.yaw_deg, 0) * Vector3.forward;
+            guidanceMarker.position = alignedObject.TransformPoint(ray * 0.45f);
+            guidanceMarker.LookAt(alignedObject.position);
+            guidanceMarker.gameObject.SetActive(true);
+        }
+
+        private void DisplayAdvisoryPreview(Preview preview)
+        {
+            if (preview == null || preview.status != "EXPERIMENTAL_STEREO_POINTS" ||
+                preview.certified || preview.coordinate_frame != "UNITY_OBJECT_LOCAL_MM" ||
+                preview.xyz_mm == null || preview.xyz_mm.Length % 3 != 0) return;
+            var values = preview.xyz_mm;
+            if (values.Length / 3 != preview.point_count || values.Length > 3 * 2000) return;
+            // 2 mm display voxels avoid repeatedly drawing identical stereo samples.
+            for (int i = 0; i < values.Length; i += 3)
+            {
+                var p = new Vector3(values[i], values[i + 1], values[i + 2]) * 0.001f;
+                if (!float.IsFinite(p.x) || !float.IsFinite(p.y) || !float.IsFinite(p.z)) continue;
+                var cell = new Vector3Int(
+                    Mathf.RoundToInt(p.x / 0.002f),
+                    Mathf.RoundToInt(p.y / 0.002f),
+                    Mathf.RoundToInt(p.z / 0.002f));
+                if (occupiedCells.Add(cell) && points.Count < maxDisplayedPoints)
+                    points.Add(p);
+            }
+            if (points.Count == 0) return;
+            if (meshFilter == null)
+            {
+                var node = new GameObject("Quest unverified stereo preview");
+                node.transform.SetParent(alignedObject, false);
+                meshFilter = node.AddComponent<MeshFilter>();
+                var renderer = node.AddComponent<MeshRenderer>();
+                if (experimentalPointMaterial != null)
+                    renderer.sharedMaterial = experimentalPointMaterial;
+                cloudMesh = new Mesh { indexFormat = IndexFormat.UInt32, name = "Quest realtime preview" };
+                meshFilter.sharedMesh = cloudMesh;
+            }
+            cloudMesh.Clear();
+            cloudMesh.SetVertices(points);
+            var indices = new int[points.Count];
+            for (int i = 0; i < indices.Length; i++) indices[i] = i;
+            cloudMesh.SetIndices(indices, MeshTopology.Points, 0);
+        }
+
+        public async void FinishRealtime()
+        {
+            if (!connected || pending) return;
+            pending = true;
+            try
+            {
+                if (loop != null) StopCoroutine(loop);
+                await SendText("{\"type\":\"finish\"}");
+                var reply = JsonUtility.FromJson<Feedback>(await ReadText());
+                if (reply.type == "finished")
+                {
+                    bridge.SetRealtimeRevision(reply.revision);
+                    LastStatus = "Live frames persisted for review";
+                }
+                else LastStatus = "Unable to finalize capture";
+            }
+            catch (Exception exc) { LastStatus = "Capture finish failed: " + exc.GetType().Name; }
+            finally
+            {
+                pending = false;
+                StopRealtime();
+            }
+        }
+
+        public void StopRealtime()
+        {
+            connected = false;
+            if (bridge != null) bridge.StereoPairCaptured -= OnStereoCaptured;
+            if (loop != null) { StopCoroutine(loop); loop = null; }
+            if (cancellation != null) cancellation.Cancel();
+            _ = CloseSocket();
+        }
+
+        private async Task CloseSocket()
+        {
+            try { if (socket != null) socket.Dispose(); }
+            catch (ObjectDisposedException) { }
+            socket = null;
+            if (cancellation != null) cancellation.Dispose();
+            cancellation = null;
+            await Task.CompletedTask;
+        }
+
+        private void OnDestroy()
+        {
+            StopRealtime();
+            if (cloudMesh != null) Destroy(cloudMesh);
+        }
+    }
+}
