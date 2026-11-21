@@ -149,6 +149,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
         provisional_points: list[float] = []
         pair_count = 0
         static_object_pose = None
+        last_accepted_timestamp_us = {"left": 0, "right": 0}
         revision = None
         asset = None
         mode = None
@@ -206,6 +207,9 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                 if pair_count >= MAX_SESSION_PAIRS:
                     raise CaptureError("QUEST_LIVE_SESSION_PAIR_LIMIT")
                 pair, pair_blobs = _validate_pair(message, asset, mode, timestamp_source)
+                for frame in pair:
+                    if frame["timestamp_us"] <= last_accepted_timestamp_us[frame["eye"]]:
+                        raise CaptureError("QUEST_STEREO_FRAME_REPLAYED")
                 if mode == "STATIC":
                     current = np.asarray(pair[0]["object_to_stage"], dtype=np.float64)
                     same_pair = np.asarray(pair[1]["object_to_stage"], dtype=np.float64)
@@ -232,6 +236,8 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                             "geometry_changed": False, "cad_export_allowed": False,
                         })
                         continue
+                for frame in pair:
+                    last_accepted_timestamp_us[frame["eye"]] = frame["timestamp_us"]
                 frames.extend(pair)
                 blobs.update(pair_blobs)
                 recent.extend(pair)
@@ -270,7 +276,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                     "geometry_changed": False, "cad_export_allowed": False,
                 })
         except WebSocketDisconnect:
-            # Already committed batches survive; uncommitted in-memory frames do not.
+            # The finalizer persists any accepted but unflushed stereo pairs.
             return
         except (CaptureError, Conflict, Corrupt, KeyError, ValueError,
                 asyncio.TimeoutError, zipfile.BadZipFile) as exc:
