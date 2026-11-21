@@ -1,0 +1,146 @@
+"""Source-only PCVR contracts. Does NOT replace actual Unity compilation.
+
+Fast dependency-free checks run with the normal Python CI and catch accidental
+scene builder/UI drift, malformed C# source and security regressions. Device and
+SDK symbol availability still require Unity + Quest hardware.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[1]
+UNITY = ROOT / "pcvr" / "Assets" / "Scan2CAD"
+BUILDER = UNITY / "Editor" / "QuestPcvrSceneBuilder.cs"
+
+
+def _cs_source(name: str) -> str:
+    return (UNITY / name).read_text(encoding="utf-8")
+
+
+def _balanced_csharp(source: str) -> None:
+    """Reject dangling delimiters and unescaped newlines inside C# strings."""
+    modes = ("code", "string", "character", "line", "block")
+    state = "code"
+    escaped = False
+    stack = []
+    index = 0
+    while index < len(source):
+        c = source[index]
+        nxt = source[index + 1] if index + 1 < len(source) else ""
+        if state == "line":
+            if c == "\n":
+                state = "code"
+        elif state == "block":
+            if c == "*" and nxt == "/":
+                state = "code"
+                index += 1
+        elif state in ("string", "character"):
+            if escaped:
+                escaped = False
+            elif c == "\\":
+                escaped = True
+            elif (state == "string" and c == '"') or (
+                state == "character" and c == "'"
+            ):
+                state = "code"
+            elif c == "\n":
+                raise AssertionError("Unescaped newline in C# literal")
+        elif c == "/" and nxt == "/":
+            state = "line"
+            index += 1
+        elif c == "/" and nxt == "*":
+            state = "block"
+            index += 1
+        elif c == '"':
+            state = "string"
+        elif c == "'":
+            state = "character"
+        elif c in "([{":
+            stack.append(c)
+        elif c in ")]}":
+            assert stack and "([{".index(stack.pop()) == ")]}".index(c), (
+                f"Unbalanced C# delimiters at source offset {index}"
+            )
+        index += 1
+    assert state in ("code", "line"), f"Unterminated C# block: {state}"
+    assert not stack, f"Unclosed C# delimiters: {stack}"
+
+
+def test_all_quest_pcvr_csharp_sources_have_balanced_literals_and_braces():
+    files = sorted((ROOT / "pcvr" / "Assets").rglob("*.cs"))
+    assert len(files) >= 12, "Required Unity modules missing"
+    for path in files:
+        _balanced_csharp(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(("component", "file"), [
+    ("bridge", "QuestCaptureBridge.cs"),
+    ("realtime", "QuestRealtimeStreamer.cs"),
+    ("overlay", "QuestSourceScanOverlay.cs"),
+    ("align", "QuestAlignmentControls.cs"),
+    ("marker", "QuestMarkerConfig.cs"),
+    ("bootstrap", "QuestSessionBootstrap.cs"),
+    ("viewport", "QuestVrModelViewport.cs"),
+    ("workspace", "QuestVrWorkspace.cs"),
+    ("hud", "QuestCaptureHud.cs"),
+    ("pointer", "QuestVrHudPointer.cs"),
+])
+def test_scene_builder_assigns_only_existing_serialized_fields(component, file):
+    source = BUILDER.read_text(encoding="utf-8")
+    fields = re.findall(
+        r'Assign\(\s*' + re.escape(component) + r'\s*,\s*"([a-zA-Z_]\w*)"',
+        source,
+    )
+    assert fields, f"No scene builder wiring found for {component}"
+    target = _cs_source(file)
+    for field in fields:
+        assert re.search(
+            r"\b" + re.escape(field) + r"\s*[;=]", target,
+        ), f"{component}.{field} missing in {file}"
+
+
+def test_cockpit_callbacks_are_bound_to_existing_methods():
+    source = BUILDER.read_text(encoding="utf-8")
+    callbacks = re.findall(r"\b(hud|workspace)\.([A-Z]\w+)\s*\);", source)
+    assert len(callbacks) >= 15
+    for component, method in callbacks:
+        target = _cs_source(
+            "QuestCaptureHud.cs" if component == "hud" else "QuestVrWorkspace.cs"
+        )
+        assert re.search(r"\bpublic void " + re.escape(method) + r"\s*\(", target), (
+            f"Missing Unity button callback: {component}.{method}"
+        )
+
+
+def test_workspace_has_independent_inspection_and_capture_transforms():
+    viewport = _cs_source("QuestVrModelViewport.cs")
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    assert "Independent VR inspection model (NOT scanning pose)" in viewport
+    assert "SelectCaptureSource" in workspace
+    assert "SetInspectMode" in viewport
+    assert "SelectProject" in bridge
+    assert "QUEST_OBSERVATION" in workspace
+    assert "risk_acknowledged" in workspace
+    assert "StereoPairCaptured" in bridge
+    assert "lastCapturedLeftTimestampUs" in bridge
+    assert "lastCapturedRightTimestampUs" in bridge
+
+
+def test_unity_manifest_and_generated_scene_path_are_consistent():
+    manifest = json.loads((ROOT / "pcvr" / "Packages" / "manifest.json").read_text("utf-8"))
+    assert manifest["dependencies"]["com.meta.xr.mrutilitykit"] == "209.0.0"
+    assert manifest["dependencies"]["com.unity.xr.openxr"]
+    builder = BUILDER.read_text("utf-8")
+    build = (UNITY / "Editor" / "QuestPcvrBuild.cs").read_text("utf-8")
+    assert "Assets/Scenes/Scan2CADQuestPCVR.unity" in builder
+    assert "Assets/Scenes/Scan2CADQuestPCVR.unity" in build
+    assert "BuildTarget.StandaloneWindows64" in build
+    assert "OVRPassthroughLayer" in builder
+    assert "PassthroughCameraAccess.CameraPositionType.Left" in builder
+    assert "PassthroughCameraAccess.CameraPositionType.Right" in builder
