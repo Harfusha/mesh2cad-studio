@@ -1,0 +1,94 @@
+// Draw the original calibrated Scan2CAD asset as a static point reference.
+// This is a visualization aid; no camera-pose registration is certified.
+using System;
+using System.Collections;
+using UnityEngine;
+using UnityEngine.Networking;
+using UnityEngine.Rendering;
+
+namespace Scan2CAD.PCVR
+{
+    public sealed class QuestSourceScanOverlay : MonoBehaviour
+    {
+        [SerializeField] private QuestCaptureBridge bridge;
+        [SerializeField] private Transform alignedObject;
+        [SerializeField] private Material originalScanMaterial;
+        private Mesh mesh;
+
+        [Serializable] private sealed class Preview
+        {
+            public string status;
+            public string frame_id;
+            public string units;
+            public string source_sha256;
+            public float[] xyz_mm;
+            public int point_count;
+        }
+
+        public string LastStatus { get; private set; } = "Overlay not loaded";
+
+        public void LoadOriginalScan()
+        {
+            if (bridge == null || alignedObject == null || string.IsNullOrEmpty(bridge.ProjectId))
+            {
+                LastStatus = "Configure the project and aligned object";
+                return;
+            }
+            StartCoroutine(Load());
+        }
+
+        private IEnumerator Load()
+        {
+            string url = bridge.LoopbackBackend.TrimEnd('/') +
+                "/api/v1/projects/" + Uri.EscapeDataString(bridge.ProjectId) +
+                "/quest/source-preview?asset_id=" + Uri.EscapeDataString(bridge.ScanAssetId) +
+                "&max_points=5000";
+            using (var req = UnityWebRequest.Get(url))
+            {
+                req.SetRequestHeader("Authorization", "Bearer " + bridge.BearerToken);
+                yield return req.SendWebRequest();
+                if (req.result != UnityWebRequest.Result.Success)
+                {
+                    LastStatus = "Scan preview HTTP " + req.responseCode;
+                    yield break;
+                }
+                var data = JsonUtility.FromJson<Preview>(req.downloadHandler.text);
+                if (data == null || data.status != "PREVIEW_ONLY" ||
+                    data.units != "mm" || data.xyz_mm == null ||
+                    data.xyz_mm.Length != data.point_count * 3)
+                {
+                    LastStatus = "The source scan needs physical scale calibration";
+                    yield break;
+                }
+                var points = new Vector3[data.point_count];
+                for (int i = 0; i < data.point_count; i++)
+                {
+                    // Scan2CAD is right-handed; Unity is left-handed.
+                    points[i] = new Vector3(
+                        data.xyz_mm[i * 3] * 0.001f,
+                        data.xyz_mm[i * 3 + 1] * 0.001f,
+                        -data.xyz_mm[i * 3 + 2] * 0.001f);
+                }
+                var node = new GameObject("Scan2CAD immutable source preview");
+                node.transform.SetParent(alignedObject, false);
+                var filter = node.AddComponent<MeshFilter>();
+                var renderer = node.AddComponent<MeshRenderer>();
+                if (originalScanMaterial != null)
+                    renderer.sharedMaterial = originalScanMaterial;
+                mesh = new Mesh { name = "Scan2CAD reference", indexFormat = IndexFormat.UInt32 };
+                mesh.vertices = points;
+                var indices = new int[points.Length];
+                for (int i = 0; i < indices.Length; i++) indices[i] = i;
+                mesh.SetIndices(indices, MeshTopology.Points, 0);
+                mesh.RecalculateBounds();
+                filter.sharedMesh = mesh;
+                LastStatus = "Original scan preview loaded: " + data.point_count + " points";
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (mesh != null) Destroy(mesh);
+        }
+    }
+}
