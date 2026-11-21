@@ -130,6 +130,10 @@ def register_quest_workspace_routes(
                 "FROM artifacts WHERE project_id=? AND candidate_id LIKE 'cad-%' "
                 "GROUP BY candidate_id ORDER BY created_at DESC LIMIT 128", (pid,),
             ).fetchall()
+            proposal_rows = c.execute(
+                "SELECT id,asset_id,sha256 FROM proposals "
+                "WHERE project_id=? ORDER BY created_at DESC LIMIT 48", (pid,),
+            ).fetchall()
             workflow_rows = c.execute(
                 "SELECT id,type,status,current_step,updated_at FROM workflows "
                 "WHERE project_id=? ORDER BY updated_at DESC LIMIT 24", (pid,),
@@ -156,6 +160,11 @@ def register_quest_workspace_routes(
                 {"candidate_id": x["candidate_id"],
                  "has_preview": bool(x["has_stl"])}
                 for x in candidate_rows
+            ],
+            "proposals": [
+                {"proposal_id": x["id"], "asset_id": x["asset_id"],
+                 "sha256": x["sha256"]}
+                for x in proposal_rows
             ],
             "workflows": [
                 {"workflow_id": x["id"], "type": x["type"][:80],
