@@ -86,7 +86,8 @@ namespace Scan2CAD.PCVR
                 if (indices[i] < 0 || indices[i] >= flatVertices.Length / 3)
                     return false;
             if (unit != "mm" && unit != "source_units") return false;
-            if (modelType != "SOURCE_SCAN" && modelType != "CAD_CANDIDATE") return false;
+            if (modelType != "SOURCE_SCAN" && modelType != "CAD_CANDIDATE" &&
+                modelType != "QUEST_OBSERVATION") return false;
 
             float factor = unit == "mm" ? 0.001f : 1.0f;
             if (geometryRoot != null) Destroy(geometryRoot);
