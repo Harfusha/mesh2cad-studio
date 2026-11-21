@@ -153,7 +153,8 @@ namespace Scan2CAD.EditorTools
 
         private static Material MakeMaterial(string name, Color color)
         {
-            var shader = Shader.Find("Unlit/Color");
+            var shader = Shader.Find("Scan2CAD/PointCloud");
+            if (shader == null) shader = Shader.Find("Unlit/Color");
             if (shader == null) shader = Shader.Find("Sprites/Default");
             if (shader == null) throw new InvalidOperationException("Unity unlit shader unavailable");
             var mat = new Material(shader) { name = name, color = color };
