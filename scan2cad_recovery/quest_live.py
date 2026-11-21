@@ -101,7 +101,8 @@ def _validate_pair(message: dict, asset: str, mode: str, timestamp_source: str):
 
 
 def _flush(store, project_id: str, revision: int, asset: str,
-           mode: str, timestamp_source: str, frames: list[dict], blobs: dict[str, bytes]) -> dict:
+           mode: str, timestamp_source: str, frames: list[dict], blobs: dict[str, bytes],
+           points: list[float] | None = None) -> dict:
     if not frames:
         return {"revision": revision, "frame_count": 0}
     manifest = {
@@ -116,7 +117,8 @@ def _flush(store, project_id: str, revision: int, asset: str,
             archive.writestr("manifest.json", json.dumps(manifest, allow_nan=False))
             for frame in frames:
                 archive.writestr(frame["file"], blobs[frame["file"]])
-        return import_capture_bundle(store, project_id, revision, path)
+        return import_capture_bundle(store, project_id, revision, path,
+                                     observed_points_unity_mm=points)
 
 
 def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
@@ -142,6 +144,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
         frames: list[dict] = []
         blobs: dict[str, bytes] = {}
         recent: list[dict] = []
+        provisional_points: list[float] = []
         pair_count = 0
         revision = None
 
@@ -174,7 +177,8 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                 message = await asyncio.wait_for(receive(), timeout=60)
                 if message.get("type") == "finish":
                     result = await asyncio.to_thread(
-                        _flush, store, pid, revision, asset, mode, timestamp_source, frames, blobs
+                        _flush, store, pid, revision, asset, mode, timestamp_source,
+                        frames, blobs, provisional_points
                     )
                     await websocket.send_json({
                         "type": "finished", "revision": result["revision"],
@@ -215,20 +219,28 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                     provisional_stereo_points, left, right,
                     pair_blobs[left["file"]], pair_blobs[right["file"]]
                 )
+                if preview.get("status") == "EXPERIMENTAL_STEREO_POINTS":
+                    # Keep only finite, bounded reviewed preview samples. The
+                    # physically scaled source is checked at the write boundary.
+                    if len(provisional_points) < 25_000 * 3:
+                        provisional_points.extend(preview["xyz_mm"])
                 commit = None
                 if pair_count % FLUSH_AFTER_PAIRS == 0:
                     commit = await asyncio.to_thread(
-                        _flush, store, pid, revision, asset, mode, timestamp_source, frames, blobs
+                        _flush, store, pid, revision, asset, mode, timestamp_source,
+                        frames, blobs, provisional_points
                     )
                     revision = commit["revision"]
                     frames.clear()
                     blobs.clear()
+                    provisional_points.clear()
                 await websocket.send_json({
                     "type": "feedback", "status": "LIVE_REVIEW_ONLY",
                     "pair_count": pair_count, "revision": revision,
                     "next_view": guide, "stereo_preview": preview,
                     "tracking": tracking,
                     "committed_workflow_id": commit.get("workflow_id") if commit else None,
+                    "provisional_observations": commit.get("provisional_observations") if commit else None,
                     "geometry_changed": False, "cad_export_allowed": False,
                 })
         except WebSocketDisconnect:
