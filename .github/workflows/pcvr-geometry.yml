@@ -1,0 +1,48 @@
+name: Quest PCVR Synthetic Geometry
+
+on:
+  pull_request:
+    paths:
+      - "scan2cad_recovery/quest_*.py"
+      - "scripts/verify_pcvr_geometry.py"
+      - "tests/test_quest_geometry.py"
+      - ".github/workflows/pcvr-geometry.yml"
+  push:
+    branches:
+      - "feature/quest-pcvr-capture"
+    paths:
+      - "scan2cad_recovery/quest_*.py"
+      - "scripts/verify_pcvr_geometry.py"
+      - ".github/workflows/pcvr-geometry.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-stereo-linux:
+    name: Synthetic rotated-target stereo (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: .github/workflows/pcvr-geometry.yml
+      - name: Install bounded synthetic CV test requirements
+        run: |
+          python -m pip install --disable-pip-version-check \
+            "numpy==1.26.4" \
+            "Pillow==11.3.0" \
+            "opencv-contrib-python-headless==4.11.0.86"
+      - name: Compile production Quest geometry modules
+        run: |
+          python -m compileall -q \
+            scan2cad_recovery/quest_capture.py \
+            scan2cad_recovery/quest_stereo_preview.py \
+            scan2cad_recovery/quest_marker_tracking.py \
+            scan2cad_recovery/quest_observations.py \
+            scan2cad_recovery/quest_live.py
+      - name: Run actual module synthetic stereo and fiducial smoke
+        run: python scripts/verify_pcvr_geometry.py
