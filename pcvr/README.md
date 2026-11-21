@@ -142,3 +142,21 @@ uploads an offline capture; on camera read failure, previously collected pairs
 are retained. The WebSocket server also attempts to persist already accepted
 pairs when a live client disconnects. Storage/DB errors remain a separate
 recovery limitation.
+
+## Release readiness and remaining testing
+
+Use the [Quest 3 PCVR acceptance protocol](../docs/QUEST_PCVR_ACCEPTANCE.md)
+for the exact Windows build, device calibration, stereo reliability and
+native VR interface checks required before merging PR #2.
+
+The Meta camera bridge now snapshots left **and** right pixel buffers before
+either JPEG encoding and checks sensor timestamps before accepting them.
+The live backend blocks same-session timestamp replay from either eye,
+reports baseline/orientation/sync diagnostics, and refuses to generate
+3D preview points when the submitted stereo rig poses are implausible.
+After a disconnected server-side flush, the cockpit refreshes the project
+revision only when no capture session or offline photos remain in flight.
+
+A retry of GitHub Actions run `44935890044` still failed before any job
+reported steps or runner identity; this cannot be used as a passing or
+diagnostic Python/Unity test. Unity/Quest hardware validation remains open.
