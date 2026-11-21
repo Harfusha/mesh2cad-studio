@@ -79,7 +79,7 @@ namespace Scan2CAD.PCVR
         private Coroutine loop;
         private bool pending;
         private bool connected;
-         private readonly List<Vector3> points = new List<Vector3>();
+        private readonly List<Vector3> points = new List<Vector3>();
         private readonly HashSet<Vector3Int> occupiedCells = new HashSet<Vector3Int>();
         private Mesh cloudMesh;
         private MeshFilter meshFilter;
@@ -87,7 +87,7 @@ namespace Scan2CAD.PCVR
         public int LivePoints => points.Count;
         public bool IsConnected => connected;
 
- 
+
         public async void StartRealtime()
         {
             if (connected || socket != null || bridge == null || alignedObject == null)
@@ -264,7 +264,8 @@ namespace Scan2CAD.PCVR
             for (int i = 0; i < values.Length; i += 3)
             {
                 var p = new Vector3(values[i], values[i + 1], values[i + 2]) * 0.001f;
-                if (float.IsNaN(p.x) || float.IsNaN(p.y) || float.IsNaN(p.z) ||\n                    float.IsInfinity(p.x) || float.IsInfinity(p.y) || float.IsInfinity(p.z)) continue;
+                if (float.IsNaN(p.x) || float.IsNaN(p.y) || float.IsNaN(p.z) ||
+                    float.IsInfinity(p.x) || float.IsInfinity(p.y) || float.IsInfinity(p.z)) continue;
                 var cell = new Vector3Int(
                     Mathf.RoundToInt(p.x / 0.002f),
                     Mathf.RoundToInt(p.y / 0.002f),
