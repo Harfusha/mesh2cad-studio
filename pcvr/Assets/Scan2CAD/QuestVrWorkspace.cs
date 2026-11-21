@@ -393,8 +393,16 @@ namespace Scan2CAD.PCVR
                     status = "Workspace catalog failed (HTTP " + request.responseCode + ")";
                 else
                 {
-                    var parsed = JsonUtility.FromJson<Catalog>(request.downloadHandler.text);
-                    if (parsed != null && parsed.schema == "scan2cad.vr.catalog.v1")
+                    Catalog parsed = null;
+                    try { parsed = JsonUtility.FromJson<Catalog>(request.downloadHandler.text); }
+                    catch (ArgumentException) { }
+                    // A bad/stale catalog response must not lock the refresh
+                    // coroutine or cross-load geometry from another project.
+                    if (parsed != null && parsed.schema == "scan2cad.vr.catalog.v1" &&
+                        parsed.project_id == bridge.ProjectId && parsed.revision >= 0 &&
+                        parsed.assets != null && parsed.candidates != null &&
+                        parsed.observations != null && parsed.workflows != null &&
+                        parsed.proposals != null)
                     {
                         catalog = parsed;
                         // An interrupted WS session may have been flushed by
