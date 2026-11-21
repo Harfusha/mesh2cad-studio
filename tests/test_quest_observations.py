@@ -37,7 +37,7 @@ def test_rejects_invalid_stereo_review_geometry():
 def test_calibrated_capture_persists_separate_review_ply_and_keeps_source_immutable(
         fixture_client, tmp_path):
     client, workspace = fixture_client
-    pid, aid = _project(fixture_client)
+    _, pid, aid = _project(fixture_client)
     # The original asset is an immutable physical scan; calibration allows a
     # separate, clearly unverified stereo preview only.
     calibration = client.post(
