@@ -102,6 +102,30 @@ def _validate_pair(message: dict, asset: str, mode: str, timestamp_source: str):
     return manifest["frames"], blobs
 
 
+def _stereo_rig_quality(pair: list[dict]) -> dict:
+    """Advisory camera geometry checks from application-supplied poses.
+
+    This is NOT an independent calibration or a proof of usable stereo depth.
+    Implausible pairs retain their image evidence, but cannot yield new points.
+    """
+    views = {frame["eye"]: frame for frame in pair}
+    left, right = (np.asarray(views[eye]["camera_to_stage"], dtype=np.float64)
+                   for eye in ("left", "right"))
+    baseline_mm = float(np.linalg.norm(left[:3, 3] - right[:3, 3]) * 1000)
+    relative = left[:3, :3].T @ right[:3, :3]
+    orientation_deg = float(np.degrees(np.arccos(np.clip(
+        (float(np.trace(relative)) - 1) / 2, -1, 1))))
+    sync_ms = abs(views["left"]["timestamp_us"] - views["right"]["timestamp_us"]) / 1000
+    plausible = (20 <= baseline_mm <= 140 and orientation_deg <= 15 and sync_ms <= 40)
+    return {
+        "status": "ADVISORY_POSE_PLAUSIBLE" if plausible else "CAMERA_RIG_SUSPECT",
+        "baseline_mm": round(baseline_mm, 2),
+        "relative_orientation_deg": round(orientation_deg, 2),
+        "timestamp_difference_ms": round(sync_ms, 3),
+        "geometry_verified": False,
+    }
+
+
 def _flush(store, project_id: str, revision: int, asset: str,
            mode: str, timestamp_source: str, frames: list[dict], blobs: dict[str, bytes],
            points: list[float] | None = None) -> dict:
@@ -244,13 +268,21 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                 recent = recent[-24:]
                 pair_count += 1
                 guide = next_view({"frames": recent})
+                rig_quality = _stereo_rig_quality(pair)
                 left = next(f for f in pair if f["eye"] == "left")
                 right = next(f for f in pair if f["eye"] == "right")
                 # CPU-only optional preview, executed off the WebSocket event loop.
-                preview = await asyncio.to_thread(
-                    provisional_stereo_points, left, right,
-                    pair_blobs[left["file"]], pair_blobs[right["file"]]
-                )
+                if rig_quality["status"] == "CAMERA_RIG_SUSPECT":
+                    preview = {
+                        "status": "PREVIEW_UNAVAILABLE",
+                        "reason": "CAMERA_RIG_SUSPECT",
+                        "xyz_mm": [], "point_count": 0, "certified": False,
+                    }
+                else:
+                    preview = await asyncio.to_thread(
+                        provisional_stereo_points, left, right,
+                        pair_blobs[left["file"]], pair_blobs[right["file"]]
+                    )
                 if preview.get("status") == "EXPERIMENTAL_STEREO_POINTS":
                     # Keep only finite, bounded reviewed preview samples. The
                     # physically scaled source is checked at the write boundary.
@@ -270,7 +302,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                     "type": "feedback", "status": "LIVE_REVIEW_ONLY",
                     "pair_count": pair_count, "revision": revision,
                     "next_view": guide, "stereo_preview": preview,
-                    "tracking": tracking,
+                    "tracking": tracking, "rig_quality": rig_quality,
                     "committed_workflow_id": commit.get("workflow_id") if commit else None,
                     "provisional_observations": commit.get("provisional_observations") if commit else None,
                     "geometry_changed": False, "cad_export_allowed": False,
