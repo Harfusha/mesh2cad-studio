@@ -320,3 +320,72 @@ def get_capture(store, project_id: str, workflow_id: str) -> dict:
                 raise Conflict("QUEST_REFERENCE_PHOTO_CHANGED")
             store.verify_checked(project_id, photo["relative_path"], photo["sha256"])
         return {"workflow_id": workflow_id, "status": row["status"], **result}
+
+
+def accept_provisional_observations(store, project_id: str, workflow_id: str,
+                                   expected_revision: int, artifact_sha256: str,
+                                   user_confirmed: bool, risk_acknowledged: bool) -> dict:
+    """Explicitly create a NEW, uncalibrated scan asset from review-only points.
+
+    Does not promote certainty, mutate the source, certify dimensions, or run
+    CAD. Downstream multiscan/calibration remains the user's separate choice.
+    """
+    if user_confirmed is not True or risk_acknowledged is not True:
+        raise Conflict("QUEST_REVIEW_CONFIRMATION_AND_RISK_ACK_REQUIRED")
+    if not isinstance(artifact_sha256, str) or _SHA.fullmatch(artifact_sha256) is None:
+        raise CaptureError("QUEST_ARTIFACT_HASH_REQUIRED")
+    with store.transaction() as c:
+        store.check(c, project_id, expected_revision)
+        workflow = store.row(c, "workflows", workflow_id, project_id)
+        if workflow["type"] != "QUEST_CAPTURE":
+            raise KeyError("QUEST_CAPTURE_NOT_FOUND")
+        payload = json.loads(workflow["payload"])
+        if payload.get("accepted_as_asset_id"):
+            raise Conflict("QUEST_OBSERVATIONS_ALREADY_IMPORTED")
+        observation = payload.get("provisional_observations")
+        if (not isinstance(observation, dict)
+                or observation.get("status") != "REVIEW_ONLY"
+                or observation.get("point_count", 0) < 10
+                or observation.get("sha256") != artifact_sha256):
+            raise Conflict("QUEST_OBSERVATIONS_NOT_READY")
+        source = store.row(c, "assets", payload["scan_asset_id"], project_id)
+        if source["sha256"] != payload["scan_sha256"]:
+            raise Conflict("QUEST_SOURCE_SCAN_CHANGED")
+        store.verify_checked(project_id, source["relative_path"], source["sha256"])
+        evidence = store.row(c, "artifacts", observation["artifact_id"], project_id)
+        if evidence["sha256"] != artifact_sha256 or evidence["kind"] != "QUEST_REVIEW_ONLY_OBSERVATIONS":
+            raise Conflict("QUEST_OBSERVATION_ARTIFACT_CHANGED")
+        raw = store.read_checked(project_id, evidence["relative_path"], evidence["sha256"])
+        if (not raw.startswith(b"ply\\nformat ascii 1.0\\n")
+                or b"comment scan2cad_quest_status REVIEW_ONLY" not in raw[:512]):
+            raise Conflict("QUEST_OBSERVATION_HEADER_INVALID")
+        asset_id = ident("asset")
+        relative = f"raw/{asset_id}.ply"
+        digest = store.publish(project_id, relative, raw)
+        try:
+            c.execute(
+                "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (asset_id, project_id, "ply", relative, digest,
+                 "Quest-unverified-stereo-observations.ply", utc()),
+            )
+            payload["accepted_as_asset_id"] = asset_id
+            payload["accepted_revision"] = expected_revision + 1
+            c.execute("UPDATE workflows SET payload=?,updated_at=? WHERE id=?",
+                      (json.dumps(payload, sort_keys=True, allow_nan=False), utc(), workflow_id))
+            revision = store.bump(c, project_id, expected_revision)
+            store.event(c, project_id, "QUEST_PROVISIONAL_OBSERVATIONS_IMPORTED", {
+                "workflow_id": workflow_id, "new_asset_id": asset_id,
+                "origin_scan_asset_id": source["id"], "source_sha256": source["sha256"],
+                "provisional_sha256": artifact_sha256,
+                "status": "UNCALIBRATED_REQUIRES_NEW_REGISTRATION",
+            })
+        except BaseException:
+            store.path(project_id, relative).unlink(missing_ok=True)
+            raise
+    return {"asset_id": asset_id, "revision": revision,
+            "source_asset_id": source["id"], "source_sha256": source["sha256"],
+            "observation_sha256": artifact_sha256,
+            "status": "UNCALIBRATED_REQUIRES_NEW_REGISTRATION",
+            "geometry_changed": False, "original_scan_preserved": True,
+            "metrology_certified": False, "cad_export_allowed": False}
