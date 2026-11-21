@@ -94,3 +94,59 @@ def test_capture_without_calibration_refuses_to_emit_geometry(
     assert response["status"] == "REVIEW_REQUIRED"
     assert response["provisional_observations"] is None
     assert response["geometry_changed"] is False
+
+
+def test_provisional_observation_acceptance_requires_hash_confirmation_and_new_calibration(
+        fixture_client, tmp_path):
+    client, workspace = fixture_client
+    _, pid, aid = _project(fixture_client)
+    calibration = client.post(
+        f"/api/v1/projects/{pid}/calibrate",
+        json={"expected_revision": 1, "asset_id": aid,
+              "scale_mm_per_source_unit": 1.0,
+              "reference_id": "physical-caliper-measured", "user_confirmed": True},
+    )
+    assert calibration.status_code == 200, calibration.text
+    manifest, files = _fixture(aid)
+    path = tmp_path / "review.zip"
+    path.write_bytes(_bundle(manifest, files))
+    points = [float(v) for i in range(20) for v in (float(i*4), 1., 1.)]
+    imported = import_capture_bundle(
+        Store(workspace), pid, 2, path, observed_points_unity_mm=points)
+    detail = imported["provisional_observations"]
+    endpoint = f"/api/v1/projects/{pid}/quest/captures/{imported['workflow_id']}/observations/accept"
+    body = {"expected_revision": 3, "artifact_sha256": detail["sha256"]}
+    assert client.post(endpoint, json={
+        **body, "user_confirmed": False, "risk_acknowledged": True
+    }).status_code == 409
+    assert client.post(endpoint, json={
+        **body, "user_confirmed": True, "risk_acknowledged": False
+    }).status_code == 409
+    assert client.post(endpoint, json={
+        **body, "artifact_sha256": "f" * 64,
+        "user_confirmed": True, "risk_acknowledged": True
+    }).status_code == 409
+    accepted = client.post(endpoint, json={
+        **body, "user_confirmed": True, "risk_acknowledged": True
+    })
+    assert accepted.status_code == 201, accepted.text
+    result = accepted.json()
+    assert result["source_asset_id"] == aid
+    assert result["asset_id"] != aid
+    assert result["revision"] == 4
+    assert result["original_scan_preserved"] is True
+    assert result["metrology_certified"] is False
+    assert result["cad_export_allowed"] is False
+    assert result["status"] == "UNCALIBRATED_REQUIRES_NEW_REGISTRATION"
+    with Store(workspace).connect() as c:
+        assert c.execute(
+            "SELECT count(*) FROM assets WHERE project_id=?", (pid,)
+        ).fetchone()[0] == 2
+        assert c.execute(
+            "SELECT count(*) FROM calibrations WHERE project_id=?",
+            (pid,)
+        ).fetchone()[0] == 1
+    assert client.post(endpoint, json={
+        **body, "expected_revision": 4,
+        "user_confirmed": True, "risk_acknowledged": True,
+    }).status_code == 409
