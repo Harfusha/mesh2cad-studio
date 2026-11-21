@@ -245,3 +245,44 @@ def test_live_disconnect_commits_validated_pending_keyframes(fixture_client):
     assert len(captured) == 1
     assert len(captured[0]["payload"]["camera_frames"]) == 2
     assert captured[0]["status"] == "REVIEW_REQUIRED"
+
+
+def test_live_capture_rejects_replayed_stereo_frame_but_keeps_prior_evidence(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid))
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json(pair(0))
+        accepted = ws.receive_json()
+        assert accepted["type"] == "feedback"
+        assert accepted["pair_count"] == 1
+        # A disconnected/buggy camera must not be able to report the same
+        # sensor timestamp and replay an old image with a new WS message.
+        ws.send_json(pair(0))
+        rejected = ws.receive_json()
+        assert rejected["type"] == "error"
+        assert rejected["code"] == "QUEST_STEREO_FRAME_REPLAYED"
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
+    workflows = client.get(f"/api/v1/projects/{pid}/workflows").json()
+    captures = [x for x in workflows if x["type"] == "QUEST_CAPTURE"]
+    assert len(captures) == 1
+    assert len(captures[0]["payload"]["camera_frames"]) == 2
+
+
+def test_live_capture_rejects_partial_eye_replay_with_new_other_eye(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid))
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json(pair(0))
+        assert ws.receive_json()["pair_count"] == 1
+        reused_left = pair(1)
+        reused_left["frames"][0]["timestamp_us"] = pair(0)["frames"][0]["timestamp_us"]
+        ws.send_json(reused_left)
+        error = ws.receive_json()
+        assert error["type"] == "error"
+        assert error["code"] == "QUEST_STEREO_FRAME_REPLAYED"
+    # The first accepted pair remains recoverable; rejected pairs are excluded.
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
