@@ -156,8 +156,12 @@ namespace Scan2CAD.PCVR
                             ? "STATIC" : "MANUAL_KEYFRAME")
                 }));
                 var reply = JsonUtility.FromJson<Feedback>(await ReadText());
-                if (reply.type != "ready")
-                    throw new InvalidOperationException("Server did not accept the capture session");
+                if (reply == null || reply.type != "ready")
+                {
+                    LastStatus = "Realtime rejected: " + SafeBackendCode(reply == null ? null : reply.code);
+                    await CloseSocket();
+                    return;
+                }
                 connected = true;
                 bridge.StereoPairCaptured += OnStereoCaptured;
                 LastStatus = "Realtime capture connected";
@@ -211,8 +215,13 @@ namespace Scan2CAD.PCVR
                     throw new InvalidOperationException("Stereo pair too large");
                 await SendText(payload);
                 var response = JsonUtility.FromJson<Feedback>(await ReadText());
-                if (response.type != "feedback")
-                    throw new InvalidOperationException(response.code ?? "Unexpected feedback");
+                if (response == null || response.type != "feedback")
+                {
+                    LastStatus = "Stereo capture rejected: " +
+                        SafeBackendCode(response == null ? null : response.code);
+                    StopRealtime();
+                    return;
+                }
                 bridge.SetRealtimeRevision(response.revision);
                 if (response.tracking != null && response.tracking.status == "STEREO_MARKER_TRACKED_REVIEW")
                     ApplyObservedMarkerPose(response.tracking);
@@ -239,6 +248,17 @@ namespace Scan2CAD.PCVR
                     FinishRealtime();
                 }
             }
+        }
+
+        private static string SafeBackendCode(string code)
+        {
+            if (string.IsNullOrEmpty(code) || code.Length > 72)
+                return "UNKNOWN_BACKEND_FAILURE";
+            foreach (char c in code)
+                if (!(c == '_' || (c >= 'A' && c <= 'Z') ||
+                      (c >= '0' && c <= '9')))
+                    return "UNKNOWN_BACKEND_FAILURE";
+            return code;
         }
 
         private static string FrameJson(QuestCaptureBridge.Frame frame, byte[] jpeg)
