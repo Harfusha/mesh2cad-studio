@@ -75,7 +75,7 @@ def _find_marker(frame: dict, jpeg: bytes, settings: dict):
         [0, 0, 1]], np.float64)
     ok, rvec, tvec = cv2.solvePnP(
         world_marker, pixels, camera, np.zeros(5),
-        flags=cv2.SOLVEPNP_IPPE_SQUARE)
+        flags=cv2.SOLVEPNP_ITERATIVE)
     if not ok or not np.isfinite(tvec).all() or not 0.08 < tvec[2, 0] < 3:
         return None
     predicted, _ = cv2.projectPoints(world_marker, rvec, tvec, camera, np.zeros(5))
