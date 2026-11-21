@@ -318,3 +318,74 @@ def test_live_suspect_camera_rig_does_not_emit_stereo_geometry(fixture_client):
         ws.send_json({"type": "finish"})
         assert ws.receive_json()["type"] == "finished"
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
+
+
+def test_live_session_fuses_review_points_across_incremental_photo_batches(
+        fixture_client, monkeypatch):
+    """The final review cloud includes all accepted keyframes, not last six."""
+    import scan2cad_recovery.quest_live as live
+
+    client, _ = fixture_client
+    pid, aid = project(client)
+    calibration = client.post(
+        f"/api/v1/projects/{pid}/calibrate",
+        json={
+            "expected_revision": 1, "asset_id": aid,
+            "scale_mm_per_source_unit": 1.0,
+            "reference_id": "independent-caliper-test",
+            "user_confirmed": True,
+        },
+    )
+    assert calibration.status_code == 200, calibration.text
+
+    def observed_sparse(left, right, _left_image, _right_image):
+        i = (left["timestamp_us"] - 1_800_000_000_000_000) // 100_000
+        flat = [float(coord) for point in range(10)
+                for coord in (i * 30 + point * 3, 0., 0.)]
+        return {
+            "status": "EXPERIMENTAL_STEREO_POINTS",
+            "coordinate_frame": "UNITY_OBJECT_LOCAL_MM",
+            "xyz_mm": flat, "point_count": 10,
+            "certified": False, "geometry_changed": False,
+            "warnings": ["NOT_METROLOGY"],
+        }
+
+    monkeypatch.setattr(live, "provisional_stereo_points", observed_sparse)
+    monkeypatch.setattr(
+        live, "dense_review_points",
+        lambda *_args: {"status": "PREVIEW_UNAVAILABLE"},
+    )
+    with client.websocket_connect(
+        f"/api/v1/projects/{pid}/quest/live", headers=AUTH
+    ) as ws:
+        ws.send_json(start(aid, revision=2))
+        assert ws.receive_json()["type"] == "ready"
+        first_review = None
+        for index in range(7):
+            ws.send_json(pair(index))
+            feedback = ws.receive_json()
+            assert feedback["type"] == "feedback", feedback
+            assert feedback["stereo_preview"]["point_count"] == 10
+            if index == 5:
+                first_review = feedback["provisional_observations"]
+                assert feedback["revision"] == 3
+                assert first_review["point_count"] == 60
+        ws.send_json({"type": "finish"})
+        ended = ws.receive_json()
+        assert ended["type"] == "finished"
+        assert ended["revision"] == 4
+
+    first = client.get(
+        f"/api/v1/projects/{pid}/quest/captures/"
+        f"{feedback['committed_workflow_id']}"
+    ) if feedback.get("committed_workflow_id") else None
+    catalog = client.get(
+        f"/api/v1/projects/{pid}/quest/workspace/catalog"
+    )
+    assert catalog.status_code == 200, catalog.text
+    observations = catalog.json()["observations"]
+    assert len(observations) == 2
+    counts = sorted(observation["point_count"] for observation in observations)
+    assert counts == [60, 70]
+    assert all(observation["accepted"] is False for observation in observations)
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 4
