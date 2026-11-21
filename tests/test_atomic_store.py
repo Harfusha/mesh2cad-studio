@@ -105,3 +105,14 @@ def test_step_uses_separate_bounded_size_ceiling(tmp_path,monkeypatch):
     store.publish(pid,f'cad/{candidate}/model.step',source)
     with pytest.raises(Corrupt,match='ARTIFACT_SIZE_LIMIT'):
         store.publish(pid,f'cad/{candidate}/validation.json',b'12345')
+
+
+def test_store_and_create_app_accept_string_path(tmp_path):
+    from scan2cad_recovery.api import create_app
+    str_path = str(tmp_path / 'str_workspace')
+    store = Store(str_path)
+    assert isinstance(store.root, Path)
+    assert store.root.is_dir()
+    app = create_app(str_path, 'T' * 48)
+    assert app is not None
+    assert app.state.project_store.root == store.root

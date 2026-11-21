@@ -29,8 +29,8 @@ class Conflict(ValueError):pass
 class Corrupt(ValueError):pass
 
 class Store:
-    def __init__(self,root:Path):
-        self.root=root.resolve();self.root.mkdir(parents=True,exist_ok=True)
+    def __init__(self, root: Path | str):
+        self.root = Path(root).resolve(); self.root.mkdir(parents=True, exist_ok=True)
         self.db=self.root/'project.sqlite'
         with self.connect() as c:
             version=c.execute('PRAGMA user_version').fetchone()[0]

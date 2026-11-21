@@ -110,8 +110,9 @@ def _parse_terminal_resize_message(message: str) -> tuple[bool, tuple[int, int] 
     return True, (cols, rows)
 
 
-def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
+def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = False) -> FastAPI:
     if len(token)<32:raise ValueError('SESSION_TOKEN_TOO_SHORT')
+    data_dir = Path(data_dir)
     store=Store(data_dir)
     project_service=ProjectService(store)
     app=FastAPI(title='Scan2CAD Studio API',version='0.6.0',lifespan=_api_lifespan)
