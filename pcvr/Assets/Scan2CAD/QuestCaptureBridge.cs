@@ -176,15 +176,41 @@ namespace Scan2CAD.PCVR
                 return;
             }
 
-            // Snapshot object pose for this pair. An external object tracker can
-            // later drive alignedObject; manual pose is NOT verified metrology.
+            // Snapshot both camera buffers BEFORE either JPEG is encoded.
+            // MRUK GetColors() performs a blocking GPU readback; reading and
+            // encoding left before reading right could mix different frames.
             Matrix4x4 objectMatrix = alignedObject.localToWorldMatrix;
             int beforePairCount = frames.Count;
             try
             {
-                var first = CaptureEye(left, "left", objectMatrix);
-                var second = CaptureEye(right, "right", objectMatrix);
-                // Mark timestamps consumed only after both camera reads succeed.
+                var leftPose = left.GetCameraPose();
+                var leftSize = left.CurrentResolution;
+                var leftPixels = left.GetColors();
+                if (!leftPixels.IsCreated || leftPixels.Length != leftSize.x * leftSize.y)
+                    throw new InvalidOperationException("Left camera readback unavailable");
+                var leftSnapshot = leftPixels.ToArray();
+                long leftReadTs = TimestampMicroseconds(left.Timestamp);
+
+                var rightPose = right.GetCameraPose();
+                var rightSize = right.CurrentResolution;
+                var rightPixels = right.GetColors();
+                if (!rightPixels.IsCreated || rightPixels.Length != rightSize.x * rightSize.y)
+                    throw new InvalidOperationException("Right camera readback unavailable");
+                var rightSnapshot = rightPixels.ToArray();
+                long rightReadTs = TimestampMicroseconds(right.Timestamp);
+
+                if (leftReadTs != leftTs || rightReadTs != rightTs ||
+                    Math.Abs(leftReadTs - rightReadTs) > 40000 ||
+                    leftReadTs <= lastCapturedLeftTimestampUs ||
+                    rightReadTs <= lastCapturedRightTimestampUs)
+                    throw new InvalidOperationException("Camera frame changed during stereo readback");
+
+                var first = CaptureEye(left, "left", objectMatrix,
+                    leftPose, leftSize, leftTs, leftSnapshot);
+                var second = CaptureEye(right, "right", objectMatrix,
+                    rightPose, rightSize, rightTs, rightSnapshot);
+                // Mark timestamps consumed only after both images are copied
+                // and encoded, preserving the latest complete pair.
                 lastCapturedLeftTimestampUs = leftTs;
                 lastCapturedRightTimestampUs = rightTs;
                 if (StereoPairCaptured != null)
@@ -214,12 +240,12 @@ namespace Scan2CAD.PCVR
             }
         }
 
-        private Frame CaptureEye(PassthroughCameraAccess camera, string eye, Matrix4x4 objectMatrix)
+        private Frame CaptureEye(PassthroughCameraAccess camera, string eye,
+            Matrix4x4 objectMatrix, Pose cameraPose, Vector2Int size,
+            long timestamp, Color32[] pixelSnapshot)
         {
-            var size = camera.CurrentResolution;
-            var timestamp = TimestampMicroseconds(camera.Timestamp);
-            if (timestamp < 1000000000000L) throw new InvalidOperationException("Camera timestamp unavailable");
-            var cameraPose = camera.GetCameraPose();
+            if (timestamp < 1000000000000L)
+                throw new InvalidOperationException("Camera timestamp unavailable");
             var intrinsics = camera.Intrinsics;
             var sensor = intrinsics.SensorResolution;
             if (sensor.x <= 0 || sensor.y <= 0 || size.x <= 0 || size.y <= 0)
@@ -228,7 +254,9 @@ namespace Scan2CAD.PCVR
             byte[] jpeg;
             try
             {
-                texture.LoadRawTextureData(camera.GetColors());
+                // SetPixels32 uses an owned, immutable snapshot, not MRUK's
+                // mutable native camera readback buffer.
+                texture.SetPixels32(pixelSnapshot);
                 texture.Apply(false);
                 jpeg = texture.EncodeToJPG(78);
                 // Live WS validates a 1MiB upper bound per camera image.
