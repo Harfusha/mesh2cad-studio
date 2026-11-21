@@ -12,12 +12,14 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     throw "uv is not installed or absent from PATH"
 }
 
-# opencv-python-headless 4.13 includes the cv2.aruco AprilTag detector.
-# This is an explicit opt-in, not a project-wide dependency or uv.lock edit.
-uv pip install --python $python "opencv-python-headless==4.13.0.92"
+# Contrib includes the AprilTag dictionaries and ArUco marker detector.
+# Do NOT let this optional install replace NumPy/CadQuery dependencies from
+# the locked environment (OpenCV 4.12+ often requires NumPy 2.x).
+# This is an explicit opt-in; package must be verified in the active Python.
+uv pip install --python $python --no-deps "opencv-contrib-python-headless==4.11.0.86"
 if ($LASTEXITCODE -ne 0) { throw "Optional PCVR OpenCV install failed" }
 
-& $python -c "import cv2; assert hasattr(cv2, 'aruco'), 'cv2.aruco unavailable'; print('PCVR OpenCV:', cv2.__version__)"
+& $python -c "import cv2; assert hasattr(cv2, 'aruco') and hasattr(cv2.aruco, 'ArucoDetector') and hasattr(cv2.aruco, 'DICT_APRILTAG_36h11'), 'cv2.aruco/AprilTag unavailable'; print('PCVR OpenCV:', cv2.__version__)"
 if ($LASTEXITCODE -ne 0) { throw "Optional PCVR OpenCV validation failed" }
 
 Write-Output "Start Scan2CAD with 'uv run --no-sync scan2cad-recovery ...' to retain optional OpenCV."
