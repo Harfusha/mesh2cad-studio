@@ -299,3 +299,21 @@ def test_realtime_preview_voxel_index_respects_display_memory_budget():
     assert "Mathf.FloorToInt(p.z / 0.002f)" in streamer
     assert "if (occupiedCells.Add(cell))" in streamer
     assert "occupiedCells.Clear();" in streamer
+
+
+def test_workspace_catalog_rejects_malformed_or_cross_project_json():
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    assert "catch (ArgumentException) { }" in workspace
+    assert 'parsed.project_id == bridge.ProjectId' in workspace
+    assert 'parsed.observations != null && parsed.workflows != null' in workspace
+    assert 'parsed.proposals != null' in workspace
+    assert 'parsed.assets != null && parsed.candidates != null' in workspace
+    assert "runningCatalog = false;" in workspace
+
+
+def test_tracked_object_cannot_reappear_by_mode_toggle_without_new_marker_lock():
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    stream = _cs_source("QuestRealtimeStreamer.cs")
+    assert "realtime.IsTrackingSuspended" in workspace
+    assert "public bool IsTrackingSuspended => overlaySuspendedByTracker;" in stream
+    assert "overlaySuspendedByTracker = true;" in stream
