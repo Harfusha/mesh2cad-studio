@@ -18,6 +18,19 @@ namespace Scan2CAD.PCVR
         private Mesh edgeMesh;
         private GameObject scanNode;
         private GameObject openEdgeNode;
+        private int requestGeneration;
+
+        private void ClearOverlay()
+        {
+            if (scanNode != null) Destroy(scanNode);
+            if (openEdgeNode != null) Destroy(openEdgeNode);
+            if (mesh != null) Destroy(mesh);
+            if (edgeMesh != null) Destroy(edgeMesh);
+            scanNode = null;
+            openEdgeNode = null;
+            mesh = null;
+            edgeMesh = null;
+        }
 
         [Serializable] private sealed class Preview
         {
@@ -34,24 +47,36 @@ namespace Scan2CAD.PCVR
 
         public void LoadOriginalScan()
         {
-            if (bridge == null || alignedObject == null || string.IsNullOrEmpty(bridge.ProjectId))
+            requestGeneration++;
+            ClearOverlay();
+            if (bridge == null || alignedObject == null ||
+                string.IsNullOrEmpty(bridge.ProjectId) ||
+                string.IsNullOrEmpty(bridge.ScanAssetId))
             {
-                LastStatus = "Configure the project and aligned object";
+                LastStatus = "Choose a calibrated project source before overlay";
                 return;
             }
-            StartCoroutine(Load());
+            string requestedProject = bridge.ProjectId;
+            string requestedAsset = bridge.ScanAssetId;
+            StartCoroutine(Load(requestGeneration, requestedProject, requestedAsset));
         }
 
-        private IEnumerator Load()
+        private IEnumerator Load(int generation, string project, string asset)
         {
             string url = bridge.LoopbackBackend.TrimEnd('/') +
-                "/api/v1/projects/" + Uri.EscapeDataString(bridge.ProjectId) +
-                "/quest/source-preview?asset_id=" + Uri.EscapeDataString(bridge.ScanAssetId) +
+                "/api/v1/projects/" + Uri.EscapeDataString(project) +
+                "/quest/source-preview?asset_id=" + Uri.EscapeDataString(asset) +
                 "&max_points=5000";
             using (var req = UnityWebRequest.Get(url))
             {
+                req.timeout = 50;
                 req.SetRequestHeader("Authorization", "Bearer " + bridge.BearerToken);
                 yield return req.SendWebRequest();
+                // Another model/project may have been chosen while the worker
+                // was generating this preview. Never draw a stale scan.
+                if (generation != requestGeneration || bridge == null ||
+                    project != bridge.ProjectId || asset != bridge.ScanAssetId)
+                    yield break;
                 if (req.result != UnityWebRequest.Result.Success)
                 {
                     LastStatus = "Scan preview HTTP " + req.responseCode;
@@ -74,13 +99,6 @@ namespace Scan2CAD.PCVR
                         data.xyz_mm[i * 3 + 1] * 0.001f,
                         -data.xyz_mm[i * 3 + 2] * 0.001f);
                 }
-                if (scanNode != null) Destroy(scanNode);
-                if (openEdgeNode != null) Destroy(openEdgeNode);
-                if (mesh != null) Destroy(mesh);
-                if (edgeMesh != null) Destroy(edgeMesh);
-                openEdgeNode = null;
-                edgeMesh = null;
-
                 var node = new GameObject("Scan2CAD immutable source preview");
                 scanNode = node;
                 node.transform.SetParent(alignedObject, false);
@@ -129,8 +147,8 @@ namespace Scan2CAD.PCVR
 
         private void OnDestroy()
         {
-            if (mesh != null) Destroy(mesh);
-            if (edgeMesh != null) Destroy(edgeMesh);
+            requestGeneration++;
+            ClearOverlay();
         }
     }
 }
