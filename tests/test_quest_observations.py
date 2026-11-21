@@ -150,3 +150,83 @@ def test_provisional_observation_acceptance_requires_hash_confirmation_and_new_c
         **body, "expected_revision": 4,
         "user_confirmed": True, "risk_acknowledged": True,
     }).status_code == 409
+
+
+def test_quest_observations_visible_in_vr_before_explicit_review_import(
+        fixture_client, tmp_path):
+    from scan2cad_recovery.quest_observations import parse_provisional_ply
+    client, workspace = fixture_client
+    _, pid, aid = _project(fixture_client)
+    calibration = client.post(
+        f"/api/v1/projects/{pid}/calibrate",
+        json={"expected_revision": 1, "asset_id": aid,
+              "scale_mm_per_source_unit": 1.0,
+              "reference_id": "measured-caliper-source-scale",
+              "user_confirmed": True},
+    )
+    assert calibration.status_code == 200, calibration.text
+    manifest, photos = _fixture(aid)
+    archive = tmp_path / "vr-observed.zip"
+    archive.write_bytes(_bundle(manifest, photos))
+    result = import_capture_bundle(
+        Store(workspace), pid, 2, archive,
+        observed_points_unity_mm=[
+            float(v) for i in range(28) for v in (i * 3., 1., 2.)
+        ],
+    )
+    observed = result["provisional_observations"]
+    workflow_id = result["workflow_id"]
+    catalog_resp = client.get(f"/api/v1/projects/{pid}/quest/workspace/catalog")
+    assert catalog_resp.status_code == 200, catalog_resp.text
+    choices = catalog_resp.json()["observations"]
+    assert len(choices) == 1
+    assert choices[0]["workflow_id"] == workflow_id
+    assert choices[0]["point_count"] == observed["point_count"]
+    assert choices[0]["sha256"] == observed["sha256"]
+    assert choices[0]["accepted"] is False
+
+    model = client.get(
+        f"/api/v1/projects/{pid}/quest/workspace/models/quest/{workflow_id}"
+    )
+    assert model.status_code == 200, model.text
+    preview = model.json()
+    assert preview["model_type"] == "QUEST_OBSERVATION"
+    assert preview["status"] == "PREVIEW_ONLY"
+    assert preview["frame_id"] == "QUEST_OBJECT_LOCAL_REVIEW_ONLY"
+    assert preview["units"] == "mm"
+    assert preview["triangle_count"] == 0
+    assert preview["point_count"] == observed["point_count"]
+    assert preview["xyz_points"][2] == -2.
+    assert preview["accepted"] is False
+    assert preview["metrology_certified"] is False
+    assert "QUEST_UNVERIFIED_OBSERVATIONS_REQUIRE_EXPLICIT_REVIEW" in preview["warnings"]
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 3
+    points = parse_provisional_ply(client.get(observed["url"]).content)
+    assert points.shape == (observed["point_count"], 3)
+
+    accepted = client.post(
+        f"/api/v1/projects/{pid}/quest/captures/{workflow_id}/observations/accept",
+        json={"expected_revision": 3,
+              "artifact_sha256": observed["sha256"],
+              "user_confirmed": True, "risk_acknowledged": True},
+    )
+    assert accepted.status_code == 201, accepted.text
+    updated = client.get(f"/api/v1/projects/{pid}/quest/workspace/catalog").json()
+    assert updated["observations"][0]["accepted"] is True
+    assert updated["revision"] == 4
+    # The original scanned source remains separate from accepted evidence.
+    assert len(updated["assets"]) == 2
+
+
+def test_provisional_ply_parser_rejects_invented_faces_and_bad_provenance():
+    from scan2cad_recovery.quest_observations import parse_provisional_ply
+    valid, count = provisional_ply([
+        float(v) for i in range(12) for v in (i * 3., 1., 2.)
+    ])
+    assert parse_provisional_ply(valid).shape == (count, 3)
+    with pytest.raises(CaptureError):
+        parse_provisional_ply(valid.replace(b"element face 0", b"element face 1"))
+    with pytest.raises(CaptureError):
+        parse_provisional_ply(valid.replace(b"REVIEW_ONLY_UNCALIBRATED_CAMERA_POSES", b"VERIFIED"))
+    with pytest.raises(CaptureError):
+        parse_provisional_ply(valid + b"1 2 3\\n")
