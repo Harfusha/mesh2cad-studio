@@ -77,6 +77,9 @@ def test_live_capture_returns_feedback_and_finalizes_without_cad_mutation(fixtur
             assert feedback["stereo_preview"]["certified"] is False
             assert feedback["geometry_changed"] is False
             assert feedback["cad_export_allowed"] is False
+            assert feedback["rig_quality"]["status"] == "ADVISORY_POSE_PLAUSIBLE"
+            assert feedback["rig_quality"]["geometry_verified"] is False
+            assert feedback["rig_quality"]["baseline_mm"] == pytest.approx(60.0)
         ws.send_json({"type": "finish"})
         ended = ws.receive_json()
         assert ended["type"] == "finished"
@@ -285,4 +288,29 @@ def test_live_capture_rejects_partial_eye_replay_with_new_other_eye(fixture_clie
         assert error["type"] == "error"
         assert error["code"] == "QUEST_STEREO_FRAME_REPLAYED"
     # The first accepted pair remains recoverable; rejected pairs are excluded.
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
+
+
+def test_live_suspect_camera_rig_does_not_emit_stereo_geometry(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid))
+        assert ws.receive_json()["type"] == "ready"
+        bad = pair(0)
+        # Metadata says cameras are almost half a metre apart. The pair is
+        # still preserved as photo evidence, but may not produce stereo depth.
+        bad["frames"][1]["camera_to_stage"][3] = 0.45
+        ws.send_json(bad)
+        feedback = ws.receive_json()
+        assert feedback["type"] == "feedback", feedback
+        quality = feedback["rig_quality"]
+        assert quality["status"] == "CAMERA_RIG_SUSPECT"
+        assert quality["baseline_mm"] == pytest.approx(450.0)
+        assert quality["geometry_verified"] is False
+        assert feedback["stereo_preview"]["status"] == "PREVIEW_UNAVAILABLE"
+        assert feedback["stereo_preview"]["reason"] == "CAMERA_RIG_SUSPECT"
+        assert feedback["stereo_preview"]["xyz_mm"] == []
+        ws.send_json({"type": "finish"})
+        assert ws.receive_json()["type"] == "finished"
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
