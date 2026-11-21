@@ -24,8 +24,8 @@ MAX_UNCOMPRESSED_BYTES = 96 * 1024 * 1024
 MAX_FRAMES = 24
 MAX_MANIFEST_BYTES = 256 * 1024
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
-_FILENAME = re.compile(r"frames/[a-zA-Z0-9_-]{1,60}\\.(?:jpg|jpeg|png)\\Z")
-_SHA = re.compile(r"[0-9a-f]{64}\\Z")
+_FILENAME = re.compile(r"frames/[a-zA-Z0-9_-]{1,60}\.(?:jpg|jpeg|png)\Z")
+_SHA = re.compile(r"[0-9a-f]{64}\Z")
 
 
 class CaptureError(ValueError):
