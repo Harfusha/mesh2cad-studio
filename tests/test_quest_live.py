@@ -202,7 +202,13 @@ def test_static_live_mode_refuses_target_motion(fixture_client):
         feedback = ws.receive_json()
         assert feedback["type"] == "error"
         assert feedback["code"] == "QUEST_STATIC_OBJECT_MOVED"
-    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+    # The already validated first pair is recovered by the server's
+    # disconnect finalizer. The unexpectedly moved second pair is discarded.
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
+    sessions = client.get(f"/api/v1/projects/{pid}/workflows").json()
+    captures = [x for x in sessions if x["type"] == "QUEST_CAPTURE"]
+    assert len(captures) == 1
+    assert len(captures[0]["payload"]["camera_frames"]) == 2
 
 
 def test_live_moving_mode_requires_real_marker_configuration(fixture_client):
