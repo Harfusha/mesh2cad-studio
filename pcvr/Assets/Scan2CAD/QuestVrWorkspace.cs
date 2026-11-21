@@ -1,0 +1,384 @@
+// Project browser and selected Scan2CAD workflow controls inside Quest PCVR.
+// Uses existing authenticated local API; geometry is rendered exclusively in
+// the independent inspection viewport, never in the camera/marker registration.
+using System;
+using System.Collections;
+using System.Text;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace Scan2CAD.PCVR
+{
+    public sealed class QuestVrWorkspace : MonoBehaviour
+    {
+        [SerializeField] private QuestCaptureBridge bridge;
+        [SerializeField] private QuestVrModelViewport viewport;
+        [SerializeField] private QuestRealtimeStreamer realtime;
+        [SerializeField] private QuestAlignmentControls physicalAlignment;
+        [SerializeField] private QuestSourceScanOverlay physicalSource;
+        [SerializeField] private Transform physicalCaptureRoot;
+        [SerializeField] private bool startInInspectionMode = true;
+        [SerializeField, Range(3f, 60f)] private float catalogRefreshSeconds = 12f;
+
+        [Serializable] private sealed class SourceItem
+        {
+            public string asset_id, label, kind, sha256;
+            public bool calibrated;
+        }
+        [Serializable] private sealed class CandidateItem
+        {
+            public string candidate_id;
+            public bool has_preview;
+        }
+        [Serializable] private sealed class WorkflowItem
+        {
+            public string workflow_id, type, status, step;
+        }
+        [Serializable] private sealed class Catalog
+        {
+            public string schema, project_id, project_name;
+            public int revision, pending_questions;
+            public SourceItem[] assets;
+            public CandidateItem[] candidates;
+            public WorkflowItem[] workflows;
+        }
+        [Serializable] private sealed class Preview
+        {
+            public string schema, status, model_type, model_id, frame_id, units;
+            public float[] xyz_vertices, xyz_points;
+            public int[] triangle_indices;
+            public int vertex_count, triangle_count, point_count;
+            public bool geometry_changed, metrology_certified;
+        }
+
+        private Catalog catalog;
+        private int selectedModelIndex;
+        private int selectedWorkflowIndex;
+        private bool busy, runningCatalog;
+        private float nextRefresh;
+        private string currentPreviewId = "";
+        private string status = "Connecting to local Scan2CAD...";
+        private float cancelArmedUntil;
+
+        public bool IsInspectionMode { get; private set; }
+        public string Status => status;
+        public string ProjectLabel => catalog == null ? "No project" :
+            catalog.project_name + " | revision " + catalog.revision;
+        public string SelectedModelLabel => viewport == null ? "Preview unavailable" : viewport.ModelLabel;
+        public string SelectedWorkflowLabel
+        {
+            get
+            {
+                var workflows = catalog?.workflows;
+                return workflows == null || workflows.Length == 0
+                    ? "No workflows"
+                    : workflows[Mathf.Clamp(selectedWorkflowIndex, 0, workflows.Length - 1)].type +
+                      " / " + workflows[Mathf.Clamp(selectedWorkflowIndex, 0, workflows.Length - 1)].status;
+            }
+        }
+        public int PendingQuestions => catalog?.pending_questions ?? 0;
+        public bool IsBusy => busy;
+
+        private IEnumerator Start()
+        {
+            IsInspectionMode = startInInspectionMode;
+            ApplyMode();
+            // Bootstrap injects project and token from the PC process environment.
+            float started = Time.realtimeSinceStartup;
+            while (bridge != null && string.IsNullOrEmpty(bridge.ProjectId) &&
+                   Time.realtimeSinceStartup - started < 20f)
+                yield return null;
+            if (bridge == null || string.IsNullOrEmpty(bridge.ProjectId))
+            {
+                status = "No project configured. Configure SCAN2CAD_PCVR_* on the PC.";
+                yield break;
+            }
+            yield return FetchCatalog(true);
+            nextRefresh = Time.unscaledTime + catalogRefreshSeconds;
+        }
+
+        private void Update()
+        {
+            if (OVRInput.GetDown(OVRInput.Button.SecondaryThumbstick))
+                ToggleInspectionMode();
+            if (IsInspectionMode)
+            {
+                if (OVRInput.GetDown(OVRInput.Button.Three))
+                    PreviousModel();
+                if (OVRInput.GetDown(OVRInput.Button.Four))
+                    NextModel();
+                if (OVRInput.GetDown(OVRInput.Button.PrimaryThumbstick))
+                    ResetView();
+            }
+            if (catalog != null && !runningCatalog &&
+                !busy && Time.unscaledTime > nextRefresh)
+            {
+                nextRefresh = Time.unscaledTime + catalogRefreshSeconds;
+                StartCoroutine(FetchCatalog(false));
+            }
+        }
+
+        private void ApplyMode()
+        {
+            if (physicalAlignment != null)
+                physicalAlignment.enabled = !IsInspectionMode;
+            if (physicalCaptureRoot != null)
+                physicalCaptureRoot.gameObject.SetActive(!IsInspectionMode);
+            if (viewport != null)
+                viewport.SetInspectMode(IsInspectionMode);
+        }
+
+        public void ToggleInspectionMode()
+        {
+            if (!IsInspectionMode && realtime != null && realtime.IsConnected)
+            {
+                status = "Finish live capture before entering model inspection.";
+                return;
+            }
+            if (IsInspectionMode)
+            {
+                var selected = SelectedSourceForCapture();
+                if (selected == null)
+                {
+                    status = "Select a physically calibrated source scan before capture.";
+                    return;
+                }
+                if (realtime != null && realtime.IsConnected)
+                {
+                    status = "Finish live capture before changing the source.";
+                    return;
+                }
+                bridge.Configure(catalog.project_id, selected.asset_id,
+                    catalog.revision, bridge.BearerToken);
+                physicalSource?.LoadOriginalScan();
+            }
+            IsInspectionMode = !IsInspectionMode;
+            ApplyMode();
+            status = IsInspectionMode
+                ? "Inspect freely: one/two grips drag, twist and resize. No scan pose changes."
+                : "Physical capture: model stays 1:1 aligned with the real object.";
+        }
+
+        private SourceItem SelectedSourceForCapture()
+        {
+            if (catalog?.assets == null || catalog.assets.Length == 0) return null;
+            if (selectedModelIndex < catalog.assets.Length)
+            {
+                var selected = catalog.assets[selectedModelIndex];
+                if (selected.calibrated) return selected;
+            }
+            // Do not silently switch capture to a different object.
+            return null;
+        }
+
+        private int ModelCount => (catalog?.assets?.Length ?? 0) +
+            (catalog?.candidates?.Length ?? 0);
+
+        public void PreviousModel() => NavigateModel(-1);
+        public void NextModel() => NavigateModel(1);
+
+        private void NavigateModel(int delta)
+        {
+            if (!IsInspectionMode || busy || ModelCount == 0) return;
+            selectedModelIndex = (selectedModelIndex + delta + ModelCount) % ModelCount;
+            StartCoroutine(LoadSelectedModel());
+        }
+
+        public void RefreshCatalog()
+        {
+            if (!busy && !runningCatalog) StartCoroutine(FetchCatalog(true));
+        }
+
+        private IEnumerator FetchCatalog(bool loadModel)
+        {
+            if (runningCatalog || bridge == null || string.IsNullOrEmpty(bridge.ProjectId))
+                yield break;
+            runningCatalog = true;
+            string previouslySelected = SelectedIdentifier();
+            string url = UriRoot() + "/api/v1/projects/" + Uri.EscapeDataString(bridge.ProjectId)
+                + "/quest/workspace/catalog";
+            using (var request = UnityWebRequest.Get(url))
+            {
+                request.timeout = 35;
+                Authorize(request);
+                yield return request.SendWebRequest();
+                if (request.result != UnityWebRequest.Result.Success)
+                    status = "Workspace catalog failed (HTTP " + request.responseCode + ")";
+                else
+                {
+                    var parsed = JsonUtility.FromJson<Catalog>(request.downloadHandler.text);
+                    if (parsed != null && parsed.schema == "scan2cad.vr.catalog.v1")
+                    {
+                        catalog = parsed;
+                        RestoreSelection(previouslySelected);
+                        status = "Loaded Scan2CAD project: " + ProjectLabel;
+                        if (loadModel && ModelCount > 0 && !busy)
+                            yield return LoadSelectedModel();
+                    }
+                    else status = "Unexpected workspace catalog version";
+                }
+            }
+            runningCatalog = false;
+            nextRefresh = Time.unscaledTime + catalogRefreshSeconds;
+        }
+
+        private string SelectedIdentifier()
+        {
+            if (catalog == null) return "";
+            int sourceCount = catalog.assets?.Length ?? 0;
+            if (selectedModelIndex < sourceCount)
+                return catalog.assets[selectedModelIndex].asset_id;
+            int candidateIndex = selectedModelIndex - sourceCount;
+            if (catalog.candidates != null && candidateIndex >= 0 &&
+                candidateIndex < catalog.candidates.Length)
+                return catalog.candidates[candidateIndex].candidate_id;
+            return "";
+        }
+
+        private void RestoreSelection(string previous)
+        {
+            if (catalog == null) return;
+            for (int i = 0; i < ModelCount; ++i)
+            {
+                selectedModelIndex = i;
+                if (SelectedIdentifier() == previous) return;
+            }
+            // Default to the source currently selected for real-world scanning.
+            selectedModelIndex = 0;
+            if (catalog.assets != null)
+                for (int i = 0; i < catalog.assets.Length; ++i)
+                    if (catalog.assets[i].asset_id == bridge.ScanAssetId)
+                    {
+                        selectedModelIndex = i;
+                        return;
+                    }
+        }
+
+        private IEnumerator LoadSelectedModel()
+        {
+            if (busy || ModelCount == 0 || viewport == null) yield break;
+            busy = true;
+            string id = SelectedIdentifier();
+            int sourceCount = catalog.assets?.Length ?? 0;
+            bool source = selectedModelIndex < sourceCount;
+            string modelPath = source
+                ? "/models/source/" + Uri.EscapeDataString(id)
+                : "/models/cad/" + Uri.EscapeDataString(id);
+            string label = source
+                ? catalog.assets[selectedModelIndex].label
+                : "CAD " + id;
+            string url = UriRoot() + "/api/v1/projects/" +
+                Uri.EscapeDataString(bridge.ProjectId) + "/quest/workspace" + modelPath;
+            status = "Loading VR model: " + label;
+            using (var request = UnityWebRequest.Get(url))
+            {
+                request.timeout = 60;
+                Authorize(request);
+                yield return request.SendWebRequest();
+                if (request.result != UnityWebRequest.Result.Success)
+                    status = "Preview HTTP " + request.responseCode + " for " + label;
+                else
+                {
+                    Preview preview = JsonUtility.FromJson<Preview>(request.downloadHandler.text);
+                    if (preview == null || preview.schema != "scan2cad.vr.model.v1" ||
+                        preview.model_id != id ||
+                        preview.vertex_count != preview.xyz_vertices.Length / 3 ||
+                        preview.point_count != preview.xyz_points.Length / 3 ||
+                        preview.triangle_count != preview.triangle_indices.Length / 3)
+                        status = "VR geometry response invalid";
+                    else
+                    {
+                        try
+                        {
+                            bool ok = viewport.Display(
+                                label, preview.units, preview.model_type, preview.xyz_vertices,
+                                preview.triangle_indices, preview.xyz_points);
+                            currentPreviewId = ok ? id : "";
+                            status = ok ? "Inspecting " + label + " | " + preview.units :
+                                "VR geometry could not be displayed";
+                        }
+                        catch (Exception exc)
+                        {
+                            currentPreviewId = "";
+                            status = "VR geometry invalid: " + exc.GetType().Name;
+                        }
+                    }
+                }
+            }
+            busy = false;
+        }
+
+        public void ResetView() => viewport?.ResetView();
+        public void ZoomIn() => viewport?.Zoom(1.2f);
+        public void ZoomOut() => viewport?.Zoom(1f / 1.2f);
+
+        public void NextWorkflow()
+        {
+            if (catalog?.workflows == null || catalog.workflows.Length == 0) return;
+            selectedWorkflowIndex = (selectedWorkflowIndex + 1) % catalog.workflows.Length;
+        }
+
+        public void StartReverseEngineeringWorkflow()
+        {
+            if (!IsInspectionMode || busy || realtime != null && realtime.IsConnected)
+            {
+                status = "Finish live scanning before launching a workflow.";
+                return;
+            }
+            const string payload = "{\"workflow_type\":\"REVERSE_ENGINEERING\",\"parameters\":{}}";
+            StartCoroutine(Post(
+                "/api/v1/projects/" + Uri.EscapeDataString(bridge.ProjectId) + "/workflows",
+                payload));
+        }
+
+        public void PauseSelectedWorkflow() => ChangeWorkflow("pause");
+        public void ResumeSelectedWorkflow() => ChangeWorkflow("resume");
+        public void CancelSelectedWorkflow()
+        {
+            if (Time.unscaledTime > cancelArmedUntil)
+            {
+                cancelArmedUntil = Time.unscaledTime + 8f;
+                status = "Press CANCEL again within eight seconds to confirm.";
+                return;
+            }
+            cancelArmedUntil = 0;
+            ChangeWorkflow("cancel");
+        }
+
+        private void ChangeWorkflow(string action)
+        {
+            if (!IsInspectionMode || catalog?.workflows == null ||
+                catalog.workflows.Length == 0 || busy) return;
+            string id = catalog.workflows[Mathf.Clamp(
+                selectedWorkflowIndex, 0, catalog.workflows.Length - 1)].workflow_id;
+            StartCoroutine(Post(
+                "/api/v1/workflows/" + Uri.EscapeDataString(id) + "/" + action, "{}"));
+        }
+
+        private IEnumerator Post(string path, string json)
+        {
+            busy = true;
+            using (var request = new UnityWebRequest(
+                UriRoot() + path, UnityWebRequest.kHttpVerbPOST))
+            {
+                request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json));
+                request.downloadHandler = new DownloadHandlerBuffer();
+                request.SetRequestHeader("Content-Type", "application/json");
+                Authorize(request);
+                request.timeout = 40;
+                yield return request.SendWebRequest();
+                status = request.result == UnityWebRequest.Result.Success
+                    ? "Scan2CAD accepted the requested operation."
+                    : "Scan2CAD operation rejected (HTTP " + request.responseCode + ")";
+            }
+            busy = false;
+            yield return FetchCatalog(false);
+        }
+
+        private string UriRoot() => bridge.LoopbackBackend.TrimEnd('/');
+        private void Authorize(UnityWebRequest request)
+        {
+            request.SetRequestHeader("Authorization", "Bearer " + bridge.BearerToken);
+        }
+    }
+}
