@@ -18,8 +18,9 @@
     }
     return best ? best.point : null;
   }
-  function pickProjectedTriangles(triangles, project, x, y) {
+  function pickProjectedTriangles(triangles, project, x, y, options = {}) {
     let best = null;
+    const preferFrontFacing = options.preferFrontFacing !== false;
     for (let faceIndex = 0; faceIndex < triangles.length; faceIndex++) {
       const triangle = triangles[faceIndex];
       if (!Array.isArray(triangle) || triangle.length !== 3) continue;
@@ -39,13 +40,24 @@
         weights[0] * triangle[0][axis] + weights[1] * triangle[1][axis] + weights[2] * triangle[2][axis]
       );
       const depth = 1 / reciprocalDepth;
-      if (!best || depth < best.depth) best = {point, depth, face_index: faceIndex};
+      const isFrontFacing = denominator > 0;
+      if (options.frontFacingOnly && !isFrontFacing) continue;
+      const hit = {point, depth, face_index: faceIndex, is_front_facing: isFrontFacing};
+      if (!best) {
+        best = hit;
+      } else if (preferFrontFacing && hit.is_front_facing && !best.is_front_facing) {
+        best = hit;
+      } else if (preferFrontFacing && !hit.is_front_facing && best.is_front_facing) {
+        // Keep front-facing hit
+      } else if (depth < best.depth) {
+        best = hit;
+      }
     }
     return best;
   }
-  function pickProjectedBoundTriangle(triangles, bindings, project, x, y) {
+  function pickProjectedBoundTriangle(triangles, bindings, project, x, y, options = {}) {
     if(!Array.isArray(bindings)||bindings.length!==triangles.length)return null;
-    const hit=pickProjectedTriangles(triangles,project,x,y);
+    const hit=pickProjectedTriangles(triangles,project,x,y,options);
     return hit&&bindings[hit.face_index]?{...hit,binding:bindings[hit.face_index]}:null;
   }
   function pickProjectedFeaturePoints(points, triangles, bindings, project, maxDistance, featureId) {
