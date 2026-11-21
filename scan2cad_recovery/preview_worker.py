@@ -36,7 +36,7 @@ def preview(path:Path,kind:str,scale:float,max_points:int,registration:dict|None
         # Binary STL stores three independent vertex records per triangle.
         # Welding duplicates first keeps large real-world scans below the
         # preview vertex budget while preserving their exact mesh envelope.
-        mesh=trimesh.load(path,file_type=kind,process=True)
+        mesh=trimesh.load(path,file_type=kind,force='mesh' if kind in ('obj','stl') else None,process=True)
         # PLY can contain only points; do not force an invented triangle mesh.
         if kind=='ply' and (not hasattr(mesh,'faces') or len(mesh.faces)==0):
             mesh=None
