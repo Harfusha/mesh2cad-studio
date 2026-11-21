@@ -71,9 +71,13 @@ namespace Scan2CAD.PCVR
                     ? "INSPECT" : "CAPTURE";
                 string subject = workspace != null
                     ? workspace.SelectedModelLabel : "No model";
-                string state = realtime == null ? "Not connected" :
-                    realtime.IsConnected ? "LIVE " + realtime.LivePoints.ToString("N0") + " points"
-                    : "Ready";
+                string state = realtime != null && realtime.IsConnected
+                    ? "LIVE " + realtime.LivePoints.ToString("N0") + " points"
+                    : capture != null && capture.IsOfflineUploading
+                        ? "Uploading offline stereo photos..."
+                        : capture != null && capture.FrameCount > 0
+                            ? "Offline " + (capture.FrameCount / 2) + " pairs | B: Upload"
+                            : "Ready";
                 compactStatus.text = "Scan2CAD | " + mode +
                     "\n" + subject + " | " + state;
             }
@@ -92,6 +96,8 @@ namespace Scan2CAD.PCVR
                 status.text = realtime != null
                     ? (realtime.IsConnected ? "LIVE  " : "READY  ") + realtime.LastStatus +
                       "\nStereo points: " + realtime.LivePoints.ToString("N0") +
+                      (capture != null && capture.FrameCount > 0
+                          ? "\nOffline pairs queued: " + (capture.FrameCount / 2) : "") +
                       (capture != null && (workspace == null || !workspace.IsInspectionMode)
                           ? "\n" + capture.CameraStatus : "")
                     : "Capture service not connected";
