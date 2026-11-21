@@ -88,6 +88,7 @@ namespace Scan2CAD.EditorTools
             Assign(overlay, "bridge", bridge);
             Assign(overlay, "alignedObject", aligned.transform);
             Assign(overlay, "originalScanMaterial", MakeMaterial("OriginalScan", new Color(.1f, .75f, 1f)));
+            Assign(overlay, "possibleOpenEdgesMaterial", MakeMaterial("OpenEdgesWarning", new Color(1f, .2f, .17f)));
             Assign(align, "alignedObject", aligned.transform);
             Assign(align, "head", cameraRig.centerEyeAnchor);
             Assign(align, "capture", bridge);
