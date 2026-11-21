@@ -150,6 +150,9 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
         pair_count = 0
         static_object_pose = None
         revision = None
+        asset = None
+        mode = None
+        timestamp_source = None
 
         async def receive() -> dict:
             wire = await websocket.receive_text()
@@ -193,6 +196,11 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                         "status": "REVIEW_REQUIRED", "geometry_changed": False,
                         "cad_export_allowed": False,
                     })
+                    # Prevent finalizer from duplicating an already-committed
+                    # terminal batch when the client closes normally.
+                    frames.clear()
+                    blobs.clear()
+                    provisional_points.clear()
                     await websocket.close(code=1000)
                     return
                 if pair_count >= MAX_SESSION_PAIRS:
@@ -273,4 +281,20 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                 await websocket.send_json({"type": "error", "code": code, "geometry_changed": False})
                 await websocket.close(code=1008)
             except (RuntimeError, OSError):
-                return
+                pass
+        finally:
+            # A real-time client can disconnect before the sixth keyframe.
+            # Preserve every ACCEPTED pending stereopair as a review-only
+            # workflow. Never rebase a revision conflict or force an invalid
+            # capture into the user's project.
+            if frames and revision is not None and asset and mode and timestamp_source:
+                try:
+                    await asyncio.to_thread(
+                        _flush, store, pid, revision, asset, mode,
+                        timestamp_source, frames, blobs, provisional_points
+                    )
+                except (CaptureError, Conflict, Corrupt, KeyError, ValueError,
+                        OSError, zipfile.BadZipFile):
+                    # No unauthenticated filesystem fallback. A later crash-safe
+                    # spool would be needed to recover from disk/DB errors.
+                    pass
