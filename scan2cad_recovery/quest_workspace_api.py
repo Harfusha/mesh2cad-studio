@@ -112,7 +112,7 @@ def register_quest_workspace_routes(
         with store.connect() as c:
             projects = c.execute(
                 "SELECT id,name,revision FROM projects "
-                "ORDER BY created_at DESC,id DESC LIMIT 128"
+                "ORDER BY created_at DESC,id DESC LIMIT 129"
             ).fetchall()
         return {
             "schema": "scan2cad.vr.projects.v1",
