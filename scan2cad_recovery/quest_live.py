@@ -14,6 +14,8 @@ import hmac
 import json
 import tempfile
 import zipfile
+
+import numpy as np
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -146,6 +148,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
         recent: list[dict] = []
         provisional_points: list[float] = []
         pair_count = 0
+        static_object_pose = None
         revision = None
 
         async def receive() -> dict:
@@ -191,6 +194,17 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                 if pair_count >= MAX_SESSION_PAIRS:
                     raise CaptureError("QUEST_LIVE_SESSION_PAIR_LIMIT")
                 pair, pair_blobs = _validate_pair(message, asset, mode, timestamp_source)
+                if mode == "STATIC":
+                    current = np.asarray(pair[0]["object_to_stage"], dtype=np.float64)
+                    same_pair = np.asarray(pair[1]["object_to_stage"], dtype=np.float64)
+                    if (np.linalg.norm(current[:3, 3] - same_pair[:3, 3]) > 0.005
+                            or np.max(np.abs(current[:3, :3] - same_pair[:3, :3])) > 0.03):
+                        raise CaptureError("QUEST_STATIC_OBJECT_MOVED")
+                    if static_object_pose is None:
+                        static_object_pose = current
+                    if (np.linalg.norm(current[:3, 3] - static_object_pose[:3, 3]) > 0.005
+                            or np.max(np.abs(current[:3, :3] - static_object_pose[:3, :3])) > 0.03):
+                        raise CaptureError("QUEST_STATIC_OBJECT_MOVED")
                 tracking = {"status": "MANUAL_OR_STATIC_REVIEW", "geometry_verified": False}
                 if marker is not None:
                     pair, tracking = await asyncio.to_thread(
