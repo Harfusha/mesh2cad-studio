@@ -96,6 +96,7 @@ namespace Scan2CAD.PCVR
         public string LastStatus { get; private set; } = "Realtime disconnected";
         public int LivePoints => points.Count;
         public bool IsConnected => connected;
+        public bool IsTrackingSuspended => overlaySuspendedByTracker;
         public bool IsSessionActive => connected || socket != null || pending;
 
         private GameObject cloudNode;
