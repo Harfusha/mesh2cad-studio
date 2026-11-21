@@ -50,7 +50,9 @@ namespace Scan2CAD.PCVR
             {
                 status.text = realtime != null
                     ? (realtime.IsConnected ? "LIVE  " : "READY  ") + realtime.LastStatus +
-                      "\nStereo points: " + realtime.LivePoints.ToString("N0")
+                      "\nStereo points: " + realtime.LivePoints.ToString("N0") +
+                      (capture != null && (workspace == null || !workspace.IsInspectionMode)
+                          ? "\n" + capture.CameraStatus : "")
                     : "Capture service not connected";
             }
             if (advice != null)
