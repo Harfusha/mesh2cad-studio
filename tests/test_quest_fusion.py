@@ -64,3 +64,16 @@ def test_review_fusion_results_are_deterministic_under_input_order_changes():
 def test_review_fusion_rejects_unbounded_or_invalid_evidence(bad):
     with pytest.raises(ValueError, match="REVIEW_FUSION_INPUT_INVALID"):
         BoundedReviewFusion().add(bad)
+
+
+def test_review_fusion_hash_collision_keeps_same_voxel_regardless_of_camera_order():
+    """Valid 2mm voxels (-1,199,0) and (1,-199,0) collide in 32-bit XOR hash."""
+    a = [-2., 398., 0.]
+    b = [2., -398., 0.]
+    fwd = BoundedReviewFusion(max_points=1)
+    rev = BoundedReviewFusion(max_points=1)
+    fwd.add(a)
+    fwd.add(b)
+    rev.add(b)
+    rev.add(a)
+    assert fwd.snapshot() == rev.snapshot() == a
