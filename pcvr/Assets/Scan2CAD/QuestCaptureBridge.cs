@@ -94,6 +94,16 @@ namespace Scan2CAD.PCVR
             scanAssetId = asset;
             expectedRevision = revision;
             bearerToken = token ?? Environment.GetEnvironmentVariable("SCAN2CAD_SESSION_TOKEN");
+            string server = Environment.GetEnvironmentVariable("SCAN2CAD_PCVR_SERVER");
+            if (!string.IsNullOrWhiteSpace(server))
+            {
+                if (!Uri.TryCreate(server, UriKind.Absolute, out var uri) ||
+                    uri.Scheme != "http" ||
+                    (uri.Host != "127.0.0.1" && uri.Host != "localhost") ||
+                    uri.AbsolutePath != "/")
+                    throw new InvalidOperationException("SCAN2CAD_PCVR_SERVER must be http://127.0.0.1:PORT");
+                backend = uri.GetLeftPart(UriPartial.Authority);
+            }
             if (string.IsNullOrEmpty(bearerToken))
                 throw new InvalidOperationException("SCAN2CAD_SESSION_TOKEN is not set.");
             LastStatus = "Ready for stereopair capture";
