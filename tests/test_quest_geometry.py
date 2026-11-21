@@ -10,7 +10,9 @@ from PIL import Image
 from scan2cad_recovery.quest_marker_tracking import (
     parse_marker_settings, track_stereo_marker,
 )
-from scan2cad_recovery.quest_stereo_preview import provisional_stereo_points
+from scan2cad_recovery.quest_stereo_preview import (
+    provisional_stereo_points, _camera_projection, _epipolar_consistency,
+)
 from scan2cad_recovery.quest_capture import CaptureError
 
 pytestmark = pytest.mark.unit
@@ -315,3 +317,43 @@ def test_epipolar_rejects_wrong_vertical_correspondence_before_triangulation():
     assert result["reason"] == "STEREO_EPIPOLAR_INCONSISTENT", result
     assert result["xyz_mm"] == []
     assert result["geometry_changed"] is False
+
+
+def test_known_camera_epipolar_geometry_handles_toed_in_stereo_rig():
+    """Pure NumPy regression: real rig orientation + unequal lens intrinsics."""
+    left, right = _camera("left", -.03), _camera("right", .03)
+    angle = np.deg2rad(8.)
+    right["camera_to_stage"] = [
+        [np.cos(angle), 0., np.sin(angle), .03],
+        [0., 1., 0., 0.],
+        [-np.sin(angle), 0., np.cos(angle), 0.],
+        [0., 0., 0., 1.],
+    ]
+    right["intrinsics"].update({
+        "fx": 530., "fy": 515., "cx": 300., "cy": 250.,
+    })
+    object_to_stage = np.asarray(left["object_to_stage"], dtype=float)
+    P1 = _camera_projection(left, object_to_stage, 1., 1.)
+    P2 = _camera_projection(right, object_to_stage, 1., 1.)
+    xyz = np.asarray([
+        [-.09, -.06, 0.], [.08, -.04, .02],
+        [.02, .08, -.01], [.07, .04, .06],
+        [-.02, -.08, .03], [.06, -.02, .01],
+        [-.08, .04, .02], [.04, .07, .03],
+        [.01, -.01, 0.], [-.06, .01, -.03],
+        [.06, .03, -.04], [-.03, .04, .01],
+    ])
+    hom = np.column_stack((xyz, np.ones(len(xyz))))
+    left_h, right_h = hom @ P1.T, hom @ P2.T
+    u1 = left_h[:, :2] / left_h[:, 2:3]
+    u2 = right_h[:, :2] / right_h[:, 2:3]
+    assert _epipolar_consistency(
+        left, right, P1, P2, u1, u2, 1., 1.,
+    ).all()
+    # Wrong camera vertical image orientation, skew or stale metadata is not
+    # a plausible known-rig correspondence.
+    inverted = u2.copy()
+    inverted[:, 1] += 25.
+    assert not _epipolar_consistency(
+        left, right, P1, P2, u1, inverted, 1., 1.,
+    ).any()
