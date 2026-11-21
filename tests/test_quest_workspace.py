@@ -150,3 +150,41 @@ def test_vr_project_picker_is_bounded_authenticated_and_updates(fixture_client):
         headers={"Authorization": "Bearer invalid"},
     )
     assert unauthenticated.status_code in (401, 403)
+
+
+def test_vr_workspace_mesh_preview_exposes_actual_stl_triangles_only(fixture_client):
+    import trimesh
+    client, _ = fixture_client
+    project = client.post("/api/v1/projects", json={"name": "Triangle preview"})
+    assert project.status_code == 201, project.text
+    pid = project.json()["id"]
+    scan = trimesh.creation.box(extents=(20., 40., 6.))
+    scan.update_faces(np.arange(len(scan.faces)-1))
+    raw = scan.export(file_type="stl")
+    upload = client.post(
+        f"/api/v1/projects/{pid}/upload?expected_revision=0&filename=part.stl",
+        content=raw, headers={"Content-Type": "application/octet-stream"},
+    )
+    assert upload.status_code == 201, upload.text
+    aid = upload.json()["asset_id"]
+    endpoint = f"/api/v1/projects/{pid}/quest/workspace/models/source/{aid}?max_points=300"
+    mesh = client.get(endpoint)
+    assert mesh.status_code == 200, mesh.text
+    payload = mesh.json()
+    assert payload["model_type"] == "SOURCE_SCAN"
+    assert payload["units"] == "source_units"
+    assert payload["triangle_count"] == len(scan.faces)
+    assert payload["vertex_count"] == 3 * len(scan.faces)
+    assert len(payload["xyz_vertices"]) == 3 * payload["vertex_count"]
+    assert len(payload["triangle_indices"]) == 3 * payload["triangle_count"]
+    assert payload["geometry_changed"] is False
+    assert payload["metrology_certified"] is False
+
+    # Legacy browser endpoint remains point-based for compatibility.
+    browser_preview = client.get(
+        f"/api/v1/projects/{pid}/assets/{aid}/preview?max_points=300"
+    )
+    assert browser_preview.status_code == 200, browser_preview.text
+    assert "display_vertices" not in browser_preview.json()
+    assert "display_faces" not in browser_preview.json()
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
