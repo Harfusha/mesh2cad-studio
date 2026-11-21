@@ -193,3 +193,13 @@ def test_rig_quality_is_advisory_and_untrusted_points_are_gated():
     assert "def _stereo_rig_quality(" in server
     assert 'rig_quality["status"] == "CAMERA_RIG_SUSPECT"' in server
     assert '"reason": "CAMERA_RIG_SUSPECT"' in server
+
+
+def test_rotating_target_overlay_does_not_freeze_on_last_tracked_pose():
+    stream = _cs_source("QuestRealtimeStreamer.cs")
+    assert 'response.tracking.status == "STEREO_MARKER_TRACKED_REVIEW"' in stream
+    assert "overlaySuspendedByTracker = true;" in stream
+    assert "alignedObject.gameObject.SetActive(false);" in stream
+    assert "guidanceMarker.gameObject.SetActive(false);" in stream
+    assert "alignedObject.gameObject.SetActive(true);" in stream
+    assert "ApplyObservedMarkerPose(response.tracking)" in stream
