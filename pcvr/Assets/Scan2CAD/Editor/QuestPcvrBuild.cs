@@ -6,7 +6,9 @@ using System;
 using System.IO;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Scan2CAD.EditorTools
 {
@@ -31,9 +33,43 @@ namespace Scan2CAD.EditorTools
                 return "Scene missing. Run Scan2CAD > Generate Quest PCVR Passthrough Scene.";
             if (AssetDatabase.FindAssets("OVRCameraRig t:Prefab").Length == 0)
                 return "Meta XR Core SDK OVRCameraRig prefab missing.";
-            var cameras = Resources.FindObjectsOfTypeAll<Meta.XR.PassthroughCameraAccess>();
-            if (cameras == null)
-                return "Meta XR passthrough camera class is not available.";
+            // Actually inspect the generated scene. A package type existing
+            // somewhere in the editor does not prove both camera components
+            // were included in the PCVR scene.
+            Scene inspection = EditorSceneManager.OpenScene(
+                ScenePath, OpenSceneMode.Additive);
+            try
+            {
+                bool hasRig = false, hasPassthrough = false;
+                bool hasLeft = false, hasRight = false;
+                bool hasWorkspace = false, hasViewport = false;
+                bool hasHud = false, hasPointer = false;
+                foreach (var root in inspection.GetRootGameObjects())
+                {
+                    hasRig |= root.GetComponentInChildren<OVRManager>(true) != null;
+                    var layer = root.GetComponentInChildren<OVRPassthroughLayer>(true);
+                    if (layer != null && layer.overlayType == OVROverlay.OverlayType.Underlay)
+                        hasPassthrough = true;
+                    foreach (var camera in root.GetComponentsInChildren<Meta.XR.PassthroughCameraAccess>(true))
+                    {
+                        hasLeft |= camera.CameraPosition ==
+                            Meta.XR.PassthroughCameraAccess.CameraPositionType.Left;
+                        hasRight |= camera.CameraPosition ==
+                            Meta.XR.PassthroughCameraAccess.CameraPositionType.Right;
+                    }
+                    hasWorkspace |= root.GetComponentInChildren<Scan2CAD.PCVR.QuestVrWorkspace>(true) != null;
+                    hasViewport |= root.GetComponentInChildren<Scan2CAD.PCVR.QuestVrModelViewport>(true) != null;
+                    hasHud |= root.GetComponentInChildren<Scan2CAD.PCVR.QuestCaptureHud>(true) != null;
+                    hasPointer |= root.GetComponentInChildren<Scan2CAD.PCVR.QuestVrHudPointer>(true) != null;
+                }
+                if (!hasRig || !hasPassthrough || !hasLeft || !hasRight ||
+                    !hasWorkspace || !hasViewport || !hasHud || !hasPointer)
+                    return "Generated scene is missing Meta passthrough, both cameras or VR workspace/UI.";
+            }
+            finally
+            {
+                EditorSceneManager.CloseScene(inspection, true);
+            }
             var scenes = EditorBuildSettings.scenes;
             bool included = false;
             foreach (var scene in scenes)
