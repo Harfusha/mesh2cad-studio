@@ -74,7 +74,7 @@ def validate_manifest(value: Any) -> dict:
         raise CaptureError("INVALID_QUEST_SCHEMA")
     if value.get("stage_frame") != "UNITY_WORLD_METERS":
         raise CaptureError("UNSUPPORTED_STAGE_FRAME")
-    if value.get("motion_mode") not in ("STATIC", "OBJECT_POSE_PER_FRAME"):
+    if value.get("motion_mode") not in ("STATIC", "MANUAL_KEYFRAME", "OBJECT_POSE_PER_FRAME"):
         raise CaptureError("UNSUPPORTED_OBJECT_MOTION_MODE")
     if value.get("timestamp_source") not in ("APPLICATION_WALL_CLOCK", "SENSOR"):
         raise CaptureError("UNKNOWN_TIMESTAMP_SOURCE")
