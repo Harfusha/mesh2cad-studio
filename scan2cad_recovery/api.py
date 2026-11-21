@@ -620,7 +620,7 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             raise HTTPException(422,detail={'code':str(exc)}) from exc
 
     @app.get('/api/v1/projects/{pid}/assets/{aid}/preview',dependencies=[Depends(auth)])
-    def scan_viewer_preview(pid:str,aid:str,max_points:int=Query(default=2500,ge=100,le=5000),scan_frame:bool=False):
+    def scan_viewer_preview(pid:str,aid:str,max_points:int=Query(default=2500,ge=100,le=5000),scan_frame:bool=False,mesh_faces:int=Query(default=0,ge=0,le=3000)):
         """Server-bounded viewer sample; never claims measurement completeness."""
         with store.connect() as c:
             item=store.row(c,'assets',aid,pid)
@@ -636,6 +636,8 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             cmd=[sys.executable,'-m','scan2cad_recovery.preview_worker',
                  '--source',str(source),'--kind',item['kind'],'--scale',str(scale),
                  '--max-points',str(max_points),'--output',str(output),'--workspace-root',str(tmp)]
+            if mesh_faces:
+                cmd.extend(['--mesh-faces',str(mesh_faces)])
             if reg is not None:
                 reg_file=Path(tmp)/'registration.json'
                 reg_file.write_text(json.dumps(reg),encoding='utf-8')
@@ -645,7 +647,7 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                                       encoding='utf-8',errors='replace',timeout=35)
             except subprocess.TimeoutExpired as exc:
                 raise HTTPException(504,detail={'code':'VIEWER_PREVIEW_TIMEOUT'}) from exc
-            if result.returncode!=0 or not output.is_file() or output.stat().st_size>600_000:
+            if result.returncode!=0 or not output.is_file() or output.stat().st_size>(1_800_000 if mesh_faces else 600_000):
                 raise HTTPException(422,detail={'code':'VIEWER_PREVIEW_REFUSED'})
             try:doc=json.loads(output.read_text(encoding='utf-8'))
             except (ValueError,UnicodeError) as exc:
