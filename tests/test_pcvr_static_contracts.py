@@ -277,3 +277,15 @@ def test_headless_pcvr_builder_has_nonblocking_unity_and_windows_build_gates():
     assert "QuestPcvrBuild.BuildWindows" in script
     assert "Get-FileHash" in script
     assert "SCAN2CAD_SESSION_TOKEN" in script
+
+
+def test_offline_capture_keeps_queued_images_until_import_is_confirmed():
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    assert "Choose a project and calibrated source before capturing" in bridge
+    assert 'response.status != "REVIEW_REQUIRED"' in bridge
+    assert "response.revision != expectedRevision + 1" in bridge
+    assert "response.frame_count != frames.Count" in bridge
+    assert "Server response inconsistent: retain offline images" in bridge
+    success = bridge.index('LastStatus = "Imported " + response.frame_count')
+    assert bridge.index("frames.Clear();", success) > success
+    assert bridge.index("images.Clear();", success) > success
