@@ -19,11 +19,34 @@ namespace Scan2CAD.PCVR
         [SerializeField] private Text status;
         [SerializeField] private Text advice;
         [SerializeField] private GameObject panel;
+        [SerializeField] private GameObject compactPanel;
+        [SerializeField] private Text compactStatus;
         [SerializeField] private QuestVrHudPointer hudPointer;
+        [SerializeField] private bool startCompact = true;
         [SerializeField] private float updateInterval = 0.2f;
 
         private float nextUpdate;
         private bool hidden;
+        private bool compact;
+
+        private void Start()
+        {
+            compact = startCompact;
+            ApplyPanelMode();
+        }
+
+        private void ApplyPanelMode()
+        {
+            if (panel != null) panel.SetActive(!hidden && !compact);
+            if (compactPanel != null) compactPanel.SetActive(!hidden && compact);
+            if (hudPointer != null) hudPointer.enabled = !hidden;
+        }
+
+        public void ToggleCompact()
+        {
+            compact = !compact;
+            ApplyPanelMode();
+        }
 
         private void Update()
         {
@@ -37,6 +60,18 @@ namespace Scan2CAD.PCVR
             if (Time.unscaledTime < nextUpdate) return;
             nextUpdate = Time.unscaledTime + updateInterval;
             if (title != null) title.text = "SCAN2CAD STUDIO | PCVR";
+            if (compactStatus != null)
+            {
+                string mode = workspace != null && workspace.IsInspectionMode
+                    ? "INSPECT" : "CAPTURE";
+                string subject = workspace != null
+                    ? workspace.SelectedModelLabel : "No model";
+                string state = realtime == null ? "Not connected" :
+                    realtime.IsConnected ? "LIVE " + realtime.LivePoints.ToString("N0") + " points"
+                    : "Ready";
+                compactStatus.text = "Scan2CAD | " + mode +
+                    "\n" + subject + " | " + state;
+            }
             if (workspaceLabel != null && workspace != null)
                 workspaceLabel.text = (workspace.IsInspectionMode ? "INSPECT | " : "CAPTURE | ") +
                     workspace.ProjectLabel + "\n" + workspace.Status;
@@ -89,8 +124,7 @@ namespace Scan2CAD.PCVR
         public void TogglePanel()
         {
             hidden = !hidden;
-            if (panel != null) panel.SetActive(!hidden);
-            if (hudPointer != null) hudPointer.enabled = !hidden;
+            ApplyPanelMode();
         }
     }
 }
