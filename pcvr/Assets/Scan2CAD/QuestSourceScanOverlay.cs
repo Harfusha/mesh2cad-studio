@@ -13,7 +13,9 @@ namespace Scan2CAD.PCVR
         [SerializeField] private QuestCaptureBridge bridge;
         [SerializeField] private Transform alignedObject;
         [SerializeField] private Material originalScanMaterial;
+        [SerializeField] private Material possibleOpenEdgesMaterial;
         private Mesh mesh;
+        private Mesh edgeMesh;
 
         [Serializable] private sealed class Preview
         {
@@ -22,6 +24,7 @@ namespace Scan2CAD.PCVR
             public string units;
             public string source_sha256;
             public float[] xyz_mm;
+            public float[] open_boundary_xyz_mm;
             public int point_count;
         }
 
@@ -82,6 +85,33 @@ namespace Scan2CAD.PCVR
                 mesh.SetIndices(indices, MeshTopology.Points, 0);
                 mesh.RecalculateBounds();
                 filter.sharedMesh = mesh;
+                if (data.open_boundary_xyz_mm != null &&
+                    data.open_boundary_xyz_mm.Length % 3 == 0 &&
+                    data.open_boundary_xyz_mm.Length > 0)
+                {
+                    var markers = data.open_boundary_xyz_mm;
+                    var boundaryPoints = new Vector3[markers.Length / 3];
+                    for (int i = 0; i < boundaryPoints.Length; i++)
+                        boundaryPoints[i] = new Vector3(
+                            markers[i * 3] * .001f,
+                            markers[i * 3 + 1] * .001f,
+                            -markers[i * 3 + 2] * .001f);
+                    var edges = new GameObject("Potential missing scan edges (unverified)");
+                    edges.transform.SetParent(alignedObject, false);
+                    var edgeFilter = edges.AddComponent<MeshFilter>();
+                    var edgeRenderer = edges.AddComponent<MeshRenderer>();
+                    if (possibleOpenEdgesMaterial != null)
+                        edgeRenderer.sharedMaterial = possibleOpenEdgesMaterial;
+                    edgeMesh = new Mesh {
+                        name = "Scan2CAD possible open boundaries",
+                        indexFormat = IndexFormat.UInt32
+                    };
+                    edgeMesh.vertices = boundaryPoints;
+                    var edgeIndices = new int[boundaryPoints.Length];
+                    for (int i = 0; i < boundaryPoints.Length; i++) edgeIndices[i] = i;
+                    edgeMesh.SetIndices(edgeIndices, MeshTopology.Points, 0);
+                    edgeFilter.sharedMesh = edgeMesh;
+                }
                 LastStatus = "Original scan preview loaded: " + data.point_count + " points";
             }
         }
@@ -89,6 +119,7 @@ namespace Scan2CAD.PCVR
         private void OnDestroy()
         {
             if (mesh != null) Destroy(mesh);
+            if (edgeMesh != null) Destroy(edgeMesh);
         }
     }
 }
