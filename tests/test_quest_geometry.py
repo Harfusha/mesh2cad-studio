@@ -1,0 +1,152 @@
+"""Deterministic stereo geometry and fiducial tests; independent of Quest hardware."""
+from __future__ import annotations
+
+from io import BytesIO
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from scan2cad_recovery.quest_marker_tracking import (
+    parse_marker_settings, track_stereo_marker,
+)
+from scan2cad_recovery.quest_stereo_preview import provisional_stereo_points
+from scan2cad_recovery.quest_capture import CaptureError
+
+pytestmark = pytest.mark.unit
+
+
+def _matrix(x=0., y=0., z=0.):
+    return [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z], [0, 0, 0, 1]]
+
+
+def _camera(eye, x, *, z=0., width=640, height=480, focal=500.,
+            object_z=.6):
+    return {
+        "file": f"frames/test_{eye}.jpg",
+        "eye": eye, "timestamp_us": 1_800_000_000_000_000,
+        "camera_to_stage": _matrix(x, z=z),
+        "object_to_stage": _matrix(z=object_z),
+        "intrinsics": {
+            "fx": focal, "fy": focal, "cx": width/2, "cy": height/2,
+            "width": width, "height": height,
+        },
+    }
+
+
+def _jpeg(img):
+    memory = BytesIO()
+    Image.fromarray(img).save(memory, format="JPEG", quality=95)
+    return memory.getvalue()
+
+
+def test_sparse_stereo_recovers_synthetic_planar_feature_geometry():
+    pytest.importorskip("cv2")
+    rng = np.random.default_rng(123)
+    left = rng.integers(0, 256, (480, 640), dtype=np.uint8)
+    # Left and right cameras 60 mm apart; focal=500, scene depth=600 mm.
+    disparity = 50
+    right = np.zeros_like(left)
+    right[:, :-disparity] = left[:, disparity:]
+    a = _camera("left", -.03)
+    b = _camera("right", .03)
+    result = provisional_stereo_points(a, b, _jpeg(left), _jpeg(right))
+    assert result["status"] == "EXPERIMENTAL_STEREO_POINTS", result
+    assert result["point_count"] >= 80
+    assert result["certified"] is False
+    assert result["geometry_changed"] is False
+    points = np.asarray(result["xyz_mm"]).reshape(-1, 3)
+    # Object coordinate origin is the 600mm-away textured plane.
+    assert abs(float(np.median(points[:, 2]))) < 10
+    assert max(np.max(abs(points), axis=0)) < 400
+
+
+def test_sparse_stereo_rejects_unsynchronized_or_degenerate_pairs():
+    frame1, frame2 = _camera("left", -.03), _camera("right", .03)
+    blank = _jpeg(np.full((480, 640), 255, dtype=np.uint8))
+    frame2["timestamp_us"] += 100_000
+    response = provisional_stereo_points(frame1, frame2, blank, blank)
+    if response.get("reason") != "OPENCV_NOT_INSTALLED":
+        assert response["reason"] == "STEREO_NOT_SYNCHRONIZED"
+    frame2["timestamp_us"] = frame1["timestamp_us"]
+    frame2["camera_to_stage"] = _matrix(-.03)
+    response = provisional_stereo_points(frame1, frame2, blank, blank)
+    if response.get("reason") != "OPENCV_NOT_INSTALLED":
+        assert response["reason"] == "STEREO_BASELINE_OUT_OF_RANGE"
+
+
+def test_marker_settings_fail_closed_on_unrigid_or_invalid_offsets():
+    settings = {"id": 0, "size_mm": 60., "object_to_marker": _matrix()}
+    assert parse_marker_settings(settings)["id"] == 0
+    for key, value in (("id", -1), ("size_mm", 0), ("size_mm", float("nan"))):
+        with pytest.raises(CaptureError):
+            parse_marker_settings({**settings, key: value})
+    twisted = _matrix()
+    twisted[0][0] = 0.5
+    with pytest.raises(CaptureError):
+        parse_marker_settings({**settings, "object_to_marker": twisted})
+
+
+def _draw_apriltag(eye_x):
+    import cv2
+    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+    bitmap = cv2.aruco.generateImageMarker(dictionary, 0, 320)
+    size, depth, focal = .08, .6, 1000.
+    K = np.array([[focal, 0, 640], [0, focal, 480], [0, 0, 1]], float)
+    real_corners = np.array([
+        [-size/2, size/2, 0], [size/2, size/2, 0],
+        [size/2, -size/2, 0], [-size/2, -size/2, 0]], float)
+    physical_rotation, _ = cv2.Rodrigues(np.diag([1, -1, -1]).astype(float))
+    projected, _ = cv2.projectPoints(
+        real_corners, physical_rotation, np.array([-eye_x, 0, depth]),
+        K, np.zeros(5))
+    uv = projected.reshape(4, 2).astype(np.float32)
+    src = np.array([[0, 0], [319, 0], [319, 319], [0, 319]], np.float32)
+    image = cv2.warpPerspective(
+        bitmap, cv2.getPerspectiveTransform(src, uv),
+        (1280, 960), borderValue=255)
+    return _jpeg(image)
+
+
+def test_marker_tracker_resolves_a_moving_part_relative_to_stereo_cameras():
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "aruco"):
+        pytest.skip("OpenCV aruco module not installed")
+    settings = parse_marker_settings(
+        {"id": 0, "size_mm": 80., "object_to_marker": _matrix()})
+    frames = [
+        _camera("left", -.03, width=1280, height=960, focal=1000., object_z=.6),
+        _camera("right", .03, width=1280, height=960, focal=1000., object_z=.6),
+    ]
+    # Deliberately wrong incoming object poses; tracker must replace them.
+    for frame in frames:
+        frame["object_to_stage"] = _matrix(z=0.)
+    images = {frame["file"]: _draw_apriltag(
+        -.03 if frame["eye"] == "left" else .03) for frame in frames}
+    updated, status = track_stereo_marker(frames, images, settings)
+    assert status["status"] == "STEREO_MARKER_TRACKED_REVIEW", status
+    assert status["geometry_verified"] is False
+    assert status["translation_disagreement_mm"] < 12
+    assert np.allclose(
+        updated[0]["object_to_stage"],
+        updated[1]["object_to_stage"], atol=1e-8)
+    assert abs(updated[0]["object_to_stage"][2][3] - .6) < .02
+
+
+def test_marker_tracking_rejects_marker_missing_in_second_camera():
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "aruco"):
+        pytest.skip("OpenCV aruco module not installed")
+    settings = parse_marker_settings(
+        {"id": 0, "size_mm": 80., "object_to_marker": _matrix()})
+    frames = [
+        _camera("left", -.03, width=1280, height=960, focal=1000.),
+        _camera("right", .03, width=1280, height=960, focal=1000.),
+    ]
+    images = {
+        frames[0]["file"]: _draw_apriltag(-.03),
+        frames[1]["file"]: _jpeg(np.full((960, 1280), 255, dtype=np.uint8))
+    }
+    result, status = track_stereo_marker(frames, images, settings)
+    assert status["status"] == "TRACKING_LOST"
+    assert result is frames

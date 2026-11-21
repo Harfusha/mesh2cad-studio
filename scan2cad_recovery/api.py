@@ -149,6 +149,12 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
         if not hmac.compare_digest(candidate,token):
             raise HTTPException(status_code=401,detail={'code':'UNAUTHORIZED'})
 
+    # Quest Link runs on the same host. Reuse existing bearer auth and Host/Origin guard.
+    from .quest_capture_api import register_quest_capture_routes
+    register_quest_capture_routes(app, store, auth)
+    from .quest_live import register_quest_live_routes
+    register_quest_live_routes(app, store, token)
+
     @app.exception_handler(RequestValidationError)
     async def request_invalid(_,exc):
         # Never echo arbitrary raw payload values: NaN/Inf cannot be encoded
@@ -614,8 +620,12 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             raise HTTPException(422,detail={'code':str(exc)}) from exc
 
     @app.get('/api/v1/projects/{pid}/assets/{aid}/preview',dependencies=[Depends(auth)])
-    def scan_viewer_preview(pid:str,aid:str,max_points:int=Query(default=2500,ge=100,le=5000),scan_frame:bool=False):
+    def scan_viewer_preview(pid:str,aid:str,max_points:int=Query(default=2500,ge=100,le=5000),scan_frame:bool=False,mesh_faces:int=0):
         """Server-bounded viewer sample; never claims measurement completeness."""
+        # This route is also called directly from Quest overlay/workspace code,
+        # so use an actual integer default instead of a FastAPI Query object.
+        if type(mesh_faces) is not int or not 0 <= mesh_faces <= 3000:
+            raise HTTPException(422,detail={'code':'INVALID_VR_MESH_BUDGET'})
         with store.connect() as c:
             item=store.row(c,'assets',aid,pid)
             cal=c.execute('SELECT scale FROM calibrations WHERE project_id=? AND asset_id=?',(pid,aid)).fetchone()
@@ -630,6 +640,8 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             cmd=[sys.executable,'-m','scan2cad_recovery.preview_worker',
                  '--source',str(source),'--kind',item['kind'],'--scale',str(scale),
                  '--max-points',str(max_points),'--output',str(output),'--workspace-root',str(tmp)]
+            if mesh_faces:
+                cmd.extend(['--mesh-faces',str(mesh_faces)])
             if reg is not None:
                 reg_file=Path(tmp)/'registration.json'
                 reg_file.write_text(json.dumps(reg),encoding='utf-8')
@@ -639,7 +651,7 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                                       encoding='utf-8',errors='replace',timeout=35)
             except subprocess.TimeoutExpired as exc:
                 raise HTTPException(504,detail={'code':'VIEWER_PREVIEW_TIMEOUT'}) from exc
-            if result.returncode!=0 or not output.is_file() or output.stat().st_size>600_000:
+            if result.returncode!=0 or not output.is_file() or output.stat().st_size>(1_800_000 if mesh_faces else 600_000):
                 raise HTTPException(422,detail={'code':'VIEWER_PREVIEW_REFUSED'})
             try:doc=json.loads(output.read_text(encoding='utf-8'))
             except (ValueError,UnicodeError) as exc:
@@ -652,6 +664,32 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             'registration_sha256':digest,
             'units':'mm' if cal else 'source_units',
             'scale_mm_per_source_unit':scale if cal else None}
+
+    @app.get('/api/v1/projects/{pid}/quest/source-preview',dependencies=[Depends(auth)])
+    def quest_source_preview(pid:str,asset_id:str,max_points:int=Query(default=3500,ge=100,le=5000)):
+        """Bounded, read-only calibrated scan overlay for the PCVR companion.
+
+        Flattened mm coordinates avoid Unity JsonUtility nested-array parsing.
+        Conversion from right-handed CAD to Unity's left-handed stage is
+        performed by the headset client. No geometry/candidate is modified.
+        """
+        source=scan_viewer_preview(pid,asset_id,max_points=max_points,scan_frame=False)
+        if source.get('units')!='mm':
+            return {'status':'SCALE_REQUIRED','frame_id':source['frame_id'],
+                    'source_sha256':source['source_sha256'],
+                    'xyz_mm':[],'point_count':0,'geometry_changed':False}
+        points=source.get('display_points',[])
+        return {'status':'PREVIEW_ONLY','frame_id':source['frame_id'],
+                'source_sha256':source['source_sha256'],
+                'units':'mm','xyz_mm':[float(v) for p in points for v in p],
+                'point_count':len(points),'geometry_changed':False,
+                'registration_sha256':source.get('registration_sha256'),
+                'open_boundary_xyz_mm':[
+                    float(v) for p in (source.get('open_boundary') or {}).get('display_points',[])[:5000]
+                    for v in p
+                ],
+                'open_boundary_status':'POSSIBLE_MESH_OPEN_EDGES_NOT_CONFIRMED_HOLES',
+                'metrology_certified':False}
 
     @app.post('/api/v1/projects/{pid}/calibrate',dependencies=[Depends(auth)])
     def calibrate(pid:str,body:Calibrate):
@@ -3019,6 +3057,10 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             body.get('axis_origin'),body.get('axis_direction'),body.get('mesh_mask_sha256'),
             body.get('proposal_sha256'),
         )
+
+    # VR preview uses exactly the existing bounded scan/CAD preview engines.
+    from .quest_workspace_api import register_quest_workspace_routes
+    register_quest_workspace_routes(app, store, auth, scan_viewer_preview, candidate_preview)
 
     def studio_entry(request:Request):
         response=FileResponse(ROOT/'web'/'index.html',media_type='text/html')

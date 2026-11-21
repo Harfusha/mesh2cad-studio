@@ -1,0 +1,342 @@
+"""Bounded, bearer-authenticated PCVR WebSocket with incremental guidance.
+
+This is a capture and *provisional stereo preview* stream, not automatic
+CAD reconstruction. Every persisted batch is a revisioned review-only project
+artifact via the existing immutable photo import.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import binascii
+import hashlib
+import hmac
+import json
+import tempfile
+import zipfile
+
+import numpy as np
+from pathlib import Path
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+
+from .quest_capture import (
+    CaptureError, SCHEMA, MAX_IMAGE_BYTES, validate_manifest,
+    next_view, import_capture_bundle,
+)
+from .quest_stereo_preview import provisional_stereo_points
+from .quest_marker_tracking import parse_marker_settings, track_stereo_marker
+from .reference_photos import inspect_reference_photo_bytes, ReferencePhotoError
+from .store import Conflict, Corrupt
+
+MAX_LIVE_MESSAGE = 4 * 1024 * 1024
+MAX_JPEG_BYTES = 1024 * 1024
+FLUSH_AFTER_PAIRS = 6
+MAX_SESSION_PAIRS = 240
+
+
+def _valid_start(message: dict) -> tuple[str, int, str, str]:
+    if message.get("type") != "start":
+        raise CaptureError("QUEST_LIVE_START_REQUIRED")
+    asset = message.get("scan_asset_id")
+    revision = message.get("expected_revision")
+    mode = message.get("motion_mode")
+    if (not isinstance(asset, str) or len(asset) != 30 or
+            not asset.startswith("asset-") or
+            any(c not in "0123456789abcdef" for c in asset[6:])):
+        raise CaptureError("INVALID_SCAN_ASSET_ID")
+    if type(revision) is not int or revision < 0:
+        raise CaptureError("INVALID_PROJECT_REVISION")
+    if mode not in ("STATIC", "MANUAL_KEYFRAME", "OBJECT_POSE_PER_FRAME"):
+        raise CaptureError("UNSUPPORTED_OBJECT_MOTION_MODE")
+    source = message.get("timestamp_source")
+    if source not in ("SENSOR", "APPLICATION_WALL_CLOCK"):
+        raise CaptureError("UNKNOWN_TIMESTAMP_SOURCE")
+    return asset, revision, mode, source
+
+
+def _validate_pair(message: dict, asset: str, mode: str, timestamp_source: str):
+    if message.get("type") != "pair" or not isinstance(message.get("frames"), list) or len(message["frames"]) != 2:
+        raise CaptureError("QUEST_STEREO_PAIR_REQUIRED")
+    frames, blobs = [], {}
+    for frame in message["frames"]:
+        if not isinstance(frame, dict):
+            raise CaptureError("INVALID_CAPTURE_FRAME")
+        encoded = frame.get("image_base64")
+        if not isinstance(encoded, str) or len(encoded) > MAX_JPEG_BYTES * 4 // 3 + 8:
+            raise CaptureError("QUEST_LIVE_IMAGE_LIMIT")
+        try:
+            image = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise CaptureError("QUEST_LIVE_IMAGE_INVALID") from exc
+        if not 0 < len(image) <= MAX_JPEG_BYTES:
+            raise CaptureError("QUEST_LIVE_IMAGE_LIMIT")
+        metadata = {k: v for k, v in frame.items() if k != "image_base64"}
+        if hashlib.sha256(image).hexdigest() != metadata.get("sha256"):
+            raise CaptureError("QUEST_IMAGE_DIGEST_MISMATCH")
+        if frame.get("file") in blobs:
+            raise CaptureError("INVALID_CAPTURE_IMAGE_NAME")
+        blobs[frame.get("file")] = image
+        frames.append(metadata)
+    if {f.get("eye") for f in frames} != {"left", "right"}:
+        raise CaptureError("QUEST_STEREO_EYES_REQUIRED")
+    manifest = validate_manifest({
+        "schema": SCHEMA,
+        "stage_frame": "UNITY_WORLD_METERS",
+        "motion_mode": mode,
+        "timestamp_source": timestamp_source,
+        "scan_asset_id": asset,
+        "frames": frames,
+    })
+    if abs(frames[0]["timestamp_us"] - frames[1]["timestamp_us"]) > 40_000:
+        raise CaptureError("QUEST_STEREO_NOT_SYNCHRONIZED")
+    for frame in manifest["frames"]:
+        image = blobs[frame["file"]]
+        try:
+            info = inspect_reference_photo_bytes(image, frame["file"])
+        except ReferencePhotoError as exc:
+            raise CaptureError(str(exc)) from exc
+        if (info["width"], info["height"]) != (
+                frame["intrinsics"]["width"], frame["intrinsics"]["height"]):
+            raise CaptureError("QUEST_IMAGE_INTRINSICS_MISMATCH")
+    return manifest["frames"], blobs
+
+
+def _stereo_rig_quality(pair: list[dict]) -> dict:
+    """Advisory camera geometry checks from application-supplied poses.
+
+    This is NOT an independent calibration or a proof of usable stereo depth.
+    Implausible pairs retain their image evidence, but cannot yield new points.
+    """
+    views = {frame["eye"]: frame for frame in pair}
+    left, right = (np.asarray(views[eye]["camera_to_stage"], dtype=np.float64)
+                   for eye in ("left", "right"))
+    baseline_mm = float(np.linalg.norm(left[:3, 3] - right[:3, 3]) * 1000)
+    relative = left[:3, :3].T @ right[:3, :3]
+    orientation_deg = float(np.degrees(np.arccos(np.clip(
+        (float(np.trace(relative)) - 1) / 2, -1, 1))))
+    sync_ms = abs(views["left"]["timestamp_us"] - views["right"]["timestamp_us"]) / 1000
+    plausible = (20 <= baseline_mm <= 140 and orientation_deg <= 15 and sync_ms <= 40)
+    return {
+        "status": "ADVISORY_POSE_PLAUSIBLE" if plausible else "CAMERA_RIG_SUSPECT",
+        "baseline_mm": round(baseline_mm, 2),
+        "relative_orientation_deg": round(orientation_deg, 2),
+        "timestamp_difference_ms": round(sync_ms, 3),
+        "geometry_verified": False,
+    }
+
+
+def _flush(store, project_id: str, revision: int, asset: str,
+           mode: str, timestamp_source: str, frames: list[dict], blobs: dict[str, bytes],
+           points: list[float] | None = None) -> dict:
+    if not frames:
+        return {"revision": revision, "frame_count": 0}
+    manifest = {
+        "schema": SCHEMA, "stage_frame": "UNITY_WORLD_METERS",
+        "scan_asset_id": asset, "motion_mode": mode,
+        "timestamp_source": timestamp_source, "frames": frames,
+    }
+    # Use existing strict ZIP validator, revision CAS, photo hashing and store.
+    with tempfile.TemporaryDirectory(prefix="scan2cad-quest-live-") as td:
+        path = Path(td) / "capture.zip"
+        with zipfile.ZipFile(path, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("manifest.json", json.dumps(manifest, allow_nan=False))
+            for frame in frames:
+                archive.writestr(frame["file"], blobs[frame["file"]])
+        return import_capture_bundle(store, project_id, revision, path,
+                                     observed_points_unity_mm=points)
+
+
+def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
+    @app.websocket("/api/v1/projects/{pid}/quest/live")
+    async def quest_live(websocket: WebSocket, pid: str):
+        # Link Unity runs on the same Windows host as Scan2CAD. Do not expose
+        # this endpoint on a LAN interface or authenticate using URL tokens.
+        if websocket.url.hostname not in ("localhost", "127.0.0.1"):
+            await websocket.close(code=1008, reason="HOST_DENIED")
+            return
+        origin = websocket.headers.get("origin")
+        scheme = "https" if websocket.url.scheme == "wss" else "http"
+        expected_origin = f'{scheme}://{websocket.headers.get("host", "")}'
+        if origin and origin != expected_origin:
+            await websocket.close(code=1008, reason="ORIGIN_DENIED")
+            return
+        auth = websocket.headers.get("authorization", "")
+        candidate = auth[7:] if auth.startswith("Bearer ") else ""
+        if not hmac.compare_digest(candidate, auth_token):
+            await websocket.close(code=1008, reason="UNAUTHORIZED")
+            return
+        await websocket.accept()
+        frames: list[dict] = []
+        blobs: dict[str, bytes] = {}
+        recent: list[dict] = []
+        provisional_points: list[float] = []
+        pair_count = 0
+        static_object_pose = None
+        last_accepted_timestamp_us = {"left": 0, "right": 0}
+        revision = None
+        asset = None
+        mode = None
+        timestamp_source = None
+
+        async def receive() -> dict:
+            wire = await websocket.receive_text()
+            if len(wire) > MAX_LIVE_MESSAGE:
+                raise CaptureError("QUEST_LIVE_MESSAGE_LIMIT")
+            try:
+                value = json.loads(wire)
+            except json.JSONDecodeError as exc:
+                raise CaptureError("QUEST_LIVE_JSON_INVALID") from exc
+            if not isinstance(value, dict):
+                raise CaptureError("QUEST_LIVE_JSON_INVALID")
+            return value
+
+        try:
+            start = await asyncio.wait_for(receive(), timeout=10)
+            asset, revision, mode, timestamp_source = _valid_start(start)
+            marker = parse_marker_settings(start.get("marker"))
+            if mode == "OBJECT_POSE_PER_FRAME" and marker is None:
+                raise CaptureError("QUEST_MOVING_OBJECT_TRACKER_REQUIRED")
+            if marker is not None and mode != "OBJECT_POSE_PER_FRAME":
+                raise CaptureError("QUEST_MARKER_MOTION_MODE_REQUIRED")
+            with store.connect() as c:
+                store.check(c, pid, revision)
+                source = store.row(c, "assets", asset, pid)
+                store.verify_checked(pid, source["relative_path"], source["sha256"])
+            await websocket.send_json({
+                "type": "ready", "revision": revision,
+                "status": "LIVE_CAPTURE_READY", "geometry_changed": False,
+                "cad_export_allowed": False,
+            })
+            while True:
+                message = await asyncio.wait_for(receive(), timeout=60)
+                if message.get("type") == "finish":
+                    result = await asyncio.to_thread(
+                        _flush, store, pid, revision, asset, mode, timestamp_source,
+                        frames, blobs, provisional_points
+                    )
+                    await websocket.send_json({
+                        "type": "finished", "revision": result["revision"],
+                        "workflow_id": result.get("workflow_id"),
+                        "status": "REVIEW_REQUIRED", "geometry_changed": False,
+                        "cad_export_allowed": False,
+                    })
+                    # Prevent finalizer from duplicating an already-committed
+                    # terminal batch when the client closes normally.
+                    frames.clear()
+                    blobs.clear()
+                    provisional_points.clear()
+                    await websocket.close(code=1000)
+                    return
+                if pair_count >= MAX_SESSION_PAIRS:
+                    raise CaptureError("QUEST_LIVE_SESSION_PAIR_LIMIT")
+                pair, pair_blobs = _validate_pair(message, asset, mode, timestamp_source)
+                for frame in pair:
+                    if frame["timestamp_us"] <= last_accepted_timestamp_us[frame["eye"]]:
+                        raise CaptureError("QUEST_STEREO_FRAME_REPLAYED")
+                if mode == "STATIC":
+                    current = np.asarray(pair[0]["object_to_stage"], dtype=np.float64)
+                    same_pair = np.asarray(pair[1]["object_to_stage"], dtype=np.float64)
+                    if (np.linalg.norm(current[:3, 3] - same_pair[:3, 3]) > 0.005
+                            or np.max(np.abs(current[:3, :3] - same_pair[:3, :3])) > 0.03):
+                        raise CaptureError("QUEST_STATIC_OBJECT_MOVED")
+                    if static_object_pose is None:
+                        static_object_pose = current
+                    if (np.linalg.norm(current[:3, 3] - static_object_pose[:3, 3]) > 0.005
+                            or np.max(np.abs(current[:3, :3] - static_object_pose[:3, :3])) > 0.03):
+                        raise CaptureError("QUEST_STATIC_OBJECT_MOVED")
+                tracking = {"status": "MANUAL_OR_STATIC_REVIEW", "geometry_verified": False}
+                if marker is not None:
+                    pair, tracking = await asyncio.to_thread(
+                        track_stereo_marker, pair, pair_blobs, marker
+                    )
+                    if tracking["status"] != "STEREO_MARKER_TRACKED_REVIEW":
+                        await websocket.send_json({
+                            "type": "feedback", "status": "TRACKING_REQUIRED",
+                            "pair_count": pair_count, "revision": revision,
+                            "tracking": tracking,
+                            "stereo_preview": {"status": "PREVIEW_UNAVAILABLE",
+                                               "xyz_mm": [], "point_count": 0, "certified": False},
+                            "geometry_changed": False, "cad_export_allowed": False,
+                        })
+                        continue
+                for frame in pair:
+                    last_accepted_timestamp_us[frame["eye"]] = frame["timestamp_us"]
+                frames.extend(pair)
+                blobs.update(pair_blobs)
+                recent.extend(pair)
+                recent = recent[-24:]
+                pair_count += 1
+                guide = next_view({"frames": recent})
+                rig_quality = _stereo_rig_quality(pair)
+                left = next(f for f in pair if f["eye"] == "left")
+                right = next(f for f in pair if f["eye"] == "right")
+                # CPU-only optional preview, executed off the WebSocket event loop.
+                if rig_quality["status"] == "CAMERA_RIG_SUSPECT":
+                    preview = {
+                        "status": "PREVIEW_UNAVAILABLE",
+                        "reason": "CAMERA_RIG_SUSPECT",
+                        "xyz_mm": [], "point_count": 0, "certified": False,
+                    }
+                else:
+                    preview = await asyncio.to_thread(
+                        provisional_stereo_points, left, right,
+                        pair_blobs[left["file"]], pair_blobs[right["file"]]
+                    )
+                if preview.get("status") == "EXPERIMENTAL_STEREO_POINTS":
+                    # Keep only finite, bounded reviewed preview samples. The
+                    # physically scaled source is checked at the write boundary.
+                    if len(provisional_points) < 25_000 * 3:
+                        provisional_points.extend(preview["xyz_mm"])
+                commit = None
+                if pair_count % FLUSH_AFTER_PAIRS == 0:
+                    commit = await asyncio.to_thread(
+                        _flush, store, pid, revision, asset, mode, timestamp_source,
+                        frames, blobs, provisional_points
+                    )
+                    revision = commit["revision"]
+                    frames.clear()
+                    blobs.clear()
+                    provisional_points.clear()
+                await websocket.send_json({
+                    "type": "feedback", "status": "LIVE_REVIEW_ONLY",
+                    "pair_count": pair_count, "revision": revision,
+                    "next_view": guide, "stereo_preview": preview,
+                    "tracking": tracking, "rig_quality": rig_quality,
+                    "committed_workflow_id": commit.get("workflow_id") if commit else None,
+                    "provisional_observations": commit.get("provisional_observations") if commit else None,
+                    "geometry_changed": False, "cad_export_allowed": False,
+                })
+        except WebSocketDisconnect:
+            # The finalizer persists any accepted but unflushed stereo pairs.
+            return
+        except (CaptureError, Conflict, Corrupt, KeyError, ValueError,
+                asyncio.TimeoutError, zipfile.BadZipFile, OSError) as exc:
+            # Filesystem failures must not leak a Windows path or traceback
+            # into a VR status label. Surface a bounded operational code.
+            code = ("QUEST_LIVE_TIMEOUT" if isinstance(exc, asyncio.TimeoutError)
+                    else "QUEST_LIVE_STORAGE_FAILURE" if isinstance(exc, OSError)
+                    else str(exc))
+            if len(code) > 96:
+                code = "QUEST_LIVE_INVALID_DATA"
+            try:
+                await websocket.send_json({"type": "error", "code": code, "geometry_changed": False})
+                await websocket.close(code=1008)
+            except (RuntimeError, OSError):
+                pass
+        finally:
+            # A real-time client can disconnect before the sixth keyframe.
+            # Preserve every ACCEPTED pending stereopair as a review-only
+            # workflow. Never rebase a revision conflict or force an invalid
+            # capture into the user's project.
+            if frames and revision is not None and asset and mode and timestamp_source:
+                try:
+                    await asyncio.to_thread(
+                        _flush, store, pid, revision, asset, mode,
+                        timestamp_source, frames, blobs, provisional_points
+                    )
+                except (CaptureError, Conflict, Corrupt, KeyError, ValueError,
+                        OSError, zipfile.BadZipFile):
+                    # No unauthenticated filesystem fallback. A later crash-safe
+                    # spool would be needed to recover from disk/DB errors.
+                    pass

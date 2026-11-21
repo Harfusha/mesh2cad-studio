@@ -1,0 +1,162 @@
+# Scan2CAD Quest 3 PCVR companion — guided real-time capture
+
+This folder contains an **experimental Unity 6 Windows PCVR companion** for Quest 3 connected through **Meta Horizon Link**. It reuses the local Scan2CAD Python backend, never opens a LAN endpoint, and shows the real environment via passthrough rather than a virtual room.
+
+The engineering code is present, but **a tested Windows executable is not supplied**. An actual Quest 3, a compatible Meta Horizon Link runtime, Unity 6 with Meta XR SDK and physical calibration samples are needed before this PR can be accepted.
+
+## What is implemented
+
+- **Passthrough workspace:** generate an OVRCameraRig-based Unity scene with colored original-scan point overlay (cyan), potential open-boundary warnings (red), a guidance target and a small world-space status HUD. This is a mixed-reality passthrough UNDERLAY, not an opaque VR room.
+- **Stereo capture:** left and right RGB camera access, source timestamps, per-camera pose/intrinsics and bounded JPEG encoding.
+- **Live connection:** authenticated WebSocket with per-pair guidance, optional OpenCV sparse stereo preview (unverified points), incremental immutable image storage and individual capture workflow IDs.
+- **Rotating parts:** optional AprilTag 36h11 marker tracking using both cameras. Both must see the tag and agree on pose; otherwise that pair is rejected and the user sees a tracking warning.
+- **Review:** source geometry never changes automatically. With a calibrated source, separate `QUEST_REVIEW_ONLY_OBSERVATIONS` PLY files preserve provisional points. Explicit hash-bound user confirmation can import that PLY as a **new, uncalibrated** source asset, never replacing the original scan or triggering CAD.
+
+## Native VR workspace (new)
+
+The physical Scan2CAD scan can stay on the desk while you switch into a separate **freeform 3D inspection viewer**. This is a world-space scene, not a 2D screenshot of the web preview.
+
+- **Source scans AND CAD candidates** use Scan2CAD's existing authorized, bounded preview services. Real tessellated triangles are drawn as a shaded Unity mesh, and point-only scans stay point clouds. The source remains immutable.
+- **Project picker inside Quest:** select your Scan2CAD project from `GET /api/v1/quest/projects`; project/asset/revision environment variables are optional. Browse actual scans, CAD candidates, and separate UNVERIFIED Quest observation clouds with the prev/next model controls.
+- **Move, rotate and scale the preview in mid-air** using controller grips and joysticks. Hold one grip to drag the model; hold both grips to rotate and resize around the midpoint. Use index triggers to zoom and press the left thumbstick to reset view.
+- **Inspect vs capture** with right-stick click or the cockpit button. Inspection transforms **never** propagate to `object_to_stage`, CAD units or marker registration. Capture requires a physically scaled source, shows the normal 1:1 MR overlay and keeps the inspection display hidden.
+- **VR workflow controls:** start a real selected-source CAD analysis, browse the number of proposals, select an existing workflow and pause/resume/cancel it (double-confirm cancellation). Preview camera observations independently and double-confirm risk acknowledgement to import them as a NEW uncalibrated scan. Read-only CAD/source preview is still subordinate to the existing desktop review gates.
+- **World-space controller UI ray:** aim the **right controller** at the panel and press its index trigger. The pointer is a real Unity `GraphicRaycaster`, independent of editor mouse. Hide the entire panel using the menu button.
+- **All remaining desktop functionality:** the `Full Studio (PC)` button opens the existing locally hosted Scan2CAD Studio in the Windows browser; use **Meta Link Desktop** to see and operate that window in the headset. This is an explicit fallback rather than an untested embedded WebView.
+
+**Not full native feature parity yet:** all of the advanced desktop CAD authoring, interactive feature editing, question forms, source upload, 2D photo annotation, GPU jobs and report controls have not been ported individually to Unity. Only the named VR workspace features above are implemented as native controls. Do not remove the desktop preview; it remains the compatibility/fallback path.
+
+The new work lives in `QuestVrModelViewport.cs`, `QuestVrWorkspace.cs`, `QuestVrHudPointer.cs` and `scan2cad_recovery/quest_workspace_api.py`. Backend API coverage: `tests/test_quest_workspace.py`.
+
+## Reproduce locally
+
+### 1. Start the Scan2CAD server
+
+Use **the same** 32+ character secret in both processes, and pin an explicit port so Unity does not guess (normal Scan2CAD otherwise chooses an OS-assigned ephemeral port).
+
+PowerShell example:
+
+```powershell
+$env:SCAN2CAD_SESSION_TOKEN = '<32+-character-secret-from-a-safe-secret-manager>'
+uv run --locked scan2cad-recovery --port 8765 --data-dir "$PWD\workspace"
+```
+
+Import an original 3D scan through the normal Scan2CAD Studio and calibrate its physical scale. You can select project and model directly in the headset; copying IDs is no longer mandatory.
+
+### 2. Configure Unity
+
+Install Unity editor **6000.0.66f2** and Meta XR SDK / Meta Horizon Link (Passthrough Camera API over Link, developer runtime features and camera permission enabled). Open `pcvr/` as a Unity project. The Unity Package manifest targets `com.meta.xr.mrutilitykit` **209.0.0**.
+
+In Unity, use **Scan2CAD > Generate Quest PCVR Passthrough Scene**. The editor tool looks up your locally installed Meta **OVRCameraRig** prefab and creates a scene under `Assets/Scenes/Scan2CADQuestPCVR.unity` with the stereo cameras, passthrough, source overlay, controller control script, HUD and guidance.
+
+Configure the XR/OpenXR loader and camera permissions with the Meta Project Setup tool, then use Play-in-Editor with Quest 3 connected through Horizon Link. The scene generator assumes a compatible Meta XR prefab and API version; the scene **has not yet passed a Unity compile or runtime test**.
+
+Set the same local backend token in Unity's process environment. Project/source/revision are **optional**, because projects can now be selected in the headset:
+
+```powershell
+$env:SCAN2CAD_SESSION_TOKEN = '<same-backend-secret>'
+$env:SCAN2CAD_PCVR_SERVER   = 'http://127.0.0.1:8765'
+# Optional project/source preselection:
+# $env:SCAN2CAD_PCVR_PROJECT  = 'project-<24-hex-chars>'
+# $env:SCAN2CAD_PCVR_ASSET    = 'asset-<24-hex-chars>'
+# $env:SCAN2CAD_PCVR_REVISION = '2'
+# Start Unity Hub / Unity Editor from this environment.
+```
+
+Only for optional preselection, provide the real current project revision; the backend rejects stale revisions. The headset's project browser handles this otherwise.
+
+### 3. Scan through passthrough
+
+1. Align the digital scan overlay with the *stationary* physical object using thumbsticks. This visual alignment is **not independent geometric calibration**.
+2. **X** starts a live capture connection, **A** captures an individual synchronized stereo keyframe, **Y** finishes and saves any remaining batch; **Menu** shows/hides the HUD. In Unity Editor, the generated HUD also has buttons.
+3. Automatic sampling defaults off, to prevent accidental recording of a moving untracked object.
+4. For rotating parts, securely mount an accurately sized AprilTag 36h11 to the same moving fixture, position the virtual marker anchor to reflect its physical offset from the part, and explicitly enable **QuestMarkerConfig**. With successful two-camera tracking, the server adjusts the part's pose each frame and the Unity client can sample continuously.
+5. Check the live status, sparse green experimental points and yellow next-view marker. **Red open edges are only candidates for incomplete scan boundaries, not confirmed missing geometry.**
+6. Select the **Quest observations (UNVERIFIED)** model inside the VR workspace to manipulate the new point cloud in 3D. Press **Accept review*** twice within 10 seconds to explicitly acknowledge its uncertainty and import it as a separate uncalibrated source. Use normal multiscan registration and independent dimensional validation before CAD export.
+
+## Enable optional stereo geometry and AprilTag tracking on Windows
+
+Install the project normally first (`uv sync --locked`). Then explicitly install the optional OpenCV runtime **into the existing virtual environment**, without modifying the shared locked Python requirements:
+
+```powershell
+.\scripts\install_pcvr_opencv.ps1
+```
+
+After this, launch using `uv run --no-sync scan2cad-recovery --port 8765 --data-dir "$PWD\workspace"`, so that `uv` does not remove the untracked optional OpenCV package. Check `python -c "import cv2; print(cv2.__version__, hasattr(cv2, 'aruco'))"` inside the virtual environment.
+
+**Important:** installing OpenCV alone does not calibrate cameras or validate 3D reconstruction. The Ubuntu/Linux and Windows CI jobs remain unchanged; the optional module is not automatically added to `uv.lock`.
+
+## Security and accuracy
+
+- Unity processes **never put bearer tokens in scenes**. The server remains loopback-only.
+- Every stereo image must pass SHA-256, resolution, rigid-pose and timestamp validation.
+- Pair feedback is advisory. A tracked marker is not proof of calibrated accuracy; lost tracking rejects frames.
+- No automated source replacement, hidden fusion, silent CAD export or metrology certification.
+
+## Automated and hardware tests
+
+Run the relevant Python tests with the locked Windows environment:
+
+```powershell
+uv run --locked pytest -q --no-testmon tests/test_quest_capture.py tests/test_quest_live.py tests/test_quest_geometry.py tests/test_quest_observations.py tests/test_quest_workspace.py
+```
+
+OpenCV contrib (`cv2.aruco`) is an **optional** host dependency not yet integrated into the Windows `uv.lock`; without it the server reports unavailable tracking/point preview rather than silently claiming reconstruction. The project CI and Unity compilation must pass before this draft PR is merged.
+
+Full wire protocol, verification limits, geometry provenance and remaining real-device acceptance: [docs/QUEST_PCVR_REALTIME.md](../docs/QUEST_PCVR_REALTIME.md).
+
+## Unity preflight and Windows PCVR build
+
+The repo now includes `pcvr/Assets/Scan2CAD/Editor/QuestPcvrBuild.cs`:
+
+1. In Unity 6000.0.66f2, import Meta XR SDK and generate the passthrough scene with **Scan2CAD > Generate Quest PCVR Passthrough Scene**.
+2. Run **Scan2CAD > Validate Quest PCVR Project** to verify the Unity scene and Meta XR prefab dependency.
+3. Run **Scan2CAD > Build Windows PCVR Companion**. Output: `pcvr/Builds/Scan2CAD-PCVR.exe`, gitignored. **This build has not been run or verified here.**
+4. Verify cameras/passthrough/marker localization in physical Quest 3 via Meta Horizon Link. The captured intrinsics now account for MRUK's center crop and retain microsecond sensor timestamps. Actual JPEG orientation and physical geometry error remain device-calibration requirements.
+
+**No Unity runtime, compiler, Meta Link or physical Quest 3 is available in this session.** Do not call this prototype a validated production-ready CAD/metrology scanner until the real device and build gates pass.
+
+## Read-only Windows backend preflight
+
+After starting the Scan2CAD backend and configuring the shared bearer token,
+run this in the repository root:
+
+```powershell
+uv run --no-sync python scripts/verify_pcvr_backend.py
+```
+
+This verifies that the localhost project picker, native VR catalog and
+bounded source geometry preview respond correctly, without modifying any
+project. It does **not** test Meta Quest cameras, passthrough, Unity compilation,
+3D registration or metrology.
+
+The Unity scene/field wiring is also covered by Python-only static tests:
+
+```powershell
+uv run --no-sync pytest -q tests/test_pcvr_static_contracts.py
+```
+
+**Offline safety:** the headset blocks model/project switching and starting
+realtime capture while offline stereopairs are waiting to upload. The B button
+uploads an offline capture; on camera read failure, previously collected pairs
+are retained. The WebSocket server also attempts to persist already accepted
+pairs when a live client disconnects. Storage/DB errors remain a separate
+recovery limitation.
+
+## Release readiness and remaining testing
+
+Use the [Quest 3 PCVR acceptance protocol](../docs/QUEST_PCVR_ACCEPTANCE.md)
+for the exact Windows build, device calibration, stereo reliability and
+native VR interface checks required before merging PR #2.
+
+The Meta camera bridge now snapshots left **and** right pixel buffers before
+either JPEG encoding and checks sensor timestamps before accepting them.
+The live backend blocks same-session timestamp replay from either eye,
+reports baseline/orientation/sync diagnostics, and refuses to generate
+3D preview points when the submitted stereo rig poses are implausible.
+After a disconnected server-side flush, the cockpit refreshes the project
+revision only when no capture session or offline photos remain in flight.
+
+A retry of GitHub Actions run `44935890044` still failed before any job
+reported steps or runner identity; this cannot be used as a passing or
+diagnostic Python/Unity test. Unity/Quest hardware validation remains open.

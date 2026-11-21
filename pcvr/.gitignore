@@ -1,0 +1,22 @@
+# Unity generated files (recreate from package manifest and scene builder)
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Mm]emoryCaptures/
+UserSettings/
+.vs/
+.vscode/
+.idea/
+.gradle/
+*.csproj
+*.sln
+*.user
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.apk
+*.aab

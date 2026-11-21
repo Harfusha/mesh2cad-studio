@@ -19,28 +19,39 @@ from .upload_guard import validate_scan_signature
 MAX_PREVIEW_MESH_VERTICES=1_000_000
 
 
-def preview(path:Path,kind:str,scale:float,max_points:int,registration:dict|None=None,roi:dict|None=None)->dict:
+def preview(path:Path,kind:str,scale:float,max_points:int,registration:dict|None=None,roi:dict|None=None,
+            max_mesh_faces:int=0)->dict:
     if not math.isfinite(scale) or not 0<scale<=1e6:
         raise ValueError('INVALID_CALIBRATION')
     if not 100<=max_points<=5000:raise ValueError('INVALID_PREVIEW_BUDGET')
+    if type(max_mesh_faces) is not int or not 0<=max_mesh_faces<=3000:
+        raise ValueError('INVALID_VR_MESH_BUDGET')
     pts=transform_points(load_scan(path,kind)*scale,registration)
     lower=pts.min(axis=0);upper=pts.max(axis=0)
     source='ALL_RAW_PLY_POINTS'
     open_boundary=None
-    if kind in ('obj','stl'):
+    sampled_mesh=None
+    if kind in ('obj','stl') or (kind=='ply' and max_mesh_faces>0):
         import trimesh
         # Binary STL stores three independent vertex records per triangle.
         # Welding duplicates first keeps large real-world scans below the
         # preview vertex budget while preserving their exact mesh envelope.
-        mesh=trimesh.load(path,file_type=kind,force='mesh',process=True)
-        vertices=np.asarray(mesh.vertices,dtype=np.float64)
-        if vertices.ndim!=2 or vertices.shape[1]!=3 or not 3<=len(vertices)<=MAX_PREVIEW_MESH_VERTICES or not np.isfinite(vertices).all():
+        mesh=trimesh.load(path,file_type=kind,force='mesh' if kind in ('obj','stl') else None,process=True)
+        # PLY can contain only points; do not force an invented triangle mesh.
+        if kind=='ply' and (not hasattr(mesh,'faces') or len(mesh.faces)==0):
+            mesh=None
+        if mesh is not None:
+            vertices=np.asarray(mesh.vertices,dtype=np.float64)
+        else:
+            vertices=np.empty((0,3),dtype=np.float64)
+        if mesh is not None and (vertices.ndim!=2 or vertices.shape[1]!=3 or not 3<=len(vertices)<=MAX_PREVIEW_MESH_VERTICES or not np.isfinite(vertices).all()):
             raise ScanError('INVALID_MESH_VERTICES')
-        exact=transform_points(vertices*scale,registration)
-        lower=np.minimum(lower,exact.min(axis=0))
-        upper=np.maximum(upper,exact.max(axis=0))
-        source='EXACT_MESH_VERTEX_ENVELOPE'
-        if hasattr(mesh,'faces') and len(mesh.faces):
+        if mesh is not None:
+            exact=transform_points(vertices*scale,registration)
+            lower=np.minimum(lower,exact.min(axis=0))
+            upper=np.maximum(upper,exact.max(axis=0))
+            source='EXACT_MESH_VERTEX_ENVELOPE'
+        if mesh is not None and hasattr(mesh,'faces') and len(mesh.faces):
             counts=np.bincount(mesh.edges_unique_inverse)
             edges=mesh.edges_unique[counts==1]
             edge_count=len(edges)
@@ -49,10 +60,31 @@ def preview(path:Path,kind:str,scale:float,max_points:int,registration:dict|None
             midpoints=vertices[edges].mean(axis=1)
             shown=transform_points(midpoints*scale,registration) if len(midpoints) else midpoints
             open_boundary={'edge_count':int(edge_count),'display_points':shown.round(5).tolist()}
+            if max_mesh_faces:
+                from .viewer_preview import sample_mesh_for_viewer
+                # Keep the interactive view conversion bounded even when
+                # an imported scan has millions of triangles. These are
+                # existing faces, not synthetic hole-filling.
+                vr_faces=np.asarray(mesh.faces,dtype=np.int64)
+                source_faces=int(len(vr_faces))
+                if source_faces>120_000:
+                    vr_faces=vr_faces[np.linspace(
+                        0,source_faces-1,120_000,dtype=np.int64)]
+                mesh_result=sample_mesh_for_viewer(
+                    exact,vr_faces,seed=42,
+                    max_display_faces=max_mesh_faces,max_display_points=max_points)
+                sampled_mesh={
+                    'display_vertices':np.asarray(mesh_result['display_vertices']).round(5).tolist(),
+                    'display_faces':mesh_result['display_faces'],
+                    'display_triangle_count':len(mesh_result['display_faces']),
+                    'display_mesh_source_face_count':source_faces,
+                    'display_mesh_lod':'REAL_SOURCE_TRIANGLES_SAMPLED_NOT_COMPLETE',
+                }
     from .viewer_preview import sample_point_cloud_feature_aware
     sample_res = sample_point_cloud_feature_aware(pts, max_points=max_points, roi_box=roi)
     sampled = np.asarray(sample_res['display_points'], dtype=np.float64)
     return {
+        **(sampled_mesh or {}),
         'status':'PREVIEW_ONLY','source_kind':kind,
         'total_sampled_surface_points':int(len(pts)),'display_point_count':len(sampled),
         'display_points':sampled.round(5).tolist(),
@@ -72,6 +104,7 @@ def main(argv=None):
     ap.add_argument('--kind',choices=['ply','obj','stl'],required=True)
     ap.add_argument('--scale',type=float,required=True)
     ap.add_argument('--max-points',type=int,required=True)
+    ap.add_argument('--mesh-faces',type=int,default=0)
     ap.add_argument('--output',type=Path,required=True)
     ap.add_argument('--registration',type=Path)
     ap.add_argument('--roi',type=Path)
@@ -127,7 +160,8 @@ def main(argv=None):
                     except OSError:pass
                     raise
             validate_scan_signature(staged_source,args.kind)
-            result=preview(staged_source,args.kind,args.scale,args.max_points,registration,roi=roi_data)
+            result=preview(staged_source,args.kind,args.scale,args.max_points,registration,
+                           roi=roi_data,max_mesh_faces=args.mesh_faces)
         finally:
             if staged_source is not None:staged_source.unlink(missing_ok=True)
     except (ValueError,ScanError,TypeError,OSError,RegistrationError) as exc:

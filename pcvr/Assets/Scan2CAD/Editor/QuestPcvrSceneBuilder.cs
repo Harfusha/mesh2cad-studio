@@ -1,0 +1,350 @@
+// Editor-only one-click PCVR scene generator. Uses Meta's OVRCameraRig prefab;
+// never substitutes a fake tracking camera. Do not run without Meta XR SDK.
+#if UNITY_EDITOR
+using System;
+using System.IO;
+using Meta.XR;
+using Scan2CAD.PCVR;
+using UnityEditor;
+using UnityEditor.Events;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
+using UnityEngine.UI;
+
+namespace Scan2CAD.EditorTools
+{
+    public static class QuestPcvrSceneBuilder
+    {
+        private const string ScenePath = "Assets/Scenes/Scan2CADQuestPCVR.unity";
+
+        [MenuItem("Scan2CAD/Generate Quest PCVR Passthrough Scene")]
+        public static void Generate()
+        {
+            var rig = LocateRig();
+            if (rig == null)
+            {
+                EditorUtility.DisplayDialog("Meta XR SDK missing",
+                    "Import a Meta XR Core SDK with OVRCameraRig prefab before generating the scene. " +
+                    "Meta Horizon Link camera access requires a modern compatible MRUK package.",
+                    "OK");
+                return;
+            }
+
+            var scene = EditorSceneManager.NewScene(
+                NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var rigObject = (GameObject)PrefabUtility.InstantiatePrefab(rig);
+            rigObject.name = "Meta OVRCameraRig (passthrough)";
+            var cameraRig = rigObject.GetComponent<OVRCameraRig>();
+            var manager = rigObject.GetComponent<OVRManager>();
+            if (cameraRig == null || manager == null || cameraRig.centerEyeAnchor == null)
+                throw new InvalidOperationException("OVRCameraRig prefab lacks the required Meta XR components");
+            manager.isInsightPassthroughEnabled = true;
+            // Meta XR serializes the Camera API startup permission toggle in
+            // OVRManager. The exact private field name may vary by SDK version.
+            var managerProperties = new SerializedObject(manager);
+            var cursor = managerProperties.GetIterator();
+            if (cursor.NextVisible(true))
+            {
+                do
+                {
+                    if (cursor.propertyType == SerializedPropertyType.Boolean &&
+                        cursor.name.IndexOf("PassthroughCameraAccess",
+                            StringComparison.OrdinalIgnoreCase) >= 0)
+                        cursor.boolValue = true;
+                } while (cursor.NextVisible(false));
+                managerProperties.ApplyModifiedPropertiesWithoutUndo();
+            }
+            var passthrough = rigObject.GetComponent<OVRPassthroughLayer>();
+            if (passthrough == null) passthrough = rigObject.AddComponent<OVRPassthroughLayer>();
+            passthrough.overlayType = OVROverlay.OverlayType.Underlay;
+            var eyeCamera = cameraRig.centerEyeAnchor.GetComponent<Camera>();
+            if (eyeCamera != null)
+            {
+                eyeCamera.clearFlags = CameraClearFlags.SolidColor;
+                eyeCamera.backgroundColor = Color.clear;
+                eyeCamera.nearClipPlane = 0.05f;
+            }
+
+            var left = AddCamera("Quest left RGB", PassthroughCameraAccess.CameraPositionType.Left);
+            var right = AddCamera("Quest right RGB", PassthroughCameraAccess.CameraPositionType.Right);
+
+            var aligned = new GameObject("Physical part alignment (adjust to real object)");
+            aligned.transform.position = new Vector3(0f, 1.1f, 0.55f);
+            var tagAnchor = new GameObject("AprilTag anchor (calibrate manually; disabled by default)");
+            tagAnchor.transform.position = aligned.transform.position;
+
+            var guid = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            guid.name = "Next best view target";
+            guid.transform.localScale = Vector3.one * 0.015f;
+            guid.SetActive(false);
+            var renderer = guid.GetComponent<Renderer>();
+            if (renderer != null) renderer.sharedMaterial = MakeMaterial("NextViewHint", new Color(1f, .65f, .05f));
+
+            var host = new GameObject("Scan2CAD PCVR capture services");
+            var bridge = host.AddComponent<QuestCaptureBridge>();
+            var realtime = host.AddComponent<QuestRealtimeStreamer>();
+            var overlay = host.AddComponent<QuestSourceScanOverlay>();
+            var align = host.AddComponent<QuestAlignmentControls>();
+            var marker = host.AddComponent<QuestMarkerConfig>();
+            var bootstrap = host.AddComponent<QuestSessionBootstrap>();
+            var viewport = host.AddComponent<QuestVrModelViewport>();
+            var workspace = host.AddComponent<QuestVrWorkspace>();
+            Assign(bridge, "left", left);
+            Assign(bridge, "right", right);
+            Assign(bridge, "alignedObject", aligned.transform);
+            Assign(bridge, "nextViewMarker", guid.transform);
+
+            Assign(realtime, "bridge", bridge);
+            Assign(realtime, "alignedObject", aligned.transform);
+            Assign(realtime, "guidanceMarker", guid.transform);
+            Assign(realtime, "markerConfig", marker);
+            Assign(realtime, "experimentalPointMaterial", MakeMaterial("ObservedStereo", new Color(.12f, 1f, .55f)));
+
+            Assign(overlay, "bridge", bridge);
+            Assign(overlay, "alignedObject", aligned.transform);
+            Assign(overlay, "originalScanMaterial", MakeMaterial("OriginalScan", new Color(.1f, .75f, 1f)));
+            Assign(overlay, "possibleOpenEdgesMaterial", MakeMaterial("OpenEdgesWarning", new Color(1f, .2f, .17f)));
+            Assign(align, "alignedObject", aligned.transform);
+            Assign(align, "head", cameraRig.centerEyeAnchor);
+            Assign(align, "capture", bridge);
+
+            Assign(marker, "markerAnchor", tagAnchor.transform);
+            Assign(marker, "scannedObject", aligned.transform);
+            Assign(bootstrap, "capture", bridge);
+            Assign(bootstrap, "realtime", realtime);
+            Assign(bootstrap, "sourceOverlay", overlay);
+            Assign(bootstrap, "workspace", workspace);
+
+            Assign(viewport, "head", cameraRig.centerEyeAnchor);
+            Assign(viewport, "trackingSpace", cameraRig.trackingSpace);
+            Assign(viewport, "sourceSurface", MakeMaterial("InspectSourceSurface", new Color(.12f, .77f, 1f, .9f)));
+            Assign(viewport, "cadSurface", MakeMaterial("InspectCADSurface", new Color(.82f, .78f, .95f, 1f)));
+            Assign(viewport, "sourcePoints", MakeMaterial("InspectSourcePoints", new Color(.11f, .85f, 1f)));
+
+            Assign(workspace, "bridge", bridge);
+            Assign(workspace, "viewport", viewport);
+            Assign(workspace, "realtime", realtime);
+            Assign(workspace, "physicalAlignment", align);
+            Assign(workspace, "physicalSource", overlay);
+            Assign(workspace, "physicalCaptureRoot", aligned.transform);
+
+            // Editor mouse input for a world-space cockpit; VR buttons have
+            // direct OVRInput bindings (X/A/Y/Menu), independent of UI raycasting.
+            new GameObject("Scan2CAD UI EventSystem",
+                typeof(EventSystem), typeof(StandaloneInputModule));
+            BuildHud(cameraRig.centerEyeAnchor, cameraRig.trackingSpace,
+                realtime, bridge, overlay, bootstrap, workspace, viewport);
+
+            Directory.CreateDirectory("Assets/Scenes");
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            AssetDatabase.SaveAssets();
+            EditorUtility.DisplayDialog("Scan2CAD PCVR scene generated",
+                "Scene: " + ScenePath + "\n\n" +
+                "Enable Meta Horizon Link Developer Runtime Features / Passthrough over Link. " +
+                "Assign XR loader and enable Passthrough Camera API access in OVRManager. " +
+                "Set Scan2CAD environment variables, then Play in Unity Editor with Quest 3 connected. " +
+                "Manual alignment and real-device calibration remain required.",
+                "OK");
+        }
+
+        private static GameObject LocateRig()
+        {
+            foreach (var guid in AssetDatabase.FindAssets("OVRCameraRig t:Prefab"))
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guid);
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (prefab != null && prefab.GetComponent<OVRCameraRig>() != null)
+                    return prefab;
+            }
+            return null;
+        }
+
+        private static PassthroughCameraAccess AddCamera(
+            string name, PassthroughCameraAccess.CameraPositionType position)
+        {
+            var target = new GameObject(name);
+            var camera = target.AddComponent<PassthroughCameraAccess>();
+            camera.CameraPosition = position;
+            camera.RequestedResolution = new Vector2Int(1280, 960);
+            return camera;
+        }
+
+        private static Material MakeMaterial(string name, Color color)
+        {
+            var shader = Shader.Find(name == "VrHudPointerRay"
+                ? "Sprites/Default"
+                : name.EndsWith("Surface", StringComparison.Ordinal)
+                    ? "Scan2CAD/Surface" : "Scan2CAD/PointCloud");
+            if (shader == null) shader = Shader.Find("Unlit/Color");
+            if (shader == null) shader = Shader.Find("Sprites/Default");
+            if (shader == null) throw new InvalidOperationException("Unity unlit shader unavailable");
+            var mat = new Material(shader) { name = name, color = color };
+            Directory.CreateDirectory("Assets/Scan2CAD/Generated");
+            string path = "Assets/Scan2CAD/Generated/" + name + ".mat";
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null)
+            {
+                UnityEngine.Object.DestroyImmediate(mat);
+                return existing;
+            }
+            AssetDatabase.CreateAsset(mat, path);
+            return mat;
+        }
+
+        private static void Assign(UnityEngine.Object component, string field, UnityEngine.Object value)
+        {
+            var so = new SerializedObject(component);
+            var prop = so.FindProperty(field);
+            if (prop == null) throw new InvalidOperationException("Missing serialized field: " + field);
+            prop.objectReferenceValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void BuildHud(
+            Transform head, Transform trackingSpace, QuestRealtimeStreamer realtime,
+            QuestCaptureBridge capture, QuestSourceScanOverlay overlay,
+            QuestSessionBootstrap bootstrap, QuestVrWorkspace workspace,
+            QuestVrModelViewport viewport)
+        {
+            var canvasObject = new GameObject(
+                "Scan2CAD passthrough HUD",
+                typeof(RectTransform), typeof(Canvas),
+                typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvasObject.transform.SetParent(head, false);
+            canvasObject.transform.localPosition = new Vector3(.24f, -.09f, .85f);
+            canvasObject.transform.localRotation = Quaternion.Euler(0, -14, 0);
+            canvasObject.transform.localScale = Vector3.one * .00075f;
+            var canvas = canvasObject.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.worldCamera = head.GetComponent<Camera>();
+            var rect = canvasObject.GetComponent<RectTransform>();
+            rect.sizeDelta = new Vector2(900, 980);
+
+            var panel = new GameObject("Cockpit panel", typeof(RectTransform), typeof(Image));
+            panel.transform.SetParent(canvasObject.transform, false);
+            var panelRect = panel.GetComponent<RectTransform>();
+            panelRect.sizeDelta = rect.sizeDelta;
+            panel.GetComponent<Image>().color = new Color(.025f, .045f, .07f, .82f);
+
+            var laser = new GameObject("Quest right-controller UI ray");
+            var rayLine = laser.AddComponent<LineRenderer>();
+            rayLine.useWorldSpace = true;
+            rayLine.positionCount = 2;
+            rayLine.startWidth = .0018f;
+            rayLine.endWidth = .0010f;
+            rayLine.sharedMaterial = MakeMaterial("VrHudPointerRay",
+                new Color(.5f, .95f, 1f, .85f));
+            var pointer = canvasObject.AddComponent<QuestVrHudPointer>();
+            Assign(pointer, "canvas", canvas);
+            Assign(pointer, "raycaster", canvasObject.GetComponent<GraphicRaycaster>());
+            Assign(pointer, "trackingSpace", trackingSpace);
+            Assign(pointer, "pointerLine", rayLine);
+            Assign(viewport, "hudPointer", pointer);
+
+            var hud = canvasObject.AddComponent<QuestCaptureHud>();
+            Assign(hud, "realtime", realtime);
+            Assign(hud, "workspace", workspace);
+            Assign(hud, "capture", capture);
+            Assign(hud, "sourceOverlay", overlay);
+            Assign(hud, "session", bootstrap);
+            Assign(hud, "panel", panel);
+            Assign(hud, "hudPointer", pointer);
+            Assign(hud, "title", Text(panel.transform, "Title", 28, 0, 351, 820, 55, Color.white));
+            Assign(hud, "workspaceLabel", Text(panel.transform, "Project / mode", 17, 0, 293, 842, 75,
+                new Color(.73f, .87f, .95f)));
+            Assign(hud, "modelLabel", Text(panel.transform, "Selected model", 16, 0, 225, 835, 84, Color.white));
+            Assign(hud, "workflowLabel", Text(panel.transform, "Workflow", 16, 0, 195, 830, 44,
+                new Color(.78f, .83f, .97f)));
+            Assign(hud, "status", Text(panel.transform, "Live status", 15, 0, 147, 825, 90,
+                new Color(.42f, 1f, .72f)));
+            Assign(hud, "advice", Text(panel.transform, "Instructions", 14, 0, 54, 830, 90,
+                new Color(.85f, .9f, .95f)));
+
+            Button(panel.transform, "Prev model", -283, -20, new Color(.11f, .24f, .4f),
+                workspace.PreviousModel);
+            Button(panel.transform, "Next model", 0, -20, new Color(.11f, .24f, .4f),
+                workspace.NextModel);
+            Button(panel.transform, "Reset view", 283, -20, new Color(.2f, .27f, .34f),
+                workspace.ResetView);
+
+            Button(panel.transform, "Zoom -", -283, -88, new Color(.2f, .26f, .34f),
+                workspace.ZoomOut);
+            Button(panel.transform, "Inspect / Capture", 0, -88, new Color(.28f, .28f, .48f),
+                workspace.ToggleInspectionMode);
+            Button(panel.transform, "Zoom +", 283, -88, new Color(.2f, .26f, .34f),
+                workspace.ZoomIn);
+
+            Button(panel.transform, "Refresh project", -283, -156, new Color(.15f, .34f, .4f),
+                workspace.RefreshCatalog);
+            Button(panel.transform, "Next workflow", 0, -156, new Color(.19f, .3f, .4f),
+                workspace.NextWorkflow);
+            Button(panel.transform, "Start RE workflow", 283, -156, new Color(.16f, .38f, .28f),
+                workspace.StartReverseEngineeringWorkflow);
+
+            Button(panel.transform, "Pause", -283, -224, new Color(.42f, .32f, .16f),
+                workspace.PauseSelectedWorkflow);
+            Button(panel.transform, "Resume", 0, -224, new Color(.17f, .37f, .22f),
+                workspace.ResumeSelectedWorkflow);
+            Button(panel.transform, "Cancel twice", 283, -224, new Color(.5f, .2f, .19f),
+                workspace.CancelSelectedWorkflow);
+
+            Button(panel.transform, "Start live (X)", -283, -313, new Color(.06f, .36f, .28f),
+                hud.StartLive);
+            Button(panel.transform, "Capture (A)", 0, -313, new Color(.09f, .28f, .46f),
+                hud.CaptureKeyframe);
+            Button(panel.transform, "Finish (Y)", 283, -313, new Color(.48f, .2f, .16f),
+                hud.FinishLive);
+            Button(panel.transform, "Analyze source", -283, -380,
+                new Color(.20f, .38f, .35f), workspace.AnalyzeSelectedScan);
+            Button(panel.transform, "Full Studio (PC)", 0, -380,
+                new Color(.22f, .28f, .43f), workspace.OpenFullStudioOnDesktop);
+            Button(panel.transform, "Accept review*", 283, -380,
+                new Color(.43f, .28f, .16f), workspace.AcceptReviewedObservations);
+            Button(panel.transform, "Prev project", -283, -448,
+                new Color(.16f, .24f, .35f), workspace.PreviousProject);
+            Button(panel.transform, "Refresh list", 0, -448,
+                new Color(.17f, .31f, .34f), workspace.RefreshProjects);
+            Button(panel.transform, "Next project", 283, -448,
+                new Color(.16f, .24f, .35f), workspace.NextProject);
+        }
+
+        private static Text Text(Transform parent, string name, int fontSize,
+            float x, float y, float width, float height, Color color)
+        {
+            var node = new GameObject(name, typeof(RectTransform), typeof(Text));
+            node.transform.SetParent(parent, false);
+            var rect = node.GetComponent<RectTransform>();
+            rect.anchoredPosition = new Vector2(x, y);
+            rect.sizeDelta = new Vector2(width, height);
+            var text = node.GetComponent<Text>();
+            text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (text.font == null)
+                text.font = Font.CreateDynamicFontFromOSFont("Arial", fontSize);
+            text.fontSize = fontSize;
+            text.color = color;
+            text.alignment = TextAnchor.MiddleCenter;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            return text;
+        }
+
+        private static void Button(Transform parent, string label,
+            float x, float y, Color color, UnityAction onClick)
+        {
+            var node = new GameObject(label, typeof(RectTransform), typeof(Image), typeof(Button));
+            node.transform.SetParent(parent, false);
+            var rect = node.GetComponent<RectTransform>();
+            rect.anchoredPosition = new Vector2(x, y);
+            rect.sizeDelta = new Vector2(146, 62);
+            node.GetComponent<Image>().color = color;
+            var button = node.GetComponent<Button>();
+            UnityEventTools.AddPersistentListener(button.onClick, onClick);
+            var text = Text(node.transform, "Label", 16, 0, 0, 138, 55, Color.white);
+            text.text = label;
+        }
+    }
+}
+#endif

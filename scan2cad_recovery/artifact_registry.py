@@ -29,6 +29,10 @@ ARTIFACT_TYPES = (
                  "application/octet-stream", "user_import", True, "project_lifetime"),
     ArtifactType("reference_photo", re.compile(r"reference_photos/photo-[a-f0-9]{24}\.(?:jpg|jpeg|png|webp)\Z"), PHOTO_MAX_BYTES,
                  "image/*", "user_import", True, "project_lifetime"),
+    # Provisional stereo points are NEVER original scans or certified CAD.
+    ArtifactType("quest_review_points", re.compile(
+        r"quest/quest-[a-f0-9]{24}/observed_points\.ply\Z"),
+        12_000_000, "application/octet-stream", "stereo_review_only", True, "immutable_history"),
     ArtifactType("registration", re.compile(r"registrations/reg-[a-f0-9]{24}\.json\Z"), DEFAULT_MAX_BYTES,
                  "application/json", "derived_from_scans", True, "project_lifetime"),
     ArtifactType("proposal", re.compile(r"proposals/proposal-[a-f0-9]{24}\.json\Z"), DEFAULT_MAX_BYTES,

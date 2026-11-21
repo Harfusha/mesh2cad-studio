@@ -1,0 +1,310 @@
+// Manipulable Unity-native 3D preview of real Scan2CAD model geometry.
+// NEVER reuse this transform for capture tracking, scan registration or CAD units.
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Scan2CAD.PCVR
+{
+    public sealed class QuestVrModelViewport : MonoBehaviour
+    {
+        [SerializeField] private Transform head;
+        [SerializeField] private Transform trackingSpace;
+        [SerializeField] private QuestVrHudPointer hudPointer;
+        [SerializeField] private Material sourceSurface;
+        [SerializeField] private Material cadSurface;
+        [SerializeField] private Material sourcePoints;
+        [SerializeField] private bool controlsEnabled;
+        [SerializeField, Range(0.02f, 1.0f)] private float minimumInspectSize = 0.04f;
+        [SerializeField, Range(0.5f, 2f)] private float maximumInspectSize = 1.2f;
+
+        private Transform pivot;
+        private GameObject geometryRoot;
+        private Mesh mesh;
+        private Mesh pointsMesh;
+        private float defaultScale = 1;
+        private Vector3 initialPosition;
+        private Quaternion initialRotation;
+        private float modelBaseDiameter;
+        private int activeHands;
+        private Vector3 startPosition;
+        private Quaternion startRotation;
+        private Vector3 handStart;
+        private Vector3 startMidpoint;
+        private Vector3 startHandSpan;
+        private float startDistance;
+        private float startUniformScale;
+        private Vector3 startPivotOffset;
+
+        public bool IsInspecting => controlsEnabled;
+        public string ModelLabel { get; private set; } = "No model loaded";
+        public string Units { get; private set; } = "unknown";
+        public bool IsCad { get; private set; }
+        public string DisplayBounds { get; private set; } = "Not loaded";
+        public string EvidenceStatus { get; private set; } = "No model";
+        public float VisualZoom => pivot == null ? 1 : pivot.localScale.x / Mathf.Max(0.00001f, defaultScale);
+
+        private void Awake()
+        {
+            var root = new GameObject("Independent VR inspection model (NOT scanning pose)");
+            pivot = root.transform;
+            pivot.SetParent(transform, false);
+            pivot.gameObject.SetActive(false);
+        }
+
+        public void ClearPreview()
+        {
+            if (geometryRoot != null) Destroy(geometryRoot);
+            if (mesh != null) Destroy(mesh);
+            if (pointsMesh != null) Destroy(pointsMesh);
+            geometryRoot = null;
+            mesh = null;
+            pointsMesh = null;
+            ModelLabel = "No model loaded";
+            Units = "unknown";
+            IsCad = false;
+            DisplayBounds = "Not loaded";
+            EvidenceStatus = "No model";
+            if (pivot != null) pivot.gameObject.SetActive(false);
+        }
+
+        public void SetInspectMode(bool enabled)
+        {
+            controlsEnabled = enabled;
+            activeHands = 0;
+            if (pivot != null) pivot.gameObject.SetActive(enabled && geometryRoot != null);
+        }
+
+        public bool Display(
+            string label, string unit, string modelType,
+            float[] flatVertices, int[] indices, float[] flatPoints)
+        {
+            if (flatVertices == null || indices == null || flatPoints == null ||
+                flatVertices.Length % 3 != 0 || indices.Length % 3 != 0 ||
+                flatPoints.Length % 3 != 0 || flatVertices.Length > 90000 ||
+                indices.Length > 30000 || flatPoints.Length > 15000 ||
+                (flatVertices.Length == 0 && flatPoints.Length == 0))
+                return false;
+
+            for (int i = 0; i < indices.Length; ++i)
+                if (indices[i] < 0 || indices[i] >= flatVertices.Length / 3)
+                    return false;
+            if (unit != "mm" && unit != "source_units") return false;
+            if (modelType != "SOURCE_SCAN" && modelType != "CAD_CANDIDATE" &&
+                modelType != "QUEST_OBSERVATION") return false;
+
+            float factor = unit == "mm" ? 0.001f : 1.0f;
+            if (geometryRoot != null) Destroy(geometryRoot);
+            if (mesh != null) Destroy(mesh);
+            if (pointsMesh != null) Destroy(pointsMesh);
+            mesh = null;
+            pointsMesh = null;
+            geometryRoot = new GameObject("Scan2CAD inspected surface");
+            geometryRoot.transform.SetParent(pivot, false);
+            Units = unit;
+            IsCad = modelType == "CAD_CANDIDATE";
+            ModelLabel = label;
+            EvidenceStatus = modelType == "QUEST_OBSERVATION"
+                ? "UNVERIFIED camera points — not measured CAD"
+                : modelType == "CAD_CANDIDATE"
+                    ? "Existing CAD candidate mesh — review still required"
+                    : "Original scan geometry (preview LOD)";
+
+            Bounds bounds = new Bounds();
+            bool initialized = false;
+            if (flatVertices.Length > 0)
+            {
+                var vertices = ConvertPositions(flatVertices, factor, ref bounds, ref initialized);
+                if (indices.Length > 0)
+                {
+                    var winding = new int[indices.Length];
+                    for (int j = 0; j < indices.Length; j += 3)
+                    {
+                        // Convert from Scan2CAD right-handed to Unity left-handed.
+                        winding[j] = indices[j];
+                        winding[j + 1] = indices[j + 2];
+                        winding[j + 2] = indices[j + 1];
+                    }
+                    mesh = new Mesh { name = label + " (read-only CAD/scan)",
+                        indexFormat = IndexFormat.UInt32 };
+                    mesh.vertices = vertices;
+                    mesh.triangles = winding;
+                    mesh.RecalculateNormals();
+                    mesh.RecalculateBounds();
+                    AddMesh("Scan2CAD real triangles", mesh, IsCad ? cadSurface : sourceSurface);
+                }
+            }
+            if (flatPoints.Length > 0)
+            {
+                var cloud = ConvertPositions(flatPoints, factor, ref bounds, ref initialized);
+                // Only draw sample points when mesh faces are not present, or
+                // the model is a measured source (as a separate evidence layer).
+                if (mesh == null)
+                {
+                    pointsMesh = new Mesh { name = label + " points",
+                        indexFormat = IndexFormat.UInt32 };
+                    pointsMesh.vertices = cloud;
+                    var pointIndices = new int[cloud.Length];
+                    for (int j = 0; j < pointIndices.Length; ++j) pointIndices[j] = j;
+                    pointsMesh.SetIndices(pointIndices, MeshTopology.Points, 0);
+                    pointsMesh.RecalculateBounds();
+                    AddMesh("Source point cloud", pointsMesh, sourcePoints);
+                }
+            }
+            if (!initialized) return false;
+
+            Vector3 dims = bounds.size;
+            string unitSymbol = unit == "mm" ? "mm" : "source units";
+            // These are bounds of the displayed, downsampled preview only.
+            // They must not be advertised as complete metrology dimensions.
+            DisplayBounds = string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "Displayed bounds (approx.): {0:0.##} × {1:0.##} × {2:0.##} {3}",
+                dims.x / factor, dims.y / factor, dims.z / factor, unitSymbol);
+
+            // Center the virtual preview around its actual bounding box. Source
+            // coordinates and scanned-object alignment transform are untouched.
+            geometryRoot.transform.localPosition = -bounds.center;
+            modelBaseDiameter = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
+            defaultScale = Mathf.Clamp(0.35f / Mathf.Max(0.000001f, modelBaseDiameter),
+                0.001f, 100000f);
+            ResetView();
+            pivot.gameObject.SetActive(controlsEnabled);
+            return true;
+        }
+
+        private static Vector3[] ConvertPositions(float[] packed, float factor,
+            ref Bounds bounds, ref bool initialized)
+        {
+            var result = new Vector3[packed.Length / 3];
+            for (int i = 0; i < result.Length; ++i)
+            {
+                float x = packed[3 * i] * factor;
+                float y = packed[3 * i + 1] * factor;
+                float z = -packed[3 * i + 2] * factor;
+                if (float.IsNaN(x) || float.IsNaN(y) || float.IsNaN(z) ||
+                    float.IsInfinity(x) || float.IsInfinity(y) || float.IsInfinity(z) ||
+                    Mathf.Abs(x) > 1e9f || Mathf.Abs(y) > 1e9f || Mathf.Abs(z) > 1e9f)
+                    throw new ArgumentException("Invalid preview vertex data");
+                var vertex = new Vector3(x, y, z);
+                result[i] = vertex;
+                if (!initialized)
+                {
+                    bounds = new Bounds(vertex, Vector3.zero);
+                    initialized = true;
+                }
+                else bounds.Encapsulate(vertex);
+            }
+            return result;
+        }
+
+        private void AddMesh(string name, Mesh meshValue, Material material)
+        {
+            var node = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            node.transform.SetParent(geometryRoot.transform, false);
+            node.GetComponent<MeshFilter>().sharedMesh = meshValue;
+            if (material != null) node.GetComponent<MeshRenderer>().sharedMaterial = material;
+        }
+
+        public void ResetView()
+        {
+            if (head == null || pivot == null) return;
+            Vector3 forward = head.forward;
+            Vector3 projected = Vector3.ProjectOnPlane(forward, Vector3.up);
+            if (projected.sqrMagnitude < .01f) projected = head.parent != null ? head.parent.forward : Vector3.forward;
+            initialPosition = head.position + projected.normalized * .70f + Vector3.down * .08f;
+            initialRotation = Quaternion.LookRotation(projected.normalized, Vector3.up);
+            pivot.SetPositionAndRotation(initialPosition, initialRotation);
+            pivot.localScale = Vector3.one * defaultScale;
+            activeHands = 0;
+        }
+
+        private bool HasLeftGrip() => OVRInput.Get(OVRInput.Axis1D.PrimaryHandTrigger) > .7f;
+        private bool HasRightGrip() => OVRInput.Get(OVRInput.Axis1D.SecondaryHandTrigger) > .7f;
+
+        private Vector3 ControllerWorld(OVRInput.Controller controller)
+        {
+            Vector3 tracked = OVRInput.GetLocalControllerPosition(controller);
+            return trackingSpace != null ? trackingSpace.TransformPoint(tracked) : tracked;
+        }
+
+        private void Update()
+        {
+            if (!controlsEnabled || pivot == null || geometryRoot == null || head == null)
+                return;
+            bool l = HasLeftGrip();
+            bool r = HasRightGrip();
+            int hands = l && r ? 3 : l ? 1 : r ? 2 : 0;
+            var left = l ? ControllerWorld(OVRInput.Controller.LTouch) : Vector3.zero;
+            var right = r ? ControllerWorld(OVRInput.Controller.RTouch) : Vector3.zero;
+            if (hands != activeHands)
+            {
+                activeHands = hands;
+                startPosition = pivot.position;
+                startRotation = pivot.rotation;
+                startUniformScale = pivot.localScale.x;
+                handStart = hands == 1 ? left : right;
+                if (hands == 3)
+                {
+                    startMidpoint = (left + right) * .5f;
+                    startHandSpan = right - left;
+                    startDistance = Mathf.Max(.025f, startHandSpan.magnitude);
+                    startPivotOffset = startPosition - startMidpoint;
+                }
+            }
+
+            if (hands == 3)
+            {
+                Vector3 midpoint = (left + right) * .5f;
+                Vector3 span = right - left;
+                float scaleFactor = Mathf.Clamp(span.magnitude / startDistance, .1f, 10f);
+                float newScale = ConstrainSize(startUniformScale * scaleFactor);
+                Quaternion delta = span.sqrMagnitude < .001f ? Quaternion.identity :
+                    Quaternion.FromToRotation(startHandSpan, span);
+                pivot.rotation = delta * startRotation;
+                pivot.localScale = Vector3.one * newScale;
+                pivot.position = midpoint + delta * startPivotOffset * (newScale / startUniformScale);
+                return;
+            }
+
+            if (hands == 1 || hands == 2)
+            {
+                Vector3 current = hands == 1 ? left : right;
+                pivot.position = startPosition + current - handStart;
+                return;
+            }
+
+            var leftStick = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick);
+            var rightStick = OVRInput.Get(OVRInput.Axis2D.SecondaryThumbstick);
+            var motion = (head.right * leftStick.x +
+                          Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized * leftStick.y);
+            pivot.position += motion * (.36f * Time.unscaledDeltaTime);
+            pivot.Rotate(Vector3.up, rightStick.x * 110f * Time.unscaledDeltaTime, Space.World);
+            pivot.Rotate(head.right, -rightStick.y * 75f * Time.unscaledDeltaTime, Space.World);
+            float plus = hudPointer != null && hudPointer.IsPointingAtUI
+                ? 0f : OVRInput.Get(OVRInput.Axis1D.SecondaryIndexTrigger);
+            float minus = OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger);
+            if (Mathf.Abs(plus - minus) > .07f)
+                Zoom(Mathf.Exp((plus - minus) * 1.2f * Time.unscaledDeltaTime));
+        }
+
+        private float ConstrainSize(float scale)
+        {
+            return Mathf.Clamp(scale,
+                minimumInspectSize / Mathf.Max(0.000001f, modelBaseDiameter),
+                maximumInspectSize / Mathf.Max(0.000001f, modelBaseDiameter));
+        }
+
+        public void Zoom(float factor)
+        {
+            if (pivot == null || !controlsEnabled || (float.IsNaN(factor) || float.IsInfinity(factor))) return;
+            pivot.localScale = Vector3.one * ConstrainSize(pivot.localScale.x * factor);
+        }
+
+        private void OnDestroy()
+        {
+            if (mesh != null) Destroy(mesh);
+            if (pointsMesh != null) Destroy(pointsMesh);
+        }
+    }
+}

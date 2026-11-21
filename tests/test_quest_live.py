@@ -1,0 +1,320 @@
+"""Live PCVR WebSocket integration tests with deterministic synthetic camera frames."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+
+import pytest
+from PIL import Image
+from starlette.websockets import WebSocketDisconnect
+
+from conftest import PLY
+from scan2cad_recovery.quest_capture import CaptureError
+
+pytestmark = pytest.mark.integration
+
+AUTH = {"Authorization": "Bearer " + "T" * 48}
+
+
+def pose(x=0.0, z=0.0):
+    return [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, z, 0, 0, 0, 1]
+
+
+def project(client):
+    pid = client.post("/api/v1/projects", json={"name": "Quest realtime"}).json()["id"]
+    scan = client.post(
+        f"/api/v1/projects/{pid}/upload?expected_revision=0&filename=scan.ply",
+        content=PLY.read_bytes(), headers={"Content-Type": "application/octet-stream"},
+    )
+    assert scan.status_code == 201, scan.text
+    return pid, scan.json()["asset_id"]
+
+
+def start(asset, revision=1):
+    return {
+        "type": "start", "expected_revision": revision,
+        "scan_asset_id": asset, "motion_mode": "MANUAL_KEYFRAME",
+        "timestamp_source": "SENSOR",
+    }
+
+
+def pair(index=0):
+    ts = 1_800_000_000_000_000 + index * 100_000
+    frames = []
+    for eye, x in (("left", 0.0), ("right", 0.06)):
+        payload = io.BytesIO()
+        Image.new("RGB", (64, 48), color=(index % 256, 20, 35)).save(payload, "JPEG")
+        jpeg = payload.getvalue()
+        frames.append({
+            "file": f"frames/view{index}_{eye}.jpg",
+            "eye": eye, "timestamp_us": ts,
+            "sha256": hashlib.sha256(jpeg).hexdigest(),
+            "camera_to_stage": pose(x, 0.5),
+            "object_to_stage": pose(),
+            "intrinsics": {
+                "fx": 60.0, "fy": 60.0, "cx": 32.0, "cy": 24.0,
+                "width": 64, "height": 48,
+            },
+            "image_base64": base64.b64encode(jpeg).decode("ascii"),
+        })
+    return {"type": "pair", "frames": frames}
+
+
+def test_live_capture_returns_feedback_and_finalizes_without_cad_mutation(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid))
+        assert ws.receive_json()["type"] == "ready"
+        for i in range(3):
+            ws.send_json(pair(i))
+            feedback = ws.receive_json()
+            assert feedback["type"] == "feedback"
+            assert feedback["status"] == "LIVE_REVIEW_ONLY"
+            assert feedback["pair_count"] == i + 1
+            assert feedback["next_view"]["coverage_verified"] is False
+            assert feedback["stereo_preview"]["certified"] is False
+            assert feedback["geometry_changed"] is False
+            assert feedback["cad_export_allowed"] is False
+            assert feedback["rig_quality"]["status"] == "ADVISORY_POSE_PLAUSIBLE"
+            assert feedback["rig_quality"]["geometry_verified"] is False
+            assert feedback["rig_quality"]["baseline_mm"] == pytest.approx(60.0)
+        ws.send_json({"type": "finish"})
+        ended = ws.receive_json()
+        assert ended["type"] == "finished"
+        assert ended["revision"] == 2
+        assert ended["workflow_id"].startswith("workflow-")
+    actual = client.get(
+        f"/api/v1/projects/{pid}/quest/captures/{ended['workflow_id']}"
+    )
+    assert actual.status_code == 200, actual.text
+    assert len(actual.json()["camera_frames"]) == 6
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
+    assert len(client.get(f"/api/v1/projects/{pid}/assets").json()) == 1
+
+
+def test_live_capture_incremental_flush_and_revision(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid))
+        assert ws.receive_json()["revision"] == 1
+        for i in range(7):
+            ws.send_json(pair(i))
+            response = ws.receive_json()
+            assert response["type"] == "feedback"
+            if i == 5:
+                assert response["revision"] == 2
+                assert response["committed_workflow_id"]
+            if i == 6:
+                assert response["revision"] == 2
+                assert response["committed_workflow_id"] is None
+        ws.send_json({"type": "finish"})
+        assert ws.receive_json()["revision"] == 3
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 3
+
+
+def test_live_capture_fails_closed_on_digest_and_timing(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid))
+        assert ws.receive_json()["type"] == "ready"
+        corrupted = pair(0)
+        corrupted["frames"][0]["sha256"] = "0" * 64
+        ws.send_json(corrupted)
+        error = ws.receive_json()
+        assert error["type"] == "error"
+        assert error["code"] == "QUEST_IMAGE_DIGEST_MISMATCH"
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid))
+        assert ws.receive_json()["type"] == "ready"
+        delayed = pair(0)
+        delayed["frames"][1]["timestamp_us"] += 200_000
+        ws.send_json(delayed)
+        error = ws.receive_json()
+        assert error["code"] == "QUEST_STEREO_NOT_SYNCHRONIZED"
+
+
+def test_live_capture_websocket_rejects_unauthenticated_session(fixture_client):
+    client, _ = fixture_client
+    pid, _ = project(client)
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(
+            f"/api/v1/projects/{pid}/quest/live",
+            headers={"Authorization": "Bearer invalid"},
+        ) as ws:
+            ws.receive_json()
+
+
+def test_live_capture_prevents_wrong_project_revision(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid, revision=0))
+        response = ws.receive_json()
+        assert response["type"] == "error"
+        assert response["code"] == "PROJECT_REVISION_CONFLICT"
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+
+
+def test_quest_source_overlay_reuses_verified_scan_preview(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    url = f"/api/v1/projects/{pid}/quest/source-preview?asset_id={aid}&max_points=120"
+    missing_scale = client.get(url)
+    assert missing_scale.status_code == 200, missing_scale.text
+    assert missing_scale.json()["status"] == "SCALE_REQUIRED"
+    assert missing_scale.json()["xyz_mm"] == []
+
+    calibration = client.post(
+        f"/api/v1/projects/{pid}/calibrate",
+        json={"expected_revision": 1, "asset_id": aid,
+              "scale_mm_per_source_unit": 1.0,
+              "reference_id": "measured-physical-caliper",
+              "user_confirmed": True},
+    )
+    assert calibration.status_code == 200, calibration.text
+    overlay = client.get(url)
+    assert overlay.status_code == 200, overlay.text
+    doc = overlay.json()
+    assert doc["status"] == "PREVIEW_ONLY"
+    assert doc["units"] == "mm"
+    assert doc["metrology_certified"] is False
+    assert doc["point_count"] == 120
+    assert len(doc["xyz_mm"]) == doc["point_count"] * 3
+    # Typical raw PLY sources report open_boundary=None; the Quest
+    # overlay must treat that as zero hints, not raise AttributeError.
+    assert doc["open_boundary_xyz_mm"] == []
+    assert doc["open_boundary_status"] == "POSSIBLE_MESH_OPEN_EDGES_NOT_CONFIRMED_HOLES"
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
+
+
+def test_static_live_mode_refuses_target_motion(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json({
+            **start(aid), "motion_mode": "STATIC",
+        })
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json(pair(0))
+        assert ws.receive_json()["type"] == "feedback"
+        moved = pair(1)
+        for frame in moved["frames"]:
+            frame["object_to_stage"][3] = 0.08
+        ws.send_json(moved)
+        feedback = ws.receive_json()
+        assert feedback["type"] == "error"
+        assert feedback["code"] == "QUEST_STATIC_OBJECT_MOVED"
+    # The already validated first pair is recovered by the server's
+    # disconnect finalizer. The unexpectedly moved second pair is discarded.
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
+    sessions = client.get(f"/api/v1/projects/{pid}/workflows").json()
+    captures = [x for x in sessions if x["type"] == "QUEST_CAPTURE"]
+    assert len(captures) == 1
+    assert len(captures[0]["payload"]["camera_frames"]) == 2
+
+
+def test_live_moving_mode_requires_real_marker_configuration(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json({**start(aid, revision=1), "motion_mode": "OBJECT_POSE_PER_FRAME"})
+        result = ws.receive_json()
+        assert result["type"] == "error"
+        assert result["code"] == "QUEST_MOVING_OBJECT_TRACKER_REQUIRED"
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+
+
+def test_live_disconnect_commits_validated_pending_keyframes(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json({**start(aid), "motion_mode": "MANUAL_KEYFRAME"})
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json(pair(0))
+        feedback = ws.receive_json()
+        assert feedback["type"] == "feedback"
+        assert feedback["pair_count"] == 1
+        # No /finish: the server must publish accepted evidence anyway.
+        ws.close()
+    current = client.get(f"/api/v1/projects/{pid}").json()
+    assert current["revision"] == 2
+    workflows = client.get(f"/api/v1/projects/{pid}/workflows").json()
+    captured = [x for x in workflows if x["type"] == "QUEST_CAPTURE"]
+    assert len(captured) == 1
+    assert len(captured[0]["payload"]["camera_frames"]) == 2
+    assert captured[0]["status"] == "REVIEW_REQUIRED"
+
+
+def test_live_capture_rejects_replayed_stereo_frame_but_keeps_prior_evidence(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid))
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json(pair(0))
+        accepted = ws.receive_json()
+        assert accepted["type"] == "feedback"
+        assert accepted["pair_count"] == 1
+        # A disconnected/buggy camera must not be able to report the same
+        # sensor timestamp and replay an old image with a new WS message.
+        ws.send_json(pair(0))
+        rejected = ws.receive_json()
+        assert rejected["type"] == "error"
+        assert rejected["code"] == "QUEST_STEREO_FRAME_REPLAYED"
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
+    workflows = client.get(f"/api/v1/projects/{pid}/workflows").json()
+    captures = [x for x in workflows if x["type"] == "QUEST_CAPTURE"]
+    assert len(captures) == 1
+    assert len(captures[0]["payload"]["camera_frames"]) == 2
+
+
+def test_live_capture_rejects_partial_eye_replay_with_new_other_eye(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid))
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json(pair(0))
+        assert ws.receive_json()["pair_count"] == 1
+        reused_left = pair(1)
+        old_left_ts = pair(0)["frames"][0]["timestamp_us"]
+        reused_left["frames"][0]["timestamp_us"] = old_left_ts
+        # Preserve an otherwise synchronized two-eye pair: the test must
+        # reach the per-eye replay check, not the earlier 40ms sync check.
+        reused_left["frames"][1]["timestamp_us"] = old_left_ts + 3000
+        ws.send_json(reused_left)
+        error = ws.receive_json()
+        assert error["type"] == "error"
+        assert error["code"] == "QUEST_STEREO_FRAME_REPLAYED"
+    # The first accepted pair remains recoverable; rejected pairs are excluded.
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
+
+
+def test_live_suspect_camera_rig_does_not_emit_stereo_geometry(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid))
+        assert ws.receive_json()["type"] == "ready"
+        bad = pair(0)
+        # Metadata says cameras are almost half a metre apart. The pair is
+        # still preserved as photo evidence, but may not produce stereo depth.
+        bad["frames"][1]["camera_to_stage"][3] = 0.45
+        ws.send_json(bad)
+        feedback = ws.receive_json()
+        assert feedback["type"] == "feedback", feedback
+        quality = feedback["rig_quality"]
+        assert quality["status"] == "CAMERA_RIG_SUSPECT"
+        assert quality["baseline_mm"] == pytest.approx(450.0)
+        assert quality["geometry_verified"] is False
+        assert feedback["stereo_preview"]["status"] == "PREVIEW_UNAVAILABLE"
+        assert feedback["stereo_preview"]["reason"] == "CAMERA_RIG_SUSPECT"
+        assert feedback["stereo_preview"]["xyz_mm"] == []
+        ws.send_json({"type": "finish"})
+        assert ws.receive_json()["type"] == "finished"
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 2
