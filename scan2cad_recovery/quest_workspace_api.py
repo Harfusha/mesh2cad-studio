@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .store import Store
 
-MAX_VR_TRIANGLES = 8000
+MAX_VR_TRIANGLES = 10000
 MAX_VR_POINTS = 5000
 
 
