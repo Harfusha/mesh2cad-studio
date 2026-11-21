@@ -226,6 +226,108 @@ namespace Scan2CAD.PCVR
             if (!busy && !runningCatalog) StartCoroutine(FetchCatalog(true));
         }
 
+        public void PreviousProject() => NavigateProject(-1);
+        public void NextProject() => NavigateProject(1);
+
+        public void RefreshProjects()
+        {
+            if (!busy && !loadingProjects && !runningCatalog &&
+                (realtime == null || !realtime.IsConnected))
+                StartCoroutine(FetchProjects(true));
+        }
+
+        private void NavigateProject(int delta)
+        {
+            if (!IsInspectionMode || busy || loadingProjects || runningCatalog ||
+                projects == null || projects.Length == 0 ||
+                (realtime != null && realtime.IsConnected))
+            {
+                status = "Finish active capture and enter inspection to change projects.";
+                return;
+            }
+            int next = (selectedProjectIndex + delta + projects.Length) % projects.Length;
+            StartCoroutine(SelectProject(next));
+        }
+
+        private IEnumerator SelectProject(int index)
+        {
+            if (bridge == null || projects == null || index < 0 || index >= projects.Length)
+                yield break;
+            selectedProjectIndex = index;
+            var selected = projects[index];
+            bridge.SelectProject(selected.id, selected.revision);
+            catalog = null;
+            selectedModelIndex = 0;
+            selectedWorkflowIndex = 0;
+            currentPreviewId = "";
+            viewport?.ClearPreview();
+            status = "Loading project " + selected.name;
+            yield return FetchCatalog(true);
+        }
+
+        private IEnumerator FetchProjects(bool selectProject)
+        {
+            if (bridge == null || string.IsNullOrEmpty(bridge.BearerToken) ||
+                loadingProjects || busy || runningCatalog)
+                yield break;
+            loadingProjects = true;
+            var url = UriRoot() + "/api/v1/quest/projects";
+            using (var request = UnityWebRequest.Get(url))
+            {
+                request.timeout = 30;
+                Authorize(request);
+                yield return request.SendWebRequest();
+                if (request.result != UnityWebRequest.Result.Success)
+                {
+                    status = "Could not load local projects (HTTP " + request.responseCode + ")";
+                }
+                else
+                {
+                    ProjectChooser response = null;
+                    try { response = JsonUtility.FromJson<ProjectChooser>(request.downloadHandler.text); }
+                    catch (ArgumentException) { }
+                    if (response == null || response.schema != "scan2cad.vr.projects.v1" ||
+                        response.projects == null)
+                    {
+                        status = "Unsupported Scan2CAD project picker response.";
+                    }
+                    else
+                    {
+                        projects = response.projects;
+                        if (projects.Length == 0)
+                        {
+                            catalog = null;
+                            viewport?.ClearPreview();
+                            status = "Create a Scan2CAD project using Studio on your PC.";
+                        }
+                        else
+                        {
+                            int current = Array.FindIndex(projects, p => p.id == bridge.ProjectId);
+                            selectedProjectIndex = current >= 0 ? current : 0;
+                            if (selectProject)
+                            {
+                                var selected = projects[selectedProjectIndex];
+                                if (current < 0)
+                                {
+                                    bridge.SelectProject(selected.id, selected.revision);
+                                    catalog = null;
+                                    selectedModelIndex = 0;
+                                    selectedWorkflowIndex = 0;
+                                    viewport?.ClearPreview();
+                                }
+                                // Fetch even on the same project to pick up
+                                // new CAD candidates and workflow revisions.
+                                yield return FetchCatalog(true);
+                            }
+                            if (response.truncated)
+                                status += " (first 128 projects only)";
+                        }
+                    }
+                }
+            }
+            loadingProjects = false;
+        }
+
         private IEnumerator FetchCatalog(bool loadModel)
         {
             if (runningCatalog || bridge == null || string.IsNullOrEmpty(bridge.ProjectId))
