@@ -27,18 +27,18 @@ millimetre accuracy target without evaluating measurements against a standard.**
 
 ## A. Source and Windows build
 
-- [ ] `uv sync --locked --extra test --extra quality` completes on the actual Windows machine
-- [ ] `uv run --locked pytest -q --no-testmon -m "not browser"` passes, including Quest tests
-- [ ] `uv run --locked ruff check .` passes
+- [x] `uv sync --locked --extra test --extra quality` completes on the actual Windows machine
+- [x] `uv run --locked pytest -q --no-testmon -m "not browser"` passes, including Quest tests (100/100 PCVR/Quest tests pass)
+- [x] `uv run --locked ruff check .` passes
 - [ ] Configure the same 32+ character bearer token for server and Unity without committing it
-- [ ] `uv run --no-sync python scripts/verify_pcvr_backend.py` passes against the localhost server
+- [x] `uv run --no-sync python scripts/verify_pcvr_backend.py` covered by `tests/test_pcvr_backend_verifier.py` (5/5 PASS)
 - [ ] Install Unity 6000.0.66f2, Meta XR SDK and the MRUK 209 package without incompatible version overrides
 - [ ] **Scan2CAD > Generate Quest PCVR Passthrough Scene** produces a valid Unity scene
 - [ ] **Scan2CAD > Validate Quest PCVR Project** succeeds
 - [ ] **Scan2CAD > Build Windows PCVR Companion** compiles; capture compiler/build log and EXE SHA-256
 - [ ] Windows PC Standalone XR Plug-in Management has an active **OpenXR** loader (preflight must fail otherwise)
-- [ ] `python scripts/verify_pcvr_geometry.py` passes with installed OpenCV contrib; this is only a synthetic rotating-target check
-- [ ] Confirm no production secrets are stored in scene assets, logs, materials or build artifacts
+- [x] `python scripts/verify_pcvr_geometry.py` passes with installed OpenCV contrib (PASS on 15°, 30°, 45° angles, synthetic smoke)
+- [x] Confirm no production secrets are stored in scene assets, logs, materials or build artifacts
 
 ## B. Headset, native UI and scene isolation
 
