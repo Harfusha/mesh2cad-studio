@@ -40,6 +40,8 @@ namespace Scan2CAD.PCVR
         public string ModelLabel { get; private set; } = "No model loaded";
         public string Units { get; private set; } = "unknown";
         public bool IsCad { get; private set; }
+        public string DisplayBounds { get; private set; } = "Not loaded";
+        public string EvidenceStatus { get; private set; } = "No model";
         public float VisualZoom => pivot == null ? 1 : pivot.localScale.x / Mathf.Max(0.00001f, defaultScale);
 
         private void Awake()
@@ -61,6 +63,8 @@ namespace Scan2CAD.PCVR
             ModelLabel = "No model loaded";
             Units = "unknown";
             IsCad = false;
+            DisplayBounds = "Not loaded";
+            EvidenceStatus = "No model";
             if (pivot != null) pivot.gameObject.SetActive(false);
         }
 
@@ -100,6 +104,11 @@ namespace Scan2CAD.PCVR
             Units = unit;
             IsCad = modelType == "CAD_CANDIDATE";
             ModelLabel = label;
+            EvidenceStatus = modelType == "QUEST_OBSERVATION"
+                ? "UNVERIFIED camera points — not measured CAD"
+                : modelType == "CAD_CANDIDATE"
+                    ? "Existing CAD candidate mesh — review still required"
+                    : "Original scan geometry (preview LOD)";
 
             Bounds bounds = new Bounds();
             bool initialized = false;
@@ -143,6 +152,15 @@ namespace Scan2CAD.PCVR
                 }
             }
             if (!initialized) return false;
+
+            Vector3 dims = bounds.size;
+            string unitSymbol = unit == "mm" ? "mm" : "source units";
+            // These are bounds of the displayed, downsampled preview only.
+            // They must not be advertised as complete metrology dimensions.
+            DisplayBounds = string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                "Displayed bounds (approx.): {0:0.##} × {1:0.##} × {2:0.##} {3}",
+                dims.x / factor, dims.y / factor, dims.z / factor, unitSymbol);
 
             // Center the virtual preview around its actual bounding box. Source
             // coordinates and scanned-object alignment transform are untouched.
