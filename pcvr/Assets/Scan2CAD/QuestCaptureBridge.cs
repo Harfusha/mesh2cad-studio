@@ -229,16 +229,33 @@ namespace Scan2CAD.PCVR
             finally { Destroy(texture); }
 
             string filename = "frames/" + timestamp + "_" + eye + "_" + frames.Count + ".jpg";
-            var focalScaleX = (float)size.x / sensor.x;
-            var focalScaleY = (float)size.y / sensor.y;
+            // MRUK crops the sensor to match CurrentResolution's aspect
+            // ratio *before* scaling. Naive output/sensor scaling shifts cx/cy
+            // on aspect-ratio mismatches, corrupting stereo triangulation.
+            // Derived from MRUK PassthroughCameraAccess.CalcSensorCropRegion.
+            float scaleX = (float)size.x / sensor.x;
+            float scaleY = (float)size.y / sensor.y;
+            float norm = Mathf.Max(scaleX, scaleY);
+            float cropW = sensor.x * (scaleX / norm);
+            float cropH = sensor.y * (scaleY / norm);
+            float cropX = (sensor.x - cropW) * .5f;
+            float cropY = (sensor.y - cropH) * .5f;
             var intr = new Intrinsics
             {
-                fx = intrinsics.FocalLength.x * focalScaleX,
-                fy = intrinsics.FocalLength.y * focalScaleY,
-                cx = intrinsics.PrincipalPoint.x * focalScaleX,
-                cy = intrinsics.PrincipalPoint.y * focalScaleY,
+                fx = intrinsics.FocalLength.x * size.x / cropW,
+                fy = intrinsics.FocalLength.y * size.y / cropH,
+                cx = (intrinsics.PrincipalPoint.x - cropX) * size.x / cropW,
+                cy = (intrinsics.PrincipalPoint.y - cropY) * size.y / cropH,
                 width = size.x, height = size.y
             };
+            // MRUK's viewport API uses a Y-flipped principal point for
+            // bottom-left Unity viewports; our encoded JPEG/OpenCV path uses
+            // top-left coordinates. This assumption must still be confirmed
+            // on hardware with a known planar calibration grid.
+            if (!(intr.fx > 0f && intr.fy > 0f &&
+                  intr.cx >= -size.x && intr.cx <= size.x * 2 &&
+                  intr.cy >= -size.y && intr.cy <= size.y * 2))
+                throw new InvalidOperationException("Camera crop/intrinsics invalid");
             var frame = new Frame
             {
                 file = filename, eye = eye, timestamp_us = timestamp,
