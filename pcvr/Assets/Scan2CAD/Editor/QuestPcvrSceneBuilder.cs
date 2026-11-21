@@ -90,6 +90,8 @@ namespace Scan2CAD.EditorTools
             var align = host.AddComponent<QuestAlignmentControls>();
             var marker = host.AddComponent<QuestMarkerConfig>();
             var bootstrap = host.AddComponent<QuestSessionBootstrap>();
+            var viewport = host.AddComponent<QuestVrModelViewport>();
+            var workspace = host.AddComponent<QuestVrWorkspace>();
             Assign(bridge, "left", left);
             Assign(bridge, "right", right);
             Assign(bridge, "alignedObject", aligned.transform);
@@ -114,12 +116,26 @@ namespace Scan2CAD.EditorTools
             Assign(bootstrap, "capture", bridge);
             Assign(bootstrap, "realtime", realtime);
             Assign(bootstrap, "sourceOverlay", overlay);
+            Assign(bootstrap, "workspace", workspace);
+
+            Assign(viewport, "head", cameraRig.centerEyeAnchor);
+            Assign(viewport, "trackingSpace", cameraRig.trackingSpace);
+            Assign(viewport, "sourceSurface", MakeMaterial("InspectSourceSurface", new Color(.12f, .77f, 1f, .9f)));
+            Assign(viewport, "cadSurface", MakeMaterial("InspectCADSurface", new Color(.82f, .78f, .95f, 1f)));
+            Assign(viewport, "sourcePoints", MakeMaterial("InspectSourcePoints", new Color(.11f, .85f, 1f)));
+
+            Assign(workspace, "bridge", bridge);
+            Assign(workspace, "viewport", viewport);
+            Assign(workspace, "realtime", realtime);
+            Assign(workspace, "physicalAlignment", align);
+            Assign(workspace, "physicalSource", overlay);
+            Assign(workspace, "physicalCaptureRoot", aligned.transform);
 
             // Editor mouse input for a world-space cockpit; VR buttons have
             // direct OVRInput bindings (X/A/Y/Menu), independent of UI raycasting.
             new GameObject("Scan2CAD UI EventSystem",
                 typeof(EventSystem), typeof(StandaloneInputModule));
-            BuildHud(cameraRig.centerEyeAnchor, realtime, bridge, overlay, bootstrap);
+            BuildHud(cameraRig.centerEyeAnchor, realtime, bridge, overlay, bootstrap, workspace);
 
             Directory.CreateDirectory("Assets/Scenes");
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -187,21 +203,21 @@ namespace Scan2CAD.EditorTools
         private static void BuildHud(
             Transform head, QuestRealtimeStreamer realtime,
             QuestCaptureBridge capture, QuestSourceScanOverlay overlay,
-            QuestSessionBootstrap bootstrap)
+            QuestSessionBootstrap bootstrap, QuestVrWorkspace workspace)
         {
             var canvasObject = new GameObject(
                 "Scan2CAD passthrough HUD",
                 typeof(RectTransform), typeof(Canvas),
                 typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasObject.transform.SetParent(head, false);
-            canvasObject.transform.localPosition = new Vector3(.32f, -.08f, .78f);
+            canvasObject.transform.localPosition = new Vector3(.24f, -.09f, .85f);
             canvasObject.transform.localRotation = Quaternion.Euler(0, -14, 0);
-            canvasObject.transform.localScale = Vector3.one * .001f;
+            canvasObject.transform.localScale = Vector3.one * .00075f;
             var canvas = canvasObject.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.worldCamera = head.GetComponent<Camera>();
             var rect = canvasObject.GetComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(520, 560);
+            rect.sizeDelta = new Vector2(900, 840);
 
             var panel = new GameObject("Cockpit panel", typeof(RectTransform), typeof(Image));
             panel.transform.SetParent(canvasObject.transform, false);
@@ -211,20 +227,55 @@ namespace Scan2CAD.EditorTools
 
             var hud = canvasObject.AddComponent<QuestCaptureHud>();
             Assign(hud, "realtime", realtime);
+            Assign(hud, "workspace", workspace);
             Assign(hud, "capture", capture);
             Assign(hud, "sourceOverlay", overlay);
             Assign(hud, "session", bootstrap);
             Assign(hud, "panel", panel);
-            Assign(hud, "title", Text(panel.transform, "Title", 24, 0, 215, 480, 60, Color.white));
-            Assign(hud, "status", Text(panel.transform, "Live status", 18, 0, 120, 480, 115,
-                new Color(.45f, 1f, .72f)));
-            Assign(hud, "advice", Text(panel.transform, "Instructions", 15, 0, -35, 480, 170,
+            Assign(hud, "title", Text(panel.transform, "Title", 28, 0, 351, 820, 55, Color.white));
+            Assign(hud, "workspaceLabel", Text(panel.transform, "Project / mode", 17, 0, 293, 842, 75,
+                new Color(.73f, .87f, .95f)));
+            Assign(hud, "modelLabel", Text(panel.transform, "Selected model", 19, 0, 241, 835, 44, Color.white));
+            Assign(hud, "workflowLabel", Text(panel.transform, "Workflow", 16, 0, 195, 830, 44,
+                new Color(.78f, .83f, .97f)));
+            Assign(hud, "status", Text(panel.transform, "Live status", 16, 0, 139, 825, 65,
+                new Color(.42f, 1f, .72f)));
+            Assign(hud, "advice", Text(panel.transform, "Instructions", 14, 0, 62, 830, 94,
                 new Color(.85f, .9f, .95f)));
-            Button(panel.transform, "Start live (X)", -155, -208, new Color(.06f, .36f, .28f),
+
+            Button(panel.transform, "Prev model", -283, -20, new Color(.11f, .24f, .4f),
+                workspace.PreviousModel);
+            Button(panel.transform, "Next model", 0, -20, new Color(.11f, .24f, .4f),
+                workspace.NextModel);
+            Button(panel.transform, "Reset view", 283, -20, new Color(.2f, .27f, .34f),
+                workspace.ResetView);
+
+            Button(panel.transform, "Zoom -", -283, -88, new Color(.2f, .26f, .34f),
+                workspace.ZoomOut);
+            Button(panel.transform, "Inspect / Capture", 0, -88, new Color(.28f, .28f, .48f),
+                workspace.ToggleInspectionMode);
+            Button(panel.transform, "Zoom +", 283, -88, new Color(.2f, .26f, .34f),
+                workspace.ZoomIn);
+
+            Button(panel.transform, "Refresh project", -283, -156, new Color(.15f, .34f, .4f),
+                workspace.RefreshCatalog);
+            Button(panel.transform, "Next workflow", 0, -156, new Color(.19f, .3f, .4f),
+                workspace.NextWorkflow);
+            Button(panel.transform, "Start RE workflow", 283, -156, new Color(.16f, .38f, .28f),
+                workspace.StartReverseEngineeringWorkflow);
+
+            Button(panel.transform, "Pause", -283, -224, new Color(.42f, .32f, .16f),
+                workspace.PauseSelectedWorkflow);
+            Button(panel.transform, "Resume", 0, -224, new Color(.17f, .37f, .22f),
+                workspace.ResumeSelectedWorkflow);
+            Button(panel.transform, "Cancel twice", 283, -224, new Color(.5f, .2f, .19f),
+                workspace.CancelSelectedWorkflow);
+
+            Button(panel.transform, "Start live (X)", -283, -313, new Color(.06f, .36f, .28f),
                 hud.StartLive);
-            Button(panel.transform, "Capture (A)", 0, -208, new Color(.09f, .28f, .46f),
+            Button(panel.transform, "Capture (A)", 0, -313, new Color(.09f, .28f, .46f),
                 hud.CaptureKeyframe);
-            Button(panel.transform, "Finish (Y)", 155, -208, new Color(.48f, .2f, .16f),
+            Button(panel.transform, "Finish (Y)", 283, -313, new Color(.48f, .2f, .16f),
                 hud.FinishLive);
         }
 
