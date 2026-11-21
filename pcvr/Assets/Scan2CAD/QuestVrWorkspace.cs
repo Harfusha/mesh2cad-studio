@@ -30,6 +30,10 @@ namespace Scan2CAD.PCVR
             public string candidate_id;
             public bool has_preview;
         }
+        [Serializable] private sealed class ProposalItem
+        {
+            public string proposal_id, asset_id, sha256;
+        }
         [Serializable] private sealed class WorkflowItem
         {
             public string workflow_id, type, status, step;
@@ -40,6 +44,7 @@ namespace Scan2CAD.PCVR
             public int revision, pending_questions;
             public SourceItem[] assets;
             public CandidateItem[] candidates;
+            public ProposalItem[] proposals;
             public WorkflowItem[] workflows;
         }
         [Serializable] private sealed class Preview
@@ -77,6 +82,7 @@ namespace Scan2CAD.PCVR
             }
         }
         public int PendingQuestions => catalog?.pending_questions ?? 0;
+        public int AnalysisProposalCount => catalog?.proposals?.Length ?? 0;
         public bool IsBusy => busy;
 
         private IEnumerator Start()
@@ -336,9 +342,33 @@ namespace Scan2CAD.PCVR
             selectedWorkflowIndex = (selectedWorkflowIndex + 1) % catalog.workflows.Length;
         }
 
+        public void AnalyzeSelectedScan()
+        {
+            if (!IsInspectionMode || busy || bridge == null || catalog == null ||
+                (realtime != null && realtime.IsConnected))
+            {
+                status = "Finish live scanning before starting analysis.";
+                return;
+            }
+            var source = SelectedSourceForCapture();
+            if (source == null)
+            {
+                status = "Select a physically calibrated source scan for CAD analysis.";
+                return;
+            }
+            string body = "{\\\"expected_revision\\\":" + catalog.revision +
+                ",\\\"asset_id\\\":\\\"" + source.asset_id +
+                "\\",\\\"family\\\":\\\"GENERAL_ARBITRARY\\\"}";
+            status = "Analyzing selected source; output remains a review-only proposal.";
+            StartCoroutine(Post(
+                "/api/v1/projects/" + Uri.EscapeDataString(bridge.ProjectId) + "/analyze",
+                body));
+        }
+
         public void StartReverseEngineeringWorkflow()
         {
-            if (!IsInspectionMode || busy || realtime != null && realtime.IsConnected)
+            if (!IsInspectionMode || busy || bridge == null || catalog == null ||
+                (realtime != null && realtime.IsConnected))
             {
                 status = "Finish live scanning before launching a workflow.";
                 return;
@@ -383,10 +413,10 @@ namespace Scan2CAD.PCVR
                 request.downloadHandler = new DownloadHandlerBuffer();
                 request.SetRequestHeader("Content-Type", "application/json");
                 Authorize(request);
-                request.timeout = 40;
+                request.timeout = 180;
                 yield return request.SendWebRequest();
                 status = request.result == UnityWebRequest.Result.Success
-                    ? "Scan2CAD accepted the requested operation."
+                    ? "Scan2CAD accepted the requested operation; refresh to inspect results."
                     : "Scan2CAD operation rejected (HTTP " + request.responseCode + ")";
             }
             busy = false;
