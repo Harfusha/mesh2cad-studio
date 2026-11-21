@@ -8,7 +8,7 @@ namespace Scan2CAD.PCVR
 {
     public sealed class QuestMarkerConfig : MonoBehaviour
     {
-        [SerializeField] private bool enabledForCapture = true;
+        [SerializeField] private bool enabledForCapture = false;
         [SerializeField] private int aprilTagId = 0;
         [SerializeField, Range(15f, 200f)] private float printedMarkerSideMm = 40f;
         [SerializeField] private Transform markerAnchor;
