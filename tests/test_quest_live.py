@@ -375,10 +375,6 @@ def test_live_session_fuses_review_points_across_incremental_photo_batches(
         assert ended["type"] == "finished"
         assert ended["revision"] == 4
 
-    first = client.get(
-        f"/api/v1/projects/{pid}/quest/captures/"
-        f"{feedback['committed_workflow_id']}"
-    ) if feedback.get("committed_workflow_id") else None
     catalog = client.get(
         f"/api/v1/projects/{pid}/quest/workspace/catalog"
     )
