@@ -22,7 +22,9 @@ class BoundedReviewFusion:
         self.max_points = max_points
         self.voxel_mm = float(voxel_mm)
         self._points: dict[tuple[int, int, int], tuple[float, float, float]] = {}
-        self._heap: list[tuple[int, tuple[int, int, int]]] = []
+        # Heap ordering uses BOTH hash priority and voxel coordinates.
+        # This makes tie handling independent of the camera-view order.
+        self._heap: list[tuple[int, tuple[int, int, int], tuple[int, int, int]]] = []
         self.total_samples = 0
         self.views_with_points = 0
 
@@ -57,12 +59,16 @@ class BoundedReviewFusion:
             priority = self._priority(key)
             if len(self._points) == self.max_points:
                 # The maximum priority is at the front (negative heap key).
-                if priority >= -self._heap[0][0]:
+                worst = self._heap[0]
+                worst_rank = (-worst[0], tuple(-v for v in worst[1]))
+                if (priority, key) >= worst_rank:
                     continue
-                _, evicted = heapq.heappop(self._heap)
+                _, _, evicted = heapq.heappop(self._heap)
                 self._points.pop(evicted)
             self._points[key] = tuple(float(coord) for coord in point)
-            heapq.heappush(self._heap, (-priority, key))
+            heapq.heappush(self._heap, (
+                -priority, tuple(-v for v in key), key
+            ))
             added += 1
         return added
 
