@@ -25,6 +25,7 @@ from .quest_capture import (
     next_view, import_capture_bundle,
 )
 from .quest_stereo_preview import provisional_stereo_points
+from .quest_dense_preview import dense_review_points
 from .quest_marker_tracking import parse_marker_settings, track_stereo_marker
 from .reference_photos import inspect_reference_photo_bytes, ReferencePhotoError
 from .store import Conflict, Corrupt
@@ -123,6 +124,31 @@ def _stereo_rig_quality(pair: list[dict]) -> dict:
         "relative_orientation_deg": round(orientation_deg, 2),
         "timestamp_difference_ms": round(sync_ms, 3),
         "geometry_verified": False,
+    }
+
+
+def _merge_review_stereo(sparse: dict, dense: dict, *, limit: int = 2400) -> dict:
+    """Merge bounded unverified stereo evidence; never infer a continuous face."""
+    if (sparse.get("status") != "EXPERIMENTAL_STEREO_POINTS" or
+            dense.get("status") != "EXPERIMENTAL_DENSE_STEREO_POINTS"):
+        return sparse
+    coords = np.asarray(sparse["xyz_mm"] + dense["xyz_mm"], dtype=np.float64)
+    if (coords.size % 3 or coords.size > 12000 or
+            not np.isfinite(coords).all() or np.max(np.abs(coords)) > 400):
+        return sparse
+    points = coords.reshape((-1, 3))
+    voxels = np.floor(points / 2).astype(np.int32)
+    _, first = np.unique(voxels, axis=0, return_index=True)
+    combined = points[np.sort(first)[:limit]]
+    return {
+        **sparse, "xyz_mm": combined.round(3).ravel().tolist(),
+        "point_count": len(combined),
+        "method": "ORB_FEATURES_AND_RECTIFIED_SGBM_REVIEW_ONLY",
+        "dense_eligible_pixels": dense.get("raw_eligible_pixels", 0),
+        "dense_review_points": dense.get("point_count", 0),
+        "warnings": list(dict.fromkeys(
+            list(sparse.get("warnings", [])) + list(dense.get("warnings", [])))),
+        "certified": False, "geometry_changed": False,
     }
 
 
@@ -284,10 +310,19 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                         pair_blobs[left["file"]], pair_blobs[right["file"]]
                     )
                 if preview.get("status") == "EXPERIMENTAL_STEREO_POINTS":
-                    # Keep only finite, bounded reviewed preview samples. The
-                    # physically scaled source is checked at the write boundary.
-                    if len(provisional_points) < 25_000 * 3:
-                        provisional_points.extend(preview["xyz_mm"])
+                    # Sparse epipolar matches are a prerequisite for attempting
+                    # dense rectified disparity. No new points when pose/texture
+                    # verification failed; dense output is review-only.
+                    dense = await asyncio.to_thread(
+                        dense_review_points, left, right,
+                        pair_blobs[left["file"]], pair_blobs[right["file"]]
+                    )
+                    preview = _merge_review_stereo(preview, dense)
+                    # Never exceed immutable review artifact budget, even on
+                    # the 6th pair when many samples are already queued.
+                    remaining = max(0, 25_000 - len(provisional_points) // 3)
+                    if remaining:
+                        provisional_points.extend(preview["xyz_mm"][:remaining * 3])
                 commit = None
                 if pair_count % FLUSH_AFTER_PAIRS == 0:
                     commit = await asyncio.to_thread(
