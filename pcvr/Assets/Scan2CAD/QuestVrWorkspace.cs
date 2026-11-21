@@ -188,7 +188,7 @@ namespace Scan2CAD.PCVR
 
         public void ToggleInspectionMode()
         {
-            if (!IsInspectionMode && realtime != null && realtime.IsConnected)
+            if (!IsInspectionMode && realtime != null && realtime.IsSessionActive)
             {
                 status = "Finish live capture before entering model inspection.";
                 return;
@@ -207,7 +207,7 @@ namespace Scan2CAD.PCVR
                     status = "Select a physically calibrated source scan before capture.";
                     return;
                 }
-                if (realtime != null && realtime.IsConnected)
+                if (realtime != null && realtime.IsSessionActive)
                 {
                     status = "Finish live capture before changing the source.";
                     return;
@@ -260,7 +260,7 @@ namespace Scan2CAD.PCVR
         public void RefreshProjects()
         {
             if (!busy && !loadingProjects && !runningCatalog &&
-                (realtime == null || !realtime.IsConnected))
+                (realtime == null || !realtime.IsSessionActive))
                 StartCoroutine(FetchProjects(true));
         }
 
@@ -268,7 +268,7 @@ namespace Scan2CAD.PCVR
         {
             if (!IsInspectionMode || busy || loadingProjects || runningCatalog ||
                 projects == null || projects.Length == 0 ||
-                (realtime != null && realtime.IsConnected))
+                (realtime != null && realtime.IsSessionActive))
             {
                 status = "Finish active capture and enter inspection to change projects.";
                 return;
@@ -519,7 +519,7 @@ namespace Scan2CAD.PCVR
         public void AcceptReviewedObservations()
         {
             if (!IsInspectionMode || busy || catalog == null || bridge == null ||
-                (realtime != null && realtime.IsConnected))
+                (realtime != null && realtime.IsSessionActive))
             {
                 status = "Finish capturing before reviewing stereo observations.";
                 return;
@@ -571,7 +571,7 @@ namespace Scan2CAD.PCVR
         public void AnalyzeSelectedScan()
         {
             if (!IsInspectionMode || busy || bridge == null || catalog == null ||
-                (realtime != null && realtime.IsConnected))
+                (realtime != null && realtime.IsSessionActive))
             {
                 status = "Finish live scanning before starting analysis.";
                 return;
@@ -596,7 +596,7 @@ namespace Scan2CAD.PCVR
         public void StartReverseEngineeringWorkflow()
         {
             if (!IsInspectionMode || busy || bridge == null || catalog == null ||
-                (realtime != null && realtime.IsConnected))
+                (realtime != null && realtime.IsSessionActive))
             {
                 status = "Finish live scanning before launching a workflow.";
                 return;
