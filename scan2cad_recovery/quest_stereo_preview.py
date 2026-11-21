@@ -171,5 +171,6 @@ def provisional_stereo_points(left: dict, right: dict, left_jpeg: bytes, right_j
                 "reprojection_median_px": round(float(np.median(error[valid])), 3),
                 "epipolar_inlier_count": int(np.count_nonzero(epipolar)),
                 "warnings": base["warnings"] + ["POSES_NOT_METROLOGY_VALIDATED"]}
-    except (ValueError, TypeError, OverflowError, RuntimeError, OSError, AttributeError, KeyError):
+    except (ValueError, TypeError, OverflowError, RuntimeError,
+            OSError, AttributeError, KeyError, cv2.error):
         return {**base, "reason": "STEREO_NUMERIC_OR_IMAGE_FAILURE"}
