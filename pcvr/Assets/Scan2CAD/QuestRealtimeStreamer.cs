@@ -88,6 +88,7 @@ namespace Scan2CAD.PCVR
         private bool pending;
         private bool connected;
         private bool finishRequested;
+        private bool overlaySuspendedByTracker;
         private readonly List<Vector3> points = new List<Vector3>();
         private readonly HashSet<Vector3Int> occupiedCells = new HashSet<Vector3Int>();
         private Mesh cloudMesh;
@@ -163,6 +164,14 @@ namespace Scan2CAD.PCVR
                     return;
                 }
                 connected = true;
+                // No marker tracking in stationary/manual mode: explicit
+                // alignment is owned by the user, not a stale fiducial pose.
+                if ((markerConfig == null || !markerConfig.IsConfigured) &&
+                    overlaySuspendedByTracker && alignedObject != null)
+                {
+                    overlaySuspendedByTracker = false;
+                    alignedObject.gameObject.SetActive(true);
+                }
                 bridge.StereoPairCaptured += OnStereoCaptured;
                 LastStatus = "Realtime capture connected";
                 // Automatically sample a rotating object only when dual-camera
@@ -223,8 +232,28 @@ namespace Scan2CAD.PCVR
                     return;
                 }
                 bridge.SetRealtimeRevision(response.revision);
-                if (response.tracking != null && response.tracking.status == "STEREO_MARKER_TRACKED_REVIEW")
-                    ApplyObservedMarkerPose(response.tracking);
+                if (markerConfig != null && markerConfig.IsConfigured)
+                {
+                    // A previous object pose is not a valid overlay after a
+                    // marker has disappeared while the physical part rotates.
+                    bool tracked = response.tracking != null &&
+                        response.tracking.status == "STEREO_MARKER_TRACKED_REVIEW";
+                    if (tracked)
+                    {
+                        ApplyObservedMarkerPose(response.tracking);
+                        if (overlaySuspendedByTracker && alignedObject != null)
+                            alignedObject.gameObject.SetActive(true);
+                        overlaySuspendedByTracker = false;
+                    }
+                    else
+                    {
+                        overlaySuspendedByTracker = true;
+                        if (alignedObject != null)
+                            alignedObject.gameObject.SetActive(false);
+                        if (guidanceMarker != null)
+                            guidanceMarker.gameObject.SetActive(false);
+                    }
+                }
                 LastStatus = "Realtime: " + response.pair_count + " pairs; " + response.status +
                     (response.tracking == null ? "" : " / " + response.tracking.status) +
                     (response.rig_quality == null ? "" :
