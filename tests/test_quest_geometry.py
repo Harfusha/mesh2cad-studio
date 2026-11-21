@@ -53,6 +53,7 @@ def test_sparse_stereo_recovers_synthetic_planar_feature_geometry():
     result = provisional_stereo_points(a, b, _jpeg(left), _jpeg(right))
     assert result["status"] == "EXPERIMENTAL_STEREO_POINTS", result
     assert result["point_count"] >= 80
+    assert result["epipolar_inlier_count"] >= 80
     assert result["certified"] is False
     assert result["geometry_changed"] is False
     points = np.asarray(result["xyz_mm"]).reshape(-1, 3)
@@ -295,3 +296,22 @@ def test_rotating_textured_target_end_to_end_marker_and_stereo_reconstruction():
     local_points = np.asarray(preview["xyz_mm"]).reshape(-1, 3)
     assert np.median(np.abs(local_points[:, 2])) < 25.
     assert np.max(np.abs(local_points)) < 400
+
+
+def test_epipolar_rejects_wrong_vertical_correspondence_before_triangulation():
+    """Badly offset stereo images cannot produce a plausible surface cloud."""
+    pytest.importorskip("cv2")
+    rng = np.random.default_rng(123)
+    left = rng.integers(0, 256, (480, 640), dtype=np.uint8)
+    right = np.zeros_like(left)
+    # Correct 50px horizontal disparity but an impossible +25px vertical
+    # offset for a parallel, horizontally spaced stereo camera pair.
+    right[25:, :-50] = left[:-25, 50:]
+    frame1, frame2 = _camera("left", -.03), _camera("right", .03)
+    result = provisional_stereo_points(
+        frame1, frame2, _jpeg(left), _jpeg(right)
+    )
+    assert result["status"] == "PREVIEW_UNAVAILABLE", result
+    assert result["reason"] == "STEREO_EPIPOLAR_INCONSISTENT", result
+    assert result["xyz_mm"] == []
+    assert result["geometry_changed"] is False
