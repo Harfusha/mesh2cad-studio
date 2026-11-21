@@ -26,6 +26,7 @@ from .quest_capture import (
 )
 from .quest_stereo_preview import provisional_stereo_points
 from .quest_dense_preview import dense_review_points
+from .quest_fusion import BoundedReviewFusion
 from .quest_marker_tracking import parse_marker_settings, track_stereo_marker
 from .reference_photos import inspect_reference_photo_bytes, ReferencePhotoError
 from .store import Conflict, Corrupt
@@ -196,7 +197,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
         frames: list[dict] = []
         blobs: dict[str, bytes] = {}
         recent: list[dict] = []
-        provisional_points: list[float] = []
+        fusion = BoundedReviewFusion(max_points=25_000, voxel_mm=2.0)
         pair_count = 0
         static_object_pose = None
         last_accepted_timestamp_us = {"left": 0, "right": 0}
@@ -239,7 +240,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                 if message.get("type") == "finish":
                     result = await asyncio.to_thread(
                         _flush, store, pid, revision, asset, mode, timestamp_source,
-                        frames, blobs, provisional_points
+                        frames, blobs, fusion.snapshot()
                     )
                     await websocket.send_json({
                         "type": "finished", "revision": result["revision"],
@@ -251,7 +252,8 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                     # terminal batch when the client closes normally.
                     frames.clear()
                     blobs.clear()
-                    provisional_points.clear()
+                    # Retain the bounded global cloud across incremental photo
+                    # batches, so the latest review artifact includes all views.
                     await websocket.close(code=1000)
                     return
                 if pair_count >= MAX_SESSION_PAIRS:
@@ -318,21 +320,20 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                         pair_blobs[left["file"]], pair_blobs[right["file"]]
                     )
                     preview = _merge_review_stereo(preview, dense)
-                    # Never exceed immutable review artifact budget, even on
-                    # the 6th pair when many samples are already queued.
-                    remaining = max(0, 25_000 - len(provisional_points) // 3)
-                    if remaining:
-                        provisional_points.extend(preview["xyz_mm"][:remaining * 3])
+                    # Retain a bounded, deterministic sample of all accepted
+                    # object-local views. Old photo batches are immutable, and
+                    # each new workflow contains an updated cumulative cloud.
+                    fusion.add(preview["xyz_mm"])
                 commit = None
                 if pair_count % FLUSH_AFTER_PAIRS == 0:
                     commit = await asyncio.to_thread(
                         _flush, store, pid, revision, asset, mode, timestamp_source,
-                        frames, blobs, provisional_points
+                        frames, blobs, fusion.snapshot()
                     )
                     revision = commit["revision"]
                     frames.clear()
                     blobs.clear()
-                    provisional_points.clear()
+                    # Do not reset the session-wide voxel fusion here.
                 await websocket.send_json({
                     "type": "feedback", "status": "LIVE_REVIEW_ONLY",
                     "pair_count": pair_count, "revision": revision,
@@ -368,7 +369,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                 try:
                     await asyncio.to_thread(
                         _flush, store, pid, revision, asset, mode,
-                        timestamp_source, frames, blobs, provisional_points
+                        timestamp_source, frames, blobs, fusion.snapshot()
                     )
                 except (CaptureError, Conflict, Corrupt, KeyError, ValueError,
                         OSError, zipfile.BadZipFile):
