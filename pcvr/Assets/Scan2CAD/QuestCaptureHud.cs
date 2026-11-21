@@ -19,6 +19,7 @@ namespace Scan2CAD.PCVR
         [SerializeField] private Text status;
         [SerializeField] private Text advice;
         [SerializeField] private GameObject panel;
+        [SerializeField] private QuestVrHudPointer hudPointer;
         [SerializeField] private float updateInterval = 0.2f;
 
         private float nextUpdate;
@@ -89,6 +90,7 @@ namespace Scan2CAD.PCVR
         {
             hidden = !hidden;
             if (panel != null) panel.SetActive(!hidden);
+            if (hudPointer != null) hudPointer.enabled = !hidden;
         }
     }
 }
