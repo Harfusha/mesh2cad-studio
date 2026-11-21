@@ -66,8 +66,18 @@ namespace Scan2CAD.PCVR
             }
         }
 
-        public void StartLive() => realtime?.StartRealtime();
-        public void CaptureKeyframe() => realtime?.CaptureKeyframe();
+        public void StartLive()
+        {
+            if (workspace != null && workspace.IsInspectionMode) return;
+            realtime?.StartRealtime();
+        }
+
+        public void CaptureKeyframe()
+        {
+            if (workspace != null && workspace.IsInspectionMode) return;
+            realtime?.CaptureKeyframe();
+        }
+
         public void FinishLive() => realtime?.FinishRealtime();
         public void ReloadSource() => sourceOverlay?.LoadOriginalScan();
 
