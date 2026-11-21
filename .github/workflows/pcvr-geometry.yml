@@ -41,6 +41,8 @@ jobs:
           python -m compileall -q \
             scan2cad_recovery/quest_capture.py \
             scan2cad_recovery/quest_stereo_preview.py \
+            scan2cad_recovery/quest_dense_preview.py \
+            scan2cad_recovery/quest_fusion.py \
             scan2cad_recovery/quest_marker_tracking.py \
             scan2cad_recovery/quest_observations.py \
             scan2cad_recovery/quest_live.py
