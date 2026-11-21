@@ -88,6 +88,20 @@ namespace Scan2CAD.PCVR
         public int LivePoints => points.Count;
         public bool IsConnected => connected;
 
+        private GameObject cloudNode;
+
+        public void ResetPreview()
+        {
+            if (connected || pending)
+                throw new InvalidOperationException("Cannot reset points during live capture.");
+            points.Clear();
+            occupiedCells.Clear();
+            if (cloudNode != null) Destroy(cloudNode);
+            if (cloudMesh != null) Destroy(cloudMesh);
+            cloudNode = null;
+            meshFilter = null;
+            cloudMesh = null;
+        }
 
         public async void StartRealtime()
         {
@@ -96,6 +110,13 @@ namespace Scan2CAD.PCVR
             if (bridge.IsOfflineUploading || bridge.FrameCount != 0)
             {
                 LastStatus = "Upload pending offline photos before starting realtime capture";
+                return;
+            }
+            if (string.IsNullOrEmpty(bridge.BearerToken) ||
+                string.IsNullOrEmpty(bridge.ProjectId) ||
+                string.IsNullOrEmpty(bridge.ScanAssetId))
+            {
+                LastStatus = "Select a calibrated scan before starting realtime capture.";
                 return;
             }
             if (string.IsNullOrEmpty(bridge.BearerToken) || string.IsNullOrEmpty(bridge.ProjectId))
@@ -132,6 +153,7 @@ namespace Scan2CAD.PCVR
                 var reply = JsonUtility.FromJson<Feedback>(await ReadText());
                 if (reply.type != "ready")
                     throw new InvalidOperationException("Server did not accept the capture session");
+                ResetPreview();
                 connected = true;
                 bridge.StereoPairCaptured += OnStereoCaptured;
                 LastStatus = "Realtime capture connected";
@@ -293,6 +315,7 @@ namespace Scan2CAD.PCVR
             if (meshFilter == null)
             {
                 var node = new GameObject("Quest unverified stereo preview");
+                cloudNode = node;
                 node.transform.SetParent(alignedObject, false);
                 meshFilter = node.AddComponent<MeshFilter>();
                 var renderer = node.AddComponent<MeshRenderer>();
@@ -361,6 +384,7 @@ namespace Scan2CAD.PCVR
         private void OnDestroy()
         {
             StopRealtime();
+            if (cloudNode != null) Destroy(cloudNode);
             if (cloudMesh != null) Destroy(cloudMesh);
         }
     }
