@@ -443,10 +443,15 @@ namespace Scan2CAD.PCVR
             if (busy || ModelCount == 0 || viewport == null) yield break;
             busy = true;
             string id = SelectedIdentifier();
+            // Never leave the previous mesh visible under a newly selected
+            // model label while its download is pending or has failed.
+            viewport.ClearPreview();
             int sourceCount = catalog.assets?.Length ?? 0;
             int cadCount = catalog.candidates?.Length ?? 0;
             bool source = selectedModelIndex < sourceCount;
             bool cad = !source && selectedModelIndex < sourceCount + cadCount;
+            string expectedModelType = source ? "SOURCE_SCAN" :
+                cad ? "CAD_CANDIDATE" : "QUEST_OBSERVATION";
             string modelPath = source
                 ? "/models/source/" + Uri.EscapeDataString(id)
                 : cad
@@ -467,20 +472,44 @@ namespace Scan2CAD.PCVR
                     status = "Preview HTTP " + request.responseCode + " for " + label;
                 else
                 {
-                    Preview preview = JsonUtility.FromJson<Preview>(request.downloadHandler.text);
-                    if (preview == null || preview.schema != "scan2cad.vr.model.v1" ||
-                        preview.model_id != id ||
-                        preview.vertex_count != preview.xyz_vertices.Length / 3 ||
-                        preview.point_count != preview.xyz_points.Length / 3 ||
-                        preview.triangle_count != preview.triangle_indices.Length / 3)
-                        status = "VR geometry response invalid";
+                    Preview preview = null;
+                    try
+                    {
+                        preview = JsonUtility.FromJson<Preview>(request.downloadHandler.text);
+                    }
+                    catch (ArgumentException)
+                    {
+                        // A malformed or outdated server payload must never
+                        // trigger an unhandled NullReferenceException in VR.
+                    }
+                    bool valid = preview != null &&
+                        preview.schema == "scan2cad.vr.model.v1" &&
+                        preview.status == "PREVIEW_ONLY" &&
+                        preview.model_id == id &&
+                        preview.model_type == expectedModelType &&
+                        !preview.geometry_changed && !preview.metrology_certified &&
+                        preview.xyz_vertices != null && preview.xyz_points != null &&
+                        preview.triangle_indices != null &&
+                        preview.vertex_count >= 0 && preview.point_count >= 0 &&
+                        preview.triangle_count >= 0 &&
+                        preview.vertex_count <= 30000 &&
+                        preview.point_count <= 5000 &&
+                        preview.triangle_count <= 10000 &&
+                        preview.vertex_count * 3 == preview.xyz_vertices.Length &&
+                        preview.point_count * 3 == preview.xyz_points.Length &&
+                        preview.triangle_count * 3 == preview.triangle_indices.Length;
+                    if (!valid)
+                    {
+                        currentPreviewId = "";
+                        status = "VR model preview invalid or inconsistent with selection";
+                    }
                     else
                     {
                         try
                         {
                             bool ok = viewport.Display(
-                                label, preview.units, preview.model_type, preview.xyz_vertices,
-                                preview.triangle_indices, preview.xyz_points);
+                                label, preview.units, preview.model_type,
+                                preview.xyz_vertices, preview.triangle_indices, preview.xyz_points);
                             currentPreviewId = ok ? id : "";
                             status = ok ? "Inspecting " + label + " | " + preview.units :
                                 "VR geometry could not be displayed";
@@ -488,6 +517,7 @@ namespace Scan2CAD.PCVR
                         catch (Exception exc)
                         {
                             currentPreviewId = "";
+                            viewport.ClearPreview();
                             status = "VR geometry invalid: " + exc.GetType().Name;
                         }
                     }
