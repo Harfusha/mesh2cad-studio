@@ -40,7 +40,8 @@ namespace Scan2CAD.PCVR
                 workspaceLabel.text = (workspace.IsInspectionMode ? "INSPECT | " : "CAPTURE | ") +
                     workspace.ProjectLabel + "\n" + workspace.Status;
             if (modelLabel != null && workspace != null)
-                modelLabel.text = "Model: " + workspace.SelectedModelLabel;
+                modelLabel.text = "Model: " + workspace.SelectedModelLabel +
+                    "\n" + workspace.SelectedModelStatus;
             if (workflowLabel != null && workspace != null)
                 workflowLabel.text = "Workflow: " + workspace.SelectedWorkflowLabel +
                     " | Proposals: " + workspace.AnalysisProposalCount +
