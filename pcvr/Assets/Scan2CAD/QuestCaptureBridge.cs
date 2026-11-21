@@ -168,7 +168,12 @@ namespace Scan2CAD.PCVR
             {
                 texture.LoadRawTextureData(camera.GetColors());
                 texture.Apply(false);
-                jpeg = texture.EncodeToJPG(90);
+                jpeg = texture.EncodeToJPG(78);
+                // Live WS validates a 1MiB upper bound per camera image.
+                if (jpeg.Length > 1024 * 1024)
+                    jpeg = texture.EncodeToJPG(58);
+                if (jpeg.Length > 1024 * 1024)
+                    throw new InvalidOperationException("Camera JPEG still exceeds 1MiB");
             }
             finally { Destroy(texture); }
 
