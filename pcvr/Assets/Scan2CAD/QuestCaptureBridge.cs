@@ -40,7 +40,7 @@ namespace Scan2CAD.PCVR
         {
             public string schema = "scan2cad.quest.capture.v1";
             public string stage_frame = "UNITY_WORLD_METERS";
-            public string motion_mode = "OBJECT_POSE_PER_FRAME";
+            public string motion_mode = "MANUAL_KEYFRAME";
             public string timestamp_source = "SENSOR";
             public string scan_asset_id;
             public Frame[] frames;
