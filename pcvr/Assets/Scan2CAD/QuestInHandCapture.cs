@@ -26,6 +26,14 @@ namespace Scan2CAD.PCVR
         [SerializeField, Range(0.5f, 10.0f)] private float maxMovementDeltaMm = 2.0f;
         [SerializeField] private bool autoTriggerOnDwell = true;
 
+        [Header("Audio & Haptic Feedback")]
+        [SerializeField] private bool triggerHapticFeedback = true;
+        [SerializeField] private bool triggerAudioFeedback = true;
+        [SerializeField, Range(0.0f, 1.0f)] private float hapticAmplitude = 0.5f;
+        [SerializeField, Range(0.05f, 0.5f)] private float hapticDurationSeconds = 0.15f;
+        [SerializeField] private AudioClip captureAudioClip;
+        [SerializeField] private AudioSource audioSource;
+
         private Vector3 lastPosition;
         private Quaternion lastRotation;
         private float dwellTimer = 0f;
@@ -63,7 +71,22 @@ namespace Scan2CAD.PCVR
 
         public bool IsStill => isStill;
         public bool IsStillEnoughForCapture => isStill;
-        public bool IsStillEnoughForCapture => isStill;
+
+        public void TriggerDwellCues()
+        {
+            if (triggerAudioFeedback && audioSource != null && captureAudioClip != null)
+            {
+                audioSource.PlayOneShot(captureAudioClip);
+            }
+            if (triggerHapticFeedback)
+            {
+                try
+                {
+                    OVRInput.SetControllerVibration(hapticAmplitude, hapticAmplitude, OVRInput.Controller.RTouch);
+                }
+                catch (Exception) { }
+            }
+        }
 
         private void Start()
         {
@@ -97,6 +120,7 @@ namespace Scan2CAD.PCVR
                     if (autoTriggerOnDwell && !triggeredForCurrentDwell)
                     {
                         triggeredForCurrentDwell = true;
+                        TriggerDwellCues();
                         OnDwellCaptureTriggered?.Invoke();
                     }
                 }

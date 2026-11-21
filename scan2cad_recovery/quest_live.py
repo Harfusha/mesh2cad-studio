@@ -39,6 +39,20 @@ FLUSH_AFTER_PAIRS = 6
 MAX_SESSION_PAIRS = 240
 
 
+def _check_image_sharpness(jpeg_bytes: bytes, min_variance: float = 8.0) -> tuple[bool, float]:
+    """Advisory Laplacian variance check to reject motion blur."""
+    try:
+        import cv2
+        from io import BytesIO
+        from PIL import Image
+        with Image.open(BytesIO(jpeg_bytes)) as im:
+            gray = np.asarray(im.convert("L"))
+        var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        return var >= min_variance, var
+    except Exception:
+        return True, 100.0
+
+
 def _valid_start(message: dict) -> tuple[str, int, str, str]:
     if message.get("type") != "start":
         raise CaptureError("QUEST_LIVE_START_REQUIRED")
@@ -202,6 +216,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
         fusion = BoundedReviewFusion(max_points=25_000, voxel_mm=2.0)
         pair_count = 0
         static_object_pose = None
+        last_tracked_object_pose = None
         last_accepted_timestamp_us = {"left": 0, "right": 0}
         revision = None
         asset = None
@@ -223,6 +238,8 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
         try:
             start = await asyncio.wait_for(receive(), timeout=10)
             asset, revision, mode, timestamp_source = _valid_start(start)
+            min_laplacian_variance = float(start.get("min_laplacian_variance", 0.0))
+            hybrid_tracking = bool(start.get("hybrid_tracking", True))
             marker = parse_marker_settings(start.get("marker"))
             if mode in ("OBJECT_POSE_PER_FRAME", "FIDUCIAL_PUCK") and marker is None:
                 raise CaptureError("QUEST_MOVING_OBJECT_TRACKER_REQUIRED")
@@ -264,6 +281,23 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                 for frame in pair:
                     if frame["timestamp_us"] <= last_accepted_timestamp_us[frame["eye"]]:
                         raise CaptureError("QUEST_STEREO_FRAME_REPLAYED")
+                if min_laplacian_variance > 0.0:
+                    left_f = next(f for f in pair if f["eye"] == "left")
+                    right_f = next(f for f in pair if f["eye"] == "right")
+                    sharp_l, var_l = _check_image_sharpness(pair_blobs[left_f["file"]], min_laplacian_variance)
+                    sharp_r, var_r = _check_image_sharpness(pair_blobs[right_f["file"]], min_laplacian_variance)
+                    if not (sharp_l and sharp_r):
+                        await websocket.send_json({
+                            "type": "feedback", "status": "BLUR_REJECTED",
+                            "pair_count": pair_count, "revision": revision,
+                            "reason": "MOTION_BLUR_DETECTED",
+                            "left_variance": round(var_l, 2),
+                            "right_variance": round(var_r, 2),
+                            "stereo_preview": {"status": "PREVIEW_UNAVAILABLE", "reason": "MOTION_BLUR_DETECTED",
+                                               "xyz_mm": [], "point_count": 0, "certified": False},
+                            "geometry_changed": False, "cad_export_allowed": False,
+                        })
+                        continue
                 if mode == "STATIC":
                     current = np.asarray(pair[0]["object_to_stage"], dtype=np.float64)
                     same_pair = np.asarray(pair[1]["object_to_stage"], dtype=np.float64)
@@ -280,16 +314,28 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                     pair, tracking = await asyncio.to_thread(
                         track_stereo_marker, pair, pair_blobs, marker
                     )
-                    if tracking["status"] != "STEREO_MARKER_TRACKED_REVIEW":
-                        await websocket.send_json({
-                            "type": "feedback", "status": "TRACKING_REQUIRED",
-                            "pair_count": pair_count, "revision": revision,
-                            "tracking": tracking,
-                            "stereo_preview": {"status": "PREVIEW_UNAVAILABLE",
-                                               "xyz_mm": [], "point_count": 0, "certified": False},
-                            "geometry_changed": False, "cad_export_allowed": False,
-                        })
-                        continue
+                    if tracking["status"] == "STEREO_MARKER_TRACKED_REVIEW":
+                        last_tracked_object_pose = np.asarray(pair[0]["object_to_stage"], dtype=np.float64)
+                    else:
+                        if hybrid_tracking and last_tracked_object_pose is not None:
+                            pair[0]["object_to_stage"] = last_tracked_object_pose.tolist()
+                            pair[1]["object_to_stage"] = last_tracked_object_pose.tolist()
+                            tracking = {
+                                "status": "HYBRID_FALLBACK_REVIEW",
+                                "method": "PRIOR_POSE_ODOMETRY",
+                                "marker_lost": True,
+                                "geometry_verified": False,
+                            }
+                        else:
+                            await websocket.send_json({
+                                "type": "feedback", "status": "TRACKING_REQUIRED",
+                                "pair_count": pair_count, "revision": revision,
+                                "tracking": tracking,
+                                "stereo_preview": {"status": "PREVIEW_UNAVAILABLE",
+                                                   "xyz_mm": [], "point_count": 0, "certified": False},
+                                "geometry_changed": False, "cad_export_allowed": False,
+                            })
+                            continue
                 for frame in pair:
                     last_accepted_timestamp_us[frame["eye"]] = frame["timestamp_us"]
                 frames.extend(pair)

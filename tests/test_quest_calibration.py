@@ -38,6 +38,23 @@ def test_optical_calibration_serialization_and_defaults():
     assert loaded.left_distortion[0] == pytest.approx(-0.12)
 
 
+def test_optical_calibration_camera_matrix_and_undistort():
+    calib = OpticalCalibration(
+        left_fx=500.0, left_fy=500.0, left_cx=320.0, left_cy=240.0,
+        left_distortion=[-0.1, 0.01, 0.0, 0.0, 0.0],
+    )
+    K = calib.get_camera_matrix("left")
+    assert K.shape == (3, 3)
+    assert K[0, 0] == 500.0
+    dist = calib.get_distortion("left")
+    assert len(dist) == 5
+    assert dist[0] == pytest.approx(-0.1)
+
+    img = np.zeros((480, 640, 3), dtype=np.uint8)
+    undistorted = calib.undistort_image(img, "left")
+    assert undistorted.shape == (480, 640, 3)
+
+
 def test_environment_filter_depth_and_table_plane():
     env = EnvironmentFilter(
         min_depth_m=0.2, max_depth_m=1.0,

@@ -94,6 +94,13 @@ def dense_review_points(left: dict, right: dict, left_jpeg: bytes,
             calib = OpticalCalibration.from_dict(optical_calibration)
             distortion1 = np.asarray(calib.left_distortion, dtype=np.float64)
             distortion2 = np.asarray(calib.right_distortion, dtype=np.float64)
+        else:
+            left_dist = left.get("intrinsics", {}).get("distortion")
+            right_dist = right.get("intrinsics", {}).get("distortion")
+            if left_dist and len(left_dist) >= 5:
+                distortion1 = np.asarray(left_dist[:5], dtype=np.float64)
+            if right_dist and len(right_dist) >= 5:
+                distortion2 = np.asarray(right_dist[:5], dtype=np.float64)
 
         rect1, rect2, P1, P2, Q, _, _ = cv2.stereoRectify(
             K1, distortion1, K2, distortion2, (width, height), R21, t21,

@@ -401,3 +401,68 @@ def test_valid_start_accepts_in_hand_modes():
         assert m == mode
 
 
+def test_live_capture_rejects_motion_blur(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json({
+            "type": "start", "expected_revision": 1,
+            "scan_asset_id": aid, "motion_mode": "MANUAL_KEYFRAME",
+            "timestamp_source": "SENSOR",
+            "min_laplacian_variance": 50.0,
+        })
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json(pair(0))
+        feedback = ws.receive_json()
+        assert feedback["type"] == "feedback"
+        assert feedback["status"] == "BLUR_REJECTED"
+        assert feedback["reason"] == "MOTION_BLUR_DETECTED"
+
+
+def test_live_capture_hybrid_tracking_fallback(fixture_client, monkeypatch):
+    client, _ = fixture_client
+    pid, aid = project(client)
+
+    marker_cfg = {
+        "id": 0, "size_mm": 50.0, "object_to_marker": [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    }
+
+    from scan2cad_recovery import quest_live as live
+    call_count = 0
+
+    def mock_track(p, blobs, m):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return p, {"status": "STEREO_MARKER_TRACKED_REVIEW", "geometry_verified": False}
+        else:
+            return p, {"status": "MARKER_NOT_DETECTED", "geometry_verified": False}
+
+    monkeypatch.setattr(live, "track_stereo_marker", mock_track)
+
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json({
+            "type": "start", "expected_revision": 1,
+            "scan_asset_id": aid, "motion_mode": "FIDUCIAL_PUCK",
+            "timestamp_source": "SENSOR",
+            "marker": marker_cfg,
+            "hybrid_tracking": True,
+        })
+        assert ws.receive_json()["type"] == "ready"
+
+        ws.send_json(pair(0))
+        fb1 = ws.receive_json()
+        assert fb1["type"] == "feedback"
+
+        ws.send_json(pair(1))
+        fb2 = ws.receive_json()
+        assert fb2["type"] == "feedback"
+        assert fb2["tracking"]["status"] == "HYBRID_FALLBACK_REVIEW"
+        assert fb2["tracking"]["marker_lost"] is True
+
+

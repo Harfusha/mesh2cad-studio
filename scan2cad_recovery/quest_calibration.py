@@ -165,6 +165,45 @@ class OpticalCalibration:
             calibrated=data.get("calibrated", False),
         )
 
+    def get_camera_matrix(self, eye: str = "left", scale_x: float = 1.0, scale_y: float = 1.0) -> np.ndarray:
+        if eye == "left":
+            fx, fy, cx, cy = self.left_fx, self.left_fy, self.left_cx, self.left_cy
+        else:
+            fx, fy, cx, cy = self.right_fx, self.right_fy, self.right_cx, self.right_cy
+        return np.array([
+            [fx * scale_x, 0.0, cx * scale_x],
+            [0.0, fy * scale_y, cy * scale_y],
+            [0.0, 0.0, 1.0],
+        ], dtype=np.float64)
+
+    def get_distortion(self, eye: str = "left") -> np.ndarray:
+        """Brown-Conrady coefficients [k1, k2, p1, p2, k3]."""
+        d = self.left_distortion if eye == "left" else self.right_distortion
+        arr = np.asarray(d, dtype=np.float64)
+        if arr.size < 5:
+            padded = np.zeros(5, dtype=np.float64)
+            padded[:arr.size] = arr
+            return padded
+        return arr[:5]
+
+    def undistort_image(self, image: np.ndarray, eye: str = "left") -> np.ndarray:
+        """Rectify/undistort an image using Brown-Conrady coefficients."""
+        try:
+            import cv2
+        except ImportError:
+            return image
+        h, w = image.shape[:2]
+        cx_nominal = self.left_cx * 2 if eye == "left" else self.right_cx * 2
+        cy_nominal = self.left_cy * 2 if eye == "left" else self.right_cy * 2
+        sx = w / cx_nominal if cx_nominal > 0 else 1.0
+        sy = h / cy_nominal if cy_nominal > 0 else 1.0
+        K = self.get_camera_matrix(eye, scale_x=sx, scale_y=sy)
+        dist = self.get_distortion(eye)
+        if np.allclose(dist, 0):
+            return image
+        new_K, _ = cv2.getOptimalNewCameraMatrix(K, dist, (w, h), 1, (w, h))
+        return cv2.undistort(image, K, dist, None, new_K)
+
 
 def compute_rigid_auto_snap(
     observed_points_mm: np.ndarray | list,

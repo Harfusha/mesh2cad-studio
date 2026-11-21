@@ -345,6 +345,9 @@ def test_quest_in_hand_capture_component_contract():
     assert "ControllerAnchor" in inhand
     assert "dwellTimeThresholdSeconds" in inhand
     assert "IsStillEnoughForCapture" in inhand
+    assert "triggerHapticFeedback" in inhand
+    assert "hapticAmplitude" in inhand
+    assert "TriggerDwellCues" in inhand
 
     streamer = _cs_source("QuestRealtimeStreamer.cs")
     assert "inHandCapture != null" in streamer
