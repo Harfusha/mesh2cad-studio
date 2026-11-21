@@ -26,6 +26,9 @@ namespace Scan2CAD.EditorTools
             var rig = LocateRig();
             if (rig == null)
             {
+                if (Application.isBatchMode)
+                    throw new InvalidOperationException(
+                        "Meta XR SDK / OVRCameraRig prefab is missing. Import the Meta XR Core SDK before running the PCVR build.");
                 EditorUtility.DisplayDialog("Meta XR SDK missing",
                     "Import a Meta XR Core SDK with OVRCameraRig prefab before generating the scene. " +
                     "Meta Horizon Link camera access requires a modern compatible MRUK package.",
@@ -141,6 +144,11 @@ namespace Scan2CAD.EditorTools
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
+            if (Application.isBatchMode)
+            {
+                Debug.Log("Scan2CAD PCVR scene generated for Windows build: " + ScenePath);
+                return;
+            }
             EditorUtility.DisplayDialog("Scan2CAD PCVR scene generated",
                 "Scene: " + ScenePath + "\n\n" +
                 "Enable Meta Horizon Link Developer Runtime Features / Passthrough over Link. " +
