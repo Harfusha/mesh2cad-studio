@@ -179,8 +179,7 @@ namespace Scan2CAD.PCVR
             Vector3 projected = Vector3.ProjectOnPlane(forward, Vector3.up);
             if (projected.sqrMagnitude < .01f) projected = head.parent != null ? head.parent.forward : Vector3.forward;
             initialPosition = head.position + projected.normalized * .70f + Vector3.down * .08f;
-            initialRotation = Quaternion.LookRotation(
-                Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized, Vector3.up);
+            initialRotation = Quaternion.LookRotation(projected.normalized, Vector3.up);
             pivot.SetPositionAndRotation(initialPosition, initialRotation);
             pivot.localScale = Vector3.one * defaultScale;
             activeHands = 0;
@@ -263,7 +262,7 @@ namespace Scan2CAD.PCVR
 
         public void Zoom(float factor)
         {
-            if (pivot == null || !controlsEnabled || !float.IsFinite(factor)) return;
+            if (pivot == null || !controlsEnabled || (float.IsNaN(factor) || float.IsInfinity(factor))) return;
             pivot.localScale = Vector3.one * ConstrainSize(pivot.localScale.x * factor);
         }
 
