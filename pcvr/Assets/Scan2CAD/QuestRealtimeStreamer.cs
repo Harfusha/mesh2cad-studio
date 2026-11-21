@@ -127,7 +127,11 @@ namespace Scan2CAD.PCVR
                 connected = true;
                 bridge.StereoPairCaptured += OnStereoCaptured;
                 LastStatus = "Realtime capture connected";
-                if (enableAutomaticCaptureForStaticOrTrackedPart)
+                // Automatically sample a rotating object only when dual-camera
+                // fiducial tracking is configured; otherwise require explicit
+                // keyframes unless the user enabled stationary-object mode.
+                if (enableAutomaticCaptureForStaticOrTrackedPart ||
+                    (markerConfig != null && markerConfig.IsConfigured))
                     loop = StartCoroutine(CaptureLoop());
             }
             catch (Exception exc)
