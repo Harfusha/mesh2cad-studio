@@ -93,6 +93,11 @@ namespace Scan2CAD.PCVR
         {
             if (connected || socket != null || bridge == null || alignedObject == null)
                 return;
+            if (bridge.IsOfflineUploading || bridge.FrameCount != 0)
+            {
+                LastStatus = "Upload pending offline photos before starting realtime capture";
+                return;
+            }
             if (string.IsNullOrEmpty(bridge.BearerToken) || string.IsNullOrEmpty(bridge.ProjectId))
             {
                 LastStatus = "Configure the Scan2CAD project and token first";
