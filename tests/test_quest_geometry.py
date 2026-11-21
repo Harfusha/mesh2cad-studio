@@ -87,7 +87,7 @@ def test_marker_settings_fail_closed_on_unrigid_or_invalid_offsets():
         parse_marker_settings({**settings, "object_to_marker": twisted})
 
 
-def _draw_apriltag(eye_x):
+def _draw_apriltag(eye_x, *, yaw_deg=0., stage_marker_x=0.):
     import cv2
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     bitmap = cv2.aruco.generateImageMarker(dictionary, 0, 320)
@@ -96,9 +96,21 @@ def _draw_apriltag(eye_x):
     real_corners = np.array([
         [-size/2, size/2, 0], [size/2, size/2, 0],
         [size/2, -size/2, 0], [-size/2, -size/2, 0]], float)
-    physical_rotation, _ = cv2.Rodrigues(np.diag([1, -1, -1]).astype(float))
+    # Build image corners from a REAL rotated marker in Unity stage space.
+    # Tag frame convention is the same mapping used by the production solver.
+    a = np.deg2rad(yaw_deg)
+    stage_rotation = np.array([
+        [np.cos(a), 0, np.sin(a)],
+        [0, 1, 0],
+        [-np.sin(a), 0, np.cos(a)],
+    ], dtype=float)
+    cv_to_unity = np.diag([1., -1., 1.])
+    marker_handedness = np.diag([1., 1., -1.])
+    physical_rotation, _ = cv2.Rodrigues(
+        cv_to_unity @ stage_rotation @ marker_handedness)
     projected, _ = cv2.projectPoints(
-        real_corners, physical_rotation, np.array([-eye_x, 0, depth]),
+        real_corners, physical_rotation,
+        np.array([stage_marker_x - eye_x, 0, depth]),
         K, np.zeros(5))
     uv = projected.reshape(4, 2).astype(np.float32)
     src = np.array([[0, 0], [319, 0], [319, 319], [0, 319]], np.float32)
@@ -150,3 +162,60 @@ def test_marker_tracking_rejects_marker_missing_in_second_camera():
     result, status = track_stereo_marker(frames, images, settings)
     assert status["status"] == "TRACKING_LOST"
     assert result is frames
+
+
+@pytest.mark.parametrize("yaw_deg", (15., 30., 45., 60.))
+def test_stereo_tracker_recovers_rotated_marker_pose(yaw_deg):
+    """Rotating the physical object must rotate its recovered local frame."""
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "aruco"):
+        pytest.skip("OpenCV contrib ArUco unavailable")
+    settings = parse_marker_settings(
+        {"id": 0, "size_mm": 80., "object_to_marker": _matrix()})
+    frames = [
+        _camera("left", -.03, width=1280, height=960, focal=1000.),
+        _camera("right", .03, width=1280, height=960, focal=1000.),
+    ]
+    images = {
+        frame["file"]: _draw_apriltag(
+            -.03 if frame["eye"] == "left" else .03, yaw_deg=yaw_deg
+        ) for frame in frames
+    }
+    observed, status = track_stereo_marker(frames, images, settings)
+    assert status["status"] == "STEREO_MARKER_TRACKED_REVIEW", status
+    pose = np.asarray(observed[0]["object_to_stage"], dtype=float)
+    theta = np.deg2rad(yaw_deg)
+    expected = np.array([
+        [np.cos(theta), 0, np.sin(theta)],
+        [0, 1, 0],
+        [-np.sin(theta), 0, np.cos(theta)],
+    ])
+    error_r = pose[:3, :3].T @ expected
+    error_deg = np.degrees(np.arccos(np.clip((np.trace(error_r) - 1) / 2, -1, 1)))
+    assert error_deg < 5, (yaw_deg, error_deg, status)
+    assert abs(pose[2, 3] - .6) < .01
+    assert np.linalg.det(pose[:3, :3]) == pytest.approx(1, abs=1e-3)
+    assert status["geometry_verified"] is False
+
+
+def test_stereo_tracker_rejects_inconsistent_rotating_object_pose():
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "aruco"):
+        pytest.skip("OpenCV contrib ArUco unavailable")
+    settings = parse_marker_settings(
+        {"id": 0, "size_mm": 80., "object_to_marker": _matrix()})
+    frames = [
+        _camera("left", -.03, width=1280, height=960, focal=1000.),
+        _camera("right", .03, width=1280, height=960, focal=1000.),
+    ]
+    # Physically inconsistent position between the eyes (e.g. a moved tag).
+    images = {
+        frames[0]["file"]: _draw_apriltag(-.03, yaw_deg=30.),
+        frames[1]["file"]: _draw_apriltag(
+            .03, yaw_deg=30., stage_marker_x=.06),
+    }
+    observed, status = track_stereo_marker(frames, images, settings)
+    assert observed is frames
+    assert status["status"] == "TRACKING_LOST", status
+    assert status["reason"] == "STEREO_MARKER_POSES_DISAGREE"
+    assert status["translation_disagreement_mm"] > 40
