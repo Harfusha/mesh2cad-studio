@@ -167,6 +167,10 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
             start = await asyncio.wait_for(receive(), timeout=10)
             asset, revision, mode, timestamp_source = _valid_start(start)
             marker = parse_marker_settings(start.get("marker"))
+            if mode == "OBJECT_POSE_PER_FRAME" and marker is None:
+                raise CaptureError("QUEST_MOVING_OBJECT_TRACKER_REQUIRED")
+            if marker is not None and mode != "OBJECT_POSE_PER_FRAME":
+                raise CaptureError("QUEST_MARKER_MOTION_MODE_REQUIRED")
             with store.connect() as c:
                 store.check(c, pid, revision)
                 source = store.row(c, "assets", asset, pid)
