@@ -3052,6 +3052,10 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             body.get('proposal_sha256'),
         )
 
+    # VR preview uses exactly the existing bounded scan/CAD preview engines.
+    from .quest_workspace_api import register_quest_workspace_routes
+    register_quest_workspace_routes(app, store, auth, scan_viewer_preview, candidate_preview)
+
     def studio_entry(request:Request):
         response=FileResponse(ROOT/'web'/'index.html',media_type='text/html')
         response.headers['Cache-Control']='no-store'
