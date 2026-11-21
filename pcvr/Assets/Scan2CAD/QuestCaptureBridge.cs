@@ -1,0 +1,237 @@
+// Scan2CAD Quest PCVR capture prototype. Requires Meta XR MRUK and Quest Link.
+// This component does NOT estimate object motion or reconstruct mesh geometry.
+// Object transform is manually aligned; all poses are REVIEW_REQUIRED on import.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using Meta.XR;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace Scan2CAD.PCVR
+{
+    public sealed class QuestCaptureBridge : MonoBehaviour
+    {
+        [SerializeField] private PassthroughCameraAccess left;
+        [SerializeField] private PassthroughCameraAccess right;
+        [SerializeField] private Transform alignedObject;
+        [SerializeField] private Transform nextViewMarker;
+        [SerializeField] private string backend = "http://127.0.0.1:8765";
+
+        [Serializable] public sealed class Intrinsics
+        {
+            public float fx, fy, cx, cy;
+            public int width, height;
+        }
+
+        [Serializable] public sealed class Frame
+        {
+            public string file, eye, sha256;
+            public long timestamp_us;
+            public float[] camera_to_stage, object_to_stage;
+            public Intrinsics intrinsics;
+        }
+
+        [Serializable] public sealed class Manifest
+        {
+            public string schema = "scan2cad.quest.capture.v1";
+            public string stage_frame = "UNITY_WORLD_METERS";
+            public string motion_mode = "OBJECT_POSE_PER_FRAME";
+            public string timestamp_source = "SENSOR";
+            public string scan_asset_id;
+            public Frame[] frames;
+        }
+
+        [Serializable] private sealed class View
+        {
+            public string status;
+            public float yaw_deg, pitch_deg;
+            public bool coverage_verified;
+        }
+
+        [Serializable] private sealed class UploadResponse
+        {
+            public string workflow_id, status;
+            public int revision, frame_count;
+            public View next_view;
+        }
+
+        private readonly List<Frame> frames = new List<Frame>();
+        private readonly Dictionary<string, byte[]> images = new Dictionary<string, byte[]>();
+        private string projectId;
+        private string scanAssetId;
+        private string bearerToken;
+        private int expectedRevision;
+        private bool uploading;
+        public string LastStatus { get; private set; } = "Not configured";
+        public int FrameCount => frames.Count;
+
+        // Do not store a bearer token in a scene, prefab or PlayerPrefs.
+        // Call after starting the existing loopback Scan2CAD server.
+        public void Configure(string project, string asset, int revision, string token = null)
+        {
+            if (revision < 0 || string.IsNullOrEmpty(project) || string.IsNullOrEmpty(asset))
+                throw new ArgumentException("Project, scan asset and revision are required.");
+            projectId = project;
+            scanAssetId = asset;
+            expectedRevision = revision;
+            bearerToken = token ?? Environment.GetEnvironmentVariable("SCAN2CAD_SESSION_TOKEN");
+            if (string.IsNullOrEmpty(bearerToken))
+                throw new InvalidOperationException("SCAN2CAD_SESSION_TOKEN is not set.");
+            LastStatus = "Ready for stereopair capture";
+        }
+
+        // Bind this action to a VR button or hand interaction in Unity.
+        public void CaptureStereoPair()
+        {
+            if (uploading || frames.Count > 22 || string.IsNullOrEmpty(projectId))
+                return;
+            if (left == null || right == null || alignedObject == null ||
+                !left.IsPlaying || !right.IsPlaying ||
+                !left.IsUpdatedThisFrame || !right.IsUpdatedThisFrame)
+            {
+                LastStatus = "Both cameras and an aligned object are required";
+                return;
+            }
+
+            // Snapshot object pose for this pair. An external object tracker can
+            // later drive alignedObject; manual pose is NOT verified metrology.
+            Matrix4x4 objectMatrix = alignedObject.localToWorldMatrix;
+            CaptureEye(left, "left", objectMatrix);
+            CaptureEye(right, "right", objectMatrix);
+            LastStatus = "Captured " + frames.Count + " images";
+        }
+
+        private void CaptureEye(PassthroughCameraAccess camera, string eye, Matrix4x4 objectMatrix)
+        {
+            var size = camera.CurrentResolution;
+            var timestamp = new DateTimeOffset(camera.Timestamp.ToUniversalTime()).ToUnixTimeMilliseconds() * 1000;
+            if (timestamp < 1000000000000L) throw new InvalidOperationException("Camera timestamp unavailable");
+            var cameraPose = camera.GetCameraPose();
+            var intrinsics = camera.Intrinsics;
+            var sensor = intrinsics.SensorResolution;
+            if (sensor.x <= 0 || sensor.y <= 0 || size.x <= 0 || size.y <= 0)
+                throw new InvalidOperationException("Camera intrinsics unavailable");
+            var texture = new Texture2D(size.x, size.y, TextureFormat.RGBA32, false);
+            byte[] jpeg;
+            try
+            {
+                texture.LoadRawTextureData(camera.GetColors());
+                texture.Apply(false);
+                jpeg = texture.EncodeToJPG(90);
+            }
+            finally { Destroy(texture); }
+
+            string filename = "frames/" + timestamp + "_" + eye + "_" + frames.Count + ".jpg";
+            var focalScaleX = (float)size.x / sensor.x;
+            var focalScaleY = (float)size.y / sensor.y;
+            var intr = new Intrinsics
+            {
+                fx = intrinsics.FocalLength.x * focalScaleX,
+                fy = intrinsics.FocalLength.y * focalScaleY,
+                cx = intrinsics.PrincipalPoint.x * focalScaleX,
+                cy = intrinsics.PrincipalPoint.y * focalScaleY,
+                width = size.x, height = size.y
+            };
+            var frame = new Frame
+            {
+                file = filename, eye = eye, timestamp_us = timestamp,
+                sha256 = Hash(jpeg),
+                camera_to_stage = Flatten(Matrix4x4.TRS(cameraPose.position, cameraPose.rotation, Vector3.one)),
+                object_to_stage = Flatten(objectMatrix),
+                intrinsics = intr
+            };
+            frames.Add(frame);
+            images.Add(filename, jpeg);
+        }
+
+        private static float[] Flatten(Matrix4x4 m)
+        {
+            var flat = new float[16];
+            for (int r = 0; r < 4; ++r)
+                for (int c = 0; c < 4; ++c)
+                    flat[r * 4 + c] = m[r, c];
+            return flat;
+        }
+
+        private static string Hash(byte[] content)
+        {
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(content)).Replace("-", "").ToLowerInvariant();
+        }
+
+        public void UploadCapturedSession()
+        {
+            if (uploading || frames.Count < 2 || string.IsNullOrEmpty(bearerToken)) return;
+            StartCoroutine(Upload());
+        }
+
+        private IEnumerator Upload()
+        {
+            uploading = true;
+            try
+            {
+                byte[] body;
+                using (var data = new MemoryStream())
+                {
+                    using (var archive = new ZipArchive(data, ZipArchiveMode.Create, true))
+                    {
+                        var manifest = new Manifest { scan_asset_id = scanAssetId, frames = frames.ToArray() };
+                        WriteEntry(archive, "manifest.json", Encoding.UTF8.GetBytes(JsonUtility.ToJson(manifest)));
+                        foreach (var frame in frames)
+                            WriteEntry(archive, frame.file, images[frame.file]);
+                    }
+                    body = data.ToArray();
+                }
+
+                string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId)
+                           + "/quest/captures?expected_revision=" + expectedRevision;
+                using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
+                {
+                    req.uploadHandler = new UploadHandlerRaw(body);
+                    req.downloadHandler = new DownloadHandlerBuffer();
+                    req.SetRequestHeader("Content-Type", "application/zip");
+                    req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                    yield return req.SendWebRequest();
+                    if (req.result != UnityWebRequest.Result.Success)
+                    {
+                        LastStatus = "Import failed: HTTP " + req.responseCode;
+                        Debug.LogError("Scan2CAD Quest capture: " + LastStatus);
+                    }
+                    else
+                    {
+                        var response = JsonUtility.FromJson<UploadResponse>(req.downloadHandler.text);
+                        expectedRevision = response.revision;
+                        LastStatus = "Imported " + response.frame_count + " photos; review required";
+                        if (response.next_view != null) SetNextView(response.next_view);
+                        frames.Clear();
+                        images.Clear();
+                    }
+                }
+            }
+            finally { uploading = false; }
+        }
+
+        private static void WriteEntry(ZipArchive archive, string name, byte[] content)
+        {
+            var entry = archive.CreateEntry(name, CompressionLevel.Fastest);
+            using (var output = entry.Open())
+                output.Write(content, 0, content.Length);
+        }
+
+        private void SetNextView(View suggestion)
+        {
+            // Display only a *view diversity* hint, never claim missing mesh faces fixed.
+            if (nextViewMarker == null || alignedObject == null || suggestion.status != "VIEW_DIVERSITY_SUGGESTION")
+                return;
+            var direction = Quaternion.Euler(-suggestion.pitch_deg, suggestion.yaw_deg, 0) * Vector3.forward;
+            nextViewMarker.position = alignedObject.TransformPoint(direction * 0.45f);
+            nextViewMarker.LookAt(alignedObject);
+            nextViewMarker.gameObject.SetActive(true);
+        }
+    }
+}
