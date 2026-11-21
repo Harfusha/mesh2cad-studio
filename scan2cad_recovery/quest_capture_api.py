@@ -9,11 +9,20 @@ import tempfile
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 from .quest_capture import (
     CaptureError, MAX_ARCHIVE_BYTES, get_capture, import_capture_bundle,
+    accept_provisional_observations,
 )
 from .store import Conflict, Corrupt
+
+
+class AcceptProvisionalObservations(BaseModel):
+    expected_revision: int = Field(ge=0)
+    artifact_sha256: str
+    user_confirmed: bool = False
+    risk_acknowledged: bool = False
 
 
 def register_quest_capture_routes(app, store, auth) -> None:
@@ -66,5 +75,20 @@ def register_quest_capture_routes(app, store, auth) -> None:
             return get_capture(store, pid, workflow_id)
         except (Conflict, Corrupt, KeyError) as exc:
             raise HTTPException(409, detail={"code": str(exc)}) from exc
+
+    @router.post("/captures/{workflow_id}/observations/accept", status_code=201)
+    def accept_quest_observed_scan(pid: str, workflow_id: str,
+                                   body: AcceptProvisionalObservations):
+        try:
+            return accept_provisional_observations(
+                store, pid, workflow_id, body.expected_revision,
+                body.artifact_sha256, body.user_confirmed, body.risk_acknowledged
+            )
+        except CaptureError as exc:
+            raise HTTPException(422, detail={"code": str(exc)}) from exc
+        except (Conflict, Corrupt) as exc:
+            raise HTTPException(409, detail={"code": str(exc)}) from exc
+        except KeyError as exc:
+            raise HTTPException(404, detail={"code": str(exc)}) from exc
 
     app.include_router(router)
