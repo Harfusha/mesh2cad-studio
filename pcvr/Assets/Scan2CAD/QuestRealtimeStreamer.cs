@@ -146,7 +146,7 @@ namespace Scan2CAD.PCVR
             {
                 string payload = "{\"type\":\"pair\",\"frames\":[" +
                     FrameJson(left, leftImage) + "," + FrameJson(right, rightImage) + "]}";
-                if (Encoding.UTF8.GetByteCount(payload) > 2 * 1024 * 1024)
+                if (Encoding.UTF8.GetByteCount(payload) > 4 * 1024 * 1024)
                     throw new InvalidOperationException("Stereo pair too large");
                 await SendText(payload);
                 var response = JsonUtility.FromJson<Feedback>(await ReadText());
@@ -222,7 +222,7 @@ namespace Scan2CAD.PCVR
             for (int i = 0; i < values.Length; i += 3)
             {
                 var p = new Vector3(values[i], values[i + 1], values[i + 2]) * 0.001f;
-                if (!float.IsFinite(p.x) || !float.IsFinite(p.y) || !float.IsFinite(p.z)) continue;
+                if (float.IsNaN(p.x) || float.IsNaN(p.y) || float.IsNaN(p.z) ||\n                    float.IsInfinity(p.x) || float.IsInfinity(p.y) || float.IsInfinity(p.z)) continue;
                 var cell = new Vector3Int(
                     Mathf.RoundToInt(p.x / 0.002f),
                     Mathf.RoundToInt(p.y / 0.002f),
