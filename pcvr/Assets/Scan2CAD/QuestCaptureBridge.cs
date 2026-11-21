@@ -278,12 +278,17 @@ namespace Scan2CAD.PCVR
                 // mutable native camera readback buffer.
                 texture.SetPixels32(pixelSnapshot);
                 texture.Apply(false);
-                jpeg = texture.EncodeToJPG(78);
-                // Live WS validates a 1MiB upper bound per camera image.
-                if (jpeg.Length > 1024 * 1024)
-                    jpeg = texture.EncodeToJPG(58);
-                if (jpeg.Length > 1024 * 1024)
-                    throw new InvalidOperationException("Camera JPEG still exceeds 1MiB");
+                // Keep live pairs below the protocol's strict 1 MiB limit
+                // without silently discarding textured parts or noisy images.
+                // High quality is attempted first; fallback is bounded.
+                jpeg = null;
+                foreach (int quality in new[] { 78, 58, 38, 24 })
+                {
+                    jpeg = texture.EncodeToJPG(quality);
+                    if (jpeg.Length <= 1024 * 1024) break;
+                }
+                if (jpeg == null || jpeg.Length > 1024 * 1024)
+                    throw new InvalidOperationException("Camera JPEG exceeds the live frame limit");
             }
             finally { Destroy(texture); }
 
