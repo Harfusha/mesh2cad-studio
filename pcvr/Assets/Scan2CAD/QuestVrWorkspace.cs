@@ -308,6 +308,24 @@ namespace Scan2CAD.PCVR
             busy = false;
         }
 
+        // Full desktop Studio remains available through Meta Horizon Link's
+        // Desktop view while native VR workflows are expanded incrementally.
+        // Opens ONLY the known local application route; never an arbitrary URL.
+        public void OpenFullStudioOnDesktop()
+        {
+            if (bridge == null || string.IsNullOrEmpty(bridge.ProjectId)) return;
+            string root = UriRoot();
+            if (!Uri.TryCreate(root, UriKind.Absolute, out var uri) ||
+                uri.Scheme != "http" ||
+                (uri.Host != "localhost" && uri.Host != "127.0.0.1"))
+            {
+                status = "Only the local Scan2CAD server is allowed.";
+                return;
+            }
+            Application.OpenURL(root + "/studio/");
+            status = "Full desktop Studio opened on PC. View it using Meta Link Desktop.";
+        }
+
         public void ResetView() => viewport?.ResetView();
         public void ZoomIn() => viewport?.Zoom(1.2f);
         public void ZoomOut() => viewport?.Zoom(1f / 1.2f);
