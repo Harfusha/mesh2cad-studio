@@ -215,3 +215,18 @@ def test_passthrough_hud_defaults_to_compact_and_expands_on_demand():
     assert 'Assign(hud, "compactPanel", compactPanel);' in builder
     assert 'Button(compactPanel.transform, "Tools"' in builder
     assert 'Button(panel.transform, "Minimize"' in builder
+
+
+def test_exactly_one_capture_controller_input_owner_and_offline_save_button():
+    alignment = _cs_source("QuestAlignmentControls.cs")
+    hud = _cs_source("QuestCaptureHud.cs")
+    builder = BUILDER.read_text(encoding="utf-8")
+    assert "OVRInput.GetDown(OVRInput.Button.One)" not in alignment
+    assert "OVRInput.GetDown(OVRInput.Button.Two)" not in alignment
+    assert "OVRInput.GetDown(OVRInput.Button.One)" in hud
+    assert "OVRInput.GetDown(OVRInput.Button.Two)" in hud
+    assert "public void UploadOffline()" in hud
+    assert "capture?.UploadCapturedSession();" in hud
+    assert "capture?.CaptureStereoPair();" in hud
+    assert 'Assign(align, "capture"' not in builder
+    assert 'Button(panel.transform, "Upload offline (B)"' in builder
