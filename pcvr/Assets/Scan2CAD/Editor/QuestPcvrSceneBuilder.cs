@@ -297,7 +297,7 @@ namespace Scan2CAD.EditorTools
                 hud.CaptureKeyframe);
             Button(panel.transform, "Finish (Y)", 283, -313, new Color(.48f, .2f, .16f),
                 hud.FinishLive);
-            Button(panel.transform, "Open full desktop Studio via Meta Link", 0, -380,
+            Button(panel.transform, "Full Studio (PC)", 0, -380,
                 new Color(.22f, .28f, .43f), workspace.OpenFullStudioOnDesktop);
         }
 
