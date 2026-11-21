@@ -654,8 +654,14 @@ namespace Scan2CAD.PCVR
                     ? "Scan2CAD accepted the requested operation; refresh to inspect results."
                     : "Scan2CAD operation rejected (HTTP " + request.responseCode + ")";
             }
+            string operationResult = status;
             busy = false;
             yield return FetchCatalog(false);
+            // An ordinary refresh must not immediately erase a meaningful
+            // acceptance/rejection message before the user can read it.
+            // Actual refresh errors still win over the previous status.
+            if (status.StartsWith("Loaded Scan2CAD project:"))
+                status = operationResult;
         }
 
         private string UriRoot() => bridge.LoopbackBackend.TrimEnd('/');
