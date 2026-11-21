@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .store import Store
+from .quest_observations import parse_provisional_ply
 
 MAX_VR_TRIANGLES = 10000
 MAX_VR_POINTS = 5000
@@ -27,7 +28,7 @@ def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
     hole-fill. The Unity client renders copies under its *inspection* root;
     capture/registration transforms remain immutable.
     """
-    if model_type not in ("SOURCE_SCAN", "CAD_CANDIDATE"):
+    if model_type not in ("SOURCE_SCAN", "CAD_CANDIDATE", "QUEST_OBSERVATION"):
         raise ValueError("VR_MODEL_TYPE_INVALID")
     if source.get("status") != "PREVIEW_ONLY":
         raise ValueError("VR_PREVIEW_NOT_AVAILABLE")
@@ -94,7 +95,9 @@ def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
         "metrology_certified": False,
         "geometry_changed": False,
         "inspection_transform_independent": True,
-        "warnings": (["NO_PHYSICAL_SCALE_INSPECTION_ONLY"]
+        "warnings": (["QUEST_UNVERIFIED_OBSERVATIONS_REQUIRE_EXPLICIT_REVIEW"]
+                     if model_type == "QUEST_OBSERVATION" else
+                     ["NO_PHYSICAL_SCALE_INSPECTION_ONLY"]
                      if units != "mm" else ["VIEWER_PREVIEW_LOD_NOT_DIMENSIONAL_PROOF"]),
     }
 
@@ -154,6 +157,30 @@ def register_quest_workspace_routes(
                 "SELECT id,asset_id,sha256 FROM proposals "
                 "WHERE project_id=? ORDER BY created_at DESC LIMIT 48", (pid,),
             ).fetchall()
+            review_rows = c.execute(
+                "SELECT id,payload FROM workflows WHERE project_id=? "
+                "AND type='QUEST_CAPTURE' ORDER BY created_at DESC LIMIT 48",
+                (pid,),
+            ).fetchall()
+            reviews = []
+            for review in review_rows:
+                try:
+                    state = json.loads(review["payload"])
+                except (TypeError, ValueError):
+                    continue
+                observed = state.get("provisional_observations")
+                if (isinstance(observed, dict)
+                        and observed.get("status") == "REVIEW_ONLY"
+                        and isinstance(observed.get("sha256"), str)
+                        and isinstance(observed.get("point_count"), int)
+                        and observed["point_count"] > 0):
+                    reviews.append({
+                        "workflow_id": review["id"],
+                        "artifact_id": observed["artifact_id"],
+                        "sha256": observed["sha256"],
+                        "point_count": observed["point_count"],
+                        "accepted": bool(state.get("accepted_as_asset_id")),
+                    })
             workflow_rows = c.execute(
                 "SELECT id,type,status,current_step,updated_at FROM workflows "
                 "WHERE project_id=? ORDER BY updated_at DESC LIMIT 24", (pid,),
@@ -186,6 +213,7 @@ def register_quest_workspace_routes(
                  "sha256": x["sha256"]}
                 for x in proposal_rows
             ],
+            "observations": reviews,
             "workflows": [
                 {"workflow_id": x["id"], "type": x["type"][:80],
                  "status": x["status"][:80],
@@ -221,6 +249,53 @@ def register_quest_workspace_routes(
             return pack_vr_preview(preview, model_type="CAD_CANDIDATE", model_id=candidate_id)
         except ValueError as exc:
             raise HTTPException(422, detail={"code": str(exc)}) from exc
+
+    @router.get("/models/quest/{workflow_id}")
+    def workspace_quest_observations(
+        pid: str, workflow_id: str,
+        max_points: int = Query(default=3500, ge=100, le=MAX_VR_POINTS),
+    ) -> dict:
+        """Render a separate, provenance-checked unverified point observation.
+
+        No automatic fusion, promotion, real-world size certification or CAD
+        operation is permitted by the read-only preview endpoint.
+        """
+        if not re.fullmatch(r"workflow-[0-9a-f]{24}", workflow_id):
+            raise HTTPException(422, detail={"code": "INVALID_QUEST_WORKFLOW_ID"})
+        with store.connect() as c:
+            workflow = store.row(c, "workflows", workflow_id, pid)
+            if workflow["type"] != "QUEST_CAPTURE":
+                raise HTTPException(404, detail={"code": "QUEST_CAPTURE_NOT_FOUND"})
+            payload = json.loads(workflow["payload"])
+            observed = payload.get("provisional_observations")
+            if not isinstance(observed, dict) or observed.get("status") != "REVIEW_ONLY":
+                raise HTTPException(404, detail={"code": "QUEST_OBSERVATIONS_NOT_FOUND"})
+            artifact = store.row(c, "artifacts", observed["artifact_id"], pid)
+            if (artifact["sha256"] != observed["sha256"]
+                    or artifact["kind"] != "QUEST_REVIEW_ONLY_OBSERVATIONS"):
+                raise HTTPException(409, detail={"code": "QUEST_OBSERVATIONS_CHANGED"})
+            raw = store.read_checked(pid, artifact["relative_path"], artifact["sha256"])
+        try:
+            cloud = parse_provisional_ply(raw)
+        except ValueError as exc:
+            raise HTTPException(409, detail={"code": str(exc)}) from exc
+        if len(cloud) != observed["point_count"]:
+            raise HTTPException(409, detail={"code": "QUEST_OBSERVATION_COUNT_MISMATCH"})
+        step = max(1, math.ceil(len(cloud) / max_points))
+        samples = cloud[::step][:max_points].tolist()
+        result = pack_vr_preview(
+            {
+                "status": "PREVIEW_ONLY",
+                "frame_id": "QUEST_OBJECT_LOCAL_REVIEW_ONLY",
+                "units": "mm",
+                "display_points": samples,
+                "source_sha256": artifact["sha256"],
+            },
+            model_type="QUEST_OBSERVATION", model_id=workflow_id,
+        )
+        result["accepted"] = bool(payload.get("accepted_as_asset_id"))
+        result["original_scan_preserved"] = True
+        return result
 
     app.include_router(navigator)
     app.include_router(router)
