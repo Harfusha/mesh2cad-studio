@@ -119,11 +119,6 @@ namespace Scan2CAD.PCVR
                 LastStatus = "Select a calibrated scan before starting realtime capture.";
                 return;
             }
-            if (string.IsNullOrEmpty(bridge.BearerToken) || string.IsNullOrEmpty(bridge.ProjectId))
-            {
-                LastStatus = "Configure the Scan2CAD project and token first";
-                return;
-            }
             try
             {
                 cancellation = new CancellationTokenSource();
