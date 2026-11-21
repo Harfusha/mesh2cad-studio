@@ -17,6 +17,7 @@ namespace Scan2CAD.PCVR
     public sealed class QuestRealtimeStreamer : MonoBehaviour
     {
         [SerializeField] private QuestCaptureBridge bridge;
+        [SerializeField] private QuestMarkerConfig markerConfig;
         [SerializeField] private Transform alignedObject;
         [SerializeField] private Transform guidanceMarker;
         [SerializeField] private Material experimentalPointMaterial;
@@ -28,6 +29,7 @@ namespace Scan2CAD.PCVR
 
         [Serializable] private sealed class Start
         {
+            public QuestMarkerConfig.MarkerSettings marker;
             public string type = "start";
             public string scan_asset_id;
             public int expected_revision;
@@ -52,8 +54,17 @@ namespace Scan2CAD.PCVR
             public bool certified;
         }
 
+        [Serializable] private sealed class Tracking
+        {
+            public string status;
+            public string reason;
+            public float[] object_to_stage;
+            public float reprojection_error_px;
+        }
+
         [Serializable] private sealed class Feedback
         {
+            public Tracking tracking;
             public string type;
             public string status;
             public string code;
@@ -68,8 +79,7 @@ namespace Scan2CAD.PCVR
         private Coroutine loop;
         private bool pending;
         private bool connected;
-        private SynchronizationContext unityContext;
-        private readonly List<Vector3> points = new List<Vector3>();
+         private readonly List<Vector3> points = new List<Vector3>();
         private readonly HashSet<Vector3Int> occupiedCells = new HashSet<Vector3Int>();
         private Mesh cloudMesh;
         private MeshFilter meshFilter;
@@ -77,8 +87,7 @@ namespace Scan2CAD.PCVR
         public int LivePoints => points.Count;
         public bool IsConnected => connected;
 
-        private void Awake() => unityContext = SynchronizationContext.Current;
-
+ 
         public async void StartRealtime()
         {
             if (connected || socket != null || bridge == null || alignedObject == null)
@@ -106,7 +115,11 @@ namespace Scan2CAD.PCVR
                 await SendText(JsonUtility.ToJson(new Start
                 {
                     scan_asset_id = bridge.ScanAssetId,
-                    expected_revision = bridge.CurrentRevision
+                    expected_revision = bridge.CurrentRevision,
+                    marker = markerConfig != null && markerConfig.IsConfigured
+                        ? markerConfig.CreateSettings() : null,
+                    motion_mode = markerConfig != null && markerConfig.IsConfigured
+                        ? "OBJECT_POSE_PER_FRAME" : "STATIC"
                 }));
                 var reply = JsonUtility.FromJson<Feedback>(await ReadText());
                 if (reply.type != "ready")
@@ -163,7 +176,10 @@ namespace Scan2CAD.PCVR
                 if (response.type != "feedback")
                     throw new InvalidOperationException(response.code ?? "Unexpected feedback");
                 bridge.SetRealtimeRevision(response.revision);
-                LastStatus = "Realtime: " + response.pair_count + " pairs; " + response.status;
+                if (response.tracking != null && response.tracking.status == "STEREO_MARKER_TRACKED_REVIEW")
+                    ApplyObservedMarkerPose(response.tracking);
+                LastStatus = "Realtime: " + response.pair_count + " pairs; " + response.status +
+                    (response.tracking == null ? "" : " / " + response.tracking.status);
                 DisplayAdvisoryPreview(response.stereo_preview);
                 DisplayNextView(response.next_view);
             }
@@ -209,6 +225,18 @@ namespace Scan2CAD.PCVR
                         return Encoding.UTF8.GetString(stream.ToArray());
                 }
             }
+        }
+
+        private void ApplyObservedMarkerPose(Tracking tracking)
+        {
+            var raw = tracking.object_to_stage;
+            if (raw == null || raw.Length != 16 || alignedObject == null) return;
+            var matrix = new Matrix4x4();
+            for (int r = 0; r < 4; r++)
+                for (int c = 0; c < 4; c++)
+                    matrix[r, c] = raw[r * 4 + c];
+            alignedObject.SetPositionAndRotation(
+                matrix.GetColumn(3), Quaternion.LookRotation(matrix.GetColumn(2), matrix.GetColumn(1)));
         }
 
         private void DisplayNextView(Hint hint)
