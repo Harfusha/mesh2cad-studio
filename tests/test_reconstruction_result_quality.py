@@ -501,6 +501,31 @@ def test_validation_builder_requires_mapping_and_supports_legacy_count_keys():
         assert assessment["solid_count"] == 1
 
 
+@pytest.mark.parametrize(
+    ("section_status", "expected_validation_status"),
+    [("INVALID", "INVALID"), ("NOT_ASSESSED", "REVIEW_REQUIRED")],
+)
+def test_open_surface_assessment_propagates_section_validation(
+    section_status, expected_validation_status,
+):
+    assessment = build_reconstruction_assessment_from_validation(
+        {
+            "status": "OPEN_SURFACE",
+            "step_roundtrip_valid": True,
+            "section_validation": {
+                "status": section_status,
+                "certified": False,
+                "review_only": True,
+            },
+        },
+        source_asset_id="asset-1", source_sha256="a" * 64,
+        candidate_id="candidate-1", candidate_sha256="b" * 64,
+    )
+
+    assert assessment["validation_status"] == expected_validation_status
+    assert assessment["user_confirmed"] is False
+
+
 def test_confirmation_rejects_non_mapping_assessment():
     with pytest.raises(ValueError, match="INVALID_RECONSTRUCTION_ASSESSMENT"):
         confirm_reconstruction_assessment(None)

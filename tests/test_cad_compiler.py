@@ -210,6 +210,10 @@ def test_cad_compiler_revolve(tmp_path):
     assert report["brep_valid"] is True
     assert report["solids"] == 1
 
+    shape = compiler.compile_to_brep().val()
+    bounds = shape.BoundingBox()
+    assert [bounds.xlen, bounds.ylen, bounds.zlen] == pytest.approx([30.0, 30.0, 20.0], abs=0.05)
+
     py_code = compiler.generate_python_code()
     assert "# Operation" not in py_code
     py_vol = _execute_python_and_get_volume(py_code)
@@ -821,4 +825,50 @@ def test_cad_compiler_bspline_extrusion(tmp_path):
     artifacts = compiler.export_all(out_dir)
     assert (out_dir / "model.step").is_file()
     assert artifacts["brep_valid"] is True
+
+
+def test_cad_worker_build_from_script(tmp_path):
+    from scan2cad_recovery.cad_worker import build_from_script
+    script = """import cadquery as cq
+model = cq.Workplane('XY').box(50.0, 30.0, 10.0, centered=(True, True, False)).faces('>Z').hole(10.0)
+"""
+    script_path = tmp_path / "test_model.py"
+    script_path.write_text(script, encoding="utf-8")
+    out_dir = tmp_path / "script_out"
+    report = build_from_script(script_path, out_dir)
+    assert report["brep_valid"] is True
+    assert (out_dir / "model.step").is_file()
+    assert (out_dir / "model.stl").is_file()
+    assert (out_dir / "model.py").read_text(encoding="utf-8") == script
+    expected_vol = 50.0 * 30.0 * 10.0 - 3.141592653589793 * (5.0 ** 2) * 10.0
+    assert report["volume_mm3"] == pytest.approx(expected_vol, rel=1e-4)
+
+
+def test_api_cad_compile_script_endpoint(tmp_path):
+    ws = tmp_path / "workspace"
+    tok = "c" * 32
+    app = create_app(ws, token=tok)
+    client = TestClient(app, base_url="http://127.0.0.1", headers={"Authorization": f"Bearer {tok}"})
+
+    r_proj = client.post("/api/v1/projects", json={"name": "Script Compiler Test"})
+    assert r_proj.status_code == 201
+    pid = r_proj.json()["id"]
+
+    script = """import cadquery as cq
+model = cq.Workplane('XY').box(40.0, 20.0, 8.0)
+"""
+    res = client.post(
+        f"/api/v1/projects/{pid}/cad/compile-script",
+        json={
+            "expected_revision": 0,
+            "script_code": script,
+            "user_confirmed": True,
+        },
+    )
+    assert res.status_code == 201, res.text
+    data = res.json()
+    assert "candidate_id" in data
+    assert data["revision"] == 1
+    assert "model.step" in data["artifacts"]
+    assert "model.py" in data["artifacts"]
 

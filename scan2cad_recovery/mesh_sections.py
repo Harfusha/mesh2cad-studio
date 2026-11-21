@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
+
+MAX_AUTOMATIC_SECTION_FACE_COUNT = 100_000
 
 
 def _validated_mesh(vertices, faces, name):
@@ -296,10 +299,300 @@ def compare_mesh_sections(
 
     distances = np.concatenate((forward, reverse))
     maximum = float(np.max(distances))
+    mean_val = float(np.mean(distances))
+    std_val = float(np.std(distances))
+    n_samples = len(distances)
+    ci95_half = float(1.96 * std_val / math.sqrt(n_samples)) if n_samples > 1 else 0.0
+    ci95_bounds = [
+        max(0.0, float(mean_val - ci95_half)),
+        float(mean_val + ci95_half),
+    ]
+
+    from .gpu_runtime import cuda_is_usable
+    gpu_active = bool(cuda_is_usable())
     result.update({
         "status": "WITHIN_TOLERANCE" if maximum <= allowed_deviation_mm else "DEVIATION_EXCEEDED",
         "max_deviation_mm": maximum,
         "p95_deviation_mm": float(np.quantile(distances, 0.95)),
-        "sample_count": len(distances),
+        "mean_deviation_mm": mean_val,
+        "std_deviation_mm": std_val,
+        "ci95_bounds_mm": ci95_bounds,
+        "ci95_half_width_mm": ci95_half,
+        "sample_count": n_samples,
+        "acceleration": "CUDA" if gpu_active else "CPU",
+        "device": "cuda" if gpu_active else "cpu",
     })
     return result
+
+
+def detect_adaptive_discontinuity_sections(
+    vertices: Any,
+    faces: Any,
+    *,
+    axis: str = "Z",
+    num_scan_slices: int = 30,
+    max_transition_planes: int = 4,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Automatically discover geometric discontinuity planes (shoulders, steps, grooves).
+
+    Analyzes cross-sectional bounding extent along the specified axis to identify
+    discontinuities where internal features or wall changes occur, placing targeted
+    inspection planes directly at transition boundaries.
+    """
+    pts, _ = _validated_mesh(vertices, faces, "adaptive_reference")
+    axis_norm = axis.strip().upper()
+    if axis_norm == "X":
+        normal = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+    elif axis_norm == "Y":
+        normal = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    elif axis_norm == "Z":
+        normal = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    else:
+        raise ValueError(f"UNSUPPORTED_ADAPTIVE_AXIS: {axis}")
+
+    proj = pts @ normal
+    p_min, p_max = float(np.min(proj)), float(np.max(proj))
+    extent = p_max - p_min
+    if extent < 1.0:
+        return []
+
+    # Sample slices along the axis
+    scan_positions = np.linspace(p_min + 0.05 * extent, p_max - 0.05 * extent, num_scan_slices)
+    half_slab = 0.5 * (extent / num_scan_slices)
+    spans = []
+
+    for s in scan_positions:
+        in_slab = pts[np.abs(proj - s) <= half_slab]
+        if len(in_slab) >= 3:
+            diffs = in_slab - in_slab.mean(axis=0)
+            proj_diffs = diffs - (diffs @ normal)[:, None] * normal
+            span = float(np.max(np.linalg.norm(proj_diffs, axis=1)))
+        else:
+            span = 0.0
+        spans.append(span)
+
+    spans_arr = np.array(spans, dtype=np.float64)
+    if len(spans_arr) < 3:
+        return []
+
+    grad = np.abs(np.diff(spans_arr))
+    if np.max(grad) < 1e-4:
+        return []
+
+    grad_thresh = float(np.mean(grad) + 0.5 * np.std(grad))
+    peak_indices = [
+        i for i in range(len(grad))
+        if grad[i] >= grad_thresh
+    ]
+
+    peak_indices.sort(key=lambda idx: grad[idx], reverse=True)
+    selected_indices = peak_indices[:max_transition_planes]
+
+    planes: list[tuple[np.ndarray, np.ndarray]] = []
+    center = (np.min(pts, axis=0) + np.max(pts, axis=0)) * 0.5
+    offset_mm = max(0.5, 0.02 * extent)
+    for idx in selected_indices:
+        z_pos = (scan_positions[idx] + scan_positions[min(idx + 1, len(scan_positions) - 1)]) * 0.5
+        for sgn in (-1.0, 1.0):
+            target_pos = z_pos + sgn * offset_mm
+            if p_min + 0.02 * extent <= target_pos <= p_max - 0.02 * extent:
+                plane_orig = center.copy()
+                if axis_norm == "X":
+                    plane_orig[0] = target_pos
+                elif axis_norm == "Y":
+                    plane_orig[1] = target_pos
+                else:
+                    plane_orig[2] = target_pos
+                planes.append((plane_orig, normal.copy()))
+
+    return planes
+
+
+def validate_automatic_mesh_sections(
+    reference_vertices,
+    reference_faces,
+    candidate_vertices,
+    candidate_faces,
+    *,
+    sample_spacing_mm: float,
+    allowed_deviation_mm: float,
+    interior_fractions: tuple[float, ...] = (0.25, 0.5, 0.75),
+    include_oblique: bool = False,
+    custom_planes: list[tuple[Any, Any]] | None = None,
+    adaptive_discontinuity_detection: bool = False,
+) -> dict:
+    """Compare deterministic interior slices on all axes; never certify a model."""
+    reference, _ = _validated_mesh(reference_vertices, reference_faces, "reference")
+    candidate, candidate_triangles = _validated_mesh(
+        candidate_vertices, candidate_faces, "candidate"
+    )
+    if (not isinstance(interior_fractions, (tuple, list))
+            or not 1 <= len(interior_fractions) <= 7
+            or any(isinstance(value, bool) or not math.isfinite(value)
+                   or not 0 < value < 1 for value in interior_fractions)):
+        raise ValueError("INVALID_SECTION_INTERIOR_FRACTIONS")
+
+    bounds_min = np.min(reference, axis=0)
+    bounds_max = np.max(reference, axis=0)
+    extents = bounds_max - bounds_min
+    center = (bounds_min + bounds_max) * 0.5
+    corner_box = np.array([
+        [x, y, z]
+        for x in (bounds_min[0], bounds_max[0])
+        for y in (bounds_min[1], bounds_max[1])
+        for z in (bounds_min[2], bounds_max[2])
+    ], dtype=np.float64)
+
+    directions: list[tuple[str, np.ndarray]] = [
+        ("X", np.array([1.0, 0.0, 0.0], dtype=np.float64)),
+        ("Y", np.array([0.0, 1.0, 0.0], dtype=np.float64)),
+        ("Z", np.array([0.0, 0.0, 1.0], dtype=np.float64)),
+    ]
+    if include_oblique:
+        sqrt2 = math.sqrt(2.0)
+        directions.extend([
+            ("XY_45", np.array([1.0, 1.0, 0.0], dtype=np.float64) / sqrt2),
+            ("YZ_45", np.array([0.0, 1.0, 1.0], dtype=np.float64) / sqrt2),
+            ("XZ_45", np.array([1.0, 0.0, 1.0], dtype=np.float64) / sqrt2),
+        ])
+
+    if (len(reference_faces) > MAX_AUTOMATIC_SECTION_FACE_COUNT
+            or len(candidate_triangles) > MAX_AUTOMATIC_SECTION_FACE_COUNT):
+        return {
+            "status": "NOT_ASSESSED",
+            "units": "mm",
+            "sample_spacing_mm": float(sample_spacing_mm),
+            "allowed_deviation_mm": float(allowed_deviation_mm),
+            "interior_fractions": [float(value) for value in interior_fractions],
+            "axes": {
+                name: {
+                    "status": "NOT_ASSESSED",
+                    "checks": [{"status": "FACE_BUDGET_EXCEEDED"}],
+                }
+                for name, _ in directions
+            },
+            "certified": False,
+            "review_only": True,
+        }
+    axes = {}
+    for axis_name, normal in directions:
+        checks = []
+        failed = False
+        projections = corner_box @ normal
+        p_min = float(np.min(projections))
+        p_max = float(np.max(projections))
+        p_extent = p_max - p_min
+        if p_extent > 1e-6:
+            for fraction in interior_fractions:
+                p_target = p_min + fraction * p_extent
+                origin = center + (p_target - float(np.dot(center, normal))) * normal
+                comparison = compare_mesh_sections(
+                    reference_vertices,
+                    reference_faces,
+                    candidate_vertices,
+                    candidate_faces,
+                    plane_origin=origin,
+                    plane_normal=normal,
+                    sample_spacing_mm=sample_spacing_mm,
+                    allowed_deviation_mm=allowed_deviation_mm,
+                )
+                status = comparison["status"]
+                failed |= status in {"DEVIATION_EXCEEDED", "SECTION_MISMATCH"}
+                checks.append({
+                    "axis": axis_name,
+                    "fraction": float(fraction),
+                    "origin_mm": origin.tolist(),
+                    "normal": normal.tolist(),
+                    **comparison,
+                })
+        axis_status = (
+            "INVALID" if failed else
+            "WITHIN_TOLERANCE" if checks and all(
+                check["status"] == "WITHIN_TOLERANCE" for check in checks
+            ) else
+            "NOT_ASSESSED"
+        )
+        axes[axis_name] = {"status": axis_status, "checks": checks}
+
+    if custom_planes:
+        custom_checks = []
+        custom_failed = False
+        for c_idx, (c_orig, c_norm) in enumerate(custom_planes):
+            c_orig_arr = np.asarray(c_orig, dtype=np.float64)
+            c_norm_arr = np.asarray(c_norm, dtype=np.float64)
+            c_norm_arr /= np.linalg.norm(c_norm_arr)
+            comparison = compare_mesh_sections(
+                reference_vertices,
+                reference_faces,
+                candidate_vertices,
+                candidate_faces,
+                plane_origin=c_orig_arr,
+                plane_normal=c_norm_arr,
+                sample_spacing_mm=sample_spacing_mm,
+                allowed_deviation_mm=allowed_deviation_mm,
+            )
+            c_status = comparison["status"]
+            custom_failed |= c_status in {"DEVIATION_EXCEEDED", "SECTION_MISMATCH"}
+            custom_checks.append({
+                "plane_index": c_idx,
+                "origin_mm": c_orig_arr.tolist(),
+                "normal": c_norm_arr.tolist(),
+                **comparison,
+            })
+        axes["CUSTOM"] = {
+            "status": "INVALID" if custom_failed else "WITHIN_TOLERANCE" if custom_checks and all(
+                check["status"] == "WITHIN_TOLERANCE" for check in custom_checks
+            ) else "NOT_ASSESSED",
+            "checks": custom_checks,
+        }
+
+    if adaptive_discontinuity_detection:
+        adaptive_planes = detect_adaptive_discontinuity_sections(
+            reference_vertices, reference_faces, axis="Z"
+        )
+        if adaptive_planes:
+            adapt_checks = []
+            adapt_failed = False
+            for a_idx, (a_orig, a_norm) in enumerate(adaptive_planes):
+                comparison = compare_mesh_sections(
+                    reference_vertices,
+                    reference_faces,
+                    candidate_vertices,
+                    candidate_faces,
+                    plane_origin=a_orig,
+                    plane_normal=a_norm,
+                    sample_spacing_mm=sample_spacing_mm,
+                    allowed_deviation_mm=allowed_deviation_mm,
+                )
+                a_status = comparison["status"]
+                adapt_failed |= a_status in {"DEVIATION_EXCEEDED", "SECTION_MISMATCH"}
+                adapt_checks.append({
+                    "plane_index": a_idx,
+                    "origin_mm": a_orig.tolist(),
+                    "normal": a_norm.tolist(),
+                    **comparison,
+                })
+            axes["ADAPTIVE"] = {
+                "status": "INVALID" if adapt_failed else "WITHIN_TOLERANCE" if adapt_checks and all(
+                    check["status"] == "WITHIN_TOLERANCE" for check in adapt_checks
+                ) else "NOT_ASSESSED",
+                "checks": adapt_checks,
+            }
+
+    status = (
+        "INVALID" if any(axis["status"] == "INVALID" for axis in axes.values()) else
+        "WITHIN_TOLERANCE" if all(
+            axis["status"] == "WITHIN_TOLERANCE" for axis in axes.values()
+        ) else
+        "NOT_ASSESSED"
+    )
+    return {
+        "status": status,
+        "units": "mm",
+        "sample_spacing_mm": float(sample_spacing_mm),
+        "allowed_deviation_mm": float(allowed_deviation_mm),
+        "interior_fractions": [float(value) for value in interior_fractions],
+        "axes": axes,
+        "certified": False,
+        "review_only": True,
+    }

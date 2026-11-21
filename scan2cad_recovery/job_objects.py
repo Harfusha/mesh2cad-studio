@@ -5,6 +5,7 @@ Provides OS-level process memory limits on Windows using Win32 Job Objects.
 from __future__ import annotations
 import ctypes
 import os
+import signal
 import sys
 from typing import Any
 
@@ -52,16 +53,17 @@ class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
 
 
 class JobObjectGuard:
-    """Manages a Win32 Job Object with enforced memory budget."""
+    """Manages a Win32 Job Object or POSIX process group with enforced memory budget."""
 
-    def __init__(self, memory_budget_mb: int = 4096):
+    def __init__(self, memory_budget_mb: int = 4096) -> None:
         self.memory_budget_mb = memory_budget_mb
         self.job_handle = None
         self.is_windows = sys.platform == "win32"
+        self._posix_pids: set[int] = set()
         if self.is_windows:
             self._init_job()
 
-    def _init_job(self):
+    def _init_job(self) -> None:
         kernel32 = ctypes.windll.kernel32
         self.job_handle = kernel32.CreateJobObjectW(None, None)
         if not self.job_handle:
@@ -88,8 +90,21 @@ class JobObjectGuard:
             self.job_handle = None
 
     def assign_process(self, process_or_pid: Any) -> bool:
-        """Assign subprocess or PID to this memory-bounded job object."""
-        if not self.is_windows or not self.job_handle:
+        """Assign subprocess or PID to this memory-bounded job object or POSIX process group."""
+        if not self.is_windows:
+            pid = getattr(process_or_pid, "pid", process_or_pid)
+            if isinstance(pid, int) and pid > 0:
+                self._posix_pids.add(pid)
+                setpgid = getattr(os, "setpgid", None)
+                if callable(setpgid):
+                    try:
+                        setpgid(pid, 0)
+                    except (OSError, AttributeError):
+                        pass
+                return True
+            return False
+
+        if not self.job_handle:
             return False
 
         kernel32 = ctypes.windll.kernel32
@@ -119,14 +134,27 @@ class JobObjectGuard:
             if close_needed and handle:
                 kernel32.CloseHandle(handle)
 
-    def close(self):
+    def close(self) -> None:
         if self.is_windows and self.job_handle:
             ctypes.windll.kernel32.CloseHandle(self.job_handle)
             self.job_handle = None
+        elif not self.is_windows and self._posix_pids:
+            for pid in list(self._posix_pids):
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+            self._posix_pids.clear()
 
     def query_stats(self) -> dict[str, Any]:
         """Query accounting and memory information for the job and all child processes (§29.3)."""
-        if not self.is_windows or not self.job_handle:
+        if not self.is_windows:
+            return {
+                "platform": "posix",
+                "active_child_pids": len(self._posix_pids),
+                "memory_budget_mb": self.memory_budget_mb,
+            }
+        if not self.job_handle:
             return {}
         kernel32 = ctypes.windll.kernel32
         info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()

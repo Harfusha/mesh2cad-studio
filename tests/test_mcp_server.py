@@ -10,6 +10,11 @@ import scan2cad_recovery.mcp_server as ms
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _force_cpu_gpu_admission(monkeypatch):
+    monkeypatch.setenv("SCAN2CAD_FORCE_CPU", "1")
+
+
 def test_mcp_server_explains_scan_first_agent_workflow():
     instructions = ms.mcp.instructions.lower()
     assert "scan_to_cad" in instructions
@@ -19,6 +24,7 @@ def test_mcp_server_explains_scan_first_agent_workflow():
     assert "project_list" in instructions
     assert "project_get_context" in instructions
     assert "project_read_reference_photo" in instructions
+    assert "project_inspect_reference_photo_markings" in instructions
     assert "project_annotate_reference_photo" in instructions
     assert "project_list_photo_annotations" in instructions
     assert "project_estimate_photo_camera_pose" in instructions
@@ -276,6 +282,7 @@ def test_scan_to_cad_tool_available_over_mcp_stdio(tmp_path):
                 await session.initialize()
                 advertised = await session.list_tools()
                 assert {tool.name for tool in advertised.tools} == {tool.name for tool in await ms.mcp.list_tools()}
+                assert "project_inspect_reference_photo_markings" in {tool.name for tool in advertised.tools}
                 response = await session.call_tool('scan_to_cad', {'confirm_reconstruction':False})
                 assert not response.isError
                 result = json.loads(response.content[0].text)
@@ -796,6 +803,22 @@ def test_mcp_geometry_tools(mcp_env):
     assert plane["inlier_count"] > 0
     assert len(plane["normal"]) == 3
 
+    cyl = ms.geometry_fit_cylinder(pid, aid, radius_hint_mm=10.0)
+    assert cyl["status"] == "OK"
+    assert cyl["radius_mm"] > 0
+
+    sphere = ms.geometry_fit_sphere(pid, aid, distance_threshold_mm=2.0)
+    assert sphere["status"] in ("OK", "DEGENERATE")
+
+    gdt = ms.metrology_evaluate_gdt(pid, aid)
+    assert "status" in gdt
+    assert "compliance_percent" in gdt
+    assert len(gdt["checks"]) >= 1
+
+    tune = ms.cad_autotune_parameters(pid, aid, grid_step_mm=0.5)
+    assert tune["status"] == "OPTIMIZATION_CONVERGED"
+    assert "cadquery_script" in tune
+
 
 def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch):
     regions = [{"min": [1, 2, 3], "max": [4, 5, 6], "reason": "REMOVED_OR_OCCLUDED_SURFACE_UNKNOWN"}]
@@ -1043,6 +1066,17 @@ def test_mcp_compile_ir_persists_downloadable_candidate(mcp_env):
         "result_feature_id": "holes",
     }
     result = ms.cad_compile_ir(pid, ir)
+    assert result["status"] == "COMPILED"
+    assert Path(result["artifacts"]["model.step"]["path"]).is_file()
+    assert ms.cad_validate(pid, result["candidate_id"])["status"] == "VALID"
+
+
+def test_mcp_compile_script_persists_candidate(mcp_env):
+    pid, _, _ = mcp_env
+    script = """import cadquery as cq
+model = cq.Workplane('XY').box(60.0, 30.0, 10.0).faces('>Z').hole(8.0)
+"""
+    result = ms.cad_compile_script(pid, script)
     assert result["status"] == "COMPILED"
     assert Path(result["artifacts"]["model.step"]["path"]).is_file()
     assert ms.cad_validate(pid, result["candidate_id"])["status"] == "VALID"
@@ -1677,6 +1711,20 @@ def test_smart_gpu_mcp_handler_returns_open_surface_stage_timings(tmp_path, monk
     assert result["status"] == "OPEN_SURFACE_DRAFT"
     assert result["stage_timings_seconds"]["total"] > 0
     assert result["stage_timings_seconds"]["cad_surface_candidate"] > 0
+
+
+def test_mcp_geometry_operation_uses_shared_gpu_admission(monkeypatch):
+    from scan2cad_recovery.gpu_scheduler import GPUScheduler
+
+    monkeypatch.setenv("SCAN2CAD_FORCE_CPU", "1")
+    observed = []
+
+    def operation(value):
+        observed.append(GPUScheduler.task_backend())
+        return value
+
+    assert ms._with_gpu_admission(operation, "done") == "done"
+    assert observed == ["cpu"]
 
 
 def test_smart_gpu_stage_timings_are_available_over_mcp_stdio(tmp_path):

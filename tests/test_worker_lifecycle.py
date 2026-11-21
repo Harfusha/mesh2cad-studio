@@ -414,3 +414,34 @@ def test_cancel_without_memory_budget_stops_worker_descendants(tmp_path):
     finally:
         if job.process and job.process.poll() is None:
             job.cancel()
+
+
+def test_noisy_llm_worker_streams_heartbeat_and_cancels_cleanly(tmp_path):
+    script = tmp_path / "noisy_llm.py"
+    script.write_text(
+        "import json, sys, time\n"
+        "print(json.dumps({'type': 'HEARTBEAT', 'job_id': 'job-test'}), flush=True)\n"
+        "for _ in range(10000): print('x' * 128, file=sys.stderr)\n"
+        "time.sleep(30)\n",
+        encoding="utf-8",
+    )
+    job = ActiveJob(_manifest(), [sys.executable, str(script)], cwd=tmp_path)
+    job.start()
+    observed = []
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline and not any(
+        event.get("type") == "HEARTBEAT" for event in observed
+    ):
+        observed.extend(job.poll_events())
+        time.sleep(0.01)
+
+    try:
+        assert any(event.get("type") == "HEARTBEAT" for event in observed)
+        assert job.status == "RUNNING"
+        assert job.process and job.process.poll() is None
+        assert len(job._stderr_text()) <= job._max_stderr_chars
+    finally:
+        job.cancel()
+
+    assert job.status == "CANCELLED"
+    assert job.process and job.process.poll() is not None

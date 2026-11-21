@@ -6,7 +6,9 @@ def cuda_is_usable(torch_module=None) -> bool:
     """Return true only when CUDA reports at least one visible device."""
     try:
         if torch_module is None:
-            import torch as torch_module
+            import torch
+
+            torch_module = torch
         cuda = torch_module.cuda
         return bool(cuda.is_available() and cuda.device_count() > 0)
     except Exception:

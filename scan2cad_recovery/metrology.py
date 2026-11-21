@@ -79,7 +79,7 @@ def evaluate_iso_compliance(
         sum_err += diff
         count += 1
 
-        feature_eval = {
+        feature_eval: dict[str, Any] = {
             "nominal_mm": round(nom_val, 4),
             "measured_mm": round(meas_val, 4),
             "deviation_mm": round(diff, 4),

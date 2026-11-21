@@ -4,7 +4,7 @@ Supports model registration, offline GGUF/llama.cpp and Ollama verification,
 mechanical intent interpretation, hypothesis generation, and CAD IR synthesis.
 """
 from __future__ import annotations
-import atexit, hashlib, json, math, os, re, shutil, subprocess, time, urllib.request, urllib.error
+import atexit, base64, hashlib, json, math, os, re, shutil, subprocess, time, urllib.request, urllib.error
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -421,14 +421,18 @@ class LlamaServerLifecycle:
             "response_format": {"type": "json_object"}
         }
         try:
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json", "User-Agent": "Scan2Cad-Studio"}
-            )
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode())
-                return data["choices"][0]["message"]["content"]
+            from .gpu_scheduler import GPUScheduler
+            with GPUScheduler.lease_vram() as backend:
+                if cuda_is_usable() and backend != "cuda":
+                    return ""
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "User-Agent": "Scan2Cad-Studio"}
+                )
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    data = json.loads(resp.read().decode())
+                    return data["choices"][0]["message"]["content"]
         except Exception:
             return ""
 
@@ -448,11 +452,14 @@ def get_llama_server(root: Path | None = None) -> LlamaServerLifecycle:
 class ModelRegistry:
     """Offline model registry managing local models and provider connectivity."""
 
-    def __init__(self, root: Path | None = None):
+    def __init__(self, root: Path | None = None, manifest_path: Path | str | None = None):
         self.root = root or Path.cwd()
         self.models: dict[str, ModelEntry] = {}
+        self.manifest: dict[str, str] = {}
         self.active_model_id: str = "deterministic-rule-engine"
         self._register_defaults()
+        if manifest_path:
+            self.load_manifest(manifest_path)
 
     def _register_defaults(self):
         # Register standard offline profiles per spec §32.1 & §32.3 (16GB VRAM RTX 5070 Ti Profile)
@@ -473,6 +480,15 @@ class ModelRegistry:
             capabilities=["TEXT", "STRUCTURED_OUTPUT", "INTENT_INTERPRETER", "EXTREME_REASONING", "VISION"],
             verified=True,
             vram_mb=6800,
+        ))
+        self.register(ModelEntry(
+            model_id="minicpm-v-8b-vision-local",
+            runtime="ollama",
+            model_path="minicpm-v:8b",
+            context_size=8192,
+            capabilities=["TEXT", "VISION"],
+            verified=True,
+            vram_mb=8000,
         ))
         self.register(ModelEntry(
             model_id="qwen3.5-9b-nvfp4-local",
@@ -558,6 +574,38 @@ class ModelRegistry:
         self.register(entry)
         return entry
 
+    def load_manifest(self, path: Path | str) -> dict[str, str]:
+        """Load registered model digests from a JSON manifest file (§37.4, S2C-506-511)."""
+        p = Path(path)
+        if not p.is_absolute():
+            p = self.root / p
+        if p.is_file():
+            data = json.loads(p.read_text(encoding="utf-8"))
+            models_dict = data.get("models", data)
+            for mid, mdata in models_dict.items():
+                sha = mdata.get("sha256") if isinstance(mdata, dict) else str(mdata)
+                clean_sha = sha.strip().lower().removeprefix("sha256:")
+                self.manifest[mid] = clean_sha
+                if mid in self.models:
+                    self.models[mid].sha256 = clean_sha
+        return self.manifest
+
+    def save_manifest(self, path: Path | str) -> None:
+        """Persist model digests to a JSON manifest file (§37.4, S2C-506-511)."""
+        p = Path(path)
+        if not p.is_absolute():
+            p = self.root / p
+        p.parent.mkdir(parents=True, exist_ok=True)
+        dump_data = {
+            "schema_version": 1,
+            "models": {
+                mid: {"sha256": entry.sha256, "runtime": entry.runtime, "model_path": entry.model_path}
+                for mid, entry in self.models.items()
+                if entry.sha256
+            },
+        }
+        p.write_text(json.dumps(dump_data, indent=2), encoding="utf-8")
+
     def verify_model_hash(self, model_id: str, expected_sha256: str) -> bool:
         """Verify SHA-256 hash integrity of a registered model file (§37.4, §37.6)."""
         if model_id not in self.models:
@@ -566,13 +614,15 @@ class ModelRegistry:
         if entry.runtime == "rule-fallback" or not entry.model_path:
             return True
         p = Path(entry.model_path)
+        if not p.is_absolute():
+            p = self.root / p
         if not p.is_file():
             return False
         h = hashlib.sha256()
         with p.open("rb") as f:
             while chunk := f.read(1024 * 1024):
                 h.update(chunk)
-        return h.hexdigest().lower() == expected_sha256.lower()
+        return h.hexdigest().lower() == expected_sha256.lower().removeprefix("sha256:")
 
     def unload_model(self, model_name: str, host: str = "http://127.0.0.1:11434") -> bool:
         """Unload model from GPU VRAM via Ollama keep_alive=0 to prevent VRAM overflow (§32.3)."""
@@ -799,6 +849,21 @@ class ModelRegistry:
         except Exception as e:
             return {"online": False, "error": str(e), "runtime": "ollama"}
 
+    def get_ollama_model_digest(self, model_name: str, host: str = "http://127.0.0.1:11434") -> str | None:
+        """Fetch the installed model digest from local Ollama tags (§32.1, S2C-506-511)."""
+        try:
+            req = urllib.request.Request(f"{host}/api/tags", headers={"User-Agent": "Scan2Cad-Studio"})
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
+                data = json.loads(resp.read().decode())
+            expected = model_name.strip().lower()
+            accepted = {expected, f"{expected}:latest"} if ":" not in expected else {expected}
+            for model in data.get("models", []):
+                if str(model.get("name", "")).strip().lower() in accepted and model.get("digest"):
+                    return str(model["digest"]).removeprefix("sha256:")
+            return None
+        except Exception:
+            return None
+
     def get_endpoint_ref(self, model_id: str | None = None, *, provider: str | None = None, model_name: str | None = None) -> ModelEndpointRef:
         """Resolve model endpoint reference with active provider and verified runtime identity (§32.1, S2C-308, S2C-411)."""
         if model_id in ("llama.cpp", "ollama", "local-ai", "rule-fallback") and provider is None:
@@ -823,11 +888,27 @@ class ModelRegistry:
                 ("MODEL_IDENTITY_MISMATCH" if identity.get("verified") and identity.get("model_id")
                  else "MODEL_IDENTITY_UNVERIFIED" if health.get("online") else "RUNTIME_UNAVAILABLE")
             )
+            file_digest: str | None = None
+            if entry and entry.model_path:
+                p = Path(entry.model_path)
+                if not p.is_absolute():
+                    p = self.root / p
+                if p.is_file():
+                    h = hashlib.sha256()
+                    with p.open("rb") as f:
+                        while chunk := f.read(1024 * 1024):
+                            h.update(chunk)
+                    file_digest = h.hexdigest()
+                    if entry.sha256 and file_digest.lower() != entry.sha256.lower().removeprefix("sha256:"):
+                        error_kind = "MODEL_DIGEST_MISMATCH"
+                        identity_matches = False
+                        health_status = "MODEL_DIGEST_MISMATCH"
+
             return ModelEndpointRef(
                 provider="llama.cpp",
                 endpoint=f"http://{srv.host}:{srv.port}",
                 model_id=identity.get("model_id") or target_id,
-                model_digest=None,
+                model_digest=file_digest or (entry.sha256 if entry else None),
                 capabilities=entry.capabilities if entry else ["TEXT", "STRUCTURED_OUTPUT"],
                 health_status=health_status,
                 identity_verified_at=datetime.now(timezone.utc).isoformat() if identity_matches else None,
@@ -847,11 +928,25 @@ class ModelRegistry:
             error_kind = None if (online and model_installed) else ("MODEL_NOT_INSTALLED" if online else "RUNTIME_UNAVAILABLE")
             verified_at = datetime.now(timezone.utc).isoformat() if (online and model_installed) else None
 
+            ollama_digest: str | None = None
+            if online and model_installed:
+                ollama_digest = self.get_ollama_model_digest(target_model)
+                expected_digest = (entry.sha256 if entry else None) or self.manifest.get(target_model) or self.manifest.get(target_id)
+                if expected_digest and not ollama_digest:
+                    error_kind = "MODEL_IDENTITY_UNVERIFIED"
+                    health_status = "MODEL_IDENTITY_UNVERIFIED"
+                    verified_at = None
+                elif expected_digest and ollama_digest:
+                    if ollama_digest.lower().removeprefix("sha256:") != expected_digest.lower().removeprefix("sha256:"):
+                        error_kind = "MODEL_DIGEST_MISMATCH"
+                        health_status = "MODEL_DIGEST_MISMATCH"
+                        verified_at = None
+
             return ModelEndpointRef(
                 provider="ollama",
                 endpoint="http://127.0.0.1:11434",
                 model_id=target_model,
-                model_digest=None,
+                model_digest=ollama_digest,
                 capabilities=entry.capabilities if entry else ["TEXT", "STRUCTURED_OUTPUT"],
                 health_status=health_status,
                 identity_verified_at=verified_at,
@@ -904,8 +999,9 @@ class ModelRegistry:
         num_ctx: int | None = None,
         num_predict: int = -1,
         allow_fallback: bool = False,
+        expected_sha256: str | None = None,
     ) -> dict[str, Any]:
-        """Execute inference against explicitly requested provider/model with strict routing (§32.1, S2C-307)."""
+        """Execute inference against explicitly requested provider/model with strict routing and digest verification (§32.1, S2C-307, S2C-506-511)."""
         entry = self.models.get(model_id)
         if entry is None:
             for m in self.models.values():
@@ -916,6 +1012,70 @@ class ModelRegistry:
             target_runtime = entry.runtime
         else:
             target_runtime = "ollama" if (":" in model_id or "qwen2.5-coder" in model_id or "ollama" in model_id) else ("llama.cpp" if "gguf" in model_id.lower() else "ollama")
+
+        # SHA-256 model digest identity check (§37.4, S2C-506-511)
+        target_digest = expected_sha256 or (entry.sha256 if entry else None) or self.manifest.get(model_id)
+        if target_digest:
+            exp_clean = target_digest.lower().removeprefix("sha256:")
+            if target_runtime == "llama.cpp" or (entry and entry.model_path and Path(entry.model_path).suffix.lower() == ".gguf"):
+                file_path = Path(entry.model_path) if entry and entry.model_path else Path(model_id)
+                if not file_path.is_absolute():
+                    file_path = self.root / file_path
+                if not file_path.is_file():
+                    return {
+                        "response": "",
+                        "provider": "llama.cpp",
+                        "model_id": model_id,
+                        "requested_model_id": model_id,
+                        "actual_model_id": None,
+                        "identity_verified": False,
+                        "fallback_used": False,
+                        "error": "MODEL_FILE_NOT_FOUND",
+                    }
+                h = hashlib.sha256()
+                with file_path.open("rb") as f:
+                    while chunk := f.read(1024 * 1024):
+                        h.update(chunk)
+                if h.hexdigest().lower() != exp_clean:
+                    return {
+                        "response": "",
+                        "provider": "llama.cpp",
+                        "model_id": model_id,
+                        "requested_model_id": model_id,
+                        "actual_model_id": None,
+                        "identity_verified": False,
+                        "fallback_used": False,
+                        "error": "MODEL_DIGEST_MISMATCH",
+                    }
+            elif target_runtime == "ollama":
+                ollama_target = entry.model_path if entry else model_id
+                probe = self.probe_ollama()
+                if probe.get("online"):
+                    actual_digest = self.get_ollama_model_digest(ollama_target)
+                    if not actual_digest:
+                        return {
+                            "response": "",
+                            "provider": "ollama",
+                            "model_id": model_id,
+                            "requested_model_id": model_id,
+                            "actual_model_id": None,
+                            "identity_verified": False,
+                            "fallback_used": False,
+                            "error": "MODEL_IDENTITY_UNVERIFIED",
+                        }
+                    else:
+                        act_clean = actual_digest.lower().removeprefix("sha256:")
+                        if act_clean != exp_clean:
+                            return {
+                                "response": "",
+                                "provider": "ollama",
+                                "model_id": model_id,
+                                "requested_model_id": model_id,
+                                "actual_model_id": None,
+                                "identity_verified": False,
+                                "fallback_used": False,
+                                "error": "MODEL_DIGEST_MISMATCH",
+                            }
 
         if num_ctx is None:
             num_ctx = entry.context_size if entry else 8192
@@ -971,28 +1131,31 @@ class ModelRegistry:
             probe = self.probe_ollama()
             if probe.get("online"):
                 try:
+                    from .gpu_scheduler import GPUScheduler
                     ollama_target = entry.model_path if entry else model_id
-                    req_data = json.dumps({
-                        "model": ollama_target,
-                        "prompt": prompt,
-                        "system": system,
-                        "stream": False,
-                        "options": {
-                            "temperature": 0.1,
-                            "num_ctx": num_ctx,
-                            "num_predict": num_predict,
-                        }
-                    }).encode("utf-8")
-                    req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=req_data, headers={"Content-Type": "application/json"})
-                    with urllib.request.urlopen(req, timeout=timeout) as resp:
-                        data = json.loads(resp.read().decode())
-                        return {
-                            "response": data.get("response", ""),
-                            "provider": "ollama",
-                            "model_id": ollama_target,
-                            "fallback_used": False,
-                            "error": None,
-                        }
+                    with GPUScheduler.lease_vram() as backend:
+                        req_data = json.dumps({
+                            "model": ollama_target,
+                            "prompt": prompt,
+                            "system": system,
+                            "stream": False,
+                            "options": {
+                                "temperature": 0.1,
+                                "num_ctx": num_ctx,
+                                "num_predict": num_predict,
+                                "num_gpu": -1 if backend == "cuda" else 0,
+                            }
+                        }).encode("utf-8")
+                        req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=req_data, headers={"Content-Type": "application/json"})
+                        with urllib.request.urlopen(req, timeout=timeout) as resp:
+                            data = json.loads(resp.read().decode())
+                            return {
+                                "response": data.get("response", ""),
+                                "provider": "ollama",
+                                "model_id": ollama_target,
+                                "fallback_used": False,
+                                "error": None,
+                            }
                 except Exception as exc:
                     if not allow_fallback:
                         return {
@@ -1032,23 +1195,30 @@ class ModelRegistry:
                 probe = self.probe_ollama()
                 if probe.get("online"):
                     try:
-                        req_data = json.dumps({
-                            "model": "qwen2.5-coder:7b",
-                            "prompt": prompt,
-                            "system": system,
-                            "stream": False,
-                            "options": {"temperature": 0.1, "num_ctx": num_ctx, "num_predict": num_predict}
-                        }).encode("utf-8")
-                        req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=req_data, headers={"Content-Type": "application/json"})
-                        with urllib.request.urlopen(req, timeout=timeout) as resp:
-                            data = json.loads(resp.read().decode())
-                            return {
-                                "response": data.get("response", ""),
-                                "provider": "ollama",
-                                "model_id": "qwen2.5-coder:7b",
-                                "fallback_used": True,
-                                "error": None,
-                            }
+                        from .gpu_scheduler import GPUScheduler
+                        with GPUScheduler.lease_vram() as backend:
+                            req_data = json.dumps({
+                                "model": "qwen2.5-coder:7b",
+                                "prompt": prompt,
+                                "system": system,
+                                "stream": False,
+                                "options": {
+                                    "temperature": 0.1,
+                                    "num_ctx": num_ctx,
+                                    "num_predict": num_predict,
+                                    "num_gpu": -1 if backend == "cuda" else 0,
+                                }
+                            }).encode("utf-8")
+                            req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=req_data, headers={"Content-Type": "application/json"})
+                            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                                data = json.loads(resp.read().decode())
+                                return {
+                                    "response": data.get("response", ""),
+                                    "provider": "ollama",
+                                    "model_id": "qwen2.5-coder:7b",
+                                    "fallback_used": True,
+                                    "error": None,
+                                }
                     except Exception:
                         pass
 
@@ -1069,6 +1239,7 @@ class ModelRegistry:
         num_ctx: int | None = None,
         num_predict: int = -1,
         allow_fallback: bool = False,
+        expected_sha256: str | None = None,
     ) -> str:
         """Execute inference against local llama-server or Ollama with rule fallback and unbounded (-1) output budget (§32.1, §32.3)."""
         res = self.query_llm_with_metadata(
@@ -1079,8 +1250,89 @@ class ModelRegistry:
             num_ctx=num_ctx,
             num_predict=num_predict,
             allow_fallback=allow_fallback,
+            expected_sha256=expected_sha256,
         )
         return res.get("response", "")
+
+    def query_vision_with_metadata(
+        self,
+        image: bytes,
+        prompt: str,
+        system: str = "",
+        model_id: str = "qwen3.5-9b-smart-local",
+        timeout: float = 120.0,
+        num_ctx: int | None = None,
+        num_predict: int = 512,
+        expected_sha256: str | None = None,
+    ) -> dict[str, Any]:
+        """Send actual image bytes only to an installed, registered Ollama vision model."""
+        entry = self.models.get(model_id)
+        if entry is None:
+            entry = next((m for m in self.models.values() if m.model_path == model_id), None)
+
+        def refused(error: str, *, model_digest: str | None = None) -> dict[str, Any]:
+            return {
+                "response": "", "provider": "ollama", "model_id": model_id,
+                "requested_model_id": model_id, "model_digest": model_digest,
+                "identity_verified": False, "fallback_used": False, "error": error,
+            }
+
+        if entry is None or "VISION" not in entry.capabilities:
+            return refused("MODEL_LACKS_VISION")
+        if entry.runtime != "ollama":
+            return refused("VISION_RUNTIME_UNSUPPORTED")
+        if not isinstance(image, bytes) or not image or len(image) > 10 * 1024 * 1024:
+            return refused("VISION_IMAGE_SIZE_LIMIT")
+        target_model = entry.model_path
+        probe = self.probe_ollama()
+        if not probe.get("online"):
+            return refused("OLLAMA_UNAVAILABLE")
+        installed = {name.strip().lower() for name in self.list_installed_ollama_models()}
+        normalized = target_model.strip().lower()
+        if normalized not in installed and f"{normalized}:latest" not in installed:
+            return refused("MODEL_NOT_INSTALLED")
+        actual_digest = self.get_ollama_model_digest(target_model)
+        if not actual_digest:
+            return refused("MODEL_IDENTITY_UNVERIFIED")
+        actual_clean = actual_digest.lower().removeprefix("sha256:")
+        expected = expected_sha256 or entry.sha256 or self.manifest.get(model_id) or self.manifest.get(target_model)
+        if expected and actual_clean != expected.lower().removeprefix("sha256:"):
+            return refused("MODEL_DIGEST_MISMATCH", model_digest=actual_digest)
+
+        try:
+            from .gpu_scheduler import GPUScheduler
+
+            with GPUScheduler.lease_vram(entry.vram_mb or 1024, client="vision-inspection") as backend:
+                request_data = json.dumps({
+                    "model": target_model,
+                    "prompt": prompt,
+                    "system": system,
+                    "images": [base64.b64encode(image).decode("ascii")],
+                    "stream": False,
+                    "options": {
+                        "temperature": 0.1,
+                        "num_ctx": num_ctx or entry.context_size,
+                        "num_predict": num_predict,
+                        "num_gpu": -1 if backend == "cuda" else 0,
+                    },
+                }).encode("utf-8")
+                request = urllib.request.Request(
+                    "http://127.0.0.1:11434/api/generate",
+                    data=request_data,
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(request, timeout=timeout) as response:
+                    data = json.loads(response.read(1_000_001).decode("utf-8"))
+            text = data.get("response")
+            if not isinstance(text, str) or len(text) > 1_000_000:
+                return refused("MODEL_RESPONSE_INVALID", model_digest=actual_digest)
+            return {
+                "response": text, "provider": "ollama", "model_id": target_model,
+                "requested_model_id": model_id, "model_digest": actual_digest,
+                "identity_verified": True, "fallback_used": False, "error": None,
+            }
+        except Exception as exc:
+            return refused(type(exc).__name__.upper(), model_digest=actual_digest)
 
 
 class IntentInterpreter:
@@ -1133,19 +1385,19 @@ class IntentInterpreter:
         if any(w in t for w in ("sleeve", "pouzdro", "cylinder", "valec", "válec", "annular", "bore")):
             # extract numbers
             nums = [float(x) for x in re.findall(r"\b\d+(?:\.\d+)?\b", text)]
-            r_out = 15.0
-            r_bore = 6.0
-            h = 16.0
+            sleeve_outer_radius = 15.0
+            sleeve_bore_radius = 6.0
+            sleeve_height = 16.0
             if len(nums) >= 3:
-                r_out, r_bore, h = nums[0], nums[1], nums[2]
+                sleeve_outer_radius, sleeve_bore_radius, sleeve_height = nums[0], nums[1], nums[2]
             elif len(nums) == 2:
-                r_out, r_bore = nums[0], nums[1]
+                sleeve_outer_radius, sleeve_bore_radius = nums[0], nums[1]
             return {
                 "family": "COAXIAL_THROUGH_BORE_SLEEVE",
                 "parameters": {
-                    "outer_radius": r_out,
-                    "bore_radius": min(r_bore, r_out * 0.7),
-                    "height": h,
+                    "outer_radius": sleeve_outer_radius,
+                    "bore_radius": min(sleeve_bore_radius, sleeve_outer_radius * 0.7),
+                    "height": sleeve_height,
                 },
                 "confidence": 0.92,
                 "intent": "reconstruct_coaxial_sleeve",

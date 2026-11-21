@@ -30,6 +30,7 @@ class CadCompiler:
         "POCKET",
         "FILLET",
         "CHAMFER",
+        "TORUS_SEGMENT",
         "MIRROR",
         "BSPLINE_EXTRUSION",
         "GENERAL_BREP_SOLID",
@@ -153,7 +154,7 @@ class CadCompiler:
                     or any(isinstance(value, bool) or not isinstance(value, (int, float))
                            or not math.isfinite(value) for value in values)):
                 raise CompilerError("INVALID_HOLE_WORKPLANE")
-            return tuple(float(value) for value in values)
+            return float(values[0]), float(values[1]), float(values[2])
 
         origin = vector("origin")
         x_direction = vector("x_direction")
@@ -204,12 +205,12 @@ class CadCompiler:
                     solid = solid.translate((float(pos[0]), float(pos[1]), float(pos[2])))
 
             elif op == "CYLINDER":
-                radius = self._resolve_val(params.get("radius", 5.0))
-                height = self._resolve_val(params.get("height", 10.0))
-                axis_direction = params.get("axis_direction")
+                radius = self._resolve_val(f.get("radius", params.get("radius", 5.0)))
+                height = self._resolve_val(f.get("height", params.get("height", 10.0)))
+                axis_direction = f.get("axis_direction", params.get("axis_direction"))
                 if axis_direction is not None:
                     axis_direction = self._resolve_val(axis_direction)
-                    origin = self._resolve_val(params.get("origin", [0.0, 0.0, 0.0]))
+                    origin = self._resolve_val(f.get("origin", params.get("origin", [0.0, 0.0, 0.0])))
                     if (not isinstance(axis_direction, (list, tuple)) or len(axis_direction) != 3
                             or not isinstance(origin, (list, tuple)) or len(origin) != 3
                             or any(isinstance(value, bool) or not isinstance(value, (int, float))
@@ -233,6 +234,28 @@ class CadCompiler:
                     raise CompilerError(f"REVOLVE_REQUIRES_AT_LEAST_3_POINTS in {fid}")
                 solid = cq.Workplane("XZ").polyline(profile_pts).close().revolve(angle, (0, 0, 0), (0, 1, 0))
 
+            elif op == "TORUS_SEGMENT":
+                r_bend = float(self._resolve_val(f.get("bend_radius", params.get("bend_radius", 50.0))))
+                r_out = float(self._resolve_val(f.get("outer_radius", params.get("outer_radius", 15.0))))
+                r_in = float(self._resolve_val(f.get("inner_radius", params.get("inner_radius", 0.0))))
+                angle = float(self._resolve_val(f.get("angle_deg", params.get("angle_deg", 90.0))))
+                if r_bend <= 0 or r_out <= 0:
+                    raise CompilerError(f"INVALID_TORUS_DIMENSIONS in {fid}")
+                w1 = cq.Workplane("XZ").moveTo(r_bend, 0.0).circle(r_out).val()
+                f1 = cq.Face.makeFromWires(w1)
+                outer_solid = cq.Workplane(cq.Solid.revolve(f1, angle, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1)))
+                if r_in > 0 and r_in < r_out:
+                    w2 = cq.Workplane("XZ").moveTo(r_bend, 0.0).circle(r_in).val()
+                    f2 = cq.Face.makeFromWires(w2)
+                    inner_solid = cq.Workplane(cq.Solid.revolve(f2, angle, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1)))
+                    solid = outer_solid.cut(inner_solid)
+                else:
+                    solid = outer_solid
+                pos = f.get("position") or params.get("position")
+                if pos:
+                    pos = self._resolve_val(pos)
+                    solid = solid.translate((float(pos[0]), float(pos[1]), float(pos[2])))
+
             elif op == "HOLE_PATTERN":
                 target_id = f.get("target") or (f.get("depends_on", [None])[0])
                 if not target_id or target_id not in built_solids:
@@ -240,10 +263,21 @@ class CadCompiler:
                 target = built_solids[target_id]
                 diameter = self._resolve_val(f.get("diameter", params.get("diameter", 4.0)))
 
-                # Support explicit points or grid pitch
+                # Support explicit points, circular PCD pattern, or grid pitch
                 if "points" in f or "points" in params:
                     raw_pts = self._resolve_val(f.get("points") or params.get("points"))
                     holes = [(float(p[0]), float(p[1])) for p in raw_pts]
+                elif "pitch_circle_diameter" in f or "pitch_circle_diameter" in params:
+                    pcd = float(self._resolve_val(f.get("pitch_circle_diameter", params.get("pitch_circle_diameter", 50.0))))
+                    count = int(self._resolve_val(f.get("count", params.get("count", 4))))
+                    r = pcd / 2.0
+                    start_angle = float(self._resolve_val(f.get("start_angle_deg", params.get("start_angle_deg", 0.0))))
+                    start_rad = math.radians(start_angle)
+                    holes = [
+                        (r * math.cos(start_rad + 2.0 * math.pi * i / count),
+                         r * math.sin(start_rad + 2.0 * math.pi * i / count))
+                        for i in range(count)
+                    ]
                 else:
                     px = self._resolve_val(f.get("pitch_x", params.get("pitch_x", 10.0)))
                     py = self._resolve_val(f.get("pitch_y", params.get("pitch_y", 10.0)))
@@ -587,6 +621,8 @@ class CadCompiler:
 
         # 1. Export STEP & STL
         cq.exporters.export(solid, str(step_path))
+        from scan2cad_recovery.step_canonicalizer import canonicalize_step
+        canonicalize_step(step_path)
         cq.exporters.export(solid, str(stl_path))
 
         # 2. Reimport STEP to verify roundtrip (§26)

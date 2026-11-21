@@ -3,6 +3,8 @@ import pytest
 
 from scan2cad_recovery.scan_units import normalize_scan_points
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize(
     ("unit", "scale", "coordinates"),

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+import subprocess
 import pytest
 
 from scan2cad_recovery.release_manifest import PRODUCT_VERSION, ENGINE_VERSION
@@ -25,7 +26,7 @@ def test_readme_documentation_contract_and_links():
 
     # 2. Required sections
     assert "## Rychlá instalace a spuštění" in content
-    assert "## Prvních pět kroků pro uživatele" in content
+    assert "## První model ve třech krocích" in content
     assert "## Podporované formáty a standardy" in content
     assert "## Bezpečnost dat a offline politika" in content
     assert "## Použití přes MCP (Model Context Protocol)" in content
@@ -41,14 +42,65 @@ def test_readme_documentation_contract_and_links():
 
 
 def test_data_privacy_and_security_audit():
-    """S2C-431: Repository contains no credentials, large raw scans, or unredacted secrets."""
+    """S2C-431: Repository has no detected credential or oversized-file findings."""
     report = audit_git_tracked_files(ROOT)
     assert report["status"] == "PASS"
     assert len(report["violations"]) == 0
     assert len(report["missing_gitignore_rules"]) == 0
     assert report["privacy_compliance"]["no_raw_user_scans_in_git"] is True
-    assert report["privacy_compliance"]["no_personal_photos_or_tokens"] is True
+    assert report["privacy_compliance"]["no_detected_credentials"] is True
     assert report["privacy_compliance"]["gitignore_comprehensive"] is True
+
+
+def test_data_privacy_audit_fails_on_large_tracked_file(tmp_path):
+    subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_text(
+        ".env\n*.log\nreports/\ndist/\ntarget/\n*.s2cbak\n", encoding="utf-8"
+    )
+    oversized = tmp_path / "raw-scan.bin"
+    with oversized.open("wb") as output:
+        output.seek(10 * 1024 * 1024)
+        output.write(b"x")
+    subprocess.run(["git", "add", "raw-scan.bin"], cwd=tmp_path, check=True)
+
+    report = audit_git_tracked_files(tmp_path)
+
+    assert report["status"] == "FAIL"
+    assert report["privacy_compliance"]["no_raw_user_scans_in_git"] is False
+
+
+def test_data_privacy_audit_rejects_comment_only_gitignore_rules(tmp_path):
+    subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_text(
+        "# .env\n# *.log\n# reports/\n# dist/\n# target/\n# *.s2cbak\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".git" / "info" / "exclude").write_text(
+        ".env\n*.log\nreports/\ndist/\ntarget/\n*.s2cbak\n", encoding="utf-8"
+    )
+
+    report = audit_git_tracked_files(tmp_path)
+
+    assert report["status"] == "FAIL"
+    assert report["missing_gitignore_rules"] == [
+        ".env", "*.log", "reports/", "dist/", "target/", "*.s2cbak"
+    ]
+
+
+def test_data_privacy_audit_detects_known_token_formats_without_disclosing_value(tmp_path):
+    subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_text(
+        ".env\n*.log\nreports/\ndist/\ntarget/\n*.s2cbak\n", encoding="utf-8"
+    )
+    credential = "AKIA" + "0123456789ABCDEF"
+    (tmp_path / "credential.txt").write_text(credential, encoding="utf-8")
+    subprocess.run(["git", "add", "credential.txt"], cwd=tmp_path, check=True)
+
+    report = audit_git_tracked_files(tmp_path)
+
+    assert report["status"] == "FAIL"
+    assert report["credential_content_findings"] == ["credential.txt"]
+    assert credential not in str(report)
 
 
 def test_localized_czech_error_copy_codes():

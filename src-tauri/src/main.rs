@@ -13,6 +13,18 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::Manager;
+#[cfg(windows)]
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+#[cfg(windows)]
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+};
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
+
+const SIDECAR_PORT_STARTUP_TIMEOUT_SECONDS: u64 = 120;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,9 +42,125 @@ struct SidecarRecord {
 }
 
 struct BackendState {
-    process: Arc<Mutex<Option<Child>>>,
+    process: Arc<Mutex<Option<ManagedSidecar>>>,
     generation: Arc<AtomicU64>,
     token: String,
+}
+
+struct ManagedSidecar {
+    child: Child,
+    job: SidecarJob,
+}
+
+impl ManagedSidecar {
+    fn stop(mut self) {
+        #[cfg(windows)]
+        self.job.terminate();
+        if !wait_for_child_exit(&mut self.child, Duration::from_secs(2)) {
+            let _ = self.child.kill();
+            #[cfg(windows)]
+            self.job.terminate();
+            let _ = wait_for_child_exit(&mut self.child, Duration::from_secs(2));
+        }
+        drop(self.job);
+    }
+}
+
+fn wait_for_child_exit(child: &mut Child, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return true,
+            Ok(None) => {}
+            Err(_) => return false,
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+#[cfg(windows)]
+struct SidecarJob(HANDLE);
+
+#[cfg(windows)]
+unsafe impl Send for SidecarJob {}
+
+#[cfg(windows)]
+impl SidecarJob {
+    fn new() -> Result<Self, String> {
+        let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if handle.is_null() {
+            return Err(format!(
+                "sidecar job creation failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let configured = unsafe {
+            SetInformationJobObject(
+                handle,
+                JobObjectExtendedLimitInformation,
+                &limits as *const _ as *const _,
+                std::mem::size_of_val(&limits) as u32,
+            )
+        };
+        if configured == 0 {
+            let error = std::io::Error::last_os_error();
+            unsafe { CloseHandle(handle) };
+            return Err(format!("sidecar job configuration failed: {error}"));
+        }
+        Ok(Self(handle))
+    }
+
+    fn assign(&self, process_id: u32) -> Result<(), String> {
+        let process = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, process_id) };
+        if process.is_null() {
+            return Err(format!(
+                "sidecar job process open failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let assigned = unsafe { AssignProcessToJobObject(self.0, process) };
+        let error = std::io::Error::last_os_error();
+        unsafe { CloseHandle(process) };
+        if assigned == 0 {
+            return Err(format!("sidecar job assignment failed: {error}"));
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn terminate(&self) {
+        unsafe { TerminateJobObject(self.0, 1) };
+    }
+}
+
+#[cfg(windows)]
+impl Drop for SidecarJob {
+    fn drop(&mut self) {
+        unsafe {
+            TerminateJobObject(self.0, 1);
+            CloseHandle(self.0);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+struct SidecarJob;
+
+#[cfg(not(windows))]
+impl SidecarJob {
+    fn new() -> Result<Self, String> {
+        Ok(Self)
+    }
+
+    fn assign(&self, _process_id: u32) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 fn sidecar_port(stdout: impl Read + Send + 'static) -> mpsc::Receiver<u16> {
@@ -175,7 +303,8 @@ fn wait_for_health(
     }
 }
 
-fn start_backend(token: &str) -> Result<(Child, u16), String> {
+fn start_backend(token: &str) -> Result<(ManagedSidecar, u16), String> {
+    let job = SidecarJob::new()?;
     let sidecar_command = tauri::api::process::Command::new_sidecar("scan2cad-server")
         .map_err(|error| format!("sidecar command unavailable: {error}"))?
         .args(["--port", "0"]);
@@ -185,6 +314,11 @@ fn start_backend(token: &str) -> Result<(Child, u16), String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("sidecar launch failed: {error}"))?;
+    if let Err(error) = job.assign(sidecar.id()) {
+        let _ = sidecar.kill();
+        let _ = sidecar.wait();
+        return Err(error);
+    }
 
     let diagnostics = Arc::new(Mutex::new(VecDeque::<String>::new()));
     let mut stderr_reader = None;
@@ -210,7 +344,8 @@ fn start_backend(token: &str) -> Result<(Child, u16), String> {
         "sidecar stdout unavailable".to_string()
     })?;
     let port_rx = sidecar_port(stdout);
-    let port = match port_rx.recv_timeout(Duration::from_secs(20)) {
+    let port = match port_rx.recv_timeout(Duration::from_secs(SIDECAR_PORT_STARTUP_TIMEOUT_SECONDS))
+    {
         Ok(port) => port,
         Err(error) => {
             let _ = sidecar.kill();
@@ -232,7 +367,13 @@ fn start_backend(token: &str) -> Result<(Child, u16), String> {
         }
         return Err(format!("{error}\n{}", diagnostic_tail(&diagnostics)));
     }
-    Ok((sidecar, port))
+    Ok((
+        ManagedSidecar {
+            child: sidecar,
+            job,
+        },
+        port,
+    ))
 }
 
 fn sanitize_diagnostic_line(line: &str, token: &str) -> String {
@@ -276,9 +417,8 @@ fn restart_backend(window: tauri::Window, state: tauri::State<BackendState>) -> 
         .process
         .lock()
         .map_err(|_| "backend state lock failed")?;
-    if let Some(mut child) = process.take() {
-        let _ = child.kill();
-        let _ = child.wait();
+    if let Some(child) = process.take() {
+        child.stop();
     }
     let (child, port) = start_backend(&state.token)?;
     *process = Some(child);
@@ -299,7 +439,7 @@ fn restart_backend(window: tauri::Window, state: tauri::State<BackendState>) -> 
 
 fn monitor_backend(
     window: tauri::Window,
-    process: Arc<Mutex<Option<Child>>>,
+    process: Arc<Mutex<Option<ManagedSidecar>>>,
     generation: Arc<AtomicU64>,
     expected_generation: u64,
 ) {
@@ -309,7 +449,7 @@ fn monitor_backend(
         }
         let exit_status = match process.lock() {
             Ok(mut guard) => {
-                let state = guard.as_mut().map(Child::try_wait);
+                let state = guard.as_mut().map(|sidecar| sidecar.child.try_wait());
                 match state {
                     Some(Ok(Some(status))) => {
                         guard.take();
@@ -407,23 +547,39 @@ fn main() {
             #[cfg(debug_assertions)]
             window.open_devtools();
 
-            window.show()?;
-
             Ok(())
         })
-        .on_window_event(|event| {
-            if let tauri::WindowEvent::Destroyed = event.event() {
+        .on_window_event(|event| match event.event() {
+            tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
+                let phase = if matches!(event.event(), tauri::WindowEvent::CloseRequested { .. }) {
+                    "close"
+                } else {
+                    "destroyed"
+                };
+                let debug_path = std::env::temp_dir().join("scan2cad-close-debug.txt");
+                let _ = fs::write(&debug_path, phase);
                 let state = event.window().state::<BackendState>();
                 let mut guard = state.process.lock();
                 if let Ok(ref mut guard) = guard {
-                    if let Some(mut child) = guard.take() {
-                        let _ = child.kill();
+                    if let Some(child) = guard.take() {
+                        thread::spawn(move || child.stop());
                     }
                 }
+                let _ = fs::write(debug_path, "handler-returned");
             }
+            _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Scan2CAD Studio desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building Scan2CAD Studio desktop application")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Ready) {
+                if let Some(window) = app.get_window("main") {
+                    window
+                        .show()
+                        .expect("could not show Scan2CAD Studio main window");
+                }
+            }
+        });
 }
 
 #[cfg(test)]
@@ -431,6 +587,39 @@ mod tests {
     use super::*;
     use std::io::Cursor;
     use std::net::TcpListener;
+
+    #[cfg(windows)]
+    #[test]
+    fn child_exit_wait_respects_its_deadline() {
+        let mut child = Command::new("cmd.exe")
+            .args(["/C", "ping -n 60 127.0.0.1 >NUL"])
+            .spawn()
+            .unwrap();
+        let started = Instant::now();
+        assert!(!wait_for_child_exit(&mut child, Duration::from_millis(100)));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        child.kill().unwrap();
+        assert!(wait_for_child_exit(&mut child, Duration::from_secs(2)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn closing_sidecar_job_terminates_assigned_process() {
+        let mut child = Command::new("cmd.exe")
+            .args(["/C", "ping -n 60 127.0.0.1 >NUL"])
+            .spawn()
+            .unwrap();
+        let job = SidecarJob::new().unwrap();
+        job.assign(child.id()).unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+
+        drop(job);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(child.try_wait().unwrap().is_some());
+    }
 
     #[test]
     fn accepts_only_explicit_loopback_port_handshake() {
@@ -489,6 +678,12 @@ mod tests {
         assert!(!sanitized.contains("secret-session-token"));
         assert!(sanitized.contains("[redacted]"));
         assert!(sanitize_diagnostic_line(&"x".repeat(700), "token").len() <= 500);
+    }
+
+    #[test]
+    #[allow(clippy::assertions_on_constants)]
+    fn sidecar_startup_budget_covers_cold_onefile_extraction() {
+        assert!(SIDECAR_PORT_STARTUP_TIMEOUT_SECONDS >= 90);
     }
 
     #[test]

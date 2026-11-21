@@ -1,0 +1,147 @@
+"""Unit tests for feature graph extensions: pockets, grooves, hole+fillet combos, and MCP parameter confirmation (§24, S2C-051/053)."""
+from __future__ import annotations
+
+from pathlib import Path
+import numpy as np
+import pytest
+
+from scan2cad_recovery import mcp_server
+from scan2cad_recovery.api import create_app
+from scan2cad_recovery.general_reconstruction import detect_geometric_primitives
+from scan2cad_recovery.geometry_evidence import build_scan_feature_graph
+
+pytestmark = pytest.mark.unit
+
+
+def _make_stepped_pocket_mesh():
+    """Create a synthetic box mesh with a recessed pocket on the top surface."""
+    # Top face: Z = 10 (plane 1), Floor of pocket: Z = 5 (plane 2)
+    # Sidewalls: X = -5, X = 5, Y = -5, Y = 5 connecting Z=5 to Z=10
+    # Bottom: Z = 0
+    # Vertices
+    v_bottom = np.array([[-15, -15, 0], [15, -15, 0], [15, 15, 0], [-15, 15, 0]], dtype=float)
+    v_top_outer = np.array([[-15, -15, 10], [15, -15, 10], [15, 15, 10], [-15, 15, 10]], dtype=float)
+    v_pocket_rim = np.array([[-5, -5, 10], [5, -5, 10], [5, 5, 10], [-5, 5, 10]], dtype=float)
+    v_pocket_floor = np.array([[-5, -5, 5], [5, -5, 5], [5, 5, 5], [-5, 5, 5]], dtype=float)
+    vertices = np.vstack((v_bottom, v_top_outer, v_pocket_rim, v_pocket_floor))
+
+    # Faces (simple triangulation)
+    # Bottom: (0, 1, 2), (0, 2, 3)
+    # Pocket floor: (12, 13, 14), (12, 14, 15)
+    faces = np.array([
+        [0, 1, 2], [0, 2, 3], # Bottom
+        [12, 13, 14], [12, 14, 15], # Pocket floor
+        [4, 5, 9], [4, 9, 8], # Top border 1
+        [5, 6, 10], [5, 10, 9], # Top border 2
+        [6, 7, 11], [6, 11, 10], # Top border 3
+        [7, 4, 8], [7, 8, 11], # Top border 4
+        [8, 9, 13], [8, 13, 12], # Pocket wall 1
+        [9, 10, 14], [9, 14, 13], # Pocket wall 2
+        [10, 11, 15], [10, 15, 14], # Pocket wall 3
+        [11, 8, 12], [11, 12, 15], # Pocket wall 4
+    ], dtype=np.int64)
+
+    return vertices, faces
+
+
+def test_feature_graph_pocket_detection():
+    """extract_mesh_primitive_evidence and build_scan_feature_graph detect and bind pocket features."""
+    vertices, faces = _make_stepped_pocket_mesh()
+    primitives = detect_geometric_primitives(vertices, faces)
+
+    assert "pockets" in primitives
+    pockets = primitives["pockets"]
+    assert len(pockets) >= 1
+    assert any(abs(p["depth_mm"] - 5.0) < 0.1 for p in pockets)
+    pocket = next(p for p in pockets if abs(p["depth_mm"] - 5.0) < 0.1)
+    assert pocket["kind"] == "POCKET"
+    assert pocket["status"] == "PROPOSED"
+
+    graph = build_scan_feature_graph(
+        primitives,
+        source_sha256="c" * 64,
+        source_hash_basis="SOURCE_FILE_BYTES",
+        fallback_feature_id="feat_brep",
+        unknown_regions=[],
+    )
+
+    pocket_nodes = [n for n in graph["nodes"] if n["geometry_kind"] == "POCKET_CANDIDATE"]
+    assert len(pocket_nodes) >= 1
+    assert any(abs(n["measurements"]["depth_mm"] - 5.0) < 0.1 for n in pocket_nodes)
+
+
+def test_feature_graph_groove_and_hole_fillet_combo():
+    """build_scan_feature_graph correctly binds GROOVE_CANDIDATE and HOLE_WITH_FILLET."""
+    primitives = {
+        "planar_faces": [
+            {"feature_id": "plane_top", "normal": [0, 0, 1], "origin": [0, 0, 10], "support_face_indices": [0, 1], "status": "OBSERVED"},
+        ],
+        "holes": [
+            {"feature_id": "hole_center", "radius_mm": 5.0, "axis_origin_mm": [0, 0, 10], "axis_direction": [0, 0, 1], "support_face_indices": [2, 3], "status": "PROPOSED", "confidence": 0.95, "fit_residual_mm": 0.02},
+        ],
+        "fillets": [
+            {"feature_id": "fillet_rim", "radius_mm": 2.0, "axis_origin_mm": [0, 0, 10], "axis_direction": [0, 0, 1], "support_face_indices": [4, 5], "status": "PROPOSED", "confidence": 0.9, "fit_residual_mm": 0.03},
+        ],
+        "grooves": [
+            {"feature_id": "groove_key", "radius_mm": 1.5, "axis_origin_mm": [10, 0, 5], "axis_direction": [0, 1, 0], "support_face_indices": [6, 7], "status": "PROPOSED", "confidence": 0.85, "fit_residual_mm": 0.04},
+        ],
+        "hole_fillet_combos": [
+            {"feature_id": "combo_hole_center_fillet_rim", "kind": "HOLE_WITH_FILLET", "status": "PROPOSED", "hole_feature_id": "hole_center", "fillet_feature_id": "fillet_rim", "hole_radius_mm": 5.0, "fillet_radius_mm": 2.0, "confidence": 0.95, "fit_residual_mm": 0.03, "uncertainty_mm": 0.05, "support_face_indices": [2, 3, 4, 5]},
+        ],
+        "feature_adjacency": [
+            {"source": "hole_center", "target": "fillet_rim", "relation": "ADJACENT_ON_SCAN"},
+        ],
+    }
+
+    graph = build_scan_feature_graph(
+        primitives,
+        source_sha256="d" * 64,
+        source_hash_basis="SOURCE_FILE_BYTES",
+        fallback_feature_id="feat_brep",
+        unknown_regions=[],
+    )
+
+    kinds = {n["geometry_kind"] for n in graph["nodes"]}
+    assert "GROOVE_CANDIDATE" in kinds
+    assert "HOLE_CANDIDATE" in kinds
+    assert "FILLET_CANDIDATE" in kinds
+    assert "HOLE_WITH_FILLET" in kinds
+
+    combo_node = next(n for n in graph["nodes"] if n["geometry_kind"] == "HOLE_WITH_FILLET")
+    assert combo_node["measurements"]["hole_radius_mm"] == 5.0
+    assert combo_node["measurements"]["fillet_radius_mm"] == 2.0
+
+
+def test_mcp_confirm_feature_graph_parameters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """confirm_feature_graph_parameters confirms and locks feature parameters in project store."""
+    token = "K" * 48
+    app = create_app(tmp_path / "workspace", token=token)
+    store = app.state.project_store
+    monkeypatch.setattr(mcp_server, "get_store", lambda: store)
+
+    from scan2cad_recovery.store import ident, utc
+
+    with store.transaction() as c:
+        pid = ident("project")
+        c.execute(
+            "INSERT INTO projects(id, name, revision, created_at) VALUES(?,?,?,?)",
+            (pid, "Feature Graph Project", 0, utc()),
+        )
+
+    res = mcp_server.confirm_feature_graph_parameters(
+        project_id=pid,
+        feature_id="feat_scan_pocket_01",
+        parameters={"depth_mm": 5.0, "width_mm": 20.0, "length_mm": 30.0},
+        lock_parameters=True,
+    )
+
+    assert res["status"] == "CONFIRMED"
+    assert res["feature_id"] == "feat_scan_pocket_01"
+    assert res["locked"] is True
+    assert res["parameters"]["depth_mm"] == 5.0
+    assert res["revision"] == 1
+
+    # Verify event stored in project history
+    with store.connect() as c:
+        events = c.execute("SELECT type, payload FROM events WHERE project_id=?", (pid,)).fetchall()
+        assert any(e["type"] == "FEATURE_GRAPH_PARAMETERS_CONFIRMED" for e in events)

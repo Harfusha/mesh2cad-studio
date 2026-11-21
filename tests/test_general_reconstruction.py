@@ -92,6 +92,26 @@ def test_automatic_planar_tolerance_scales_with_scan_and_respects_cap(scale):
     assert tolerance == pytest.approx(min(0.25, diagonal * 0.002, scale * 1.5))
 
 
+def test_primitive_detector_default_uses_automatic_scan_fit_tolerance(monkeypatch):
+    vertices = np.asarray([
+        [0.0, 0.0, 0.0], [1_000.0, 0.0, 0.0],
+        [0.0, 1_000.0, 0.0], [1_000.0, 1_000.0, 0.0],
+    ])
+    faces = np.asarray([[0, 1, 2], [1, 3, 2]], dtype=np.int64)
+    tolerances = []
+
+    def capture_tolerance(*args, **kwargs):
+        tolerances.append(kwargs["tolerance"])
+        return []
+
+    monkeypatch.setattr(
+        general_reconstruction, "group_coplanar_triangle_patches", capture_tolerance
+    )
+    detect_geometric_primitives(vertices, faces)
+
+    assert tolerances == [pytest.approx(_automatic_planar_patch_tolerance(vertices, faces))]
+
+
 @pytest.mark.skipif(not HAS_OCP, reason="OpenCASCADE / CadQuery required")
 @pytest.mark.parametrize("reduction_fails", [False, True])
 def test_dense_open_surface_uses_reviewed_reduction_before_analytic_fit(
@@ -216,6 +236,8 @@ def test_source_preserved_non_coplanar_scan_keeps_local_planar_fits(tmp_path, mo
     assert result["surface_representation"] == "HYBRID_ANALYTIC_PLANAR_PATCHES"
     assert result["planar_patch_aggregation"]["patch_count"] >= 2
     assert result["validation"]["solid_count"] == 0
+    assert result["validation"]["section_validation"]["certified"] is False
+    assert result["validation"]["section_validation"]["review_only"] is True
     assert result["unknown_regions"]
 
 
@@ -424,6 +446,25 @@ def test_primitive_detection_finds_cylindrical_side_and_reports_fit_confidence()
     assert 0.8 <= cylinder["confidence"] <= 1.0
     assert cylinder["status"] == "PROPOSED"
     assert cylinder["fit_kind"] == "SAMPLED_ESTIMATE"
+
+
+def test_cylinder_candidate_respects_scan_derived_fit_tolerance():
+    import trimesh
+
+    mesh = trimesh.creation.cylinder(radius=5.0, height=12.0, sections=48)
+    vertices = np.asarray(mesh.vertices, dtype=float)
+    angle = np.arctan2(vertices[:, 1], vertices[:, 0])
+    vertices[:, :2] *= (1.0 + 0.002 * np.cos(angle * 5.0))[:, None]
+    side = np.abs(mesh.face_normals[:, 2]) < 0.1
+    result = detect_geometric_primitives(
+        vertices, np.asarray(mesh.faces[side], dtype=np.int64),
+        _planar_fit_tolerance_mm=0.001,
+    )
+
+    assert len(result["cylindrical_patches"]) == 1
+    cylinder = result["cylindrical_patches"][0]
+    assert cylinder["fit_residual_mm"] > cylinder["fit_tolerance_mm"]
+    assert cylinder["status"] == "UNCERTAIN"
 
 
 def test_primitive_detection_marks_short_cylindrical_arc_uncertain():

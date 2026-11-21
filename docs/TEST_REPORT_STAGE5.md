@@ -1,5 +1,7 @@
 # Scan2CAD Studio Recovery 0.5.0 — testovací protokol
 
+> **Historický stage snapshot z 6. 11. 2026.** Linux/Chromium výsledky nedokládají Windows ani fyzickou metrologii. Aktuální stav: [release evidence](RELEASE_EVIDENCE.md), [jednotný plán](SCAN2CAD_COMPLETION_PLAN.md).
+
 Datum: **6. listopadu 2026**. Prostředí: Linux, Python 3.13.5, FastAPI, SQLite WAL, CadQuery/OpenCascade, Chromium s testovacím HTTP bridge. **Nejde o Windows ani o skutečnou metrologii.**
 
 ## Závěrečná regrese

@@ -60,6 +60,28 @@ def _annotation() -> dict:
     }
 
 
+def _ray_triangle_distance(image_point, triangle):
+    direction = np.asarray([*image_point, 1.0], dtype=np.float64)
+    edge_a = triangle[1] - triangle[0]
+    edge_b = triangle[2] - triangle[0]
+    cross = np.cross(direction, edge_b)
+    determinant = np.dot(edge_a, cross)
+    if abs(determinant) <= 1e-12:
+        return None
+    offset = -triangle[0]
+    u = np.dot(offset, cross) / determinant
+    q = np.cross(offset, edge_a)
+    v = np.dot(direction, q) / determinant
+    distance = np.dot(edge_b, q) / determinant
+    if u < -1e-12 or v < -1e-12 or u + v > 1.0 + 1e-12 or distance <= 0:
+        return None
+    return distance
+
+
+def _triangle_from_image_points(points, depth):
+    return np.asarray([[u * depth, v * depth, depth] for u, v in points], dtype=np.float64)
+
+
 def test_photo_region_proposal_keeps_nearest_observed_face_and_marks_occlusion():
     vertices = np.vstack((_face_at_depth(2.0), _face_at_depth(4.0)))
     faces = np.asarray([[0, 1, 2], [3, 4, 5]], dtype=np.int64)
@@ -83,6 +105,168 @@ def test_photo_region_proposal_keeps_nearest_observed_face_and_marks_occlusion()
     assert result["geometry_changed"] is False
     assert np.array_equal(vertices, original_vertices)
     assert np.array_equal(faces, original_faces)
+
+
+def test_photo_visibility_matches_independent_pixel_ray_oracle():
+    triangle_uv = [
+        [(0.46, 0.46), (0.54, 0.46), (0.50, 0.54)],
+        [(0.41, 0.41), (0.59, 0.41), (0.50, 0.59)],
+    ]
+    triangles = np.asarray([
+        _triangle_from_image_points(triangle_uv[0], 2.0),
+        _triangle_from_image_points(triangle_uv[1], 4.0),
+    ])
+    vertices = triangles.reshape((-1, 3))
+    faces = np.arange(len(vertices), dtype=np.int64).reshape((-1, 3))
+    sample_states = [[] for _ in faces]
+    for y in range(40, 60):
+        for x in range(40, 60):
+            point = ((x + 0.5) / 100, (y + 0.5) / 100)
+            hits = [
+                (distance, face_index)
+                for face_index, triangle in enumerate(triangles)
+                if (distance := _ray_triangle_distance(point, triangle)) is not None
+            ]
+            if not hits:
+                continue
+            nearest = min(distance for distance, _ in hits)
+            for distance, face_index in hits:
+                sample_states[face_index].append(abs(distance - nearest) <= 1e-9)
+
+    expected_visible = [index for index, states in enumerate(sample_states) if states and all(states)]
+    expected_hidden = [index for index, states in enumerate(sample_states) if states and not any(states)]
+    expected_unknown = [
+        index for index, states in enumerate(sample_states) if states and any(states) and not all(states)
+    ]
+    result = propose_photo_region_projection(
+        vertices, faces, [_annotation()], _pose(), image_width=100, image_height=100,
+    )
+
+    region = result["regions"][0]
+    assert region["visible_face_indices"] == expected_visible == [0]
+    assert region["occluded_face_indices"] == expected_hidden == []
+    assert region["ambiguous_face_indices"] == expected_unknown == [1]
+
+
+def test_coplanar_overlap_matches_independent_pixel_ray_tie_oracle():
+    triangle_uv = [
+        [(0.45, 0.45), (0.55, 0.45), (0.50, 0.56)],
+        [(0.47, 0.47), (0.53, 0.47), (0.50, 0.52)],
+    ]
+    triangles = np.asarray([_triangle_from_image_points(points, 2.0) for points in triangle_uv])
+    sample_ties = set()
+    for y in range(40, 60):
+        for x in range(40, 60):
+            point = ((x + 0.5) / 100, (y + 0.5) / 100)
+            hits = [
+                (distance, face_index)
+                for face_index, triangle in enumerate(triangles)
+                if (distance := _ray_triangle_distance(point, triangle)) is not None
+            ]
+            if len(hits) > 1 and all(abs(distance - hits[0][0]) <= 1e-9 for distance, _ in hits):
+                sample_ties.update(face_index for _, face_index in hits)
+
+    vertices = triangles.reshape((-1, 3))
+    faces = np.arange(len(vertices), dtype=np.int64).reshape((-1, 3))
+    result = propose_photo_region_projection(
+        vertices, faces, [_annotation()], _pose(), image_width=100, image_height=100,
+    )
+
+    assert sample_ties == {0, 1}
+    assert result["regions"][0]["ambiguous_face_indices"] == sorted(sample_ties)
+    assert result["regions"][0]["visible_face_indices"] == []
+
+
+def test_concave_photo_region_keeps_face_unknown():
+    annotation = _annotation()
+    annotation["polygon"] = [
+        {"x": 0.40, "y": 0.40}, {"x": 0.60, "y": 0.40},
+        {"x": 0.60, "y": 0.48}, {"x": 0.48, "y": 0.48},
+        {"x": 0.48, "y": 0.60}, {"x": 0.40, "y": 0.60},
+    ]
+    vertices = _triangle_from_image_points(
+        [(0.41, 0.49), (0.47, 0.49), (0.44, 0.59)], 2.0,
+    )
+    result = propose_photo_region_projection(
+        vertices, np.asarray([[0, 1, 2]], dtype=np.int64), [annotation], _pose(),
+        image_width=100, image_height=100,
+    )
+
+    region = result["regions"][0]
+    assert region["visible_face_indices"] == []
+    assert region["ambiguous_face_indices"] == [0]
+
+
+def test_concave_roi_ray_oracle_keeps_boundary_crossing_face_unknown():
+    annotation = _annotation()
+    polygon = [
+        (0.40, 0.40), (0.60, 0.40), (0.60, 0.48),
+        (0.48, 0.48), (0.48, 0.60), (0.40, 0.60),
+    ]
+    annotation["polygon"] = [{"x": x, "y": y} for x, y in polygon]
+    triangle = _triangle_from_image_points(
+        [(0.46, 0.46), (0.54, 0.46), (0.50, 0.54)], 2.0,
+    )
+    inside_roi_hits = outside_roi_hits = 0
+    for y in range(40, 60):
+        for x in range(40, 60):
+            point = ((x + 0.5) / 100, (y + 0.5) / 100)
+            if _ray_triangle_distance(point, triangle) is None:
+                continue
+            inside = False
+            for (x1, y1), (x2, y2) in zip(polygon, polygon[1:] + polygon[:1]):
+                if (y1 > point[1]) != (y2 > point[1]):
+                    crossing_x = (x2 - x1) * (point[1] - y1) / (y2 - y1) + x1
+                    if point[0] < crossing_x:
+                        inside = not inside
+            if inside:
+                inside_roi_hits += 1
+            else:
+                outside_roi_hits += 1
+
+    result = propose_photo_region_projection(
+        triangle, np.asarray([[0, 1, 2]], dtype=np.int64), [annotation], _pose(),
+        image_width=100, image_height=100,
+    )
+
+    assert inside_roi_hits > 0 and outside_roi_hits > 0
+    assert result["regions"][0]["visible_face_indices"] == []
+    assert result["regions"][0]["ambiguous_face_indices"] == [0]
+
+
+def test_curved_roi_ray_oracle_keeps_boundary_crossing_face_unknown():
+    annotation = _annotation()
+    angles = np.linspace(0.0, 2.0 * np.pi, 65)[:-1]
+    polygon = [(0.5 + 0.08 * np.cos(angle), 0.5 + 0.08 * np.sin(angle)) for angle in angles]
+    annotation["polygon"] = [{"x": x, "y": y} for x, y in polygon]
+    triangle = _triangle_from_image_points(
+        [(0.44, 0.45), (0.56, 0.45), (0.50, 0.60)], 2.0,
+    )
+    inside_roi_hits = outside_roi_hits = 0
+    for y in range(40, 61):
+        for x in range(40, 61):
+            point = ((x + 0.5) / 100, (y + 0.5) / 100)
+            if _ray_triangle_distance(point, triangle) is None:
+                continue
+            inside = False
+            for (x1, y1), (x2, y2) in zip(polygon, polygon[1:] + polygon[:1]):
+                if (y1 > point[1]) != (y2 > point[1]):
+                    crossing_x = (x2 - x1) * (point[1] - y1) / (y2 - y1) + x1
+                    if point[0] < crossing_x:
+                        inside = not inside
+            if inside:
+                inside_roi_hits += 1
+            else:
+                outside_roi_hits += 1
+
+    result = propose_photo_region_projection(
+        triangle, np.asarray([[0, 1, 2]], dtype=np.int64), [annotation], _pose(),
+        image_width=100, image_height=100,
+    )
+
+    assert inside_roi_hits > 0 and outside_roi_hits > 0
+    assert result["regions"][0]["visible_face_indices"] == []
+    assert result["regions"][0]["ambiguous_face_indices"] == [0]
 
 
 def test_photo_region_projection_stops_on_low_confidence_pose():
@@ -155,16 +339,17 @@ def test_photo_region_projection_checks_occlusion_across_depth_tile_edges():
     assert region["ambiguous_face_indices"] == [1]
 
 
-def _project_fixture(tmp_path):
+def _project_fixture(tmp_path, mesh=None):
     store = Store(tmp_path)
     project_id = "project-" + "a" * 24
     photo_id = "photo-" + "b" * 24
     asset_id = "asset-" + "c" * 24
     photo_raw = b"verified photo bytes"
-    mesh = trimesh.Trimesh(
-        vertices=_face_at_depth(2.0), faces=np.asarray([[0, 1, 2]], dtype=np.int64),
-        process=False,
-    )
+    if mesh is None:
+        mesh = trimesh.Trimesh(
+            vertices=_face_at_depth(2.0), faces=np.asarray([[0, 1, 2]], dtype=np.int64),
+            process=False,
+        )
     mesh_raw = mesh.export(file_type="stl")
     photo_relative = f"reference_photos/{photo_id}.jpg"
     asset_relative = f"raw/{asset_id}.stl"
@@ -223,6 +408,133 @@ def test_project_photo_region_proposal_binds_checked_mesh_and_keeps_source_uncha
     assert result["status"] == "READY_FOR_REVIEW"
     assert result["source_assets"][0]["sha256"] == asset_sha
     assert result["regions"][0]["visible_face_indices"] == [0]
+    assert result["geometry_changed"] is False
+    assert result["candidate_created"] is False
+
+
+def test_project_photo_region_proposal_projects_both_registered_source_scans(tmp_path, monkeypatch):
+    from scan2cad_recovery import photo_pose_review
+    from scan2cad_recovery.importers import load_scan
+    from scan2cad_recovery.multiscan_workflow import (
+        confirm_multiscan, multiscan_adjust, multiscan_status, propose_multiscan,
+    )
+
+    base = trimesh.creation.icosphere(subdivisions=3)
+    vertices = base.vertices.copy() * [0.18, 0.12, 0.1]
+    vertices[:, 0] += 0.02 * np.sin(vertices[:, 1] * 23.0)
+    vertices[:, 1] += 0.015 * np.cos(vertices[:, 2] * 17.0)
+    vertices += [2.2, 2.2, 5.0]
+    first_mesh = trimesh.Trimesh(vertices=vertices, faces=base.faces.copy(), process=False)
+    store, pid, photo_id, first_id, first_sha, photo_sha, revision = _project_fixture(
+        tmp_path, mesh=first_mesh,
+    )
+    second_id = "asset-" + "d" * 24
+    second_mesh = first_mesh.copy()
+    angle = 0.4
+    moving_transform = np.array([
+        [np.cos(angle), -np.sin(angle), 0.0, 0.5],
+        [np.sin(angle), np.cos(angle), 0.0, -0.3],
+        [0.0, 0.0, 1.0, 0.15],
+        [0.0, 0.0, 0.0, 1.0],
+    ])
+    second_mesh.apply_transform(moving_transform)
+    second_relative = f"raw/{second_id}.stl"
+    second_sha = store.publish(pid, second_relative, second_mesh.export(file_type="stl"))
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (second_id, pid, "stl", second_relative, second_sha, "second-scan.stl", "2026-01-01T00:00:00Z"),
+        )
+        connection.execute(
+            "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) "
+            "VALUES(?,?,?,?,?,?)",
+            (second_id, pid, 1.0, "user-confirmed-mm", "2026-01-01T00:00:00Z",
+             json.dumps({"calibration_uncertainty_mm": 0.1})),
+        )
+    second_ties = [
+        {"image_point": [0.46 + i * 0.01, 0.46 + (i % 3) * 0.02],
+         "scan_point_mm": [float(i + 10), float(i % 4), float(i % 5)]}
+        for i in range(8)
+    ]
+    annotation = create_photo_annotation(
+        store, pid, photo_id, revision, "fixture",
+        [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6], [0.4, 0.6]],
+        scan_correspondences=second_ties, asset_id=second_id,
+    )
+    registration = propose_multiscan(
+        store, pid, annotation["revision"], [first_id, second_id],
+    )
+    assert registration["status"] == "REVIEW_REQUIRED"
+    registration_id = registration["workflow_id"]
+    alignment = multiscan_status(store, pid, registration_id)
+    registration_revision = registration["revision"]
+    if second_id in alignment["unresolved_asset_ids"]:
+        assert alignment["transforms"][1] is None
+        desired_transform = np.linalg.inv(moving_transform)
+        moving_points = load_scan(store.path(pid, second_relative), "stl")
+        pivot = moving_points.mean(axis=0)
+        adjustment = multiscan_adjust(
+            store, pid, registration_id, registration_revision, second_id,
+            rotation_delta_deg=[0.0, 0.0, float(-np.degrees(angle))],
+            translation_delta=(
+                desired_transform[:3, 3] - pivot + desired_transform[:3, :3] @ pivot
+            ).tolist(),
+        )
+        assert adjustment["needs_user_input"] is False
+        registration_revision = adjustment["revision"]
+    confirmed_registration = confirm_multiscan(
+        store, pid, registration_id, registration_revision, True,
+    )
+    assert confirmed_registration["status"] == "CONFIRMED"
+    with store.connect() as connection:
+        registration_payload = json.loads(connection.execute(
+            "SELECT payload FROM workflows WHERE id=? AND project_id=?",
+            (registration_id, pid),
+        ).fetchone()["payload"])
+    sources = [
+        {**source, "transform_to_world_4x4": transform}
+        for source, transform in zip(registration_payload["sources"], registration_payload["transforms"])
+    ]
+
+    def estimate_mock(_store, _project_id, _photo_id, **kwargs):
+        assert kwargs["registration_workflow_id"] == registration_id
+        return {
+            **_pose(), "user_confirmed": False, "geometry_changed": False,
+            "project_id": pid, "project_revision": kwargs["expected_revision"],
+            "photo_id": photo_id, "photo_sha256": photo_sha,
+            "source_asset_ids": sorted([first_id, second_id]), "source_assets": sources,
+            "registered_source_asset_ids": [first_id, second_id],
+            "registration_workflow_id": registration_id,
+            "coordinate_frame": "MULTISCAN_WORLD",
+            "registration_confidence_estimate": registration_payload["confidence_estimate"],
+        }
+
+    monkeypatch.setattr(photo_pose_review, "estimate_project_photo_pose", estimate_mock)
+    review = photo_pose_review.estimate_photo_pose_for_review(
+        store, pid, photo_id, expected_revision=confirmed_registration["revision"],
+        registration_workflow_id=registration_id,
+    )
+    approval = photo_pose_review.confirm_photo_pose(
+        store, pid, photo_id, expected_revision=confirmed_registration["revision"],
+        pose_review_sha256=review["pose_review_sha256"], user_confirmed=True,
+        registration_workflow_id=registration_id,
+    )
+
+    result = propose_project_photo_regions(
+        store, pid, photo_id, expected_revision=approval["revision"],
+        confirmed_pose_workflow_id=approval["workflow_id"],
+        registration_workflow_id=registration_id,
+    )
+
+    assert result["status"] == "READY_FOR_REVIEW"
+    assert [(source["asset_id"], source["sha256"]) for source in result["source_assets"]] == [
+        (first_id, first_sha), (second_id, second_sha),
+    ]
+    assert [item["asset_id"] for item in result["source_face_ranges"]] == [first_id, second_id]
+    assert [item["face_count"] for item in result["source_face_ranges"]] == [
+        len(first_mesh.faces), len(second_mesh.faces),
+    ]
     assert result["geometry_changed"] is False
     assert result["candidate_created"] is False
 

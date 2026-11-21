@@ -8,9 +8,12 @@ from __future__ import annotations
 from itertools import product
 import logging
 import math
+from typing import Any
 
 import numpy as np
+from scipy.optimize import least_squares
 from scipy.spatial import cKDTree
+from scipy.spatial.transform import Rotation
 from .gpu_runtime import cuda_is_usable
 
 
@@ -172,7 +175,7 @@ def _same_pose(left: np.ndarray, right: np.ndarray, scale: float) -> bool:
     return angle < 3.0 and np.linalg.norm(left[:3, 3] - right[:3, 3]) < max(scale * 0.03, 1e-4)
 
 
-def propose_pairwise_alignment(reference_points, moving_points) -> dict:
+def propose_pairwise_alignment(reference_points, moving_points, min_overlap: float = MIN_ACCEPTED_OVERLAP_FRACTION) -> dict:
     """Propose a proper rigid transform from `moving` into `reference` frame.
 
     Returns `NEEDS_REVIEW` with a reason when overlap is weak, the data is
@@ -201,7 +204,7 @@ def propose_pairwise_alignment(reference_points, moving_points) -> dict:
                     "scale_applied": False, "confidence": 0.0,
                     "detail": "GEOMETRY_HAS_NO_STABLE_PRINCIPAL_ORIENTATION"}
     gate = max(diagonal * INITIAL_SEARCH_GATE_FRACTION, 1e-5)
-    hypotheses = []
+    hypotheses: list[dict[str, Any]] = []
     for initial_rotation in _initial_rotations(reference_axes, moving_axes):
         initial_translation = reference_center - initial_rotation @ moving_center
         rotation, translation = _refine(reference, moving, initial_rotation, initial_translation, gate)
@@ -259,7 +262,7 @@ def propose_pairwise_alignment(reference_points, moving_points) -> dict:
     hypotheses.sort(key=lambda item: item["score"], reverse=True)
     best = hypotheses[0]
     second = hypotheses[1] if len(hypotheses) > 1 else None
-    if best["overlap"] < MIN_ACCEPTED_OVERLAP_FRACTION:
+    if best["overlap"] < min_overlap:
         return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "matrix": None,
                 "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
                 "scale_applied": False, "confidence": 0.0}
@@ -295,3 +298,146 @@ def propose_pairwise_alignment(reference_points, moving_points) -> dict:
             "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
             "scale_applied": False, "confidence": confidence,
             "confidence_kind": "heuristic_not_metrology"}
+
+
+def optimize_pose_graph(
+    initial_poses: list[np.ndarray | list[list[float]]],
+    relative_edges: list[dict[str, Any]],
+    robust_loss: str = "cauchy",
+    max_nfev: int = 100,
+) -> dict[str, Any]:
+    """Globally optimize multi-scan relative poses using non-linear least squares.
+
+    Minimizes loop closure drift across SE(3) relative pose constraints.
+    Anchor view (index 0) remains fixed at its initial coordinate frame.
+    """
+    def rigid_matrix(value) -> np.ndarray:
+        try:
+            matrix = np.asarray(value, dtype=np.float64)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("INVALID_POSE_GRAPH_INPUT") from exc
+        if (matrix.shape != (4, 4) or not np.isfinite(matrix).all()
+                or not np.allclose(matrix[:3, :3].T @ matrix[:3, :3], np.eye(3), atol=1e-5, rtol=0)
+                or not np.isclose(np.linalg.det(matrix[:3, :3]), 1.0, atol=1e-5, rtol=0)
+                or not np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-8, rtol=0)):
+            raise ValueError("INVALID_POSE_GRAPH_INPUT")
+        return matrix
+
+    try:
+        poses_np = [rigid_matrix(pose) for pose in initial_poses]
+        normalized_edges = []
+        for edge in relative_edges:
+            source, target = edge["from_idx"], edge["to_idx"]
+            weight = float(edge.get("weight", edge.get("confidence", 1.0)))
+            if (isinstance(source, bool) or isinstance(target, bool)
+                    or not isinstance(source, (int, np.integer))
+                    or not isinstance(target, (int, np.integer))
+                    or not 0 <= source < len(poses_np) or not 0 <= target < len(poses_np)
+                    or source == target or not math.isfinite(weight)):
+                raise ValueError("INVALID_POSE_GRAPH_INPUT")
+            normalized_edges.append({
+                "from_idx": int(source), "to_idx": int(target),
+                "relative_matrix": rigid_matrix(edge["relative_matrix"]), "weight": weight,
+            })
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        if str(exc) == "INVALID_POSE_GRAPH_INPUT":
+            raise
+        raise ValueError("INVALID_POSE_GRAPH_INPUT") from exc
+
+    n_views = len(poses_np)
+    if not n_views:
+        raise ValueError("INVALID_POSE_GRAPH_INPUT")
+    relative_edges = normalized_edges
+    if n_views == 1 or not relative_edges:
+        poses_out = [pose.tolist() for pose in poses_np]
+        return {
+            "status": "UNCHANGED",
+            "optimized_poses": poses_out,
+            "iterations": 0,
+            "initial_rms_mm": 0.0,
+            "final_rms_mm": 0.0,
+            "drift_reduction_mm": 0.0,
+        }
+    x0 = []
+    for k in range(1, n_views):
+        r_mat = poses_np[k][:3, :3]
+        t_vec = poses_np[k][:3, 3]
+        rotvec = Rotation.from_matrix(r_mat).as_rotvec()
+        x0.extend(rotvec.tolist())
+        x0.extend(t_vec.tolist())
+    x0_arr = np.asarray(x0, dtype=np.float64)
+
+    def _state_to_poses(x: np.ndarray) -> list[np.ndarray]:
+        res = [poses_np[0].copy()]
+        for k in range(1, n_views):
+            base = (k - 1) * 6
+            r = Rotation.from_rotvec(x[base : base + 3]).as_matrix()
+            t = x[base + 3 : base + 6]
+            mat = np.eye(4, dtype=np.float64)
+            mat[:3, :3] = r
+            mat[:3, 3] = t
+            res.append(mat)
+        return res
+
+    def _residuals(x: np.ndarray) -> np.ndarray:
+        current_poses = _state_to_poses(x)
+        res_list = []
+        for edge in relative_edges:
+            i = int(edge["from_idx"])
+            j = int(edge["to_idx"])
+            t_rel_target = np.asarray(edge["relative_matrix"], dtype=np.float64)
+            w = float(edge.get("weight", edge.get("confidence", 1.0)))
+            w = max(0.01, min(10.0, w))
+            w_sqrt = math.sqrt(w)
+
+            p_i = current_poses[i]
+            p_j = current_poses[j]
+
+            r_i = p_i[:3, :3]
+            t_i = p_i[:3, 3]
+            r_j = p_j[:3, :3]
+            t_j = p_j[:3, 3]
+
+            r_model_rel = r_i.T @ r_j
+            t_model_rel = r_i.T @ (t_j - t_i)
+
+            r_target = t_rel_target[:3, :3]
+            t_target = t_rel_target[:3, 3]
+
+            r_diff = r_target.T @ r_model_rel
+            rot_err = Rotation.from_matrix(r_diff).as_rotvec()
+            trans_err = t_model_rel - t_target
+
+            res_vec = np.concatenate([rot_err * 50.0, trans_err]) * w_sqrt
+            res_list.append(res_vec)
+
+        return np.concatenate(res_list) if res_list else np.zeros(1)
+
+    init_res = _residuals(x0_arr)
+    init_rms = float(np.sqrt(np.mean(init_res**2))) if len(init_res) else 0.0
+
+    opt = least_squares(
+        _residuals,
+        x0_arr,
+        loss=robust_loss,
+        f_scale=1.0,
+        max_nfev=max_nfev,
+    )
+
+    final_res = _residuals(opt.x)
+    final_rms = float(np.sqrt(np.mean(final_res**2))) if len(final_res) else 0.0
+    final_poses = _state_to_poses(opt.x)
+
+    drift_reduction = max(0.0, init_rms - final_rms)
+
+    return {
+        "status": "OPTIMIZED" if opt.success else "PARTIAL",
+        "optimized_poses": [p.tolist() for p in final_poses],
+        "iterations": int(opt.nfev),
+        "initial_rms_mm": init_rms,
+        "final_rms_mm": final_rms,
+        "drift_reduction_mm": drift_reduction,
+        "edge_count": len(relative_edges),
+        "acceleration": "CPU",
+        "device": "cpu",
+    }

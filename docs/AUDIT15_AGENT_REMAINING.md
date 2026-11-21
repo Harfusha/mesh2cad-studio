@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Audit 15: safe kNN snapshots, output limits and adaptive tiling
 
+> **Archivní auditní snímek.** Jeho next-agent checklist nepoužívej bez nové kontroly. Aktuální otevřené položky a priority jsou v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md); důkazy níže zůstávají historické.
+
 **Newest continuation:** [AUDIT16_AGENT_REMAINING.md](./AUDIT16_AGENT_REMAINING.md) hardens clean-SHA Windows CI evidence, creates a traceable Actions blocker and moves kNN resource refusal ahead of expensive index validation. Read audit 16 before continuing.
 
 

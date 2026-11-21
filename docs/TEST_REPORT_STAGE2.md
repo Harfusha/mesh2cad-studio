@@ -1,5 +1,7 @@
 # Test report — Scan2CAD recovery stage 2, 2026-11-06
 
+> **Historický stage snapshot.** Čísla platí jen pro uvedené Linux/Python běhy, ne pro aktuální checkout ani release. Aktuální stav: [release evidence](RELEASE_EVIDENCE.md), [jednotný plán](SCAN2CAD_COMPLETION_PLAN.md).
+
 **Platforma:** Linux, Python 3.13.5; FastAPI, SQLite, NumPy/SciPy, CadQuery/OCP, Chromium/Playwright HTTP bridge. Ne Windows. Výsledek je zdrojově otestovaný prototyp, nikoli V1.0.
 
 ## Hotové testovací běhy

@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Audit 16: fail-closed local CI evidence and early kNN resource checks
 
+> **Archivní auditní snímek.** Jeho next-agent checklist nepoužívej bez nové kontroly. Aktuální otevřené položky a priority jsou v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md); důkazy níže zůstávají historické.
+
 **Follow-up:** [AUDIT17_AGENT_REMAINING.md](./AUDIT17_AGENT_REMAINING.md) prevents zero-area/edge-on projected faces from being treated as certain photo evidence and bounds unused-vertex payloads before allocation. Review audit 17 before assigning new work.
 
 

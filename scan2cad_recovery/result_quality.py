@@ -3,8 +3,21 @@
 from __future__ import annotations
 
 import math
+from typing import Any, Literal, Mapping, TypedDict, cast
 
-from .contracts import ReconstructionAssessment
+from .contracts import ReconstructionAssessment, ReconstructionAssessmentPayload
+
+
+class ReconstructionQuality(TypedDict):
+    status: Literal["SUCCESS", "OPEN_SURFACE", "INVALID_GEOMETRY"]
+    validation_status: Literal["VALID", "INVALID", "INSUFFICIENT_DATA", "REVIEW_REQUIRED"]
+    reason: str
+
+
+class SourceValidationSummary(TypedDict):
+    status: Literal["OPEN_SURFACE", "INVALID_GEOMETRY"]
+    validation_status: str | None
+    reason: str
 
 
 def classify_reconstruction_result(
@@ -13,14 +26,14 @@ def classify_reconstruction_result(
     *,
     solid_count: int,
     volume_mm3: float | None,
-) -> dict[str, str]:
+) -> ReconstructionQuality:
     """Separate a transferable STEP file from geometry fit for solid use."""
     if not isinstance(solid_status, str) or (
         step_roundtrip is not None and not isinstance(step_roundtrip, bool)
     ):
         raise ValueError("INVALID_RECONSTRUCTION_RESULT_STATE")
 
-    def invalid(reason: str) -> dict[str, str]:
+    def invalid(reason: str) -> ReconstructionQuality:
         return {"status": "INVALID_GEOMETRY", "validation_status": "INVALID", "reason": reason}
 
     if step_roundtrip is False:
@@ -56,13 +69,15 @@ def classify_reconstruction_result(
     return {"status": "SUCCESS", "validation_status": "VALID", "reason": "VALID_BREP"}
 
 
-def source_validation_summary(result: dict) -> dict[str, str | None] | None:
+def source_validation_summary(
+    result: Mapping[str, Any],
+) -> SourceValidationSummary | None:
     """Keep an invalid source result visible when the API offers a review-only surface fallback."""
     status = result.get("status")
-    if status not in {"OPEN_SURFACE", "INVALID_GEOMETRY"}:
+    if status not in ("OPEN_SURFACE", "INVALID_GEOMETRY"):
         return None
     return {
-        "status": status,
+        "status": cast(Literal["OPEN_SURFACE", "INVALID_GEOMETRY"], status),
         "validation_status": result.get("validation_status"),
         "reason": result.get("validation_reason") or result.get("reason_code") or status,
     }
@@ -79,7 +94,7 @@ def build_reconstruction_assessment(
     candidate_id: str,
     candidate_sha256: str,
     validation_status: str | None = None,
-) -> dict:
+) -> ReconstructionAssessmentPayload:
     """Build the shared, hash-bound geometry and approval record for a candidate."""
     quality = classify_reconstruction_result(
         solid_status,
@@ -87,18 +102,36 @@ def build_reconstruction_assessment(
         solid_count=solid_count,
         volume_mm3=volume_mm3,
     )
+    normalized_validation: Literal[
+        "VALID", "INVALID", "INSUFFICIENT_DATA", "REVIEW_REQUIRED"
+    ]
     if quality["status"] == "SUCCESS":
-        geometry_status = "VALID_BREP"
-        artifact_kind = "BREP_SOLID"
-        normalized_validation = validation_status if validation_status in {
-            "VALID", "INVALID", "INSUFFICIENT_DATA", "REVIEW_REQUIRED"
-        } else quality["validation_status"]
+        geometry_status: Literal[
+            "VALID_BREP", "OPEN_SURFACE", "INSUFFICIENT_DATA", "AMBIGUOUS", "FAILED", "REVIEW_REQUIRED"
+        ] = "VALID_BREP"
+        artifact_kind: Literal[
+            "RAW_SCAN", "ALIGNED_OBSERVATIONS", "MESH_PREVIEW", "OPEN_SURFACE_STEP",
+            "CLOSED_TESSELLATED_STEP", "BREP_SOLID", "PARAMETRIC_CAD"
+        ] = "BREP_SOLID"
+        normalized_validation = (
+            cast(
+                Literal["VALID", "INVALID", "INSUFFICIENT_DATA", "REVIEW_REQUIRED"],
+                validation_status,
+            )
+            if validation_status in {"VALID", "INVALID", "INSUFFICIENT_DATA", "REVIEW_REQUIRED"}
+            else quality["validation_status"]
+        )
     elif quality["status"] == "OPEN_SURFACE":
         geometry_status = "OPEN_SURFACE"
         artifact_kind = "OPEN_SURFACE_STEP"
-        normalized_validation = validation_status if validation_status in {
-            "INVALID", "INSUFFICIENT_DATA", "REVIEW_REQUIRED"
-        } else "REVIEW_REQUIRED"
+        normalized_validation = (
+            cast(
+                Literal["INVALID", "INSUFFICIENT_DATA", "REVIEW_REQUIRED"],
+                validation_status,
+            )
+            if validation_status in {"INVALID", "INSUFFICIENT_DATA", "REVIEW_REQUIRED"}
+            else "REVIEW_REQUIRED"
+        )
     else:
         geometry_status = "FAILED"
         artifact_kind = "MESH_PREVIEW"
@@ -114,7 +147,8 @@ def build_reconstruction_assessment(
         geometry_status=geometry_status,
         validation_status=normalized_validation,
         solid_count=solid_count if type(solid_count) is int and solid_count >= 0 else 0,
-        volume_mm3=(volume_mm3 if type(volume_mm3) in (int, float)
+        volume_mm3=(volume_mm3 if isinstance(volume_mm3, (int, float))
+                    and not isinstance(volume_mm3, bool)
                     and math.isfinite(volume_mm3) and volume_mm3 >= 0 else None),
         source_asset_id=source_asset_id,
         source_sha256=source_sha256,
@@ -122,18 +156,18 @@ def build_reconstruction_assessment(
         candidate_sha256=candidate_sha256,
         user_confirmed=False,
     )
-    return assessment.model_dump()
+    return cast(ReconstructionAssessmentPayload, assessment.model_dump())
 
 
 def build_reconstruction_assessment_from_validation(
-    validation: dict,
+    validation: Mapping[str, Any],
     *,
     source_asset_id: str,
     source_sha256: str,
     candidate_id: str,
     candidate_sha256: str,
     reported_surface: bool = False,
-) -> dict:
+) -> ReconstructionAssessmentPayload:
     """Normalize validator output before making the shared candidate assessment."""
     if not isinstance(validation, dict):
         raise ValueError("INVALID_CANDIDATE_VALIDATION")
@@ -163,6 +197,13 @@ def build_reconstruction_assessment_from_validation(
     raw_volume = validation.get("volume_mm3")
     volume_mm3 = raw_volume if type(raw_volume) in (int, float) else None
     validation_status = validation.get("validation_status")
+    section_validation = validation.get("section_validation")
+    if isinstance(section_validation, dict):
+        section_status = section_validation.get("status")
+        if section_status == "INVALID":
+            validation_status = "INVALID"
+        elif section_status == "NOT_ASSESSED":
+            validation_status = "REVIEW_REQUIRED"
     if solid_status == "OPEN_SURFACE" and validation_status not in {
         "INVALID", "INSUFFICIENT_DATA", "REVIEW_REQUIRED"
     }:
@@ -183,11 +224,14 @@ def build_reconstruction_assessment_from_validation(
     )
 
 
-def confirm_reconstruction_assessment(assessment: dict) -> dict:
+def confirm_reconstruction_assessment(
+    assessment: Mapping[str, Any],
+) -> ReconstructionAssessmentPayload:
     """Apply user confirmation only when the strict geometry contract allows it."""
     if not isinstance(assessment, dict):
         raise ValueError("INVALID_RECONSTRUCTION_ASSESSMENT")
-    return ReconstructionAssessment.model_validate({
+    confirmed = ReconstructionAssessment.model_validate({
         **assessment,
         "user_confirmed": True,
-    }).model_dump()
+    })
+    return cast(ReconstructionAssessmentPayload, confirmed.model_dump())

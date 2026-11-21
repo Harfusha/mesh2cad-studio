@@ -1,5 +1,7 @@
 # Scan2CAD Studio — audit 5 handoff for next development agent
 
+> **Archivní auditní snímek.** Jeho next-agent checklist nepoužívej bez nové kontroly. Aktuální otevřené položky a priority jsou v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md); důkazy níže zůstávají historické.
+
 **Updated:** 2026-11-15. **Baseline:** `66fb79c565b413bc11f8559dea1144646a9fa6ba`.
 This document describes work **remaining after direct commits to `master`**, not a claim of a complete implementation or a passed build. Always inspect the actual latest HEAD and commit diffs before acting.
 

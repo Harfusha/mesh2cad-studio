@@ -1,6 +1,9 @@
 """Unit tests for Local AI Model Manager and CAD IR generation (§32)."""
 from __future__ import annotations
 import pytest
+import base64
+import json
+from contextlib import nullcontext
 from scan2cad_recovery.model_manager import (
     ModelRegistry,
     ModelEntry,
@@ -10,13 +13,111 @@ from scan2cad_recovery.model_manager import (
     CadIrGenerator,
     RepairLoop,
 )
+from scan2cad_recovery import model_manager
+from scan2cad_recovery.gpu_scheduler import GPUScheduler
 pytestmark = pytest.mark.gpu
+
+
+def test_vision_query_sends_image_to_registered_ollama_model(monkeypatch):
+    reg = ModelRegistry()
+    requests = []
+    monkeypatch.setattr(reg, "probe_ollama", lambda: {"online": True})
+    monkeypatch.setattr(reg, "list_installed_ollama_models", lambda: ["qwen3.5:9b"])
+    monkeypatch.setattr(reg, "get_ollama_model_digest", lambda _: "actual-model-digest")
+    monkeypatch.setattr(GPUScheduler, "lease_vram", lambda *args, **kwargs: nullcontext("cpu"))
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self, *_):
+            return json.dumps({"response": '{"threads":["M10"]}'}).encode()
+
+    def fake_urlopen(request, **_):
+        requests.append(request)
+        return Response()
+
+    monkeypatch.setattr(model_manager.urllib.request, "urlopen", fake_urlopen)
+    image = b"real-image-bytes"
+
+    result = reg.query_vision_with_metadata(
+        image, "Read mechanical markings", model_id="qwen3.5-9b-smart-local"
+    )
+
+    assert result["response"] == '{"threads":["M10"]}'
+    assert result["model_digest"] == "actual-model-digest"
+    payload = json.loads(requests[0].data)
+    assert payload["model"] == "qwen3.5:9b"
+    assert payload["images"] == [base64.b64encode(image).decode("ascii")]
+
+
+def test_vision_query_rejects_text_only_models_without_fallback(monkeypatch):
+    reg = ModelRegistry()
+    monkeypatch.setattr(reg, "probe_ollama", lambda: pytest.fail("runtime must not be called"))
+
+    result = reg.query_vision_with_metadata(
+        b"image", "Read markings", model_id="qwen2.5-coder-7b-local"
+    )
+
+    assert result["response"] == ""
+    assert result["error"] == "MODEL_LACKS_VISION"
+    assert result["fallback_used"] is False
+
+
+def test_vision_query_rejects_registered_model_digest_mismatch(monkeypatch):
+    reg = ModelRegistry()
+    reg.models["qwen3.5-9b-smart-local"].sha256 = "e" * 64
+    monkeypatch.setattr(reg, "probe_ollama", lambda: {"online": True})
+    monkeypatch.setattr(reg, "list_installed_ollama_models", lambda: ["qwen3.5:9b"])
+    monkeypatch.setattr(reg, "get_ollama_model_digest", lambda _: "a" * 64)
+    monkeypatch.setattr(
+        model_manager.urllib.request, "urlopen",
+        lambda *args, **kwargs: pytest.fail("mismatched model must not run"),
+    )
+
+    result = reg.query_vision_with_metadata(
+        b"image", "Read markings", model_id="qwen3.5-9b-smart-local"
+    )
+
+    assert result["error"] == "MODEL_DIGEST_MISMATCH"
+    assert result["identity_verified"] is False
+    assert result["fallback_used"] is False
+
+
+def test_ollama_digest_comes_from_installed_model_tags(monkeypatch):
+    reg = ModelRegistry()
+    calls = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            return json.dumps({"models": [{"name": "minicpm-v:8b", "digest": "sha256:abc123"}]}).encode()
+
+    def fake_urlopen(request, **_):
+        calls.append(request.full_url)
+        return Response()
+
+    monkeypatch.setattr(model_manager.urllib.request, "urlopen", fake_urlopen)
+
+    assert reg.get_ollama_model_digest("minicpm-v:8b") == "abc123"
+    assert calls == ["http://127.0.0.1:11434/api/tags"]
 
 
 def test_model_registry_defaults():
     reg = ModelRegistry()
     assert "qwen2.5-coder-7b-local" in reg.models
     assert "deterministic-rule-engine" in reg.models
+    vision = reg.models["minicpm-v-8b-vision-local"]
+    assert vision.model_path == "minicpm-v:8b"
+    assert "VISION" in vision.capabilities
     model = reg.get_verified_model()
     assert model.verified is True
     assert model.context_size >= 8192
@@ -463,6 +564,61 @@ def test_t3_09_llamacpp_actual_benchmark(monkeypatch):
     bench_rule = reg.benchmark_model("deterministic-rule-engine")
     assert bench_rule["measured"] is False
     assert bench_rule["error_kind"] == "NON_LLM_RUNTIME"
+
+
+@pytest.mark.parametrize(("backend", "expected_num_gpu"), [("cpu", 0), ("cuda", -1)])
+def test_ollama_respects_gpu_admission(monkeypatch, backend, expected_num_gpu):
+    import json
+    import urllib.request
+    from contextlib import contextmanager
+    from scan2cad_recovery.gpu_scheduler import GPUScheduler
+    from scan2cad_recovery.model_manager import ModelRegistry
+
+    @contextmanager
+    def admission_lease(required_vram_mb=1024):
+        yield backend
+
+    monkeypatch.setattr(GPUScheduler, "lease_vram", classmethod(lambda cls, required_vram_mb=1024: admission_lease()))
+    monkeypatch.setattr(ModelRegistry, "probe_ollama", lambda self, *args, **kwargs: {"online": True})
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return b'{"response":"ok"}'
+
+    captured = {}
+    def mock_urlopen(req, *args, **kwargs):
+        captured.update(json.loads(req.data))
+        return Response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", mock_urlopen)
+    result = ModelRegistry().query_llm_with_metadata("prompt", model_id="qwen2.5-coder:7b")
+
+    assert result["response"] == "ok"
+    assert captured["options"]["num_gpu"] == expected_num_gpu
+
+
+def test_llama_server_skips_request_when_gpu_admission_denied(monkeypatch):
+    import urllib.request
+    from contextlib import contextmanager
+    from scan2cad_recovery.gpu_scheduler import GPUScheduler
+    from scan2cad_recovery.model_manager import LlamaServerLifecycle
+
+    @contextmanager
+    def cpu_lease(required_vram_mb=1024):
+        yield "cpu"
+
+    monkeypatch.setattr(GPUScheduler, "lease_vram", classmethod(lambda cls, required_vram_mb=1024: cpu_lease()))
+    monkeypatch.setattr("scan2cad_recovery.model_manager.cuda_is_usable", lambda: True)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("request must be skipped")))
+
+    server = object.__new__(LlamaServerLifecycle)
+    server.host = "127.0.0.1"
+    server.port = 8080
+    assert server.query_completion("prompt") == ""
 
 
 

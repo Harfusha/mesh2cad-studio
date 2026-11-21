@@ -1,0 +1,155 @@
+"""Tests for global multi-scan pose graph optimization (PGO)."""
+from __future__ import annotations
+
+import math
+import numpy as np
+import pytest
+from scipy.spatial.transform import Rotation
+
+from scan2cad_recovery.multiscan_registration import optimize_pose_graph
+
+pytestmark = pytest.mark.unit
+
+
+def _make_pose(rot_deg: list[float], trans: list[float]) -> np.ndarray:
+    mat = np.eye(4, dtype=np.float64)
+    r = Rotation.from_euler("xyz", rot_deg, degrees=True).as_matrix()
+    mat[:3, :3] = r
+    mat[:3, 3] = trans
+    return mat
+
+
+def _rel_transform(p_from: np.ndarray, p_to: np.ndarray) -> np.ndarray:
+    """T_ij such that p_in_i = T_ij @ p_in_j."""
+    r_i = p_from[:3, :3]
+    t_i = p_from[:3, 3]
+    r_j = p_to[:3, :3]
+    t_j = p_to[:3, 3]
+    rel = np.eye(4, dtype=np.float64)
+    rel[:3, :3] = r_i.T @ r_j
+    rel[:3, 3] = r_i.T @ (t_j - t_i)
+    return rel
+
+
+def test_pgo_unchanged_on_single_or_empty():
+    p0 = np.eye(4)
+    res = optimize_pose_graph([p0], [])
+    assert res["status"] == "UNCHANGED"
+    assert len(res["optimized_poses"]) == 1
+
+
+def test_pgo_rejects_invalid_pose_even_when_no_optimization_is_needed():
+    invalid = np.eye(4)
+    invalid[0, 3] = np.nan
+
+    with pytest.raises(ValueError, match="INVALID_POSE_GRAPH_INPUT"):
+        optimize_pose_graph([invalid], [])
+
+
+def test_pgo_rejects_edges_outside_the_pose_graph():
+    p0 = np.eye(4)
+    p1 = _make_pose([0, 0, 0], [1, 0, 0])
+
+    with pytest.raises(ValueError, match="INVALID_POSE_GRAPH_INPUT"):
+        optimize_pose_graph([p0, p1], [{
+            "from_idx": 0, "to_idx": 2, "relative_matrix": np.eye(4),
+        }])
+
+
+def test_pgo_reports_cpu_when_cuda_is_available_but_solver_is_cpu(monkeypatch):
+    import scan2cad_recovery.multiscan_registration as registration
+
+    monkeypatch.setattr(registration, "cuda_is_usable", lambda: True)
+    p0 = _make_pose([0, 0, 0], [0, 0, 0])
+    p1 = _make_pose([0, 0, 10], [10, 0, 0])
+    result = optimize_pose_graph([p0, p1], [{
+        "from_idx": 0, "to_idx": 1, "relative_matrix": _rel_transform(p0, p1),
+    }])
+
+    assert result["acceleration"] == "CPU"
+    assert result["device"] == "cpu"
+
+
+def test_pgo_exact_triangle_consistency():
+    # 3 poses at 0, 100mm, 200mm
+    p0 = _make_pose([0, 0, 0], [0, 0, 0])
+    p1 = _make_pose([0, 0, 15], [50, 0, 0])
+    p2 = _make_pose([0, 0, 30], [100, 20, 0])
+
+    edges = [
+        {"from_idx": 0, "to_idx": 1, "relative_matrix": _rel_transform(p0, p1), "weight": 1.0},
+        {"from_idx": 1, "to_idx": 2, "relative_matrix": _rel_transform(p1, p2), "weight": 1.0},
+        {"from_idx": 0, "to_idx": 2, "relative_matrix": _rel_transform(p0, p2), "weight": 1.0},
+    ]
+
+    res = optimize_pose_graph([p0, p1, p2], edges)
+    assert res["status"] == "OPTIMIZED"
+    assert res["final_rms_mm"] < 1e-4
+    opt_p2 = np.asarray(res["optimized_poses"][2])
+    np.testing.assert_allclose(opt_p2, p2, atol=1e-3)
+
+
+def test_pgo_loop_closure_drift_relaxation():
+    # 4 views arranged roughly around an object at 90 deg intervals
+    # Ground truth
+    gt = [
+        _make_pose([0, 0, 0], [0, 0, 0]),
+        _make_pose([0, 0, 90], [100, 0, 0]),
+        _make_pose([0, 0, 180], [100, 100, 0]),
+        _make_pose([0, 0, 270], [0, 100, 0]),
+    ]
+
+    # Relative measurements with small drift on chain (e.g. 0.5 mm error per step)
+    rel_01 = _rel_transform(gt[0], gt[1])
+    rel_12 = _rel_transform(gt[1], gt[2])
+    rel_23 = _rel_transform(gt[2], gt[3])
+    rel_03 = _rel_transform(gt[0], gt[3])  # Loop closure edge!
+
+    # Create initial noisy chained poses
+    noisy_p1 = gt[1].copy()
+    noisy_p1[:3, 3] += [0.3, 0.2, 0.0]
+    noisy_p2 = gt[2].copy()
+    noisy_p2[:3, 3] += [0.8, 0.5, 0.0]
+    noisy_p3 = gt[3].copy()
+    noisy_p3[:3, 3] += [1.5, 1.0, 0.0]  # Cumulative drift 1.8mm
+
+    initial_poses = [gt[0], noisy_p1, noisy_p2, noisy_p3]
+    edges = [
+        {"from_idx": 0, "to_idx": 1, "relative_matrix": rel_01, "weight": 1.0},
+        {"from_idx": 1, "to_idx": 2, "relative_matrix": rel_12, "weight": 1.0},
+        {"from_idx": 2, "to_idx": 3, "relative_matrix": rel_23, "weight": 1.0},
+        {"from_idx": 0, "to_idx": 3, "relative_matrix": rel_03, "weight": 2.0},  # strong loop closure
+    ]
+
+    res = optimize_pose_graph(initial_poses, edges)
+    assert res["status"] == "OPTIMIZED"
+    assert res["final_rms_mm"] < res["initial_rms_mm"]
+    assert res["drift_reduction_mm"] > 0.5
+
+    # Check that pose 3 is pulled much closer to ground truth
+    opt_p3 = np.asarray(res["optimized_poses"][3])
+    drift_before = np.linalg.norm(noisy_p3[:3, 3] - gt[3][:3, 3])
+    drift_after = np.linalg.norm(opt_p3[:3, 3] - gt[3][:3, 3])
+    assert drift_after < drift_before * 0.3
+
+
+def test_pgo_robust_against_outlier_edge():
+    p0 = _make_pose([0, 0, 0], [0, 0, 0])
+    p1 = _make_pose([0, 0, 0], [10, 0, 0])
+    p2 = _make_pose([0, 0, 0], [20, 0, 0])
+
+    true_01 = _rel_transform(p0, p1)
+    true_12 = _rel_transform(p1, p2)
+    bad_02 = _rel_transform(p0, p2)
+    bad_02[:3, 3] += [50.0, 50.0, 0.0]  # Gross 70mm outlier
+
+    edges = [
+        {"from_idx": 0, "to_idx": 1, "relative_matrix": true_01, "weight": 2.0},
+        {"from_idx": 1, "to_idx": 2, "relative_matrix": true_12, "weight": 2.0},
+        {"from_idx": 0, "to_idx": 2, "relative_matrix": bad_02, "weight": 0.5},
+    ]
+
+    res = optimize_pose_graph([p0, p1, p2], edges, robust_loss="cauchy")
+    opt_p1 = np.asarray(res["optimized_poses"][1])
+    # The inlier edge (0->1) should not be dragged 50mm away
+    np.testing.assert_allclose(opt_p1[:3, 3], p1[:3, 3], atol=1.0)

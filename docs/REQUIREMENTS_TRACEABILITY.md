@@ -1,10 +1,12 @@
 # Scan2CAD Studio — Trasovací matice požadavků (Requirements Traceability Matrix)
 
-**Autoritativní dokumenty:** `docs/MASTER_SPEC_v10_UNCHANGED.md` (Specifikace v10.0), `docs/IMPLEMENTATION_PLAN_UNCHANGED.md` (Plán W1–W8)  
+> **Historická matice z 7. 11. 2026.** Její původní statusy a starší release snapshot nejsou aktuální zdroj pravdy. Použij [novější S2C auditní trasovatelnost](SCAN2CAD_AUDIT_TRACEABILITY.md) a [jednotný plán dokončení](SCAN2CAD_COMPLETION_PLAN.md).
+
+**Požadavkový zdroj:** `docs/MASTER_SPEC_v10_UNCHANGED.md` (Specifikace v10.0). Plán W1–W8 je archivní; aktuální priority určuje `docs/SCAN2CAD_COMPLETION_PLAN.md`.
 **Datum:** 7. listopadu 2026  
 **Historický snapshot (2026-11-07):** Původní matice tvrdila dokončení všech softwarových, distribučních, AI a fyzických položek (250 testů PASS, 15/15 fyzických skenů, `RELEASED`). Tato čísla nejsou aktuální acceptance důkaz a stavové štítky v tabulce níže je nutné znovu ověřit proti současnému kódu a testům.
 
-**Aktuální ověřený release stav (2026-11-16):** `NOT_RELEASED`; nezávisle ověřená fyzická akceptace `0/15`, GATE 2 `PACKAGED_UNVERIFIED`. Hash-bound clean-install a offline receipts nyní hlásí `FAIL`; viz aktuální preflight a přepis v [`docs/RELEASE_EVIDENCE.md`](RELEASE_EVIDENCE.md). Tato historická matice zatím nepokrývá požadavky S2C-001–139 z detailního uživatelského plánu.
+**Release stav ve snapshotu (2026-11-16):** `NOT_RELEASED`; nezávisle ověřená fyzická akceptace `0/15`, GATE 2 `PACKAGED_UNVERIFIED`. Tehdejší hash-bound clean-install a offline receipts hlásily `FAIL`; aktuální stav ověř v [`docs/RELEASE_EVIDENCE.md`](RELEASE_EVIDENCE.md). Tato historická matice nepokrývá úplně požadavky S2C-001–139.
 
 ---
 
@@ -52,4 +54,4 @@
 > [!IMPORTANT]
 > **Release Gate G6 zůstává BLOCKED / NOT_RELEASED:**
 > 1. Nezávislá fyzická metrologie 15 reálných dílů s kalibrovanými CMM protokoly nebyla dodána (stav 0/15).
-> 2. Pro kompletní podrobnou trasovatelnost všech požadavků S2C-001–139 a Audit2 S2C-201–230 viz autoritativní dokument [`docs/SCAN2CAD_AUDIT_TRACEABILITY.md`](SCAN2CAD_AUDIT_TRACEABILITY.md) a aktivní plán `.local-ai-hub/plans/plan_scan2cad-completion-2026-11.plan.json`.
+> 2. Pro detailní trasovatelnost viz [`docs/SCAN2CAD_AUDIT_TRACEABILITY.md`](SCAN2CAD_AUDIT_TRACEABILITY.md); pro aktuální pořadí práce viz [`docs/SCAN2CAD_COMPLETION_PLAN.md`](SCAN2CAD_COMPLETION_PLAN.md). Hub plán `.local-ai-hub/plans/plan_scan2cad-completion-2026-11.plan.json` je nevalidní a nelze ho použít jako aktuální backlog.

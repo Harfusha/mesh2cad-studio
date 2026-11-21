@@ -23,8 +23,13 @@ def file_sha256(path: Path) -> bytes:
 
 
 def stage_scan_file(source: Path, destination: Path) -> int:
-    if not source.is_file() or source.is_symlink():
+    from .path_policy import _is_symlink_or_junction
+
+    if not source.is_file() or _is_symlink_or_junction(source):
         raise ScanError('INVALID_SCAN_FILE_OR_SIZE')
+    for parent in getattr(source, "parents", ()):
+        if _is_symlink_or_junction(parent):
+            raise ScanError('SYMLINK_PATH_FORBIDDEN')
     if source.stat().st_size > MAX_BYTES:
         raise ScanError('FILE_SIZE_LIMIT')
     size = 0
@@ -79,8 +84,18 @@ def _sample_binary_stl(path: Path, *, with_face_indices: bool = False):
         vertices = np.asarray(mesh[start:stop]['vertices'], dtype=np.float64)
         if not np.isfinite(vertices).all():
             raise ScanError('INVALID_TRIANGLES')
+        normals = np.asarray(mesh[start:stop]['normal'], dtype=np.float64)
+        if not np.isfinite(normals).all():
+            raise ScanError('INVALID_NORMALS')
         cross = np.cross(vertices[:, 1] - vertices[:, 0], vertices[:, 2] - vertices[:, 0])
-        areas[start:stop] = np.linalg.norm(cross, axis=1) * 0.5
+        computed_areas = np.linalg.norm(cross, axis=1) * 0.5
+        norm_len = np.linalg.norm(normals, axis=1)
+        nonzero_mask = (norm_len > 1e-6) & (computed_areas > 1e-9)
+        if np.any(nonzero_mask):
+            dots = np.sum(normals[nonzero_mask] * cross[nonzero_mask], axis=1)
+            if np.any(dots < -1e-6):
+                raise ScanError('INCONSISTENT_NORMALS')
+        areas[start:stop] = computed_areas
 
     total_area = float(areas.sum(dtype=np.float64))
     if not np.isfinite(total_area) or total_area <= 0:
@@ -150,10 +165,20 @@ TYPE_MAP = {
 
 def read_ply_with_metadata(path: Path, *, apply_origin_offset: bool = False) -> tuple[np.ndarray, dict]:
     """Read ASCII or binary little-endian PLY vertices and metadata (§13)."""
+    from .path_policy import _is_symlink_or_junction
+
+    if not path.is_file() or _is_symlink_or_junction(path):
+        raise ScanError('INVALID_SCAN_FILE_OR_SIZE')
+    for parent in getattr(path, "parents", ()):
+        if _is_symlink_or_junction(parent):
+            raise ScanError('SYMLINK_PATH_FORBIDDEN')
+
     elements: list[dict] = []
     comments_list: list[str] = []
     origin_offset: np.ndarray | None = None
     file_size = path.stat().st_size
+    if file_size > MAX_BYTES:
+        raise ScanError('FILE_SIZE_LIMIT')
     with path.open('rb') as fh:
         if fh.readline() not in (b'ply\n', b'ply\r\n'):
             raise ScanError('NOT_PLY')
@@ -257,13 +282,22 @@ def read_ply_with_metadata(path: Path, *, apply_origin_offset: bool = False) -> 
                     dtype = np.dtype([(prop[-1], TYPE_MAP[prop[1]]) for prop in props])
                 except (KeyError, TypeError) as exc:
                     raise ScanError('INVALID_PLY_VERTEX_PROPERTY') from exc
-                raw = fh.read(dtype.itemsize * element['count'])
-                if len(raw) != dtype.itemsize * element['count']:
+                payload_size = dtype.itemsize * element['count']
+                if payload_size > file_size - fh.tell():
+                    raise ScanError('INVALID_VERTEX')
+                raw = fh.read(payload_size)
+                if len(raw) != payload_size:
                     raise ScanError('INVALID_VERTEX')
                 values = np.frombuffer(raw, dtype=dtype, count=element['count'])
                 points[:] = np.column_stack([values[name] for name in ('x', 'y', 'z')])
                 if not np.isfinite(points).all():
                     raise ScanError('INVALID_VERTEX')
+                if any(n in values.dtype.names for n in ('nx', 'ny', 'nz')):
+                    norm_cols = [values[n] for n in ('nx', 'ny', 'nz') if n in values.dtype.names]
+                    if len(norm_cols) == 3:
+                        norms = np.column_stack(norm_cols)
+                        if not np.isfinite(norms).all():
+                            raise ScanError('INVALID_NORMALS')
                 continue
 
             for _ in range(element['count']):
@@ -289,8 +323,11 @@ def read_ply_with_metadata(path: Path, *, apply_origin_offset: bool = False) -> 
                             if (element['name'] == 'face' and prop[-1] in ('vertex_indices', 'vertex_index')
                                     and count != 3):
                                 raise ScanError('UNSUPPORTED_PLY_POLYGON')
-                            raw = fh.read(count * item_dtype.itemsize)
-                            if len(raw) != count * item_dtype.itemsize:
+                            payload_size = count * item_dtype.itemsize
+                            if payload_size > file_size - fh.tell():
+                                raise ScanError('INVALID_PLY_RECORD')
+                            raw = fh.read(payload_size)
+                            if len(raw) != payload_size:
                                 raise ScanError('INVALID_PLY_RECORD')
                             values = np.frombuffer(raw, dtype=item_dtype, count=count)
                             if element['name'] == 'face' and prop[-1] in ('vertex_indices', 'vertex_index'):
@@ -360,9 +397,34 @@ def read_ply(path: Path, *, apply_origin_offset: bool = False) -> np.ndarray:
     return points
 
 
+def _preflight_ascii_stl(path: Path) -> None:
+    """Reject non-finite ASCII STL vertices before trimesh computes face normals."""
+    try:
+        with path.open("rb") as source:
+            for line in source:
+                if len(line) > 4096:
+                    raise ScanError("STL_LINE_LIMIT")
+                fields = line.split()
+                if not fields or fields[0].lower() != b"vertex":
+                    continue
+                try:
+                    values = [float(value) for value in fields[1:]]
+                except (ValueError, OverflowError) as exc:
+                    raise ScanError("INVALID_VERTEX") from exc
+                if len(values) != 3 or not np.isfinite(values).all():
+                    raise ScanError("INVALID_VERTEX")
+    except OSError as exc:
+        raise ScanError("INVALID_SCAN_FILE_OR_SIZE") from exc
+
+
 def _load_scan(path:Path, kind:str, *, with_face_indices:bool=False):
-    if not path.is_file() or path.is_symlink() or path.stat().st_size>MAX_BYTES:
+    from .path_policy import _is_symlink_or_junction
+
+    if not path.is_file() or _is_symlink_or_junction(path) or path.stat().st_size>MAX_BYTES:
         raise ScanError('INVALID_SCAN_FILE_OR_SIZE')
+    for parent in getattr(path, "parents", ()):
+        if _is_symlink_or_junction(parent):
+            raise ScanError('SYMLINK_PATH_FORBIDDEN')
     chosen = None
     if kind=='ply':p=read_ply(path)
     elif kind in ('obj','stl'):
@@ -376,6 +438,8 @@ def _load_scan(path:Path, kind:str, *, with_face_indices:bool=False):
                 raise ScanError('INVALID_POINT_CLOUD')
             if float(np.max(np.abs(p)))>1e7:raise ScanError('COORDINATE_RANGE_LIMIT')
             return (p, chosen) if with_face_indices else p
+        if kind == "stl":
+            _preflight_ascii_stl(path)
         if kind == "obj":
             _preflight_obj(path)
         import trimesh
@@ -385,12 +449,19 @@ def _load_scan(path:Path, kind:str, *, with_face_indices:bool=False):
                 # OBJ material libraries can reference texture files outside the approved scan path.
                 load_options["skip_materials"] = True
             mesh=trimesh.load(path,**load_options)
-            if not isinstance(mesh,trimesh.Trimesh) or len(mesh.faces)>MAX_TRIANGLES:
+            if not isinstance(mesh,trimesh.Trimesh):
                 raise ScanError('INVALID_OR_OVERSIZED_MESH')
+            vertices=np.asarray(mesh.vertices,dtype=np.float64)
+            if vertices.ndim!=2 or vertices.shape[1:]!=(3,) or not (3<=len(vertices)<=MAX_POINTS):
+                raise ScanError('INVALID_OR_OVERSIZED_MESH')
+            if not np.isfinite(vertices).all():raise ScanError('INVALID_VERTEX')
+            if np.any(np.abs(vertices)>1e7):raise ScanError('COORDINATE_RANGE_LIMIT')
+            if len(mesh.faces)>MAX_TRIANGLES:raise ScanError('INVALID_OR_OVERSIZED_MESH')
             faces=np.asarray(mesh.triangles,dtype=np.float64)
-            areas=np.asarray(mesh.area_faces,dtype=np.float64)
-            if faces.ndim!=3 or faces.shape[1:]!=(3,3) or not np.isfinite(faces).all() or not np.isfinite(areas).all():
+            if faces.ndim!=3 or faces.shape[1:]!=(3,3) or not np.isfinite(faces).all():
                 raise ScanError('INVALID_TRIANGLES')
+            areas=np.asarray(mesh.area_faces,dtype=np.float64)
+            if not np.isfinite(areas).all():raise ScanError('INVALID_TRIANGLES')
             if np.sum(areas)<=0:raise ScanError('DEGENERATE_MESH')
             # [D] Deterministic area-weighted surface samples; never treat
             # nonuniform vertex counts as geometric measurement weights.
@@ -429,6 +500,7 @@ def load_scan_with_face_indices(path:Path, kind:str):
 def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
     """Read source vertex and triangulated face counts for supported PLY layouts."""
     try:
+        file_size = path.stat().st_size
         with path.open("rb") as source:
             if source.readline() not in (b"ply\n", b"ply\r\n"):
                 return None, None
@@ -448,7 +520,10 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
                 if fields[0] == "end_header":
                     break
                 if fields[0] == "element" and len(fields) == 3:
-                    current = {"name": fields[1], "count": int(fields[2]), "properties": []}
+                    count = int(fields[2])
+                    if count < 0 or count > file_size:
+                        return None, None
+                    current = {"name": fields[1], "count": count, "properties": []}
                     elements.append(current)
                 elif fields[0] == "property" and current is not None:
                     if len(fields) == 3:
@@ -463,8 +538,12 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
             vertex_index = next((i for i, item in enumerate(elements) if item["name"] == "vertex"), None)
             face_index = next((i for i, item in enumerate(elements) if item["name"] == "face"), None)
             vertex_count = elements[vertex_index]["count"] if vertex_index is not None else None
+            if vertex_count is not None and not 3 <= vertex_count <= MAX_POINTS:
+                return None, None
             if face_index is None or elements[face_index]["count"] == 0:
                 return vertex_count, 0
+            if elements[face_index]["count"] > MAX_TRIANGLES:
+                return vertex_count, None
             if vertex_index is None or face_index < vertex_index:
                 return vertex_count, None
             face_element = elements[face_index]
@@ -513,6 +592,8 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
                     if face_vertices is None or face_vertices < 3:
                         return vertex_count, None
                     triangles += face_vertices - 2
+                    if triangles > MAX_TRIANGLES:
+                        return vertex_count, None
                 return vertex_count, triangles
 
             for _ in range(vertex_count):
@@ -538,6 +619,8 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
                 if face_vertices is None or face_vertices < 3:
                     return vertex_count, None
                 triangles += face_vertices - 2
+                if triangles > MAX_TRIANGLES:
+                    return vertex_count, None
             return vertex_count, triangles
     except (OSError, ValueError, UnicodeError, OverflowError, KeyError):
         return None, None

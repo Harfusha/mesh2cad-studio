@@ -1,7 +1,12 @@
+import json
+from pathlib import Path
 import numpy as np
 import pytest
 
-from scan2cad_recovery.mesh_sections import compare_mesh_sections
+from scan2cad_recovery.mesh_sections import (
+    compare_mesh_sections,
+    validate_automatic_mesh_sections,
+)
 from scan2cad_recovery.scan_cleaning import validate_mesh_sections
 pytestmark = pytest.mark.unit
 
@@ -35,6 +40,37 @@ def _flat_envelope_prism():
     return _extruded_polygon(
         [[0, 0], [8, 0], [8, 4], [0, 4]],
         [[0, 1, 2], [0, 2, 3]],
+    )
+
+
+def _grooved_prism():
+    return _extruded_polygon(
+        [
+            [0, 0],
+            [3, 0],
+            [5, 0],
+            [8, 0],
+            [8, 2],
+            [8, 4],
+            [5, 4],
+            [5, 2],
+            [3, 2],
+            [3, 4],
+            [0, 4],
+            [0, 2],
+        ],
+        [
+            [0, 1, 8],
+            [0, 8, 11],
+            [1, 2, 7],
+            [1, 7, 8],
+            [2, 3, 4],
+            [2, 4, 7],
+            [11, 8, 9],
+            [11, 9, 10],
+            [7, 4, 5],
+            [7, 5, 6],
+        ],
     )
 
 
@@ -162,3 +198,129 @@ def test_general_reconstruction_candidate_preserves_source_height_section(tmp_pa
 
     assert checks[0]["status"] == "WITHIN_TOLERANCE"
     assert checks[0]["sample_count"] > 0
+    validation = json.loads(Path(result["files"]["validation"]).read_text(encoding="utf-8"))
+    report = validation["section_validation"]
+    assert report["status"] == "NOT_ASSESSED"
+    assert validation["status"] == "REVIEW_REQUIRED"
+    assert validation["is_valid"] is False
+    assert validation["geometry_is_valid"] is True
+    assert result["candidate_is_valid"] is False
+    assert result["validation_status"] == "REVIEW_REQUIRED"
+    assert report["review_only"] is True
+    assert any(
+        check["status"] == "AMBIGUOUS_SECTION"
+        for axis in report["axes"].values()
+        for check in axis["checks"]
+    )
+
+
+def test_automatic_sections_pass_each_axis_and_report_units():
+    vertices, faces = _stepped_prism()
+
+    result = validate_automatic_mesh_sections(
+        vertices, faces, vertices, faces,
+        sample_spacing_mm=0.1,
+        allowed_deviation_mm=0.25,
+        interior_fractions=(0.17, 0.31, 0.77),
+    )
+
+    assert result["status"] == "WITHIN_TOLERANCE"
+    assert result["units"] == "mm"
+    assert set(result["axes"]) == {"X", "Y", "Z"}
+    assert all(axis["status"] == "WITHIN_TOLERANCE" for axis in result["axes"].values())
+
+
+def test_automatic_sections_fail_when_candidate_loses_a_step():
+    source_vertices, source_faces = _stepped_prism()
+    candidate_vertices, candidate_faces = _flat_envelope_prism()
+
+    result = validate_automatic_mesh_sections(
+        source_vertices, source_faces, candidate_vertices, candidate_faces,
+        sample_spacing_mm=0.1,
+        allowed_deviation_mm=0.25,
+    )
+
+    assert result["status"] == "INVALID"
+    assert any(axis["status"] == "INVALID" for axis in result["axes"].values())
+
+
+def test_automatic_sections_fail_when_candidate_fills_an_internal_groove():
+    trimesh = pytest.importorskip("trimesh")
+    source_vertices, source_faces = _grooved_prism()
+    candidate_vertices, candidate_faces = _flat_envelope_prism()
+    source = trimesh.Trimesh(vertices=source_vertices, faces=source_faces, process=False)
+    candidate = trimesh.Trimesh(
+        vertices=candidate_vertices, faces=candidate_faces, process=False
+    )
+    trimesh.repair.fix_normals(source)
+    trimesh.repair.fix_normals(candidate)
+    assert source.is_volume and candidate.is_volume
+
+    result = validate_automatic_mesh_sections(
+        source.vertices,
+        source.faces,
+        candidate.vertices,
+        candidate.faces,
+        sample_spacing_mm=0.1,
+        allowed_deviation_mm=0.25,
+    )
+
+    assert result["status"] == "INVALID"
+    assert any(
+        check["status"] == "DEVIATION_EXCEEDED" and check["max_deviation_mm"] >= 1.9
+        for axis in result["axes"].values()
+        for check in axis["checks"]
+    )
+
+
+def test_automatic_sections_fail_when_candidate_fills_a_through_hole():
+    trimesh = pytest.importorskip("trimesh")
+    source = trimesh.creation.annulus(r_min=1.0, r_max=4.0, height=2.0, sections=32)
+    candidate = trimesh.creation.cylinder(radius=4.0, height=2.0, sections=32)
+
+    result = validate_automatic_mesh_sections(
+        source.vertices,
+        source.faces,
+        candidate.vertices,
+        candidate.faces,
+        sample_spacing_mm=0.1,
+        allowed_deviation_mm=0.25,
+    )
+
+    assert result["status"] == "INVALID"
+    assert any(
+        check["status"] == "DEVIATION_EXCEEDED"
+        for axis in result["axes"].values()
+        for check in axis["checks"]
+    )
+
+
+def test_automatic_sections_keep_ambiguous_axis_unverified():
+    vertices, faces = _stepped_prism()
+
+    result = validate_automatic_mesh_sections(
+        vertices, faces, vertices, faces,
+        sample_spacing_mm=0.1,
+        allowed_deviation_mm=0.25,
+    )
+
+    assert result["status"] == "NOT_ASSESSED"
+    assert result["axes"]["Z"]["status"] == "NOT_ASSESSED"
+    assert any(
+        check["status"] == "AMBIGUOUS_SECTION"
+        for check in result["axes"]["Z"]["checks"]
+    )
+
+
+def test_automatic_sections_keep_missing_axis_unverified():
+    vertices = np.asarray([[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]], dtype=float)
+    faces = np.asarray([[0, 1, 2], [0, 2, 3]])
+
+    result = validate_automatic_mesh_sections(
+        vertices, faces, vertices, faces,
+        sample_spacing_mm=0.1,
+        allowed_deviation_mm=0.25,
+    )
+
+    assert result["status"] == "NOT_ASSESSED"
+    assert result["axes"]["Z"] == {"status": "NOT_ASSESSED", "checks": []}

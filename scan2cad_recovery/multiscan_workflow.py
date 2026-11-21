@@ -18,7 +18,7 @@ from .multiscan_registration import (
     INITIAL_SEARCH_GATE_FRACTION, MAX_ACCEPTED_RMS_FRACTION,
     MAX_REGISTRATION_POINTS, MIN_ACCEPTED_OVERLAP_FRACTION,
     MIN_REGISTRATION_POINTS, MUTUAL_CORRESPONDENCE_TOLERANCE_FRACTION,
-    propose_pairwise_alignment,
+    optimize_pose_graph, propose_pairwise_alignment,
 )
 from .scan_units import normalize_scan_points
 from .store import Conflict, Corrupt, ident, utc
@@ -704,6 +704,7 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
         return {**blocked, "project_id": project_id}
     matrices = [np.eye(4)]
     pairwise = []
+    relative_edges = []
     unresolved_asset_ids = []
     diagonal = max(float(np.linalg.norm(np.ptp(row["points"], axis=0))) for row in rows)
     for moving_index, row in enumerate(rows[1:], start=1):
@@ -732,6 +733,14 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
                 composed = matrices[reference_index] @ suggested
                 if result.get("status") == "ALIGNED":
                     candidates.append((composed, result, detail))
+                    confidence = result.get("confidence", 1.0)
+                    confidence = float(confidence) if isinstance(confidence, (int, float)) else 1.0
+                    relative_edges.append({
+                        "from_idx": reference_index,
+                        "to_idx": moving_index,
+                        "relative_matrix": suggested.tolist(),
+                        "weight": confidence if math.isfinite(confidence) else 1.0,
+                    })
                 else:
                     suggestions.append((composed, result))
                     failures.append(result.get("reason", "ALIGNMENT_UNCERTAIN"))
@@ -773,6 +782,43 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
             return _save_input_required(store, project_id, expected_revision, rows, matrices,
                                         pairwise, "AMBIGUOUS_ALIGNMENT", unresolved_asset_ids)
         matrices.append(reference_pose)
+
+    pose_graph = optimize_pose_graph(matrices, relative_edges)
+    pose_graph_summary = {
+        "status": pose_graph["status"],
+        "iterations": pose_graph["iterations"],
+        "initial_rms_mm": pose_graph["initial_rms_mm"],
+        "final_rms_mm": pose_graph["final_rms_mm"],
+        "applied": False,
+    }
+    if pose_graph["status"] == "OPTIMIZED":
+        optimized = [_rigid_matrix(matrix) for matrix in pose_graph["optimized_poses"]]
+        if len(optimized) == len(matrices) and all(matrix is not None for matrix in optimized):
+            translation_tolerance = max(diagonal * 0.01, 1e-4)
+            # Keep both absolute poses and every measured pair inside the reviewed bounds.
+            within_reviewed_pose_bounds = all(
+                _pose_residual(original, updated)[0] <= 3.0
+                and _pose_residual(original, updated)[1] <= translation_tolerance
+                for original, updated in zip(matrices, optimized)
+            )
+            within_reviewed_edge_bounds = True
+            for edge in relative_edges:
+                predicted = np.linalg.inv(optimized[edge["from_idx"]]) @ optimized[edge["to_idx"]]
+                rotation_error, translation_error = _pose_residual(
+                    np.asarray(edge["relative_matrix"], dtype=np.float64), predicted
+                )
+                if rotation_error > 3.0 or translation_error > translation_tolerance:
+                    within_reviewed_edge_bounds = False
+                    break
+            if within_reviewed_pose_bounds and within_reviewed_edge_bounds:
+                matrices = optimized
+                pose_graph_summary["applied"] = True
+            else:
+                unresolved_asset_ids = [row["asset_id"] for row in rows[1:]]
+                return _save_input_required(
+                    store, project_id, expected_revision, rows, matrices, pairwise,
+                    "AMBIGUOUS_ALIGNMENT", unresolved_asset_ids,
+                )
     preview = _multiscan_preview(rows, [matrix.tolist() for matrix in matrices])
     surface = _surface_summary(rows)
     workflow_id = ident("workflow")
@@ -787,6 +833,7 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
                "initial_unresolved_asset_ids": [], "pairwise": pairwise,
                "confidence_estimate": mean_confidence,
                "confidence_label": "Orientační odhad registrace, nikoli měření.",
+               "pose_graph_optimization": pose_graph_summary,
                "unknown_regions": "Zakryté nebo nenaskenované plochy zůstávají neznámé.",
                "surface_mesh": surface,
                "candidate_created": False}
@@ -805,6 +852,7 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
             "alignment_views": alignment_views, "alignment_state": "ALIGNED",
             "needs_user_input": True,
             "preview": preview,
+            "pose_graph_optimization": pose_graph_summary,
             "next_action": payload["next_action"]}
 
 

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=84.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -20,12 +20,14 @@ dependencies = [
     "Pillow>=10",
     "cryptography>=42,<51",
     "websockets>=17.4",
+    "pywinpty==3.1.2; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
-gpu = ["torch==2.12.1+cu130"]
+gpu = ["torch==2.13.0+cu130"]
 test = ["pytest>=8", "httpx>=0.27", "playwright>=1.50,<2", "pytest-cov>=5", "pytest-testmon>=2"]
-release = ["build>=1.2", "pyinstaller>=6", "setuptools>=68"]
+quality = ["mypy==1.18.2", "ruff==0.17.5"]
+release = ["build>=1.2", "pyinstaller>=6", "setuptools>=84.1"]
 
 [project.scripts]
 scan2cad-recovery = "scan2cad_recovery.server:main"
@@ -69,3 +71,61 @@ omit = ["tests/*"]
 show_missing = true
 skip_covered = false
 
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["F821"]
+
+[tool.mypy]
+python_version = "3.11"
+
+[[tool.mypy.overrides]]
+module = [
+    "scan2cad_recovery.assembly_separator",
+    "scan2cad_recovery.auto_family_classifier",
+    "scan2cad_recovery.calibration",
+    "scan2cad_recovery.cam_toolpath_generator",
+    "scan2cad_recovery.class_a_surfacing",
+    "scan2cad_recovery.cmm_inspector",
+    "scan2cad_recovery.constraint_graph_solver",
+    "scan2cad_recovery.contracts",
+    "scan2cad_recovery.daemon_worker",
+    "scan2cad_recovery.design_intent_engine",
+    "scan2cad_recovery.dfm_analyzer",
+    "scan2cad_recovery.dxf_exporter",
+    "scan2cad_recovery.fast_cad_engine",
+    "scan2cad_recovery.feature_standardizer",
+    "scan2cad_recovery.feature_tree_exporter",
+    "scan2cad_recovery.flange_geometry",
+    "scan2cad_recovery.heatmap_generator",
+    "scan2cad_recovery.job_objects",
+    "scan2cad_recovery.learned_denoiser",
+    "scan2cad_recovery.llm_copilot",
+    "scan2cad_recovery.mesh_quality_budget",
+    "scan2cad_recovery.neural_family_classifier",
+    "scan2cad_recovery.neural_point_segmenter",
+    "scan2cad_recovery.neural_sdf_completer",
+    "scan2cad_recovery.nurbs_fitter",
+    "scan2cad_recovery.path_policy",
+    "scan2cad_recovery.pipe_geometry",
+    "scan2cad_recovery.question_contracts",
+    "scan2cad_recovery.result_quality",
+    "scan2cad_recovery.rust_geometry",
+    "scan2cad_recovery.scale_transfer",
+    "scan2cad_recovery.scanner_noise_model",
+    "scan2cad_recovery.step_canonicalizer",
+    "scan2cad_recovery.step_pmi_exporter",
+    "scan2cad_recovery.unified_pipeline",
+    "scan2cad_recovery.visual_marking_inspector",
+]
+strict = true
+
+[[tool.mypy.overrides]]
+module = [
+    "scan2cad_recovery.cad_compiler",
+    "scan2cad_recovery.model_manager",
+    "scan2cad_recovery.gpu_scheduler",
+    "scan2cad_recovery.gpu_runtime",
+]
+ignore_errors = true

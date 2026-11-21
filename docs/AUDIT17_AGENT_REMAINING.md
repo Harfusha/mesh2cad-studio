@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Audit 17: zero-area photo faces and preallocation mesh limits
 
+> **Archivní auditní snímek k 16. 11. 2026.** Jeho next-agent checklist nepoužívej bez nové kontroly. Aktuální otevřené položky a priority jsou v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md); novější běhy hledej v release evidence a trasovatelnosti.
+
 **Date:** 2026-11-15  
 **Baseline SHA:** `ea038175cff2843ded98b9c929690b49c1060262` (Audit 16).  
 **Status:** `IMPLEMENTED_UNVERIFIED` — changes committed to master; no full project pytest or native Windows CAD/E2E run was verified.  

@@ -40,6 +40,11 @@ def test_reference_photo_rejects_mismatched_extension_and_content(tmp_path: Path
     with pytest.raises(ReferencePhotoError, match="INVALID_IMAGE"):
         inspect_reference_photo(photo)
 
+    disguised = tmp_path / "disguised.jpg"
+    Image.new("RGB", (16, 12), "white").save(disguised, format="PNG")
+    with pytest.raises(ReferencePhotoError, match="PHOTO_EXTENSION_MISMATCH"):
+        inspect_reference_photo(disguised)
+
 
 def test_reference_photo_rejects_oversized_file_before_decode(tmp_path: Path):
     photo = tmp_path / "too-large.jpg"
@@ -90,6 +95,53 @@ def test_mcp_attaches_photo_as_project_reference_without_changing_scan_assets(
         assert connection.execute(
             "SELECT COUNT(*) FROM assets WHERE project_id=?", (project_id,)
         ).fetchone()[0] == 0
+
+
+def test_mcp_vision_markings_use_hash_verified_photo_without_project_mutation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    store = Store(tmp_path / "vision-store")
+    project_id = "project-" + "6" * 24
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,1,?)",
+            (project_id, "Vision marking test", "2026-11-21T00:00:00Z"),
+        )
+    monkeypatch.setattr(mcp_server, "get_store", lambda: store)
+    photo = tmp_path / "flange_M12.jpg"
+    _write_jpeg(photo)
+    attached = mcp_server.project_add_reference_photo(
+        project_id=project_id, input_path=str(photo), expected_revision=1,
+    )
+    calls = []
+
+    def fake_inspect(image, *, image_name, model_id):
+        calls.append((image, image_name, model_id))
+        return {
+            "status": "REVIEW_REQUIRED",
+            "method": "local_vision_model",
+            "requires_human_confirmation": True,
+            "markings": {"threads": ["M8"]},
+        }
+
+    monkeypatch.setattr(
+        "scan2cad_recovery.visual_marking_inspector.inspect_visual_markings", fake_inspect
+    )
+
+    result = mcp_server.project_inspect_reference_photo_markings(
+        project_id=project_id, photo_id=attached["photo_id"],
+    )
+
+    assert calls == [(photo.read_bytes(), photo.name, "minicpm-v-8b-vision-local")]
+    assert result["photo_sha256"]
+    assert result["inspection"]["requires_human_confirmation"] is True
+    with store.connect() as connection:
+        assert connection.execute(
+            "SELECT revision FROM projects WHERE id=?", (project_id,)
+        ).fetchone()[0] == 2
+        assert connection.execute(
+            "SELECT COUNT(*) FROM events WHERE project_id=?", (project_id,)
+        ).fetchone()[0] == 1
 
 
 def test_browser_api_uploads_lists_and_serves_reference_photo_without_scale_calibration(tmp_path: Path):

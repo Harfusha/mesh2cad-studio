@@ -39,6 +39,45 @@ def test_statistical_outlier_proposal_is_review_only_and_preserves_thin_detail_m
     assert all(np.linalg.norm(point) < 10 for point in result["display_points"])
 
 
+def test_statistical_outlier_proposal_auto_protects_supported_thin_detail():
+    rng = np.random.default_rng(906)
+    body = rng.normal(0.0, 0.25, (160, 3))
+    thin_detail = np.array([[4.0, 0.0, z] for z in np.linspace(-0.3, 0.3, 5)])
+    outlier = np.array([[30.0, 30.0, 30.0]])
+    points = np.vstack([body, thin_detail, outlier])
+
+    result = propose_statistical_outlier_removal(points, nb_neighbors=12, std_ratio=1.5)
+
+    assert result["thin_feature_protected_count"] >= len(thin_detail)
+    assert result["removed_indices"] == [len(points) - 1]
+
+
+def test_statistical_outlier_proposal_protects_sparse_planar_thin_detail():
+    rng = np.random.default_rng(99)
+    body = rng.normal(0.0, 0.03, (200, 3))
+    y, z = np.meshgrid(np.linspace(-0.8, 0.8, 3), np.linspace(-0.8, 0.8, 3))
+    thin_sheet = np.column_stack((np.full(y.size, 4.0), y.ravel(), z.ravel()))
+    outlier = np.asarray([[30.0, 30.0, 30.0]])
+    points = np.vstack((body, thin_sheet, outlier))
+    original = points.copy()
+
+    result = propose_statistical_outlier_removal(points, nb_neighbors=8, std_ratio=0.25)
+
+    sheet_indices = set(range(len(body), len(body) + len(thin_sheet)))
+    assert not sheet_indices.intersection(result["removed_indices"])
+    assert result["removed_indices"] == [len(points) - 1]
+    assert result["thin_feature_protected_count"] >= len(thin_sheet)
+    assert np.array_equal(points, original)
+
+
+def test_statistical_outlier_proposal_skips_thin_detection_without_support():
+    points = np.random.default_rng(906).normal(0.0, 0.25, (32, 3))
+
+    result = propose_statistical_outlier_removal(points, nb_neighbors=2)
+
+    assert result["thin_feature_protected_count"] == 0
+
+
 def test_statistical_outlier_proposal_rejects_bad_protection_mask():
     with pytest.raises(ValueError, match="OUTLIER_FILTER_PROTECTED_MASK_INVALID"):
         propose_statistical_outlier_removal(
@@ -63,6 +102,8 @@ def test_protected_point_mask_rejects_malformed_keep_brush():
 
 
 def test_statistical_outlier_preview_binds_source_and_project_revision(tmp_path, monkeypatch):
+    import json
+
     from scan2cad_recovery.store import Store
     import scan2cad_recovery.mcp_server as mcp_server
 
@@ -87,8 +128,13 @@ def test_statistical_outlier_preview_binds_source_and_project_revision(tmp_path,
     assert result["revision"] == 2
     assert result["workflow_id"]
     assert result["removed_preview"] == [{"index": len(points) - 1, "point": [30.0, 30.0, 30.0]}]
+    assert isinstance(result["thin_feature_protected_count"], int)
     with store.connect() as connection:
         assert connection.execute("SELECT revision FROM projects WHERE id=?", ("project-outliers",)).fetchone()[0] == 2
+        payload = json.loads(connection.execute(
+            "SELECT payload FROM workflows WHERE id=?", (result["workflow_id"],),
+        ).fetchone()[0])
+    assert payload["thin_feature_protected_count"] == result["thin_feature_protected_count"]
 
 
 def test_statistical_outlier_preview_applies_keep_brush_to_outlier_points(tmp_path, monkeypatch):

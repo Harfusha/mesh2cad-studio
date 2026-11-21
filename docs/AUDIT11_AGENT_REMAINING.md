@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Audit 11: regression fixes, bounded ROI outputs, verification
 
+> **Archivní auditní snímek.** Jeho next-agent checklist nepoužívej bez nové kontroly. Aktuální otevřené položky a priority jsou v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md); důkazy níže zůstávají historické.
+
 **Follow-up:** [AUDIT12_AGENT_REMAINING.md](./AUDIT12_AGENT_REMAINING.md) tightens whole-face ROI/image visibility classification, handles concave regions conservatively, and introduces an aggregate polygon-work budget. Review this newer delta before assigning work.
 
 

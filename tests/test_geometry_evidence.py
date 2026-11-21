@@ -281,6 +281,165 @@ def test_family_classifier_does_not_infer_organic_from_missing_primitive_fits():
     assert result["organic_classification"] == "NOT_ASSESSED"
 
 
+def test_complex_open_organic_mesh_facets_do_not_select_primitive_aware_route():
+    import trimesh
+
+    from scan2cad_recovery.general_reconstruction import detect_geometric_primitives
+
+    mesh = trimesh.creation.icosphere(subdivisions=2, radius=10.0)
+    directions = mesh.vertices / np.linalg.norm(mesh.vertices, axis=1)[:, None]
+    radius = np.linalg.norm(mesh.vertices, axis=1)
+    relief = (1.0 + 0.12 * np.sin(directions[:, 0] * 3.1)
+              * np.cos(directions[:, 1] * 2.7)
+              + 0.06 * np.sin(directions[:, 2] * 4.3))
+    mesh.vertices = directions * (radius * relief)[:, None]
+    mesh.update_faces(np.arange(len(mesh.faces)) != 0)
+    primitives = detect_geometric_primitives(mesh.vertices, mesh.faces)
+    patch_count = len(primitives["planar_faces"]) + len(primitives["cylindrical_patches"])
+
+    assert patch_count >= 2
+    selected = select_reconstruction_strategy(
+        source_geometry_kind="MESH",
+        face_count=len(mesh.faces),
+        boundary_edge_count=3,
+        nonmanifold_edge_count=0,
+        primitive_patch_count=patch_count,
+        primitive_evidence=primitives,
+        analytic_fit_requested=True,
+    )
+
+    assert selected["strategy"] == "OPEN_MESH_INDEXED_EDGE_SHELL"
+    assert selected["geometry_classification"] == "GENERAL_SURFACE_UNCLASSIFIED"
+    assert selected["family_classification"]["classification"] == "GENERAL_SURFACE_UNCLASSIFIED"
+    assert selected["family_classification"]["organic_classification"] == "NOT_ASSESSED"
+
+
+def test_heterogeneous_route_benchmark_scores_safe_routing_and_editability_separately():
+    import trimesh
+
+    from scan2cad_recovery.general_reconstruction import detect_geometric_primitives
+
+    organic = trimesh.creation.icosphere(subdivisions=2, radius=10.0)
+    directions = organic.vertices / np.linalg.norm(organic.vertices, axis=1)[:, None]
+    radius = np.linalg.norm(organic.vertices, axis=1)
+    relief = (1.0 + 0.12 * np.sin(directions[:, 0] * 3.1)
+              * np.cos(directions[:, 1] * 2.7)
+              + 0.06 * np.sin(directions[:, 2] * 4.3))
+    organic.vertices = directions * (radius * relief)[:, None]
+
+    open_organic = organic.copy()
+    open_organic.update_faces(np.arange(len(open_organic.faces)) != 0)
+    noisy_organic = organic.copy()
+    noisy_organic.vertices += np.random.default_rng(42).normal(
+        0.0, 0.02, noisy_organic.vertices.shape
+    )
+    partial_plate = trimesh.creation.box(extents=[20.0, 10.0, 1.0])
+    partial_plate.update_faces(np.arange(len(partial_plate.faces)) != 0)
+    l_profile = np.asarray([
+        [0.0, 0.0], [10.0, 0.0], [10.0, 2.0],
+        [2.0, 2.0], [2.0, 10.0], [0.0, 10.0],
+    ])
+    l_profile_vertices = np.vstack([
+        np.column_stack([l_profile, np.zeros(len(l_profile))]),
+        np.column_stack([l_profile, np.full(len(l_profile), 10.0)]),
+    ])
+    cap_faces = np.asarray([[0, 1, 3], [1, 2, 3], [0, 3, 5], [3, 4, 5]])
+    l_prism_faces = [*cap_faces, *(cap_faces[:, ::-1] + len(l_profile))]
+    for index in range(len(l_profile)):
+        following = (index + 1) % len(l_profile)
+        l_prism_faces.extend([
+            [index, following, following + len(l_profile)],
+            [index, following + len(l_profile), index + len(l_profile)],
+        ])
+    l_prism = trimesh.Trimesh(
+        vertices=l_profile_vertices,
+        faces=np.asarray(l_prism_faces),
+        process=True,
+    )
+    stepped_shaft = trimesh.creation.revolve(
+        [[0, -6], [5, -6], [5, -2], [8, -2], [8, 2], [5, 2], [5, 6], [0, 6]],
+        sections=32,
+    )
+    assert l_prism.is_watertight and stepped_shaft.is_watertight
+
+    scenarios = [
+        ("plate", trimesh.creation.box(extents=[20.0, 10.0, 1.0]), "MESH"),
+        ("thin_wall_tube", trimesh.creation.annulus(r_min=4.5, r_max=5.0, height=8.0), "MESH"),
+        ("stepped_heights", stepped_shaft, "MESH"),
+        ("through_hole", trimesh.creation.annulus(r_min=2.0, r_max=5.0, height=8.0), "MESH"),
+        ("angle_bracket", l_prism, "MESH"),
+        ("cylinder", trimesh.creation.cylinder(radius=5.0, height=10.0, sections=48), "MESH"),
+        ("cone", trimesh.creation.cone(radius=5.0, height=10.0, sections=48), "MESH"),
+        ("sphere", trimesh.creation.icosphere(subdivisions=2, radius=5.0), "MESH"),
+        ("organic_closed", organic, "MESH"),
+        ("organic_open", open_organic, "MESH"),
+        ("organic_high_noise", noisy_organic, "MESH"),
+        ("partial_scan", partial_plate, "MESH"),
+        ("dense_mesh", trimesh.creation.box().subdivide(), "MESH"),
+        ("rotated_shaft", trimesh.creation.cylinder(radius=5.0, height=10.0, sections=24), "MESH"),
+        ("point_cloud_only", trimesh.creation.icosphere(subdivisions=2, radius=5.0).vertices,
+         "POINT_CLOUD"),
+    ]
+    topology_safe_routes = {
+        "POINT_CLOUD_BALL_PIVOTING",
+        "OPEN_MESH_AP242_TESSELLATED_PRESERVE",
+        "OPEN_MESH_PRIMITIVE_AWARE_SURFACE",
+        "OPEN_MESH_INDEXED_EDGE_SHELL",
+        "CLOSED_MESH_BREP_CANDIDATE",
+    }
+    safe_route_passes = 0
+    editable_candidates = 0
+    organic_scenarios = 0
+
+    assert len(scenarios) == 15
+    for name, source, source_kind in scenarios:
+        if source_kind == "POINT_CLOUD":
+            points = np.asarray(source, dtype=float)
+            assert points.ndim == 2 and points.shape[1] == 3 and len(points) > 0
+            route = select_reconstruction_strategy(
+                source_geometry_kind="POINT_CLOUD",
+                face_count=0,
+                boundary_edge_count=0,
+                nonmanifold_edge_count=0,
+            )
+        else:
+            mesh = source
+            if name == "rotated_shaft":
+                mesh.apply_transform(trimesh.transformations.rotation_matrix(0.4, [1, 0, 0]))
+            primitive_evidence = detect_geometric_primitives(mesh.vertices, mesh.faces)
+            primitive_patch_count = (
+                len(primitive_evidence["planar_faces"])
+                + len(primitive_evidence["cylindrical_patches"])
+            )
+            _, edge_counts = np.unique(np.sort(mesh.edges, axis=1), axis=0, return_counts=True)
+            route = select_reconstruction_strategy(
+                source_geometry_kind="MESH",
+                face_count=len(mesh.faces),
+                boundary_edge_count=int(np.count_nonzero(edge_counts == 1)),
+                nonmanifold_edge_count=int(np.count_nonzero(edge_counts > 2)),
+                primitive_patch_count=primitive_patch_count,
+                primitive_evidence=primitive_evidence,
+                analytic_fit_requested=True,
+            )
+            family = route["family_classification"]
+            if name.startswith("organic_"):
+                organic_scenarios += 1
+                assert family["organic_classification"] == "NOT_ASSESSED", name
+                assert family["classification"] in {
+                    "GENERAL_SHAPE_UNCLASSIFIED", "GENERAL_SURFACE_UNCLASSIFIED"
+                }, name
+            if family["classification"] == "MECHANICAL_PRIMITIVE_CANDIDATE":
+                editable_candidates += 1
+
+        assert route["strategy"] in topology_safe_routes, name
+        safe_route_passes += 1
+
+    assert safe_route_passes == 15
+    assert organic_scenarios == 3
+    assert editable_candidates > 0
+    assert editable_candidates < safe_route_passes
+
+
 def test_stable_geometry_feature_id_ignores_mapping_key_order():
     first = stable_geometry_feature_id("PLANE", {"distance_mm": 1.25, "area_mm2": 30.0})
     reordered = stable_geometry_feature_id("PLANE", {"area_mm2": 30.0, "distance_mm": 1.25})

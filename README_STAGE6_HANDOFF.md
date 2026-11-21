@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Recovery Module 0.6.0 (zdrojový prototyp)
 
+> **Historický handoff Stage 6.** Popisuje prototyp 0.6.0, ne aktuální release stav. Aktuální otevřenou práci a stav bran sleduje [jednotný plán dokončení](docs/SCAN2CAD_COMPLETION_PLAN.md) a [release evidence](docs/RELEASE_EVIDENCE.md).
+
 Nová ověřovaná funkce: konzervativní rekonstrukce souosého průchozího pouzdra z kalibrovaného skenu ve výslovně potvrzeném rámci `PART_LOCAL`; editovatelný parametrický CadQuery `REVOLVE` s STEP/STL a neměnnými generacemi.
 
 Kumulativní ZIP obsahuje **všechny zdrojové soubory předchozího Recovery Module 0.5.0** (včetně historie a předchozích důkazů), nové soubory rodiny pouzdra, OpenAPI 0.6.0, testy, skutečné STEP výstupy, ZIP zálohu syntetického projektu, snímek Chromium GUI a původní beze změn přiložené `specifikace.md` a `plán.md`.

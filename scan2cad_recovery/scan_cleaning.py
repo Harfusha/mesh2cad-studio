@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import defaultdict
 import logging
 import math
+from typing import Any
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -81,27 +82,49 @@ def propose_statistical_outlier_removal(
 
     tree = cKDTree(source)
     local_mean = np.empty(len(source), dtype=np.float64)
+    nearest_distance = np.empty(len(source), dtype=np.float64)
+    linearity = np.full(len(source), np.inf, dtype=np.float64)
+    planarity = np.full(len(source), np.inf, dtype=np.float64)
+    support_offset = np.full(len(source), np.inf, dtype=np.float64)
     chunk_size = 4096
     for start in range(0, len(source), chunk_size):
         stop = min(len(source), start + chunk_size)
-        distances, _ = tree.query(source[start:stop], k=nb_neighbors + 1, workers=1)
+        distances, indices = tree.query(source[start:stop], k=nb_neighbors + 1, workers=1)
         local_mean[start:stop] = np.asarray(distances[:, 1:], dtype=np.float64).mean(axis=1)
+        nearest_distance[start:stop] = distances[:, 1]
+        support_count = min(6, int(nb_neighbors))
+        if support_count >= 4:
+            support = source[indices[:, 1:support_count + 1]]
+            centered = support - support.mean(axis=1, keepdims=True)
+            covariance = np.einsum("nki,nkj->nij", centered, centered) / support_count
+            eigenvalues = np.linalg.eigvalsh(covariance)
+            linearity[start:stop] = eigenvalues[:, 1] / np.maximum(eigenvalues[:, 2], 1e-24)
+            planarity[start:stop] = eigenvalues[:, 0] / np.maximum(eigenvalues[:, 1], 1e-24)
+            spread = np.sqrt(np.maximum(eigenvalues.sum(axis=1), 1e-24))
+            support_offset[start:stop] = (
+                np.linalg.norm(source[start:stop] - support.mean(axis=1), axis=1) / spread
+            )
+    # shortcut: local PCA sees line/plane neighborhoods only, upgrade with mesh-aware support for sparse partial scans.
+    thin_feature = ((linearity <= 0.05) | (planarity <= 0.05)) & (support_offset <= 2.5)
+    thin_feature_count = int(np.count_nonzero(thin_feature & ~protected))
     mean_distance = float(local_mean.mean())
     std_distance = float(local_mean.std())
     threshold = mean_distance + float(std_ratio) * std_distance
-    proposed = (local_mean > threshold) & ~protected
+    proposed = (local_mean > threshold) & ~protected & ~thin_feature
     removed = np.flatnonzero(proposed)
     removed_fraction = len(removed) / len(source)
     if removed_fraction > float(max_removed_fraction):
         return {"status": "NEEDS_REVIEW", "reason": "REMOVAL_MASK_TOO_LARGE",
                 "candidate_created": False, "source_unchanged": True,
                 "removed_indices": [], "removed_count": len(removed),
-                "removed_fraction": removed_fraction, "threshold": threshold}
+                "removed_fraction": removed_fraction, "threshold": threshold,
+                "thin_feature_protected_count": thin_feature_count}
     if not len(removed):
         return {"status": "NEEDS_REVIEW", "reason": "NO_OUTLIERS_DETECTED",
                 "candidate_created": False, "source_unchanged": True,
                 "removed_indices": [], "removed_count": 0,
-                "removed_fraction": 0.0, "threshold": threshold}
+                "removed_fraction": 0.0, "threshold": threshold,
+                "thin_feature_protected_count": thin_feature_count}
     preview_indices = removed
     if len(preview_indices) > 256:
         preview_indices = preview_indices[np.linspace(0, len(preview_indices) - 1, 256, dtype=np.int64)]
@@ -114,6 +137,7 @@ def propose_statistical_outlier_removal(
             "removed_fraction": removed_fraction, "removed_preview": source[preview_indices].tolist(),
             "display_points": retained_preview.tolist(),
             "protected_count": int(np.count_nonzero(protected)), "threshold": threshold,
+            "thin_feature_protected_count": thin_feature_count,
             "mean_neighbor_distance": mean_distance, "std_neighbor_distance": std_distance,
             "neighbor_count": int(nb_neighbors)}
 
@@ -898,14 +922,49 @@ def prepare_reviewed_mesh(
             error.rejection_reason = 'BOUNDARY_GEOMETRY_CHANGED'
             raise error
         raise ValueError('BOUNDARY_GEOMETRY_CHANGED')
+    source_component_count = _count_face_components(source)
+    reduced_component_count = _count_face_components(reduced)
     if (source.euler_number != reduced.euler_number or
-            _count_face_components(source) != _count_face_components(reduced) or
+            source_component_count != reduced_component_count or
             (source.is_watertight and not reduced.is_watertight)):
         if reduction_backend.endswith('_voxel_cluster'):
             error = ValueError('SIMPLIFICATION_DEVIATION_TOO_HIGH')
             error.rejection_reason = 'MESH_TOPOLOGY_CHANGED'
             raise error
         raise ValueError('MESH_TOPOLOGY_CHANGED')
+
+    def minimum_component_aabb_gap(mesh):
+        components = trimesh.graph.connected_components(
+            np.asarray(mesh.face_adjacency, dtype=np.int64),
+            nodes=np.arange(len(mesh.faces), dtype=np.int64),
+            engine='scipy',
+        )
+        bounds = []
+        for component in components:
+            points = np.asarray(mesh.vertices)[np.unique(mesh.faces[component])]
+            bounds.append((points.min(axis=0), points.max(axis=0)))
+        if len(bounds) < 2:
+            return math.inf
+        gaps = []
+        for index, (minimum, maximum) in enumerate(bounds[:-1]):
+            for other_minimum, other_maximum in bounds[index + 1:]:
+                axis_gap = np.maximum(
+                    np.maximum(minimum - other_maximum, other_minimum - maximum), 0.0
+                )
+                gaps.append(float(np.linalg.norm(axis_gap)))
+        return min(gaps)
+
+    if source_component_count > 1:
+        source_gap = minimum_component_aabb_gap(source)
+        candidate_gap = minimum_component_aabb_gap(reduced)
+        gap_resolution = max(
+            1e-9, float(np.linalg.norm(np.ptp(vertices, axis=0))) * 1e-12
+        )
+        # shortcut: AABB overlap catches fully closed gaps only, upgrade to surface clearance for partial narrowing.
+        if source_gap > gap_resolution and candidate_gap <= gap_resolution:
+            error = ValueError('SIMPLIFICATION_DEVIATION_TOO_HIGH')
+            error.rejection_reason = 'COMPONENT_GAP_CLOSED'
+            raise error
 
     def feature_probe_points(mesh, maximum_edges=512):
         """Boundedly probe sharp features that area-weighted samples can miss."""
@@ -2279,3 +2338,107 @@ def propose_rotational_symmetry(points, *, gizmo: str = "cross", axis_origin=Non
             "added_count": len(generated), "added_preview": generated[:128].tolist(),
             "unknown_regions": unknown_regions,
             "source_unchanged": True, "candidate_created": False}
+
+
+def propose_curvature_adaptive_downsample(
+    points,
+    *,
+    base_voxel_size: float = 0.5,
+    curvature_threshold: float = 0.04,
+    coarse_factor: float = 2.5,
+    k_neighbors: int = 15,
+) -> dict[str, Any]:
+    """Conservative review-only proposal for curvature-preserving adaptive point downsampling."""
+    pts = _points(points, "scan")
+    if base_voxel_size <= 0.0 or not math.isfinite(base_voxel_size):
+        raise ValueError("BASE_VOXEL_SIZE_INVALID")
+
+    # Try GPU path if usable
+    try:
+        import torch
+        from .gpu_runtime import cuda_is_usable
+        if cuda_is_usable(torch):
+            from .gpu_pointcloud import GPUPointCloud
+            origin = (pts.min(axis=0) + pts.max(axis=0)) * 0.5
+            gpu_pc = GPUPointCloud((pts - origin).astype(np.float32), device=torch.device("cuda"))
+            downsampled_gpu = gpu_pc.adaptive_curvature_downsample(
+                base_voxel_size,
+                curvature_threshold=curvature_threshold,
+                coarse_factor=coarse_factor,
+                k_neighbors=k_neighbors,
+            )
+            out_pts = downsampled_gpu.cpu_points().astype(np.float64) + origin
+            return {
+                "status": "REVIEW_REQUIRED",
+                "engine": "CUDA_GPU_TENSOR",
+                "original_count": len(pts),
+                "downsampled_count": len(out_pts),
+                "reduction_fraction": round(1.0 - len(out_pts) / len(pts), 4),
+                "base_voxel_size_mm": float(base_voxel_size),
+                "curvature_threshold": float(curvature_threshold),
+                "downsampled_points": out_pts,
+                "source_unchanged": True,
+                "candidate_created": False,
+            }
+    except Exception:
+        pass
+
+    # CPU fallback path using cKDTree
+    k = min(k_neighbors, len(pts) - 1)
+    tree = cKDTree(pts)
+    _, nn_indices = tree.query(pts, k=k)
+
+    # Local covariance per point
+    # nn_pts: (N, k, 3)
+    nn_pts = pts[nn_indices]
+    centered = nn_pts - np.mean(nn_pts, axis=1, keepdims=True)
+    # covs: (N, 3, 3)
+    covs = np.einsum("nki,nkj->nij", centered, centered) / float(k)
+    evals = np.linalg.eigvalsh(covs)
+    evals = np.clip(evals, 0.0, None)
+    sum_evals = np.maximum(np.sum(evals, axis=1), 1e-12)
+    curvatures = evals[:, 0] / sum_evals
+
+    high_mask = curvatures >= curvature_threshold
+    low_mask = ~high_mask
+
+    try:
+        from scan2cad_recovery.rust_geometry import voxel_downsample_fast
+        fine_pts = voxel_downsample_fast(pts[high_mask], base_voxel_size)
+        coarse_pts = voxel_downsample_fast(pts[low_mask], base_voxel_size * coarse_factor)
+    except Exception:
+        def _voxel_grid_cpu(points_subset: np.ndarray, v_size: float) -> np.ndarray:
+            if len(points_subset) == 0:
+                return np.empty((0, 3), dtype=np.float64)
+            scaled = np.floor(points_subset / v_size).astype(np.int64)
+            # Group by unique grid coords
+            _, unique_inv = np.unique(scaled, axis=0, return_inverse=True)
+            # Compute centroid per unique cell
+            counts = np.bincount(unique_inv)
+            sum_x = np.bincount(unique_inv, weights=points_subset[:, 0])
+            sum_y = np.bincount(unique_inv, weights=points_subset[:, 1])
+            sum_z = np.bincount(unique_inv, weights=points_subset[:, 2])
+            return np.column_stack([sum_x / counts, sum_y / counts, sum_z / counts])
+
+        fine_pts = _voxel_grid_cpu(pts[high_mask], base_voxel_size)
+        coarse_pts = _voxel_grid_cpu(pts[low_mask], base_voxel_size * coarse_factor)
+
+    if len(fine_pts) and len(coarse_pts):
+        combined = np.vstack([fine_pts, coarse_pts])
+    elif len(fine_pts):
+        combined = fine_pts
+    else:
+        combined = coarse_pts
+
+    return {
+        "status": "REVIEW_REQUIRED",
+        "engine": "CPU_DETERMINISTIC",
+        "original_count": len(pts),
+        "downsampled_count": len(combined),
+        "reduction_fraction": round(1.0 - len(combined) / len(pts), 4),
+        "base_voxel_size_mm": float(base_voxel_size),
+        "curvature_threshold": float(curvature_threshold),
+        "downsampled_points": combined,
+        "source_unchanged": True,
+        "candidate_created": False,
+    }

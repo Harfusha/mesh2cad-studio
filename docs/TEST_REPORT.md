@@ -1,5 +1,7 @@
 # Scan2CAD recovery slice — skutečný testovací protokol
 
+> **Historický testovací běh z 6. 11. 2026.** Výsledky platí jen pro uvedené Linux/Python prostředí. Aktuální testy a release stav jsou v [release evidence](RELEASE_EVIDENCE.md) a [jednotném plánu](SCAN2CAD_COMPLETION_PLAN.md).
+
 **Platforma:** Linux x86_64, Python 3.13. **Datum:** 6. listopadu 2026. Kontrakt: původní specifikace v10.0. Důkazy jsou v `evidence/`.
 
 | Testovací oblast | Provedeno | Výsledek |

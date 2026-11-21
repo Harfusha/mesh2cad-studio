@@ -65,6 +65,17 @@ def test_audit10_photo_change_clears_previous_image_and_stale_load_guard():
     assert "photoAnnotationState.photoId!==photo.photo_id||photoAnnotationState.projectId!==projectId" in javascript
 
 
+def test_photo_pose_estimate_discards_result_after_source_change():
+    javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    estimate = javascript.split("async function estimatePhotoCameraPose(){", 1)[1].split(
+        "async function savePhotoAnnotation()", 1
+    )[0]
+    assert "registrationWorkflowId=$('photo-camera-pose-registration')?.value||null" in estimate
+    assert "registration_workflow_id:registrationWorkflowId" in estimate
+    assert "$('photo-correspondence-asset').value!==assetId" in estimate
+    assert "($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId" in estimate
+
+
 def test_audit12_photo_projection_ui_explains_boundary_uncertainty_and_limits():
     js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     assert "region.partial_roi_or_image_face_uncertain" in js

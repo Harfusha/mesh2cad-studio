@@ -42,9 +42,20 @@ def get_rss_bytes() -> int:
 
             pmc = PROCESS_MEMORY_COUNTERS()
             pmc.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
-            handle = ctypes.windll.kernel32.GetCurrentProcess()
-            if ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb):
-                return int(pmc.WorkingSetSize)
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.GetCurrentProcess.argtypes = []
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            get_memory_info = psapi.GetProcessMemoryInfo
+            get_memory_info.argtypes = [
+                wintypes.HANDLE,
+                ctypes.POINTER(PROCESS_MEMORY_COUNTERS),
+                wintypes.DWORD,
+            ]
+            get_memory_info.restype = wintypes.BOOL
+            handle = kernel32.GetCurrentProcess()
+            if get_memory_info(handle, ctypes.byref(pmc), pmc.cb):
+                return int(pmc.PeakWorkingSetSize)
     except Exception:
         pass
     return 0
@@ -63,7 +74,7 @@ def get_vram_peak_bytes() -> int:
 
 def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
     if sizes is None:
-        sizes = [1_000, 10_000, 50_000]
+        sizes = [1_000, 10_000, 50_000, 100_000, 500_000, 2_000_000]
 
     import torch
     from scan2cad_recovery.gpu_pointcloud import gpu_knn, clear_tree_cache
@@ -123,6 +134,55 @@ def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
         # Exactness verification
         assert torch.allclose(dists_cpu, dists_cached, atol=1e-5), "Cached kNN distance mismatch!"
 
+        gpu_knn_record = None
+        if cuda_avail:
+            query_count = min(size, 512)
+            query_indices_cpu = torch.linspace(0, size - 1, query_count, dtype=torch.long)
+            query_indices_gpu = query_indices_cpu.cuda()
+            reference_gpu = pts_torch.cuda()
+            query_gpu = reference_gpu.index_select(0, query_indices_gpu)
+            query_cpu = pts_torch.index_select(0, query_indices_cpu)
+            oracle_distances, oracle_indices = gpu_knn(
+                query_cpu, k, reference_points=pts_torch,
+                query_indices=query_indices_cpu, algorithm="kdtree",
+            )
+            torch.cuda.reset_peak_memory_stats()
+            max_comparisons = max(40_000_000, query_count * size)
+            gpu_knn(
+                query_gpu, k, reference_points=reference_gpu,
+                query_indices=query_indices_gpu, algorithm="tiled",
+                max_tiled_comparisons=max_comparisons,
+            )  # Warmup
+            tiled_knn_times = []
+            stats_tiled = {}
+            for _ in range(runs):
+                torch.cuda.synchronize()
+                t0 = time.perf_counter()
+                tiled_distances, tiled_indices = gpu_knn(
+                    query_gpu, k, reference_points=reference_gpu,
+                    query_indices=query_indices_gpu, algorithm="tiled", stats=stats_tiled,
+                    max_tiled_comparisons=max_comparisons,
+                )
+                torch.cuda.synchronize()
+                tiled_knn_times.append(time.perf_counter() - t0)
+            exactness_verified = (
+                torch.allclose(tiled_distances.cpu(), oracle_distances, rtol=1e-4, atol=1e-5)
+                and torch.equal(tiled_indices.cpu(), oracle_indices)
+            )
+            if not exactness_verified:
+                raise AssertionError("Tiled GPU kNN differs from cKDTree oracle")
+            gpu_knn_record = {
+                "runs": runs,
+                "query_count": query_count,
+                "reference_point_count": size,
+                "median_seconds": round(float(np.median(tiled_knn_times)), 5),
+                "p95_seconds": round(float(np.percentile(tiled_knn_times, 95)), 5),
+                "peak_allocated_mb": round(torch.cuda.max_memory_allocated() / (1024 * 1024), 2),
+                "exactness_verified": True,
+                "algorithm_used": stats_tiled.get("algorithm_used"),
+            }
+
+        rss_peak_bytes = get_rss_bytes()
         record = {
             "point_count": size,
             "input_sha256": input_sha256,
@@ -143,7 +203,9 @@ def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
                 "p95_seconds": round(float(np.percentile(cached_knn_times, 95)), 5),
                 "cache_hit": stats_cached.get("cache_hit", False),
             },
+            "knn_gpu_tiled": gpu_knn_record,
             "rss_delta_mb": round((rss_after - rss_before) / (1024 * 1024), 2),
+            "rss_peak_mb": round(rss_peak_bytes / (1024 * 1024), 2),
             "vram_peak_mb": round(get_vram_peak_bytes() / (1024 * 1024), 2),
             "exactness_verified": True,
         }
@@ -162,10 +224,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Scan2CAD Performance Benchmark")
     parser.add_argument("--output", type=Path, default=ROOT / "reports" / "benchmark_performance_report.json")
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--sizes", type=int, nargs="+", default=[1_000, 10_000, 50_000, 100_000, 500_000, 2_000_000])
     args = parser.parse_args(argv)
 
     print("Running performance benchmark suite (warmups + 3 runs + P95 + memory)...")
-    report = run_benchmark_suite(runs=args.runs)
+    report = run_benchmark_suite(sizes=args.sizes, runs=args.runs)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"Benchmark report written to: {args.output}")

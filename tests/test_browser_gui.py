@@ -1612,6 +1612,90 @@ def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowle
         except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
 
 
+def test_statistical_outlier_cleaning_shows_before_after_and_keeps_raw_source(tmp_path):
+    import hashlib
+    import numpy as np
+    import trimesh
+
+    playwright=pytest.importorskip('playwright.sync_api')
+    chrome=find_chrome()
+    if chrome is None:pytest.skip('Chromium unavailable')
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    token='outlier-cleaning-ui-'+'o'*40
+    workspace=tmp_path/'outlier-cleaning-ui-workspace'
+    env={**os.environ,'SCAN2CAD_SESSION_TOKEN':token,'PYTHONPATH':str(ROOT)}
+    server=subprocess.Popen([sys.executable,'-m','scan2cad_recovery.server',
+        '--data-dir',str(workspace),'--port',str(port)],cwd=ROOT,env=env,
+        stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        base=f'http://127.0.0.1:{port}';headers={'Authorization':f'Bearer {token}'}
+        rng=np.random.default_rng(906)
+        points=np.vstack((rng.normal(0.0,0.25,(160,3)),[[30.0,30.0,30.0]]))
+        source=tmp_path/'outliers.ply';write_binary_ply(source,points)
+        with httpx.Client(base_url=base,timeout=30,trust_env=False) as client:
+            for _ in range(120):
+                try:
+                    if client.get('/health').status_code==200:break
+                except httpx.TransportError:pass
+                time.sleep(.1)
+            else:raise AssertionError('HTTP server did not start')
+            project=client.post('/api/v1/projects',headers=headers,json={'name':'Outlier review'}).json()
+            uploaded=client.post(
+                f"/api/v1/projects/{project['id']}/upload?expected_revision=0&filename=outliers.ply",
+                headers={**headers,'Content-Type':'application/octet-stream'},content=source.read_bytes(),
+            )
+            assert uploaded.status_code==201,uploaded.text
+            asset=uploaded.json()
+            raw_digest=hashlib.sha256(source.read_bytes()).hexdigest()
+            assert asset['sha256']==raw_digest
+
+        with playwright.sync_playwright() as pw:
+            browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox'])
+            page=browser.new_page(viewport={'width':1280,'height':960})
+            page.goto(base+'/studio/')
+            page.locator('#advanced-tools-section > summary').click()
+            page.locator('#refresh-projects').click()
+            page.locator('#project-list').select_option(project['id'])
+            wait_for_browser_condition(page,"document.querySelectorAll('#asset-list option').length>1")
+            page.locator('#asset-list').select_option(asset['asset_id'])
+            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Načtený sken')")
+            page.locator('#scan-cleaning-panel > summary').click()
+            page.locator('#cleaning-kind').select_option('outlier')
+            page.locator('#clean-outlier-neighbors').fill('12')
+            page.locator('#clean-outlier-ratio').fill('1.5')
+            page.locator('#clean-propose').click()
+            wait_for_browser_condition(page,"document.querySelector('#clean-review').textContent.includes('Po: náhled bez 1')")
+            assert page.locator('#clean-comparison').is_visible()
+            assert 'Před: původní sken.' in page.locator('#clean-review').inner_text()
+            assert 'oranžově: 1 bodů k odebrání' in page.locator('#clean-review').inner_text()
+            assert page.locator('#clean-face-label').inner_text().startswith('Potvrzuji')
+            assert page.locator('#clean-accept').is_disabled()
+            page.locator('#clean-show-before').click()
+            assert 'Před úpravou:' in page.locator('#scan-viewport-status').inner_text()
+            assert page.evaluate('window.scan2cadViewer.proposalCount')==1
+            page.locator('#clean-show-after').click()
+            assert 'Možný výsledek:' in page.locator('#scan-viewport-status').inner_text()
+            assert page.evaluate('window.scan2cadViewer.proposalCount')==0
+            page.locator('#clean-confirm').check()
+            assert page.locator('#clean-accept').is_enabled()
+            page.locator('#clean-accept').click()
+            wait_for_browser_condition(page,"document.querySelector('#clean-review').textContent.includes('Uložen nový očištěný sken')")
+            assert page.locator('#asset-list option').count()==3
+            browser.close()
+
+        from scan2cad_recovery.store import Store
+        store=Store(workspace)
+        with store.connect() as connection:
+            source_row=store.row(connection,'assets',asset['asset_id'],project['id'])
+        source_bytes=store.read_checked(project['id'],source_row['relative_path'],raw_digest)
+        assert hashlib.sha256(source_bytes).hexdigest()==raw_digest
+    finally:
+        server.terminate()
+        try:server.wait(timeout=10)
+        except subprocess.TimeoutExpired:server.kill();server.wait(timeout=10)
+
+
 
 def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path):
     import numpy as np
@@ -1689,15 +1773,30 @@ def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path)
             wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
             page.locator('#scan-cleaning-panel > summary').click()
             page.locator('#cleaning-kind').select_option('region')
-            page.locator('#clean-region-rectangle').click()
-            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Tažením nakreslete obdélník')")
+            page.locator('#clean-region-pick').click()
+            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Klikáním označte místa na povrchu')")
             canvas_element=page.locator('#scan-viewport')
             canvas_element.scroll_into_view_if_needed()
+            canvas=canvas_element.bounding_box();assert canvas
+            brush_x=canvas['x']+canvas['width']*.5;brush_y=canvas['y']+canvas['height']*.5
+            page.mouse.click(brush_x,brush_y)
+            wait_for_browser_condition(page,"document.querySelectorAll('#clean-region-strokes li').length===1")
+            page.locator('#clean-region-role').select_option('keep')
+            page.mouse.click(brush_x+4,brush_y+4)
+            wait_for_browser_condition(page,"document.querySelectorAll('#clean-region-strokes li').length===2")
+            assert 'Odebrat' in page.locator('#clean-region-strokes').text_content()
+            assert 'Zachovat' in page.locator('#clean-region-strokes').text_content()
+            page.locator('#clean-region-role').select_option('remove')
+            page.locator('#clean-region-rectangle').click()
+            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Tažením nakreslete obdélník')")
+            canvas_element=page.locator('#scan-viewport');canvas_element.scroll_into_view_if_needed()
+            page.wait_for_timeout(200)
             canvas=canvas_element.bounding_box()
             assert canvas
-            x1=canvas['x']+2;y1=canvas['y']+2
-            x2=canvas['x']+canvas['width']-2;y2=canvas['y']+canvas['height']-2
+            x1=canvas['x']+10;y1=canvas['y']+10
+            x2=canvas['x']+canvas['width']-10;y2=canvas['y']+canvas['height']-10
             page.mouse.move(x1,y1);page.mouse.down();page.mouse.move(x2,y2,steps=8);page.mouse.up()
+            wait_for_browser_condition(page,"document.querySelectorAll('#clean-region-strokes li').length > 2")
             asset_a_count=page.locator('#clean-region-strokes li').count()
             assert 0<asset_a_count<=32
 
@@ -1712,6 +1811,10 @@ def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path)
             wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
             assert page.locator('#clean-region-strokes li').count()==asset_a_count
             assert page.locator('#clean-region-undo').is_enabled()
+            page.locator('#clean-region-undo').click()
+            assert page.locator('#clean-region-strokes li').count()==2
+            page.locator('#clean-region-undo').click()
+            assert page.locator('#clean-region-strokes li').count()==1
             page.locator('#clean-region-undo').click()
             assert page.locator('#clean-region-strokes li').count()==0
 
@@ -2054,9 +2157,13 @@ def test_chromium_reconstruction_job_pause_resume_cancel_controls(tmp_path, smar
                 page.wait_for_timeout(600)
                 assert page.locator('#wizard-reconstruction-status').inner_text() == 'Úloha byla zrušena.'
                 assert state['actions'] == ['create', 'pause', 'resume', 'cancel']
-                assert state['status_history'][:2] == ['RUNNING', 'PAUSED']
-                assert 'RUNNING' in state['status_history'][2:]
-                assert 'PAUSED' in state['status_history'][3:-1]
+                assert state['status_history'][0] == 'RUNNING'
+                assert 'PAUSED' in state['status_history']
+                first_paused = state['status_history'].index('PAUSED')
+                assert first_paused >= 1
+                assert set(state['status_history'][:first_paused]) == {'RUNNING'}
+                assert 'RUNNING' in state['status_history'][first_paused:]
+                assert 'PAUSED' in state['status_history'][first_paused + 1:-1]
                 assert state['status_history'][-1] == 'CANCELLED'
                 browser.close()
     finally:

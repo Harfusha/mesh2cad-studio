@@ -117,6 +117,74 @@ def test_audit9_knn_does_not_collapse_distinct_close_neighbors_into_zero():
 
 
 @pytest.mark.parametrize("algorithm", ["tiled", "kdtree", "kdtree_cached"])
+@pytest.mark.parametrize("reference_chunk_size", [2, 7])
+def test_knn_equal_distance_ties_use_lowest_reference_index(algorithm, reference_chunk_size):
+    for device in _devices():
+        reference = torch.tensor([
+            [1., 0., 0.], [-1., 0., 0.], [0., 1., 0.],
+            [0., -1., 0.], [0., 0., 1.], [0., 0., -1.],
+            [2., 0., 0.],
+        ], dtype=torch.float64, device=device)
+        query = torch.zeros((1, 3), dtype=torch.float64, device=device)
+
+        distances, indices = gpu_knn(
+            query, 3, reference_points=reference, algorithm=algorithm,
+            query_chunk_size=1, reference_chunk_size=reference_chunk_size,
+        )
+
+        assert indices.tolist() == [[0, 1, 2]]
+        assert distances.tolist() == [[1., 1., 1.]]
+        gpu_pointcloud.clear_tree_cache()
+
+
+@pytest.mark.parametrize("algorithm", ["tiled", "kdtree", "kdtree_cached"])
+def test_knn_internal_equal_distance_ties_use_lowest_reference_index(algorithm):
+    reference = torch.tensor([
+        [1., 0., 0.], [-1., 0., 0.], [0., 1., 0.],
+        [0., -2., 0.], [0., 0., 3.], [5., 0., 0.],
+    ], dtype=torch.float64)
+    query = torch.zeros((1, 3), dtype=torch.float64)
+
+    distances, indices = gpu_knn(
+        query, 4, reference_points=reference, algorithm=algorithm,
+        reference_chunk_size=3,
+    )
+
+    assert indices.tolist() == [[0, 1, 2, 3]]
+    assert distances.tolist() == [[1., 1., 1., 2.]]
+    gpu_pointcloud.clear_tree_cache()
+
+
+def test_kdtree_tie_probe_obeys_knn_output_chunk_budget(monkeypatch):
+    import scipy.spatial
+
+    monkeypatch.setattr(gpu_pointcloud, "MAX_KNN_OUTPUT_ELEMENTS", 8)
+    original_tree = scipy.spatial.cKDTree
+    query_shapes = []
+
+    class RecordingTree:
+        def __init__(self, *args, **kwargs):
+            self.tree = original_tree(*args, **kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self.tree, name)
+
+        def query(self, points, k=1, **kwargs):
+            query_shapes.append((len(points), k))
+            return self.tree.query(points, k=k, **kwargs)
+
+    monkeypatch.setattr(scipy.spatial, "cKDTree", RecordingTree)
+    reference = torch.tensor([[float(i), 0., 0.] for i in range(6)])
+    distances, indices = gpu_knn(
+        reference[:4], 2, reference_points=reference, algorithm="kdtree"
+    )
+
+    assert query_shapes
+    assert all(rows * k <= 8 for rows, k in query_shapes)
+    assert distances.shape == indices.shape == (4, 2)
+
+
+@pytest.mark.parametrize("algorithm", ["tiled", "kdtree", "kdtree_cached"])
 @pytest.mark.parametrize("k", [1, 2, 3])
 def test_audit14_duplicate_points_keep_explicit_self_identity(algorithm, k):
     # cKDTree returns arbitrary zero-distance duplicate indices; callers

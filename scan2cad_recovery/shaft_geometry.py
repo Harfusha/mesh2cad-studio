@@ -85,7 +85,7 @@ def shaft_proposal(
         threshold = max(0.5, float(np.std(bin_radii)) * 0.7)
         split_indices = [int(i + 1) for i, g in enumerate(grad) if g > threshold]
         # Filter splits that are too close
-        filtered_splits = []
+        filtered_splits: list[int] = []
         for s in split_indices:
             if not filtered_splits or (s - filtered_splits[-1]) * (total_len / n_bins) >= min_step_len:
                 filtered_splits.append(s)
@@ -131,7 +131,7 @@ def shaft_proposal(
     parameters: dict[str, Any] = {
         "step_count": len(steps),
         "total_length": round(total_len, 4),
-        "max_diameter": round(max(st["diameter"] for st in steps), 4),
+        "max_diameter": round(max(float(st["diameter"]) for st in steps), 4),
         "steps": steps,
         "profile_points": profile_pts,
     }

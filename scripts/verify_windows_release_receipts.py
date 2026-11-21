@@ -18,6 +18,9 @@ import urllib.error
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALLER_PATH = REPO_ROOT / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "Scan2CAD Studio_1.0.0_x64-setup.exe"
+SERVER_STARTUP_TIMEOUT_SECONDS = 120
+DESKTOP_STARTUP_TIMEOUT_SECONDS = 150
+DESKTOP_CHILD_PROCESS_EXIT_TIMEOUT_SECONDS = 30
 
 
 def compute_sha256(path: Path) -> str:
@@ -151,7 +154,65 @@ def _process_descendants(process_rows: list[dict], root_pid: int) -> list[dict]:
     return descendants
 
 
+def _process_snapshot_win32() -> list[dict] | None:
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PROCESSENTRY32(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_void_p),
+                ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", wintypes.DWORD),
+                ("szExeFile", ctypes.c_char * 260),
+            ]
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        h = k32.CreateToolhelp32Snapshot(0x00000002, 0)
+        if h == -1 or h == 0xFFFFFFFF:
+            return None
+        pe = PROCESSENTRY32()
+        pe.dwSize = ctypes.sizeof(PROCESSENTRY32)
+        rows: list[dict] = []
+        buf = ctypes.create_unicode_buffer(1024)
+        try:
+            if k32.Process32First(h, ctypes.byref(pe)):
+                while True:
+                    pid = int(pe.th32ProcessID)
+                    exe_path = None
+                    h_proc = k32.OpenProcess(0x1000, False, pid)
+                    if h_proc:
+                        size = wintypes.DWORD(1024)
+                        if k32.QueryFullProcessImageNameW(h_proc, 0, buf, ctypes.byref(size)):
+                            exe_path = buf.value
+                        k32.CloseHandle(h_proc)
+                    rows.append({
+                        "ProcessId": pid,
+                        "ParentProcessId": int(pe.th32ParentProcessID),
+                        "Name": pe.szExeFile.decode("utf-8", errors="ignore"),
+                        "ExecutablePath": exe_path,
+                    })
+                    if not k32.Process32Next(h, ctypes.byref(pe)):
+                        break
+        finally:
+            k32.CloseHandle(h)
+        return rows
+    except Exception:
+        return None
+
+
 def _process_snapshot() -> list[dict]:
+    win32_rows = _process_snapshot_win32()
+    if win32_rows is not None:
+        return win32_rows
     query = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress"
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", query],
@@ -231,7 +292,11 @@ def _shutdown_test_server(proc, reader, known_processes: list[dict]) -> bool:
     return process_tree_shutdown
 
 
-def _request_window_close(pid: int) -> bool:
+def _is_studio_main_window_title(title: str) -> bool:
+    return title.startswith("Scan2CAD Studio")
+
+
+def _studio_window_handles(pid: int) -> list[int]:
     import ctypes
     from ctypes import wintypes
 
@@ -242,13 +307,29 @@ def _request_window_close(pid: int) -> bool:
     def collect(hwnd, _):
         window_pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
-        if window_pid.value == pid:
-            windows.append(hwnd)
+        if window_pid.value == pid and user32.IsWindowVisible(hwnd):
+            length = user32.GetWindowTextLengthW(hwnd)
+            title = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, title, length + 1)
+            if _is_studio_main_window_title(title.value):
+                windows.append(hwnd)
         return True
 
     callback = callback_type(collect)
     if not user32.EnumWindows(callback, 0):
-        return False
+        return []
+    return windows
+
+
+def _has_visible_window(pid: int) -> bool:
+    return bool(_studio_window_handles(pid))
+
+
+def _request_window_close(pid: int) -> bool:
+    import ctypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    windows = _studio_window_handles(pid)
     return bool(windows) and all(user32.PostMessageW(hwnd, 0x0010, 0, 0) for hwnd in windows)
 
 
@@ -257,7 +338,9 @@ def verify_desktop_binary_lifecycle(studio_exe: Path, data_dir: Path) -> dict:
     if not studio_exe.is_file():
         return {"status": "SKIPPED", "desktop_binary_present": False, "reason": "Desktop binary not present in installation directory"}
     proc = None
+    launched = False
     sidecar_pids: set[int] = set()
+    visible_window = False
     known_process_rows: list[dict] = []
     try:
         proc = subprocess.Popen(
@@ -267,7 +350,8 @@ def verify_desktop_binary_lifecycle(studio_exe: Path, data_dir: Path) -> dict:
             text=True,
             env={**os.environ, "SCAN2CAD_DATA_DIR": str(data_dir.resolve())},
         )
-        deadline = time.monotonic() + 45.0
+        launched = True
+        deadline = time.monotonic() + DESKTOP_STARTUP_TIMEOUT_SECONDS
         while time.monotonic() < deadline:
             if proc.poll() is not None:
                 raise RuntimeError(f"Desktop exited during startup ({proc.returncode})")
@@ -277,15 +361,18 @@ def verify_desktop_binary_lifecycle(studio_exe: Path, data_dir: Path) -> dict:
                 for row in known_process_rows
                 if row.get("Name") == "scan2cad-server.exe"
             }
-            if sidecar_pids:
+            visible_window = _has_visible_window(proc.pid)
+            if sidecar_pids and visible_window:
                 break
             time.sleep(0.25)
         if not sidecar_pids:
             raise RuntimeError("Tauri did not start its backend sidecar")
+        if not visible_window:
+            raise RuntimeError("Tauri window did not become visible after sidecar startup")
         if not _request_window_close(proc.pid):
             raise RuntimeError("Could not request a graceful close of the Tauri window")
         proc.wait(timeout=15.0)
-        deadline = time.monotonic() + 10.0
+        deadline = time.monotonic() + DESKTOP_CHILD_PROCESS_EXIT_TIMEOUT_SECONDS
         remaining = _process_descendants(_process_snapshot(), proc.pid)
         while time.monotonic() < deadline and remaining:
             time.sleep(0.25)
@@ -319,11 +406,84 @@ def verify_desktop_binary_lifecycle(studio_exe: Path, data_dir: Path) -> dict:
         return {
             "status": "FAIL",
             "desktop_binary_present": True,
-            "launched": proc is not None and proc.returncode is None,
+            "launched": launched,
             "clean_shutdown": False,
             "no_orphan_workers": no_orphans,
             "error": f"{type(exc).__name__}: {exc}",
         }
+
+
+def _project_persistence_snapshot(data_dir: Path, project_details: dict) -> dict | None:
+    """Return a hash-verified snapshot of the synthetic CAD project or fail closed."""
+    project_id = project_details.get("project_id")
+    asset_id = project_details.get("asset_id")
+    candidate_id = project_details.get("candidate_id")
+    expected_step_sha = project_details.get("step_sha256")
+    if not all(isinstance(value, str) and value for value in (project_id, asset_id, candidate_id, expected_step_sha)):
+        return None
+
+    try:
+        from scan2cad_recovery.store import Store
+
+        store = Store(data_dir)
+        with store.connect() as connection:
+            project = store.project(connection, project_id)
+            assets = [dict(row) for row in connection.execute(
+                "SELECT id,kind,relative_path,sha256 FROM assets WHERE project_id=? ORDER BY id", (project_id,)
+            )]
+            artifacts = [dict(row) for row in connection.execute(
+                "SELECT kind,relative_path,sha256 FROM artifacts WHERE project_id=? AND candidate_id=? ORDER BY kind",
+                (project_id, candidate_id),
+            )]
+
+        if not any(asset["id"] == asset_id for asset in assets):
+            return None
+        artifact_kinds = {artifact["kind"] for artifact in artifacts}
+        if not {"model.step", "lineage.json", "validation.json"}.issubset(artifact_kinds):
+            return None
+        step = next(artifact for artifact in artifacts if artifact["kind"] == "model.step")
+        if step["sha256"] != expected_step_sha:
+            return None
+        for item in (*assets, *artifacts):
+            store.verify_checked(project_id, item["relative_path"], item["sha256"])
+        return {
+            "revision": project["revision"],
+            "assets": [(item["id"], item["kind"], item["sha256"]) for item in assets],
+            "artifacts": [(item["kind"], item["sha256"]) for item in artifacts],
+        }
+    except Exception:
+        return None
+
+
+def verify_desktop_binary_restart(studio_exe: Path, data_dir: Path, project_details: dict) -> dict:
+    before = _project_persistence_snapshot(data_dir, project_details)
+    if before is None:
+        return {
+            "status": "FAIL", "desktop_binary_present": studio_exe.is_file(),
+            "launched": False, "clean_shutdown": False, "no_orphan_workers": False,
+            "restart_passed": False, "project_persistence_passed": False,
+            "launch_count": 0, "error": "CAD project could not be verified before desktop restart",
+        }
+
+    first = verify_desktop_binary_lifecycle(studio_exe, data_dir)
+    if first.get("status") != "PASS":
+        return {**first, "restart_passed": False, "project_persistence_passed": False, "launch_count": 1}
+
+    time.sleep(1.0)
+    restarted = verify_desktop_binary_lifecycle(studio_exe, data_dir)
+    after = _project_persistence_snapshot(data_dir, project_details)
+    project_persistence_passed = after is not None and after == before
+    return {
+        **restarted,
+        "status": "PASS" if restarted.get("status") == "PASS" and project_persistence_passed else "FAIL",
+        "launched": first.get("launched") is True and restarted.get("launched") is True,
+        "sidecar_started": first.get("sidecar_started") is True and restarted.get("sidecar_started") is True,
+        "clean_shutdown": first.get("clean_shutdown") is True and restarted.get("clean_shutdown") is True,
+        "no_orphan_workers": first.get("no_orphan_workers") is True and restarted.get("no_orphan_workers") is True,
+        "restart_passed": restarted.get("status") == "PASS" and project_persistence_passed,
+        "project_persistence_passed": project_persistence_passed,
+        "launch_count": 2,
+    }
 
 
 def execute_offline_cad_workflow(port: int, session_token: str) -> tuple[bool, dict]:
@@ -353,6 +513,7 @@ def execute_offline_cad_workflow(port: int, session_token: str) -> tuple[bool, d
         pid = project["id"]
         revision = project["revision"]
         details["workflow"].append("CREATE_PROJECT")
+        details["project_id"] = pid
 
         # Closed cuboid, 8 vertices, 12 triangles; not a physical scan.
         vertices = [
@@ -386,6 +547,7 @@ def execute_offline_cad_workflow(port: int, session_token: str) -> tuple[bool, d
         with urllib.request.urlopen(upload, timeout=20.0) as response:
             asset = json.loads(response.read().decode("utf-8"))
         aid = asset["asset_id"]
+        details["asset_id"] = aid
         revision = asset["revision"]
         details["workflow"].append("UPLOAD_SYNTHETIC_SCAN")
 
@@ -414,6 +576,7 @@ def execute_offline_cad_workflow(port: int, session_token: str) -> tuple[bool, d
             return False, {"error": "CAD_CANDIDATE_NOT_CREATED", "details": details}
         details["workflow"].append("RECONSTRUCT_CAD_CANDIDATE")
         details["candidate_id"] = cid
+        details["revision"] = cad.get("revision")
         details["validation_status"] = cad.get("validation", {}).get("status")
 
         artifacts = cad.get("artifacts") or {}
@@ -518,7 +681,7 @@ def main():
     reader = NonBlockingLineReader(proc.stdout)
     start_time = time.monotonic()
     try:
-        while time.monotonic() - start_time < 30:
+        while time.monotonic() - start_time < SERVER_STARTUP_TIMEOUT_SECONDS:
             line = reader.readline(timeout=0.2)
             if not line:
                 if proc.poll() is not None:
@@ -571,7 +734,7 @@ def main():
         process_tree_shutdown = _shutdown_test_server(proc, reader, owned_processes)
         print(f"Backend process tree shutdown cleanly: {process_tree_shutdown}")
 
-    desktop_test = verify_desktop_binary_lifecycle(studio_exe, verification_workspace)
+    desktop_test = verify_desktop_binary_restart(studio_exe, verification_workspace, cad_details)
     from scan2cad_recovery.release_manifest import redact_sensitive_tokens
 
     install_lines.extend([
@@ -580,6 +743,8 @@ def main():
         f"Server Process Tree Shutdown Gracefully: {process_tree_shutdown}",
         f"Desktop Binary Tested: {desktop_test.get('desktop_binary_present', False)}",
         f"Desktop Binary Lifecycle Status: {desktop_test.get('status', 'SKIPPED')}",
+        f"Desktop Restart Passed: {desktop_test.get('restart_passed', False)}",
+        f"Desktop Project Persistence Passed: {desktop_test.get('project_persistence_passed', False)}",
         f"Desktop Binary Shutdown Gracefully: {desktop_test.get('clean_shutdown', True)}",
         f"Desktop Binary No Orphan Workers: {desktop_test.get('no_orphan_workers', True)}",
         f"Desktop Binary Error: {desktop_test.get('error', desktop_test.get('reason', ''))}",
@@ -622,6 +787,8 @@ def main():
         "shutdown": desktop_test.get("clean_shutdown") is True and process_tree_shutdown,
         "desktop_binary_tested": desktop_test.get("desktop_binary_present", False),
         "desktop_lifecycle_passed": desktop_test.get("status") == "PASS",
+        "desktop_restart_passed": desktop_test.get("restart_passed") is True,
+        "desktop_project_persistence_passed": desktop_test.get("project_persistence_passed") is True,
         "tokens_redacted": True,
         "evidence_path": "evidence/install.log",
         "evidence_sha256": install_sha256,

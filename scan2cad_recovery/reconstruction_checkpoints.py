@@ -23,6 +23,7 @@ _STAGE_ORDER = (
     "mesh_prepared",
     "solid_exported",
     "metrology_complete",
+    "cpu_features_analyzed",
 )
 _STAGES = frozenset(_STAGE_ORDER)
 _KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}\Z")
@@ -149,6 +150,14 @@ class ReconstructionCheckpointStore:
         if latest is None:
             return {}
         latest_stage = latest[0]
+        if latest_stage == "cpu_features_analyzed":
+            chain = {}
+            for stage in ("mesh_prepared", "cpu_features_analyzed"):
+                loaded = self.load(stage)
+                if loaded is None:
+                    raise ValueError("CHECKPOINT_CHAIN_INCOMPLETE")
+                chain[stage] = loaded
+            return chain
         chain = {}
         for stage in _STAGE_ORDER[:_STAGE_ORDER.index(latest_stage) + 1]:
             loaded = self.load(stage)

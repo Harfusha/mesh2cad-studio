@@ -5,8 +5,11 @@ import sys
 import types
 
 import numpy as np
+import pytest
 
 from scan2cad_recovery.scan_cleaning import apply_fixture_mesh_review
+
+pytestmark = pytest.mark.unit
 
 
 def test_protected_thin_face_survives_while_adjacent_selected_face_is_removed(monkeypatch):

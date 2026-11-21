@@ -42,7 +42,10 @@ def test_over_budget_best_effort_uses_separate_fit_budget_and_stays_review_only(
         output_dir.mkdir(parents=True,exist_ok=True)
         (output_dir/'validation.json').write_text(json.dumps(
             {'status':'OPEN_SURFACE','certified':False,'volume_mm3':None}))
-        return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE'}
+        stl_path=output_dir/'model.stl'
+        trimesh.Trimesh(vertices=vertices,faces=faces,process=False).export(stl_path)
+        return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE',
+                'files':{'stl':str(stl_path)}}
 
     monkeypatch.setattr(general_reconstruction,'_initial_open_surface_face_budget',lambda _count:4)
     monkeypatch.setattr(general_reconstruction,'_maximum_open_surface_face_budget',lambda *_args:128)
@@ -78,7 +81,10 @@ def test_dense_source_keeps_full_geometry_without_running_cpu_reducer(tmp_path, 
             'status': 'OPEN_SURFACE', 'candidate_kind': 'OPEN_SURFACE',
             'certified': False, 'volume_mm3': None,
         }))
-        return {'status': 'SUCCESS', 'candidate_kind': 'OPEN_SURFACE'}
+        stl_path=output_dir/'model.stl'
+        trimesh.Trimesh(vertices=vertices,faces=faces,process=False).export(stl_path)
+        return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE',
+                'files':{'stl':str(stl_path)}}
 
     monkeypatch.setattr(general_reconstruction, '_OPEN_SURFACE_CANDIDATE_FACE_LIMIT', 8)
     monkeypatch.setattr(general_reconstruction, '_initial_open_surface_face_budget', lambda _count: 4)
@@ -134,7 +140,10 @@ def test_rejected_best_effort_mesh_keeps_source_geometry(tmp_path, monkeypatch):
             'status': 'OPEN_SURFACE', 'candidate_kind': 'OPEN_SURFACE',
             'certified': False, 'volume_mm3': None,
         }))
-        return {'status': 'SUCCESS', 'candidate_kind': 'OPEN_SURFACE'}
+        stl_path=output_dir/'model.stl'
+        trimesh.Trimesh(vertices=vertices,faces=faces,process=False).export(stl_path)
+        return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE',
+                'files':{'stl':str(stl_path)}}
 
     monkeypatch.setattr(general_reconstruction, '_initial_open_surface_face_budget', lambda _count: 4)
     monkeypatch.setattr(general_reconstruction, '_maximum_open_surface_face_budget', lambda *_args: 128)
@@ -223,7 +232,10 @@ def test_over_tolerance_reduction_keeps_source_mesh_in_candidate(tmp_path, monke
         output_dir.mkdir(parents=True,exist_ok=True)
         (output_dir/'validation.json').write_text(json.dumps(
             {'status':'OPEN_SURFACE','certified':False,'volume_mm3':None}))
-        return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE'}
+        stl_path=output_dir/'model.stl'
+        trimesh.Trimesh(vertices=vertices,faces=faces,process=False).export(stl_path)
+        return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE',
+                'files':{'stl':str(stl_path)}}
 
     monkeypatch.setattr(general_reconstruction,'_OPEN_SURFACE_CANDIDATE_FACE_LIMIT',4)
     monkeypatch.setattr(general_reconstruction,'_initial_open_surface_face_budget',lambda _count:4)
@@ -310,12 +322,15 @@ def test_over_budget_surface_preserves_source_without_running_lossy_reduction(tm
         seen['vertices']=vertices.copy();seen['faces']=faces.copy()
         output_dir.mkdir(parents=True,exist_ok=True)
         (output_dir/'validation.json').write_text(json.dumps({
-            'status':'OPEN_SURFACE','surface_representation':'TESSELLATED_AP242',
+            'status':'OPEN_SURFACE',
             'tessellated_step':{'matches':True},'step_geometry_match':{'matches':True},
             'solid_count':0,'volume_mm3':None,
         }))
+        stl_path=output_dir/'model.stl'
+        trimesh.Trimesh(vertices=vertices,faces=faces,process=False).export(stl_path)
         return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE',
-                'surface_representation':'TESSELLATED_AP242'}
+                'surface_representation':'TESSELLATED_AP242',
+                'files':{'stl':str(stl_path)}}
 
     monkeypatch.setattr(general_reconstruction,'prepare_with_adaptive_face_budget',reduction_must_not_run)
     monkeypatch.setattr(general_reconstruction,'_write_tessellated_open_surface_draft',write_source)
@@ -331,6 +346,7 @@ def test_over_budget_surface_preserves_source_without_running_lossy_reduction(tm
     assert result['simplification_face_budget']['maximum']==len(mesh.faces)
     assert result['simplification_face_budget']['reduction_ceiling']==40
     assert result['validation']['source_geometry_preserved'] is True
+    assert result['surface_representation']=='TESSELLATED_AP242'
 
 
 def test_dense_open_surface_uses_quality_gated_candidate_and_keeps_source(tmp_path, monkeypatch):
@@ -378,7 +394,8 @@ def test_dense_open_surface_uses_quality_gated_candidate_and_keeps_source(tmp_pa
     assert validation['simplification_face_budget']['used']==1
     assert validation['valid_faces_represented']==1
     assert result['stage_timings_seconds']['stl_roundtrip']==0.0
-    assert len(load_calls)==1  # only the source import; AP242 validates the candidate geometry
+    assert len(load_calls)==2  # source import plus validation of exported STL sections
+    assert str(load_calls[1][0][0]).endswith('model.stl')
     assert 'TESSELLATED_SHAPE_REPRESENTATION' in (out/'model.step').read_text(errors='replace')
 
 
@@ -408,7 +425,8 @@ def test_dense_open_surface_uses_supported_analytic_patches_and_keeps_unknown_si
     assert validation['unknown_regions']
     assert validation['open_boundary_loop_count']==1
     assert result['stage_timings_seconds']['stl_roundtrip']==0.0
-    assert len(load_calls)==1  # in-memory mesh avoids serializing and reloading an intermediate STL
+    assert len(load_calls)==3  # source, STEP candidate, and exported STL sections
+    assert str(load_calls[-1][0][0]).endswith('model.stl')
     assert mesh.export(file_type='stl')==source
 
 
@@ -477,7 +495,10 @@ def test_open_surface_draft_retries_with_more_detail_and_records_budget(tmp_path
         reconstruction_budgets.append(kwargs.get('max_faces'))
         output_dir.mkdir(parents=True,exist_ok=True)
         (output_dir/'validation.json').write_text(json.dumps({'status':'SUCCESS'}))
-        return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE'}
+        stl_path=output_dir/'model.stl'
+        kwargs['preloaded_mesh'].export(stl_path)
+        return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE',
+                'files':{'stl':str(stl_path)}}
 
     monkeypatch.setattr(scan_cleaning,'prepare_reviewed_mesh',prepare)
     monkeypatch.setattr(general_reconstruction,'reconstruct_arbitrary_scan',reconstruct)
@@ -514,7 +535,10 @@ def test_open_surface_draft_preserves_source_and_marks_quality_review_at_cap(tmp
         reconstruction_budgets.append(kwargs.get('max_faces'))
         output_dir.mkdir(parents=True,exist_ok=True)
         (output_dir/'validation.json').write_text(json.dumps({'status':'SUCCESS'}))
-        return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE'}
+        stl_path=output_dir/'model.stl'
+        kwargs['preloaded_mesh'].export(stl_path)
+        return {'status':'SUCCESS','candidate_kind':'OPEN_SURFACE',
+                'files':{'stl':str(stl_path)}}
 
     monkeypatch.setattr(scan_cleaning,'prepare_reviewed_mesh',prepare)
     monkeypatch.setattr(general_reconstruction,'reconstruct_arbitrary_scan',reconstruct)

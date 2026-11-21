@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Implementační plán v1.0
 
+> **Archivní plán W1–W8.** Tato kopie je historický původní plán; checkboxy a statusy nejsou aktuální backlog. Aktuální priority a otevřenou práci určuje `docs/SCAN2CAD_COMPLETION_PLAN.md`.
+
 **Zdrojová specifikace:** `Scan2CAD_Studio_Master_Spec_v10.md`  
 **Cílový produkt:** Scan2CAD Studio  
 **Platforma:** Windows 11 x64  

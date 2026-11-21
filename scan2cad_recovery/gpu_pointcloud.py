@@ -256,10 +256,49 @@ def gpu_knn(
                     ) > _TREE_CACHE_MAX_BYTES:
                         _TREE_CACHE.pop(next(iter(_TREE_CACHE)))
 
-        dists_np, idxs_np = tree.query(pts_np, k=k)
-        if k == 1:
-            dists_np = dists_np[:, None]
-            idxs_np = idxs_np[:, None]
+        query_k = min(k + 1, reference_count)
+        query_chunk = max(1, MAX_KNN_OUTPUT_ELEMENTS // query_k)
+        dists_np = np.empty((count, k), dtype=np.float64)
+        idxs_np = np.empty((count, k), dtype=np.int64)
+        for query_start in range(0, count, query_chunk):
+            query_stop = min(query_start + query_chunk, count)
+            queries_np = pts_np[query_start:query_stop]
+            chunk_dists, chunk_idxs = tree.query(queries_np, k=query_k)
+            if query_k == 1:
+                chunk_dists = chunk_dists[:, None]
+                chunk_idxs = chunk_idxs[:, None]
+            tie_rows = np.zeros(len(queries_np), dtype=bool)
+            if k > 1:
+                tie_rows |= np.any(
+                    chunk_dists[:, 1:k] == chunk_dists[:, :k - 1], axis=1
+                )
+            boundary_ties = query_k > k and (
+                chunk_dists[:, k - 1] == chunk_dists[:, k]
+            )
+            if query_k > k:
+                tie_rows |= boundary_ties
+            dists_np[query_start:query_stop] = chunk_dists[:, :k]
+            idxs_np[query_start:query_stop] = chunk_idxs[:, :k]
+            for row in np.flatnonzero(tie_rows):
+                candidate_indices = chunk_idxs[row, :k]
+                candidate_distances = chunk_dists[row, :k]
+                if query_k > k and boundary_ties[row]:
+                    radius = np.nextafter(chunk_dists[row, k - 1], np.inf)
+                    # shortcut: dense ties use O(reference_count) per row; stream if production hits memory pressure.
+                    candidate_indices = np.asarray(
+                        tree.query_ball_point(queries_np[row], radius),
+                        dtype=np.int64,
+                    )
+                    candidate_indices = np.union1d(
+                        candidate_indices, chunk_idxs[row, :query_k]
+                    )
+                    candidate_distances = np.linalg.norm(
+                        tree.data[candidate_indices] - queries_np[row], axis=1
+                    )
+                order = np.lexsort((candidate_indices, candidate_distances))[:k]
+                output_row = query_start + row
+                dists_np[output_row] = candidate_distances[order]
+                idxs_np[output_row] = candidate_indices[order]
         if query_indices is not None and count:
             # The preflight torch.equal check can race a tensor write when
             # reference and query arrays are separate. The authoritative
@@ -363,9 +402,25 @@ def gpu_knn(
                 )
             else:
                 ranking_distances = candidate_distances
-            _, order = torch.topk(
-                ranking_distances, keep, dim=1, largest=False, sorted=True
+            ordered_count = min(keep + 1, candidate_distances.shape[1])
+            ordered_values, ordered_indices = torch.topk(
+                ranking_distances, ordered_count, dim=1, largest=False, sorted=True
             )
+            order = ordered_indices[:, :keep].clone()
+            tie_rows = torch.zeros(len(query), dtype=torch.bool, device=points.device)
+            if keep > 1:
+                tie_rows |= torch.any(
+                    ordered_values[:, 1:keep] == ordered_values[:, :keep - 1], dim=1
+                )
+            if ordered_count > keep:
+                tie_rows |= ordered_values[:, keep - 1] == ordered_values[:, keep]
+            tied_indices = candidate_indices[tie_rows]
+            by_index = torch.argsort(tied_indices, dim=1, stable=True)
+            tied_distances = torch.gather(
+                ranking_distances[tie_rows], 1, by_index
+            )
+            by_distance = torch.argsort(tied_distances, dim=1, stable=True)[:, :keep]
+            order[tie_rows] = torch.gather(by_index, 1, by_distance)
             best_distances = torch.gather(candidate_distances, 1, order)
             best_indices = torch.gather(candidate_indices, 1, order)
 
@@ -681,3 +736,62 @@ class GPUPointCloud:
             local_coordinates=True,
         )
         return res
+
+    def adaptive_curvature_downsample(
+        self,
+        base_voxel_size: float,
+        *,
+        curvature_threshold: float = 0.04,
+        coarse_factor: float = 2.5,
+        k_neighbors: int = 15,
+    ) -> GPUPointCloud:
+        """Downsample with fine resolution in high-curvature feature regions and coarse resolution on flats."""
+        if len(self.points) < k_neighbors + 1:
+            return self
+
+        # 1. Compute k-NN for curvature estimation
+        k = min(k_neighbors, len(self.points) - 1)
+        _, nn_idx = gpu_knn(self.points, k, reference_points=self.points)
+
+        # 2. Compute local neighborhood covariance for each point
+        nn_points = self.points[nn_idx]
+        centroids = torch.mean(nn_points, dim=1, keepdim=True)
+        centered = nn_points - centroids
+        cov = torch.bmm(centered.transpose(1, 2), centered) / float(k)
+        evals = torch.linalg.eigvalsh(cov)
+        evals = torch.clamp(evals, min=0.0)
+        sum_evals = torch.sum(evals, dim=1).clamp(min=1e-12)
+        curvature = evals[:, 0] / sum_evals
+
+        # 3. Partition into features (high curvature) and planar (low curvature)
+        high_mask = curvature >= curvature_threshold
+        low_mask = ~high_mask
+
+        # 4. Downsample each partition
+        fine_cloud = self.points[high_mask]
+        coarse_cloud = self.points[low_mask]
+
+        out_points = []
+        if len(fine_cloud) > 0:
+            pc_fine = GPUPointCloud(
+                fine_cloud, device=self.device, world_origin=self.world_origin, local_coordinates=True
+            )
+            out_points.append(pc_fine.voxel_downsample(base_voxel_size).points)
+
+        if len(coarse_cloud) > 0:
+            pc_coarse = GPUPointCloud(
+                coarse_cloud, device=self.device, world_origin=self.world_origin, local_coordinates=True
+            )
+            out_points.append(pc_coarse.voxel_downsample(base_voxel_size * coarse_factor).points)
+
+        if out_points:
+            combined = torch.cat(out_points, dim=0)
+        else:
+            combined = self.points
+
+        return GPUPointCloud(
+            combined,
+            device=self.device,
+            world_origin=self.world_origin,
+            local_coordinates=True,
+        )

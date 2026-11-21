@@ -70,6 +70,10 @@ def build_scan_feature_graph(
         ("cylindrical_patches", "CYLINDER"),
         ("circular_patches", "CIRCLE"),
         ("holes", "HOLE_CANDIDATE"),
+        ("fillets", "FILLET_CANDIDATE"),
+        ("grooves", "GROOVE_CANDIDATE"),
+        ("pockets", "POCKET_CANDIDATE"),
+        ("hole_fillet_combos", "HOLE_WITH_FILLET"),
     ):
         features = primitives.get(group, [])
         if not isinstance(features, list):
@@ -92,7 +96,7 @@ def build_scan_feature_graph(
                 "source_sha256": source_sha256,
                 "status": feature.get("status", "OBSERVED"),
                 "confidence": feature.get("confidence"),
-                "uncertainty_mm": feature.get("uncertainty_mm", feature.get("fit_residual_mm")),
+                "uncertainty_mm": feature.get("uncertainty_mm"),
                 "support_face_indices": support_faces,
                 "measurements": feature,
             })
@@ -146,6 +150,8 @@ def build_scan_feature_graph(
             "node_kind": "CAD_OPERATION",
             "operation": operation["operation"],
             "status": "PROPOSED",
+            "source_sha256": source_sha256,
+            "source_feature_ids": source_features,
             "parameters": operation["parameters"],
             "user_confirmed": False,
             "parameters_locked": False,
@@ -174,27 +180,11 @@ def build_scan_feature_graph(
     }
 
 
-def classify_geometry_family(
-    *,
-    source_geometry_kind: str,
-    face_count: int,
-    boundary_edge_count: int,
-    primitives: dict[str, Any],
-) -> dict[str, Any]:
-    """Classify only supported primitive candidates; leave organic as unassessed."""
-    if (source_geometry_kind not in {"MESH", "POINT_CLOUD"}
-            or type(face_count) is not int or face_count < 0
-            or type(boundary_edge_count) is not int or boundary_edge_count < 0
-            or not isinstance(primitives, dict)):
-        raise ValueError("INVALID_GEOMETRY_FAMILY_EVIDENCE")
-
-    if source_geometry_kind == "POINT_CLOUD":
-        return {
-            "classification": "POINT_CLOUD",
-            "organic_classification": "NOT_ASSESSED",
-            "supported_primitive_fit_count": 0,
-        }
-
+def _supported_primitive_fit_signatures(
+    primitives: dict[str, Any], face_count: int,
+) -> list[tuple[str, frozenset[int]]]:
+    # shortcut: the 2% support floor suppresses curved-mesh facet noise; calibrate with broader real scans before tuning it.
+    minimum_support_faces = max(2, math.ceil(face_count * 0.02))
     fits = []
     for key in ("planar_faces", "cylindrical_patches"):
         patches = primitives.get(key, [])
@@ -216,21 +206,39 @@ def classify_geometry_family(
                     or not isinstance(residual, Real)
                     or not math.isfinite(float(residual))
                     or float(residual) < 0
-                    or not isinstance(indices, list) or not indices
+                    or not isinstance(indices, list)
+                    or len(indices) < minimum_support_faces
                     or any(type(index) is not int or not 0 <= index < face_count for index in indices)
                     or len(set(indices)) != len(indices)):
                 continue
             fits.append((key, frozenset(indices)))
+    return list(dict.fromkeys(fits))
+
+
+def classify_geometry_family(
+    *,
+    source_geometry_kind: str,
+    face_count: int,
+    boundary_edge_count: int,
+    primitives: dict[str, Any],
+) -> dict[str, Any]:
+    """Classify only supported primitive candidates; leave organic as unassessed."""
+    if (source_geometry_kind not in {"MESH", "POINT_CLOUD"}
+            or type(face_count) is not int or face_count < 0
+            or type(boundary_edge_count) is not int or boundary_edge_count < 0
+            or not isinstance(primitives, dict)):
+        raise ValueError("INVALID_GEOMETRY_FAMILY_EVIDENCE")
+
+    if source_geometry_kind == "POINT_CLOUD":
+        return {
+            "classification": "POINT_CLOUD",
+            "organic_classification": "NOT_ASSESSED",
+            "supported_primitive_fit_count": 0,
+        }
 
     # Multiple supported analytic patches are a review candidate, not proof of
-    # a mechanical family. No primitive fit alone establishes organic shape.
-    independent_fits = []
-    seen = set()
-    for kind, indices in fits:
-        signature = (kind, indices)
-        if signature not in seen:
-            independent_fits.append(signature)
-            seen.add(signature)
+    # a mechanical family. Small facet pairs on curved meshes are not part fits.
+    independent_fits = _supported_primitive_fit_signatures(primitives, face_count)
     if len(independent_fits) >= 2:
         classification = "MECHANICAL_PRIMITIVE_CANDIDATE"
     elif boundary_edge_count:
@@ -272,6 +280,12 @@ def select_reconstruction_strategy(
         boundary_edge_count=boundary_edge_count,
         primitives=primitive_evidence,
     )
+    route_primitive_patch_count = primitive_patch_count
+    if (source_geometry_kind == "MESH"
+            and any(key in primitive_evidence for key in ("planar_faces", "cylindrical_patches"))):
+        route_primitive_patch_count = len(
+            _supported_primitive_fit_signatures(primitive_evidence, face_count)
+        )
     if nonmanifold_edge_count:
         raise ValueError("NONMANIFOLD_MESH")
 
@@ -280,14 +294,14 @@ def select_reconstruction_strategy(
         classification = "POINT_CLOUD"
     elif boundary_edge_count:
         if face_count >= tessellated_face_threshold and (
-            not analytic_fit_requested or primitive_patch_count == 0
+            not analytic_fit_requested or route_primitive_patch_count == 0
         ):
             strategy = "OPEN_MESH_AP242_TESSELLATED_PRESERVE"
-        elif primitive_patch_count:
+        elif route_primitive_patch_count:
             strategy = "OPEN_MESH_PRIMITIVE_AWARE_SURFACE"
         else:
             strategy = "OPEN_MESH_INDEXED_EDGE_SHELL"
-        classification = "PRIMITIVE_PATCH_CANDIDATE" if primitive_patch_count else "GENERAL_SURFACE_UNCLASSIFIED"
+        classification = "PRIMITIVE_PATCH_CANDIDATE" if route_primitive_patch_count else "GENERAL_SURFACE_UNCLASSIFIED"
     else:
         strategy = "CLOSED_MESH_BREP_CANDIDATE"
         classification = "PRIMITIVE_PATCH_CANDIDATE" if primitive_patch_count else "GENERAL_SHAPE_UNCLASSIFIED"
@@ -364,6 +378,8 @@ def build_geometry_evidence(
         ("holes", "HOLE_FEATURE"),
         ("fillets", "FILLET_FEATURE"),
         ("grooves", "GROOVE_FEATURE"),
+        ("pockets", "POCKET_FEATURE"),
+        ("hole_fillet_combos", "HOLE_WITH_FILLET_FEATURE"),
     ):
         patches = primitives.get(key, [])
         if not isinstance(patches, list):
@@ -385,6 +401,11 @@ def build_geometry_evidence(
             confidence_basis = patch.get("confidence_basis")
             if confidence_basis is not None and (
                 not isinstance(confidence_basis, str) or not confidence_basis.strip()
+            ):
+                raise ValueError("INVALID_PRIMITIVE_EVIDENCE")
+            uncertainty_basis = patch.get("uncertainty_basis")
+            if uncertainty_basis is not None and (
+                not isinstance(uncertainty_basis, str) or not uncertainty_basis.strip()
             ):
                 raise ValueError("INVALID_PRIMITIVE_EVIDENCE")
             feature_id = patch.get("feature_id")
@@ -439,7 +460,7 @@ def build_geometry_evidence(
                     or (field == "fit_tolerance_mm" and float(value) == 0.0)
                 ):
                     raise ValueError("INVALID_PRIMITIVE_EVIDENCE")
-            if key in {"circular_patches", "holes", "fillets", "grooves"} and (
+            if key in {"circular_patches", "holes", "fillets", "grooves", "pockets", "hole_fillet_combos"} and (
                 (support_face_indices is None and support_point_indices is None)
                 or uncertainty_mm is None
                 or not any(patch.get(field) is not None for field in (
@@ -473,6 +494,7 @@ def build_geometry_evidence(
                 "basis": patch.get("fit_basis", "FIT_TO_OBSERVED_TRIANGLES"),
                 "confidence": patch.get("confidence"),
                 "confidence_basis": patch.get("confidence_basis"),
+                "uncertainty_basis": uncertainty_basis,
                 "fit_residual_mm": patch.get("fit_residual_mm", patch.get("rms_error_mm")),
                 "fit_residual_rms_mm": patch.get("fit_residual_rms_mm"),
                 "fit_error_ratio": patch.get("fit_error_ratio"),

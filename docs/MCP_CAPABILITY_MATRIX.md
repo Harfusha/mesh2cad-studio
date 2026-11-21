@@ -1,6 +1,6 @@
 # Scan2CAD: dostupnost funkcí přes MCP
 
-Stav inventáře ověřen 12. listopadu 2026. MCP je rozhraní pro hlavní tok práce s projektem; není zrcadlem všech REST endpointů ani náhradou vizuálního Studia. Expozice nástroje v této relaci sama o sobě nedokládá úspěšný celý tok.
+Stav inventáře ověřen 21. listopadu 2026. MCP je rozhraní pro hlavní tok práce s projektem; není zrcadlem všech REST endpointů ani náhradou vizuálního Studia. Expozice nástroje v této relaci sama o sobě nedokládá úspěšný celý tok.
 
 Inventář této relace nyní obsahuje také `multiscan_propose`, `multiscan_status`, `multiscan_preview`, `multiscan_adjust`, `multiscan_confirm`, `manual_fixture_region_propose`, `fixture_removal_propose`, `symmetry_repair_propose` a `scan_cleaning_*`. Jejich samostatné volání i navazující tok přes potvrzení, kandidáta a validaci je nutné ověřit před tvrzením, že je funkce plně dostupná agentovi.
 
@@ -9,7 +9,7 @@ Inventář této relace nyní obsahuje také `multiscan_propose`, `multiscan_sta
 | Funkce | Studio | REST API | MCP | Poznámka |
 |---|---|---|---|---|
 | Import PLY, OBJ, STL | Ano | Ano | `scan_import`, `project_add_scan`, `scan_to_cad` | `scan_import` založí projekt; další sken přidá `project_add_scan` s aktuální revizí. MCP čte místní cestu dostupnou procesu. |
-| Vizuální fotografie k projektu | Ano, galerie ve Studio | Ano | `project_add_reference_photo`, `project_list_reference_photos`, `project_read_reference_photo` | Agent může přečíst jednu ověřenou fotku jako obrazový obsah MCP. Seznam vrací cestu v projektu. Fotky neurčují měřítko; opakované přidání stejného souboru je idempotentní. |
+| Vizuální fotografie k projektu | Ano, galerie ve Studio | Ano | `project_add_reference_photo`, `project_list_reference_photos`, `project_read_reference_photo`, `project_inspect_reference_photo_markings` | Agent může číst hashově ověřenou fotku nebo spustit lokální vision čtení značek. Výsledek vyžaduje lidské potvrzení a nikdy nemění CAD ani měřítko; opakované přidání stejného souboru je idempotentní. |
 | Analýza skenu a rozměrů | Ano | Ano | `scan_assess`, `project_list_observations`, `geometry_*` | Zjištění tvaru je návrh, ne potvrzený záměr. |
 | Otevřené hrany skenu | Ano, v náhledu | Ano | `scan_boundary_preview` | U STL a OBJ vrací počet hran a nejvýše 256 bodů ve vstupních jednotkách nebo potvrzených mm. U PLY hlásí nedostupnou analýzu; body nepopisují celý zakrytý povrch. |
 | Měřítko | Ano | Ano | `scan_to_cad`, `question_get_pending`, `question_resolve`, `scan_set_scale` | Neznámé jednotky se nehádají. `scan_to_cad` vrací uloženou otázku s ID a vazbou na sken; odpověď aktualizuje revizi projektu pro bezpečné pokračování. |

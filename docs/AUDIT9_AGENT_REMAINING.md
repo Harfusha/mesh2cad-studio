@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Audit 9: numeric fidelity, ROI memory, and spatial-index integrity
 
+> **Archivní auditní snímek.** Jeho next-agent checklist nepoužívej bez nové kontroly. Aktuální otevřené položky a priority jsou v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md); důkazy níže zůstávají historické.
+
 **Newer update:** [AUDIT10_AGENT_REMAINING.md](./AUDIT10_AGENT_REMAINING.md) extends this audit with same-depth photo ambiguity, camera approval source/registration restoration, and self-kNN immutable query snapshots. All changes remain source-implemented pending full CI.
 
 **Date:** 2026-11-15  

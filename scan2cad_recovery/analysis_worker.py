@@ -26,7 +26,7 @@ def main(argv=None)->int:
     p.add_argument('--kind',choices=['ply','obj','stl'],required=True)
     p.add_argument('--scale',type=float,required=True)
     p.add_argument('--registration',type=Path)
-    p.add_argument('--family',choices=['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','GENERAL_ARBITRARY'],required=True)
+    p.add_argument('--family',choices=['AUTO','PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','CIRCULAR_FLANGE_BOLT_CIRCLE','SWEPT_PIPE_ELBOW','GENERAL_ARBITRARY'],required=True)
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--workspace-root',type=Path,required=True)
     args=p.parse_args(argv)
@@ -80,18 +80,30 @@ def main(argv=None)->int:
         finally:
             if staged_source is not None:staged_source.unlink(missing_ok=True)
         values=transform_points(cloud,reg)
-        if args.family=='COAXIAL_THROUGH_BORE_SLEEVE':
+        target_family = args.family
+        if target_family == 'AUTO':
+            from .auto_family_classifier import classify_scan_geometry
+            pred = classify_scan_geometry(values)
+            target_family = pred['predicted_family']
+
+        if target_family=='COAXIAL_THROUGH_BORE_SLEEVE':
             if reg is None:raise GeometryError('SLEEVE_REQUIRES_CONFIRMED_PART_FRAME')
             proposal=sleeve_proposal(values)
-        elif args.family=='ANGLE_BRACKET_L':
+        elif target_family=='ANGLE_BRACKET_L':
             proposal=bracket_proposal(values)
-        elif args.family=='ORGANIC_SPLINE_PROFILE':
+        elif target_family=='ORGANIC_SPLINE_PROFILE':
             from .spline_fitting import fit_spline_profile
             proposal=fit_spline_profile(values)
-        elif args.family=='STEPPED_ROTARY_SHAFT':
+        elif target_family=='STEPPED_ROTARY_SHAFT':
             from .shaft_geometry import shaft_proposal
             proposal=shaft_proposal(values)
-        elif args.family=='GENERAL_ARBITRARY':
+        elif target_family=='CIRCULAR_FLANGE_BOLT_CIRCLE':
+            from .flange_geometry import flange_proposal
+            proposal=flange_proposal(values)
+        elif target_family=='SWEPT_PIPE_ELBOW':
+            from .pipe_geometry import pipe_elbow_proposal
+            proposal=pipe_elbow_proposal(values)
+        elif target_family=='GENERAL_ARBITRARY':
             import numpy as np
             b_min = np.min(values, axis=0)
             b_max = np.max(values, axis=0)

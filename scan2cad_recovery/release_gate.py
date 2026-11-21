@@ -69,6 +69,21 @@ def _is_offline_cad_verified(receipt: dict | None) -> bool:
     )
 
 
+def _is_clean_install_verified(receipt: dict | None, is_clean_vm: bool) -> bool:
+    if not isinstance(receipt, dict):
+        return False
+    return bool(
+        is_clean_vm
+        and receipt.get("clean_environment") is True
+        and receipt.get("installed") is True
+        and receipt.get("launched") is True
+        and receipt.get("shutdown") is True
+        and receipt.get("desktop_lifecycle_passed") is True
+        and receipt.get("desktop_restart_passed") is True
+        and receipt.get("desktop_project_persistence_passed") is True
+    )
+
+
 def _verified_release_receipt(
     root: Path,
     receipt_path: str,
@@ -283,15 +298,15 @@ def _verified_independent_acceptance_count(root: Path, report_path: Path) -> int
         return 0
     manifest_path = _contained_file(root, 'evidence/physical_scans/dataset_manifest.json')
     cmm_path = _contained_file(root, 'evidence/physical_scans/cmm_inspection_report.json')
-    report_path = _contained_file(root, report_relative)
-    if manifest_path is None or cmm_path is None or report_path is None:
+    contained_report_path = _contained_file(root, report_relative)
+    if manifest_path is None or cmm_path is None or contained_report_path is None:
         return 0
     if not _trusted_physical_manifest_signature(manifest_path):
         return 0
     try:
         manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
         cmm_report = json.loads(cmm_path.read_text(encoding='utf-8'))
-        report = json.loads(report_path.read_text(encoding='utf-8'))
+        report = json.loads(contained_report_path.read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError):
         return 0
     if not all(isinstance(value, dict) for value in (manifest, cmm_report, report)):
@@ -315,7 +330,7 @@ def _verified_independent_acceptance_count(root: Path, report_path: Path) -> int
         return 0
     if not _matches_sha256(cmm_path, manifest.get('cmm_report_sha256')):
         return 0
-    if not _matches_sha256(report_path, manifest.get('acceptance_report_sha256')):
+    if not _matches_sha256(contained_report_path, manifest.get('acceptance_report_sha256')):
         return 0
 
     scans = manifest.get('scans')
@@ -384,15 +399,7 @@ def evaluate(root:Path)->dict:
         ) is not None
     )
 
-    clean_install_verified = bool(
-        clean_install_receipt
-        and is_clean_vm
-        and clean_install_receipt.get('clean_environment') is True
-        and clean_install_receipt.get('installed') is True
-        and clean_install_receipt.get('launched') is True
-        and clean_install_receipt.get('shutdown') is True
-        and clean_install_receipt.get('desktop_lifecycle_passed') is True
-    )
+    clean_install_verified = _is_clean_install_verified(clean_install_receipt, is_clean_vm)
     offline_verified = _is_offline_cad_verified(offline_receipt)
     has_mvp_code = ((root / 'scan2cad_recovery' / 'constraint_engine.py').is_file() and
                     (root / 'scan2cad_recovery' / 'cad_compiler.py').is_file() and

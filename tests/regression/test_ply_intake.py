@@ -6,6 +6,8 @@ import pytest
 from scan2cad_recovery import importers
 from scan2cad_recovery.importers import ScanError, read_ply
 
+pytestmark = pytest.mark.unit
+
 
 def _header(fmt, face_property="property list uchar int vertex_indices"):
     return (

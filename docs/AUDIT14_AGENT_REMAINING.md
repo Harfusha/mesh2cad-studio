@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Audit 14: kNN self-identity and numerical consistency
 
+> **Archivní auditní snímek.** Jeho next-agent checklist nepoužívej bez nové kontroly. Aktuální otevřené položky a priority jsou v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md); důkazy níže zůstávají historické.
+
 **Newer continuation:** [AUDIT15_AGENT_REMAINING.md](./AUDIT15_AGENT_REMAINING.md) adds immutable query/index snapshots, dense-output limits, adaptive tiles and cross-backend numerical regressions. Read audit 15 before assigning further tasks.
 
 

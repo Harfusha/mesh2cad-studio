@@ -1,21 +1,21 @@
 === Scan2CAD Studio Windows Installation Receipt ===
-Timestamp: 2026-11-16T01:54:26Z
+Timestamp: 2026-11-20T14:09:14Z
 Installer Path: C:\Ostatní\Scan2Cad\src-tauri\target\release\bundle\nsis\Scan2CAD Studio_1.0.0_x64-setup.exe
-Installer SHA-256: 15541997a800e6ac8fef8d0557aa56689336cd2c896b8343ca48d5f53300b90c
-Target Installation Directory: C:\Users\Adam\AppData\Local\Temp\scan2cad-release-install-gkog7u13\app
+Installer SHA-256: bde55bc0db32b4f60c3bba9c7ad1a8d8ffd2afa0470edc899277799b0f5195d1
+Target Installation Directory: C:\Users\Adam\AppData\Local\Temp\scan2cad-release-install-5kydhs8r\app
 Receipt Kind: SELF_REPORTED_HOST_SMOKE
 Clean Environment Verified: False
 Payload Files:
-  - Scan2CAD Studio.exe: 6073856 bytes
-  - scan2cad-server.exe: 1620517605 bytes
+  - Scan2CAD Studio.exe: 6085632 bytes
+  - scan2cad-server.exe: 1612888215 bytes
   - uninstall.exe: 76279 bytes
 Installation Status: SUCCESS (NSIS completed and required files verified)
-Server Launched: True (PID 16812)
-Loopback Bound: 127.0.0.1:51883
-Server Process Tree Shutdown Gracefully: False (orphan sidecar PID 51760 remained after parent PID 16812 exited)
+Server Launched: True (PID 44504)
+Loopback Bound: 127.0.0.1:61956
+Server Process Tree Shutdown Gracefully: False
 Desktop Binary Tested: True
 Desktop Binary Lifecycle Status: FAIL
 Desktop Binary Shutdown Gracefully: False
-Desktop Binary No Orphan Workers: Unverified (lifecycle failed)
-Windows Application Error 1000 (2026-11-16T02:55:03+01:00): Scan2CAD Studio.exe PID 28344 faulted in C:\WINDOWS\SYSTEM32\vertdll.dll with exception 0xc0000005; report 0953bcda-72b5-40e3-804a-13e22d619a59.
-Windows WER-Diag events 2 and 4: possible heap corruption and crash-on-launch diagnostics initiated; no matching WER report directory found in the queried locations.
+Desktop Binary No Orphan Workers: True
+Desktop Binary Error: RuntimeError: Desktop exited during startup (3221225477)
+Uninstallation Status: SUCCESS

@@ -15,10 +15,10 @@ from typing import Any
 class DxfWriter:
     """Minimal zero-dependency ASCII DXF generator conforming to AutoCAD R12 standard."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.entities: list[str] = []
 
-    def add_line(self, x1: float, y1: float, x2: float, y2: float, layer: str = "OUTLINE"):
+    def add_line(self, x1: float, y1: float, x2: float, y2: float, layer: str = "OUTLINE") -> None:
         self.entities.extend([
             "0", "LINE",
             "8", layer,
@@ -30,7 +30,7 @@ class DxfWriter:
             "31", "0.0",
         ])
 
-    def add_circle(self, cx: float, cy: float, radius: float, layer: str = "HOLES"):
+    def add_circle(self, cx: float, cy: float, radius: float, layer: str = "HOLES") -> None:
         self.entities.extend([
             "0", "CIRCLE",
             "8", layer,
@@ -40,7 +40,7 @@ class DxfWriter:
             "40", f"{radius:.4f}",
         ])
 
-    def add_text(self, text: str, x: float, y: float, height: float = 2.5, layer: str = "DIMENSIONS"):
+    def add_text(self, text: str, x: float, y: float, height: float = 2.5, layer: str = "DIMENSIONS") -> None:
         self.entities.extend([
             "0", "TEXT",
             "8", layer,
@@ -51,7 +51,7 @@ class DxfWriter:
             "1", str(text),
         ])
 
-    def add_rect(self, x_min: float, y_min: float, x_max: float, y_max: float, layer: str = "OUTLINE"):
+    def add_rect(self, x_min: float, y_min: float, x_max: float, y_max: float, layer: str = "OUTLINE") -> None:
         self.add_line(x_min, y_min, x_max, y_min, layer=layer)
         self.add_line(x_max, y_min, x_max, y_max, layer=layer)
         self.add_line(x_max, y_max, x_min, y_max, layer=layer)
@@ -204,6 +204,113 @@ def export_cad_to_dxf(family: str, parameters: dict[str, Any], output_path: Path
         writer.add_line(-5.0, 0.0, curr_x + 5.0, 0.0, layer="CENTERLINES")
         writer.add_text(f"STEPPED SHAFT L_TOTAL={curr_x:.1f} mm", 0.0, -max_d / 2 - 8.0, height=2.5)
 
+    elif family == "CIRCULAR_FLANGE_BOLT_CIRCLE":
+        d_out = _val(parameters.get("outer_diameter"), 100.0)
+        d_bore = _val(parameters.get("bore_diameter"), 30.0)
+        pcd = _val(parameters.get("pcd"), 70.0)
+        th = _val(parameters.get("flange_thickness"), 15.0)
+        hd = _val(parameters.get("hole_diameter"), 8.0)
+        count = int(_val(parameters.get("hole_count"), 4))
+        hub_d = _val(parameters.get("hub_diameter"), 0.0)
+        hub_h = _val(parameters.get("hub_height"), 0.0)
+
+        r_out = d_out / 2.0
+        r_bore = d_bore / 2.0
+        r_pcd = pcd / 2.0
+        r_hole = hd / 2.0
+
+        # Top view (circles)
+        writer.add_circle(0.0, 0.0, r_out, layer="OUTLINE")
+        if hub_d > d_bore:
+            writer.add_circle(0.0, 0.0, hub_d / 2.0, layer="OUTLINE")
+        writer.add_circle(0.0, 0.0, r_bore, layer="HOLES")
+        writer.add_circle(0.0, 0.0, r_pcd, layer="CENTERLINES")
+
+        # Central crosshair
+        m_ext = r_out * 1.15
+        writer.add_line(-m_ext, 0.0, m_ext, 0.0, layer="CENTERLINES")
+        writer.add_line(0.0, -m_ext, 0.0, m_ext, layer="CENTERLINES")
+
+        # Bolt holes on PCD
+        for i in range(count):
+            angle = 2.0 * math.pi * i / count
+            hx = r_pcd * math.cos(angle)
+            hy = r_pcd * math.sin(angle)
+            writer.add_circle(hx, hy, r_hole, layer="HOLES")
+            # small crosshair per hole
+            ch = r_hole * 1.5
+            writer.add_line(hx - ch, hy, hx + ch, hy, layer="CENTERLINES")
+            writer.add_line(hx, hy - ch, hx, hy + ch, layer="CENTERLINES")
+
+        # Side longitudinal view offset to right
+        ox = r_out * 2.5
+        total_h = th + (hub_h if hub_d > d_bore else 0.0)
+        writer.add_rect(ox - r_out, 0.0, ox + r_out, th, layer="OUTLINE")
+        if hub_d > d_bore:
+            writer.add_rect(ox - hub_d / 2.0, th, ox + hub_d / 2.0, total_h, layer="OUTLINE")
+
+        # Bore lines
+        writer.add_line(ox - r_bore, 0.0, ox - r_bore, total_h, layer="HOLES")
+        writer.add_line(ox + r_bore, 0.0, ox + r_bore, total_h, layer="HOLES")
+        writer.add_line(ox, -3.0, ox, total_h + 3.0, layer="CENTERLINES")
+
+        # PCD hole lines in side view (two holes on horizontal axis)
+        writer.add_line(ox - r_pcd - r_hole, 0.0, ox - r_pcd - r_hole, th, layer="HOLES")
+        writer.add_line(ox - r_pcd + r_hole, 0.0, ox - r_pcd + r_hole, th, layer="HOLES")
+        writer.add_line(ox - r_pcd, -2.0, ox - r_pcd, th + 2.0, layer="CENTERLINES")
+
+        writer.add_line(ox + r_pcd - r_hole, 0.0, ox + r_pcd - r_hole, th, layer="HOLES")
+        writer.add_line(ox + r_pcd + r_hole, 0.0, ox + r_pcd + r_hole, th, layer="HOLES")
+        writer.add_line(ox + r_pcd, -2.0, ox + r_pcd, th + 2.0, layer="CENTERLINES")
+
+        # Annotation
+        writer.add_text(
+            f"FLANGE OD={d_out:.1f} PCD={pcd:.1f} ID={d_bore:.1f} {count}x DIA {hd:.1f} mm",
+            -r_out, -r_out - 8.0, height=2.5,
+        )
+
+    elif family == "SWEPT_PIPE_ELBOW":
+        r_bend = _val(parameters.get("bend_radius"), 50.0)
+        d_out = _val(parameters.get("outer_diameter"), 30.0)
+        t_wall = _val(parameters.get("wall_thickness"), 3.0)
+        d_in = _val(parameters.get("inner_diameter"), d_out - 2.0 * t_wall)
+        r_out = d_out / 2.0
+        r_in = d_in / 2.0
+
+        # Draw 90-degree side profile: 16 linear segments along arc
+        n_steps = 16
+        for step in range(n_steps):
+            a1 = math.pi / 2.0 * step / n_steps
+            a2 = math.pi / 2.0 * (step + 1) / n_steps
+
+            # Centerline
+            writer.add_line(r_bend * math.cos(a1), r_bend * math.sin(a1),
+                            r_bend * math.cos(a2), r_bend * math.sin(a2), layer="CENTERLINES")
+            # Outer contour
+            writer.add_line((r_bend + r_out) * math.cos(a1), (r_bend + r_out) * math.sin(a1),
+                            (r_bend + r_out) * math.cos(a2), (r_bend + r_out) * math.sin(a2), layer="OUTLINE")
+            # Inner contour
+            writer.add_line((r_bend - r_out) * math.cos(a1), (r_bend - r_out) * math.sin(a1),
+                            (r_bend - r_out) * math.cos(a2), (r_bend - r_out) * math.sin(a2), layer="OUTLINE")
+            # Bore contours
+            if r_in > 0:
+                writer.add_line((r_bend + r_in) * math.cos(a1), (r_bend + r_in) * math.sin(a1),
+                                (r_bend + r_in) * math.cos(a2), (r_bend + r_in) * math.sin(a2), layer="HOLES")
+                writer.add_line((r_bend - r_in) * math.cos(a1), (r_bend - r_in) * math.sin(a1),
+                                (r_bend - r_in) * math.cos(a2), (r_bend - r_in) * math.sin(a2), layer="HOLES")
+
+        # End caps
+        # At angle 0 (x = r_bend, y = 0)
+        writer.add_line(r_bend - r_out, 0.0, r_bend + r_out, 0.0, layer="OUTLINE")
+        # At angle 90 (x = 0, y = r_bend)
+        writer.add_line(0.0, r_bend - r_out, 0.0, r_bend + r_out, layer="OUTLINE")
+
+        # Annotation
+        writer.add_text(
+            f"PIPE ELBOW 90DEG OD={d_out:.1f} ID={d_in:.1f} R_BEND={r_bend:.1f} t={t_wall:.1f} mm",
+            0.0, -r_out - 6.0, height=2.5,
+        )
+
     else:
         # Generic bounding box profile
         l = _val(parameters.get("length"), 50.0)
@@ -215,3 +322,10 @@ def export_cad_to_dxf(family: str, parameters: dict[str, Any], output_path: Path
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(dxf_content, encoding="ascii", newline="\n")
     return output_path
+
+
+def export_manufacturing_dxf(cad_ir: dict[str, Any], output_path: Path) -> Path:
+    """Convenience wrapper accepting a full CAD IR document."""
+    family = str(cad_ir.get("family", "GENERAL_ARBITRARY"))
+    parameters = dict(cad_ir.get("parameters", {}))
+    return export_cad_to_dxf(family, parameters, output_path)

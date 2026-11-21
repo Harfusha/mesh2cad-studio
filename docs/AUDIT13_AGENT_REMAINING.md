@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Audit 13: stale approvals, bounded vertex projection and local CI fallback
 
+> **Archivní auditní snímek.** Jeho next-agent checklist nepoužívej bez nové kontroly. Aktuální otevřené položky a priority jsou v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md); důkazy níže zůstávají historické.
+
 **Latest follow-up:** [AUDIT14_AGENT_REMAINING.md](./AUDIT14_AGENT_REMAINING.md) repairs duplicate-point kNN self identity across tiled and cKDTree backends and normalizes geometry coordinate dtype contracts. Check audit 14 before assigning remaining work.
 
 

@@ -85,7 +85,6 @@ try {
     if ($LASTEXITCODE -ne 0 -or $torchCudaVersion -ne "13.0") { throw "The release environment must contain the CUDA 13.0 PyTorch wheel; found CUDA runtime: '$torchCudaVersion'." }
     & $buildPython -m build --no-isolation --wheel --outdir $outputPath
     if ($LASTEXITCODE -ne 0) { throw "Python wheel build failed." }
-    $webData = "$(Join-Path $repoRoot 'web');web"
     $specPath = Join-Path $repoRoot "scan2cad-server.spec"
     & $buildPython -m PyInstaller --noconfirm --distpath $outputPath $specPath
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
@@ -136,7 +135,8 @@ Write-Host "Backend sidecar generated for Tauri: $sidecarTarget" -ForegroundColo
 Write-Host "[3/3] Compiling Tauri 1.x desktop shell and backend sidecar..."
 Push-Location (Join-Path $repoRoot "src-tauri")
 try {
-    $bundleDir = Join-Path $repoRoot "src-tauri/target/release/bundle/nsis"
+    $tauriTargetRoot = if ($env:CARGO_TARGET_DIR) { [System.IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) } else { Join-Path $repoRoot "src-tauri/target" }
+    $bundleDir = Join-Path $tauriTargetRoot "release/bundle/nsis"
     $installerSnapshot = Get-InstallerArtifactSnapshot -BundleDir $bundleDir
     $buildStartedUtc = [DateTime]::UtcNow
     & cargo tauri build
@@ -175,4 +175,4 @@ try {
 } finally {
     Pop-Location
 }
-Write-Host "Build Complete! Installer generated in src-tauri/target/release/bundle/nsis/" -ForegroundColor Green
+Write-Host "Build Complete! Installer generated in $bundleDir" -ForegroundColor Green

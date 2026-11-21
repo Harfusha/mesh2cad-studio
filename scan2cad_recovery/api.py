@@ -13,7 +13,7 @@ from fastapi.responses import Response,JSONResponse,FileResponse,StreamingRespon
 from starlette.background import BackgroundTask
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
-from .contracts import ProjectCreate,Calibrate,SharedScaleCalibration,Analyze,ApprovedPlate,ApprovedSleeve,ApprovedBracket,ApprovedGeneralArbitrary,SmartGpuReconstructRequest,RebuildPlate,PLATE_PARAMETER_NAMES,SLEEVE_PARAMETER_NAMES,BRACKET_PARAMETER_NAMES,GENERAL_PARAMETER_NAMES,validate_sleeve_dimensions,validate_bracket_dimensions,MultiCalibrate,BackupExport,ConfirmFrame,ConfirmCandidate,AiInterpretRequest,AiHypothesesRequest,AiRepairRequest,AiCopilotRequest,WorkflowCreateRequest,QuestionResolveRequest,ConstraintCreateRequest,ConstraintSolveRequest,CadCompileRequest
+from .contracts import ProjectCreate,Calibrate,SharedScaleCalibration,Analyze,ApprovedPlate,ApprovedSleeve,ApprovedBracket,ApprovedGeneralArbitrary,SmartGpuReconstructRequest,RebuildPlate,PLATE_PARAMETER_NAMES,SLEEVE_PARAMETER_NAMES,BRACKET_PARAMETER_NAMES,GENERAL_PARAMETER_NAMES,validate_sleeve_dimensions,validate_bracket_dimensions,MultiCalibrate,BackupExport,ConfirmFrame,ConfirmCandidate,AiInterpretRequest,AiHypothesesRequest,AiRepairRequest,AiCopilotRequest,WorkflowCreateRequest,QuestionResolveRequest,ConstraintCreateRequest,ConstraintSolveRequest,CadCompileRequest,CadScriptCompileRequest
 from .geometry import plate_proposal,GeometryError
 from .calibration import multi_reference_scale,ReferenceConflict
 from .importers import file_sha256,load_scan,ScanError,MAX_BYTES,sampling_provenance,scan_intake_metadata
@@ -89,6 +89,25 @@ async def _api_lifespan(app):
 def _new_smart_gpu_engine():
     from .smart_cad_engine import SmartGPUEngine
     return SmartGPUEngine()
+
+
+def _parse_terminal_resize_message(message: str) -> tuple[bool, tuple[int, int] | None]:
+    try:
+        payload = json.loads(message)
+    except json.JSONDecodeError:
+        return False, None
+    if not isinstance(payload, dict) or "resize" not in payload:
+        return False, None
+    dimensions = payload["resize"]
+    if not isinstance(dimensions, dict):
+        return True, None
+    cols, rows = dimensions.get("cols"), dimensions.get("rows")
+    if (
+        isinstance(cols, bool) or not isinstance(cols, int)
+        or isinstance(rows, bool) or not isinstance(rows, int)
+    ):
+        return True, None
+    return True, (cols, rows)
 
 
 def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
@@ -857,7 +876,7 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                                                  'REVIEWED_MIRROR_MESH','REVIEWED_ROTATIONAL_MESH'} and
                        docs['validation.json'].get('status') in {'VALID','OPEN_SURFACE'} and
                        docs['validation.json'].get('step_roundtrip_valid') is True)
-        if ir_family not in ('PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','GENERAL_ARBITRARY','GENERAL_ARBITRARY_BREP','GENERAL_ARBITRARY_TESSELLATED_SURFACE','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT') or \
+        if ir_family not in ('PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','GENERAL_ARBITRARY','GENERAL_ARBITRARY_BREP','GENERAL_ARBITRARY_TESSELLATED_SURFACE','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','CIRCULAR_FLANGE_BOLT_CIRCLE','SWEPT_PIPE_ELBOW') or \
            lineage.get('family',ir_family if reviewed_mesh else 'PLATE_FOUR_HOLES')!=ir_family:
             raise Corrupt('CAD_CANDIDATE_FAMILY_INTEGRITY')
         cpu_source_sha256=None
@@ -882,8 +901,11 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             re.fullmatch(r'[a-f0-9]{64}',lineage.get('source_sha256','')) is not None and
             smart_gpu_source_row is not None and
             lineage.get('source_sha256')==smart_gpu_source_row['sha256'] and
-            smart_gpu_validation.get('status')=='VALID' and
-            smart_gpu_validation.get('is_valid') is True and
+            (smart_gpu_validation.get('status')=='VALID' and
+             smart_gpu_validation.get('is_valid') is True or
+             smart_gpu_validation.get('status')=='REVIEW_REQUIRED' and
+             smart_gpu_validation.get('is_valid') is False and
+             smart_gpu_validation.get('geometry_is_valid') is True) and
             smart_gpu_validation.get('step_roundtrip_valid') is True and
             smart_gpu_validation.get('candidate_kind')=='OPEN_SURFACE' and
             smart_gpu_validation.get('solid_count')==0 and
@@ -918,6 +940,10 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                           lineage.get('source_sha256')==cpu_source_sha256 and
                           ((docs['validation.json'].get('status')=='VALID' and
                             docs['validation.json'].get('is_valid') is True and
+                            docs['validation.json'].get('step_roundtrip_valid') is True) or
+                           (docs['validation.json'].get('status') in {'REVIEW_REQUIRED','INVALID_CANDIDATE'} and
+                            docs['validation.json'].get('is_valid') is False and
+                            docs['validation.json'].get('geometry_is_valid') is True and
                             docs['validation.json'].get('step_roundtrip_valid') is True) or
                            (docs['validation.json'].get('status')=='OPEN_SURFACE' and
                             docs['validation.json'].get('step_roundtrip_valid') is True)))))
@@ -1151,9 +1177,7 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             started=time.perf_counter()
             if SMART_RECONSTRUCTION_AVAILABLE:
                 try:
-                    # Propagate an admitted GPU/CPU backend into the engine's
-                    # device selection. VRAM reservations are process-local and
-                    # are not a cross-process OOM guarantee.
+                    # The lease is shared across Scan2CAD processes; external runtimes remain uncoordinated.
                     from .gpu_scheduler import GPUScheduler
                     with GPUScheduler.lease_vram(required_vram_mb=2048) as task_backend:
                         engine = _new_smart_gpu_engine()
@@ -1253,9 +1277,26 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                     raise Corrupt('RECONSTRUCTION_OUTPUT_PATH_UNSAFE')
                 if cpu_result is None:
                     if job_context:
+                        from .reconstruction_checkpoints import ReconstructionCheckpointStore
+                        cpu_checkpoint_store=ReconstructionCheckpointStore(
+                            Path(tmp)/'cpu-open-checkpoints',
+                            source_sha256=asset['sha256'],
+                            parameters={
+                                'kind':asset['kind'], 'scale_mm':scale,
+                                'path':'cpu_open_surface',
+                            },
+                        )
+                        cpu_general_checkpoint_store=ReconstructionCheckpointStore(
+                            Path(tmp)/'cpu-general-checkpoints',
+                            source_sha256=asset['sha256'],
+                            parameters={
+                                'kind':asset['kind'], 'scale_mm':scale,
+                                'path':'cpu_general_reconstruction',
+                            },
+                        )
                         progress_event={
                             'type':'STAGE_STARTED','stage':'cpu_general_reconstruction',
-                            'completed_stages':0,'total_stages':1,
+                            'completed_stages':0,'total_stages':4,
                         }
                         with store.transaction() as progress_connection:
                             workflow=progress_connection.execute(
@@ -1272,7 +1313,42 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                             store.event(progress_connection,pid,'RECONSTRUCTION_PROGRESS',{
                                 'workflow_id':job_context['workflow_id'],**progress_event,
                             })
-                    # shortcut: pause waits for this CPU stage to finish; add internal checkpoints if its latency becomes unacceptable.
+                        def report_cpu_progress(event):
+                            stop_now=None
+                            with store.transaction() as progress_connection:
+                                workflow=progress_connection.execute(
+                                    'SELECT payload FROM workflows WHERE id=? AND project_id=?',
+                                    (job_context['workflow_id'],pid),
+                                ).fetchone()
+                                if not workflow:raise Conflict('RECONSTRUCTION_JOB_NOT_FOUND')
+                                progress_payload=json.loads(workflow['payload'])
+                                progress_payload['progress']=event
+                                if event.get('type')=='STAGE_COMPLETED':
+                                    progress_payload['last_saved_stage']=event.get('stage')
+                                pause_requested=bool(progress_payload.get('pause_requested'))
+                                cancel_requested=bool(progress_payload.get('cancel_requested'))
+                                progress_connection.execute(
+                                    'UPDATE workflows SET current_step=?,payload=?,updated_at=? WHERE id=?',
+                                    (event.get('stage'),json.dumps(progress_payload,sort_keys=True),utc(),job_context['workflow_id']),
+                                )
+                                store.event(progress_connection,pid,'RECONSTRUCTION_PROGRESS',{
+                                    'workflow_id':job_context['workflow_id'],**event,
+                                })
+                                if (pause_requested or cancel_requested) and event.get('type')=='STAGE_COMPLETED':
+                                    status='CANCELLED' if cancel_requested else 'PAUSED'
+                                    progress_payload.pop('cancel_requested' if cancel_requested else 'pause_requested',None)
+                                    progress_connection.execute(
+                                        'UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?',
+                                        (status,json.dumps(progress_payload,sort_keys=True),utc(),job_context['workflow_id']),
+                                    )
+                                    store.event(progress_connection,pid,'RECONSTRUCTION_'+status,{
+                                        'workflow_id':job_context['workflow_id'],
+                                        'last_saved_stage':progress_payload.get('last_saved_stage'),
+                                    })
+                                    stop_now=status
+                            if stop_now=='PAUSED':raise ReconstructionPauseRequested()
+                            if stop_now=='CANCELLED':raise ReconstructionCancelRequested()
+                    # shortcut: pause waits for the current CPU phase boundary; add intra-phase checks if measured latency warrants them.
                     try:
                         # Open meshes are observations, not solids. Route them through
                         # the source-preserving surface path before general fitting can
@@ -1282,9 +1358,19 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                         if job_context and open_draft_stage.is_symlink():
                             raise Corrupt('RECONSTRUCTION_OUTPUT_PATH_UNSAFE')
                         try:
-                            draft=prepare_open_surface_draft(
-                                verified,asset['kind'],scale,open_draft_stage
+                            closed_mesh_checkpoint=(
+                                Path(tmp)/'cpu-general-checkpoints'/'mesh_prepared.s2ccp'
                             )
+                            if job_context and closed_mesh_checkpoint.is_file():
+                                draft=None
+                            else:
+                                draft=prepare_open_surface_draft(
+                                    verified,asset['kind'],scale,open_draft_stage,
+                                    **({
+                                        'checkpoint_store':cpu_checkpoint_store,
+                                        'progress_callback':report_cpu_progress,
+                                    } if job_context else {}),
+                                )
                         except GeneralReconstructionError as preflight_error:
                             if str(preflight_error) not in {
                                 'SOURCE_NOT_OPEN_SURFACE',
@@ -1313,7 +1399,13 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                                 },
                             }
                         else:
-                            cpu_result=reconstruct_arbitrary_scan(asset_path,stage,scale_mm=scale)
+                            cpu_result=reconstruct_arbitrary_scan(
+                                asset_path,stage,scale_mm=scale,
+                                **({
+                                    'checkpoint_store':cpu_general_checkpoint_store,
+                                    'progress_callback':report_cpu_progress,
+                                } if job_context else {}),
+                            )
                     except GeneralReconstructionError as exc:
                         code=str(exc)
                         error_details=getattr(exc,'details',{})
@@ -1363,7 +1455,7 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                             progress_payload['last_saved_stage']='cpu_general_reconstruction'
                             progress_event={
                                 'type':'STAGE_COMPLETED','stage':'cpu_general_reconstruction',
-                                'completed_stages':1,'total_stages':1,
+                                'completed_stages':4,'total_stages':4,
                             }
                             progress_payload['progress']=progress_event
                             pause_requested=bool(progress_payload.get('pause_requested'))
@@ -1705,6 +1797,194 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
         eval_res = evaluate_iso_compliance(prop_data.get('parameters', {}), cad_data.get('parameters', {}))
         html_doc = generate_html_certificate(part_id=pid, family=cad_data.get('family', 'PLATE_FOUR_HOLES'), evaluation=eval_res)
         return Response(content=html_doc, media_type='text/html', headers={'Cache-Control': 'no-store'})
+
+    @app.get('/api/v1/projects/{pid}/metrology/gdt-report', dependencies=[Depends(auth)])
+    def get_gdt_report(pid: str):
+        with store.connect() as c:
+            store.project(c, pid)
+            cad_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            prop_row = c.execute("SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            asset_row = c.execute("SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not cad_row and not prop_row:
+                raise HTTPException(404, detail={'code': 'METROLOGY_DATA_MISSING'})
+            cad_data = json.loads(store.read_checked(pid, cad_row['relative_path'], cad_row['sha256'])) if cad_row else {}
+            prop_data = json.loads(store.read_checked(pid, prop_row['relative_path'], prop_row['sha256'])) if prop_row else {}
+
+        pts = None
+        if asset_row:
+            try:
+                raw_pts = load_scan(store.path(pid, asset_row['relative_path']), asset_row['kind'])
+                scale = float(asset_row['scale'] or 1.0)
+                pts = raw_pts * scale
+            except Exception:
+                pts = None
+
+        from .gdt_engine import evaluate_full_gdt, generate_gdt_html_report
+        gdt_res = evaluate_full_gdt(
+            scan_points=pts,
+            nominal_parameters=cad_data.get('parameters', prop_data.get('parameters', {})),
+            measured_parameters=prop_data.get('parameters', cad_data.get('parameters', {})),
+        )
+        html_doc = generate_gdt_html_report(part_id=pid, gdt_result=gdt_res, part_name=f"Part {cad_data.get('family', prop_data.get('family', 'Mechanical Solid'))}")
+        return Response(content=html_doc, media_type='text/html', headers={'Cache-Control': 'no-store'})
+
+    @app.post('/api/v1/projects/{pid}/cad/autotune', dependencies=[Depends(auth)])
+    def autotune_cad_parameters(pid: str, body: dict):
+        expected_revision = body.get('expected_revision')
+        grid_step = float(body.get('grid_step_mm', 0.5))
+        if expected_revision is None:
+            raise HTTPException(422, detail={'code': 'PROJECT_REVISION_REQUIRED'})
+
+        with store.connect() as c:
+            store.project(c, pid)
+            store.check(c, pid, expected_revision)
+            prop_row = c.execute("SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            cad_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            asset_row = c.execute("SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not asset_row:
+                raise HTTPException(404, detail={'code': 'SCAN_ASSET_MISSING'})
+            if not prop_row and not cad_row:
+                raise HTTPException(404, detail={'code': 'PROPOSAL_OR_CAD_MISSING'})
+
+            params = {}
+            family = 'PLATE_FOUR_HOLES'
+            if prop_row:
+                p_data = json.loads(store.read_checked(pid, prop_row['relative_path'], prop_row['sha256']))
+                params = p_data.get('parameters', {})
+                family = p_data.get('family', family)
+            elif cad_row:
+                c_data = json.loads(store.read_checked(pid, cad_row['relative_path'], cad_row['sha256']))
+                params = c_data.get('parameters', {})
+                family = c_data.get('family', family)
+
+        raw_pts = load_scan(store.path(pid, asset_row['relative_path']), asset_row['kind'])
+        scale = float(asset_row['scale'] or 1.0)
+        pts = raw_pts * scale
+
+        if not params:
+            from .rust_geometry import compute_bounding_box_fast
+            bbox = compute_bounding_box_fast(pts)
+            ext = bbox.get("extents", [100.0, 80.0, 15.0])
+            params = {
+                "width": float(ext[0]),
+                "height": float(ext[1]),
+                "thickness": float(ext[2]),
+            }
+
+        from .autotune import autotune_parameters
+        res = autotune_parameters(scan_points=pts, initial_parameters=params, family=family, grid_step_mm=grid_step)
+        return res
+
+    @app.post('/api/v1/projects/{pid}/cad/symmetry-detect', dependencies=[Depends(auth)])
+    def detect_symmetry_api(pid: str, body: dict | None = None):
+        b = body or {}
+        tol = float(b.get('tolerance_mm', 0.5))
+        with store.connect() as c:
+            store.project(c, pid)
+            asset_row = c.execute("SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1", (pid,)).fetchone()
+            prop_row = c.execute("SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not asset_row:
+                raise HTTPException(404, detail={'code': 'SCAN_ASSET_MISSING'})
+            prop_data = json.loads(store.read_checked(pid, prop_row['relative_path'], prop_row['sha256'])) if prop_row else {}
+
+        raw_pts = load_scan(store.path(pid, asset_row['relative_path']), asset_row['kind'])
+        scale = float(asset_row['scale'] or 1.0)
+        pts = raw_pts * scale
+
+        from .symmetry_engine import (
+            detect_reflection_symmetry,
+            detect_circular_patterns,
+            synthesize_symmetry_cadquery,
+        )
+
+        sym_res = detect_reflection_symmetry(pts, tolerance_mm=tol)
+
+        # Use passed centers or synthesize candidate hole centers from proposal/scan
+        feature_centers = b.get('feature_centers')
+        if not feature_centers and prop_data:
+            params = prop_data.get('parameters', {})
+            # If pitch circle is parameterized
+            pcd = params.get('pitch_circle_diameter', params.get('pitch_x', 0.0))
+            if pcd > 5.0:
+                import math
+                rad = pcd / 2.0
+                n = int(params.get('hole_count', 4))
+                feature_centers = [
+                    [round(rad * math.cos(i * 2.0 * math.pi / n), 3),
+                     round(rad * math.sin(i * 2.0 * math.pi / n), 3),
+                     10.0]
+                    for i in range(n)
+                ]
+
+        if not feature_centers:
+            # Fallback sample points on dominant circle
+            feature_centers = []
+
+        pat_res = detect_circular_patterns(feature_centers) if feature_centers else {
+            "is_pattern": False,
+            "count": 0,
+            "pitch_circle_diameter_mm": 0.0,
+            "missing_instances_count": 0,
+            "ghost_positions": [],
+            "confidence": 0.0,
+        }
+
+        cq_script = synthesize_symmetry_cadquery(sym_res, pat_res)
+        return {
+            "symmetry": sym_res,
+            "pattern": pat_res,
+            "cadquery_script": cq_script,
+        }
+
+    @app.post('/api/v1/projects/{pid}/cad/section-slice', dependencies=[Depends(auth)])
+    def section_slice_api(pid: str, body: dict | None = None):
+        b = body or {}
+        normal = b.get('normal', [0.0, 0.0, 1.0])
+        offset_d = float(b.get('offset_d', 0.0))
+        tol = float(b.get('tolerance_mm', 0.05))
+
+        with store.connect() as c:
+            store.project(c, pid)
+            # Find latest STL artifact or fall back to raw asset mesh
+            cad_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.stl' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            asset_row = c.execute("SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1", (pid,)).fetchone()
+
+        import io
+        import trimesh
+        mesh = None
+
+        if cad_row:
+            raw_stl = store.read_checked(pid, cad_row['relative_path'], cad_row['sha256'])
+            mesh = trimesh.load(io.BytesIO(raw_stl), file_type='stl')
+        elif asset_row and asset_row['kind'] in ('mesh_ply', 'mesh_stl', 'mesh_obj', 'ply', 'stl', 'obj'):
+            mesh_path = store.path(pid, asset_row['relative_path'])
+            mesh = trimesh.load(mesh_path)
+            scale = float(asset_row['scale'] or 1.0)
+            if scale != 1.0:
+                mesh.apply_scale(scale)
+        else:
+            raise HTTPException(404, detail={'code': 'TRIANGLE_MESH_MISSING_FOR_SECTION'})
+
+        from .section_extractor import (
+            slice_mesh_with_plane,
+            auto_fit_2d_sketch,
+            generate_svg_section,
+        )
+
+        seg2d, u_ax, v_ax = slice_mesh_with_plane(mesh.vertices, mesh.faces, normal=normal, offset_d=offset_d, plane_tolerance_mm=tol)
+        sketch = auto_fit_2d_sketch(seg2d, linear_tolerance_mm=0.2, arc_tolerance_mm=0.3)
+        svg_doc = generate_svg_section(sketch["primitives"], sketch.get("extents"))
+
+        return {
+            "primitives": sketch["primitives"],
+            "line_count": sketch["line_count"],
+            "arc_count": sketch["arc_count"],
+            "total_perimeter_mm": sketch["total_perimeter_mm"],
+            "cadquery_sketch": sketch["cadquery_sketch"],
+            "extents": sketch.get("extents"),
+            "svg_data": svg_doc,
+            "plane": {"normal": normal, "offset_d": offset_d},
+        }
     @app.get('/api/v1/projects/{pid}/events',dependencies=[Depends(auth)])
     def events(pid:str):
         with store.connect() as c:
@@ -2458,6 +2738,39 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             val = json.loads(val_path.read_text(encoding='utf-8'))
             blobs = {p.name: p.read_bytes() for p in out_dir.iterdir() if p.is_file()}
 
+            # Fast live metrology against scan point cloud if available
+            try:
+                with store.connect() as sc:
+                    asset_row = sc.execute(
+                        "SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1",
+                        (pid,),
+                    ).fetchone()
+                if asset_row and "model.stl" in blobs:
+                    import io
+                    import numpy as np
+                    import trimesh
+                    from .rust_geometry import batch_nearest_deviations_fast
+
+                    scan_path = store.path(pid, asset_row["relative_path"])
+                    raw_pts = load_scan(scan_path, asset_row["kind"])
+                    scale = float(asset_row["scale"] or 1.0)
+                    scan_pts = raw_pts * scale
+
+                    cad_mesh = trimesh.load(io.BytesIO(blobs["model.stl"]), file_type="stl")
+                    cad_verts = np.asarray(cad_mesh.vertices, dtype=np.float64)
+
+                    if len(scan_pts) > 5000:
+                        rng = np.random.default_rng(42)
+                        sub_idx = rng.choice(len(scan_pts), size=5000, replace=False)
+                        eval_pts = scan_pts[sub_idx]
+                    else:
+                        eval_pts = scan_pts
+
+                    _, dev_summary = batch_nearest_deviations_fast(eval_pts, cad_verts, tolerance=0.1)
+                    val["live_metrology"] = dev_summary
+            except Exception:
+                pass
+
         with store.transaction() as c:
             store.check(c, pid, body.expected_revision)
             data = {}; written = []
@@ -2470,6 +2783,86 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                     data[name] = {'id': artifact_id, 'sha256': digest, 'url': f'/api/v1/projects/{pid}/artifacts/{artifact_id}'}
                 revision = store.bump(c, pid, body.expected_revision)
                 store.event(c, pid, 'CAD_COMPILED', {'candidate_id': candidate_id, 'validation_status': val['status']})
+            except BaseException:
+                for p_rel in written: store.path(pid, p_rel).unlink(missing_ok=True)
+                raise
+        return {
+            'candidate_id': candidate_id,
+            'artifacts': data,
+            'validation': val,
+            'revision': revision,
+            'status': 'CAD_BUILT_REVIEW_REQUIRES_INDEPENDENT_OBSERVABILITY'
+        }
+
+    @app.post('/api/v1/projects/{pid}/cad/compile-script', status_code=201, dependencies=[Depends(auth)])
+    def compile_cad_script(pid: str, body: CadScriptCompileRequest):
+        if not body.user_confirmed: raise Conflict('CAD_CONFIRMATION_REQUIRED')
+        if not body.script_code or not body.script_code.strip():
+            raise HTTPException(422, detail={'code': 'EMPTY_SCRIPT_CODE'})
+        candidate_id = ident('cad')
+        with tempfile.TemporaryDirectory(prefix='scan2cad-script-compile-') as tmp:
+            stage = Path(tmp)
+            script_path = stage / 'input_script.py'
+            out_dir = stage / 'output'
+            script_path.write_text(body.script_code, encoding='utf-8')
+            cmd = [sys.executable, '-m', 'scan2cad_recovery.cad_worker', '--script', str(script_path), '--output', str(out_dir)]
+            env = {k: v for k, v in os.environ.items() if k.lower() in ('path', 'home', 'userprofile', 'systemroot', 'windir', 'tmp', 'temp', 'ld_library_path', 'virtual_env')}
+            env['PYTHONPATH'] = '.'
+            run = subprocess.run(cmd, env=env, capture_output=True, text=True,
+                                 encoding='utf-8', errors='replace', timeout=75)
+            if run.returncode != 0:
+                raise HTTPException(422, detail={'code': 'CAD_SCRIPT_REFUSED', 'message': run.stdout[-500:] or run.stderr[-500:]})
+            val_path = out_dir / 'validation.json'
+            if not val_path.is_file():
+                raise HTTPException(502, detail={'code': 'CAD_WORKER_OUTPUT_MISSING'})
+            val = json.loads(val_path.read_text(encoding='utf-8'))
+            blobs = {p.name: p.read_bytes() for p in out_dir.iterdir() if p.is_file()}
+
+            # Fast live metrology against scan point cloud if available
+            try:
+                with store.connect() as sc:
+                    asset_row = sc.execute(
+                        "SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1",
+                        (pid,),
+                    ).fetchone()
+                if asset_row and "model.stl" in blobs:
+                    import io
+                    import numpy as np
+                    import trimesh
+                    from .rust_geometry import batch_nearest_deviations_fast
+
+                    scan_path = store.path(pid, asset_row["relative_path"])
+                    raw_pts = load_scan(scan_path, asset_row["kind"])
+                    scale = float(asset_row["scale"] or 1.0)
+                    scan_pts = raw_pts * scale
+
+                    cad_mesh = trimesh.load(io.BytesIO(blobs["model.stl"]), file_type="stl")
+                    cad_verts = np.asarray(cad_mesh.vertices, dtype=np.float64)
+
+                    if len(scan_pts) > 5000:
+                        rng = np.random.default_rng(42)
+                        sub_idx = rng.choice(len(scan_pts), size=5000, replace=False)
+                        eval_pts = scan_pts[sub_idx]
+                    else:
+                        eval_pts = scan_pts
+
+                    _, dev_summary = batch_nearest_deviations_fast(eval_pts, cad_verts, tolerance=0.1)
+                    val["live_metrology"] = dev_summary
+            except Exception:
+                pass
+
+        with store.transaction() as c:
+            store.check(c, pid, body.expected_revision)
+            data = {}; written = []
+            try:
+                for name, raw in blobs.items():
+                    artifact_id = ident('artifact'); rel = f'cad/{candidate_id}/{name}'
+                    digest = store.publish(pid, rel, raw); written.append(rel)
+                    c.execute('INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)',
+                              (artifact_id, pid, candidate_id, name, rel, digest, utc()))
+                    data[name] = {'id': artifact_id, 'sha256': digest, 'url': f'/api/v1/projects/{pid}/artifacts/{artifact_id}'}
+                revision = store.bump(c, pid, body.expected_revision)
+                store.event(c, pid, 'CAD_SCRIPT_COMPILED', {'candidate_id': candidate_id, 'validation_status': val['status']})
             except BaseException:
                 for p_rel in written: store.path(pid, p_rel).unlink(missing_ok=True)
                 raise
@@ -2537,12 +2930,12 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
         try:
             while True:
                 msg = await websocket.receive_text()
-                if msg.startswith('{"resize":'):
+                is_resize, dimensions = _parse_terminal_resize_message(msg)
+                if is_resize:
+                    if dimensions is None:
+                        continue
                     try:
-                        r_data = json.loads(msg)
-                        cols = int(r_data["resize"].get("cols", 120))
-                        rows = int(r_data["resize"].get("rows", 30))
-                        session.resize(cols, rows)
+                        session.resize(*dimensions)
                     except Exception:
                         pass
                 else:

@@ -69,16 +69,20 @@ def test_tauri_configuration():
 
     assert data["build"].get("withGlobalTauri") is True
     assert data["tauri"]["bundle"]["resources"].get(
-        "target/release/sidecar-manifest.json"
-    ) == "sidecar-manifest.json"
+        "resources/sidecar-manifest.*"
+    ) == "."
+    build_config = (ROOT / "src-tauri" / "build.rs").read_text(encoding="utf-8")
+    assert "TAURI_CONFIG" not in build_config
 
     build_script = (ROOT / "scripts" / "build_windows_dist.ps1").read_text(encoding="utf-8")
     assert "standalone bootstrap is not a release fallback" in build_script
     assert "scan2cad-server-$targetTriple.exe" in build_script
-    assert "$webData = \"$(Join-Path $repoRoot 'web');web\"" in build_script
     assert "Get-FileHash -LiteralPath" in build_script
     assert "-Algorithm SHA256" in build_script
     assert "sidecar-manifest.json" in build_script
+    spec = (ROOT / "scan2cad-server.spec").read_text(encoding="utf-8")
+    assert "web_dir = os.path.join(SPECPATH, 'web')" in spec
+    assert "datas = [(web_dir, 'web')]" in spec
 
 
 def test_tauri_launcher_uses_server_handshake_and_random_loopback_port():
@@ -99,7 +103,7 @@ def test_tauri_sidecar_paths_are_bundle_anchored_and_cwd_independent():
     bundle = tauri_conf["tauri"]["bundle"]
 
     assert bundle["externalBin"] == ["binaries/scan2cad-server"]
-    assert bundle["resources"]["target/release/sidecar-manifest.json"] == "sidecar-manifest.json"
+    assert bundle["resources"]["resources/sidecar-manifest.*"] == "."
     assert main_rs.count('.resolve_resource("sidecar-manifest.json")') == 2
     assert main_rs.count('.join("scan2cad-server.exe")') >= 2
     assert 'Command::new_sidecar("scan2cad-server")' in main_rs
@@ -114,6 +118,9 @@ def test_official_tauri_build_fails_closed_on_missing_payload_and_binds_release_
     assert 'if (-not (Test-Path -LiteralPath $sidecarSource -PathType Leaf))' in build_script
     assert "if ($sidecarItem.Length -le 0)" in build_script
     assert 'Get-FileHash -LiteralPath $sidecarTarget -Algorithm SHA256' in build_script
+    assert '$env:CARGO_TARGET_DIR' in build_script
+    assert '$bundleDir = Join-Path $tauriTargetRoot "release/bundle/nsis"' in build_script
+    assert 'Installer generated in $bundleDir' in build_script
     assert "$manifestCheck.sidecar.sha256 -ne $sidecarHash" in build_script
     assert "Get-FreshInstallerArtifact" in build_script
     assert "$releaseManifestCheck.installer.sha256 -ne $installerHash" in build_script

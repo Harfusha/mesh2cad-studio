@@ -1,9 +1,11 @@
 # Scan2CAD Studio — Historický snapshot Stage 8 (neaktuální release status)
 
+> **Archivní stavová matice.** Historické řádky nepoužívej jako dnešní implementační status. Master spec určuje požadavky; aktuální pořadí práce je v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md) a důkazy v [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md).
+
 > Tento dokument zachovává historické tvrzení z 7. listopadu 2026. Audit 12. listopadu 2026 zjistil, že fyzická akceptační data i CMM hodnoty vytváří syntetický generátor; tato tvrzení proto nejsou nezávislým fyzickým důkazem.
 
 **Datum:** 7. listopadu 2026  
-**Autoritativní specifikace:** `docs/MASTER_SPEC_v10_UNCHANGED.md` (v10.0) a `docs/IMPLEMENTATION_PLAN_UNCHANGED.md` (W1–W8)  
+**Požadavkový zdroj:** `docs/MASTER_SPEC_v10_UNCHANGED.md` (v10.0). Odkaz na W1–W8 níže je historický plán, ne aktuální backlog.
 **Historický stav v tomto snapshotu:** `RELEASED` — tvrzení nebylo nezávisle ověřeno a není aktuálním release rozhodnutím.
 
 **Aktuální stav auditu:** `NOT_RELEASED`; fyzická akceptace, čistá Windows instalace a živé koncové toky zůstávají neověřené.

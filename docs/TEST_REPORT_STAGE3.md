@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Recovery Module 0.3.0 / testování DA-001
 
+> **Historický stage snapshot z 6. 11. 2026.** Synthetic Chromium/HTTP bridge a Linux testy nejsou Windows, fyzická ani release acceptance. Aktuální otevřené úkoly: [jednotný plán](SCAN2CAD_COMPLETION_PLAN.md).
+
 Datum: 6. listopadu 2026. Linux/Python 3.13.5, FastAPI, SQLite, CadQuery/OpenCascade, testovací Chromium s explicitním HTTP bridge. **Nejde o test Windows/Tauri, fyzickou metrologii ani úplnou aplikaci v1.0.**
 
 ## Ověřený konstrukční scénář

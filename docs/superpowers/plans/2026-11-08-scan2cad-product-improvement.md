@@ -1,5 +1,7 @@
 # Scan2CAD Product Improvement Implementation Plan
 
+> **Archivní checklist z 8. 11. 2026.** Neodškrtnuté položky nejsou samy o sobě aktuální úkoly. Současný stav a priority jsou v [jednotném plánu dokončení](../../SCAN2CAD_COMPLETION_PLAN.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make the full Scan2CAD application coherent for people and MCP agents, from scan intake through review and deliverables.

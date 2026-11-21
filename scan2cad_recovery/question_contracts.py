@@ -26,14 +26,16 @@ def validate_surface_question_answer(answer: Any) -> dict[str, Any]:
         feature = answer.get("feature")
         value = answer.get("value_mm")
         valid_feature = isinstance(feature, str) and feature in {"THICKNESS", "HOLE_DIAMETER"}
-        try:
-            valid_value = (not isinstance(value, bool) and isinstance(value, numbers.Real)
-                           and math.isfinite(value) and value > 0)
-        except (OverflowError, TypeError, ValueError):
-            valid_value = False
-        if not valid_feature or not valid_value:
+        numeric_value = None
+        if isinstance(value, numbers.Real) and not isinstance(value, bool):
+            try:
+                numeric_value = float(value)
+            except (OverflowError, TypeError, ValueError):
+                pass
+        if (not valid_feature or numeric_value is None
+                or not math.isfinite(numeric_value) or numeric_value <= 0):
             raise ValueError("SURFACE_QUESTION_ANSWER_INVALID")
-        return {"intent": intent, "feature": feature, "value_mm": float(value)}
+        return {"intent": intent, "feature": feature, "value_mm": numeric_value}
 
     if intent == "INTENTIONAL_OPEN_BOUNDARY":
         if set(answer) != {"intent", "details"}:

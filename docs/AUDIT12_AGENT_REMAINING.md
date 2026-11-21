@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Audit 12: conservative face coverage and bounded ROI work
 
+> **Archivní auditní snímek.** Jeho next-agent checklist nepoužívej bez nové kontroly. Aktuální otevřené položky a priority jsou v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md); důkazy níže zůstávají historické.
+
 **Follow-up:** [AUDIT13_AGENT_REMAINING.md](./AUDIT13_AGENT_REMAINING.md) adds post-compute project CAS checks, chunked vertex projection and a Windows local CI reproduction script. See audit 13 before assigning new work.
 
 

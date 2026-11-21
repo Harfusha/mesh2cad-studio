@@ -53,6 +53,74 @@ def test_dense_mesh_reducer_fails_closed_if_decimator_breaks_closed_shell(monkey
         raise AssertionError("reducer accepted a simplification that opened a watertight shell")
 
 
+def test_dense_mesh_reducer_rejects_erasing_a_small_through_hole(monkeypatch):
+    source = trimesh.creation.annulus(r_min=0.35, r_max=10.0, height=20.0, sections=24)
+    filled = trimesh.creation.cylinder(radius=10.0, height=20.0, sections=24)
+    source_signature = trimesh.Trimesh(
+        vertices=source.vertices, faces=source.faces, process=False,
+    )
+    filled_signature = trimesh.Trimesh(
+        vertices=filled.vertices, faces=filled.faces, process=False,
+    )
+    assert source_signature.is_watertight and filled_signature.is_watertight
+    assert source_signature.euler_number == 0
+    assert filled_signature.euler_number == 2
+
+    def erase_hole(_vertices, _faces, _max_faces, **_kwargs):
+        return filled.vertices.copy(), filled.faces.copy()
+
+    monkeypatch.setattr(reconstruction, "_simplify_mesh_pymeshlab", erase_hole)
+    with pytest.raises(reconstruction.GeneralReconstructionError, match="changed topology"):
+        reconstruction.reduce_triangle_mesh(
+            source.vertices, source.faces, max_faces=len(filled.faces),
+        )
+
+
+@pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE / CadQuery required")
+def test_closed_mesh_reconstruction_rejects_thin_wall_deviation(tmp_path):
+    source_mesh = trimesh.creation.annulus(
+        r_min=9.5, r_max=10.0, height=20.0, sections=128,
+    )
+    source_path = tmp_path / "thin_wall.ply"
+    source_mesh.export(source_path)
+
+    with pytest.raises(
+        reconstruction.GeneralReconstructionError,
+        match="SIMPLIFICATION_DEVIATION_TOO_HIGH",
+    ) as raised:
+        reconstruction.reconstruct_arbitrary_scan(
+            source_path,
+            tmp_path / "candidate",
+            max_faces=256,
+        )
+    deviation = raised.value.details["simplification_deviation"]
+    assert deviation["max_mm"] > deviation["allowed_deviation_mm"]
+    assert deviation["certified"] is False
+
+
+@pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE / CadQuery required")
+def test_closed_mesh_reconstruction_persists_accepted_sampled_deviation(tmp_path):
+    import json
+
+    source_mesh = trimesh.creation.box()
+    for _ in range(4):
+        source_mesh = source_mesh.subdivide()
+    source_path = tmp_path / "dense_box.ply"
+    source_mesh.export(source_path)
+
+    result = reconstruction.reconstruct_arbitrary_scan(
+        source_path,
+        tmp_path / "candidate",
+        max_faces=128,
+    )
+
+    validation = json.loads(Path(result["files"]["validation"]).read_text())
+    deviation = validation["simplification_deviation"]
+    assert result["status"] == "SUCCESS"
+    assert deviation["within_limit"] is True
+    assert deviation["certified"] is False
+
+
 def test_dense_mesh_reducer_refuses_stride_fallback_when_backend_is_missing(monkeypatch):
     reducer = getattr(reconstruction, "reduce_triangle_mesh", None)
     assert callable(reducer), "dense meshes need a topology-aware reducer"
@@ -105,6 +173,25 @@ def test_real_quadric_reduction_keeps_tunnel_topology():
     assert len(faces) <= 700
     assert result.is_watertight
     assert result.euler_number == original_euler == 0
+
+
+def test_dense_mesh_reduction_cannot_close_a_small_through_hole():
+    source = trimesh.creation.annulus(
+        r_min=0.25, r_max=10.0, height=8.0, sections=128
+    )
+    assert source.is_watertight and source.euler_number == 0
+
+    try:
+        vertices, faces = reconstruction.reduce_triangle_mesh(
+            source.vertices, source.faces, max_faces=256
+        )
+    except reconstruction.GeneralReconstructionError as exc:
+        assert "topology" in str(exc).lower()
+        return
+
+    result = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    assert result.is_watertight
+    assert result.euler_number == source.euler_number
 
 
 @pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE / CadQuery required")

@@ -22,7 +22,9 @@ def tessellate_brep_for_viewer(shape, face_bindings: list[dict]) -> tuple[np.nda
         bindings[binding["face_index"]] = {key: binding[key] for key in
             ("face_index", "feature_id", "parameter_key", "surface_type")}
 
-    vertices, triangles, triangle_bindings = [], [], []
+    vertices: list[tuple[float, float, float]] = []
+    triangles: list[tuple[int, int, int]] = []
+    triangle_bindings: list[dict | None] = []
     for face_index, face in enumerate(faces):
         face_vertices, face_triangles = face.tessellate(0.1)
         if len(triangles) + len(face_triangles) > 250_000:
@@ -89,7 +91,7 @@ def sample_point_cloud_feature_aware(
         roi_applied = True
 
     # 3. Detect features (hole boundaries, thin edges, high local curvature)
-    feature_indices = set()
+    feature_indices: set[int] = set()
     if n <= 50_000:
         eval_pts = pts
         eval_idx_map = np.arange(n, dtype=np.int64)

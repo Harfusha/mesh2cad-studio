@@ -1,0 +1,34 @@
+"""Tests for dfm_analyzer (Pillar 26)."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+import trimesh
+
+from scan2cad_recovery.dfm_analyzer import DFMAnalyzer, analyze_dfm
+
+pytestmark = pytest.mark.unit
+
+
+def test_dfm_cube():
+    box = trimesh.creation.box(extents=(20, 20, 20))
+    res = analyze_dfm(box.vertices, box.faces)
+    assert res["status"] == "DFM_ASSESSED"
+    assert "printable_fdm" in res
+    assert "machinable_cnc" in res
+    assert "moldable_injection" in res
+    assert isinstance(res["warnings"], list)
+    assert isinstance(res["recommendations"], list)
+
+
+def test_dfm_overhang_detection():
+    # T-shaped overhang: box with wide top plate creates 90 deg overhang
+    top = trimesh.creation.box(extents=(40, 40, 5))
+    top.apply_translation((0, 0, 15))
+    stem = trimesh.creation.box(extents=(10, 10, 15))
+    combined = trimesh.util.concatenate([top, stem])
+
+    analyzer = DFMAnalyzer(max_overhang_angle_deg=45.0)
+    res = analyzer.analyze_mesh(combined.vertices, combined.faces)
+    assert res["overhang_area_mm2"] > 0.0
+    assert any("Overhang area" in w for w in res["warnings"])

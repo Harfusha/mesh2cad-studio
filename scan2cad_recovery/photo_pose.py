@@ -220,7 +220,7 @@ def estimate_camera_pose(
     try:
         if count >= 7 and ransac_iterations > 0 and lens_calibration is not None:
             # RANSAC PnP for outlier-resilient fitting
-            best_inliers = []
+            best_inliers = np.empty(0, dtype=np.int64)
             best_proj = None
             rng = np.random.default_rng(42)
             for _ in range(ransac_iterations):
@@ -559,8 +559,8 @@ def estimate_project_photo_pose(
 
     correspondences = []
     contributing_asset_ids = set()
-    image_to_scan = {}
-    scan_to_image = {}
+    image_to_scan: dict[tuple[float, ...], tuple[float, ...]] = {}
+    scan_to_image: dict[tuple[float, ...], tuple[float, ...]] = {}
     for annotation in annotations:
         ties = annotation.get("scan_correspondences") or []
         linked_asset_id = annotation.get("geometry_link", {}).get("asset_id")

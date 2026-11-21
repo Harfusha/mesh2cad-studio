@@ -25,7 +25,7 @@ def main(argv=None):
     parser.add_argument('--output',required=True,type=Path)
     parser.add_argument('--scale-mm-per-source-unit',type=float,default=1.0)
     parser.add_argument('--reference-id',type=str,default='direct-cad-ir')
-    parser.add_argument('--family',choices=['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','GENERAL_ARBITRARY'],default='GENERAL_ARBITRARY')
+    parser.add_argument('--family',choices=['AUTO','PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','CIRCULAR_FLANGE_BOLT_CIRCLE','SWEPT_PIPE_ELBOW','GENERAL_ARBITRARY'],default='GENERAL_ARBITRARY')
     parser.add_argument('--binary-ply',action='store_true',help='Also export points to binary little-endian PLY format')
     parser.add_argument('--dxf',action='store_true',help='Export 2D manufacturing DXF drawing (model.dxf)')
     parser.add_argument('--report-html',action='store_true',help='Export ISO 2768 metrology inspection certificate')
@@ -108,17 +108,29 @@ def main(argv=None):
     try:
         scan=load_scan(args.input,args.input.suffix[1:].lower())
         pts=scan*args.scale_mm_per_source_unit
-        if args.family=='COAXIAL_THROUGH_BORE_SLEEVE':
+        target_family = args.family
+        if target_family == 'AUTO':
+            from .auto_family_classifier import classify_scan_geometry
+            pred = classify_scan_geometry(pts)
+            target_family = pred['predicted_family']
+
+        if target_family=='COAXIAL_THROUGH_BORE_SLEEVE':
             proposal=sleeve_proposal(pts)
-        elif args.family=='ANGLE_BRACKET_L':
+        elif target_family=='ANGLE_BRACKET_L':
             proposal=bracket_proposal(pts)
-        elif args.family=='ORGANIC_SPLINE_PROFILE':
+        elif target_family=='ORGANIC_SPLINE_PROFILE':
             proposal=fit_spline_profile(pts)
-        elif args.family=='STEPPED_ROTARY_SHAFT':
+        elif target_family=='STEPPED_ROTARY_SHAFT':
             proposal=shaft_proposal(pts)
+        elif target_family=='CIRCULAR_FLANGE_BOLT_CIRCLE':
+            from .flange_geometry import flange_proposal, FlangeGeometryError
+            proposal=flange_proposal(pts)
+        elif target_family=='SWEPT_PIPE_ELBOW':
+            from .pipe_geometry import pipe_elbow_proposal, PipeGeometryError
+            proposal=pipe_elbow_proposal(pts)
         else:
             proposal=plate_proposal(pts)
-    except (ScanError,GeometryError,SplineFittingError,ShaftGeometryError) as exc:
+    except (ScanError,GeometryError,SplineFittingError,ShaftGeometryError,FlangeGeometryError,PipeGeometryError) as exc:
         print(json.dumps({'status':'REFUSED','code':str(exc)}),file=sys.stderr)
         return 2
     # An already acknowledged geometry hypothesis still carries its provenance.

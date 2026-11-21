@@ -98,6 +98,7 @@ def test_different_source_unit_scales_are_compatible_after_conversion_to_mm(tmp_
     store, project, ids = _project(tmp_path, first_scale=1.0, second_scale=10.0)
     with patch("scan2cad_recovery.multiscan_workflow._load_surface_mesh", return_value=None):
         rows, blocked = _assets(store, project, ids)
+        proposal = propose_multiscan(store, project, 5, ids)
 
     assert blocked is None
     assert rows[0]["scale"] == 1.0
@@ -105,6 +106,11 @@ def test_different_source_unit_scales_are_compatible_after_conversion_to_mm(tmp_
     assert all(row["canonical_coordinate_unit"] == "mm" for row in rows)
     assert all(row["calibration_provenance"]["method"] == "USER_DIRECT_SCALE" for row in rows)
     assert all(np.isfinite(row["points"]).all() for row in rows)
+    assert proposal["status"] == "REVIEW_REQUIRED"
+    assert proposal["preview"]["units"] == "mm"
+    assert proposal["pairwise"][0]["status"] == "ALIGNED"
+    assert proposal["pairwise"][0]["scale_applied"] is False
+    assert proposal["candidate_created"] is False
 
 
 def test_multiscan_requires_physical_scale_before_alignment(tmp_path):
@@ -173,6 +179,66 @@ def _append_duplicate_chain_scan(root: Path, store: Store, project: str, asset_i
         )
         store.bump(c, project, current["revision"])
     return added_id
+
+
+def test_partial_multiscan_adds_bridge_after_restart_and_confirms_original_sources(tmp_path, monkeypatch):
+    from scan2cad_recovery import multiscan_workflow
+
+    monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda _path, _kind: None)
+    store, project, (scan_a, scan_b, scan_c) = _chain_project(tmp_path)
+
+    def align(_reference, _moving):
+        return {"status": "UNRESOLVED", "reason": "LOW_OVERLAP", "matrix": None,
+                "confidence": 0.1}
+
+    monkeypatch.setattr(multiscan_workflow, "propose_pairwise_alignment", align)
+    first = propose_multiscan(store, project, 2, [scan_a, scan_b, scan_c])
+    assert first["unresolved_asset_ids"] == [scan_b, scan_c]
+
+    adjusted = multiscan_adjust(
+        store, project, first["workflow_id"], first["revision"], scan_c,
+        [0.0, 0.0, 0.0], [0.0, 0.0, 0.0],
+    )
+    assert adjusted["unresolved_asset_ids"] == [scan_b]
+    with pytest.raises(Conflict, match="MULTISCAN_NEEDS_USER_INPUT"):
+        confirm_multiscan(store, project, first["workflow_id"], adjusted["revision"], True)
+
+    reopened = Store(tmp_path)
+    persisted = multiscan_status(reopened, project, first["workflow_id"])
+    assert persisted["unresolved_asset_ids"] == [scan_b]
+    assert persisted["alignment_views"][2]["status"] == "USER_ADJUSTED"
+    np.testing.assert_allclose(persisted["transforms"][2], np.eye(4))
+
+    scan_d = _append_duplicate_chain_scan(tmp_path, reopened, project, scan_c)
+    late_status = multiscan_status(reopened, project, first["workflow_id"])
+    assert late_status["unresolved_asset_ids"] == [scan_b]
+    assert late_status["alignment_views"][2]["status"] == "USER_ADJUSTED"
+    pairwise_start = 0
+
+    def align_via_bridge(reference, moving):
+        nonlocal pairwise_start
+        pairwise_start += 1
+        if pairwise_start in {4, 5}:
+            return {"status": "UNRESOLVED", "reason": "LOW_OVERLAP", "matrix": None,
+                    "confidence": 0.1}
+        return {"status": "ALIGNED", "reason": None, "matrix": np.eye(4).tolist(),
+                "confidence": 0.95, "overlap_fraction": 0.8, "rms_source_units_estimate": 0.0}
+
+    monkeypatch.setattr(multiscan_workflow, "propose_pairwise_alignment", align_via_bridge)
+    with reopened.connect() as connection:
+        current_revision = reopened.project(connection, project)["revision"]
+    recovered = propose_multiscan(reopened, project, current_revision, [scan_a, scan_c, scan_d, scan_b])
+    assert recovered["status"] == "REVIEW_REQUIRED"
+    assert recovered["alignment_state"] == "ALIGNED"
+    assert any(edge["reference_asset_id"] == scan_d and edge["moving_asset_id"] == scan_b
+               and edge["status"] == "ALIGNED" for edge in recovered["pairwise"])
+
+    confirmed = confirm_multiscan(
+        reopened, project, recovered["workflow_id"], recovered["revision"], True
+    )
+    assert confirmed["status"] == "CONFIRMED"
+    assert confirmed["source_asset_ids"] == [scan_a, scan_c, scan_d, scan_b]
+    assert multiscan_status(reopened, project, first["workflow_id"])["status"] == "REVIEW_REQUIRED"
 
 
 def test_eight_scan_workflow_confirms_and_preserves_every_source(tmp_path, monkeypatch):
@@ -874,6 +940,63 @@ def test_real_pairwise_icp_composes_transitive_overlap_chain(tmp_path, monkeypat
                                   [np.sin(angle), np.cos(angle), 0.], [0., 0., 1.]])
     assert np.allclose(transform[:3, :3], expected_rotation, atol=0.06)
     assert np.allclose(transform[:3, 3], [-12., 17., -4.], atol=2.0)
+
+
+def test_multiscan_optimizes_consistent_loop_closure_drift(tmp_path, monkeypatch):
+    from scan2cad_recovery import multiscan_workflow
+
+    store, project, ids = _chain_project(tmp_path)
+    monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda *_: None)
+    relative_x = (10.0, 20.4, 10.0)
+    calls = 0
+
+    def noisy_consistent_pairwise(_reference, _moving):
+        nonlocal calls
+        matrix = np.eye(4)
+        matrix[0, 3] = relative_x[calls]
+        calls += 1
+        return {"status": "ALIGNED", "matrix": matrix.tolist(), "confidence": 0.9,
+                "overlap_fraction": 0.8, "rms_source_units_estimate": 0.1}
+
+    monkeypatch.setattr(multiscan_workflow, "propose_pairwise_alignment", noisy_consistent_pairwise)
+    result = propose_multiscan(store, project, 2, ids)
+    transform = np.asarray(multiscan_status(store, project, result["workflow_id"])["transforms"][2])
+
+    assert result["alignment_state"] == "ALIGNED"
+    assert result["pose_graph_optimization"]["applied"] is True
+    assert abs(transform[0, 3] - 20.0) < 0.3
+
+
+def test_multiscan_rejects_optimized_poses_that_break_pairwise_bounds(tmp_path, monkeypatch):
+    from scan2cad_recovery import multiscan_workflow
+
+    store, project, ids = _chain_project(tmp_path)
+    monkeypatch.setattr(multiscan_workflow, "_load_surface_mesh", lambda *_: None)
+    relative_x = (10.0, 20.4, 10.0)
+    calls = 0
+
+    def noisy_consistent_pairwise(_reference, _moving):
+        nonlocal calls
+        matrix = np.eye(4)
+        matrix[0, 3] = relative_x[calls]
+        calls += 1
+        return {"status": "ALIGNED", "matrix": matrix.tolist(), "confidence": 0.9,
+                "overlap_fraction": 0.8, "rms_source_units_estimate": 0.1}
+
+    def harmful_optimization(poses, _edges):
+        optimized = [pose.copy() for pose in poses]
+        optimized[1][0, 3] -= 0.6
+        optimized[2][0, 3] += 0.6
+        return {"status": "OPTIMIZED", "optimized_poses": [p.tolist() for p in optimized],
+                "iterations": 1, "initial_rms_mm": 1.0, "final_rms_mm": 0.1}
+
+    monkeypatch.setattr(multiscan_workflow, "propose_pairwise_alignment", noisy_consistent_pairwise)
+    monkeypatch.setattr(multiscan_workflow, "optimize_pose_graph", harmful_optimization)
+    result = propose_multiscan(store, project, 2, ids)
+
+    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["reason"] == "AMBIGUOUS_ALIGNMENT"
+    assert result["candidate_created"] is False
 
 
 def test_unconfirmed_alignment_never_creates_merged_asset(tmp_path):

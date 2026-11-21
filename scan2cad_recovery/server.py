@@ -1,10 +1,15 @@
 """Loopback-only offline server with OS-selected port and startup handshake."""
 from __future__ import annotations
-import argparse,json,os,secrets,socket,threading,webbrowser
+import argparse,json,os,secrets,signal,socket,threading,webbrowser
 from pathlib import Path
 import uvicorn
 from .api import create_app
 from .data_paths import resolve_data_dir
+
+
+def _install_ctrl_break_handler(server: uvicorn.Server) -> None:
+    if os.name == 'nt' and hasattr(signal, 'SIGBREAK'):
+        signal.signal(signal.SIGBREAK, lambda *_: setattr(server, 'should_exit', True))
 
 
 def main(argv=None):
@@ -35,6 +40,7 @@ def main(argv=None):
                 webbrowser.open(f'http://127.0.0.1:{port}/studio/')
             threading.Thread(target=_open,daemon=True).start()
         server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=port,access_log=False))
+        _install_ctrl_break_handler(server)
         server.run(sockets=[sock])
     finally:sock.close()
 

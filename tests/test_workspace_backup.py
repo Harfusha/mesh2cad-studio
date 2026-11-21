@@ -55,7 +55,174 @@ def test_create_verify_restore_and_reopen_with_actual_cad(fixture_client,tmp_pat
             assert r.status_code==200
             assert hashlib.sha256(r.content).hexdigest()==item['sha256']
         assert c.get(f'/api/v1/projects/{pid}/events').status_code==200
+
+        proposal=c.post(f'/api/v1/projects/{pid}/design-around/propose',json={
+            'expected_revision':4,'asset_id':aid,'reference_frame_confirmed':True,
+            'clearance_mm':.3,'wall_mm':4.,'guard_height_mm':8.,'hole_diameter_mm':2.,
+            'assembly_travel_mm':25.,'assembly_direction':'APPROACH_NEG_Z',
+            'forbidden_volumes':[],
+        })
+        assert proposal.status_code==201,proposal.text
+        proposal_doc=proposal.json()
+        edited=c.post(f'/api/v1/projects/{pid}/design-around/build',json={
+            'expected_revision':5,'asset_id':aid,
+            'design_proposal_id':proposal_doc['design_proposal_id'],
+            'mounting_points':proposal_doc['suggested_mounting_points'],
+            'user_confirmed':True,'acknowledge_incomplete_scan':True,
+        })
+        assert edited.status_code==201,edited.text
+        edited_doc=edited.json()
+        assert edited_doc['revision']==6
+        step_entry=next(
+            entry for name,entry in edited_doc['artifacts'].items()
+            if 'step' in name.lower()
+        )
+        step=c.get(step_entry['url'])
+        assert step.status_code==200
+        assert hashlib.sha256(step.content).hexdigest()==step_entry['sha256']
+        assert b'ISO-10303-21' in step.content[:4096]
+    assert audit_workspace(new)['status']=='PASS'
     assert verify(pack)['projects']==1
+
+
+def test_e2e_large_encrypted_workspace_restore_and_continue_cad(fixture_client,tmp_path):
+    import struct
+    from scan2cad_recovery.store import Store, ident, utc
+
+    client,root=fixture_client
+    pid,asset,_=prepare(client)
+
+    def propose_and_build(api_client,expected_revision,source_asset_id):
+        base=f'/api/v1/projects/{pid}'
+        proposal=api_client.post(base+'/design-around/propose',json={
+            'expected_revision':expected_revision,'asset_id':source_asset_id,
+            'reference_frame_confirmed':True,'clearance_mm':.3,'wall_mm':4.,
+            'guard_height_mm':8.,'hole_diameter_mm':2.,'assembly_travel_mm':25.,
+            'assembly_direction':'APPROACH_NEG_Z','forbidden_volumes':[],
+        })
+        assert proposal.status_code==201,proposal.text
+        document=proposal.json()
+        built=api_client.post(base+'/design-around/build',json={
+            'expected_revision':expected_revision+1,'asset_id':source_asset_id,
+            'design_proposal_id':document['design_proposal_id'],
+            'mounting_points':document['suggested_mounting_points'],
+            'user_confirmed':True,'acknowledge_incomplete_scan':True,
+        })
+        assert built.status_code==201,built.text
+        return built.json()
+
+    first_revision=propose_and_build(client,4,asset)
+    second_revision=propose_and_build(client,first_revision['revision'],asset)
+    assert second_revision['revision']==8
+
+    store=Store(root)
+    large_stl=tmp_path/'84-mib.stl'
+    import numpy as np
+
+    size=84*1024*1024
+    triangle_count=(size-84)//50
+    assert 84+triangle_count*50==size
+    with large_stl.open('wb') as output:
+        output.write(b'Scan2CAD Audit2 backup fixture'.ljust(80,b'\0'))
+        output.write(triangle_count.to_bytes(4,'little'))
+        remaining=triangle_count
+        while remaining:
+            take=min(remaining,8192)
+            rng=np.random.default_rng(remaining)
+            bits=rng.integers(0,1<<32,size=(take,12),dtype=np.uint32)
+            exponents=rng.integers(120,128,size=(take,12),dtype=np.uint32)
+            vertices=((bits & np.uint32(0x807fffff)) | (exponents<<23)).view(np.float32)
+            records=np.zeros((take,50),dtype=np.uint8)
+            records[:,:48]=vertices.view(np.uint8).reshape(take,48)
+            output.write(records.tobytes())
+            remaining-=take
+    large_asset_id=ident('asset')
+    large_relative=f'raw/{large_asset_id}.stl'
+    large_digest=store.publish(pid,large_relative,large_stl)
+    now=utc()
+    candidate_ids=[]
+    with store.connect() as connection:
+        connection.execute(
+            'INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) '
+            'VALUES(?,?,?,?,?,?,?)',
+            (large_asset_id,pid,'stl',large_relative,large_digest,'large.stl',now),
+        )
+        candidate_ids=[row[0] for row in connection.execute(
+            'SELECT DISTINCT candidate_id FROM artifacts WHERE project_id=? ORDER BY candidate_id',(pid,)
+        )]
+        design_revision_count=connection.execute(
+            "SELECT count(DISTINCT candidate_id) FROM artifacts WHERE project_id=? AND relative_path LIKE 'designs/%'",
+            (pid,),
+        ).fetchone()[0]
+        assert design_revision_count==3
+        for index,(photo,content) in enumerate(((ident('photo'),b'reference A'),(ident('photo'),b'reference B'))):
+            relative=f'reference_photos/{photo}.jpg'
+            digest=store.publish(pid,relative,content)
+            connection.execute(
+                'INSERT INTO reference_photos(id,project_id,relative_path,sha256,original_name,media_type,width,height,created_at) '
+                'VALUES(?,?,?,?,?,?,?,?,?)',(photo,pid,relative,digest,f'view-{index}.jpg','image/jpeg',1,1,now),
+            )
+            connection.execute(
+                'INSERT INTO photo_annotations(id,project_id,photo_id,revision,document,created_at) VALUES(?,?,?,?,?,?)',
+                (ident('annotation'),pid,photo,1,'{}',now),
+            )
+        extra_candidate=ident('cad')
+        for name,content in (('model.dxf',b'dxf'),('candidate.zip',b'zip'),('deviation_heatmap.ply',b'heatmap')):
+            relative=f'cad/{extra_candidate}/{name}'
+            digest=store.publish(pid,relative,content)
+            connection.execute(
+                'INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) '
+                'VALUES(?,?,?,?,?,?,?)',(ident('artifact'),pid,extra_candidate,name,relative,digest,now),
+            )
+        connection.execute(
+            'INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) '
+            'VALUES(?,?,?,?,?,?,?,?)',
+            (ident('workflow'),pid,'MULTISCAN_REGISTRATION','REVIEW_REQUIRED','MULTISCAN_REVIEW',
+             json.dumps({'candidate_created':False}),now,now),
+        )
+    assert audit_workspace(root)['status']=='PASS'
+
+    archive=tmp_path/'large-workspace.s2cenc'
+    destination=tmp_path/'large-restored'
+    passphrase='correct horse battery staple'
+    created=create(root,archive,passphrase=passphrase)
+    assert created['status']=='CREATED'
+    assert archive.stat().st_size>=size*.9
+    with archive.open('rb') as encrypted:
+        magic=encrypted.read(len(b'S2C-WORKSPACE/2-ENC\n'))
+        header_length=int.from_bytes(encrypted.read(4),'big')
+        assert magic==b'S2C-WORKSPACE/2-ENC\n'
+        encrypted.seek(header_length,1)
+        encrypted_chunks=0
+        while True:
+            frame_length=int.from_bytes(encrypted.read(4),'big')
+            if frame_length==0:
+                break
+            encrypted.seek(frame_length+16,1)
+            encrypted_chunks+=1
+    assert encrypted_chunks>=75
+    assert verify(archive,passphrase=passphrase)['status']=='VERIFIED'
+    assert restore(archive,destination,passphrase=passphrase)['status']=='RESTORED'
+    assert audit_workspace(destination)['status']=='PASS'
+
+    restored_store=Store(destination)
+    with restored_store.connect() as connection:
+        assert connection.execute('SELECT count(*) FROM reference_photos').fetchone()[0]==2
+        assert connection.execute('SELECT count(*) FROM photo_annotations').fetchone()[0]==2
+        assert connection.execute('SELECT count(DISTINCT candidate_id) FROM artifacts WHERE kind LIKE "%step%"').fetchone()[0]==3
+        assert connection.execute("SELECT count(*) FROM workflows WHERE status='REVIEW_REQUIRED'").fetchone()[0]==1
+    assert restored_store.path(pid,large_relative).stat().st_size==size
+
+    app=create_app(destination,token='Y'*48)
+    with TestClient(app,base_url='http://127.0.0.1',headers={'Authorization':'Bearer '+'Y'*48}) as restored_client:
+        assert restored_client.get(f'/api/v1/projects/{pid}').json()['revision']==8
+        edited=propose_and_build(restored_client,8,asset)
+        step_entry=next(entry for name,entry in edited['artifacts'].items() if 'step' in name.lower())
+        response=restored_client.get(step_entry['url'])
+        assert response.status_code==200
+        assert hashlib.sha256(response.content).hexdigest()==step_entry['sha256']
+        assert b'ISO-10303-21' in response.content[:4096]
+    assert audit_workspace(destination)['status']=='PASS'
 
 
 def test_new_unencrypted_backup_uses_versioned_manifest_and_roundtrips(fixture_client,tmp_path):

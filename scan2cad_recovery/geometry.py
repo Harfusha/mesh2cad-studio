@@ -200,7 +200,7 @@ def _clusters(points:np.ndarray,eps:float)->list[np.ndarray]:
                 if j is not None and j<i:
                     a,b=root(i),root(j)
                     if a!=b:parents[max(a,b)]=min(a,b)
-    grouped={}
+    grouped: dict[int, list[int]] = {}
     for point_idx,cell_idx in enumerate(inverse):
         grouped.setdefault(root(int(cell_idx)),[]).append(point_idx)
     return [points[ids] for ids in grouped.values() if len(ids)>=40]

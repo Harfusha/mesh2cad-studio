@@ -11,6 +11,8 @@
  const axisHandle=axisOverlay?.querySelector('[data-axis-drag-handle]');
  const protectedOverlay=document.getElementById('scan-protected-regions');
  const unknownOverlay=document.getElementById('scan-unknown-regions');
+ const caliperOverlay=document.getElementById('scan-caliper-overlay');
+ const triadOverlay=document.getElementById('scan-triad-overlay');
  const layerVisibility={scan:true,cad:true,proposal:true,uncertainty:true,unknown:true,protected:true,axis:true};
  const layerControls=[...document.querySelectorAll('[data-view-layer]')];
  let protectedRegions=[],unknownRegions=[],unknownRegionCount=0,observedOpenBoundaries=[],geometryEvidence=null;
@@ -23,10 +25,11 @@
  const heatmapLegend=document.getElementById('viewer-heatmap-legend');
  const heatmapBuffers=[];
  let axisGizmo=null,axisGizmoMove=null,axisPointer=null;
+ let caliperMode=false,caliperPoints=[],lastCaliperMeasurement=null;
  let dragging=false,last=null,pointerStart=null,pointerMoved=false;
  let pickCallback=null,selectedPoint=null,fixtureComparison=null;
  let areaSelectionCallback=null,areaSelectionMode='',areaSelectionStart=null,areaSelectionPointerId=null,areaSelectionPath=[],areaSelectionLimit=256;
-  let gl=null,software=null,contextLost=false,statusBeforeContextLoss='',program=null,buffer=null,cadBuffer=null,cadSurfaceBuffer=null,cadIndexBuffer=null,proposalBuffer=null,uncertaintyBuffer=null,selectionBuffer=null,cadFeatureSelectionBuffer=null,featureScanBuffer=null,u={};
+  let gl=null,software=null,contextLost=false,statusBeforeContextLoss='',program=null,buffer=null,cadBuffer=null,cadSurfaceBuffer=null,cadIndexBuffer=null,proposalBuffer=null,uncertaintyBuffer=null,selectionBuffer=null,cadFeatureSelectionBuffer=null,featureScanBuffer=null,ghostBuffer=null,ghostLines=[],u={};
   const contextLossMessage='WebGL kontext ztracen; čekám na obnovení.';
  let cadMeshVertices=[],cadMeshFaces=[],cadTriangles=[],cadFaceBindings=[],selectedCadFaceIndex=null,selectedCadFeatureId=null,cadFeaturePickCallback=null,featureScanPoints=[];
   const vertex=`#version 300 es
@@ -80,7 +83,7 @@
      program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vertex));
      gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);
      if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
-     buffer=gl.createBuffer();cadBuffer=gl.createBuffer();cadSurfaceBuffer=gl.createBuffer();cadIndexBuffer=gl.createBuffer();proposalBuffer=gl.createBuffer();uncertaintyBuffer=gl.createBuffer();selectionBuffer=gl.createBuffer();cadFeatureSelectionBuffer=gl.createBuffer();featureScanBuffer=gl.createBuffer();
+     buffer=gl.createBuffer();cadBuffer=gl.createBuffer();cadSurfaceBuffer=gl.createBuffer();cadIndexBuffer=gl.createBuffer();proposalBuffer=gl.createBuffer();uncertaintyBuffer=gl.createBuffer();selectionBuffer=gl.createBuffer();cadFeatureSelectionBuffer=gl.createBuffer();featureScanBuffer=gl.createBuffer();ghostBuffer=gl.createBuffer();
      heatmapBuffers.length=0;while(heatmapBuffers.length<6)heatmapBuffers.push(gl.createBuffer());
      u.center=gl.getUniformLocation(program,'u_center');
      u.scale=gl.getUniformLocation(program,'u_scale');u.yaw=gl.getUniformLocation(program,'u_yaw');
@@ -219,6 +222,119 @@
    const centerPoint=projectToCanvas(axisGizmo.origin,width,height);
    axisHandle?.setAttribute('cx',centerPoint[0]);axisHandle?.setAttribute('cy',centerPoint[1]);
  }
+ function renderCaliperOverlay(){
+   if(!caliperOverlay)return;
+   const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
+   caliperOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
+   caliperOverlay.replaceChildren();
+   if(!caliperMode&&!lastCaliperMeasurement){caliperOverlay.classList.remove('is-visible');return;}
+   caliperOverlay.classList.add('is-visible');
+   if(caliperPoints.length===1){
+     const p1=caliperPoints[0].point;
+     const [x1,y1]=projectToCanvas(p1,width,height);
+     if(Number.isFinite(x1)&&Number.isFinite(y1)){
+       const ring=document.createElementNS('http://www.w3.org/2000/svg','circle');
+       ring.setAttribute('cx',String(x1));ring.setAttribute('cy',String(y1));
+       ring.setAttribute('r','8');ring.setAttribute('fill','none');
+       ring.setAttribute('stroke','#38bdf8');ring.setAttribute('stroke-width','2');
+       ring.setAttribute('stroke-dasharray','3 2');
+       caliperOverlay.appendChild(ring);
+       const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
+       dot.setAttribute('cx',String(x1));dot.setAttribute('cy',String(y1));
+       dot.setAttribute('r','4');dot.setAttribute('fill','#38bdf8');
+       caliperOverlay.appendChild(dot);
+       const label=document.createElementNS('http://www.w3.org/2000/svg','text');
+       label.setAttribute('x',String(x1+12));label.setAttribute('y',String(y1-8));
+       label.setAttribute('fill','#38bdf8');label.setAttribute('font-size','11');
+       label.setAttribute('font-weight','bold');
+       label.textContent='Bod 1';
+       caliperOverlay.appendChild(label);
+     }
+   }else if(lastCaliperMeasurement){
+     const [x1,y1]=projectToCanvas(lastCaliperMeasurement.p1,width,height);
+     const [x2,y2]=projectToCanvas(lastCaliperMeasurement.p2,width,height);
+     if(Number.isFinite(x1)&&Number.isFinite(y1)&&Number.isFinite(x2)&&Number.isFinite(y2)){
+       const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+       line.setAttribute('x1',String(x1));line.setAttribute('y1',String(y1));
+       line.setAttribute('x2',String(x2));line.setAttribute('y2',String(y2));
+       line.setAttribute('stroke','#38bdf8');line.setAttribute('stroke-width','2');
+       line.setAttribute('stroke-dasharray','4 2');
+       caliperOverlay.appendChild(line);
+       for(const [x,y] of [[x1,y1],[x2,y2]]){
+         const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
+         dot.setAttribute('cx',String(x));dot.setAttribute('cy',String(y));
+         dot.setAttribute('r','4');dot.setAttribute('fill','#38bdf8');
+         caliperOverlay.appendChild(dot);
+       }
+       const mx=(x1+x2)/2,my=(y1+y2)/2;
+       const textStr=`${lastCaliperMeasurement.distance.toFixed(2)} mm`;
+       const badgeWidth=textStr.length*7+14;
+       const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');
+       rect.setAttribute('x',String(mx-badgeWidth/2));rect.setAttribute('y',String(my-18));
+       rect.setAttribute('width',String(badgeWidth));rect.setAttribute('height','18');
+       rect.setAttribute('rx','4');rect.setAttribute('fill','rgba(15,23,42,0.9)');
+       rect.setAttribute('stroke','#38bdf8');rect.setAttribute('stroke-width','1');
+       caliperOverlay.appendChild(rect);
+       const text=document.createElementNS('http://www.w3.org/2000/svg','text');
+       text.setAttribute('x',String(mx));text.setAttribute('y',String(my-5));
+       text.setAttribute('fill','#f8fafc');text.setAttribute('font-size','11');
+       text.setAttribute('font-weight','bold');text.setAttribute('text-anchor','middle');
+       text.textContent=textStr;
+       caliperOverlay.appendChild(text);
+     }
+   }
+ }
+ function renderTriadOverlay(){
+   if(!triadOverlay)return;
+   const width=canvas.clientWidth||960,height=canvas.clientHeight||330;
+   triadOverlay.setAttribute('viewBox',`0 0 ${width} ${height}`);
+   triadOverlay.classList.add('is-visible');
+   triadOverlay.replaceChildren();
+   const cx=45,cy=height-45,L=28;
+   const ax=Math.cos(yaw),az=-Math.sin(yaw);
+   const ay=Math.sin(pitch)*Math.sin(yaw);
+   const dx_x=ax*L,dy_x=-ay*L,depth_x=-Math.cos(pitch)*az;
+
+   const ay_y=Math.cos(pitch);
+   const dx_y=0,dy_y=-ay_y*L,depth_y=Math.sin(pitch);
+
+   const bx=Math.sin(yaw),bz=Math.cos(yaw);
+   const by=-Math.sin(pitch)*bz;
+   const dx_z=bx*L,dy_z=-by*L,depth_z=Math.cos(pitch)*bz;
+
+   const axes=[
+     {name:'X',color:'#ef4444',dx:dx_x,dy:dy_x,depth:depth_x},
+     {name:'Y',color:'#22c55e',dx:dx_y,dy:dy_y,depth:depth_y},
+     {name:'Z',color:'#38bdf8',dx:dx_z,dy:dy_z,depth:depth_z}
+   ];
+   axes.sort((a,b)=>a.depth-b.depth);
+
+   const centerDot=document.createElementNS('http://www.w3.org/2000/svg','circle');
+   centerDot.setAttribute('cx',String(cx));centerDot.setAttribute('cy',String(cy));
+   centerDot.setAttribute('r','3');centerDot.setAttribute('fill','#94a3b8');
+   triadOverlay.appendChild(centerDot);
+
+   for(const axis of axes){
+     const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+     line.setAttribute('x1',String(cx));line.setAttribute('y1',String(cy));
+     line.setAttribute('x2',String(cx+axis.dx));line.setAttribute('y2',String(cy+axis.dy));
+     line.setAttribute('stroke',axis.color);line.setAttribute('stroke-width','2.5');
+     line.setAttribute('stroke-linecap','round');
+     triadOverlay.appendChild(line);
+
+     const head=document.createElementNS('http://www.w3.org/2000/svg','circle');
+     head.setAttribute('cx',String(cx+axis.dx));head.setAttribute('cy',String(cy+axis.dy));
+     head.setAttribute('r','2.5');head.setAttribute('fill',axis.color);
+     triadOverlay.appendChild(head);
+
+     const text=document.createElementNS('http://www.w3.org/2000/svg','text');
+     text.setAttribute('x',String(cx+axis.dx*1.35));text.setAttribute('y',String(cy+axis.dy*1.35+3));
+     text.setAttribute('fill',axis.color);text.setAttribute('font-size','10');
+     text.setAttribute('font-weight','bold');text.setAttribute('text-anchor','middle');
+     text.textContent=axis.name;
+     triadOverlay.appendChild(text);
+   }
+ }
  function syncLayerControls(){
    const available={scan:points.length>0,cad:cadPoints.length>0,proposal:proposalPoints.length>0,
      uncertainty:uncertaintyPoints.length>0,unknown:unknownRegionCount>0,
@@ -318,6 +434,13 @@
        gl.bindBuffer(gl.ARRAY_BUFFER,featureScanBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(featureScanPoints.flat()),gl.DYNAMIC_DRAW);
        gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.POINTS,0,featureScanPoints.length);
      }
+     if(ghostLines.length>0&&ghostBuffer){
+       gl.uniform1f(u.pointSize,2.0);
+       gl.uniform3f(u.color,0.22,0.88,1.0);
+       gl.bindBuffer(gl.ARRAY_BUFFER,ghostBuffer);
+       gl.vertexAttribPointer(a,3,gl.FLOAT,false,0,0);
+       gl.drawArrays(gl.LINES,0,ghostLines.length/3);
+     }
    }else if(software){
      software.fillStyle='#0e1827';software.fillRect(0,0,canvas.width,canvas.height);
      const visiblePoints=[];
@@ -344,8 +467,18 @@
        const [px,py,d]=projectToCanvas(point,canvas.width,canvas.height);
        if(Number.isFinite(px)){software.fillStyle='#ffbd1a';software.beginPath();software.arc(px,py,Math.max(3,7/d*dpr),0,Math.PI*2);software.fill();}
      }
+     if(ghostLines.length>0){
+       software.strokeStyle='#38bdf8';software.lineWidth=2;
+       for(let i=0;i<ghostLines.length;i+=6){
+         const p1=projectToCanvas([ghostLines[i],ghostLines[i+1],ghostLines[i+2]],canvas.width,canvas.height);
+         const p2=projectToCanvas([ghostLines[i+3],ghostLines[i+4],ghostLines[i+5]],canvas.width,canvas.height);
+         if(Number.isFinite(p1[0])&&Number.isFinite(p2[0])){
+           software.beginPath();software.moveTo(p1[0],p1[1]);software.lineTo(p2[0],p2[1]);software.stroke();
+         }
+       }
+     }
    }
-   renderProtectedRegions();renderUnknownRegions();renderAxisOverlay();
+   renderProtectedRegions();renderUnknownRegions();renderAxisOverlay();renderCaliperOverlay();renderTriadOverlay();
  }
  function setPreview(data){
    if(data.status!=='PREVIEW_ONLY'||!Array.isArray(data.display_points)||data.display_points.length>5000)
@@ -643,15 +776,16 @@
    else if(e.key==='+')zoom=Math.min(6,zoom*1.2);
    else if(e.key==='-')zoom=Math.max(.2,zoom/1.2);
    else return;e.preventDefault();draw();});
-  let caliperMode=false,caliperPoints=[];
   const caliperBtn=document.getElementById('caliper-toggle');
   if(caliperBtn){
     caliperBtn.addEventListener('click',()=>{
       pickCallback=null;
       caliperMode=!caliperMode;caliperPoints=[];
+      if(!caliperMode)lastCaliperMeasurement=null;
       caliperBtn.classList.toggle('is-active',caliperMode);
       caliperBtn.textContent=caliperMode?'Měření aktivní (klikněte 2 body)':'Měření vzdálenosti (Caliper)';
       if(!caliperMode)status.textContent='Měření ukončeno.';
+      draw();
     });
   }
   function restoreWebGL(){
@@ -670,6 +804,7 @@
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(cadMeshFaces.flat()),gl.STATIC_DRAW);
     }
     if(selectedPoint)upload(selectionBuffer,[selectedPoint]);
+    if(ghostLines.length&&ghostBuffer)upload(ghostBuffer,ghostLines);
     draw();
   }
   window.Scan2CADViewerLifecycle?.attachViewerLifecycle(canvas,draw,
@@ -786,9 +921,13 @@
     if(!caliperMode)return;
     const picked=pickPoint(e.clientX,e.clientY);
     if(!picked)return;
+    if(lastCaliperMeasurement&&caliperPoints.length===0){
+      lastCaliperMeasurement=null;
+    }
     caliperPoints.push(picked);
     if(caliperPoints.length===1){
       status.textContent='První bod vybrán. Klikněte na druhý bod pro odhad vzdálenosti.';
+      draw();
     }else if(caliperPoints.length>=2){
       const [first,second]=caliperPoints;
       const p1=first.point,p2=second.point;
@@ -799,12 +938,119 @@
       const resolution=sampling.length?` · odhad rozlišení vzorku ~${Math.max(...sampling).toFixed(3)} mm`:' · rozlišení vzorku neznámé';
       status.textContent=window.Scan2CADCleaningUnits.formatCaliperResult(d,[dx,dy,dz],units)+
         ` · zdroj ${first.source_kind} → ${second.source_kind}${resolution}`;
+      lastCaliperMeasurement={p1,p2,distance:d,dx,dy,dz};
       caliperPoints=[];
+      draw();
     }
   });
 
+  function buildGhostWireframe(type,params){
+    const lines=[];
+    const p=params||{};
+    if(type==='cylinder'||type==='sleeve'){
+      const r=Number(p.radius||p.outer_radius||20),h=Number(p.height||40);
+      const z0=-h/2,z1=h/2,segs=24;
+      for(let i=0;i<segs;i++){
+        const a1=(i*2*Math.PI)/segs,a2=((i+1)*2*Math.PI)/segs;
+        lines.push(r*Math.cos(a1),r*Math.sin(a1),z0, r*Math.cos(a2),r*Math.sin(a2),z0);
+        lines.push(r*Math.cos(a1),r*Math.sin(a1),z1, r*Math.cos(a2),r*Math.sin(a2),z1);
+      }
+      for(let i=0;i<4;i++){
+        const a=(i*Math.PI)/2;
+        lines.push(r*Math.cos(a),r*Math.sin(a),z0, r*Math.cos(a),r*Math.sin(a),z1);
+      }
+      if(type==='sleeve'&&p.bore_radius){
+        const br=Number(p.bore_radius);
+        for(let i=0;i<segs;i++){
+          const a1=(i*2*Math.PI)/segs,a2=((i+1)*2*Math.PI)/segs;
+          lines.push(br*Math.cos(a1),br*Math.sin(a1),z0, br*Math.cos(a2),br*Math.sin(a2),z0);
+          lines.push(br*Math.cos(a1),br*Math.sin(a1),z1, br*Math.cos(a2),br*Math.sin(a2),z1);
+        }
+        for(let i=0;i<4;i++){
+          const a=(i*Math.PI)/2;
+          lines.push(br*Math.cos(a),br*Math.sin(a),z0, br*Math.cos(a),br*Math.sin(a),z1);
+        }
+      }
+    }else if(type==='box'){
+      const lx=Number(p.length||p.x||30)/2,ly=Number(p.width||p.y||30)/2,lz=Number(p.height||p.z||20)/2;
+      const edges=[
+        [-lx,-ly,-lz, lx,-ly,-lz], [lx,-ly,-lz, lx,ly,-lz], [lx,ly,-lz, -lx,ly,-lz], [-lx,ly,-lz, -lx,-ly,-lz],
+        [-lx,-ly,lz, lx,-ly,lz], [lx,-ly,lz, lx,ly,lz], [lx,ly,lz, -lx,ly,lz], [-lx,ly,lz, -lx,-ly,lz],
+        [-lx,-ly,-lz, -lx,-ly,lz], [lx,-ly,-lz, lx,-ly,lz], [lx,ly,-lz, lx,ly,lz], [-lx,ly,-lz, -lx,ly,lz]
+      ];
+      for(const e of edges)lines.push(...e);
+    }
+    return lines;
+  }
+  function setGhostWireframe(spec){
+    if(!spec){ghostLines=[];draw();return;}
+    ghostLines=buildGhostWireframe(spec.type,spec.params);
+    if(gl&&ghostBuffer){
+      gl.bindBuffer(gl.ARRAY_BUFFER,ghostBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(ghostLines),gl.DYNAMIC_DRAW);
+    }
+    draw();
+  }
+  let viewAnimId=null;
+  function animateView(targetYaw,targetPitch,targetZoom=1){
+    if(viewAnimId&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(viewAnimId);
+    if(typeof requestAnimationFrame!=='function'){
+      yaw=targetYaw;pitch=targetPitch;zoom=targetZoom;draw();return;
+    }
+    const startYaw=yaw,startPitch=pitch,startZoom=zoom;
+    let dy=(targetYaw-startYaw)%(Math.PI*2);
+    if(dy>Math.PI)dy-=Math.PI*2;
+    if(dy<-Math.PI)dy+=Math.PI*2;
+    const dp=targetPitch-startPitch;
+    const dz=targetZoom-startZoom;
+    const duration=160;
+    const startTime=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
+    function step(now){
+      const t=Math.min(1,(now-startTime)/duration);
+      const ease=1-Math.pow(1-t,3);
+      yaw=startYaw+dy*ease;
+      pitch=startPitch+dp*ease;
+      zoom=startZoom+dz*ease;
+      draw();
+      if(t<1){
+        viewAnimId=requestAnimationFrame(step);
+      }else{
+        viewAnimId=null;
+        yaw=targetYaw;pitch=targetPitch;zoom=targetZoom;draw();
+      }
+    }
+    viewAnimId=requestAnimationFrame(step);
+  }
+  function setView(name){
+    let tYaw=.65,tPitch=.38,tZoom=1;
+    if(name==='top'){tYaw=0;tPitch=1.55;}
+    else if(name==='front'){tYaw=0;tPitch=0;}
+    else if(name==='right'){tYaw=Math.PI/2;tPitch=0;}
+    else if(name==='isometric'||name==='reset'){tYaw=.65;tPitch=.38;}
+    animateView(tYaw,tPitch,tZoom);
+  }
+  function setDeviationTolerance(tolMm){
+    if(!deviationHeatmap||!window.Scan2CADDeviationHeatmap?.rebinDeviation)return;
+    deviationHeatmap=window.Scan2CADDeviationHeatmap.rebinDeviation(deviationHeatmap,tolMm);
+    if(heatmapLegend){
+      heatmapLegend.hidden=false;
+      heatmapLegend.textContent=`CAD–sken: Pásmo shody ±${Number(tolMm).toFixed(3)} mm; zelená = v toleranci; červená = přebytek; modrá = úbytek materiálu; ${deviationHeatmap.points.length} bodů.`;
+    }
+    draw();
+  }
+  document.querySelectorAll('[data-cad-view]').forEach(btn=>{
+    btn.addEventListener('click',()=>setView(btn.dataset.cadView));
+  });
+  window.addEventListener('keydown',e=>{
+    if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
+    if(e.key==='0')setView('isometric');
+    else if(e.key==='1')setView('top');
+    else if(e.key==='2')setView('front');
+    else if(e.key==='3')setView('right');
+    else if(e.key===' '){e.preventDefault();setView('reset');}
+  });
  document.getElementById('scan-view-reset')?.addEventListener('click',()=>{yaw=.65;pitch=.38;zoom=1;draw()});
- window.scan2cadViewer={setPreview,setCadPreview,setProposalPreview,setUncertaintyPreview,setBoundaryPreview,setAxisGizmo,setFixtureComparison,showFixtureComparison,setSymmetryHeatmap,clearSymmetryHeatmap,setDeviationHeatmap,setDeviationAvailable,clearDeviationHeatmap,
+ window.scan2cadViewer={setPreview,setCadPreview,setProposalPreview,setUncertaintyPreview,setBoundaryPreview,setAxisGizmo,setFixtureComparison,showFixtureComparison,setSymmetryHeatmap,clearSymmetryHeatmap,setDeviationHeatmap,setDeviationAvailable,clearDeviationHeatmap,setGhostWireframe,clearGhostWireframe:()=>setGhostWireframe(null),setView,setDeviationTolerance,
    startCadFeatureSelection(callback){
      if(!gl||cadFaceBindings.length!==cadTriangles.length||!cadFaceBindings.some(Boolean)||typeof callback!=='function')return false;
      pickCallback=null;caliperMode=false;cadFeaturePickCallback=callback;selectedCadFaceIndex=null;selectedCadFeatureId=null;featureScanPoints=[];draw();return true;

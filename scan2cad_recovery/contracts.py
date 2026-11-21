@@ -1,7 +1,7 @@
 """Request contracts: explicit revision, scale, part frame, and approval semantics."""
 from __future__ import annotations
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
-from typing import Literal, Any
+from typing import Any, Literal, Self, TypedDict
 import math
 
 
@@ -48,13 +48,13 @@ class ReconstructionAssessment(Strict):
 
     @field_validator('volume_mm3')
     @classmethod
-    def finite_volume(cls, value: float | None):
+    def finite_volume(cls, value: float | None) -> float | None:
         if value is not None and not math.isfinite(value):
             raise ValueError('NON_FINITE_VOLUME')
         return value
 
     @model_validator(mode='after')
-    def consistent_geometry(self):
+    def consistent_geometry(self) -> Self:
         if self.validation_status == 'VALID' and self.geometry_status != 'VALID_BREP':
             raise ValueError('VALIDATION_VALID_REQUIRES_VALID_BREP')
         if self.geometry_status == 'VALID_BREP':
@@ -72,6 +72,26 @@ class ReconstructionAssessment(Strict):
         ):
             raise ValueError('ONLY_VALID_BREP_CANDIDATE_CAN_BE_CONFIRMED')
         return self
+
+
+class ReconstructionAssessmentPayload(TypedDict):
+    schema_version: Literal[1]
+    artifact_kind: Literal[
+        'RAW_SCAN', 'ALIGNED_OBSERVATIONS', 'MESH_PREVIEW', 'OPEN_SURFACE_STEP',
+        'CLOSED_TESSELLATED_STEP', 'BREP_SOLID', 'PARAMETRIC_CAD',
+    ]
+    transport_status: Literal['STEP_ROUNDTRIP_VALID', 'STEP_ROUNDTRIP_FAILED', 'NOT_CHECKED']
+    geometry_status: Literal[
+        'VALID_BREP', 'OPEN_SURFACE', 'INSUFFICIENT_DATA', 'AMBIGUOUS', 'FAILED', 'REVIEW_REQUIRED',
+    ]
+    validation_status: Literal['VALID', 'INVALID', 'INSUFFICIENT_DATA', 'REVIEW_REQUIRED']
+    solid_count: int
+    volume_mm3: float | None
+    source_asset_id: str
+    source_sha256: str
+    candidate_id: str
+    candidate_sha256: str
+    user_confirmed: bool
 
 
 class ConfirmCandidate(Strict):
@@ -96,14 +116,14 @@ class Calibrate(Strict):
 
     @field_validator('scale_mm_per_source_unit')
     @classmethod
-    def finite(cls, v: float):
+    def finite(cls, v: float) -> float:
         if not math.isfinite(v):
             raise ValueError('NON_FINITE_SCALE')
         return v
 
     @field_validator('calibration_uncertainty_mm')
     @classmethod
-    def finite_uncertainty(cls, value: float | None):
+    def finite_uncertainty(cls, value: float | None) -> float | None:
         if value is not None and not math.isfinite(value):
             raise ValueError('NON_FINITE_CALIBRATION_UNCERTAINTY')
         return value
@@ -118,7 +138,7 @@ class SharedScaleCalibration(Strict):
 
     @field_validator('target_asset_ids')
     @classmethod
-    def unique_targets(cls, values: list[str]):
+    def unique_targets(cls, values: list[str]) -> list[str]:
         if len(set(values)) != len(values):
             raise ValueError('DUPLICATE_SHARED_SCALE_TARGET')
         return values
@@ -126,7 +146,7 @@ class SharedScaleCalibration(Strict):
 class Analyze(Strict):
     expected_revision: int = Field(ge=0)
     asset_id: str
-    family: Literal['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','GENERAL_ARBITRARY'] = 'GENERAL_ARBITRARY'
+    family: Literal['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT','CIRCULAR_FLANGE_BOLT_CIRCLE','SWEPT_PIPE_ELBOW','GENERAL_ARBITRARY'] = 'GENERAL_ARBITRARY'
 
 
 class ApprovedPlate(Strict):
@@ -143,7 +163,7 @@ class ApprovedPlate(Strict):
 
     @field_validator('length','width','thickness','hole_diameter','pitch_x','pitch_y')
     @classmethod
-    def finite(cls, v: float):
+    def finite(cls, v: float) -> float:
         if not math.isfinite(v):
             raise ValueError('NON_FINITE_PARAMETER')
         return v
@@ -166,7 +186,7 @@ class ApprovedSleeve(Strict):
 
     @field_validator('outer_radius','bore_radius','height')
     @classmethod
-    def finite(cls,v:float):
+    def finite(cls,v:float) -> float:
         if not math.isfinite(v):raise ValueError('NON_FINITE_PARAMETER')
         return v
 
@@ -184,7 +204,7 @@ class ApprovedBracket(Strict):
 
     @field_validator('arm_length_x','arm_length_z','width','thickness','hole_diameter')
     @classmethod
-    def finite(cls, v: float):
+    def finite(cls, v: float) -> float:
         if not math.isfinite(v): raise ValueError('NON_FINITE_PARAMETER')
         return v
 
@@ -202,7 +222,7 @@ class ApprovedGeneralArbitrary(Strict):
 
     @field_validator('bbox_x','bbox_y','bbox_z')
     @classmethod
-    def finite(cls, v: float):
+    def finite(cls, v: float) -> float:
         if not math.isfinite(v): raise ValueError('NON_FINITE_PARAMETER')
         return v
 
@@ -222,7 +242,7 @@ class RebuildPlate(Strict):
 
     @field_validator('changes')
     @classmethod
-    def changes_valid(cls,changes:dict[str,float]):
+    def changes_valid(cls,changes:dict[str,float]) -> dict[str, float]:
         if set(changes) - CAD_PARAMETER_NAMES:raise ValueError('UNKNOWN_CAD_PARAMETER')
         if any(not math.isfinite(v) or not 0<v<=10000 for v in changes.values()):
             raise ValueError('INVALID_CAD_PARAMETER')
@@ -230,7 +250,7 @@ class RebuildPlate(Strict):
 
     @field_validator('unlock_parameters')
     @classmethod
-    def unique_known_unlocks(cls,names:list[str]):
+    def unique_known_unlocks(cls,names:list[str]) -> list[str]:
         if len(set(names))!=len(names) or set(names)-CAD_PARAMETER_NAMES:
             raise ValueError('INVALID_UNLOCK_LIST')
         return names
@@ -244,7 +264,7 @@ class DistanceReference(Strict):
 
     @field_validator('scan_distance','physical_distance_mm','sigma_mm')
     @classmethod
-    def valid_distance(cls,v:float):
+    def valid_distance(cls,v:float) -> float:
         if not math.isfinite(v):raise ValueError('NON_FINITE_REFERENCE')
         return v
 
@@ -274,13 +294,13 @@ class ConfirmFrame(Strict):
 
     @field_validator('rotation_deg','translation_mm')
     @classmethod
-    def numeric(cls,values):
+    def numeric(cls,values: list[float]) -> list[float]:
         if any(not math.isfinite(v) for v in values):
             raise ValueError('NONFINITE_REGISTRATION')
         return values
 
 
-def validate_sleeve_dimensions(p:dict):
+def validate_sleeve_dimensions(p: dict[str, float]) -> None:
     """Pure domain validation shared by API and native CAD worker."""
     if set(p)!=SLEEVE_PARAMETER_NAMES:
         raise ValueError('SLEEVE_PARAMETERS_MISMATCH')
@@ -291,7 +311,7 @@ def validate_sleeve_dimensions(p:dict):
     if p['height']<=.1:raise ValueError('INVALID_SLEEVE_HEIGHT')
 
 
-def validate_bracket_dimensions(p: dict):
+def validate_bracket_dimensions(p: dict[str, float]) -> None:
     """Pure domain validation for L-bracket geometry (§RE-002)."""
     if set(p) != BRACKET_PARAMETER_NAMES:
         raise ValueError('BRACKET_PARAMETERS_MISMATCH')
@@ -325,7 +345,7 @@ class AiRepairRequest(Strict):
 
     @field_validator('parameters')
     @classmethod
-    def finite_parameters(cls, values: dict[str, float]):
+    def finite_parameters(cls, values: dict[str, float]) -> dict[str, float]:
         if any(not math.isfinite(value) for value in values.values()):
             raise ValueError('NON_FINITE_PARAMETER')
         return values
@@ -360,4 +380,7 @@ class CadCompileRequest(Strict):
     user_confirmed: bool = True
 
 
-
+class CadScriptCompileRequest(Strict):
+    expected_revision: int = Field(ge=0)
+    script_code: str = Field(min_length=1, max_length=500_000)
+    user_confirmed: bool = True

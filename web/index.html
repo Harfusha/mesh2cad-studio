@@ -292,6 +292,8 @@
         <div class="wizard-run-row">
           <button type="button" id="copilot-change-confirm" class="btn-primary-lg">Potvrdit a vytvořit nový kandidát</button>
           <button type="button" id="copilot-change-reject" class="btn-secondary">Odmítnout návrh</button>
+          <button type="button" id="copilot-change-refresh" class="btn-secondary" hidden>Aktualizovat stav projektu</button>
+          <button type="button" id="copilot-change-rebase" class="btn-primary" hidden disabled>Připravit nový návrh z vybraného modelu</button>
         </div>
       </section>
 
@@ -329,6 +331,14 @@
 <button id="caliper-toggle">Měřit vzdálenost</button>
 <button id="cad-dxf-export" disabled>Export 2D DXF</button>
 <button id="metrology-cert-view" disabled>Protokol rozměrů</button>
+<button type="button" id="audio-sonification-toggle" title="Zvuková sonifikace odchylek v reálném čase (Web Audio API)">🔊 Zvuková kontrola</button>
+<div id="scan-view-toolbar" class="scan-view-toolbar" role="toolbar" aria-label="Rychlé CAD pohledy">
+  <button type="button" class="cad-view-btn" data-cad-view="isometric" title="Izometrie (Klávesa 0)">Izometrie</button>
+  <button type="button" class="cad-view-btn" data-cad-view="top" title="Pohled shora (Klávesa 1)">Shora</button>
+  <button type="button" class="cad-view-btn" data-cad-view="front" title="Pohled zepředu (Klávesa 2)">Zepředu</button>
+  <button type="button" class="cad-view-btn" data-cad-view="right" title="Pohled zprava (Klávesa 3)">Zprava</button>
+  <button type="button" class="cad-view-btn" data-cad-view="reset" title="Vycentrovat náhled (Mezerník)">Vycentrovat</button>
+</div>
 <div class="viewer-viewport-layout">
 <div id="scan-viewport-wrap" class="scan-viewport-wrap">
   <canvas id="scan-viewport" class="scan-viewport" width="960" height="480" tabindex="0" role="img" aria-label="Interaktivní 3D náhled bodového skenu"></canvas>
@@ -339,6 +349,8 @@
     <g id="scan-axis-segments" fill="none" stroke="#ffd166" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"></g>
     <circle class="scan-axis-drag-handle" data-axis-drag-handle cx="0" cy="0" r="10" fill="#ffd166" stroke="#17202d" stroke-width="3" vector-effect="non-scaling-stroke" tabindex="0" role="button" aria-label="Přetáhnout střed osy souměrnosti"></circle>
   </svg>
+  <svg id="scan-caliper-overlay" class="scan-overlay scan-caliper-overlay" role="img" aria-label="Měření vzdálenosti" pointer-events="none"></svg>
+  <svg id="scan-triad-overlay" class="scan-overlay scan-triad-overlay is-visible" role="img" aria-label="Orientace souřadných os" pointer-events="none"></svg>
 </div>
 <details id="reference-compare" class="reference-compare-panel" hidden>
   <summary>Porovnat s fotkou dílu</summary>
@@ -402,13 +414,19 @@
 </div>
 <p id="scan-viewport-status" role="status" class="muted">Náhled skenu není načten.</p>
 <details id="viewer-layer-options" class="muted viewer-layer-options">
-  <summary class="viewer-layer-summary">Vrstvy náhledu</summary>
-  <label for="viewer-heatmap-mode">Režim mapy</label>
-  <select id="viewer-heatmap-mode" aria-label="Režim mapy odchylek">
-    <option value="scan">Sken · původní barvy</option>
-    <option value="deviation" disabled>CAD–sken · odchylka</option>
-    <option value="symmetry" disabled>Symetrie · odchylka</option>
-  </select>
+  <summary class="viewer-layer-summary">Vrstvy náhledu a tolerance</summary>
+  <div class="viewer-heatmap-toolbar">
+    <label for="viewer-heatmap-mode">Režim mapy</label>
+    <select id="viewer-heatmap-mode" aria-label="Režim mapy odchylek">
+      <option value="scan">Sken · původní barvy</option>
+      <option value="deviation" disabled>CAD–sken · odchylka</option>
+      <option value="symmetry" disabled>Symetrie · odchylka</option>
+    </select>
+    <div id="heatmap-tolerance-row" class="heatmap-tolerance-row" hidden>
+      <label for="heatmap-tolerance-slider">Tolerance pásma: <strong id="heatmap-tolerance-val">±0.05 mm</strong></label>
+      <input type="range" id="heatmap-tolerance-slider" min="0.005" max="0.50" step="0.005" value="0.05">
+    </div>
+  </div>
   <p id="viewer-heatmap-legend" class="muted" role="status" aria-live="polite" hidden></p>
   <fieldset class="viewer-layer-fieldset" aria-label="Zobrazované vrstvy 3D náhledu">
     <label><input type="checkbox" data-view-layer="scan" checked disabled> Sken · modře</label>
@@ -421,6 +439,53 @@
   </fieldset>
   <p class="muted viewer-layer-note">Přepnutí skryje jen vrstvu v náhledu; data skenu ani modelu se nemění.</p>
 </details>
+<section id="pro-export-hub" class="pro-export-hub" aria-label="Export a výrobní data modelu">
+  <div class="pro-hub-header">
+    <h3 class="pro-hub-title">Výrobní centrum dílu & Rychlý export</h3>
+    <span id="metric-dfm-badge" class="metric-badge metric-badge-ok">DFM Ověřeno</span>
+  </div>
+  <div class="pro-metrics-grid">
+    <div class="metric-card"><span class="metric-label">Rozměry (X × Y × Z)</span><strong id="metric-extents">—</strong></div>
+    <div class="metric-card"><span class="metric-label">Objem tělesa</span><strong id="metric-volume">—</strong></div>
+    <div class="metric-card"><span class="metric-label">Hmotnost (Al / PLA)</span><strong id="metric-mass">—</strong></div>
+    <div class="metric-card"><span class="metric-label">3D tisk převisy</span><strong id="metric-overhangs">Bez podpěr</strong></div>
+  </div>
+  <div class="pro-export-buttons">
+    <button type="button" id="hub-export-step" class="hub-btn primary" title="Stáhnout přesný analytický model STEP AP242"><span class="hub-icon">📐</span> STEP AP242</button>
+    <button type="button" id="hub-export-stl" class="hub-btn" title="Stáhnout trojúhelníkovou síť pro 3D tisk"><span class="hub-icon">🖨️</span> STL síť</button>
+    <button type="button" id="hub-export-dxf" class="hub-btn" title="Stáhnout 2D technický výkres řezů"><span class="hub-icon">📄</span> 2D Výkres DXF</button>
+    <button type="button" id="hub-export-gcode" class="hub-btn" title="Generovat CNC frézovací dráhy a 3D tisk G-kód"><span class="hub-icon">⚙️</span> CNC & 3D G-kód</button>
+    <button type="button" id="hub-export-script" class="hub-btn" title="Stáhnout FreeCAD Python parametrický kód"><span class="hub-icon">🐍</span> FreeCAD skript</button>
+    <button type="button" id="hub-copy-script" class="hub-btn" title="Kopírovat Python parametrický kód do schránky"><span class="hub-icon">📋</span> Kopírovat kód</button>
+    <button type="button" id="hub-gdt-report" class="hub-btn" title="Otevřít formální GD&T protokol geometrických tolerancí (ISO 1101 / ASME Y14.5)"><span class="hub-icon">📐</span> GD&T Protokol</button>
+    <button type="button" id="hub-symmetry-detect" class="hub-btn" title="AI Detekce symetrie a rotačních polí (vytvoří polarArray a zrekonstruuje zakryté otvory)"><span class="hub-icon">🔄</span> Symetrie & Pole</button>
+    <button type="button" id="hub-section-slice" class="hub-btn" title="Dynamický 2D řez a parametrický 2D Sketch (vektorizace čar a kružnic)"><span class="hub-icon">✂️</span> 2D Řez & Sketch</button>
+  </div>
+  <details id="hub-section-details" class="hub-code-details" hidden>
+    <summary class="hub-code-summary">✂️ 2D Průřez & Parametrický Sketch</summary>
+    <div class="section-preview-container">
+      <div id="section-svg-wrap" class="section-svg-wrap"></div>
+      <div class="section-meta-wrap">
+        <div class="metric-card"><span class="metric-label">Obvod řezu</span><strong id="section-perimeter">—</strong></div>
+        <div class="metric-card"><span class="metric-label">Vektorizované entity</span><strong id="section-entities">—</strong></div>
+        <textarea id="section-sketch-code" class="hub-code-editor section-sketch-code" readonly spellcheck="false" placeholder="# Kód 2D sketche se vygeneruje po řezu..."></textarea>
+      </div>
+    </div>
+  </details>
+  <details id="hub-code-details" class="hub-code-details">
+    <summary class="hub-code-summary">💻 Živý parametrický kód modelu (CadQuery / Python)</summary>
+    <div class="hub-editor-toolbar">
+      <button type="button" id="hub-compile-script" class="hub-btn primary" title="Spustí CadQuery kód a okamžitě přegeneruje 3D STEP model"><span class="hub-icon">⚡</span> Přeložit do 3D (Hot-Reload)</button>
+      <button type="button" id="hub-autotune-script" class="hub-btn" title="AI Auto-Tune: iterativně optimalizuje kóty proti mraku bodů a zaokrouhlí na výrobní rastr"><span class="hub-icon">🎯</span> Auto-Tune parametrů</button>
+      <button type="button" id="hub-regularize-intent" class="hub-btn" title="AI zaokrouhlení kót na čistá strojírenská čísla (Design Intent Snapping)"><span class="hub-icon">🎯</span> AI Výrobní zaokrouhlení</button>
+      <button type="button" id="hub-ask-ai-optimize" class="hub-btn" title="Konzultovat CadQuery kód s AI Copilotem"><span class="hub-icon">🤖</span> Konzultovat s AI</button>
+      <button type="button" id="hub-copy-editor-script" class="hub-btn" title="Kopírovat kód do schránky"><span class="hub-icon">📋</span> Kopírovat</button>
+      <span id="hub-code-deviation-badge" class="hub-code-deviation-badge" hidden></span>
+    </div>
+    <textarea id="hub-code-editor" class="hub-code-editor" spellcheck="false" placeholder="# Parametrický kód modelu se načte po vygenerování CAD kandidáta..."></textarea>
+    <div id="hub-code-status" class="hub-code-status" aria-live="polite"></div>
+  </details>
+</section>
 </div>
 <aside id="editor-inspector" class="editor-inspector" aria-label="Kontextová kontrola a návrh"></aside>
 </div>
@@ -798,6 +863,7 @@
 <script src="/studio/camera-projection.js"></script>
 <script src="/studio/symmetry-heatmap.js"></script>
 <script src="/studio/deviation-heatmap.js"></script>
+<script src="/studio/audio_inspection.js"></script>
 <script src="/studio/viewer.js"></script>
 <script src="/studio/error-copy.js"></script>
 <script src="/studio/download-integrity.js"></script>

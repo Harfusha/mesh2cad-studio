@@ -6,6 +6,7 @@ not certified instrument precision or spatial bootstrap uncertainty.
 """
 from __future__ import annotations
 from statistics import median
+from typing import Any
 import math
 from .contracts import DistanceReference
 
@@ -13,12 +14,12 @@ SIGMA_CONFLICT_LIMIT = 3.0  # provisional, must be reviewed on physical data
 
 
 class ReferenceConflict(ValueError):
-    def __init__(self, report: dict):
+    def __init__(self, report: dict[str, Any]):
         super().__init__('CALIBRATION_REFERENCE_CONFLICT')
         self.report = report
 
 
-def multi_reference_scale(references: list[DistanceReference]) -> dict:
+def multi_reference_scale(references: list[DistanceReference]) -> dict[str, Any]:
     """Weighted LS per v10.0 §10.4; no conflicting reference is averaged away."""
     # Pydantic request validation is the external boundary. Also validate
     # internal direct callers to avoid undefined divisions or huge overflows.

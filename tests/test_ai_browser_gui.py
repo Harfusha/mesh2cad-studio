@@ -153,7 +153,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                         "proposal_id": f"proposal-review-{number}",
                         "proposal_sha256": f"hash-review-{number}",
                         "proposal_revision": 1 if number == 1 else 3,
-                        "candidate_id": "cad-review-parent",
+                        "candidate_id": "cad-review-current" if number > 2 else "cad-review-parent",
                         "diff": {"thickness": {"before": 5.0, "after": 6.0 + number}},
                         "warnings": ["NOT_BUILT_UNTIL_CONFIRMED"],
                     }
@@ -176,10 +176,14 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                         route.fulfill(json={"status": "DISMISSED", "revision": 2})
                     elif path.endswith("/confirm"):
                         body = request.post_data_json
+                        if body["proposal_sha256"] == "hash-review-2":
+                            assert body["expected_revision"] == 3
+                            route.fulfill(status=409, json={"detail": "CANDIDATE_CHANGE_PROPOSAL_STALE"})
+                            return
                         assert body == {
-                            "candidate_id": "cad-review-parent",
+                            "candidate_id": "cad-review-current",
                             "expected_revision": 3,
-                            "proposal_sha256": "hash-review-2",
+                            "proposal_sha256": "hash-review-3",
                             "confirmed": True,
                         }
                         route.fulfill(json={
@@ -200,7 +204,11 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 )
                 page.route(
                     "**/cad/candidates",
-                    lambda route: route.fulfill(json=[{"candidate_id": "cad-review-confirmed"}]),
+                    lambda route: route.fulfill(json=[
+                        {"candidate_id": "cad-review-parent"},
+                        {"candidate_id": "cad-review-current"},
+                        {"candidate_id": "cad-review-confirmed"},
+                    ]),
                 )
 
                 page.locator("#copilot-input").fill("Změň tloušťku")
@@ -216,6 +224,13 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 page.locator("#copilot-input").fill("Změň tloušťku znovu")
                 page.locator("#copilot-send-btn").click()
                 sync.expect(review_card).to_be_visible()
+                page.locator("#copilot-change-confirm").click()
+                sync.expect(page.locator("#copilot-change-warning")).to_contain_text("zastaral")
+                page.locator("#copilot-change-refresh").click()
+                page.locator("#candidate-list").select_option("cad-review-current")
+                sync.expect(page.locator("#copilot-change-rebase")).to_be_enabled()
+                page.locator("#copilot-change-rebase").click()
+                sync.expect(page.locator("#copilot-change-diff")).to_contain_text("thickness: 5 → 9")
                 page.locator("#copilot-change-confirm").click()
                 sync.expect(review_card).to_be_hidden()
                 sync.expect(page.locator("#candidate-list")).to_have_value("cad-review-confirmed")

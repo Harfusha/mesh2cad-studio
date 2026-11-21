@@ -1,8 +1,4 @@
-"""Data privacy and backup security audit (S2C-431).
-
-Ensures raw user scans, personal photos, test VM credentials,
-and sensitive tokens are never committed to the git repository.
-"""
+"""Flag suspicious names, oversized tracked files, and known credential formats."""
 from __future__ import annotations
 
 import argparse
@@ -13,8 +9,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Allowed test assets in git fixtures
-ALLOWED_FIXTURE_EXTS = {".ply", ".stl", ".obj", ".step", ".json", ".png", ".ico", ".icns"}
 DISALLOWED_PATTERNS = [
     ".env", "id_rsa", ".pem", ".key", "credentials", "secret", "password",
     "windows_install_acceptance.sig", "acceptance_report.sig"
@@ -34,6 +28,29 @@ def audit_git_tracked_files(repo_root: Path) -> dict:
         tracked_files = [line.strip() for line in res.stdout.splitlines() if line.strip()]
     except Exception as exc:
         return {"status": "ERROR", "reason": f"Git command failed: {exc}"}
+
+    credential_patterns = [
+        r"-----BEGIN ([A-Z0-9]+ )?PRIVATE KEY-----",
+        r"\bAKIA[0-9A-Z]{16}\b",
+        r"\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b",
+        r"\bxox[baprs]-[A-Za-z0-9-]{20,}\b",
+        r"\bsk_live_[A-Za-z0-9]{20,}\b",
+    ]
+    credential_scan = subprocess.run(
+        [
+            "git", "grep", "--null", "--files-with-matches", "--extended-regexp",
+            *[part for pattern in credential_patterns for part in ("-e", pattern)], "--",
+        ],
+        cwd=repo_root,
+        capture_output=True,
+    )
+    if credential_scan.returncode not in (0, 1):
+        return {"status": "ERROR", "reason": "Git credential-content scan failed."}
+    credential_content_findings = [
+        path.decode("utf-8", errors="replace")
+        for path in credential_scan.stdout.split(b"\0")
+        if path
+    ]
 
     violations = []
     large_files = []
@@ -56,23 +73,51 @@ def audit_git_tracked_files(repo_root: Path) -> dict:
         except OSError:
             pass
 
-    # 3. Check .gitignore rules
-    gitignore = repo_root / ".gitignore"
-    gitignore_rules = gitignore.read_text(encoding="utf-8") if gitignore.is_file() else ""
-    required_ignores = [".env", "*.log", "reports/", "dist/", "target/", "*.s2cbak"]
-    missing_ignores = [rule for rule in required_ignores if rule not in gitignore_rules]
+    # 3. Check that Git actually ignores representative sensitive paths.
+    required_ignores = {
+        ".env": ".env",
+        "*.log": "privacy-audit-probe.log",
+        "reports/": "reports/privacy-audit-probe.bin",
+        "dist/": "dist/privacy-audit-probe.bin",
+        "target/": "target/privacy-audit-probe.bin",
+        "*.s2cbak": "privacy-audit-probe.s2cbak",
+    }
+    missing_ignores = []
+    root_gitignore = (repo_root / ".gitignore").resolve()
+    for rule, probe_path in required_ignores.items():
+        result = subprocess.run(
+            ["git", "check-ignore", "--no-index", "--verbose", "--", probe_path],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            missing_ignores.append(rule)
+            continue
+        source_path = result.stdout.split("\t", 1)[0].rsplit(":", 2)[0]
+        source = Path(source_path)
+        if not source.is_absolute():
+            source = repo_root / source
+        if source.resolve() != root_gitignore:
+            missing_ignores.append(rule)
 
-    passed = len(violations) == 0 and len(missing_ignores) == 0
+    passed = (
+        len(violations) == 0
+        and not credential_content_findings
+        and len(large_files) == 0
+        and len(missing_ignores) == 0
+    )
 
     return {
         "status": "PASS" if passed else "FAIL",
         "tracked_files_count": len(tracked_files),
         "violations": violations,
+        "credential_content_findings": credential_content_findings,
         "missing_gitignore_rules": missing_ignores,
         "large_files_detected": large_files,
         "privacy_compliance": {
             "no_raw_user_scans_in_git": len(large_files) == 0,
-            "no_personal_photos_or_tokens": len(violations) == 0,
+            "no_detected_credentials": len(violations) == 0 and not credential_content_findings,
             "gitignore_comprehensive": len(missing_ignores) == 0,
         },
     }

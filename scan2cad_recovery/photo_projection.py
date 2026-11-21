@@ -1008,7 +1008,7 @@ def propose_project_photo_regions(
     vertices_by_asset = []
     faces_by_asset = []
     verified_sources = []
-    source_face_ranges = []
+    source_face_ranges: list[dict[str, str | int]] = []
     vertex_offset = 0
     global_face_offset = 0
     total_faces = 0

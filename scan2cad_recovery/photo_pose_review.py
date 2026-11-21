@@ -50,7 +50,8 @@ def _valid_review_pose(pose: dict) -> bool:
     confidence = pose.get("confidence")
     return (
         pose.get("status") == "READY_FOR_REVIEW"
-        and type(confidence) in (int, float)
+        and isinstance(confidence, (int, float))
+        and not isinstance(confidence, bool)
         and math.isfinite(confidence)
         and confidence >= 0.7
         and pose.get("user_confirmed") is False

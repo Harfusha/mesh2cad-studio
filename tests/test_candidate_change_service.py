@@ -183,6 +183,47 @@ def test_confirmation_is_candidate_hash_bound_and_idempotent(tmp_path):
     assert calls[0][3]["parent_candidate_id"] == candidate_id
 
 
+def test_confirmation_rejects_proposal_after_independent_candidate_revision(tmp_path):
+    store, project_id, candidate_id, _, _ = _candidate_store(tmp_path)
+    service = CandidateChangeService(store)
+    with store.connect() as connection:
+        original_artifacts = dict(connection.execute(
+            "SELECT kind,sha256 FROM artifacts WHERE project_id=? AND candidate_id=?",
+            (project_id, candidate_id),
+        ).fetchall())
+    stale = service.propose_change(project_id, candidate_id, 0, "change V1", {"thickness": 6})
+    independent = service.propose_change(project_id, candidate_id, 1, "independent V2", {"width": 42})
+
+    def build_v2(pid, revision, _parameters, _lineage):
+        with store.transaction() as connection:
+            store.check(connection, pid, revision)
+            return {"candidate_id": "cad-" + "4" * 24,
+                    "revision": store.bump(connection, pid, revision)}
+
+    updated = service.confirm_change(
+        project_id, candidate_id, 2, independent["proposal_id"], independent["proposal_sha"],
+        True, build_v2,
+    )
+    assert updated["candidate_id"] != candidate_id
+
+    stale_builds = []
+    with pytest.raises(Conflict, match="CANDIDATE_CHANGE_PROPOSAL_STALE"):
+        service.confirm_change(
+            project_id, candidate_id, updated["revision"], stale["proposal_id"], stale["proposal_sha"],
+            True, lambda *_: stale_builds.append(True),
+        )
+
+    assert stale_builds == []
+    with store.connect() as connection:
+        row = store.row(connection, "workflows", stale["proposal_id"], project_id)
+        assert row["status"] == "PROPOSED"
+        assert store.project(connection, project_id)["revision"] == updated["revision"]
+        assert dict(connection.execute(
+            "SELECT kind,sha256 FROM artifacts WHERE project_id=? AND candidate_id=?",
+            (project_id, candidate_id),
+        ).fetchall()) == original_artifacts
+
+
 def test_dismissed_proposal_cannot_be_previewed_or_confirmed(tmp_path):
     store, project_id, candidate_id, _, _ = _candidate_store(tmp_path)
     service = CandidateChangeService(store)

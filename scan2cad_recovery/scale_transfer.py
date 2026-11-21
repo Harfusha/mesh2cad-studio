@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+from typing import Any
 
 from .scale_metadata import reference_is_estimated
 
@@ -14,7 +15,7 @@ CONFIRMED_SCALE_METHODS = frozenset({
 })
 
 
-def confirmed_scan_scale_source(row):
+def confirmed_scan_scale_source(row: dict[str, Any] | Any | None) -> tuple[float, str] | None:
     """Return (scale, reference) only for a measured, user-confirmed scan."""
     if row is None:
         return None

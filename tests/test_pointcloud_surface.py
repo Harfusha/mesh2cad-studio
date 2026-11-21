@@ -212,8 +212,9 @@ def test_api_persists_generated_open_surface_for_point_cloud_review(fixture_clie
     assert candidate["result_assessment"]["geometry_status"] == "OPEN_SURFACE"
     assert candidate["result_assessment"]["user_confirmed"] is False
     validation = candidate["validation"]
-    assert validation["status"] == "VALID"
-    assert validation["is_valid"] is True
+    assert validation["status"] == "REVIEW_REQUIRED"
+    assert validation["is_valid"] is False
+    assert validation["geometry_is_valid"] is True
     assert validation["candidate_kind"] == "OPEN_SURFACE"
     assert validation["solid_count"] == 0
     assert validation["step_roundtrip_valid"] is True

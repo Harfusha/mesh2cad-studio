@@ -1,0 +1,11 @@
+[package]
+name = "scan2cad-geometry-core"
+version = "0.1.0"
+edition = "2021"
+authors = ["Scan2CAD Team"]
+description = "High-performance native Rust point cloud and mesh geometry engine for Scan2CAD"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dev-dependencies]

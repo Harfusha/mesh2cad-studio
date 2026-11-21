@@ -110,6 +110,16 @@ def test_benchmark_suite_harness():
     assert bench["exactness_verified"] is True
     assert "median_seconds" in bench["knn_c_kdtree"]
     assert "p95_seconds" in bench["knn_c_kdtree"]
+    gpu_knn = bench["knn_gpu_tiled"]
+    if report["hardware_metadata"]["cuda_available"]:
+        assert gpu_knn["reference_point_count"] == 500
+        assert gpu_knn["query_count"] == 500
+        assert gpu_knn["exactness_verified"] is True
+    else:
+        assert gpu_knn is None
+    assert "rss_peak_mb" in bench
+    if os.name == "nt":
+        assert bench["rss_peak_mb"] > 0
 
 
 def test_audit5_knn_mutation_invalidates_explicit_cache():
@@ -149,6 +159,37 @@ def test_audit5_gpu_lease_atomic_under_concurrency(monkeypatch):
         results = list(pool.map(lambda _: exercise(), range(2)))
     assert sorted(results) == ["cpu", "cuda"]
     assert scheduling._ACTIVE_RESERVATIONS_MB == 0
+
+
+def test_audit6_gpu_lease_reservation_is_shared_across_processes(monkeypatch, tmp_path):
+    import subprocess
+    import sys
+
+    from scan2cad_recovery.model_manager import VramBudget
+
+    monkeypatch.delenv("SCAN2CAD_FORCE_CPU", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(GPUScheduler, "is_gpu_available", classmethod(lambda cls: True))
+    monkeypatch.setattr(
+        VramBudget,
+        "query_hardware",
+        classmethod(lambda cls: VramBudget(usable_budget_mb=2048, current_used_mb=0)),
+    )
+    script = """
+from scan2cad_recovery.gpu_scheduler import GPUScheduler
+from scan2cad_recovery.model_manager import VramBudget
+GPUScheduler.is_gpu_available = classmethod(lambda cls: True)
+VramBudget.query_hardware = classmethod(lambda cls: VramBudget(usable_budget_mb=2048, current_used_mb=0))
+with GPUScheduler.lease_vram(1536) as backend:
+    print(backend)
+"""
+    with GPUScheduler.lease_vram(1536) as backend:
+        assert backend == "cuda"
+        result = subprocess.run(
+            [sys.executable, "-c", script], cwd=ROOT, capture_output=True,
+            check=True, text=True, timeout=20,
+        )
+    assert result.stdout.strip() == "cpu"
 
 
 @pytest.mark.parametrize("invalid", [0, -1, True, 1.5, float("nan"), 2_000_000])

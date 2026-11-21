@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 
 DEFAULT_REVIEWED_MESH_FACE_LIMIT = 320_000
 
@@ -11,8 +13,14 @@ class FaceBudgetExhausted(ValueError):
 
     code = "SIMPLIFICATION_DEVIATION_TOO_HIGH"
 
-    def __init__(self, maximum_faces: int, *, best_effort=None, refinements: int = 0,
-                 rejection_reason: str | None = None):
+    def __init__(
+        self,
+        maximum_faces: int,
+        *,
+        best_effort: Any = None,
+        refinements: int = 0,
+        rejection_reason: str | None = None,
+    ) -> None:
         self.maximum_faces = maximum_faces
         self.best_effort = dict(best_effort) if isinstance(best_effort, dict) else None
         self.refinements = refinements
@@ -21,15 +29,15 @@ class FaceBudgetExhausted(ValueError):
 
 
 def prepare_with_adaptive_face_budget(
-    prepare,
-    vertices,
-    faces,
+    prepare: Any,
+    vertices: Any,
+    faces: Any,
     *,
     initial_faces: int,
     maximum_faces: int,
     return_best_effort_at_cap: bool = False,
-    **prepare_kwargs,
-):
+    **prepare_kwargs: Any,
+) -> dict[str, Any]:
     """Retry quality-limited simplification from the original mesh at higher detail.
 
     Only the explicit sampled-deviation failure is retryable. Topology,
@@ -64,7 +72,10 @@ def prepare_with_adaptive_face_budget(
                 if deviation is not None:
                     previous = (float(best_effort["deviation"]["max_mm"])
                                 if best_effort is not None else float("inf"))
-                    if deviation < previous or (deviation == previous and budget > best_effort_budget):
+                    if deviation < previous or (
+                        deviation == previous
+                        and (best_effort_budget is None or budget > best_effort_budget)
+                    ):
                         best_effort = dict(candidate)
                         best_effort_budget = budget
             if budget >= maximum_faces:

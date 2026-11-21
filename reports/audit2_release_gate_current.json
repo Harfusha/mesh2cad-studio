@@ -8,12 +8,12 @@
     "product_name": "Scan2CAD Studio",
     "product_version": "1.0.0",
     "engine_version": "0.6.0",
-    "build_sha": "90e2940792c22baa90483ccbdfaa97d8fdaddec9",
+    "build_sha": "0874351b83273ae7830bc3afa873ff1426968647",
     "build_identity_status": "SOURCE_REF_UNATTESTED",
     "channel": "beta",
     "product_status": "BETA_NON_CERTIFIED",
     "metrology_status": "UNVERIFIED",
-    "installer_sha256": "15541997a800e6ac8fef8d0557aa56689336cd2c896b8343ca48d5f53300b90c",
+    "installer_sha256": "d88e34b39d8fcd3a66ca8a8a37ef2d144d65dc44170599d2de0182e55dc3311c",
     "release_channel_policy": {
       "channel": "beta",
       "certified": false,
@@ -51,16 +51,16 @@
   "runtime_probe": {
     "status": "VERIFIED",
     "runtime": "ollama",
-    "model": "qwen2.5-coder:3b",
-    "latency_ms": 108.09,
+    "model": "qwen2.5-coder:1.5b",
+    "latency_ms": 3930.83,
     "tokens_out": 1,
     "gpu": {
       "device_name": "NVIDIA GeForce RTX 5070 Ti",
       "total_vram_mb": 16303,
-      "used_before_mb": 4377,
+      "used_before_mb": 2988,
       "usable_budget_mb": 13743,
-      "used_after_mb": 4377,
-      "model_vram_mb": 2084
+      "used_after_mb": 2900,
+      "model_vram_mb": 1207
     },
     "reason": "Loaded installed model completed one-token inference; GPU VRAM measured before and after"
   },
@@ -77,7 +77,7 @@
   "gates": {
     "GATE_2_WINDOWS_CAD_PACKAGING": {
       "status": "PACKAGED_UNVERIFIED",
-      "reason": "NSIS installer artifact present (Scan2CAD Studio_1.0.0_x64-setup.exe), but unverified without clean installation and offline receipts"
+      "reason": "NSIS candidate built (SHA-256 d88e34b39d8fcd3a66ca8a8a37ef2d144d65dc44170599d2de0182e55dc3311c; sidecar 5f82119b383e09fa712821d88da1cde02671a6d0d7d018dfa9be8a8bd64a469a); manifest installed at the application root, host loopback backend and offline CAD E2E passed, but receipt failed backend process-tree shutdown and desktop left child processes after the sidecar lifecycle; clean VM validation remains unverified"
     },
     "GATE_3_DETERMINISTIC_PROTOTYPE": {
       "status": "SOURCE_TESTED",
@@ -93,7 +93,7 @@
     },
     "GATE_6_RELEASE_V1": {
       "status": "BLOCKED",
-      "reason": "clean Windows 11 install receipt missing or invalid; hash-linked independent physical evidence (0/15); offline workflow acceptance receipt missing or invalid"
+      "reason": "clean Windows 11 VM attestation missing; latest candidate host receipt failed backend process-tree shutdown and desktop child-process cleanup; hash-linked independent physical evidence (0/15)"
     }
   },
   "note": "This report is a preflight assessment, not proof of target-platform compliance."

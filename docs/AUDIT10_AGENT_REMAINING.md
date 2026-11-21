@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Audit 10 handoff
 
+> **Archivní auditní snímek.** Jeho next-agent checklist nepoužívej bez nové kontroly. Aktuální otevřené položky a priority jsou v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md); důkazy níže zůstávají historické.
+
 **Latest follow-up:** [AUDIT11_AGENT_REMAINING.md](./AUDIT11_AGENT_REMAINING.md) fixes a near-plane clipping regression introduced by the ROI chunking rewrite and caps pathological RLE face-mask serialization. It also records the first completed audit-10 CI run's inaccessible job logs.
 
 

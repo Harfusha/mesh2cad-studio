@@ -1,5 +1,6 @@
 """Interactive Local AI CAD Co-Pilot & Conversational Tuning Engine."""
 from __future__ import annotations
+import os
 import json
 import re
 from typing import Dict, Any, Optional, Tuple, List
@@ -61,6 +62,25 @@ class CadCopilot:
                 }
         else:
             metrology_summary = f"RMS odchylka = {rms_dev} mm, třída = {grade}"
+
+        # Fast deterministic check for ISO feature standardization request (when not setting a specific thread)
+        if any(w in low for w in ("standardiz", "zarovnej", "zaokrouhli", "podle norem")) and not any(m in low for m in ("m2", "m3", "m4", "m5", "m6", "m8", "m10", "m12", "m16")):
+            from .feature_standardizer import standardize_cad_parameters
+            std_res = standardize_cad_parameters(family, clean_params)
+            if std_res["applied_rules_count"] > 0:
+                explanation_lines = [
+                    "Provedena inteligentní standardizace rozměrů podle strojírenských norem (ISO 273, ISO 261, EN 10051):"
+                ]
+                for r in std_res["applied_rules"]:
+                    explanation_lines.append(
+                        f"- {r['parameter']}: {r['original_value']} mm -> {r['standardized_value']} mm ({r['rationale']})"
+                    )
+                return {
+                    "action": "UPDATE_PARAMETERS",
+                    "reply": "\n".join(explanation_lines),
+                    "parameters": std_res["standardized_parameters"],
+                    "applied_rules": std_res["applied_rules"],
+                }
 
         system_prompt = (
             "Jsi seniorní CAD inženýr se znalostí reverzního inženýrství, tolerancí a CNC výroby. "

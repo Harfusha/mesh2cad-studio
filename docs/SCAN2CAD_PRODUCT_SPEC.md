@@ -53,7 +53,7 @@ Audit the whole application, then close the highest-impact usability and reliabi
 
 ## Expanded completion requirements (2026-11-09)
 
-Keep this section synchronized with the existing Hub plan `plan_scan2cad-completion-2026-11`. Work in the order below. Preserve the dirty checkout and all user data. Do not create a parallel plan or replace existing implementations wholesale.
+Keep this section synchronized with the single current completion plan in `docs/SCAN2CAD_COMPLETION_PLAN.md`. The legacy Hub plan `plan_scan2cad-completion-2026-11` currently fails schema validation; do not treat its task statuses as current or edit its storage directly. Preserve the dirty checkout and all user data. Do not create another parallel plan or replace existing implementations wholesale.
 
 ### Ordered milestones
 

@@ -1,5 +1,7 @@
 # Ověřovací protokol — Recovery Module 0.6.0 / souosé pouzdro [D]
 
+> **Historický stage snapshot z 7. 11. 2026.** Agregované testovací procesy patří k prototypu 0.6.0, ne aktuálnímu release. Aktuální stav: [release evidence](RELEASE_EVIDENCE.md), [jednotný plán](SCAN2CAD_COMPLETION_PLAN.md).
+
 Datum: 2026-11-07. Linux, Python 3.13.5, native CadQuery/OpenCascade, FastAPI/HTTPX, Chromium s explicitním testovacím HTTP bridge.
 
 ## Celý dostupný modul

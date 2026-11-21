@@ -5,6 +5,8 @@ torch = pytest.importorskip("torch")
 from scan2cad_recovery.gpu_ransac import GPUMultiPrimitiveRANSAC
 import scan2cad_recovery.gpu_ransac as gpu_ransac
 
+pytestmark = pytest.mark.unit
+
 
 def _sphere_points(count=500, radius=12.0, center=(0.0, 0.0, 0.0)):
     indices = np.arange(count, dtype=np.float64)
@@ -70,6 +72,21 @@ def test_sphere_ransac_recovers_noisy_sphere_with_outliers():
     np.testing.assert_allclose(result["center"], center, atol=0.01)
     assert result["radius"] == pytest.approx(12.0, abs=0.01)
     assert result["rms_error"] < 0.01
+
+
+@pytest.mark.parametrize("radius", [1.5, 20.0, 200.0])
+def test_sphere_ransac_recovers_reference_radii_after_large_translation(radius):
+    center = np.array([10_000.0, -20_000.0, 30_000.0])
+    points = torch.tensor(_sphere_points(radius=radius, center=center), dtype=torch.float64)
+    fitter = GPUMultiPrimitiveRANSAC(device=torch.device("cpu"))
+
+    result = fitter.fit_sphere_batch(
+        points, num_candidates=512, dist_thresh=max(0.01, radius * 0.0005), seed=913,
+    )
+
+    assert result is not None
+    np.testing.assert_allclose(result["center"], center, atol=0.01)
+    assert result["radius"] == pytest.approx(radius, abs=0.01)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import time
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -113,7 +113,7 @@ def _local_spacing_profile(
 
 def _candidate_pivot_radii(
     neighbor_distances: np.ndarray,
-    local_spacing: dict[str, float],
+    local_spacing: dict[str, Any],
     diagonal: float,
 ) -> _PivotRadiusSweep:
     """Build a bounded radius sweep that includes each observed density region."""
@@ -141,7 +141,7 @@ def _candidate_pivot_radii(
     origin = np.asarray(local_spacing.get("density_region_origin_mm", ()), dtype=np.float64)
     coordinate_ulp = float(np.max(np.spacing(np.abs(origin)))) if origin.size else 0.0
     tolerance = max(coordinate_ulp * 4.0, diagonal * np.finfo(np.float64).eps * 64.0)
-    unique_radii = []
+    unique_radii: list[float] = []
     for radius in attempted_candidates:
         if not unique_radii:
             unique_radii.append(radius)

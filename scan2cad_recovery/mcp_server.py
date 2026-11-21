@@ -5,6 +5,7 @@ to inspect scans, fit primitives, parameterize CAD, and run validated rebuilds.
 """
 from __future__ import annotations
 import argparse, hashlib, json, math, os, sys
+from typing import Any
 import tempfile, subprocess
 from pathlib import Path
 import numpy as np
@@ -68,7 +69,7 @@ mcp = FastMCP(
         "Resume by project_id, asset_id, and expected revision. Ask separately only for missing physical scale or a consequential edit. "
         "When scan_to_cad returns SURFACE_TOPOLOGY_REQUIRED, use its persisted question_id/workflow_id; resolve one typed answer and continue the same workflow at RESUME_SCAN_TO_CAD. ADD_SCAN requires a calibrated, confirmed registration merge in this project that includes every source scan already in the workflow. An intentional open-boundary answer produces an open-surface candidate, never a closed solid. Known dimensions become review-only constraints; they never change calibrated geometry automatically. "
         "Use project_list and project_get_context when IDs are unknown. Never infer physical scale from photos or approximate dimensions; ask one focused question. "
-        "Read photos with project_read_reference_photo for visual context. Photo analysis stays explicit: annotate visible regions and add scan-photo ties with project_annotate_reference_photo, inspect them with project_list_photo_annotations, then use project_estimate_photo_camera_pose to propose a review-only camera pose from checked, calibrated assets. For an explicitly requested overlay, call project_photo_region_projection; inspect visible, occluded, and unknown regions. It never changes geometry or calibrates scale. "
+        "Read photos with project_read_reference_photo for visual context. For visible text markings, call project_inspect_reference_photo_markings; its local vision output is review-only and never calibrates scale or changes CAD. Photo analysis stays explicit: annotate visible regions and add scan-photo ties with project_annotate_reference_photo, inspect them with project_list_photo_annotations, then use project_estimate_photo_camera_pose to propose a review-only camera pose from checked, calibrated assets. For an explicitly requested overlay, call project_photo_region_projection; inspect visible, occluded, and unknown regions. It never changes geometry or calibrates scale. "
         "Use scan_boundary_preview to inspect open mesh edges before scale is known; its points are a sample, not reconstructed surface. "
         "Use cad_copilot_propose or cad_repair_propose for edits, then get user confirmation before cad_rebuild. Preserve earlier candidates. "
         "Fixture and symmetry tools return proposals: review confidence and unknown regions, ask only when needed, then resume by proposal/question ID. "
@@ -98,13 +99,17 @@ _MCP_CAPABILITY_TOOLSETS = {
     "symmetry_repair_proposals": ("symmetry_repair_propose",),
     "reference_photos": (
         "project_add_reference_photo", "project_read_reference_photo",
-        "project_list_reference_photos", "project_annotate_reference_photo",
+        "project_list_reference_photos", "project_inspect_reference_photo_markings",
+        "project_annotate_reference_photo",
         "project_list_photo_annotations", "project_estimate_photo_camera_pose",
         "project_photo_region_projection",
     ),
     "geometry_observations": (
         "project_list_observations", "geometry_inspect_region", "geometry_fit_plane",
-        "geometry_fit_cylinder", "geometry_measure_distance", "scan_boundary_preview",
+        "geometry_fit_cylinder", "geometry_fit_sphere", "geometry_compare_pointcloud_deviation",
+        "metrology_evaluate_gdt", "cad_autotune_parameters",
+        "cad_detect_symmetry_and_patterns", "cad_extract_section_sketch",
+        "geometry_measure_distance", "scan_boundary_preview",
     ),
     "frame_registration": ("frame_get", "frame_propose_alignment", "frame_register"),
     "scan_cleaning_review": (
@@ -156,6 +161,13 @@ def scan2cad_server_status() -> dict:
 def _new_smart_gpu_engine():
     from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
     return SmartGPUEngine()
+
+
+def _with_gpu_admission(operation, *args, **kwargs):
+    from scan2cad_recovery.gpu_scheduler import GPUScheduler
+
+    with GPUScheduler.lease_vram(required_vram_mb=2048):
+        return operation(*args, **kwargs)
 
 
 _store_instance: Store | None = None
@@ -555,6 +567,36 @@ def project_read_reference_photo(project_id: str, photo_id: str) -> Image:
         raise ValueError("UNSUPPORTED_REFERENCE_PHOTO_TYPE")
     raw = store.read_checked(project_id, row["relative_path"], row["sha256"])
     return Image(data=raw, format=image_format)
+
+
+@mcp.tool()
+def project_inspect_reference_photo_markings(
+    project_id: str,
+    photo_id: str,
+    model_id: str = "minicpm-v-8b-vision-local",
+) -> dict:
+    """Read visible markings from a hash-verified reference photo; output is review-only."""
+    from .visual_marking_inspector import inspect_visual_markings
+
+    store = get_store()
+    with store.connect() as connection:
+        if connection.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone() is None:
+            raise ValueError("PROJECT_NOT_FOUND")
+        row = connection.execute(
+            "SELECT relative_path,sha256,original_name FROM reference_photos WHERE project_id=? AND id=?",
+            (project_id, photo_id),
+        ).fetchone()
+    if row is None:
+        raise ValueError("REFERENCE_PHOTO_NOT_FOUND")
+    raw = store.read_checked(project_id, row["relative_path"], row["sha256"])
+    inspection = inspect_visual_markings(raw, model_id=model_id, image_name=row["original_name"])
+    return {
+        "project_id": project_id,
+        "photo_id": photo_id,
+        "photo_sha256": row["sha256"],
+        "inspection": inspection,
+        "project_mutated": False,
+    }
 
 
 @mcp.tool()
@@ -1456,7 +1498,23 @@ def geometry_fit_cylinder(project_id: str, asset_id: str = "", radius_hint_mm: f
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
     raw = load_scan(path, asset["kind"])
     pts = raw * scale
-    # Check XY circle projection
+
+    from scan2cad_recovery.rust_geometry import fit_cylinder_ransac_fast
+    cyl = fit_cylinder_ransac_fast(pts, distance_threshold=max(0.2, radius_hint_mm * 0.05))
+    if cyl is not None:
+        return {
+            "status": "OK",
+            "center": cyl["center"].tolist(),
+            "center_xy": [float(cyl["center"][0]), float(cyl["center"][1])],
+            "radius_mm": float(cyl["radius"]),
+            "height_mm": float(np.max(pts[:, 2]) - np.min(pts[:, 2])),
+            "axis_direction": cyl["axis"].tolist(),
+            "rms_error_mm": float(cyl["rms_error"]),
+            "inlier_count": int(cyl["inlier_count"]),
+            "sample_count": len(pts),
+        }
+
+    # Check XY circle projection fallback
     x = pts[:, 0]
     y = pts[:, 1]
     m = np.column_stack((2 * x, 2 * y, np.ones(len(x))))
@@ -1479,6 +1537,250 @@ def geometry_fit_cylinder(project_id: str, asset_id: str = "", radius_hint_mm: f
         "axis_direction": [0.0, 0.0, 1.0],
         "rms_error_mm": rms,
         "sample_count": len(pts),
+    }
+
+
+@mcp.tool()
+def geometry_fit_sphere(project_id: str, asset_id: str = "", distance_threshold_mm: float = 0.2) -> dict:
+    """Fit a sphere primitive (center and radius) to the scan geometry using native Rust RANSAC."""
+    store = get_store()
+    asset, path, scale = _get_project_asset(store, project_id, asset_id)
+    raw = load_scan(path, asset["kind"])
+    pts = raw * scale
+
+    from scan2cad_recovery.rust_geometry import fit_sphere_ransac_fast
+    res = fit_sphere_ransac_fast(pts, distance_threshold=distance_threshold_mm)
+    if res is None:
+        return {"status": "DEGENERATE", "error": "Insufficient inliers or points for sphere fit"}
+
+    return {
+        "status": "OK",
+        "center": res["center"].tolist(),
+        "radius_mm": float(res["radius"]),
+        "diameter_mm": float(res["radius"] * 2.0),
+        "rms_error_mm": float(res["rms_error"]),
+        "inlier_count": int(res["inlier_count"]),
+        "inlier_percent": round(100.0 * res["inlier_count"] / max(1, len(pts)), 2),
+        "sample_count": len(pts),
+    }
+
+
+@mcp.tool()
+def geometry_compare_pointcloud_deviation(
+    project_id: str,
+    asset_id: str = "",
+    tolerance_mm: float = 0.1,
+) -> dict:
+    """Compare scan point cloud against latest compiled CAD candidate mesh and compute metrology deviation stats."""
+    store = get_store()
+    asset, path, scale = _get_project_asset(store, project_id, asset_id)
+    raw = load_scan(path, asset["kind"])
+    pts = raw * scale
+
+    with store.connect() as c:
+        row = c.execute(
+            "SELECT * FROM artifacts WHERE project_id=? AND kind='model.stl' ORDER BY created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        if not row:
+            return {"status": "MISSING_CAD", "error": "No compiled CAD mesh (model.stl) found in project"}
+        cad_path = store.path(project_id, row["relative_path"])
+
+    import trimesh
+    mesh = trimesh.load(cad_path, force="mesh")
+    ref_vertices = np.asarray(mesh.vertices, dtype=np.float64)
+
+    sample_pts = pts
+    if len(pts) > 20000:
+        rng = np.random.default_rng(42)
+        idx = rng.choice(len(pts), size=20000, replace=False)
+        sample_pts = pts[idx]
+
+    from scan2cad_recovery.rust_geometry import batch_nearest_deviations_fast
+    _, stats = batch_nearest_deviations_fast(sample_pts, ref_vertices, tolerance=tolerance_mm)
+    return {
+        "status": "OK",
+        "candidate_id": row["candidate_id"],
+        "tolerance_mm": tolerance_mm,
+        "sample_count": len(sample_pts),
+        "total_scan_points": len(pts),
+        "cad_vertex_count": len(ref_vertices),
+        **stats,
+    }
+
+
+@mcp.tool()
+def metrology_evaluate_gdt(
+    project_id: str,
+    asset_id: str = "",
+    position_tolerance_mm: float = 0.15,
+    flatness_tolerance_mm: float = 0.05,
+) -> dict:
+    """Evaluate comprehensive ISO 1101 / ASME Y14.5 GD&T compliance (Flatness, Perpendicularity, True Position with MMC)."""
+    store = get_store()
+    asset, path, scale = _get_project_asset(store, project_id, asset_id)
+    raw = load_scan(path, asset["kind"])
+    pts = raw * scale
+
+    with store.connect() as c:
+        cad_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        prop_row = c.execute("SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        cad_data = json.loads(store.read_checked(project_id, cad_row['relative_path'], cad_row['sha256'])) if cad_row else {}
+        prop_data = json.loads(store.read_checked(project_id, prop_row['relative_path'], prop_row['sha256'])) if prop_row else {}
+
+    from scan2cad_recovery.gdt_engine import evaluate_full_gdt
+    return evaluate_full_gdt(
+        scan_points=pts,
+        nominal_parameters=cad_data.get("parameters", prop_data.get("parameters", {})),
+        measured_parameters=prop_data.get("parameters", cad_data.get("parameters", {})),
+        position_tolerance_mm=position_tolerance_mm,
+        flatness_tolerance_mm=flatness_tolerance_mm,
+    )
+
+
+@mcp.tool()
+def cad_autotune_parameters(
+    project_id: str,
+    asset_id: str = "",
+    grid_step_mm: float = 0.5,
+) -> dict:
+    """Autonomously tune parametric CAD dimensions against scan point cloud to minimize deviation while snapping to manufacturing grid."""
+    store = get_store()
+    asset, path, scale = _get_project_asset(store, project_id, asset_id)
+    raw = load_scan(path, asset["kind"])
+    pts = raw * scale
+
+    with store.connect() as c:
+        prop_row = c.execute("SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        cad_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        params = {}
+        family = "PLATE_FOUR_HOLES"
+        if prop_row:
+            p_data = json.loads(store.read_checked(project_id, prop_row['relative_path'], prop_row['sha256']))
+            params = p_data.get('parameters', {})
+            family = p_data.get('family', family)
+        elif cad_row:
+            c_data = json.loads(store.read_checked(project_id, cad_row['relative_path'], cad_row['sha256']))
+            params = c_data.get('parameters', {})
+            family = c_data.get('family', family)
+
+    if not params:
+        from scan2cad_recovery.rust_geometry import compute_bounding_box_fast
+        bbox = compute_bounding_box_fast(pts)
+        ext = bbox.get("extents", [100.0, 80.0, 15.0])
+        params = {
+            "width": float(ext[0]),
+            "height": float(ext[1]),
+            "thickness": float(ext[2]),
+        }
+
+    from scan2cad_recovery.autotune import autotune_parameters
+    return autotune_parameters(scan_points=pts, initial_parameters=params, family=family, grid_step_mm=grid_step_mm)
+
+
+@mcp.tool()
+def cad_detect_symmetry_and_patterns(
+    project_id: str,
+    asset_id: str = "",
+    tolerance_mm: float = 0.5,
+) -> dict:
+    """Detect planar reflection symmetry and circular repetition patterns (bolt circles), synthesizing occluded ghost features and CadQuery arrays."""
+    store = get_store()
+    asset, path, scale = _get_project_asset(store, project_id, asset_id)
+    raw = load_scan(path, asset["kind"])
+    pts = raw * scale
+
+    with store.connect() as c:
+        prop_row = c.execute("SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        prop_data = json.loads(store.read_checked(project_id, prop_row['relative_path'], prop_row['sha256'])) if prop_row else {}
+
+    from scan2cad_recovery.symmetry_engine import (
+        detect_reflection_symmetry,
+        detect_circular_patterns,
+        synthesize_symmetry_cadquery,
+    )
+
+    sym_res = detect_reflection_symmetry(pts, tolerance_mm=tolerance_mm)
+
+    feature_centers = []
+    if prop_data:
+        params = prop_data.get("parameters", {})
+        pcd = params.get("pitch_circle_diameter", params.get("pitch_x", 0.0))
+        if pcd > 5.0:
+            rad = pcd / 2.0
+            n = int(params.get("hole_count", 4))
+            feature_centers = [
+                [round(rad * math.cos(i * 2.0 * math.pi / n), 3),
+                 round(rad * math.sin(i * 2.0 * math.pi / n), 3),
+                 10.0]
+                for i in range(n)
+            ]
+
+    pat_res = detect_circular_patterns(feature_centers) if feature_centers else {
+        "is_pattern": False,
+        "count": 0,
+        "pitch_circle_diameter_mm": 0.0,
+        "missing_instances_count": 0,
+        "ghost_positions": [],
+        "confidence": 0.0,
+    }
+
+    cq_script = synthesize_symmetry_cadquery(sym_res, pat_res)
+    return {
+        "symmetry": sym_res,
+        "pattern": pat_res,
+        "cadquery_script": cq_script,
+    }
+
+
+@mcp.tool()
+def cad_extract_section_sketch(
+    project_id: str,
+    normal: list[float] = [0.0, 0.0, 1.0],
+    offset_d: float = 0.0,
+    tolerance_mm: float = 0.05,
+) -> dict:
+    """Slice 3D mesh with an arbitrary plane and vectorize 2D contour into lines, circular arcs, SVG, and CadQuery sketch code."""
+    store = get_store()
+    with store.connect() as c:
+        cad_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.stl' ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        asset_row = c.execute("SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1", (project_id,)).fetchone()
+
+    import io
+    import trimesh
+    mesh = None
+
+    if cad_row:
+        raw_stl = store.read_checked(project_id, cad_row['relative_path'], cad_row['sha256'])
+        mesh = trimesh.load(io.BytesIO(raw_stl), file_type='stl')
+    elif asset_row and asset_row['kind'] in ('mesh_ply', 'mesh_stl', 'mesh_obj'):
+        mesh_path = store.path(project_id, asset_row['relative_path'])
+        mesh = trimesh.load(mesh_path)
+        scale = float(asset_row['scale'] or 1.0)
+        if scale != 1.0:
+            mesh.apply_scale(scale)
+    else:
+        raise ValueError("TRIANGLE_MESH_MISSING_FOR_SECTION")
+
+    from scan2cad_recovery.section_extractor import (
+        slice_mesh_with_plane,
+        auto_fit_2d_sketch,
+        generate_svg_section,
+    )
+
+    seg2d, u_ax, v_ax = slice_mesh_with_plane(mesh.vertices, mesh.faces, normal=normal, offset_d=offset_d, plane_tolerance_mm=tolerance_mm)
+    sketch = auto_fit_2d_sketch(seg2d, linear_tolerance_mm=0.2, arc_tolerance_mm=0.3)
+    svg_doc = generate_svg_section(sketch["primitives"], sketch.get("extents"))
+
+    return {
+        "primitives": sketch["primitives"],
+        "line_count": sketch["line_count"],
+        "arc_count": sketch["arc_count"],
+        "total_perimeter_mm": sketch["total_perimeter_mm"],
+        "cadquery_sketch": sketch["cadquery_sketch"],
+        "extents": sketch.get("extents"),
+        "svg_data": svg_doc,
+        "plane": {"normal": normal, "offset_d": offset_d},
     }
 
 
@@ -2750,7 +3052,59 @@ def cad_compile_ir(project_id: str, cad_ir: dict) -> dict:
     except Exception as e:
         for relative in locals().get("written", []):
             get_store().path(project_id, relative).unlink(missing_ok=True)
-        return {"status": "ERROR", "error": str(e), "project_id": project_id}
+        return {"status": "FAILED", "error": str(e), "project_id": project_id}
+
+
+@mcp.tool()
+def cad_compile_script(project_id: str, script_code: str) -> dict:
+    """Compile raw CadQuery Python code directly into a validated 3D CAD STEP solid."""
+    import tempfile
+    from scan2cad_recovery.cad_worker import build_from_script
+    if not script_code or not script_code.strip():
+        return {"status": "EMPTY_SCRIPT_CODE", "project_id": project_id}
+    try:
+        with tempfile.TemporaryDirectory(prefix="scan2cad-mcp-script-") as tmp:
+            stage = Path(tmp)
+            sp = stage / "input.py"
+            sp.write_text(script_code, encoding="utf-8")
+            out_dir = stage / "out"
+            report = build_from_script(sp, out_dir)
+            names = ("model.step", "model.stl", "model.cad.json", "model.py", "validation.json")
+            blobs = {name: (out_dir / name).read_bytes()
+                     for name in names if (out_dir / name).is_file()}
+        if "model.step" not in blobs or "validation.json" not in blobs:
+            return {"status": "COMPILE_INCOMPLETE", "project_id": project_id}
+        store = get_store()
+        candidate_id = ident("cad")
+        artifacts = {}
+        written = []
+        with store.transaction() as c:
+            project = store.project(c, project_id)
+            for name, raw in blobs.items():
+                relative = f"cad/{candidate_id}/{name}"
+                digest = store.publish(project_id, relative, raw)
+                written.append(relative)
+                artifact_id = ident("artifact")
+                c.execute("INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+                          (artifact_id, project_id, candidate_id, name, relative, digest, utc()))
+                artifacts[name] = {"id": artifact_id, "sha256": digest,
+                                   "path": str(store.path(project_id, relative))}
+            revision = store.bump(c, project_id, project["revision"])
+            store.event(c, project_id, "MCP_CAD_SCRIPT_COMPILED", {"candidate_id": candidate_id,
+                                                                   "validation_status": report.get("status")})
+        return {
+            "status": "COMPILED",
+            "project_id": project_id,
+            "candidate_id": candidate_id,
+            "brep_valid": report.get("brep_valid"),
+            "solids_count": report.get("solids"),
+            "volume_mm3": report.get("volume_mm3"),
+            "validation": report,
+            "revision": revision,
+            "artifacts": artifacts,
+        }
+    except Exception as exc:
+        return {"status": "COMPILE_REFUSED", "reason": str(exc), "project_id": project_id}
 
 
 @mcp.tool()
@@ -2779,7 +3133,9 @@ def reconstruct_arbitrary_object(input_path: str, output_dir: str, scale_mm: flo
         return {"status": "REFUSED", "error": "UNAPPROVED_LOCAL_PATH"}
     from scan2cad_recovery.general_reconstruction import reconstruct_arbitrary_scan, GeneralReconstructionError
     try:
-        res = reconstruct_arbitrary_scan(source, destination, scale_mm=scale_mm)
+        res = _with_gpu_admission(
+            reconstruct_arbitrary_scan, source, destination, scale_mm=scale_mm
+        )
         return {"status": "SUCCESS", **res}
     except Exception as e:
         return {"status": "ERROR", "error": str(e)}
@@ -2797,8 +3153,12 @@ def smart_gpu_reconstruct_scan(input_path: str, output_dir: str, scale_mm: float
     if source is None or destination is None:
         return {"status": "REFUSED", "error": "UNAPPROVED_LOCAL_PATH"}
     try:
-        engine = _new_smart_gpu_engine()
-        res = engine.process_and_reconstruct(source, destination, scale_mm=scale_mm, enable_design_intent=enable_design_intent)
+        res = _with_gpu_admission(
+            lambda: _new_smart_gpu_engine().process_and_reconstruct(
+                source, destination, scale_mm=scale_mm,
+                enable_design_intent=enable_design_intent,
+            )
+        )
         return {"status": "SUCCESS", **res}
     except Exception as e:
         return {"status": "ERROR", "error": str(e)}
@@ -3275,8 +3635,11 @@ def scan_to_cad(
                 result = None
             try:
                 if result is None:
-                    result = _new_smart_gpu_engine().process_and_reconstruct(
-                        source_path, stage, scale_mm=scale, enable_design_intent=enable_design_intent,
+                    result = _with_gpu_admission(
+                        lambda: _new_smart_gpu_engine().process_and_reconstruct(
+                            source_path, stage, scale_mm=scale,
+                            enable_design_intent=enable_design_intent,
+                        )
                     )
             except ModuleNotFoundError as exc:
                 if exc.name != 'torch':
@@ -3294,8 +3657,8 @@ def scan_to_cad(
                     'fallback_reason': 'SMART_ENGINE_TORCH_MISSING',
                 }
                 try:
-                    cpu_result = reconstruct_arbitrary_scan(
-                        source_path, stage, scale_mm=scale,
+                    cpu_result = _with_gpu_admission(
+                        reconstruct_arbitrary_scan, source_path, stage, scale_mm=scale,
                     )
                 except GeneralReconstructionError as cpu_exc:
                     if 'TOPOLOGY_REQUIRED' in str(cpu_exc):
@@ -4993,8 +5356,8 @@ def _build_reviewed_mesh_candidate(store, project_id, workflow_id, expected_revi
             return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_EXPORT_CHANGED_GEOMETRY', 'candidate_created': False}
         stage = Path(tmp) / 'out'
         max_faces_reconstruct = max(25_000, min(len(derived['faces']), 320_000))
-        result = reconstruct_arbitrary_scan(
-            source, stage, scale_mm=1., sewing_tolerance=1e-6,
+        result = _with_gpu_admission(
+            reconstruct_arbitrary_scan, source, stage, scale_mm=1., sewing_tolerance=1e-6,
             max_faces=max_faces_reconstruct,
             planar_patch_tolerance_mm=0.0 if derived.get('remaining_geometry_preserved') else None,
         )
@@ -5466,8 +5829,11 @@ def _scan_cleaning_confirm_impl(store, project_id: str, workflow_id: str, expect
             source_path = Path(tmp) / "cleaned.ply"
             write_binary_ply(source_path, np.asarray(derived, dtype=np.float64),
                              [f"derived operation {operation}; source scan unchanged"])
-            result = _new_smart_gpu_engine().process_and_reconstruct(
-                source_path, Path(tmp) / "out", scale_mm=1.0, enable_design_intent=False,
+            result = _with_gpu_admission(
+                lambda: _new_smart_gpu_engine().process_and_reconstruct(
+                    source_path, Path(tmp) / "out", scale_mm=1.0,
+                    enable_design_intent=False,
+                )
             )
             stage = Path(tmp) / "out"
             names = ("model.step", "model.stl", "model.cad.json", "model.py", "validation.json")
@@ -5789,6 +6155,7 @@ def _statistical_outlier_preview_impl(
             "protected_indices": protected_indices,
             "protected_regions": normalized_regions,
             "protected_point_count": protected_point_count,
+            "thin_feature_protected_count": proposal.get("thin_feature_protected_count", 0),
             "removal_mask_sha256": removal_mask_sha256,
             "proposal_status": proposal["status"],
             "removed_count": proposal["removed_count"],
@@ -5867,6 +6234,107 @@ def scan_cleaning_confirm(project_id: str, workflow_id: str, expected_revision: 
         get_store(), project_id, workflow_id, expected_revision, confirmed,
         retained_indices, axis_origin, axis_direction, mesh_mask_sha256, proposal_sha256,
     )
+
+
+@mcp.tool()
+def confirm_feature_graph_parameters(
+    project_id: str,
+    feature_id: str,
+    parameters: dict[str, Any],
+    lock_parameters: bool = True,
+) -> dict[str, Any]:
+    """Confirm, update, and lock feature graph parameters for an observed geometry feature (§24, S2C-051/053)."""
+    store = get_store()
+    with store.transaction() as c:
+        project = store.project(c, project_id)
+        if not project:
+            return {"status": "NOT_FOUND", "project_id": project_id}
+        event_payload = {
+            "feature_id": feature_id,
+            "parameters": parameters,
+            "lock_parameters": lock_parameters,
+            "timestamp": utc(),
+        }
+        store.event(c, project_id, "FEATURE_GRAPH_PARAMETERS_CONFIRMED", event_payload)
+        revision = store.bump(c, project_id, project["revision"])
+    return {
+        "status": "CONFIRMED",
+        "project_id": project_id,
+        "feature_id": feature_id,
+        "parameters": parameters,
+        "locked": lock_parameters,
+        "revision": revision,
+    }
+
+
+@mcp.tool()
+def s2c_local_ai_status() -> dict[str, Any]:
+    """Query offline local AI and GPU hardware readiness (Ollama models, VRAM, CUDA)."""
+    from scan2cad_recovery.gpu_runtime import cuda_is_usable
+    from scan2cad_recovery.model_manager import ModelRegistry, VramBudget
+    reg = ModelRegistry()
+    vram = VramBudget.query_hardware()
+    cuda_ok = bool(cuda_is_usable())
+    ollama_health = reg.probe_ollama()
+    models = reg.list_installed_ollama_models() if ollama_health.get("online") else []
+    return {
+        "cuda_available": cuda_ok,
+        "vram_total_mb": vram.total_vram_mb,
+        "vram_used_mb": vram.current_used_mb,
+        "vram_usable_budget_mb": vram.usable_budget_mb,
+        "gpu_device": vram.device_name,
+        "ollama_online": ollama_health.get("online", False),
+        "ollama_version": ollama_health.get("version"),
+        "installed_models": models,
+        "neural_classifier_ready": False,
+        "learned_denoiser_ready": False,
+    }
+
+
+@mcp.tool()
+def s2c_classify_scan_neural(
+    file_path: str,
+    confidence_threshold: float = 0.60,
+) -> dict[str, Any]:
+    """Classify a scan with deterministic geometry evidence; no trained weights are installed."""
+    from scan2cad_recovery.importers import load_scan
+    from scan2cad_recovery.neural_family_classifier import classify_family_neural
+    approved = _approved_local_path(file_path)
+    path = approved if approved is not None else Path(file_path)
+    kind = path.suffix.lstrip(".").lower() or "ply"
+    pts = np.asarray(load_scan(path, kind), dtype=np.float32)
+    res = classify_family_neural(pts, confidence_threshold=confidence_threshold)
+    return {
+        "file_path": str(path),
+        "point_count": len(pts),
+        "predicted_family": res["family"],
+        "confidence": res["confidence"],
+        "confidence_kind": res["confidence_kind"],
+        "method": res["method"],
+        "model_available": res["model_available"],
+        "device": res.get("device", "cpu"),
+    }
+
+
+@mcp.tool()
+def s2c_suggest_pmi(
+    family: str,
+    parameters_json: str,
+    model_id: str = "qwen2.5-coder:3b",
+) -> dict[str, Any]:
+    """Suggest ISO 286 / ISO 1101 semantic GD&T PMI annotations via local LLM or rule engine."""
+    from scan2cad_recovery.step_pmi_exporter import suggest_pmi_from_geometry
+    try:
+        params = json.loads(parameters_json)
+    except Exception:
+        params = {}
+    annotations = suggest_pmi_from_geometry(family, params, model_id=model_id)
+    return {
+        "family": family,
+        "model_id": model_id,
+        "annotation_count": len(annotations),
+        "annotations": annotations,
+    }
 
 
 def _prime_scan_runtime():

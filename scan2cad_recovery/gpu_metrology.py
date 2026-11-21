@@ -173,9 +173,12 @@ class GPUMetrologyInspector:
             point_chunk = points_local[point_start:point_stop]
             nearest_centroid_distance, _ = tree.query(point_chunk, k=1, workers=1)
             if use_cuda:
-                distances, peak, evaluations = evaluate_cuda_candidate_chunk(
-                    point_chunk, np.asarray(nearest_centroid_distance, dtype=np.float64)
-                )
+                try:
+                    distances, peak, evaluations = evaluate_cuda_candidate_chunk(
+                        point_chunk, np.asarray(nearest_centroid_distance, dtype=np.float64)
+                    )
+                except torch.cuda.OutOfMemoryError as exc:
+                    raise ValueError("DEVIATION_RESOURCE_LIMIT") from exc
                 dist_np[point_start:point_stop] = distances
                 peak_candidate_faces = max(peak_candidate_faces, peak)
                 exact_triangle_evaluations += evaluations

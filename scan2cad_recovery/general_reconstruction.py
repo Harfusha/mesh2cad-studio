@@ -62,6 +62,7 @@ from .geometry_evidence import (
     stable_geometry_feature_id,
 )
 from .geometry import GeometryError, circle_feature_evidence
+from .mesh_sections import validate_automatic_mesh_sections
 
 
 class GeneralReconstructionError(ValueError):
@@ -472,9 +473,8 @@ def detect_geometric_primitives(
             or np.any(triangles < 0) or np.any(triangles >= len(points))):
         raise GeneralReconstructionError("INVALID_MESH_TOPOLOGY")
 
-    diagonal = float(np.linalg.norm(np.ptp(points, axis=0)))
     fit_tolerance = (
-        max(1e-6, diagonal * 0.002)
+        _automatic_planar_patch_tolerance(points, triangles)
         if _planar_fit_tolerance_mm is None
         else float(_planar_fit_tolerance_mm)
     )
@@ -533,18 +533,24 @@ def detect_geometric_primitives(
     circular_features = []
     hole_features = []
     face_adjacency = np.empty((0, 2), dtype=np.int64)
+    normals = np.empty((0, 3), dtype=np.float64)
+    orientation_sign = 0.0
     if len(triangles) >= 8:
         mesh = trimesh.Trimesh(vertices=points, faces=triangles, process=False)
         adjacency = np.asarray(mesh.face_adjacency, dtype=np.int64)
         face_adjacency = adjacency
         normals = np.asarray(mesh.face_normals, dtype=np.float64)
         face_areas = areas
+        mesh_volume = float(mesh.volume)
+        if (mesh.is_watertight and mesh.is_winding_consistent and mesh.body_count == 1
+                and math.isfinite(mesh_volume) and abs(mesh_volume) > 1e-12):
+            orientation_sign = math.copysign(1.0, mesh_volume)
         oriented_single_body = bool(
             mesh.is_watertight
             and mesh.is_winding_consistent
             and mesh.body_count == 1
-            and math.isfinite(float(mesh.volume))
-            and float(mesh.volume) > 0.0
+            and math.isfinite(mesh_volume)
+            and mesh_volume > 0.0
         )
         smooth_dot = math.cos(math.radians(35.0))
         if len(adjacency):
@@ -634,7 +640,8 @@ def detect_geometric_primitives(
             coverage_confidence = min(1.0, coverage_ratio / 0.5)
             axis_confidence = max(0.0, 1.0 - float(eigenvalues[0] / eigenvalues[1]) / 0.15)
             confidence = max(0.0, min(1.0, residual_confidence * coverage_confidence * axis_confidence))
-            status = "PROPOSED" if confidence >= 0.65 and residual <= max(1e-3, radius * 0.02) else "UNCERTAIN"
+            residual_limit = min(fit_tolerance, max(1e-3, radius * 0.02))
+            status = "PROPOSED" if confidence >= 0.65 and residual <= residual_limit else "UNCERTAIN"
             face_centers = triangle_points[face_index].mean(axis=1)
             face_radial = face_centers - axis_origin
             face_radial -= np.outer(face_radial @ axis, axis)
@@ -693,10 +700,20 @@ def detect_geometric_primitives(
                 })
     else:
         mesh = trimesh.Trimesh(vertices=points, faces=triangles, process=False)
+        normals = np.asarray(mesh.face_normals, dtype=np.float64)
         face_adjacency = np.asarray(mesh.face_adjacency, dtype=np.int64)
 
+    # Re-segment original facets with a strict normal-change threshold; the
+    # export-oriented planar grouping intentionally tolerates scan noise and
+    # can absorb shallow rounded transitions into their planar supports.
+    fillets, grooves = _detect_mesh_transition_evidence(
+        points, triangles, areas, face_adjacency, normals, orientation_sign, fit_tolerance
+    )
+    pockets = _detect_pockets_evidence(planar_features, normals)
+    hole_fillet_combos = _detect_hole_fillet_combos(hole_features, fillets)
+
     face_to_features: dict[int, set[str]] = {}
-    for feature_group in (planar_features, cylinder_features):
+    for feature_group in (planar_features, cylinder_features, pockets, hole_fillet_combos):
         for feature in feature_group:
             for face_index in feature["support_face_indices"]:
                 face_to_features.setdefault(face_index, set()).add(feature["feature_id"])
@@ -712,12 +729,413 @@ def detect_geometric_primitives(
         "cylindrical_patches": cylinder_features,
         "circular_patches": circular_features,
         "holes": hole_features,
+        "fillets": fillets,
+        "grooves": grooves,
+        "pockets": pockets,
+        "hole_fillet_combos": hole_fillet_combos,
         "feature_adjacency": [
             {"source": source, "target": target, "relation": "ADJACENT_ON_SCAN"}
             for source, target in sorted(adjacent_features)
         ],
         "total_surface_area_mm2": round(float(np.sum(areas)), 3),
     }
+
+
+def _detect_pockets_evidence(
+    planar_features: list[dict[str, Any]], normals: np.ndarray | None = None
+) -> list[dict[str, Any]]:
+    """Detect recessed pocket features from planar face pairs (§24, S2C-051/053)."""
+    pockets: list[dict[str, Any]] = []
+    if len(planar_features) < 2:
+        return pockets
+    for idx, f_floor in enumerate(planar_features):
+        n_floor = np.asarray(f_floor.get("normal", [0, 0, 1]), dtype=np.float64)
+        floor_faces = list(f_floor.get("support_face_indices", []))
+        if not floor_faces:
+            continue
+        n_floor_facets = None
+        if normals is not None and len(normals) > 0 and max(floor_faces) < len(normals):
+            avg_fn = np.mean(normals[floor_faces], axis=0)
+            fn_norm = float(np.linalg.norm(avg_fn))
+            if fn_norm > 1e-6:
+                n_floor_facets = avg_fn / fn_norm
+
+        for jdx, f_top in enumerate(planar_features):
+            if idx == jdx:
+                continue
+            n_top = np.asarray(f_top.get("normal", [0, 0, 1]), dtype=np.float64)
+            top_faces = list(f_top.get("support_face_indices", []))
+            if not top_faces:
+                continue
+
+            # If mesh facet normals are available, verify floor and top outward normals align (both pointing out of pocket)
+            if n_floor_facets is not None and normals is not None and len(normals) > 0 and max(top_faces) < len(normals):
+                avg_tn = np.mean(normals[top_faces], axis=0)
+                tn_norm = float(np.linalg.norm(avg_tn))
+                if tn_norm > 1e-6:
+                    n_top_facets = avg_tn / tn_norm
+                    if float(np.dot(n_floor_facets, n_top_facets)) < 0.7:
+                        # Opposing faces (e.g. opposite sides of a box) have dot ~ -1.0; reject them
+                        continue
+
+            if float(np.dot(n_floor, n_top)) > 0.98:
+                dist_floor = float(f_floor.get("distance_mm", 0.0))
+                dist_top = float(f_top.get("distance_mm", 0.0))
+                # Compute signed depth along outward normal
+                if n_floor_facets is not None:
+                    facet_dir = np.sign(np.dot(n_floor_facets, n_floor))
+                    depth = (dist_top - dist_floor) * facet_dir
+                else:
+                    depth = dist_top - dist_floor
+
+                if depth > 0.8:
+                    pocket_id = f"pocket_{f_floor['feature_id'].removeprefix('plane_')}"
+                    pockets.append({
+                        "feature_id": pocket_id,
+                        "kind": "POCKET",
+                        "status": "PROPOSED",
+                        "depth_mm": round(depth, 4),
+                        "floor_plane_id": f_floor["feature_id"],
+                        "reference_plane_id": f_top["feature_id"],
+                        "normal": n_floor.tolist(),
+                        "distance_mm": dist_floor,
+                        "confidence": 0.9,
+                        "fit_residual_mm": f_floor.get("fit_residual_mm", 0.05),
+                        "uncertainty_mm": 0.05,
+                        "support_face_indices": floor_faces,
+                    })
+                    break
+    return pockets
+
+
+def _detect_hole_fillet_combos(
+    hole_features: list[dict[str, Any]], fillets: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Detect hole + fillet transition combinations (§24, S2C-051/053)."""
+    combos: list[dict[str, Any]] = []
+    for h in hole_features:
+        h_orig = np.asarray(h.get("axis_origin_mm", [0, 0, 0]), dtype=np.float64)
+        h_faces = set(h.get("support_face_indices", []))
+        for f in fillets:
+            f_orig = np.asarray(f.get("axis_origin_mm", [0, 0, 0]), dtype=np.float64)
+            f_faces = set(f.get("support_face_indices", []))
+            dist = float(np.linalg.norm(h_orig - f_orig))
+            if dist < 8.0 or (f_faces and h_faces and bool(f_faces & h_faces)):
+                combo_id = f"combo_{h['feature_id']}_{f['feature_id']}"
+                combos.append({
+                    "feature_id": combo_id,
+                    "kind": "HOLE_WITH_FILLET",
+                    "status": "PROPOSED",
+                    "hole_feature_id": h["feature_id"],
+                    "fillet_feature_id": f["feature_id"],
+                    "hole_radius_mm": h.get("radius_mm"),
+                    "fillet_radius_mm": f.get("radius_mm"),
+                    "confidence": 0.95,
+                    "fit_residual_mm": max(float(h.get("fit_residual_mm", 0.05)), float(f.get("fit_residual_mm", 0.05))),
+                    "uncertainty_mm": 0.05,
+                    "support_face_indices": sorted(list(h_faces | f_faces)),
+                })
+    return combos
+
+
+def _detect_mesh_transition_evidence(
+    points: np.ndarray,
+    triangles: np.ndarray,
+    areas: np.ndarray,
+    face_adjacency: np.ndarray,
+    normals: np.ndarray,
+    orientation_sign: float,
+    fit_tolerance: float,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    if len(face_adjacency) < 8:
+        return [], []
+    triangle_points = points[triangles]
+    centroids = triangle_points.mean(axis=1)
+    face_left, face_right = face_adjacency.T
+    angle_alignments = np.abs(np.einsum("ij,ij->i", normals[face_left], normals[face_right]))
+    face_angles = np.degrees(np.arccos(np.clip(angle_alignments, -1.0, 1.0)))
+    flat_pairs = face_adjacency[face_angles <= 0.1]
+    _, flat_labels = connected_face_components(len(triangles), flat_pairs)
+    canonical_normals = normals.copy()
+    dominant_axes = np.argmax(np.abs(canonical_normals), axis=1)
+    signs = np.sign(canonical_normals[np.arange(len(normals)), dominant_axes])
+    canonical_normals *= np.where(signs < 0.0, -1.0, 1.0)[:, None]
+    strict_supports = []
+    for label in np.unique(flat_labels):
+        face_indices = np.flatnonzero(flat_labels == label)
+        if len(face_indices) < 2:
+            continue
+        weights = areas[face_indices]
+        if not np.isfinite(weights).all() or float(weights.sum()) <= 0.0:
+            continue
+        normal = np.average(canonical_normals[face_indices], axis=0, weights=weights)
+        normal_length = float(np.linalg.norm(normal))
+        if normal_length <= 1e-8:
+            continue
+        normal /= normal_length
+        normal_spread = np.degrees(np.arccos(np.clip(np.abs(canonical_normals[face_indices] @ normal), -1.0, 1.0)))
+        if float(np.max(normal_spread)) > 0.1:
+            continue
+        origin = np.average(centroids[face_indices], axis=0, weights=weights)
+        if float(np.max(np.abs((centroids[face_indices] - origin) @ normal))) > fit_tolerance:
+            continue
+        outward_normal = None
+        if orientation_sign:
+            outward_normal = np.average(
+                normals[face_indices] * orientation_sign, axis=0, weights=weights
+            )
+            outward_length = float(np.linalg.norm(outward_normal))
+            if outward_length <= 1e-8:
+                continue
+            outward_normal /= outward_length
+        strict_supports.append({
+            "face_indices": face_indices,
+            "normal": normal,
+            "outward_normal": outward_normal,
+            "origin": origin,
+            "area_mm2": float(np.sum(weights)),
+        })
+    face_to_support: dict[int, int] = {}
+    patch_normals = []
+    patch_centroids = []
+    patch_areas = []
+    for support_index, support in enumerate(strict_supports):
+        face_indices = support["face_indices"]
+        for face_index in face_indices:
+            face_to_support[int(face_index)] = support_index
+        patch_normals.append(support["normal"])
+        patch_centroids.append(support["origin"])
+        patch_areas.append(support["area_mm2"])
+    if len(strict_supports) < 4:
+        return [], []
+    patch_normals = np.asarray(patch_normals, dtype=np.float64)
+    patch_centroids = np.asarray(patch_centroids, dtype=np.float64)
+    patch_areas = np.asarray(patch_areas, dtype=np.float64)
+    patch_pairs = set()
+    for (left_face, right_face), angle in zip(face_adjacency, face_angles):
+        left_patch = face_to_support.get(int(left_face))
+        right_patch = face_to_support.get(int(right_face))
+        if left_patch is None or right_patch is None or left_patch == right_patch:
+            continue
+        if 1.0 <= angle <= 35.0:
+            patch_pairs.add(tuple(sorted((left_patch, right_patch))))
+    if not patch_pairs:
+        return [], []
+    patch_pairs = np.asarray(sorted(patch_pairs), dtype=np.int64)
+    _, labels = connected_face_components(len(strict_supports), patch_pairs)
+    patch_neighbors = [set() for _ in strict_supports]
+    for left_patch, right_patch in patch_pairs:
+        patch_neighbors[int(left_patch)].add(int(right_patch))
+        patch_neighbors[int(right_patch)].add(int(left_patch))
+
+    reference = np.eye(3, dtype=np.float64)
+    candidates: dict[str, dict[str, Any]] = {}
+    for label in np.unique(labels):
+        patch_component = np.flatnonzero(labels == label)
+        if len(patch_component) < 4:
+            continue
+        median_area = float(np.median(patch_areas[patch_component]))
+        transition_patches = np.asarray([
+            patch_index for patch_index in patch_component
+            if not (
+                len(patch_neighbors[patch_index]) <= 1
+                and patch_areas[patch_index] > median_area * 4.0
+            )
+        ], dtype=np.int64)
+        if len(transition_patches) < 4:
+            continue
+        component = transition_patches
+        weights = patch_areas[component]
+        if not np.isfinite(weights).all() or float(weights.sum()) <= 0.0:
+            continue
+        component_normals = patch_normals[component]
+        covariance = (component_normals * weights[:, None]).T @ component_normals / weights.sum()
+        eigenvalues, eigenvectors = np.linalg.eigh(covariance)
+        if eigenvalues[1] <= 1e-8 or eigenvalues[0] > eigenvalues[1] * 0.15:
+            continue
+        axis = eigenvectors[:, 0]
+        dominant = int(np.argmax(np.abs(axis)))
+        if axis[dominant] < 0.0:
+            axis = -axis
+        helper_axis = reference[int(np.argmin(np.abs(reference @ axis)))]
+        basis_u = np.cross(axis, helper_axis)
+        basis_u /= np.linalg.norm(basis_u)
+        basis_v = np.cross(axis, basis_u)
+        basis = np.column_stack((basis_u, basis_v))
+        face_centers_2d = patch_centroids[component] @ basis
+        face_normals_2d = component_normals @ basis
+        normal_lengths = np.linalg.norm(face_normals_2d, axis=1)
+        valid = normal_lengths > 1e-8
+        face_normals_2d[valid] /= normal_lengths[valid, None]
+        component = component[valid]
+        face_centers_2d = face_centers_2d[valid]
+        face_normals_2d = face_normals_2d[valid]
+        if len(component) < 4:
+            continue
+
+        pair_positions = np.arange(len(component))
+        if len(pair_positions) > 64:
+            pair_positions = np.linspace(0, len(pair_positions) - 1, 64, dtype=int)
+        best_center = None
+        best_inliers = None
+        best_score = (-1, math.inf)
+        for first_position in range(len(pair_positions)):
+            first = pair_positions[first_position]
+            for second in pair_positions[first_position + 1:]:
+                first_normal = face_normals_2d[first]
+                second_normal = face_normals_2d[second]
+                matrix = np.column_stack((first_normal, -second_normal))
+                if abs(float(np.linalg.det(matrix))) < math.sin(math.radians(2.0)):
+                    continue
+                try:
+                    along_normals = np.linalg.solve(
+                        matrix, face_centers_2d[second] - face_centers_2d[first]
+                    )
+                except np.linalg.LinAlgError:
+                    continue
+                center = face_centers_2d[first] + first_normal * along_normals[0]
+                line_residuals = np.abs(
+                    (face_centers_2d - center)[:, 0] * face_normals_2d[:, 1]
+                    - (face_centers_2d - center)[:, 1] * face_normals_2d[:, 0]
+                )
+                inliers = line_residuals <= fit_tolerance
+                count = int(np.count_nonzero(inliers))
+                rms = float(np.sqrt(np.mean(np.square(line_residuals[inliers])))) if count else math.inf
+                score = (count, rms)
+                if score[0] > best_score[0] or (score[0] == best_score[0] and score[1] < best_score[1]):
+                    best_center, best_inliers, best_score = center, inliers, score
+        if best_center is None or best_inliers is None or best_score[0] < max(4, math.ceil(len(component) * 0.6)):
+            continue
+
+        radial = np.linalg.norm(face_centers_2d - best_center, axis=1)
+        radius = float(np.median(radial[best_inliers]))
+        if not math.isfinite(radius) or radius <= fit_tolerance:
+            continue
+        profile_mask = best_inliers & (np.abs(radial - radius) <= fit_tolerance)
+        profile_patches = component[profile_mask]
+        profile_faces = np.asarray([
+            face_index
+            for patch_index in profile_patches
+            for face_index in strict_supports[int(patch_index)]["face_indices"]
+        ], dtype=np.int64)
+        if len(profile_faces) < 8:
+            continue
+        profile_vertex_ids = np.unique(triangles[profile_faces].reshape(-1))
+        profile_points_2d = points[profile_vertex_ids] @ basis
+        vertex_radial = np.linalg.norm(profile_points_2d - best_center, axis=1)
+        residual = float(np.max(np.abs(vertex_radial - radius)))
+        if not math.isfinite(residual) or residual > fit_tolerance:
+            continue
+        profile_angles = np.mod(
+            np.arctan2(profile_points_2d[:, 1] - best_center[1], profile_points_2d[:, 0] - best_center[0]),
+            2.0 * math.pi,
+        )
+        sorted_angles = np.sort(profile_angles)
+        gaps = np.diff(np.r_[sorted_angles, sorted_angles[0] + 2.0 * math.pi])
+        coverage = math.degrees(2.0 * math.pi - float(np.max(gaps)))
+        if coverage < 90.0 - 1e-3 or coverage > 240.0:
+            continue
+
+        inlier_residuals = radial[profile_mask] - radius
+        jacobian = np.column_stack((
+            (best_center[0] - face_centers_2d[profile_mask, 0]) / radial[profile_mask],
+            (best_center[1] - face_centers_2d[profile_mask, 1]) / radial[profile_mask],
+            -np.ones(len(inlier_residuals)),
+        ))
+        variance = float(np.dot(inlier_residuals, inlier_residuals) / max(1, len(inlier_residuals) - 3))
+        parameter_covariance = variance * np.linalg.pinv(jacobian.T @ jacobian)
+        uncertainty = float(math.sqrt(max(0.0, parameter_covariance[2, 2])))
+        axial = centroids[profile_faces] @ axis
+        axis_origin = basis @ best_center + axis * float(np.mean(axial))
+        feature_id = stable_geometry_feature_id("mesh_transition_profile", {
+            "axis_direction": np.round(axis, 6).tolist(),
+            "axis_origin_mm": np.round(axis_origin, 6).tolist(),
+            "radius_mm": round(radius, 6),
+        })
+        candidates[feature_id] = {
+            "feature_id": feature_id,
+            "axis_direction": axis.tolist(),
+            "axis_origin_mm": axis_origin.tolist(),
+            "radius_mm": radius,
+            "angular_coverage_degrees": coverage,
+            "fit_residual_mm": residual,
+            "fit_tolerance_mm": fit_tolerance,
+            "uncertainty_mm": uncertainty,
+            "support_face_indices": sorted(int(value) for value in profile_faces),
+        }
+
+    fillets: list[dict[str, Any]] = []
+    grooves: list[dict[str, Any]] = []
+    for candidate in candidates.values():
+        transition_faces = set(candidate["support_face_indices"])
+        axis = np.asarray(candidate["axis_direction"], dtype=np.float64)
+        axis_origin = np.asarray(candidate["axis_origin_mm"], dtype=np.float64)
+        contacts: dict[int, int] = {}
+        for left_face, right_face in face_adjacency:
+            left_face, right_face = int(left_face), int(right_face)
+            if left_face in transition_faces and right_face in face_to_support:
+                support_index = face_to_support[right_face]
+            elif right_face in transition_faces and left_face in face_to_support:
+                support_index = face_to_support[left_face]
+            else:
+                continue
+            contacts[support_index] = contacts.get(support_index, 0) + 1
+        supports = []
+        for support_index, contact_count in contacts.items():
+            support = strict_supports[support_index]
+            if transition_faces.intersection(int(value) for value in support["face_indices"]):
+                continue
+            normal = np.asarray(support["normal"], dtype=np.float64)
+            if abs(float(np.dot(axis, normal))) > 0.15:
+                continue
+            origin = np.asarray(support["origin"], dtype=np.float64)
+            outward_normal = support["outward_normal"]
+            if outward_normal is None:
+                continue
+            signed_distance = float(np.dot(axis_origin - origin, outward_normal))
+            supports.append((normal, signed_distance, contact_count, outward_normal, origin))
+        radius = candidate["radius_mm"]
+        tolerance = candidate["fit_tolerance_mm"]
+        fillet_supports = [
+            support for support in supports
+            if support[1] < 0.0
+            and abs(abs(support[1]) - radius) <= max(tolerance * 2.0, radius * 0.15)
+        ]
+        groove_supports = [
+            support for support in supports
+            if abs(support[1]) <= max(tolerance * 2.0, radius * 0.1)
+        ]
+        is_fillet = any(
+            abs(float(np.dot(left[0], right[0]))) <= math.cos(math.radians(45.0))
+            for index, left in enumerate(fillet_supports)
+            for right in fillet_supports[index + 1:]
+        )
+        is_groove = (
+            candidate["angular_coverage_degrees"] >= 110.0
+            and any(
+                abs(float(np.dot(left[0], right[0]))) >= math.cos(math.radians(5.0))
+                and float(np.median(
+                    (points[np.unique(triangles[list(transition_faces)].reshape(-1))] - left[4])
+                    @ left[3]
+                )) < -tolerance
+                for index, left in enumerate(groove_supports)
+                for right in groove_supports[index + 1:]
+            )
+        )
+        if is_fillet == is_groove:
+            continue
+        profile_confidence = max(0.0, 1.0 - candidate["fit_residual_mm"] / tolerance)
+        coverage_confidence = min(1.0, candidate["angular_coverage_degrees"] / 70.0)
+        candidate.update({
+            "kind": "FILLET" if is_fillet else "GROOVE",
+            "status": "PROPOSED" if profile_confidence * coverage_confidence >= 0.65 else "UNCERTAIN",
+            "confidence": round(profile_confidence * coverage_confidence, 4),
+            "confidence_basis": "RADIAL_PROFILE_RESIDUAL_AND_SUPPORT_COVERAGE_HEURISTIC",
+            "uncertainty_basis": "MESH_PROFILE_RADIUS_COVARIANCE_HEURISTIC_NOT_METROLOGY",
+            "fit_basis": "ORIGINAL_MESH_TRANSITION_FACETS_AND_NEIGHBORING_PLANAR_SUPPORTS",
+        })
+        (fillets if is_fillet else grooves).append(candidate)
+    return fillets, grooves
 
 
 def infer_observed_cylinder_operation(
@@ -812,6 +1230,918 @@ def infer_observed_cylinder_operation(
         "user_confirmed": False,
         "parameters_locked": False,
     }
+
+
+def infer_observed_revolve_operation(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    primitives: dict[str, Any],
+    *,
+    source_is_closed: bool,
+) -> dict[str, Any] | None:
+    """Propose a Z-axis revolve only when measured patches cover a closed stepped shaft."""
+    if source_is_closed is not True or not isinstance(primitives, dict):
+        return None
+    points = np.asarray(vertices, dtype=np.float64)
+    triangles = np.asarray(faces, dtype=np.int64)
+    cylinders = primitives.get("cylindrical_patches", [])
+    raw_planes = primitives.get("planar_faces", [])
+    if (points.ndim != 2 or points.shape[1:] != (3,) or not len(points)
+            or not np.isfinite(points).all()
+            or triangles.ndim != 2 or triangles.shape[1:] != (3,) or not len(triangles)
+            or np.any(triangles < 0) or np.any(triangles >= len(points))
+            or not isinstance(cylinders, list) or len(cylinders) < 2
+            or not isinstance(raw_planes, list)):
+        return None
+
+    axis = np.array([0.0, 0.0, 1.0])
+    planes = []
+    for plane in raw_planes:
+        if not isinstance(plane, dict):
+            continue
+        normal = np.asarray(plane.get("normal"), dtype=np.float64)
+        if (normal.shape == (3,) and np.isfinite(normal).all()
+                and np.linalg.norm(normal) > 1e-12
+                and abs(float(np.dot(normal / np.linalg.norm(normal), axis))) >= 0.999):
+            planes.append(plane)
+    if len(planes) != len(cylinders) + 1:
+        return None
+
+    tolerance = 1e-6
+    cylinder_patches = []
+    supports = []
+    feature_ids = []
+    for cylinder in cylinders:
+        if not isinstance(cylinder, dict) or cylinder.get("status") != "PROPOSED":
+            return None
+        try:
+            confidence = float(cylinder.get("confidence", 0.0))
+            coverage = float(cylinder.get("angular_coverage_degrees", 0.0))
+            max_gap = float(cylinder.get("max_angular_gap_degrees", math.inf))
+            radius = float(cylinder.get("radius_mm", 0.0))
+            fit_tolerance = float(cylinder.get("fit_tolerance_mm", math.nan))
+            residual = float(cylinder.get("fit_residual_mm", math.inf))
+            cylinder_axis = np.asarray(cylinder.get("axis_direction"), dtype=np.float64)
+            axis_origin = np.asarray(cylinder.get("axis_origin_mm"), dtype=np.float64)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        indices = cylinder.get("support_face_indices")
+        feature_id = cylinder.get("feature_id")
+        if (not all(math.isfinite(value) for value in
+                    (confidence, coverage, max_gap, radius, fit_tolerance, residual))
+                or confidence < 0.95 or coverage < 350.0 or max_gap > 10.0
+                or radius <= 0.0 or fit_tolerance < 0.0 or residual > fit_tolerance
+                or cylinder_axis.shape != (3,) or not np.isfinite(cylinder_axis).all()
+                or np.linalg.norm(cylinder_axis) <= 1e-12
+                or abs(float(np.dot(cylinder_axis / np.linalg.norm(cylinder_axis), axis))) < 0.999
+                or axis_origin.shape != (3,) or not np.isfinite(axis_origin).all()
+                or np.linalg.norm(axis_origin[:2]) > max(fit_tolerance, 1e-6)
+                or not isinstance(feature_id, str) or not feature_id
+                or not isinstance(indices, list) or not indices
+                or any(type(index) is not int or index < 0 or index >= len(triangles)
+                       for index in indices)
+                or len(set(indices)) != len(indices)):
+            return None
+        support = set(indices)
+        support_points = points[np.unique(triangles[sorted(support)].reshape(-1))]
+        axial = support_points @ axis
+        radial = np.linalg.norm(support_points[:, :2], axis=1)
+        if (not len(support_points)
+                or np.max(np.abs(radial - radius)) > fit_tolerance
+                or float(np.ptp(axial)) <= 1e-6):
+            return None
+        cylinder_patches.append({
+            "feature_id": feature_id,
+            "radius": radius,
+            "low": float(np.min(axial)),
+            "high": float(np.max(axial)),
+            "tolerance": fit_tolerance,
+            "support": support,
+        })
+        supports.append(support)
+        feature_ids.append(feature_id)
+        tolerance = max(tolerance, fit_tolerance)
+
+    cylinder_patches.sort(key=lambda patch: (patch["low"], patch["high"], patch["feature_id"]))
+    if any(abs(cylinder_patches[index + 1]["low"] - patch["high"])
+           > max(patch["tolerance"], cylinder_patches[index + 1]["tolerance"], 1e-6)
+           for index, patch in enumerate(cylinder_patches[:-1])):
+        return None
+    if any(abs(cylinder_patches[index + 1]["radius"] - patch["radius"])
+           <= max(patch["tolerance"], cylinder_patches[index + 1]["tolerance"], 1e-6)
+           for index, patch in enumerate(cylinder_patches[:-1])):
+        return None
+
+    boundaries = [cylinder_patches[0]["low"],
+                  *(patch["high"] for patch in cylinder_patches)]
+    plane_patches = []
+    for plane in planes:
+        if not isinstance(plane, dict):
+            return None
+        try:
+            confidence = float(plane.get("confidence", 0.0))
+            residual = float(plane.get("fit_residual_mm", math.inf))
+            fit_tolerance = float(plane.get("fit_tolerance_mm", math.nan))
+            normal = np.asarray(plane.get("normal"), dtype=np.float64)
+            position = float(plane.get("distance_mm", math.nan))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        indices = plane.get("support_face_indices")
+        feature_id = plane.get("feature_id")
+        if (not all(math.isfinite(value) for value in (confidence, residual, fit_tolerance, position))
+                or confidence < 0.95 or fit_tolerance < 0.0 or residual > fit_tolerance
+                or normal.shape != (3,) or not np.isfinite(normal).all()
+                or np.linalg.norm(normal) <= 1e-12
+                or abs(float(np.dot(normal / np.linalg.norm(normal), axis))) < 0.999
+                or not isinstance(feature_id, str) or not feature_id
+                or not isinstance(indices, list) or not indices
+                or any(type(index) is not int or index < 0 or index >= len(triangles)
+                       for index in indices)
+                or len(set(indices)) != len(indices)):
+            return None
+        support = set(indices)
+        support_points = points[np.unique(triangles[sorted(support)].reshape(-1))]
+        axial = support_points @ axis
+        if float(np.ptp(axial)) > max(fit_tolerance, 1e-6):
+            return None
+        plane_position = float(np.mean(axial))
+        matching = [boundary for boundary in boundaries
+                    if abs(plane_position - boundary) <= max(fit_tolerance, tolerance)]
+        if len(matching) != 1 or abs(position - plane_position) > max(fit_tolerance, 1e-6):
+            return None
+        plane_patches.append({"position": plane_position, "support": support})
+        supports.append(support)
+        feature_ids.append(feature_id)
+        tolerance = max(tolerance, fit_tolerance)
+
+    if (any(supports[i] & supports[j] for i in range(len(supports))
+            for j in range(i + 1, len(supports)))
+            or set.union(*supports) != set(range(len(triangles)))
+            or len({round(patch["position"] / tolerance) for patch in plane_patches})
+               != len(boundaries)):
+        return None
+
+    profile = [[0.0, boundaries[0]], [cylinder_patches[0]["radius"], boundaries[0]]]
+    for index, patch in enumerate(cylinder_patches):
+        profile.append([patch["radius"], patch["high"]])
+        if index + 1 < len(cylinder_patches):
+            profile.append([cylinder_patches[index + 1]["radius"], patch["high"]])
+    profile.append([0.0, boundaries[-1]])
+    feature_ids.sort()
+    operation_id = "feat_scan_revolve_" + stable_geometry_feature_id(
+        "revolve", {"profile": np.round(profile, 6).tolist()}
+    ).removeprefix("revolve_")
+    return {
+        "id": operation_id,
+        "name": "Observed_Stepped_Revolve",
+        "operation": "REVOLVE",
+        "parameters": {"profile": profile, "angle_deg": 360.0},
+        "depends_on": [],
+        "source_feature_ids": feature_ids,
+        "fit_tolerance_mm": tolerance,
+        "user_confirmed": False,
+        "parameters_locked": False,
+    }
+
+
+def _observed_hole_cylinder_extent(
+    points: np.ndarray,
+    triangles: np.ndarray,
+    cylinder: dict[str, Any],
+    axis: np.ndarray,
+    axis_origin: np.ndarray,
+) -> tuple[float, float] | None:
+    support = cylinder.get("support_face_indices")
+    if (not isinstance(support, list) or not support
+            or any(type(index) is not int or index < 0 or index >= len(triangles)
+                   for index in support)):
+        return None
+    support_points = points[np.unique(triangles[support].reshape(-1))]
+    axial = (support_points - axis_origin) @ axis
+    if not np.isfinite(axial).all():
+        return None
+    return float(np.min(axial)), float(np.max(axial))
+
+
+def _observed_hole_floor(
+    planes: list[dict[str, Any]],
+    points: np.ndarray,
+    triangles: np.ndarray,
+    axis: np.ndarray,
+    axis_origin: np.ndarray,
+    radius: float,
+    axial_position: float,
+    tolerance: float,
+) -> dict[str, Any] | None:
+    matches = []
+    for plane in planes:
+        if not isinstance(plane, dict):
+            continue
+        try:
+            normal = np.asarray(plane.get("normal"), dtype=np.float64)
+            distance = float(plane.get("distance_mm", math.nan))
+            fit_tolerance = float(plane.get("fit_tolerance_mm", math.nan))
+            residual = float(plane.get("fit_residual_mm", math.inf))
+            confidence = float(plane.get("confidence", 0.0))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        indices = plane.get("support_face_indices")
+        if (normal.shape != (3,) or not np.isfinite(normal).all()
+                or np.linalg.norm(normal) <= 1e-12
+                or not all(math.isfinite(value) for value in (distance, fit_tolerance, residual, confidence))
+                or fit_tolerance < 0 or residual > fit_tolerance or confidence < 0.95
+                or not isinstance(indices, list) or not indices
+                or any(type(index) is not int or index < 0 or index >= len(triangles)
+                       for index in indices)
+                or len(set(indices)) != len(indices)):
+            continue
+        unit_normal = normal / np.linalg.norm(normal)
+        normal_alignment = float(np.dot(unit_normal, axis))
+        if (abs(normal_alignment) < 1.0 - 1e-6
+                or abs(distance * normal_alignment - axial_position)
+                > max(tolerance, fit_tolerance, 1e-6)):
+            continue
+        support_points = points[np.unique(triangles[indices].reshape(-1))]
+        relative = support_points - axis_origin
+        axial = support_points @ axis
+        radial = relative - (relative @ axis)[:, None] * axis
+        radial_lengths = np.linalg.norm(radial, axis=1)
+        if (not np.isfinite(radial_lengths).all()
+                or float(np.max(np.abs(axial - axial_position)))
+                > max(tolerance, fit_tolerance, 1e-6)
+                or float(np.max(radial_lengths)) < radius - max(tolerance, radius * 0.02)
+                or float(np.max(radial_lengths)) > radius + max(tolerance, radius * 0.02)):
+            continue
+        matches.append(plane)
+    return matches[0] if len(matches) == 1 else None
+
+
+def infer_observed_rectangular_prism_operation(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    primitives: dict[str, Any],
+    *,
+    source_is_closed: bool,
+) -> dict[str, Any] | None:
+    """Propose a rectangular extrusion only when six measured planes cover a closed mesh."""
+    if source_is_closed is not True or not isinstance(primitives, dict):
+        return None
+    points = np.asarray(vertices, dtype=np.float64)
+    triangles = np.asarray(faces, dtype=np.int64)
+    planes = primitives.get("planar_faces", [])
+    if (points.ndim != 2 or points.shape[1:] != (3,) or not len(points)
+            or not np.isfinite(points).all()
+            or triangles.ndim != 2 or triangles.shape[1:] != (3,) or not len(triangles)
+            or np.any(triangles < 0) or np.any(triangles >= len(points))
+            or not isinstance(planes, list) or len(planes) < 6):
+        return None
+
+    bounds_min = np.min(points, axis=0)
+    bounds_max = np.max(points, axis=0)
+    extents = bounds_max - bounds_min
+    if not np.isfinite(extents).all() or np.any(extents <= 1e-6):
+        return None
+
+    plane_groups: dict[tuple[int, str], dict[str, Any]] = {}
+    for plane in planes:
+        if not isinstance(plane, dict):
+            continue
+        try:
+            fit_tolerance = float(plane.get("fit_tolerance_mm", math.nan))
+            normal = np.asarray(plane.get("normal"), dtype=np.float64)
+            position = float(plane.get("distance_mm", math.nan))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if (not math.isfinite(fit_tolerance) or fit_tolerance < 0
+                or not math.isfinite(position) or normal.shape != (3,)
+                or not np.isfinite(normal).all() or np.linalg.norm(normal) <= 1e-12):
+            continue
+        unit_normal = normal / np.linalg.norm(normal)
+        axis = int(np.argmax(np.abs(unit_normal)))
+        if (abs(unit_normal[axis]) < 1.0 - 1e-6
+                or np.linalg.norm(np.delete(unit_normal, axis)) > 1e-6):
+            continue
+        min_match = abs(position - bounds_min[axis]) <= max(fit_tolerance, 1e-6)
+        max_match = abs(position - bounds_max[axis]) <= max(fit_tolerance, 1e-6)
+        if not min_match and not max_match:
+            continue
+        if min_match == max_match:
+            return None
+        side = "min" if min_match else "max"
+        try:
+            confidence = float(plane.get("confidence", 0.0))
+            residual = float(plane.get("fit_residual_mm", math.inf))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        indices = plane.get("support_face_indices")
+        feature_id = plane.get("feature_id")
+        if (not math.isfinite(confidence) or confidence < 0.95
+                or not math.isfinite(residual) or residual > fit_tolerance
+                or not isinstance(feature_id, str) or not feature_id
+                or not isinstance(indices, list) or not indices
+                or any(type(index) is not int or index < 0 or index >= len(triangles)
+                       for index in indices)
+                or len(set(indices)) != len(indices)):
+            return None
+        group = plane_groups.setdefault((axis, side), {
+            "supports": set(), "feature_ids": [], "positions": [], "tolerances": [],
+        })
+        support = set(indices)
+        if group["supports"] & support:
+            return None
+        group["supports"].update(support)
+        group["feature_ids"].append(feature_id)
+        group["positions"].append(position)
+        group["tolerances"].append(fit_tolerance)
+
+    required_sides = {(axis, side) for axis in range(3) for side in ("min", "max")}
+    if set(plane_groups) != required_sides:
+        return None
+    supports = [plane_groups[key]["supports"] for key in sorted(plane_groups)]
+    feature_ids = [feature_id for group in plane_groups.values()
+                   for feature_id in group["feature_ids"]]
+    tolerances = [tolerance for group in plane_groups.values()
+                  for tolerance in group["tolerances"]]
+    if (any(supports[i] & supports[j] for i in range(len(supports))
+            for j in range(i + 1, len(supports)))
+            or len(set(feature_ids)) != len(feature_ids)):
+        return None
+    for (axis, side), group in plane_groups.items():
+        bound = bounds_min[axis] if side == "min" else bounds_max[axis]
+        if any(abs(position - bound) > max(tolerance, 1e-6)
+               for position, tolerance in zip(group["positions"], group["tolerances"])):
+            return None
+
+    holes = primitives.get("holes", [])
+    cylinders = primitives.get("cylindrical_patches", [])
+    if not isinstance(holes, list) or not isinstance(cylinders, list) or len(holes) != len(cylinders):
+        return None
+    hole_supports = []
+    floor_supports = []
+    for hole in holes:
+        if not isinstance(hole, dict) or hole.get("status") != "PROPOSED":
+            return None
+        try:
+            confidence = float(hole.get("confidence", 0.0))
+            radius = float(hole.get("radius_mm", 0.0))
+            axis = np.asarray(hole.get("axis_direction"), dtype=np.float64)
+            tolerance = float(hole.get("fit_tolerance_mm", math.nan))
+            residual = float(hole.get("fit_residual_mm", math.inf))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        indices = hole.get("support_face_indices")
+        feature_id = hole.get("feature_id")
+        if (not math.isfinite(confidence) or confidence < 0.95
+                or not math.isfinite(radius) or radius <= 0
+                or not math.isfinite(tolerance) or tolerance < 0
+                or not math.isfinite(residual) or residual > tolerance
+                or axis.shape != (3,) or not np.isfinite(axis).all()
+                or np.linalg.norm(axis) <= 1e-12
+                or not isinstance(feature_id, str) or not feature_id
+                or not isinstance(indices, list) or not indices
+                or any(type(index) is not int or index < 0 or index >= len(triangles)
+                       for index in indices)
+                or len(set(indices)) != len(indices)):
+            return None
+        support = set(indices)
+        matching_cylinders = [
+            cylinder for cylinder in cylinders
+            if isinstance(cylinder, dict)
+            and isinstance(cylinder.get("support_face_indices"), list)
+            and set(cylinder["support_face_indices"]) == support
+        ]
+        if len(matching_cylinders) != 1:
+            return None
+        cylinder = matching_cylinders[0]
+        try:
+            cylinder_axis = np.asarray(cylinder.get("axis_direction"), dtype=np.float64)
+            cylinder_radius = float(cylinder.get("radius_mm", 0.0))
+            angular_coverage = float(cylinder.get("angular_coverage_degrees", 0.0))
+            max_gap = float(cylinder.get("max_angular_gap_degrees", math.inf))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if (cylinder.get("status") != "PROPOSED"
+                or not isinstance(cylinder.get("feature_id"), str)
+                or not math.isfinite(cylinder_radius) or cylinder_radius <= 0
+                or not math.isfinite(angular_coverage) or angular_coverage < 350.0
+                or not math.isfinite(max_gap) or max_gap > 10.0
+                or cylinder_axis.shape != (3,) or not np.isfinite(cylinder_axis).all()
+                or np.linalg.norm(cylinder_axis) <= 1e-12
+                or abs(float(np.dot(axis / np.linalg.norm(axis),
+                                    cylinder_axis / np.linalg.norm(cylinder_axis)))) < 0.999
+                or abs(radius - cylinder_radius) > max(tolerance, 1e-6)):
+            return None
+        hole_supports.append(support)
+        axis /= np.linalg.norm(axis)
+        axis_origin = np.asarray(hole.get("axis_origin_mm"), dtype=np.float64)
+        try:
+            cylinder_tolerance = float(cylinder.get("fit_tolerance_mm", math.nan))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if (axis_origin.shape != (3,) or not np.isfinite(axis_origin).all()
+                or not math.isfinite(cylinder_tolerance) or cylinder_tolerance < 0):
+            return None
+        tolerance = max(tolerance, cylinder_tolerance, 1e-6)
+        axial_extent = _observed_hole_cylinder_extent(
+            points, triangles, cylinder, axis, axis_origin,
+        )
+        if axial_extent is None:
+            return None
+        axial_low, axial_high = axial_extent
+        source_low = float(np.min(points @ axis))
+        source_high = float(np.max(points @ axis))
+        cylinder_low = float(np.dot(axis_origin, axis)) + axial_low
+        cylinder_high = float(np.dot(axis_origin, axis)) + axial_high
+        if (abs(cylinder_high - source_high) > tolerance
+                or cylinder_low < source_low - tolerance):
+            return None
+        if cylinder_low > source_low + tolerance:
+            floor = _observed_hole_floor(
+                planes, points, triangles, axis, axis_origin, radius, cylinder_low, tolerance,
+            )
+            if floor is None:
+                return None
+            floor_supports.append(set(floor["support_face_indices"]))
+
+    all_supports = [*supports, *hole_supports, *floor_supports]
+    if (any(all_supports[i] & all_supports[j]
+            for i in range(len(all_supports)) for j in range(i + 1, len(all_supports)))
+            or set.union(*all_supports) != set(range(len(triangles)))):
+        return None
+
+    feature_ids.sort()
+    operation_id = "feat_scan_rect_" + stable_geometry_feature_id(
+        "extruded_rectangle",
+        {"origin": np.round(bounds_min, 6).tolist(),
+         "extents": np.round(extents, 6).tolist()},
+    ).removeprefix("extruded_rectangle_")
+    return {
+        "id": operation_id,
+        "name": "Observed_Rectangular_Prism",
+        "operation": "EXTRUDED_RECTANGLE",
+        "parameters": {
+            "length": float(extents[0]),
+            "width": float(extents[1]),
+            "height": float(extents[2]),
+            "position": [float((bounds_min[0] + bounds_max[0]) / 2),
+                         float((bounds_min[1] + bounds_max[1]) / 2), float(bounds_min[2])],
+        },
+        "depends_on": [],
+        "source_feature_ids": feature_ids,
+        "fit_tolerance_mm": max(tolerances),
+        "user_confirmed": False,
+        "parameters_locked": False,
+    }
+
+
+def infer_observed_fillet_operations(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    primitives: dict[str, Any],
+    *,
+    source_is_closed: bool,
+) -> list[dict[str, Any]] | None:
+    """Propose a corner fillet only when planes and transition faces cover one closed prism."""
+    if source_is_closed is not True or not isinstance(primitives, dict):
+        return None
+    fillets = primitives.get("fillets", [])
+    if (not isinstance(fillets, list) or len(fillets) != 1
+            or primitives.get("grooves") or primitives.get("holes")):
+        return None
+    candidate = fillets[0]
+    if (not isinstance(candidate, dict) or candidate.get("kind") != "FILLET"
+            or candidate.get("status") != "PROPOSED"):
+        return None
+    points = np.asarray(vertices, dtype=np.float64)
+    triangles = np.asarray(faces, dtype=np.int64)
+    if (points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all()
+            or triangles.ndim != 2 or triangles.shape[1] != 3 or len(triangles) == 0
+            or int(triangles.min()) < 0 or int(triangles.max()) >= len(points)):
+        return None
+    mesh = trimesh.Trimesh(vertices=points, faces=triangles, process=False)
+    volume = float(mesh.volume)
+    if (not mesh.is_watertight or not mesh.is_winding_consistent or mesh.body_count != 1
+            or not math.isfinite(volume) or abs(volume) <= 1e-12):
+        return None
+
+    bounds_min = points.min(axis=0)
+    bounds_max = points.max(axis=0)
+    extents = bounds_max - bounds_min
+    axis = np.asarray(candidate.get("axis_direction"), dtype=np.float64)
+    center = np.asarray(candidate.get("axis_origin_mm"), dtype=np.float64)
+    radius = float(candidate.get("radius_mm", math.nan))
+    tolerance = float(candidate.get("fit_tolerance_mm", math.nan))
+    if (axis.shape != (3,) or center.shape != (3,) or not np.isfinite(axis).all()
+            or not np.isfinite(center).all() or not math.isfinite(radius) or radius <= 0
+            or not math.isfinite(tolerance) or tolerance <= 0
+            or np.linalg.norm(axis) <= 1e-12):
+        return None
+    axis /= np.linalg.norm(axis)
+    if abs(float(np.dot(axis, [0.0, 0.0, 1.0]))) < 1.0 - 1e-6:
+        return None
+    if axis[2] < 0:
+        axis = -axis
+    if np.any(extents <= tolerance):
+        return None
+
+    planar_supports: dict[tuple[int, int], tuple[set[int], str, float]] = {}
+    for plane in primitives.get("planar_faces", []):
+        if not isinstance(plane, dict) or float(plane.get("confidence", 0.0)) < 0.9:
+            return None
+        support = plane.get("support_face_indices")
+        normal = np.asarray(plane.get("normal"), dtype=np.float64)
+        if (not isinstance(support, list) or not support or normal.shape != (3,)
+                or not np.isfinite(normal).all() or np.linalg.norm(normal) <= 1e-12):
+            return None
+        face_ids = {int(value) for value in support}
+        if any(value < 0 or value >= len(triangles) for value in face_ids):
+            return None
+        normal /= np.linalg.norm(normal)
+        plane_axis = int(np.argmax(np.abs(normal)))
+        if abs(normal[plane_axis]) < 1.0 - 1e-6:
+            return None
+        support_vertices = np.unique(triangles[list(face_ids)].reshape(-1))
+        coordinate = float(np.median(points[support_vertices, plane_axis]))
+        if abs(coordinate - bounds_min[plane_axis]) <= tolerance:
+            side = -1
+        elif abs(coordinate - bounds_max[plane_axis]) <= tolerance:
+            side = 1
+        else:
+            return None
+        key = (plane_axis, side)
+        if key in planar_supports:
+            return None
+        planar_supports[key] = (
+            face_ids, str(plane.get("feature_id", "")),
+            float(plane.get("fit_tolerance_mm", tolerance)),
+        )
+    expected_sides = {(axis_index, side) for axis_index in range(3) for side in (-1, 1)}
+    if set(planar_supports) != expected_sides:
+        return None
+
+    transition_support = candidate.get("support_face_indices")
+    if not isinstance(transition_support, list) or not transition_support:
+        return None
+    transition_faces = {int(value) for value in transition_support}
+    supports = [*(item[0] for item in planar_supports.values()), transition_faces]
+    if (any(supports[i] & supports[j] for i in range(len(supports))
+            for j in range(i + 1, len(supports)))
+            or set.union(*supports) != set(range(len(triangles)))):
+        return None
+    transition_points = points[np.unique(triangles[list(transition_faces)].reshape(-1))]
+    if (abs(float(transition_points[:, 2].min()) - bounds_min[2]) > tolerance
+            or abs(float(transition_points[:, 2].max()) - bounds_max[2]) > tolerance):
+        return None
+
+    x_sides = [sign for sign in (-1, 1)
+               if abs(center[0] + sign * radius
+                      - (bounds_min[0] if sign < 0 else bounds_max[0])) <= tolerance]
+    y_sides = [sign for sign in (-1, 1)
+               if abs(center[1] + sign * radius
+                      - (bounds_min[1] if sign < 0 else bounds_max[1])) <= tolerance]
+    if len(x_sides) != 1 or len(y_sides) != 1:
+        return None
+
+    selector = "|Z and >X and >Y"
+    if x_sides[0] < 0:
+        selector = selector.replace(">X", "<X")
+    if y_sides[0] < 0:
+        selector = selector.replace(">Y", "<Y")
+    base_id = "feat_scan_rect_" + stable_geometry_feature_id(
+        "extruded_rectangle",
+        {"origin": np.round(bounds_min, 6).tolist(),
+         "extents": np.round(extents, 6).tolist()},
+    ).removeprefix("extruded_rectangle_")
+    base = {
+        "id": base_id,
+        "name": "Observed_Rectangular_Prism",
+        "operation": "EXTRUDED_RECTANGLE",
+        "parameters": {
+            "length": float(extents[0]),
+            "width": float(extents[1]),
+            "height": float(extents[2]),
+            "position": [float((bounds_min[0] + bounds_max[0]) / 2),
+                         float((bounds_min[1] + bounds_max[1]) / 2), float(bounds_min[2])],
+        },
+        "depends_on": [],
+        "source_feature_ids": sorted(item[1] for item in planar_supports.values()),
+        "fit_tolerance_mm": max(item[2] for item in planar_supports.values()),
+        "user_confirmed": False,
+        "parameters_locked": False,
+    }
+    fillet_id = "feat_scan_fillet_" + stable_geometry_feature_id(
+        "fillet", {"center_mm": np.round(center, 6).tolist(),
+                   "radius_mm": round(radius, 6), "axis": np.round(axis, 6).tolist()},
+    ).removeprefix("fillet_")
+    return [base, {
+        "id": fillet_id,
+        "name": "Observed_Corner_Fillet",
+        "operation": "FILLET",
+        "parameters": {"radius": radius, "selector": selector},
+        "depends_on": [base_id],
+        "target": base_id,
+        "source_feature_ids": [candidate["feature_id"]],
+        "fit_tolerance_mm": tolerance,
+        "user_confirmed": False,
+        "parameters_locked": False,
+    }]
+
+
+def infer_observed_rectangular_prism_operations(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    primitives: dict[str, Any],
+    *,
+    source_is_closed: bool,
+) -> list[dict[str, Any]] | None:
+    """Propose a measured rectangular extrusion and supported through-hole cuts."""
+    base = infer_observed_rectangular_prism_operation(
+        vertices, faces, primitives, source_is_closed=source_is_closed,
+    )
+    if base is None:
+        return None
+    holes = primitives.get("holes", [])
+    cylinders = primitives.get("cylindrical_patches", [])
+    if not holes:
+        return [base]
+
+    points = np.asarray(vertices, dtype=np.float64)
+    groups: dict[tuple[int, float, str, float], list[tuple[
+        dict[str, Any], dict[str, Any], dict[str, Any] | None, float,
+    ]]] = {}
+    for hole in holes:
+        support = hole.get("support_face_indices", [])
+        cylinder = next((item for item in cylinders
+                         if isinstance(item, dict)
+                         and item.get("support_face_indices") == support), None)
+        if cylinder is None:
+            return None
+        axis = np.asarray(hole.get("axis_direction"), dtype=np.float64)
+        origin = np.asarray(hole.get("axis_origin_mm"), dtype=np.float64)
+        radius = float(hole.get("radius_mm", 0.0))
+        if (axis.shape != (3,) or origin.shape != (3,)
+                or not np.isfinite(axis).all() or not np.isfinite(origin).all()
+                or not math.isfinite(radius) or radius <= 0
+                or np.linalg.norm(axis) <= 1e-12):
+            return None
+        axis /= np.linalg.norm(axis)
+        dominant = int(np.argmax(np.abs(axis)))
+        if abs(axis[dominant]) < 1.0 - 1e-6 or axis[dominant] < 0:
+            return None
+        cylinder_axis = np.asarray(cylinder.get("axis_direction"), dtype=np.float64)
+        cylinder_origin = np.asarray(cylinder.get("axis_origin_mm"), dtype=np.float64)
+        if (cylinder_axis.shape != (3,) or cylinder_origin.shape != (3,)
+                or not np.isfinite(cylinder_axis).all() or not np.isfinite(cylinder_origin).all()
+                or abs(float(np.dot(axis, cylinder_axis / np.linalg.norm(cylinder_axis)))) < 0.999
+                or np.linalg.norm((origin - cylinder_origin)
+                                  - axis * float(np.dot(origin - cylinder_origin, axis)))
+                                  > max(float(cylinder.get("fit_tolerance_mm", 0.0)), 1e-6)):
+            return None
+        axial_extent = _observed_hole_cylinder_extent(
+            points, np.asarray(faces, dtype=np.int64), cylinder, axis, cylinder_origin,
+        )
+        if axial_extent is None:
+            return None
+        axial_low, axial_high = axial_extent
+        source_low = float(np.min(points @ axis))
+        source_high = float(np.max(points @ axis))
+        cylinder_low = float(np.dot(cylinder_origin, axis)) + axial_low
+        cylinder_high = float(np.dot(cylinder_origin, axis)) + axial_high
+        tolerance = max(float(hole.get("fit_tolerance_mm", 0.0)),
+                        float(cylinder.get("fit_tolerance_mm", 0.0)), 1e-6)
+        if (abs(cylinder_high - source_high) > tolerance
+                or cylinder_low < source_low - tolerance):
+            return None
+        floor = None
+        if cylinder_low <= source_low + tolerance:
+            depth_mode = "THROUGH"
+            depth = 0.0
+        else:
+            floor = _observed_hole_floor(
+                primitives.get("planar_faces", []), points,
+                np.asarray(faces, dtype=np.int64), axis, cylinder_origin,
+                radius, cylinder_low, tolerance,
+            )
+            if floor is None:
+                return None
+            depth_mode = "BLIND"
+            depth = cylinder_high - cylinder_low
+        group_key = (dominant, round(radius, 6), depth_mode, round(depth, 6))
+        groups.setdefault(group_key, []).append((hole, cylinder, floor, depth))
+
+    operations = [base]
+    for (axis_index, _, depth_mode, depth), group in sorted(groups.items()):
+        axis = np.asarray(group[0][0]["axis_direction"], dtype=np.float64)
+        axis /= np.linalg.norm(axis)
+        if any(
+            abs(float(np.dot(
+                axis,
+                np.asarray(hole["axis_direction"], dtype=np.float64)
+                / np.linalg.norm(hole["axis_direction"]),
+            ))) < 0.999
+            for hole, _, _, _ in group
+        ):
+            return None
+        radius = float(group[0][0]["radius_mm"])
+        if any(abs(float(hole["radius_mm"]) - radius) > 1e-6
+               for hole, _, _, _ in group):
+            return None
+        group.sort(key=lambda item: tuple(np.round(item[0]["axis_origin_mm"], 6)))
+        reference = np.eye(3, dtype=np.float64)[int(np.argmin(np.abs(axis)))]
+        basis_u = np.cross(axis, reference)
+        basis_u /= np.linalg.norm(basis_u)
+        basis_v = np.cross(axis, basis_u)
+        axis_origin = np.asarray(group[0][0]["axis_origin_mm"], dtype=np.float64)
+        top = float(np.max(points @ axis))
+        workplane_origin = axis_origin + axis * (top - float(np.dot(axis_origin, axis)))
+        hole_points = sorted([
+            [float(np.dot(np.asarray(hole["axis_origin_mm"]) - axis_origin, basis_u)),
+             float(np.dot(np.asarray(hole["axis_origin_mm"]) - axis_origin, basis_v))]
+            for hole, _, _, _ in group
+        ])
+        source_ids = sorted({
+            feature["feature_id"]
+            for hole, cylinder, floor, _ in group
+            for feature in (hole, cylinder, floor)
+            if feature is not None
+        })
+        fit_tolerance = max(
+            float(feature.get("fit_tolerance_mm", 0.0))
+            for hole, cylinder, floor, _ in group
+            for feature in (hole, cylinder, floor) if feature is not None
+        )
+        digest = stable_geometry_feature_id("hole_pattern", {
+            "axis": np.round(axis, 6).tolist(),
+            "radius_mm": round(radius, 6),
+            "depth_mm": depth,
+            "centers_mm": sorted(np.round(
+                [np.asarray(hole["axis_origin_mm"]) for hole, _, _, _ in group], 6
+            ).tolist()),
+        }).removeprefix("hole_pattern_")
+        target_id = operations[-1]["id"]
+        operations.append({
+            "id": f"feat_scan_hole_pattern_{digest}",
+            "name": "Observed_Hole_Pattern",
+            "operation": "HOLE_PATTERN",
+            "parameters": {"diameter": 2.0 * radius, "points": hole_points},
+            "workplane": {
+                "origin": workplane_origin.tolist(),
+                "x_direction": basis_u.tolist(),
+                "normal": axis.tolist(),
+            },
+            "depth_mode": depth_mode,
+            "target": target_id,
+            "depends_on": [target_id],
+            "source_feature_ids": source_ids,
+            "fit_tolerance_mm": fit_tolerance,
+            "user_confirmed": False,
+            "parameters_locked": False,
+        })
+        if depth_mode == "BLIND":
+            operations[-1]["depth"] = depth
+    return operations
+
+
+def infer_observed_rectangular_pocket_operations(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    primitives: dict[str, Any],
+    *,
+    source_is_closed: bool,
+) -> list[dict[str, Any]] | None:
+    """Propose a centered top pocket only for a fully covered orthogonal box scan."""
+    if (source_is_closed is not True or not isinstance(primitives, dict)
+            or primitives.get("holes") or primitives.get("fillets")
+            or primitives.get("grooves") or primitives.get("cylindrical_patches")):
+        return None
+    points = np.asarray(vertices, dtype=np.float64)
+    triangles = np.asarray(faces, dtype=np.int64)
+    planes = primitives.get("planar_faces")
+    if (points.ndim != 2 or points.shape[1:] != (3,) or not np.isfinite(points).all()
+            or triangles.ndim != 2 or triangles.shape[1:] != (3,) or len(triangles) == 0
+            or np.any(triangles < 0) or np.any(triangles >= len(points))
+            or not isinstance(planes, list) or len(planes) != 11):
+        return None
+    mesh = trimesh.Trimesh(vertices=points, faces=triangles, process=False)
+    if not mesh.is_watertight or not mesh.is_winding_consistent or mesh.body_count != 1:
+        return None
+
+    bounds_min, bounds_max = points.min(axis=0), points.max(axis=0)
+    extents = bounds_max - bounds_min
+    if not np.isfinite(extents).all() or np.any(extents <= 1e-6):
+        return None
+    supports: list[set[int]] = []
+    outer: dict[tuple[int, int], tuple[dict[str, Any], np.ndarray, float]] = {}
+    inner = []
+    tolerance = 1e-6
+    for plane in planes:
+        if not isinstance(plane, dict):
+            return None
+        try:
+            confidence = float(plane.get("confidence", 0.0))
+            fit_tolerance = float(plane.get("fit_tolerance_mm", math.nan))
+            residual = float(plane.get("fit_residual_mm", math.inf))
+            normal = np.asarray(plane.get("normal"), dtype=np.float64)
+            face_ids = plane.get("support_face_indices")
+            feature_id = plane.get("feature_id")
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if (not math.isfinite(confidence) or confidence < 0.95
+                or not math.isfinite(fit_tolerance) or fit_tolerance <= 0
+                or not math.isfinite(residual) or residual > fit_tolerance
+                or normal.shape != (3,) or not np.isfinite(normal).all()
+                or np.linalg.norm(normal) <= 1e-12
+                or not isinstance(feature_id, str) or not feature_id
+                or not isinstance(face_ids, list) or not face_ids
+                or any(type(index) is not int or index < 0 or index >= len(triangles)
+                       for index in face_ids)
+                or len(set(face_ids)) != len(face_ids)):
+            return None
+        support = set(face_ids)
+        patch = points[np.unique(triangles[sorted(support)].reshape(-1))]
+        if not len(patch):
+            return None
+        normal /= np.linalg.norm(normal)
+        axis = int(np.argmax(np.abs(normal)))
+        if abs(normal[axis]) < 1.0 - 1e-6:
+            return None
+        position = float(np.median(patch[:, axis]))
+        tolerance = max(tolerance, fit_tolerance)
+        side = (-1 if abs(position - bounds_min[axis]) <= fit_tolerance else
+                1 if abs(position - bounds_max[axis]) <= fit_tolerance else 0)
+        if side:
+            key = (axis, side)
+            if key in outer:
+                return None
+            outer[key] = (plane, patch, fit_tolerance)
+        else:
+            if axis == 2 and position <= bounds_min[2] + fit_tolerance:
+                return None
+            inner.append((axis, position, plane, patch, fit_tolerance))
+        supports.append(support)
+    expected_outer = {(axis, side) for axis in range(3) for side in (-1, 1)}
+    if set(outer) != expected_outer or len(inner) != 5:
+        return None
+
+    x_walls = sorted((item for item in inner if item[0] == 0), key=lambda item: item[1])
+    y_walls = sorted((item for item in inner if item[0] == 1), key=lambda item: item[1])
+    floors = [item for item in inner if item[0] == 2]
+    if len(x_walls) != 2 or len(y_walls) != 2 or len(floors) != 1:
+        return None
+    floor = floors[0]
+    x0, x1 = x_walls[0][1], x_walls[1][1]
+    y0, y1 = y_walls[0][1], y_walls[1][1]
+    z_floor = floor[1]
+    if (x1 - x0 <= tolerance or y1 - y0 <= tolerance
+            or z_floor >= bounds_max[2] - tolerance
+            or z_floor <= bounds_min[2] + tolerance
+            or abs((x0 + x1) / 2 - (bounds_min[0] + bounds_max[0]) / 2) > tolerance
+            or abs((y0 + y1) / 2 - (bounds_min[1] + bounds_max[1]) / 2) > tolerance):
+        return None
+    expected_ranges = [
+        (x_walls[0][3], 1, y0, y1, 2, z_floor, bounds_max[2]),
+        (x_walls[1][3], 1, y0, y1, 2, z_floor, bounds_max[2]),
+        (y_walls[0][3], 0, x0, x1, 2, z_floor, bounds_max[2]),
+        (y_walls[1][3], 0, x0, x1, 2, z_floor, bounds_max[2]),
+        (floor[3], 0, x0, x1, 1, y0, y1),
+    ]
+    for patch, axis_a, low_a, high_a, axis_b, low_b, high_b in expected_ranges:
+        if (abs(float(patch[:, axis_a].min()) - low_a) > tolerance
+                or abs(float(patch[:, axis_a].max()) - high_a) > tolerance
+                or abs(float(patch[:, axis_b].min()) - low_b) > tolerance
+                or abs(float(patch[:, axis_b].max()) - high_b) > tolerance):
+            return None
+    if (any(supports[i] & supports[j] for i in range(len(supports))
+            for j in range(i + 1, len(supports)))
+            or set.union(*supports) != set(range(len(triangles)))):
+        return None
+
+    feature_ids = sorted(plane["feature_id"] for plane, _, _ in outer.values())
+    pocket_ids = sorted(item[2]["feature_id"] for item in inner)
+    base_id = "feat_scan_rect_" + stable_geometry_feature_id(
+        "extruded_rectangle", {"origin": np.round(bounds_min, 6).tolist(),
+                               "extents": np.round(extents, 6).tolist()},
+    ).removeprefix("extruded_rectangle_")
+    pocket_id = "feat_scan_pocket_" + stable_geometry_feature_id(
+        "rectangular_pocket", {"bounds_mm": np.round([x0, y0, x1, y1, z_floor, bounds_max[2]], 6).tolist()},
+    ).removeprefix("rectangular_pocket_")
+    fit_tolerance = max(item[2] for item in outer.values())
+    fit_tolerance = max(fit_tolerance, *(item[4] for item in inner))
+    return [
+        {"id": base_id, "name": "Observed_Rectangular_Prism", "operation": "EXTRUDED_RECTANGLE",
+         "parameters": {"length": float(extents[0]), "width": float(extents[1]),
+                        "height": float(extents[2]),
+                        "position": [float((bounds_min[0] + bounds_max[0]) / 2),
+                                     float((bounds_min[1] + bounds_max[1]) / 2),
+                                     float(bounds_min[2])]},
+         "depends_on": [], "source_feature_ids": feature_ids,
+         "fit_tolerance_mm": fit_tolerance, "user_confirmed": False, "parameters_locked": False},
+        {"id": pocket_id, "name": "Observed_Rectangular_Pocket", "operation": "POCKET",
+         "parameters": {"length": float(x1 - x0), "width": float(y1 - y0),
+                        "depth": float(bounds_max[2] - z_floor), "face": ">Z"},
+         "depends_on": [base_id], "target": base_id, "source_feature_ids": pocket_ids,
+         "fit_tolerance_mm": fit_tolerance, "user_confirmed": False, "parameters_locked": False},
+    ]
 
 
 def infer_observed_hollow_cylinder_operations(
@@ -1022,8 +2352,18 @@ def _automatic_planar_patch_tolerance(
         raise GeneralReconstructionError("INVALID_PLANAR_PATCH_SETTINGS")
     diagonal = float(np.linalg.norm(np.ptp(points, axis=0)))
     kernel_tolerance = max(1e-7, diagonal * 1e-9)
+    coordinate_resolution = float(np.max(np.spacing(np.abs(points))))
+
+    def checked(tolerance: float) -> float:
+        if (not math.isfinite(coordinate_resolution)
+                or coordinate_resolution > tolerance):
+            raise GeneralReconstructionError(
+                "COORDINATE_PRECISION_EXCEEDS_FIT_TOLERANCE"
+            )
+        return tolerance
+
     if not len(triangles):
-        return kernel_tolerance
+        return checked(kernel_tolerance)
 
     sample_count = min(len(triangles), 50_000)
     stride = max(1, len(triangles) // sample_count)
@@ -1034,12 +2374,23 @@ def _automatic_planar_patch_tolerance(
     ).reshape(-1)
     usable = lengths[np.isfinite(lengths) & (lengths > kernel_tolerance)]
     if not len(usable):
-        return kernel_tolerance
+        return checked(kernel_tolerance)
     sample_spacing = float(np.median(usable))
     scan_relative_cap = diagonal * 0.002
-    return max(
+    tolerance = max(
         kernel_tolerance,
         min(maximum_mm, scan_relative_cap, sample_spacing * 1.5),
+    )
+    return checked(tolerance)
+
+
+def _validate_candidate_sections(vertices, faces, stl_path: Path) -> dict[str, Any]:
+    tolerance = _automatic_planar_patch_tolerance(vertices, faces)
+    candidate = trimesh.load(str(stl_path), force="mesh", process=False)
+    return validate_automatic_mesh_sections(
+        vertices, faces, candidate.vertices, candidate.faces,
+        sample_spacing_mm=tolerance,
+        allowed_deviation_mm=tolerance,
     )
 
 
@@ -1286,7 +2637,15 @@ def _all_vertices_coplanar_within_tolerance(
     return bool(np.isfinite(distances).all() and distances.max(initial=0.0) <= tolerance_mm)
 
 
-def prepare_open_surface_draft(raw: bytes, kind: str, scale_mm: float, output_dir: Path) -> dict[str, Any]:
+def prepare_open_surface_draft(
+    raw: bytes,
+    kind: str,
+    scale_mm: float,
+    output_dir: Path,
+    *,
+    checkpoint_store=None,
+    progress_callback=None,
+) -> dict[str, Any]:
     """Create a checked open-surface draft without inventing missing surfaces."""
     import io
     import tempfile
@@ -1304,56 +2663,112 @@ def prepare_open_surface_draft(raw: bytes, kind: str, scale_mm: float, output_di
     pipeline_start = time.perf_counter()
     stage_timings: dict[str, float] = {}
     try:
-        stage_start = time.perf_counter()
-        mesh=trimesh.load(io.BytesIO(raw),file_type=kind,process=False)
-        if not isinstance(mesh,trimesh.Trimesh) or len(mesh.faces)==0:
-            raise GeneralReconstructionError('TOPOLOGY_REQUIRED')
-        if len(mesh.faces)>2_000_000:
-            raise GeneralReconstructionError('MESH_TOO_COMPLEX')
-        stage_timings['input_load'] = time.perf_counter() - stage_start
-        input_vertices=np.asarray(mesh.vertices,dtype=np.float64)
-        input_faces=np.asarray(mesh.faces,dtype=np.int64)
-        input_vertex_count=len(input_vertices)
-        stage_start = time.perf_counter()
-        vertices,faces,deduplication_backend=deduplicate_mesh(
-            input_vertices,
-            input_faces,
-            prefer_gpu=prefer_gpu_mesh_deduplication(
-                input_vertices,min_gpu_vertices=GPU_MESH_DEDUP_MIN_VERTICES
-            ),
-            min_gpu_vertices=GPU_MESH_DEDUP_MIN_VERTICES,
-        )
-        with np.errstate(over='ignore', invalid='ignore'):
-            vertices*=scale_mm
-        if not np.isfinite(vertices).all():
-            raise GeneralReconstructionError('SCALE_OVERFLOW')
-        stage_timings['vertex_deduplication'] = time.perf_counter() - stage_start
-        stage_start = time.perf_counter()
-        _,counts,edge_topology_backend=mesh_edge_incidence(
-            faces,vertex_count=len(vertices),prefer_gpu=True
-        )
-        if np.any(counts>2):
-            raise GeneralReconstructionError(
-                'NONMANIFOLD_MESH',
-                details={
-                    'status': 'INVALID_GEOMETRY',
-                    'nonmanifold_edges': int(np.count_nonzero(counts > 2)),
-                    'boundary_edges': int(np.count_nonzero(counts == 1)),
-                    'maximum_edge_incidence': int(counts.max(initial=0)),
-                    'edge_topology_backend': edge_topology_backend,
-                },
+        checkpoint = checkpoint_store.load_latest() if checkpoint_store else None
+        checkpoint_stage = checkpoint[0] if checkpoint else None
+        if checkpoint_stage == 'mesh_prepared':
+            arrays, state = checkpoint[1], checkpoint[2]
+            vertices, faces = arrays['vertices'], arrays['faces']
+            input_vertex_count = state['input_vertex_count']
+            deduplication_backend = state['deduplication_backend']
+            edge_topology_backend = state['edge_topology_backend']
+            prepared = {
+                'vertices': arrays['prepared_vertices'],
+                'faces': arrays['prepared_faces'],
+                **state['prepared'],
+            }
+            preparation_fallback = state['preparation_fallback']
+            review_only_candidate = state['review_only_candidate']
+            stage_timings.update(state['stage_timings_seconds'])
+            initial_face_budget = prepared['face_budget']['initial']
+            maximum_face_budget = prepared['face_budget'].get(
+                'reduction_ceiling', prepared['face_budget']['maximum'],
             )
-        if not np.any(counts==1):
-            raise GeneralReconstructionError('SOURCE_NOT_OPEN_SURFACE')
-        stage_timings['source_topology'] = time.perf_counter() - stage_start
-        stage_start = time.perf_counter()
-        initial_face_budget=_initial_open_surface_face_budget(len(faces))
-        maximum_face_budget=_maximum_open_surface_face_budget(
-            len(faces), initial_face_budget,
-        )
-        preparation_fallback = None
-        review_only_candidate = None
-        if (len(faces) > maximum_face_budget
+            if progress_callback:
+                progress_callback({
+                    'type': 'STAGE_COMPLETED', 'stage': 'mesh_prepared',
+                    'completed_stages': 2, 'total_stages': 4,
+                })
+        else:
+            if checkpoint_stage == 'point_cloud_analyzed':
+                arrays, state = checkpoint[1], checkpoint[2]
+                vertices, faces = arrays['vertices'], arrays['faces']
+                input_vertex_count = state['input_vertex_count']
+                deduplication_backend = state['deduplication_backend']
+                edge_topology_backend = state['edge_topology_backend']
+                stage_timings.update(state['stage_timings_seconds'])
+                if progress_callback:
+                    progress_callback({
+                        'type': 'STAGE_COMPLETED', 'stage': 'point_cloud_analyzed',
+                        'completed_stages': 1, 'total_stages': 4,
+                    })
+            else:
+                stage_start = time.perf_counter()
+                mesh=trimesh.load(io.BytesIO(raw),file_type=kind,process=False)
+                if not isinstance(mesh,trimesh.Trimesh) or len(mesh.faces)==0:
+                    raise GeneralReconstructionError('TOPOLOGY_REQUIRED')
+                if len(mesh.faces)>2_000_000:
+                    raise GeneralReconstructionError('MESH_TOO_COMPLEX')
+                stage_timings['input_load'] = time.perf_counter() - stage_start
+                input_vertices=np.asarray(mesh.vertices,dtype=np.float64)
+                input_faces=np.asarray(mesh.faces,dtype=np.int64)
+                input_vertex_count=len(input_vertices)
+                stage_start = time.perf_counter()
+                vertices,faces,deduplication_backend=deduplicate_mesh(
+                    input_vertices,
+                    input_faces,
+                    prefer_gpu=prefer_gpu_mesh_deduplication(
+                        input_vertices,min_gpu_vertices=GPU_MESH_DEDUP_MIN_VERTICES
+                    ),
+                    min_gpu_vertices=GPU_MESH_DEDUP_MIN_VERTICES,
+                )
+                with np.errstate(over='ignore', invalid='ignore'):
+                    vertices*=scale_mm
+                if not np.isfinite(vertices).all():
+                    raise GeneralReconstructionError('SCALE_OVERFLOW')
+                stage_timings['vertex_deduplication'] = time.perf_counter() - stage_start
+                stage_start = time.perf_counter()
+                _,counts,edge_topology_backend=mesh_edge_incidence(
+                    faces,vertex_count=len(vertices),prefer_gpu=True
+                )
+                if np.any(counts>2):
+                    raise GeneralReconstructionError(
+                        'NONMANIFOLD_MESH',
+                        details={
+                            'status': 'INVALID_GEOMETRY',
+                            'nonmanifold_edges': int(np.count_nonzero(counts > 2)),
+                            'boundary_edges': int(np.count_nonzero(counts == 1)),
+                            'maximum_edge_incidence': int(counts.max(initial=0)),
+                            'edge_topology_backend': edge_topology_backend,
+                        },
+                    )
+                if not np.any(counts==1):
+                    raise GeneralReconstructionError('SOURCE_NOT_OPEN_SURFACE')
+                stage_timings['source_topology'] = time.perf_counter() - stage_start
+                if checkpoint_store:
+                    checkpoint_store.save(
+                        'point_cloud_analyzed', {'vertices': vertices, 'faces': faces},
+                        {
+                            'input_vertex_count': input_vertex_count,
+                            'deduplication_backend': deduplication_backend,
+                            'edge_topology_backend': edge_topology_backend,
+                            'stage_timings_seconds': stage_timings,
+                        },
+                    )
+                    if progress_callback:
+                        progress_callback({
+                            'type': 'STAGE_COMPLETED', 'stage': 'point_cloud_analyzed',
+                            'completed_stages': 1, 'total_stages': 4,
+                        })
+            stage_start = time.perf_counter()
+            initial_face_budget=_initial_open_surface_face_budget(len(faces))
+            maximum_face_budget=_maximum_open_surface_face_budget(
+                len(faces), initial_face_budget,
+            )
+            preparation_fallback = None
+            review_only_candidate = None
+        if checkpoint_stage == 'mesh_prepared':
+            pass
+        elif (len(faces) > maximum_face_budget
                 and len(faces) < GPU_MESH_CLUSTER_MIN_FACES):
             # Do not spend CPU time reducing a dense open scan into a candidate
             # that cannot meet its deviation budget. Preserve the measured mesh.
@@ -1496,7 +2911,41 @@ def prepare_open_surface_draft(raw: bytes, kind: str, scale_mm: float, output_di
         prepared_face_budget['reduction_applied']=not source_geometry_preserved
         if 'reduction_backend' in prepared:
             prepared_face_budget['reduction_backend']=prepared['reduction_backend']
-        stage_timings['quality_limited_reduction'] = time.perf_counter() - stage_start
+        if checkpoint_stage != 'mesh_prepared':
+            stage_timings['quality_limited_reduction'] = time.perf_counter() - stage_start
+            if checkpoint_store:
+                state = {
+                    'input_vertex_count': input_vertex_count,
+                    'deduplication_backend': deduplication_backend,
+                    'edge_topology_backend': edge_topology_backend,
+                    'prepared': {
+                        key: value for key, value in prepared.items()
+                        if key not in {'vertices', 'faces'}
+                    },
+                    'preparation_fallback': preparation_fallback,
+                    'review_only_candidate': review_only_candidate,
+                    'stage_timings_seconds': stage_timings,
+                }
+                state = json.loads(json.dumps(
+                    state,
+                    default=lambda value: value.item() if isinstance(value, np.generic) else str(value),
+                    allow_nan=False,
+                ))
+                checkpoint_store.save(
+                    'mesh_prepared',
+                    {
+                        'vertices': vertices,
+                        'faces': faces,
+                        'prepared_vertices': prepared['vertices'],
+                        'prepared_faces': prepared['faces'],
+                    },
+                    state,
+                )
+                if progress_callback:
+                    progress_callback({
+                        'type': 'STAGE_COMPLETED', 'stage': 'mesh_prepared',
+                        'completed_stages': 2, 'total_stages': 4,
+                    })
         stage_start = time.perf_counter()
         prepared_edges,prepared_counts,_=mesh_edge_incidence(
             prepared['faces'],vertex_count=len(prepared['vertices']),prefer_gpu=True
@@ -1581,6 +3030,9 @@ def prepare_open_surface_draft(raw: bytes, kind: str, scale_mm: float, output_di
         unknown=[{'reason':'UNOBSERVED_SOURCE_SURFACE','status':'UNKNOWN'}]
         validation_path=output_dir/'validation.json'
         validation=json.loads(validation_path.read_text(encoding='utf-8'))
+        validation['section_validation'] = _validate_candidate_sections(
+            vertices, faces, Path(result['files']['stl']),
+        )
         validation.update({'status':'OPEN_SURFACE','certified':False,'volume_mm3':None,
                            'unknown_regions':unknown,'observed_open_boundaries':observed_open_boundaries,
                            'simplification_deviation':prepared['deviation'],
@@ -1615,7 +3067,6 @@ def prepare_open_surface_draft(raw: bytes, kind: str, scale_mm: float, output_di
                 'surface_representation':result.get('surface_representation',
                                                     validation.get('surface_representation')),
                 'simplification_deviation':prepared['deviation'],
-                'surface_representation':validation.get('surface_representation'),
                 'simplification_face_budget':prepared['face_budget'],
                 'review_only_candidate':review_only_candidate,
                 'planar_patch_aggregation':validation['planar_patch_aggregation'],
@@ -2092,6 +3543,9 @@ def reconstruct_arbitrary_scan(
     cylindrical_patch_tolerance_mm: float | None = None,
     preloaded_mesh: trimesh.Trimesh | None = None,
     simplification_face_budget: dict[str, Any] | None = None,
+    *,
+    checkpoint_store=None,
+    progress_callback=None,
 ) -> dict[str, Any]:
     """Build a checked STEP draft from a triangle scan, preserving dense open scans.
 
@@ -2123,138 +3577,244 @@ def reconstruct_arbitrary_scan(
            ('model.step', 'model.stl', 'model.py', 'model.cad.json', 'validation.json')):
         raise GeneralReconstructionError('OUTPUT_ALREADY_EXISTS')
     suffix = input_path.suffix.lower()
+    checkpoint = checkpoint_store.load_latest() if checkpoint_store else None
+    checkpoint_stage = checkpoint[0] if checkpoint else None
+    if checkpoint_stage not in {'mesh_prepared', 'cpu_features_analyzed'}:
+        checkpoint = None
+        checkpoint_stage = None
+    feature_checkpoint = checkpoint_stage == 'cpu_features_analyzed'
+    if checkpoint is not None:
+        arrays, state = checkpoint[1], checkpoint[2]
+        vertices, faces = arrays['vertices'], arrays['faces']
+        source_geometry_kind = state['source_geometry_kind']
+        point_cloud_surface = state['point_cloud_surface']
+        observed_point_count = state['observed_point_count']
+        section_reference = (
+            (arrays['section_vertices'], arrays['section_faces'])
+            if state['has_section_reference'] else None
+        )
+        simplification_deviation = state['simplification_deviation']
+        fit_floor = state['fit_floor']
+        planar_patch_tolerance_mm = state['planar_patch_tolerance_mm']
+        cylindrical_patch_tolerance_mm = state['cylindrical_patch_tolerance_mm']
+        analytic_fit_requested = state['analytic_fit_requested']
+        if feature_checkpoint:
+            primitives = state['primitives']
+            candidate_planar_patches = state['candidate_planar_patches']
+        if progress_callback:
+            progress_callback({
+                'type': 'STAGE_COMPLETED',
+                'stage': 'cpu_features_analyzed' if feature_checkpoint else 'mesh_prepared',
+                'completed_stages': 3 if feature_checkpoint else 2,
+                'total_stages': 4,
+            })
 
-    # Load mesh or point cloud
-    faces = None
-    if suffix in (".obj", ".stl", ".ply"):
-        if preloaded_mesh is not None:
-            if not isinstance(preloaded_mesh, trimesh.Trimesh) or len(preloaded_mesh.faces) == 0:
-                raise GeneralReconstructionError("TOPOLOGY_REQUIRED")
-            with np.errstate(over="ignore", invalid="ignore"):
-                vertices = np.asarray(preloaded_mesh.vertices, dtype=np.float64) * scale_mm
-            faces = np.asarray(preloaded_mesh.faces, dtype=np.int32)
-        else:
-            try:
-                # Merge STL's duplicated triangle vertices so adjacent faces retain
-                # usable edge connectivity for safe decimation and B-Rep sewing.
-                m = trimesh.load(str(input_path), process=True)
-                if hasattr(m, "faces") and len(m.faces) > 0:
-                    with np.errstate(over="ignore", invalid="ignore"):
-                        vertices = np.asarray(m.vertices, dtype=np.float64) * scale_mm
-                    faces = np.asarray(m.faces, dtype=np.int32)
-                else:
+    if checkpoint is None:
+        # Load mesh or point cloud
+        faces = None
+        if suffix in (".obj", ".stl", ".ply"):
+            if preloaded_mesh is not None:
+                if not isinstance(preloaded_mesh, trimesh.Trimesh) or len(preloaded_mesh.faces) == 0:
+                    raise GeneralReconstructionError("TOPOLOGY_REQUIRED")
+                with np.errstate(over="ignore", invalid="ignore"):
+                    vertices = np.asarray(preloaded_mesh.vertices, dtype=np.float64) * scale_mm
+                faces = np.asarray(preloaded_mesh.faces, dtype=np.int32)
+            else:
+                try:
+                    # Merge STL's duplicated triangle vertices so adjacent faces retain
+                    # usable edge connectivity for safe decimation and B-Rep sewing.
+                    m = trimesh.load(str(input_path), process=True)
+                    if hasattr(m, "faces") and len(m.faces) > 0:
+                        with np.errstate(over="ignore", invalid="ignore"):
+                            vertices = np.asarray(m.vertices, dtype=np.float64) * scale_mm
+                        faces = np.asarray(m.faces, dtype=np.int32)
+                    else:
+                        pts = load_scan(input_path, suffix.lstrip("."))
+                        with np.errstate(over="ignore", invalid="ignore"):
+                            vertices = np.asarray(pts, dtype=np.float64) * scale_mm
+                except Exception:
                     pts = load_scan(input_path, suffix.lstrip("."))
                     with np.errstate(over="ignore", invalid="ignore"):
                         vertices = np.asarray(pts, dtype=np.float64) * scale_mm
-            except Exception:
-                pts = load_scan(input_path, suffix.lstrip("."))
-                with np.errstate(over="ignore", invalid="ignore"):
-                    vertices = np.asarray(pts, dtype=np.float64) * scale_mm
-    else:
-        raise GeneralReconstructionError(f"Unsupported format: {suffix}")
+        else:
+            raise GeneralReconstructionError(f"Unsupported format: {suffix}")
 
-    if not np.isfinite(vertices).all():
-        raise GeneralReconstructionError("SCALE_OVERFLOW")
+        if not np.isfinite(vertices).all():
+            raise GeneralReconstructionError("SCALE_OVERFLOW")
 
-    point_cloud_surface = None
-    source_geometry_kind = "POINT_CLOUD" if faces is None or len(faces) == 0 else "MESH"
-    observed_point_count = None
-    if faces is None or len(faces) == 0:
-        from .pointcloud_surface import PointCloudSurfaceError, reconstruct_point_cloud_surface
+        point_cloud_surface = None
+        source_geometry_kind = "POINT_CLOUD" if faces is None or len(faces) == 0 else "MESH"
+        section_reference = (vertices, faces) if source_geometry_kind == "MESH" else None
+        observed_point_count = None
+        if faces is None or len(faces) == 0:
+            from .pointcloud_surface import PointCloudSurfaceError, reconstruct_point_cloud_surface
 
-        try:
-            vertices, faces, point_cloud_surface = reconstruct_point_cloud_surface(vertices)
-            observed_point_count = int(point_cloud_surface["input_point_count"])
-        except PointCloudSurfaceError as exc:
-            raise GeneralReconstructionError(
-                f'POINT_CLOUD_TOPOLOGY_REQUIRED:{exc}',
-                details={"surface_reconstruction": {"status": "NEEDS_CLARIFICATION", "reason_code": str(exc)}},
-            ) from exc
-        if (point_cloud_surface.get("status") == "PARTIAL_OPEN_SURFACE"
-                and not len(faces)):
-            raise GeneralReconstructionError(
-                "POINT_CLOUD_PARTIAL_OPEN_SURFACE:NO_SAFE_TRIANGLES",
-                details={
-                    "status": "PARTIAL_OPEN_SURFACE",
-                    "surface_reconstruction": point_cloud_surface,
-                },
+            try:
+                vertices, faces, point_cloud_surface = reconstruct_point_cloud_surface(vertices)
+                observed_point_count = int(point_cloud_surface["input_point_count"])
+            except PointCloudSurfaceError as exc:
+                raise GeneralReconstructionError(
+                    f'POINT_CLOUD_TOPOLOGY_REQUIRED:{exc}',
+                    details={"surface_reconstruction": {"status": "NEEDS_CLARIFICATION", "reason_code": str(exc)}},
+                ) from exc
+            if (point_cloud_surface.get("status") == "PARTIAL_OPEN_SURFACE"
+                    and not len(faces)):
+                raise GeneralReconstructionError(
+                    "POINT_CLOUD_PARTIAL_OPEN_SURFACE:NO_SAFE_TRIANGLES",
+                    details={
+                        "status": "PARTIAL_OPEN_SURFACE",
+                        "surface_reconstruction": point_cloud_surface,
+                    },
+                )
+
+        # Keep dense open boundaries unknown, but give the existing conservative
+        # surface-fit path one bounded opportunity before falling back to triangles.
+        fit_floor=max(1e-7,float(np.linalg.norm(np.ptp(vertices,axis=0)))*1e-9)
+        planar_fit_was_automatic = planar_patch_tolerance_mm is None
+        cylindrical_fit_was_automatic = cylindrical_patch_tolerance_mm is None
+        if len(faces) >= _TESSELLATED_STEP_FACE_THRESHOLD:
+            source_edges, source_edge_counts, _ = mesh_edge_incidence(
+                faces, vertex_count=len(vertices)
             )
-
-    # Keep dense open boundaries unknown, but give the existing conservative
-    # surface-fit path one bounded opportunity before falling back to triangles.
-    fit_floor=max(1e-7,float(np.linalg.norm(np.ptp(vertices,axis=0)))*1e-9)
-    planar_fit_was_automatic = planar_patch_tolerance_mm is None
-    cylindrical_fit_was_automatic = cylindrical_patch_tolerance_mm is None
-    if len(faces) >= _TESSELLATED_STEP_FACE_THRESHOLD:
-        source_edges, source_edge_counts, _ = mesh_edge_incidence(
-            faces, vertex_count=len(vertices)
+            if np.any(source_edge_counts > 2):
+                raise GeneralReconstructionError("NONMANIFOLD_MESH")
+            boundary_edges = source_edges[source_edge_counts == 1]
+            if len(boundary_edges) and (
+                planar_fit_was_automatic or cylindrical_fit_was_automatic
+            ):
+                automatic_fit_tolerance = _automatic_planar_patch_tolerance(vertices, faces)
+                if planar_fit_was_automatic:
+                    planar_patch_tolerance_mm = automatic_fit_tolerance
+                if cylindrical_fit_was_automatic:
+                    cylindrical_patch_tolerance_mm = automatic_fit_tolerance
+        if planar_patch_tolerance_mm is None:
+            planar_patch_tolerance_mm = 0.0
+        if cylindrical_patch_tolerance_mm is None:
+            cylindrical_patch_tolerance_mm = 0.0
+        analytic_fit_requested=(
+            planar_patch_tolerance_mm>=fit_floor
+            or cylindrical_patch_tolerance_mm>=fit_floor
         )
-        if np.any(source_edge_counts > 2):
-            raise GeneralReconstructionError("NONMANIFOLD_MESH")
-        boundary_edges = source_edges[source_edge_counts == 1]
-        if len(boundary_edges) and (
-            planar_fit_was_automatic or cylindrical_fit_was_automatic
-        ):
-            automatic_fit_tolerance = _automatic_planar_patch_tolerance(vertices, faces)
-            if planar_fit_was_automatic:
-                planar_patch_tolerance_mm = automatic_fit_tolerance
-            if cylindrical_fit_was_automatic:
-                cylindrical_patch_tolerance_mm = automatic_fit_tolerance
-    if planar_patch_tolerance_mm is None:
-        planar_patch_tolerance_mm = 0.0
-    if cylindrical_patch_tolerance_mm is None:
-        cylindrical_patch_tolerance_mm = 0.0
-    analytic_fit_requested=(
-        planar_patch_tolerance_mm>=fit_floor
-        or cylindrical_patch_tolerance_mm>=fit_floor
-    )
-    if len(faces) >= _TESSELLATED_STEP_FACE_THRESHOLD and not analytic_fit_requested:
-        boundary_edges = source_edges[source_edge_counts == 1]
-        if len(boundary_edges):
-            reconstruction_strategy = select_reconstruction_strategy(
-                source_geometry_kind=source_geometry_kind,
-                face_count=len(faces),
-                boundary_edge_count=len(boundary_edges),
-                nonmanifold_edge_count=0,
-                tessellated_face_threshold=_TESSELLATED_STEP_FACE_THRESHOLD,
-            )
-            return _write_tessellated_open_surface_draft(
-                vertices,
-                faces,
-                output_dir,
-                observed_open_boundaries=open_boundary_envelopes(
-                    vertices, boundary_edges
-                ),
-                simplification_deviation=None,
-                simplification_face_budget={
-                    "initial": len(faces),
-                    "used": len(faces),
-                    "maximum": len(faces),
-                    "refinements": 0,
-                    "ceiling_reached": False,
-                    "reduction_applied": False,
-                },
-                reconstruction_strategy=reconstruction_strategy,
-            )
+        if len(faces) >= _TESSELLATED_STEP_FACE_THRESHOLD and not analytic_fit_requested:
+            boundary_edges = source_edges[source_edge_counts == 1]
+            if len(boundary_edges):
+                reconstruction_strategy = select_reconstruction_strategy(
+                    source_geometry_kind=source_geometry_kind,
+                    face_count=len(faces),
+                    boundary_edge_count=len(boundary_edges),
+                    nonmanifold_edge_count=0,
+                    tessellated_face_threshold=_TESSELLATED_STEP_FACE_THRESHOLD,
+                )
+                return _write_tessellated_open_surface_draft(
+                    vertices,
+                    faces,
+                    output_dir,
+                    observed_open_boundaries=open_boundary_envelopes(
+                        vertices, boundary_edges
+                    ),
+                    simplification_deviation=None,
+                    simplification_face_budget={
+                        "initial": len(faces),
+                        "used": len(faces),
+                        "maximum": len(faces),
+                        "refinements": 0,
+                        "ceiling_reached": False,
+                        "reduction_applied": False,
+                    },
+                    reconstruction_strategy=reconstruction_strategy,
+                )
 
-    # Reduce dense meshes with topology-aware edge collapses. Stride sampling
-    # (faces[::N]) creates artificial holes and disconnected shells.
-    if len(faces) > max_faces:
-        vertices, faces = reduce_triangle_mesh(vertices, faces, max_faces)
+        # Reduce dense meshes with topology-aware edge collapses. Stride sampling
+        # (faces[::N]) creates artificial holes and disconnected shells.
+        simplification_deviation = None
+        if len(faces) > max_faces:
+            from .scan_cleaning import prepare_reviewed_mesh
 
-    candidate_planar_patches: list[dict[str, Any]] = []
-    reusable_planar_fit = planar_patch_tolerance_mm >= fit_floor
-    primitives = detect_geometric_primitives(
-        vertices,
-        faces,
-        _planar_fit_tolerance_mm=(
-            planar_patch_tolerance_mm if reusable_planar_fit else None
-        ),
-        _planar_patch_cache=(candidate_planar_patches if reusable_planar_fit else None),
-        _minimum_planar_reduction_ratio=(
-            DEFAULT_MINIMUM_EXPORT_REDUCTION_RATIO if reusable_planar_fit else 0.0
-        ),
-    )
+            try:
+                prepared_mesh = prepare_reviewed_mesh(
+                    vertices, faces, max_faces=max_faces, prefer_gpu_cluster=False
+                )
+            except ValueError as exc:
+                details = {"reason": str(exc)}
+                best_effort = getattr(exc, "best_effort", None)
+                if isinstance(best_effort, dict):
+                    details["simplification_deviation"] = best_effort.get("deviation")
+                raise GeneralReconstructionError(str(exc), details=details) from exc
+            vertices = np.asarray(prepared_mesh["vertices"], dtype=np.float64)
+            faces = np.asarray(prepared_mesh["faces"], dtype=np.int64)
+            simplification_deviation = prepared_mesh.get("deviation")
+
+    if checkpoint_store and checkpoint is None:
+        checkpoint_arrays = {'vertices': vertices, 'faces': faces}
+        has_section_reference = section_reference is not None
+        if has_section_reference:
+            checkpoint_arrays['section_vertices'], checkpoint_arrays['section_faces'] = section_reference
+        state = {
+            'source_geometry_kind': source_geometry_kind,
+            'point_cloud_surface': point_cloud_surface,
+            'observed_point_count': observed_point_count,
+            'has_section_reference': has_section_reference,
+            'simplification_deviation': simplification_deviation,
+            'fit_floor': fit_floor,
+            'planar_patch_tolerance_mm': planar_patch_tolerance_mm,
+            'cylindrical_patch_tolerance_mm': cylindrical_patch_tolerance_mm,
+            'analytic_fit_requested': analytic_fit_requested,
+        }
+        state = json.loads(json.dumps(
+            state,
+            default=lambda value: value.item() if isinstance(value, np.generic) else str(value),
+            allow_nan=False,
+        ))
+        checkpoint_store.save('mesh_prepared', checkpoint_arrays, state)
+        if progress_callback:
+            progress_callback({
+                'type': 'STAGE_COMPLETED', 'stage': 'mesh_prepared',
+                'completed_stages': 2, 'total_stages': 4,
+            })
+
+    if not feature_checkpoint:
+        candidate_planar_patches: list[dict[str, Any]] = []
+        reusable_planar_fit = planar_patch_tolerance_mm >= fit_floor
+        primitives = detect_geometric_primitives(
+            vertices,
+            faces,
+            _planar_fit_tolerance_mm=(
+                planar_patch_tolerance_mm if reusable_planar_fit else None
+            ),
+            _planar_patch_cache=(candidate_planar_patches if reusable_planar_fit else None),
+            _minimum_planar_reduction_ratio=(
+                DEFAULT_MINIMUM_EXPORT_REDUCTION_RATIO if reusable_planar_fit else 0.0
+            ),
+        )
+        if checkpoint_store:
+            checkpoint_arrays = {'vertices': vertices, 'faces': faces}
+            has_section_reference = section_reference is not None
+            if has_section_reference:
+                checkpoint_arrays['section_vertices'], checkpoint_arrays['section_faces'] = section_reference
+            state = {
+                'source_geometry_kind': source_geometry_kind,
+                'point_cloud_surface': point_cloud_surface,
+                'observed_point_count': observed_point_count,
+                'has_section_reference': has_section_reference,
+                'simplification_deviation': simplification_deviation,
+                'fit_floor': fit_floor,
+                'planar_patch_tolerance_mm': planar_patch_tolerance_mm,
+                'cylindrical_patch_tolerance_mm': cylindrical_patch_tolerance_mm,
+                'analytic_fit_requested': analytic_fit_requested,
+                'primitives': primitives,
+                'candidate_planar_patches': candidate_planar_patches,
+            }
+            state = json.loads(json.dumps(
+                state,
+                default=lambda value: value.item() if isinstance(value, np.generic) else str(value),
+                allow_nan=False,
+            ))
+            checkpoint_store.save('cpu_features_analyzed', checkpoint_arrays, state)
+            if progress_callback:
+                progress_callback({
+                    'type': 'STAGE_COMPLETED', 'stage': 'cpu_features_analyzed',
+                    'completed_stages': 3, 'total_stages': 4,
+                })
 
     # Open manifold scans can be represented as a compound of exact triangle
     # faces. Sewing these faces adds quadratic work without adding CAD surfaces.
@@ -2601,8 +4161,42 @@ show_object(shape)
                           infer_observed_cylinder_operation(
                               vertices, faces, primitives, source_is_closed=solid_count == 1,
                           ))
-    editable_operations = (hollow_operations if hollow_operations is not None else
-                           [] if cylinder_operation is None else [cylinder_operation])
+    fillet_operations = (
+        None if hollow_operations is not None or cylinder_operation is not None else
+        infer_observed_fillet_operations(
+            vertices, faces, primitives, source_is_closed=solid_count == 1,
+        )
+    )
+    rectangular_prism_operations = (
+        None if hollow_operations is not None or cylinder_operation is not None
+        or fillet_operations is not None else
+        infer_observed_rectangular_prism_operations(
+            vertices, faces, primitives, source_is_closed=solid_count == 1,
+        )
+    )
+    rectangular_pocket_operations = (
+        None if hollow_operations is not None or cylinder_operation is not None
+        or fillet_operations is not None or rectangular_prism_operations is not None else
+        infer_observed_rectangular_pocket_operations(
+            vertices, faces, primitives, source_is_closed=solid_count == 1,
+        )
+    )
+    revolve_operation = (
+        None if hollow_operations is not None or cylinder_operation is not None
+        or fillet_operations is not None
+        or rectangular_prism_operations is not None or rectangular_pocket_operations is not None else
+        infer_observed_revolve_operation(
+            vertices, faces, primitives, source_is_closed=solid_count == 1,
+        )
+    )
+    editable_operations = (
+        hollow_operations if hollow_operations is not None else
+        [cylinder_operation] if cylinder_operation is not None else
+        fillet_operations if fillet_operations is not None else
+        rectangular_prism_operations if rectangular_prism_operations is not None else
+        rectangular_pocket_operations if rectangular_pocket_operations is not None else
+        [revolve_operation] if revolve_operation is not None else []
+    )
     scan_feature_graph = build_scan_feature_graph(
         primitives,
         source_sha256=source_sha256,
@@ -2632,6 +4226,7 @@ show_object(shape)
             "total_surface_area_mm2": primitives["total_surface_area_mm2"],
             "detected_planes_count": len(primitives["planar_faces"]),
             "detected_cylinders_count": len(primitives["cylindrical_patches"]),
+            "simplification_deviation": simplification_deviation,
         },
         "primitives": primitives,
         "scan_feature_graph": scan_feature_graph,
@@ -2684,6 +4279,7 @@ show_object(shape)
         "step_geometry_match": step_geometry_report,
         "surface_representation": surface_representation,
         "cylindrical_patch_fit": cylinder_fit,
+        "simplification_deviation": simplification_deviation,
         "open_boundary_loop_count": len(source_open_regions),
         "planar_patch_aggregation": planar_patch_stats,
         "volume_mm3": vol,
@@ -2693,12 +4289,35 @@ show_object(shape)
         "step_file": step_path.name,
         "stl_file": stl_path.name,
     }
+    if section_reference is None:
+        validation["section_validation"] = {
+            "status": "NOT_ASSESSED",
+            "units": "mm",
+            "certified": False,
+            "review_only": True,
+            "reason": "POINT_CLOUD_SOURCE_HAS_NO_INDEPENDENT_MESH_SECTIONS",
+        }
+    else:
+        validation["section_validation"] = _validate_candidate_sections(
+            *section_reference, stl_path,
+        )
+    section_status = validation["section_validation"]["status"]
+    candidate_is_valid = is_valid and section_status == "WITHIN_TOLERANCE"
+    validation["geometry_is_valid"] = is_valid
+    validation["is_valid"] = candidate_is_valid
+    validation["status"] = (
+        "INVALID_CANDIDATE" if section_status == "INVALID" else
+        "VALID" if candidate_is_valid else
+        "REVIEW_REQUIRED"
+    )
     val_path = output_dir / "validation.json"
     val_path.write_text(json.dumps(validation, indent=2), encoding="utf-8")
 
     return {
         "status": "SUCCESS" if is_valid else "INVALID_CANDIDATE",
         "is_valid": is_valid,
+        "candidate_is_valid": candidate_is_valid,
+        "validation_status": validation["status"],
         "candidate_kind": "SOLID" if solid_count else "OPEN_SURFACE",
         "reconstruction_strategy": reconstruction_strategy,
         "point_cloud_surface_reconstruction": point_cloud_surface,

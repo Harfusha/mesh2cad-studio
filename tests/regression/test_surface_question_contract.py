@@ -5,6 +5,8 @@ import pytest
 
 from scan2cad_recovery.question_contracts import validate_surface_question_answer
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("answer", [
     {"intent": "ADD_SCAN", "asset_id": "asset-2"},

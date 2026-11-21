@@ -1,6 +1,9 @@
 import numpy as np
+import pytest
 
 from scan2cad_recovery.vision_assistant import VisionDesignAssistant
+
+pytestmark = pytest.mark.unit
 
 
 def test_top_depth_uses_nearest_positive_z_point_independent_of_input_order():

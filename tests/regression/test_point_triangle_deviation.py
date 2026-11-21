@@ -6,6 +6,8 @@ from scan2cad_recovery.triangle_distance import (
     point_triangle_distance,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def test_point_triangle_distance_handles_face_edges_vertices_and_degeneracy():
     triangle = np.array([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0]])
@@ -174,6 +176,7 @@ def test_deviation_checks_candidate_count_before_materializing_face_list(monkeyp
         )
 
 
+@pytest.mark.gpu
 def test_cuda_deviation_uses_exact_gpu_triangle_path_when_available():
     torch = pytest.importorskip("torch")
     if not torch.cuda.is_available():
@@ -200,6 +203,61 @@ def test_cuda_deviation_uses_exact_gpu_triangle_path_when_available():
     np.testing.assert_allclose(result["distances"], expected, atol=1e-12)
 
 
+@pytest.mark.gpu
+def test_cuda_and_cpu_deviation_match_after_rotation_translation_and_face_reorder():
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    from scan2cad_recovery.gpu_metrology import GPUMetrologyInspector
+
+    vertices = []
+    faces = []
+    for _ in range(8):
+        base = len(vertices)
+        vertices.extend([[0.1, 0.0, 0.0], [0.1, 0.01, 0.0], [0.1, 0.0, 0.01]])
+        faces.append([base, base + 1, base + 2])
+    base = len(vertices)
+    vertices.extend([[0.0, 0.0, 0.001], [1000.0, 0.0, 0.0], [0.0, 1000.0, 0.0]])
+    faces.append([base, base + 1, base + 2])
+    rotation = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    translation = np.array([1e6, -2e6, 3e6])
+    transformed_vertices = np.asarray(vertices) @ rotation.T + translation
+    transformed_faces = np.asarray(faces)[::-1]
+    point = translation.reshape(1, 3)
+
+    cpu = GPUMetrologyInspector(device=torch.device("cpu")).compute_deviation(
+        point, transformed_vertices, transformed_faces, chunk_size=1,
+    )
+    cuda = GPUMetrologyInspector(device=torch.device("cuda")).compute_deviation(
+        point, transformed_vertices, transformed_faces, chunk_size=1,
+    )
+
+    assert cpu["execution_backend"] == "cpu"
+    assert cuda["execution_backend"] == "cuda"
+    np.testing.assert_allclose(cpu["distances"], [0.001], atol=1e-8)
+    np.testing.assert_allclose(cuda["distances"], cpu["distances"], atol=1e-8)
+
+
+@pytest.mark.gpu
+def test_cuda_out_of_memory_returns_resource_limit(monkeypatch):
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    import scan2cad_recovery.gpu_metrology as gpu_metrology
+
+    def raise_oom(*_args, **_kwargs):
+        raise torch.cuda.OutOfMemoryError("simulated allocation failure")
+
+    monkeypatch.setattr(gpu_metrology, "_point_triangle_distances_torch", raise_oom)
+    vertices = np.array([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0]])
+
+    with pytest.raises(ValueError, match="DEVIATION_RESOURCE_LIMIT"):
+        gpu_metrology.GPUMetrologyInspector(device=torch.device("cuda")).compute_deviation(
+            np.array([[0.5, 0.5, 1.0]]), vertices, np.array([[0, 1, 2]]),
+        )
+
+
+@pytest.mark.gpu
 def test_cuda_candidate_batches_bound_dense_duplicate_face_memory():
     torch = pytest.importorskip("torch")
     if not torch.cuda.is_available():

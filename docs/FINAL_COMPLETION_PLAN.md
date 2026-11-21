@@ -1,10 +1,13 @@
 # Scan2CAD Studio — Historický realizační plán (v1.0 & Post-v1.0)
 
+> **Archivní snapshot.** Jeho pořadí a staré completion claims nahrazuje [jednotný plán dokončení](SCAN2CAD_COMPLETION_PLAN.md); výsledky níže zůstávají historickým důkazem ke svým uvedeným datům.
+> **Stav 17. 11. 2026:** Dřívější odkaz na Audit2 Hub plán už není spolehlivý: uložený plán neprojde schema validací. Aktuální release gate a zbylá práce jsou v [jednotném plánu](SCAN2CAD_COMPLETION_PLAN.md) a [release evidence](RELEASE_EVIDENCE.md).
+
 **Dokument:** `docs/FINAL_COMPLETION_PLAN.md`  
 **Datum konsolidace:** 7. listopadu 2026  
 **Výchozí stav kódu:** 221 testů celkem (**217 PASS / 0 FAIL / 4 SKIPPED** — symlinky na neprivilegovaném Windows).  
 **Výchozí stav release brány:** `NOT_RELEASED` (exit kód 2 z `scan2cad_recovery/release_gate.py`).  
-**Účel dokumentu:** Historický snapshot požadavků a stavu z 7. listopadu 2026. Audit2 plán dodaný 13. listopadu je novější a má přednost při hodnocení aktuálních completion claims.
+**Účel dokumentu:** Historický snapshot požadavků a stavu z 7. listopadu 2026. Audit2 Hub plán z 13. listopadu byl novější pouze jako tehdejší draft; nyní neprojde schema validací a nemá autoritu pro aktuální completion claims. Použij [jednotný plán dokončení](SCAN2CAD_COMPLETION_PLAN.md).
 
 > **Aktualizace 13. listopadu 2026:** Tento soubor je historický plánovací snapshot. Navazující audit2 plán dodaný pro tuto práci přepisuje jeho staré completion claims. Aktuální release preflight je v `reports/audit2_release_gate_current.json`.
 

@@ -1,6 +1,6 @@
 # Scan2CAD Studio — Historical Test Report Stage 8 (not current verification)
 
-> Historický report z 7. listopadu 2026, nikoli aktuální běh. Jeho počty a platformní tvrzení nejsou v tomto auditu znovu ověřeny. Akceptační skeny generované repozitářem jsou syntetické regresní fixture, ne nezávislá fyzická měření.
+> Historický report z 7. listopadu 2026, nikoli aktuální běh. Jeho počty a platformní tvrzení nejsou v tomto auditu znovu ověřeny. Akceptační skeny generované repozitářem jsou syntetické regresní fixture, ne nezávislá fyzická měření. Aktuální stav: [release evidence](RELEASE_EVIDENCE.md), [jednotný plán](SCAN2CAD_COMPLETION_PLAN.md).
 
 **Datum:** 7. listopadu 2026  
 **Prostředí:** Windows 11 (x86_64), Python 3.13.2, CadQuery 2.8.0, OCP 7.9.3, NVIDIA GeForce RTX 5070 Ti (16 GB VRAM)  
@@ -54,13 +54,13 @@ Ověřeno 5 kompletních CLI rekonstrukčních pipeline s reálným generování
 
 ```json
 {
-  "status": "RELEASED",
+  "status": "NOT_RELEASED",
   "gates": {
     "GATE_2_WINDOWS_CAD_PACKAGING": "PACKAGED",
     "GATE_3_DETERMINISTIC_PROTOTYPE": "SOURCE_TESTED",
     "GATE_4_DETERMINISTIC_MVP": "SOURCE_VERIFIED",
     "GATE_5_AI_OPENCODE": "LOCAL_GPU_ONLINE",
-    "GATE_6_RELEASE_V1": "RELEASE_READY"
+    "GATE_6_RELEASE_V1": "BLOCKED"
   }
 }
 ```

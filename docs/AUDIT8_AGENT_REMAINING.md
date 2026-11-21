@@ -1,5 +1,7 @@
 # Scan2CAD Studio — Audit 8 implementation delta and next-agent work
 
+> **Archivní auditní snímek.** Jeho next-agent checklist nepoužívej bez nové kontroly. Aktuální otevřené položky a priority jsou v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md); důkazy níže zůstávají historické.
+
 **Date:** 2026-11-15  
 **Baseline:** `7db5da5d3887516464efb62dcb87024de75e0bd7` (audit 7).  
 **Evidence class:** **IMPLEMENTED_UNVERIFIED**. No complete green CI / installed Windows E2E has been observed.

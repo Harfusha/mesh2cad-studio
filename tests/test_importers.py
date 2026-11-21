@@ -34,6 +34,20 @@ def test_oversized_scan_is_rejected_from_metadata_before_copying(tmp_path):
     assert not destination.exists()
 
 
+def test_direct_ply_reader_enforces_input_file_size_limit(tmp_path, monkeypatch):
+    source = tmp_path / "small.ply"
+    source.write_text(
+        "ply\nformat ascii 1.0\nelement vertex 3\n"
+        "property float x\nproperty float y\nproperty float z\nend_header\n"
+        "0 0 0\n1 0 0\n0 1 0\n",
+        encoding="ascii",
+    )
+    monkeypatch.setattr(importers, "MAX_BYTES", source.stat().st_size - 1)
+
+    with pytest.raises(ScanError, match="FILE_SIZE_LIMIT"):
+        importers.read_ply(source)
+
+
 def test_ply_intake_metadata_reports_source_points_and_unknown_units(tmp_path):
     source = tmp_path / "points.ply"
     raw = (
@@ -53,6 +67,38 @@ def test_ply_intake_metadata_reports_source_points_and_unknown_units(tmp_path):
     assert intake["triangle_count"] == 1
     assert intake["units"] == "UNKNOWN"
     assert "UNITS_NOT_DECLARED_OR_AMBIGUOUS" in intake["warnings"]
+
+
+def test_ply_intake_metadata_does_not_report_oversized_declared_vertex_count(tmp_path, monkeypatch):
+    source = tmp_path / "oversized-vertices.ply"
+    source.write_text(
+        "ply\nformat ascii 1.0\nelement vertex 4\n"
+        "property float x\nproperty float y\nproperty float z\nend_header\n",
+        encoding="ascii",
+    )
+    monkeypatch.setattr(importers, "MAX_POINTS", 3)
+
+    intake = scan_intake_metadata(source, "ply")
+
+    assert intake["source_vertex_count"] is None
+    assert intake["point_count"] is None
+
+
+def test_ply_intake_metadata_does_not_report_oversized_declared_face_count(tmp_path, monkeypatch):
+    source = tmp_path / "oversized-faces.ply"
+    source.write_text(
+        "ply\nformat ascii 1.0\nelement vertex 3\n"
+        "property float x\nproperty float y\nproperty float z\n"
+        "element face 2\nproperty list uchar int vertex_indices\nend_header\n"
+        "0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n3 0 1 2\n",
+        encoding="ascii",
+    )
+    monkeypatch.setattr(importers, "MAX_TRIANGLES", 1)
+
+    intake = scan_intake_metadata(source, "ply")
+
+    assert intake["source_vertex_count"] == 3
+    assert intake["triangle_count"] is None
 
 
 def test_obj_intake_metadata_triangulates_polygon_and_labels_sample_count(tmp_path):
@@ -92,6 +138,7 @@ def test_obj_import_skips_external_material_and_texture_resolver(tmp_path, monke
         encoding="ascii",
     )
     class FakeTrimesh:
+        vertices = np.asarray([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
         faces = np.asarray([[0, 1, 2]])
         triangles = np.asarray([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], dtype=float)
         area_faces = np.asarray([0.5])
@@ -143,6 +190,70 @@ def test_obj_preflight_rejects_count_limits_before_geometry_parser(
 
     monkeypatch.setitem(sys.modules, "trimesh", SimpleNamespace(load=parser_must_not_run))
     with pytest.raises(ScanError, match=error):
+        load_scan(source, "obj")
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_obj_import_rejects_non_finite_vertex_coordinates(tmp_path, value):
+    source = tmp_path / "non-finite.obj"
+    source.write_text(
+        f"v {value} 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+        encoding="ascii",
+    )
+
+    with pytest.raises(ScanError):
+        load_scan(source, "obj")
+
+
+def test_obj_import_rejects_non_finite_vertices_before_triangle_math(tmp_path, monkeypatch):
+    source = tmp_path / "non-finite.obj"
+    source.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="ascii")
+
+    class Mesh:
+        vertices = np.asarray([[np.inf, 0, 0], [1, 0, 0], [0, 1, 0]])
+        faces = np.asarray([[0, 1, 2]])
+
+        @property
+        def triangles(self):
+            pytest.fail("triangle math must not run before vertex validation")
+
+        @property
+        def area_faces(self):
+            pytest.fail("area math must not run before vertex validation")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "trimesh",
+        SimpleNamespace(load=lambda *_args, **_kwargs: Mesh(), Trimesh=Mesh),
+    )
+
+    with pytest.raises(ScanError, match="INVALID_VERTEX"):
+        load_scan(source, "obj")
+
+
+def test_obj_import_rejects_out_of_range_vertices_before_triangle_math(tmp_path, monkeypatch):
+    source = tmp_path / "out-of-range.obj"
+    source.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="ascii")
+
+    class Mesh:
+        vertices = np.asarray([[1e8, 0, 0], [1, 0, 0], [0, 1, 0]])
+        faces = np.asarray([[0, 1, 2]])
+
+        @property
+        def triangles(self):
+            pytest.fail("coordinate range must be checked before triangle math")
+
+        @property
+        def area_faces(self):
+            pytest.fail("coordinate range must be checked before area math")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "trimesh",
+        SimpleNamespace(load=lambda *_args, **_kwargs: Mesh(), Trimesh=Mesh),
+    )
+
+    with pytest.raises(ScanError, match="COORDINATE_RANGE_LIMIT"):
         load_scan(source, "obj")
 
 
@@ -240,14 +351,50 @@ def test_binary_ply_rejects_non_finite_vertex_coordinates(tmp_path, value):
         load_scan(source, "ply")
 
 
-def test_binary_stl_rejects_non_finite_vertex_coordinates(tmp_path):
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_binary_stl_rejects_non_finite_vertex_coordinates(tmp_path, value):
     source = tmp_path / "non-finite.stl"
     triangle = struct.pack(
-        "<12fH", 0, 0, 1, float("nan"), 0, 0, 1, 0, 0, 0, 1, 0, 0
+        "<12fH", 0, 0, 1, value, 0, 0, 1, 0, 0, 0, 1, 0, 0
     )
     source.write_bytes(
         b"binary STL".ljust(80, b" ") + struct.pack("<I", 1) + triangle
     )
 
     with pytest.raises(ScanError, match="INVALID_TRIANGLES"):
+        load_scan(source, "stl")
+
+
+def test_ascii_stl_rejects_non_finite_vertex_before_mesh_parser(tmp_path, monkeypatch):
+    source = tmp_path / "non-finite.stl"
+    source.write_text(
+        "solid mesh\nfacet normal 0 0 1\nouter loop\n"
+        "vertex inf 0 0\nvertex 1 0 0\nvertex 0 1 0\n"
+        "endloop\nendfacet\nendsolid mesh\n",
+        encoding="ascii",
+    )
+
+    def parser_must_not_run(*_args, **_kwargs):
+        pytest.fail("non-finite STL must be rejected before mesh normal calculation")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "trimesh",
+        SimpleNamespace(load=parser_must_not_run, Trimesh=object),
+    )
+    with pytest.raises(ScanError, match="INVALID_VERTEX"):
+        load_scan(source, "stl")
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_ascii_stl_rejects_non_finite_vertex_coordinates(tmp_path, value):
+    source = tmp_path / "non-finite-ascii.stl"
+    source.write_text(
+        "solid mesh\nfacet normal 0 0 1\nouter loop\n"
+        f"vertex {value} 0 0\nvertex 1 0 0\nvertex 0 1 0\n"
+        "endloop\nendfacet\nendsolid mesh\n",
+        encoding="ascii",
+    )
+
+    with pytest.raises(ScanError):
         load_scan(source, "stl")

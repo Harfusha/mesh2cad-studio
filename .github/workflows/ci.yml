@@ -25,10 +25,18 @@ jobs:
           cache-dependency-glob: uv.lock
       - name: Verify uv version
         run: uv --version
-      - name: Install locked test environment with Torch CPU fallback
-        run: uv sync --locked --extra test --extra gpu
+      - name: Install locked test and quality environment with Torch CPU fallback
+        run: uv sync --locked --extra test --extra gpu --extra quality
       - name: Install Playwright Chromium
         run: uv run --locked playwright install chromium
+      - name: Check undefined Python names
+        run: uv run --locked ruff check . --output-format concise
+      - name: Check strict types in result contracts
+        run: uv run --locked mypy scan2cad_recovery/calibration.py scan2cad_recovery/contracts.py scan2cad_recovery/dxf_exporter.py scan2cad_recovery/job_objects.py scan2cad_recovery/mesh_quality_budget.py scan2cad_recovery/path_policy.py scan2cad_recovery/question_contracts.py scan2cad_recovery/result_quality.py scan2cad_recovery/scale_transfer.py scan2cad_recovery/step_canonicalizer.py scan2cad_recovery/feature_standardizer.py scan2cad_recovery/flange_geometry.py scan2cad_recovery/pipe_geometry.py scan2cad_recovery/auto_family_classifier.py scan2cad_recovery/design_intent_engine.py scan2cad_recovery/scanner_noise_model.py scan2cad_recovery/cmm_inspector.py scan2cad_recovery/nurbs_fitter.py scan2cad_recovery/step_pmi_exporter.py scan2cad_recovery/fast_cad_engine.py scan2cad_recovery/daemon_worker.py scan2cad_recovery/neural_family_classifier.py scan2cad_recovery/learned_denoiser.py scan2cad_recovery/llm_copilot.py scan2cad_recovery/neural_point_segmenter.py scan2cad_recovery/neural_sdf_completer.py scan2cad_recovery/visual_marking_inspector.py scan2cad_recovery/constraint_graph_solver.py scan2cad_recovery/dfm_analyzer.py scan2cad_recovery/feature_tree_exporter.py scan2cad_recovery/assembly_separator.py scan2cad_recovery/cam_toolpath_generator.py scan2cad_recovery/class_a_surfacing.py scan2cad_recovery/heatmap_generator.py scan2cad_recovery/unified_pipeline.py scan2cad_recovery/rust_geometry.py
+      - name: Audit locked Python dependencies
+        run: uv audit --locked --preview-features audit-command
+      - name: Build Python package smoke
+        run: uv build --out-dir "$env:RUNNER_TEMP/scan2cad-build"
       - name: Run non-browser Python suite with JUnit diagnostics
         run: uv run --locked pytest -q --no-testmon -m "not browser" --junitxml=reports/junit-non-browser.xml
       - name: Run browser Python suite with JUnit diagnostics
@@ -49,6 +57,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: Run frontend unit tests
+        run: node --test tests/test_studio_copy.cjs tests/test_error_copy.cjs tests/test_deviation_heatmap.cjs tests/test_viewer_unknown_regions.cjs
       - name: Check browser scripts
         run: |
           for f in web/*.js; do
@@ -63,6 +77,12 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Check Rust formatting
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-      - name: Cargo check
+        run: |
+          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+          cargo fmt --manifest-path crates/scan2cad-geometry-core/Cargo.toml --all -- --check
+      - name: Cargo clippy on geometry core
+        run: cargo clippy --manifest-path crates/scan2cad-geometry-core/Cargo.toml -- -D warnings
+      - name: Cargo test on geometry core
+        run: cargo test --manifest-path crates/scan2cad-geometry-core/Cargo.toml
+      - name: Cargo check on Tauri desktop
         run: cargo check --manifest-path src-tauri/Cargo.toml

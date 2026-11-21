@@ -6,7 +6,7 @@ mountability. All resulting checks remain UNKNOWN_DUE_TO_INCOMPLETE_SCAN.
 from __future__ import annotations
 import hashlib,json,math,os,subprocess,sys,tempfile
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from fastapi import Depends,HTTPException
 from pydantic import Field,field_validator,model_validator
 from .contracts import Strict
@@ -246,7 +246,7 @@ def install_routes(app,store,auth):
         with store.connect() as c:
             store.project(c,pid)
             rows=c.execute("SELECT * FROM artifacts WHERE project_id=? AND candidate_id LIKE 'design-%' ORDER BY created_at,id",(pid,)).fetchall()
-            found={}
+            found: dict[str, dict[str, Any]] = {}
             for row in rows:
                 item=found.setdefault(row['candidate_id'],{'design_id':row['candidate_id'],'artifacts':{}})
                 item['artifacts'][row['kind']]={'id':row['id'],'sha256':row['sha256'],

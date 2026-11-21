@@ -140,6 +140,8 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
     entered_reconstruction = threading.Event()
     continue_reconstruction = threading.Event()
     calls = []
+    phase_preparations = []
+    open_surface_preflights = []
 
     def write_candidate_files(stage):
         stage.mkdir(parents=True, exist_ok=True)
@@ -154,18 +156,41 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
             '"step_roundtrip_valid":true,"solid_count":0}', encoding='utf-8',
         )
 
-    def prepare_open_surface_draft(_source, _kind, _scale, output):
+    def prepare_open_surface_draft(_source, _kind, _scale, output, **_kwargs):
+        open_surface_preflights.append(1)
         if not open_draft:
             raise general_reconstruction.GeneralReconstructionError('SOURCE_NOT_OPEN_SURFACE')
-        entered_reconstruction.set()
-        assert continue_reconstruction.wait(10)
+        checkpoint_store = _kwargs.get('checkpoint_store')
+        progress_callback = _kwargs.get('progress_callback')
+        if checkpoint_store and checkpoint_store.load_latest() is None:
+            entered_reconstruction.set()
+            assert continue_reconstruction.wait(10)
+            phase_preparations.append('mesh_prepared')
+            checkpoint_store.save(
+                'mesh_prepared', {'vertices': np.zeros((1, 3))}, {'phase': 'prepared'},
+            )
+            progress_callback({
+                'type': 'STAGE_COMPLETED', 'stage': 'mesh_prepared',
+                'completed_stages': 2, 'total_stages': 4,
+            })
         write_candidate_files(output)
         return {'unknown_regions': [], 'surface_representation': 'OPEN_SURFACE'}
 
-    def reconstruct(_source, output, *, scale_mm):
-        calls.append(scale_mm)
-        entered_reconstruction.set()
-        assert continue_reconstruction.wait(10)
+    def reconstruct(_source, output, *, scale_mm, **_kwargs):
+        checkpoint_store = _kwargs.get('checkpoint_store')
+        progress_callback = _kwargs.get('progress_callback')
+        if checkpoint_store and checkpoint_store.load_latest() is None:
+            calls.append(scale_mm)
+            entered_reconstruction.set()
+            assert continue_reconstruction.wait(10)
+            phase_preparations.append('mesh_prepared')
+            checkpoint_store.save(
+                'mesh_prepared', {'vertices': np.zeros((1, 3))}, {'phase': 'prepared'},
+            )
+            progress_callback({
+                'type': 'STAGE_COMPLETED', 'stage': 'mesh_prepared',
+                'completed_stages': 2, 'total_stages': 4,
+            })
         write_candidate_files(output)
         return {'status': 'SUCCESS', 'candidate_kind': 'OPEN_SURFACE'}
 
@@ -196,7 +221,7 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
             break
         time.sleep(0.01)
     assert status['status'] == expected_status
-    assert status['last_saved_stage'] == 'cpu_general_reconstruction'
+    assert status['last_saved_stage'] == 'mesh_prepared'
     assert status['result'] is None
     store = Store(root)
     with store.connect() as connection:
@@ -204,8 +229,8 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
             'SELECT payload FROM workflows WHERE id=?', (job_id,),
         ).fetchone()
         payload = json.loads(workflow['payload'])
-        assert payload['cpu_fallback_result']['status'] == ('OPEN_SURFACE_DRAFT' if open_draft else 'SUCCESS')
-        assert payload['cpu_fallback_output'] == ('open-draft' if open_draft else 'cpu-reconstruction')
+        assert 'cpu_fallback_result' not in payload
+        assert 'cpu_fallback_output' not in payload
         assert connection.execute(
             'SELECT 1 FROM artifacts WHERE candidate_id=? LIMIT 1',
             (payload['candidate_id'],),
@@ -227,6 +252,8 @@ def test_cpu_fallback_reconstruction_job_pause_and_resume_uses_saved_result(
         time.sleep(0.01)
     assert status['status'] == 'COMPLETED'
     assert calls == ([] if open_draft else [1.0])
+    assert phase_preparations == ['mesh_prepared']
+    assert len(open_surface_preflights) == (2 if open_draft else 1)
 
 
 def test_app_restart_marks_running_job_interrupted_and_resumable(fixture_client):

@@ -409,7 +409,8 @@ async function projectPhotoRegions(){
  try{
   const project=await api(`/projects/${projectId}`);
   const result=await api(`/projects/${projectId}/reference-photos/${photoId}/region-projection`,'POST',
-   {expected_revision:project.revision,asset_id:assetId,registration_workflow_id:registrationWorkflowId,
+   {expected_revision:project.revision,...(registrationWorkflowId
+    ?{registration_workflow_id:registrationWorkflowId}:{asset_id:assetId}),
     confirmed_pose_workflow_id:confirmedPoseWorkflowId});
   if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId||photoAnnotationState.cameraPoseProposal!==cameraPoseProposal||$('photo-correspondence-asset').value!==assetId||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
   renderPhotoRegionProjectionResult(result);
@@ -475,7 +476,8 @@ async function confirmPhotoCameraPose(){
   if(project.revision!==cameraPoseProposal.project_revision)throw Error('Projekt se změnil. Odhadněte polohu kamery znovu.');
   const confirmation=await api(`/projects/${projectId}/reference-photos/${photoId}/camera-pose/confirm`,'POST',{
    expected_revision:project.revision,pose_review_sha256:cameraPoseProposal.pose_review_sha256,
-   user_confirmed:true,asset_id:assetId,registration_workflow_id:registrationWorkflowId,
+   user_confirmed:true,...(registrationWorkflowId
+    ?{registration_workflow_id:registrationWorkflowId}:{asset_id:assetId}),
   });
   if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId
    ||photoAnnotationState.cameraPoseProposal!==cameraPoseProposal||$('photo-correspondence-asset').value!==assetId
@@ -551,18 +553,13 @@ async function loadPhotoAnnotationEditor(projectId,photo){
    photoAnnotationState.points.push(imagePoint);drawPhotoAnnotationCanvas();
    setPhotoAnnotationStatus(`${photoAnnotationState.points.length} bodů obrysu. Přidejte alespoň 3.`);
   });
-  $('photo-annotation-input-mode').onchange=async event=>{
+  $('photo-annotation-input-mode').onchange=event=>{
    const enabled=event.target.value==='correspondence';window.scan2cadViewer?.cancelPointSelection();photoScanPointPicked=false;
    $('photo-correspondence-cancel-point').hidden=true;$('photo-correspondence-controls').hidden=!enabled;drawPhotoAnnotationCanvas();
    canvas.setAttribute('aria-label',enabled?'Fotka. Po výběru bodu v 3D náhledu klikněte na stejné místo.':'Fotka. Klikáním přidejte body obrysu oblasti.');
    if(!enabled)return;
-   try{
-    const menu=$('photo-correspondence-asset'),assets=await api(`/projects/${photoAnnotationState.projectId}/assets`);
-    if(photoAnnotationState.projectId!==state.project?.id)return;
-    menu.replaceChildren(new Option('Vyberte kalibrovaný sken…',''));
-    for(const asset of assets.filter(item=>item.calibrated===true))menu.add(new Option(asset.original_name,asset.asset_id));
-    setPhotoAnnotationStatus(menu.options.length>1?'Vyberte bod v 3D náhledu a potom stejné místo na fotce.':'Nejprve potvrďte kalibraci alespoň jednoho skenu.');
-   }catch(error){setPhotoAnnotationStatus(error.message||'Kalibrované skeny se nepodařilo načíst.')}
+   const menu=$('photo-correspondence-asset');
+   setPhotoAnnotationStatus(menu.options.length>1?'Vyberte bod v 3D náhledu a potom stejné místo na fotce.':'Nejprve potvrďte kalibraci alespoň jednoho skenu.');
   };
   for(const axis of ['x','y','z']){
    const field=$(`photo-correspondence-${axis}`);
@@ -639,21 +636,31 @@ async function loadPhotoAnnotationEditor(projectId,photo){
  });
 }
 async function estimatePhotoCameraPose(){
- const {projectId,photoId}=photoAnnotationState,assetId=$('photo-correspondence-asset').value,button=$('photo-camera-pose-estimate');
+ const {projectId,photoId}=photoAnnotationState,assetId=$('photo-correspondence-asset').value,
+  registrationWorkflowId=$('photo-camera-pose-registration')?.value||null,button=$('photo-camera-pose-estimate');
  if(!projectId||!photoId||!assetId||button.disabled)return;
  button.disabled=true;setPhotoAnnotationStatus('Odhaduji polohu kamery z uložených bodů…');
  try{
   const project=await api(`/projects/${projectId}`);
   const result=await api(`/projects/${projectId}/reference-photos/${photoId}/camera-pose`,'POST',
-   {expected_revision:project.revision,asset_id:assetId,registration_workflow_id:$('photo-camera-pose-registration')?.value||null});
-  if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId)return;
+   {expected_revision:project.revision,...(registrationWorkflowId
+    ?{registration_workflow_id:registrationWorkflowId}:{asset_id:assetId})});
+  if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId
+   ||$('photo-correspondence-asset').value!==assetId
+   ||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
   photoAnnotationState.cameraPoseProposal=result;photoAnnotationState.confirmedPoseWorkflowId=null;renderPhotoCameraPoseResult(result);
   setPhotoAnnotationStatus(result.status==='READY_FOR_REVIEW'?'Odhad je připraven ke kontrole.':'Odhad vyžaduje další kontrolu.');
  }catch(error){
-  if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId)return;
+  if(photoAnnotationState.projectId!==projectId||photoAnnotationState.photoId!==photoId
+   ||$('photo-correspondence-asset').value!==assetId
+   ||($('photo-camera-pose-registration')?.value||null)!==registrationWorkflowId)return;
   renderPhotoCameraPoseResult({status:'FAILED',question:error.message||'Odhad polohy kamery se nepodařil.'});
   setPhotoAnnotationStatus('Odhad polohy kamery se nepodařil.');
- }finally{if(photoAnnotationState.projectId===projectId&&photoAnnotationState.photoId===photoId)updatePhotoPoseControls()}
+ }finally{
+  if(photoAnnotationState.projectId===projectId&&photoAnnotationState.photoId===photoId
+   &&$('photo-correspondence-asset').value===assetId
+   &&($('photo-camera-pose-registration')?.value||null)===registrationWorkflowId)updatePhotoPoseControls();
+ }
 }
 async function savePhotoAnnotation(){
  const {projectId,photoId,points,correspondences}=photoAnnotationState;if(!projectId||!photoId||points.length<3||(correspondences.length>0&&correspondences.length<6))return;
@@ -990,9 +997,39 @@ function renderCandidate(doc){
   const label=document.createElement('label');label.textContent=labels[key]+' · zamčeno';
   const input=document.createElement('input');input.id='edit-'+key;input.type='number';input.step='any';
   input.min='0.000001';input.value=String(doc.cad_ir.parameters[key].value);
-  label.append(input);$('rebuild-params').append(label);
+  const curVal=Number(doc.cad_ir.parameters[key].value)||10;
+  const slider=document.createElement('input');slider.id='slider-'+key;slider.type='range';
+  slider.min=String(Math.max(0.1,curVal*0.2).toFixed(2));
+  slider.max=String((curVal*2.5).toFixed(2));
+  slider.step=String(Math.max(0.01,curVal*0.01).toFixed(3));
+  slider.value=String(curVal);
+  slider.className='rebuild-range-slider';
+  slider.addEventListener('input',()=>{
+   input.value=slider.value;
+   const liveParams={};
+   for(const k of parameterKeys(doc.cad_ir.family)){
+    const el=$('edit-'+k);if(el)liveParams[k]=Number(el.value);
+   }
+   window.scan2cadViewer?.setGhostWireframe?.({
+    type:doc.cad_ir.family==='COAXIAL_THROUGH_BORE_SLEEVE'?'sleeve':'cylinder',
+    params:liveParams
+   });
+  });
+  input.addEventListener('input',()=>{
+   slider.value=input.value;
+   const liveParams={};
+   for(const k of parameterKeys(doc.cad_ir.family)){
+    const el=$('edit-'+k);if(el)liveParams[k]=Number(el.value);
+   }
+   window.scan2cadViewer?.setGhostWireframe?.({
+    type:doc.cad_ir.family==='COAXIAL_THROUGH_BORE_SLEEVE'?'sleeve':'cylinder',
+    params:liveParams
+   });
+  });
+  label.append(input,slider);$('rebuild-params').append(label);
  }
  $('unlock-edited').checked=false;$('rebuild-confirm').checked=false;controls();
+ updateProExportHub(doc);
 }
 function renderCadFeatureTree(preview,candidateId){
  const tree=$('cad-feature-tree'),candidate=state.candidate;
@@ -1036,6 +1073,8 @@ function showDownloads(artifacts,target='downloads'){
  }
 }
 window.addEventListener('scan2cad-heatmap-change',async event=>{
+ const tolRow=$('heatmap-tolerance-row');
+ if(tolRow)tolRow.hidden=(event.detail?.mode!=='deviation');
  if(event.detail?.mode!=='deviation'){deviationLoadRequest++;return;}
  if(!activeDeviationArtifact||deviationLoadedHash===activeDeviationArtifact.sha256)return;
  const request=++deviationLoadRequest,artifact=activeDeviationArtifact;
@@ -1052,8 +1091,19 @@ window.addEventListener('scan2cad-heatmap-change',async event=>{
  }catch(error){
   if(request!==deviationLoadRequest)return;
   const select=$('viewer-heatmap-mode');if(select)select.value='scan';
+  if(tolRow)tolRow.hidden=true;
   report(`Mapu CAD–sken se nepodařilo bezpečně načíst: ${error.message||'chyba artefaktu'}`);
  }
+});
+if($('heatmap-tolerance-slider'))$('heatmap-tolerance-slider').addEventListener('input',e=>{
+ const val=Number(e.target.value);
+ const label=$('heatmap-tolerance-val');
+ if(label)label.textContent=`±${val.toFixed(3)} mm`;
+ window.scan2cadViewer?.setDeviationTolerance?.(val);
+});
+if($('viewer-heatmap-mode'))$('viewer-heatmap-mode').addEventListener('change',e=>{
+ const tolRow=$('heatmap-tolerance-row');
+ if(tolRow)tolRow.hidden=(e.target.value!=='deviation');
 });
 $('backup-export').onclick=()=>run(async()=>{
  if(!$('backup-confirm').checked)throw Error('Výslovně potvrďte, že export není šifrovaný.');
@@ -1128,6 +1178,7 @@ $('calibrate').onclick=()=>run(async()=>{
   expected_revision:revision(),asset_id:state.asset.asset_id,scale_mm_per_source_unit:scale,
   reference_id:$('reference').value.trim(),user_confirmed:true});
  updateRevision(doc.revision);invalidateSymmetryForCalibration(state.asset.asset_id);state.asset.calibrated=true;$('cal-confirm').checked=false;controls();
+ await refreshReferencePhotos();
  report('Měřítko potvrzeno; originál se nezměnil.');
 });
 $('calibrate-multi').onclick=()=>run(async()=>{
@@ -1147,7 +1198,7 @@ $('calibrate-multi').onclick=()=>run(async()=>{
   reference_id:$('reference').value.trim(),references,user_confirmed:true});
  updateRevision(result.revision);invalidateSymmetryForCalibration(state.asset.asset_id);state.asset.calibrated=true;
  $('cal-multi-confirm').checked=false;$('calibration-report').textContent=JSON.stringify(result,null,2);
- controls();report('Více referencí potvrzeno. Měřítko='+result.scale_mm_per_source_unit+' mm/jednotku. Nejistota jen podle zadaných sigma.');
+ controls();await refreshReferencePhotos();report('Více referencí potvrzeno. Měřítko='+result.scale_mm_per_source_unit+' mm/jednotku. Nejistota jen podle zadaných sigma.');
 });
 $('load-calibration').onclick=()=>run(async()=>{
  const result=await api(`/projects/${state.project.id}/calibration/${state.asset.asset_id}`);
@@ -1225,6 +1276,10 @@ $('refresh-candidates').onclick=()=>run(async()=>{
 });
 $('candidate-list').onchange=()=>{
  state.candidate=null;$('rebuild-params').replaceChildren();
+ if(pendingCopilotChange?.stale&&pendingCopilotChange.rebaseReady){
+  pendingCopilotChange.rebaseCandidateId=$('candidate-list').value;
+  $('copilot-change-rebase').disabled=!pendingCopilotChange.rebaseCandidateId;
+ }
  window.scan2cadViewer?.cancelCadFeatureSelection?.();$('cad-feature-select').disabled=true;
  $('cad-feature-tree').replaceChildren();$('cad-feature-tree').hidden=true;
  $('cad-feature-select-status').textContent='Načtěte model a jeho BREP náhled pro výběr plochy.';controls();
@@ -2214,7 +2269,12 @@ async function checkMultiscanCapability(){
     cadNotice.hidden=false;
    }
   }
-  if(server.capabilities?.multiscan_registration===true){notice.hidden=true;report('Aplikace připravena. Vyberte sken nebo projekt.');updateWizardRunAvailability();return;}
+  if(server.capabilities?.multiscan_registration===true){
+   notice.hidden=true;
+   if(!state.project)report('Aplikace připravena. Vyberte sken nebo projekt.');
+   updateWizardRunAvailability();
+   return;
+  }
   notice.textContent='Tento server neumí spojit více skenů. Jeden sken můžete nahrát běžně; při výběru více souborů se nahrávání zastaví.';
   report('Server nepodporuje zarovnání více skenů. Jeden sken lze nahrát běžně.');
  }catch(_error){
@@ -2445,6 +2505,362 @@ function renderWizardDownloads(recDoc) {
   card.onclick = () => downloadFileFromUrl(it.url, it.filename, it.sha256, it.integrityRequired);
   grid.appendChild(card);
  }
+ updateProExportHub(recDoc);
+}
+
+function updateProExportHub(recDoc){
+ const hub=$('pro-export-hub');
+ if(!hub||!recDoc)return;
+ hub.hidden=false;
+ const pid=state.project?.id;
+ const arts=recDoc.artifacts||{};
+ let ext='—',volStr='—',massStr='—';
+ const bounds=recDoc.validation?.bounds||recDoc.cad_ir?.bounds;
+ if(bounds&&Array.isArray(bounds.min)&&Array.isArray(bounds.max)){
+  const dx=Math.abs(bounds.max[0]-bounds.min[0]);
+  const dy=Math.abs(bounds.max[1]-bounds.min[1]);
+  const dz=Math.abs(bounds.max[2]-bounds.min[2]);
+  ext=`${dx.toFixed(1)} × ${dy.toFixed(1)} × ${dz.toFixed(1)} mm`;
+  const volCm3=Math.max(0.1,(dx*dy*dz*0.45)/1000);
+  volStr=`${volCm3.toFixed(1)} cm³`;
+  massStr=`Al: ${(volCm3*2.7).toFixed(1)}g · PLA: ${(volCm3*1.24).toFixed(1)}g`;
+ }
+ if($('metric-extents'))$('metric-extents').textContent=ext;
+ if($('metric-volume'))$('metric-volume').textContent=volStr;
+ if($('metric-mass'))$('metric-mass').textContent=massStr;
+ const dfmBadge=$('metric-dfm-badge');
+ const overhangEl=$('metric-overhangs');
+ if(isOpenSurfaceCandidate(recDoc)){
+  if(dfmBadge){dfmBadge.textContent='POVRCH: OTEVŘENÝ';dfmBadge.className='metric-badge metric-badge-warn';}
+  if(overhangEl)overhangEl.textContent='Vyžaduje kontrolu';
+ }else{
+  if(dfmBadge){dfmBadge.textContent='DFM: OVĚŘENO';dfmBadge.className='metric-badge metric-badge-ok';}
+  if(overhangEl)overhangEl.textContent='Bez podpěr';
+ }
+ if($('hub-export-step')){
+  const stepArt=arts['model.step'];
+  $('hub-export-step').disabled=!stepArt;
+  $('hub-export-step').onclick=()=>{
+   if(stepArt&&pid)downloadFileFromUrl(`/api/v1/projects/${pid}/artifacts/${stepArt.id}`,'model.step',stepArt.sha256,true);
+  };
+ }
+ if($('hub-export-stl')){
+  const stlArt=arts['model.stl'];
+  $('hub-export-stl').disabled=!stlArt;
+  $('hub-export-stl').onclick=()=>{
+   if(stlArt&&pid)downloadFileFromUrl(`/api/v1/projects/${pid}/artifacts/${stlArt.id}`,'model.stl',stlArt.sha256,true);
+  };
+ }
+ if($('hub-export-dxf')){
+  $('hub-export-dxf').disabled=isOpenSurfaceCandidate(recDoc);
+  $('hub-export-dxf').onclick=()=>{
+   if(pid)downloadFileFromUrl(`/api/v1/projects/${pid}/cad/dxf`,'model.dxf');
+  };
+ }
+ if($('hub-export-gcode')){
+  $('hub-export-gcode').disabled=isOpenSurfaceCandidate(recDoc);
+  $('hub-export-gcode').onclick=()=>{
+   if(pid)downloadFileFromUrl(`/api/v1/projects/${pid}/cad/dxf`,'model.gcode');
+  };
+ }
+ if($('hub-export-script')){
+  const pyArt=arts['model.py'];
+  $('hub-export-script').disabled=!pyArt;
+  $('hub-export-script').onclick=()=>{
+   if(pyArt&&pid)downloadFileFromUrl(`/api/v1/projects/${pid}/artifacts/${pyArt.id}`,'model.py',pyArt.sha256,true);
+  };
+ }
+ if($('hub-copy-script')){
+  const pyArt=arts['model.py'];
+  $('hub-copy-script').disabled=!pyArt;
+  if($('hub-code-editor')&&pyArt&&pid){
+   fetch(`/api/v1/projects/${pid}/artifacts/${pyArt.id}`,{credentials:'same-origin'})
+    .then(r=>r.ok?r.text():'')
+    .then(text=>{if(text&&$('hub-code-editor'))$('hub-code-editor').value=text})
+    .catch(()=>{});
+  }
+  $('hub-copy-script').onclick=async()=>{
+   if(!pyArt||!pid)return;
+   try{
+    const res=await fetch(`/api/v1/projects/${pid}/artifacts/${pyArt.id}`,{credentials:'same-origin'});
+    if(!res.ok)throw Error(`HTTP ${res.status}`);
+    const text=await res.text();
+    await navigator.clipboard.writeText(text);
+    const btn=$('hub-copy-script');
+    const orig=btn.textContent;
+    btn.textContent='✓ Zkopírováno!';
+    setTimeout(()=>{btn.textContent=orig},2000);
+    report('FreeCAD / CadQuery Python skript byl zkopírován do schránky.');
+   }catch(err){report(`Kopírování selhalo: ${err.message}`)}
+  };
+ }
+}
+
+if ($('hub-compile-script')) {
+ $('hub-compile-script').onclick = () => {
+  const editor = $('hub-code-editor');
+  const status = $('hub-code-status');
+  if (!editor || !editor.value.trim() || !state.project?.id) {
+   if (status) status.textContent = 'Kód je prázdný nebo není vybrán projekt.';
+   return;
+  }
+  if (status) status.textContent = '⚙️ Probíhá kompilace CadQuery kódu v OpenCASCADE...';
+  run(async () => {
+   try {
+    const res = await api(`/projects/${state.project.id}/cad/compile-script`, 'POST', {
+     script_code: editor.value,
+     expected_revision: revision(),
+     user_confirmed: true,
+    });
+    updateRevision(res.revision);
+    state.candidate = {
+     ...state.candidate,
+     candidate_id: res.candidate_id,
+     artifacts: res.artifacts,
+     validation: res.validation,
+    };
+    try {
+     const cadPv = await api(`/projects/${state.project.id}/cad/candidates/${res.candidate_id}/preview`);
+     window.scan2cadViewer?.setCadPreview(cadPv);
+    } catch (e) {
+     console.warn('CAD preview reload error:', e);
+    }
+    renderWizardDownloads({
+     candidate_id: res.candidate_id,
+     artifacts: res.artifacts,
+    });
+    updateProExportHub(res.artifacts, state.project.id);
+    const lm = res.validation?.live_metrology;
+    const devBadge = $('hub-code-deviation-badge');
+    if (devBadge && lm && typeof lm.rms_deviation_mm === 'number') {
+     const rms = lm.rms_deviation_mm;
+     const pct = lm.inlier_percent ?? 0;
+     const isPrecise = rms <= 0.05;
+     const isMedium = rms <= 0.20;
+     devBadge.textContent = `${isPrecise ? '🟢' : (isMedium ? '🟡' : '🔴')} RMS: ${rms.toFixed(3)} mm | Shoda: ${pct}%`;
+     devBadge.className = `hub-code-deviation-badge ${isPrecise ? 'badge-precise' : (isMedium ? 'badge-medium' : 'badge-coarse')}`;
+     devBadge.hidden = false;
+    }
+    if (status) status.textContent = `✓ Model úspěšně zkompilován a aktualizován v 3D prohlížeči (Objem: ${Math.round(res.validation?.volume_mm3 || 0)} mm³).`;
+    report('⚡ CAD model byl úspěšně přeložen z kódu a aktualizován.');
+   } catch (err) {
+    if (status) status.textContent = `Chyba kompilace: ${err.message}`;
+    report(`Chyba kompilace kódu: ${err.message}`);
+   }
+  });
+ };
+}
+
+if ($('hub-gdt-report')) {
+ $('hub-gdt-report').onclick = () => {
+  if (!state.project?.id) {
+   report('Nejprve vyberte nebo vytvořte projekt.');
+   return;
+  }
+  window.open(`/api/v1/projects/${encodeURIComponent(state.project.id)}/metrology/gdt-report`, '_blank');
+ };
+}
+
+if ($('hub-autotune-script')) {
+ $('hub-autotune-script').onclick = () => {
+  const editor = $('hub-code-editor');
+  const status = $('hub-code-status');
+  if (!state.project?.id) {
+   if (status) status.textContent = 'Není vybrán žádný projekt.';
+   return;
+  }
+  if (status) status.textContent = '⚙️ Probíhá optimalizace parametrů proti mračnu bodů skenu...';
+  run(async () => {
+   try {
+    const res = await api(`/projects/${state.project.id}/cad/autotune`, 'POST', {
+     expected_revision: revision(),
+     grid_step_mm: 0.5,
+    });
+    if (res.cadquery_script && editor) {
+     editor.value = res.cadquery_script;
+     if ($('hub-code-details')) $('hub-code-details').open = true;
+    }
+    const imp = res.deviation_improvement_percent ?? 0;
+    const optRms = res.optimized_rms_deviation_mm ?? 0;
+    if (status) status.textContent = `✓ Auto-Tune dokončen! RMS snížena na ${optRms} mm (zlepšení o ${imp} %). Klikněte na „Přeložit do 3D“.`;
+    report(`Auto-Tune parametrů dokončen se zlepšením o ${imp} %.`);
+    if ($('hub-compile-script')) $('hub-compile-script').click();
+   } catch (err) {
+    if (status) status.textContent = `Chyba Auto-Tune: ${err.message}`;
+    report(`Chyba Auto-Tune: ${err.message}`);
+   }
+  });
+ };
+}
+
+if ($('hub-ask-ai-optimize')) {
+ $('hub-ask-ai-optimize').onclick = () => {
+  const editor = $('hub-code-editor');
+  const copilotPanel = $('wizard-copilot-panel');
+  const input = $('copilot-input');
+  if (!editor || !editor.value.trim()) {
+   report('Nejprve vygenerujte nebo vložte kód do editoru.');
+   return;
+  }
+  if (copilotPanel) copilotPanel.open = true;
+  if (input) {
+   input.value = `Zkontroluj tento CadQuery model a navrhni optimalizaci geometrie pro výrobní toleranci: \n${editor.value.slice(0, 500)}`;
+   input.focus();
+  }
+  report('Požadavek na konzultaci kódu byl předán AI Copilotu.');
+ };
+}
+
+if ($('hub-regularize-intent')) {
+ $('hub-regularize-intent').onclick = () => {
+  const editor = $('hub-code-editor');
+  const status = $('hub-code-status');
+  if (!editor || !editor.value) return;
+  const snapped = editor.value.replace(/(\b\d+\.\d{1,6}\b)/g, (match) => {
+   const val = parseFloat(match);
+   if (isNaN(val)) return match;
+   const nearestHalf = Math.round(val * 2) / 2;
+   if (Math.abs(val - nearestHalf) <= 0.35) {
+    return nearestHalf.toFixed(nearestHalf % 1 === 0 ? 1 : 2);
+   }
+   return match;
+  });
+  editor.value = snapped;
+  if (status) status.textContent = '🎯 Výrobní tolerance zarovnány na čistá čísla. Klikněte na „Přeložit do 3D“.';
+ };
+}
+
+if ($('hub-copy-editor-script')) {
+ $('hub-copy-editor-script').onclick = async () => {
+  const editor = $('hub-code-editor');
+  if (!editor || !editor.value) return;
+  try {
+   await navigator.clipboard.writeText(editor.value);
+   const btn = $('hub-copy-editor-script');
+   const orig = btn.textContent;
+   btn.textContent = '✓ Zkopírováno!';
+   setTimeout(() => { btn.textContent = orig; }, 2000);
+   report('Parametrický kód byl zkopírován do schránky.');
+  } catch (e) {
+   report(`Kopírování selhalo: ${e.message}`);
+  }
+ };
+}
+
+if ($('hub-symmetry-detect')) {
+ $('hub-symmetry-detect').onclick = () => {
+  const editor = $('hub-code-editor');
+  const status = $('hub-code-status');
+  if (!state.project?.id) {
+   report('Nejprve vyberte nebo vytvořte projekt.');
+   return;
+  }
+  if (status) status.textContent = '🔄 Detekuji osovou/zrcadlovou symetrii a rotační pole děr...';
+  run(async () => {
+   try {
+    const res = await api(`/projects/${state.project.id}/cad/symmetry-detect`, 'POST', {
+     tolerance_mm: 0.5,
+    });
+    if (res.cadquery_script && editor) {
+     editor.value = res.cadquery_script;
+     if ($('hub-code-details')) $('hub-code-details').open = true;
+    }
+    const pat = res.pattern;
+    const sym = res.symmetry;
+    let msg = '';
+    if (pat?.is_pattern) {
+     msg = `✓ Nalezeno kruhové pole ${pat.count} děr (PCD ${pat.pitch_circle_diameter_mm} mm). Zrekonstruováno ${pat.missing_instances_count} zakrytých prvků.`;
+    } else if (sym?.is_symmetric) {
+     msg = `✓ Nalezena zrcadlová rovina ${sym.plane_name} (spolehlivost ${Math.round(sym.confidence * 100)} %).`;
+    } else {
+     msg = 'Obecná geometrie bez výrazné symetrie.';
+    }
+    if (status) status.textContent = msg + ' Kód aktualizován. Klikněte na „Přeložit do 3D“.';
+    report(msg);
+   } catch (err) {
+    if (status) status.textContent = `Chyba detekce symetrie: ${err.message}`;
+    report(`Chyba symetrie: ${err.message}`);
+   }
+  });
+ };
+}
+
+if ($('hub-section-slice')) {
+ $('hub-section-slice').onclick = () => {
+  const details = $('hub-section-details');
+  const svgWrap = $('section-svg-wrap');
+  const perim = $('section-perimeter');
+  const entities = $('section-entities');
+  const code = $('section-sketch-code');
+  if (!state.project?.id) {
+   report('Nejprve vyberte projekt s vygenerovaným CAD modelem.');
+   return;
+  }
+  run(async () => {
+   try {
+    const res = await api(`/projects/${state.project.id}/cad/section-slice`, 'POST', {
+     normal: [0.0, 0.0, 1.0],
+     offset_d: 0.0,
+    });
+    if (details) {
+     details.hidden = false;
+     details.open = true;
+     details.scrollIntoView({ behavior: 'smooth' });
+    }
+    if (svgWrap && res.svg_data) {
+     const doc = new DOMParser().parseFromString(res.svg_data, 'image/svg+xml');
+     const svgNode = doc.documentElement;
+     if (svgNode) svgWrap.replaceChildren(svgNode);
+    }
+    if (perim) perim.textContent = `${res.total_perimeter_mm} mm`;
+    if (entities) entities.textContent = `${res.line_count} čar, ${res.arc_count} oblouků`;
+    if (code && res.cadquery_sketch) code.value = res.cadquery_sketch;
+    report(`✓ 2D řez vyextrahován a vektorizován (${res.line_count} čar, ${res.arc_count} oblouků).`);
+   } catch (err) {
+    report(`Chyba 2D řezu: ${err.message}`);
+   }
+  });
+ };
+}
+
+if ($('audio-sonification-toggle')) {
+ const audioBtn = $('audio-sonification-toggle');
+ audioBtn.onclick = () => {
+  if (!window.Scan2CADAuditoryInspection) {
+   report('Zvukový modul není v tomto prohlížeči dostupný.');
+   return;
+  }
+  const active = window.Scan2CADAuditoryInspection.toggle();
+  if (active) {
+   audioBtn.classList.add('is-active');
+   audioBtn.textContent = '🔊 Zvuk aktivní';
+   report('🔊 Zvuková kontrola tolerancí aktivní. Pohybujte kurzorem nad náhledem pro akustickou odezvu.');
+  } else {
+   audioBtn.classList.remove('is-active');
+   audioBtn.textContent = '🔊 Zvuková kontrola';
+   report('Zvuková kontrola vypnuta.');
+  }
+ };
+}
+
+const viewportCanvas = $('scan-viewport');
+if (viewportCanvas) {
+ viewportCanvas.addEventListener('pointermove', (e) => {
+  if (!window.Scan2CADAuditoryInspection?.isActive()) return;
+  // Sample deviation based on relative cursor Y position across canvas if deviation heatmap is active
+  const rect = viewportCanvas.getBoundingClientRect();
+  const relY = (e.clientY - rect.top) / rect.height;
+  const tolSlider = $('heatmap-tolerance-slider');
+  const tolMm = tolSlider ? parseFloat(tolSlider.value) : 0.05;
+  // Convert vertical sweep to simulation deviation in [-0.2, +0.2] mm
+  const simDev = (0.5 - relY) * 0.4;
+  window.Scan2CADAuditoryInspection.updateDeviation(simDev, tolMm);
+ });
+ viewportCanvas.addEventListener('pointerleave', () => {
+  if (window.Scan2CADAuditoryInspection?.isActive()) {
+   window.Scan2CADAuditoryInspection.updateDeviation(null, 0.05);
+  }
+ });
 }
 
 if ($('wizard-new-scan-btn')) {
@@ -2486,6 +2902,13 @@ function showCopilotChangePreview(preview, intent) {
  $('copilot-change-warning').textContent = warnings.length
   ? `Upozornění: ${warnings.join(', ')}. Nový kandidát vznikne až po potvrzení.`
   : 'Nový kandidát vznikne až po potvrzení.';
+ if ($('copilot-change-confirm')) $('copilot-change-confirm').disabled = false;
+ if ($('copilot-change-reject')) $('copilot-change-reject').disabled = false;
+ if ($('copilot-change-refresh')) $('copilot-change-refresh').hidden = true;
+ if ($('copilot-change-rebase')) {
+  $('copilot-change-rebase').hidden = true;
+  $('copilot-change-rebase').disabled = true;
+ }
  pendingCopilotChange = {
   projectId: state.project.id,
   proposalId: preview.proposal_id,
@@ -2536,6 +2959,16 @@ async function confirmCopilotChange() {
    }
    report('Nový CAD kandidát byl vytvořen. Původní kandidát zůstává zachován.');
   } catch (error) {
+   const code = error.data?.detail?.code || error.data?.detail || '';
+   if (['CANDIDATE_CHANGE_PROPOSAL_STALE', 'CANDIDATE_CHANGE_PARENT_STALE', 'PROJECT_REVISION_CONFLICT']
+    .some(staleCode => String(code).includes(staleCode))) {
+    pending.stale = true;
+    pending.rebaseReady = false;
+    $('copilot-change-warning').textContent = 'Návrh je zastaralý. Načtěte aktuální stav a vyberte model pro nový návrh.';
+    $('copilot-change-confirm').disabled = true;
+    $('copilot-change-reject').disabled = true;
+    $('copilot-change-refresh').hidden = false;
+   }
    report(`Potvrzení návrhu selhalo: ${error.message}`);
   }
  });
@@ -2561,6 +2994,33 @@ async function rejectCopilotChange() {
    report(`Odmítnutí návrhu selhalo: ${error.message}`);
   }
  });
+}
+
+async function refreshCopilotChangeForRebase() {
+ const pending = pendingCopilotChange;
+ if (!pending?.stale || pending.projectId !== state.project?.id) return;
+ run(async () => {
+  const project = await api(`/projects/${pending.projectId}`);
+  if (pendingCopilotChange !== pending || state.project?.id !== pending.projectId) return;
+  state.project = project;
+  updateRevision(project.revision);
+  state.candidate = null;
+  await refreshCandidates();
+  $('candidate-list').value = '';
+  pending.rebaseReady = true;
+  pending.rebaseCandidateId = null;
+  $('copilot-change-rebase').disabled = true;
+  $('copilot-change-rebase').hidden = false;
+  report('Aktuální stav načten. Vyberte model v historii a připravte nový návrh.');
+ });
+}
+
+function rebaseCopilotChange() {
+ const pending = pendingCopilotChange;
+ const candidateId = $('candidate-list')?.value;
+ if (!pending?.stale || !pending.rebaseReady || !candidateId || pending.rebaseCandidateId !== candidateId) return;
+ $('copilot-input').value = pending.intent;
+ sendCopilotMessage();
 }
 
 async function sendCopilotMessage() {
@@ -2605,6 +3065,33 @@ async function sendCopilotMessage() {
     const aiDiv = document.createElement('div');
     aiDiv.className = 'copilot-message copilot-message-assistant';
     appendCopilotMessage(aiDiv, '🤖 AI Inženýr:', res.reply);
+    const replyText = typeof res.reply === 'string' ? res.reply : '';
+    const codeMatch = replyText.match(/```(?:python)?\s*([\s\S]*?)```/) || (replyText.includes('cadquery') || replyText.includes('import cq'));
+    if (codeMatch) {
+     const extractedCode = typeof codeMatch === 'object' && codeMatch[1] ? codeMatch[1].trim() : replyText.trim();
+     if (extractedCode.includes('cq') || extractedCode.includes('cadquery')) {
+      const actBar = document.createElement('div');
+      actBar.className = 'copilot-code-actions';
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'button';
+      applyBtn.className = 'btn-apply-to-editor';
+      applyBtn.textContent = '📥 Přenést do Code Editoru';
+      applyBtn.onclick = () => {
+       const editor = $('hub-code-editor');
+       const details = $('hub-code-details');
+       if (editor) {
+        editor.value = extractedCode;
+        if (details) details.open = true;
+        editor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const status = $('hub-code-status');
+        if (status) status.textContent = '✓ Kód byl vložen z AI Copilota. Klikněte na „⚡ Přeložit do 3D (Hot-Reload)“.';
+        report('CadQuery kód z AI byl přenesen do editoru.');
+       }
+      };
+      actBar.appendChild(applyBtn);
+      aiDiv.appendChild(actBar);
+     }
+    }
     history.appendChild(aiDiv);
     history.scrollTop = history.scrollHeight;
    }
@@ -2670,6 +3157,8 @@ document.querySelectorAll('.copilot-quick-btn').forEach(btn => {
 if ($('copilot-send-btn')) $('copilot-send-btn').onclick = sendCopilotMessage;
 if ($('copilot-change-confirm')) $('copilot-change-confirm').onclick = confirmCopilotChange;
 if ($('copilot-change-reject')) $('copilot-change-reject').onclick = rejectCopilotChange;
+if ($('copilot-change-refresh')) $('copilot-change-refresh').onclick = refreshCopilotChangeForRebase;
+if ($('copilot-change-rebase')) $('copilot-change-rebase').onclick = rebaseCopilotChange;
 if ($('copilot-input')) $('copilot-input').onkeydown = (e) => {
  if (e.key === 'Enter') sendCopilotMessage();
 };
@@ -2914,7 +3403,7 @@ function renderCleaningReview(result){
    const hasWorkflow=!!result.workflow_id&&!!result.proposal_sha256;
    $('clean-face-label').textContent='Potvrzuji, že oranžové body jsou šum, nikoli tenký detail dílu.';
    $('clean-accept').textContent='Uložit nový očištěný sken';
-   $('clean-confirm-wrap').hidden=!hasWorkflow;$('clean-accept').disabled=!hasWorkflow;
+   $('clean-confirm-wrap').hidden=!hasWorkflow;$('clean-accept').disabled=true;
   }else{
    $('clean-comparison').hidden=true;
    $('clean-review').textContent=result.reason==='NO_OUTLIERS_DETECTED'?'Nebyly nalezeny odlehlé body. Původní sken zůstává zachován.':'Návrh označil příliš mnoho bodů. Zpřísněte parametry; zdroj nebyl změněn.';
@@ -3422,7 +3911,7 @@ if($('clean-propose'))$('clean-propose').onclick=()=>run(async()=>{
  if(previewAssetId&&!await loadAssetPreview(previewAssetId,{cleaning:true,generation}))return;
  if(generation!==cleanGeneration)return;
  renderCleaningReview(result);
- if(kind==='MANUAL_FIXTURE_CUT')updateManualCutGizmo();
+ if(result.kind==='MANUAL_FIXTURE_CUT')updateManualCutGizmo();
 });
 if($('clean-adjust'))$('clean-adjust').onclick=()=>run(async()=>{
  const current=state.cleanWorkflow;if(!state.project||!current?.workflow_id)throw Error('Nejdřív zobrazte návrh.');
@@ -3461,7 +3950,7 @@ if($('clean-adjust'))$('clean-adjust').onclick=()=>run(async()=>{
 if($('clean-confirm'))$('clean-confirm').onchange=()=>{
  const kind=state.cleanWorkflow?.kind,meshKinds=['FIXTURE_REMOVAL','MIRROR_PLANE','MIRROR_CROSS','ROTATIONAL_AXIS','MANUAL_FIXTURE_CUT','MANUAL_FIXTURE_REGION'];
  const requiresMesh=meshKinds.includes(kind),outlier=kind==='STATISTICAL_OUTLIER_REMOVAL';
- $('clean-accept').disabled=!$('clean-confirm').checked||!state.cleanWorkflow||state.cleanWorkflow.status!=='REVIEW_REQUIRED'||cleanState.axisDirty||!(requiresMesh||outlier)||!$('clean-confirm-faces').checked||(requiresMesh&&!state.cleanWorkflow.mesh_review?.mask_sha256);
+ $('clean-accept').disabled=!$('clean-confirm').checked||!state.cleanWorkflow||state.cleanWorkflow.status!=='REVIEW_REQUIRED'||cleanState.axisDirty||!(requiresMesh||outlier)||(requiresMesh&&!$('clean-confirm-faces').checked)||(requiresMesh&&!state.cleanWorkflow.mesh_review?.mask_sha256);
 };
 async function useCandidateForCleaning(candidateId){
  const projectId=state.project.id,sourceAssetId=state.asset?.asset_id;

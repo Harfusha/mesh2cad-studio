@@ -212,3 +212,44 @@ def test_reduction_refuses_changed_open_boundaries(monkeypatch):
     monkeypatch.setattr(reconstruction, 'reduce_triangle_mesh', altered)
     with pytest.raises(ValueError, match='BOUNDARY_GEOMETRY_CHANGED'):
         prepare_reviewed_mesh(source.vertices, source.faces, max_faces=len(source.faces)-1)
+
+
+def test_reduction_refuses_closing_a_narrow_gap_on_a_long_part(monkeypatch):
+    import scan2cad_recovery.general_reconstruction as reconstruction
+
+    left = trimesh.creation.box(extents=[100., 1., 1.])
+    right = trimesh.creation.box(extents=[100., 1., 1.])
+    right.apply_translation([100.2, 0., 0.])
+    source = trimesh.util.concatenate((left, right))
+    split = len(left.vertices)
+
+    def close_gap(vertices, faces, max_faces):
+        result = vertices.copy()
+        result[split:, 0] -= 0.2
+        return result, faces.copy()
+
+    monkeypatch.setattr(reconstruction, 'reduce_triangle_mesh', close_gap)
+    with pytest.raises(ValueError, match='SIMPLIFICATION_DEVIATION_TOO_HIGH'):
+        prepare_reviewed_mesh(
+            source.vertices, source.faces, max_faces=len(source.faces) - 1,
+            prefer_gpu_cluster=False,
+        )
+
+
+def test_reduction_keeps_an_unchanged_narrow_gap_on_a_long_part(monkeypatch):
+    import scan2cad_recovery.general_reconstruction as reconstruction
+
+    left = trimesh.creation.box(extents=[100., 1., 1.])
+    right = trimesh.creation.box(extents=[100., 1., 1.])
+    right.apply_translation([100.2, 0., 0.])
+    source = trimesh.util.concatenate((left, right))
+
+    def unchanged(vertices, faces, max_faces):
+        return vertices.copy(), faces.copy()
+
+    monkeypatch.setattr(reconstruction, 'reduce_triangle_mesh', unchanged)
+    result = prepare_reviewed_mesh(
+        source.vertices, source.faces, max_faces=len(source.faces) - 1,
+        prefer_gpu_cluster=False,
+    )
+    assert result['deviation']['max_mm'] < 1e-9

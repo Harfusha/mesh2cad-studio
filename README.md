@@ -33,13 +33,23 @@ uv sync --locked --extra gpu
 
 ---
 
-## Prvních pět kroků pro uživatele
+## První model ve třech krocích
 
-1. **Nahrání skenu:** Vyberte soubor `.ply`, `.stl` nebo `.obj`. Podporovány jsou i velké skeny (do 500k+ bodů/trojúhelníků).
-2. **Potvrzení měřítka:** Zadejte fyzicky ověřené měřítko (např. 1 mm na jednotku) nebo referenční rozměr. Scan2CAD měřítko neuhaduje.
-3. **Příprava a čištění:** Prohlédněte díl ve 3D zobrazení. V případě potřeby odstraňte držák či podložku nástrojem pro řez rovinou se zachováním tenkých stěn a otvorů.
-4. **Rekonstrukce:** Aplikace automaticky detekuje konstrukční prvky (rovinné plochy, válcové otvory, B-spline profily).
-5. **Export CAD modelu:** Stáhněte hotový model ve formátu `model.step` (ISO 10303-21 AP242/AP214), výrobní výkres `model.dxf` nebo šifrovanou zálohu `.s2cbak`.
+1. **Nahrajte sken a potvrďte měřítko.** Vyberte `.ply`, `.stl` nebo `.obj`. Zadejte fyzicky ověřený rozměr; měřítko se neodhaduje.
+2. **Zkontrolujte pokrytí a nejistotu.** Prohlédněte model ve 3D. Volitelné čištění nejdřív zobrazí vratný návrh; skryté plochy zůstávají neznámé.
+3. **Vytvořte a zkontrolujte kandidáta.** Před exportem ověřte jeho stav a omezení. STEP může být otevřený povrch nebo tessellovaný model, ne vždy editovatelný solid.
+
+### Vizuální ukázka rozhraní (Studio UI)
+
+| 3D Viewer a offline CAD workflow | Parametrická historie a správa kandidátů |
+|---|---|
+| ![Studio Offline CAD](evidence/gui_offline_chromium.png) | ![Parametric Rebuild History](evidence/gui_rebuild_history_chromium.png) |
+
+| Rekonstrukce válcové součásti | Záloha a obnova pracovního prostoru |
+|---|---|
+| ![Sleeve Reconstruction](evidence/sleeve_stage6/gui_sleeve_chromium.png) | ![Workspace Backup & Recovery](evidence/gui_backup_stage4_chromium.png) |
+
+
 
 ---
 
@@ -123,6 +133,10 @@ Dostupné nástroje:
 
 ## Dokumentace a odkazy
 
+- [Příručka pro začátečníky (Beginner Guide)](docs/BEGINNER_GUIDE.md)
+- [Příručka pro pokročilé a experty (Expert Guide)](docs/EXPERT_GUIDE.md)
+- [Průvodce čistou instalací Windows 11](docs/WINDOWS_CLEAN_INSTALL_GUIDE.md)
+- [Řešení potíží a FAQ](docs/TROUBLESHOOTING_AND_FAQ.md)
 - [Dokumentace licenční shody](docs/LICENSE_INVENTORY.md)
 - [Manifest závislostí projektu](docs/DEPENDENCY_MANIFEST.json)
 - [Technická specifikace a release brána](docs/SCAN2CAD_PRODUCT_SPEC.md)

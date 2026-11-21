@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 
@@ -172,7 +173,7 @@ def group_coplanar_triangle_patches(
     edge_order = np.argsort(edge_labels, kind="stable")
     ordered_edges = candidate_pairs[edge_order]
     ordered_edge_labels = edge_labels[edge_order]
-    patches = []
+    patches: list[dict[str, Any]] = []
     split_budget = MAX_PLANAR_PATCH_CANDIDATES
 
     def emit_or_split(face_indices: np.ndarray, edges: np.ndarray, depth: int = 0) -> None:

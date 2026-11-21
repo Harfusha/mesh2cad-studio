@@ -1,0 +1,153 @@
+"""Unit tests for native Rust geometry accelerator bridge (§38)."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from scan2cad_recovery.rust_geometry import (
+    batch_nearest_deviations_fast,
+    compute_bounding_box_fast,
+    compute_plane_deviations_fast,
+    fit_cylinder_ransac_fast,
+    fit_sphere_ransac_fast,
+    is_rust_available,
+    plane_ransac_fast,
+    rust_version,
+    voxel_downsample_fast,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def test_rust_version_and_availability() -> None:
+    available = is_rust_available()
+    assert available is True
+    ver = rust_version()
+    assert "Rust" in ver
+    assert "Scan2CAD Native Geometry Core" in ver
+
+
+def test_bounding_box_fast() -> None:
+    pts = np.array([
+        [0.0, 0.0, 0.0],
+        [10.0, 20.0, 30.0],
+        [-5.0, 5.0, 15.0],
+    ], dtype=np.float64)
+
+    res = compute_bounding_box_fast(pts)
+    assert res["engine"] == "rust"
+    assert res["min"] == [-5.0, 0.0, 0.0]
+    assert res["max"] == [10.0, 20.0, 30.0]
+    assert res["extents"] == [15.0, 20.0, 30.0]
+    assert res["center"] == [2.5, 10.0, 15.0]
+
+
+def test_voxel_downsample_fast() -> None:
+    # Grid of points with small perturbations
+    pts = np.array([
+        [1.0, 1.0, 1.0],
+        [1.1, 1.1, 1.1],
+        [10.0, 10.0, 10.0],
+        [10.05, 10.05, 10.05],
+        [50.0, 50.0, 50.0],
+    ], dtype=np.float64)
+
+    down = voxel_downsample_fast(pts, voxel_size=2.0)
+    assert len(down) == 3  # 3 distinct voxel clusters
+
+
+def test_plane_ransac_fast() -> None:
+    # Flat horizontal plane points at z = 5.0 with small noise
+    rng = np.random.default_rng(42)
+    x = rng.uniform(-10, 10, 50)
+    y = rng.uniform(-10, 10, 50)
+    z = np.full_like(x, 5.0)
+
+    # Add 5 outliers
+    pts = np.column_stack([x, y, z])
+    outliers = np.array([[0, 0, 100.0], [5, 5, 200.0]])
+    all_pts = np.vstack([pts, outliers])
+
+    normal, d, inliers = plane_ransac_fast(all_pts, distance_threshold=0.1, max_iterations=50)
+    assert inliers >= 50
+    assert abs(abs(normal[2]) - 1.0) < 1e-3
+
+
+def test_fallback_parity(monkeypatch: pytest.MonkeyPatch) -> None:
+    pts = np.array([[0.0, 1.0, 2.0], [10.0, 20.0, 30.0]], dtype=np.float64)
+
+    # Disable Rust lib to force fallback
+    monkeypatch.setattr("scan2cad_recovery.rust_geometry._RUST_LIB", None)
+    monkeypatch.setattr("scan2cad_recovery.rust_geometry._find_rust_library", lambda: None)
+
+    assert is_rust_available() is False
+    res = compute_bounding_box_fast(pts)
+    assert res["engine"] == "numpy"
+    assert res["min"] == [0.0, 1.0, 2.0]
+    assert res["max"] == [10.0, 20.0, 30.0]
+
+
+def test_cylinder_ransac_fast() -> None:
+    pts_list = []
+    for z in [0.0, 5.0, 10.0, 15.0]:
+        for deg in [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0]:
+            rad = np.radians(deg)
+            pts_list.append([6.0 * np.cos(rad), 6.0 * np.sin(rad), z])
+    pts = np.array(pts_list, dtype=np.float64)
+
+    cyl = fit_cylinder_ransac_fast(pts, distance_threshold=0.1, max_iterations=50)
+    assert cyl is not None
+    assert abs(cyl["radius"] - 6.0) < 0.2
+    assert abs(abs(cyl["axis"][2]) - 1.0) < 0.2
+    assert cyl["inlier_count"] >= 30
+
+
+def test_plane_deviations_fast() -> None:
+    pts = np.array([
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 2.5],
+        [0.0, 0.0, -1.5],
+    ], dtype=np.float64)
+
+    devs, stats = compute_plane_deviations_fast(pts, np.array([0.0, 0.0, 1.0]), 0.0)
+    assert np.allclose(devs, [0.0, 2.5, -1.5])
+    assert stats["min"] == -1.5
+    assert stats["max"] == 2.5
+
+
+def test_sphere_ransac_fast() -> None:
+    pts_list = []
+    center = np.array([5.0, -2.0, 3.0])
+    r = 8.0
+    for deg_lat in [-60.0, -30.0, 0.0, 30.0, 60.0]:
+        for deg_lon in [0.0, 60.0, 120.0, 180.0, 240.0, 300.0]:
+            lat = np.radians(deg_lat)
+            lon = np.radians(deg_lon)
+            d = np.array([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
+            pts_list.append(center + r * d)
+    pts = np.array(pts_list, dtype=np.float64)
+
+    sphere = fit_sphere_ransac_fast(pts, distance_threshold=0.1, max_iterations=50)
+    assert sphere is not None
+    assert abs(sphere["radius"] - 8.0) < 0.2
+    assert np.allclose(sphere["center"], center, atol=0.2)
+    assert sphere["inlier_count"] >= 25
+
+
+def test_batch_nearest_deviations_fast() -> None:
+    ref_pts = np.array([
+        [0.0, 0.0, 0.0],
+        [10.0, 0.0, 0.0],
+        [0.0, 10.0, 0.0],
+    ], dtype=np.float64)
+    query_pts = np.array([
+        [0.0, 0.0, 1.0],
+        [10.0, 2.0, 0.0],
+    ], dtype=np.float64)
+
+    dists, summary = batch_nearest_deviations_fast(query_pts, ref_pts, tolerance=1.5)
+    assert np.allclose(dists, [1.0, 2.0], atol=1e-4)
+    assert abs(summary["min_deviation_mm"] - 1.0) < 1e-4
+    assert abs(summary["max_deviation_mm"] - 2.0) < 1e-4
+    assert summary["inlier_count"] == 1
+    assert summary["inlier_percent"] == 50.0

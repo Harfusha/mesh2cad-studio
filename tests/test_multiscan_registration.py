@@ -41,10 +41,67 @@ def test_independent_partial_scan_recovers_rigid_pose_without_scale_change():
     assert proposal["overlap_fraction"] >= 0.5
 
 
+@pytest.mark.gpu
+def test_pairwise_registration_cpu_cuda_pose_parity(monkeypatch):
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    import scan2cad_recovery.multiscan_registration as registration
+
+    original_sampler = registration._voxel_grid_representatives
+    sampled_backends = []
+
+    def sample_cpu(points, minimum, diagonal, cells_per_axis, **_kwargs):
+        sampled, backend = original_sampler(
+            points, minimum, diagonal, cells_per_axis, prefer_gpu=False,
+        )
+        sampled_backends.append(backend)
+        return sampled, backend
+
+    cloud = _asymmetric_cloud(count=6000)
+    reference = np.tile(cloud, (42, 1))
+    expected_rotation = _rotation()
+    expected_translation = np.array([34.0, -17.0, 8.5])
+    observed = np.tile(cloud[300:5900], (46, 1))
+    moving = (observed - expected_translation) @ expected_rotation
+
+    monkeypatch.setattr(registration, "_voxel_grid_representatives", sample_cpu)
+    cpu = registration.propose_pairwise_alignment(reference, moving)
+    assert sampled_backends == ["cpu", "cpu"]
+
+    sampled_backends.clear()
+
+    def sample_cuda(points, minimum, diagonal, cells_per_axis, **_kwargs):
+        sampled, backend = original_sampler(
+            points, minimum, diagonal, cells_per_axis, prefer_gpu=True, min_gpu_points=0,
+        )
+        sampled_backends.append(backend)
+        return sampled, backend
+
+    monkeypatch.setattr(registration, "_voxel_grid_representatives", sample_cuda)
+    cuda = registration.propose_pairwise_alignment(reference, moving)
+
+    assert sampled_backends == ["cuda", "cuda"]
+    assert cpu["status"] == cuda["status"] == "ALIGNED"
+    np.testing.assert_allclose(cuda["matrix"], cpu["matrix"], atol=1e-6)
+    assert cuda["scale_applied"] is cpu["scale_applied"] is False
+
+
 def test_scale_conflict_is_not_absorbed_by_similarity_registration():
     cloud = _asymmetric_cloud(count=600)
     proposal = propose_pairwise_alignment(cloud, cloud * 1.08)
     assert proposal["status"] != "ALIGNED"
+    assert proposal["reason"] in {
+        "LOW_OVERLAP", "SCALE_CONFLICT", "ALIGNMENT_RESIDUAL_HIGH", "AMBIGUOUS_ALIGNMENT"
+    }
+
+
+def test_one_percent_scale_conflict_is_not_absorbed_by_similarity_registration():
+    cloud = _asymmetric_cloud(count=600)
+    proposal = propose_pairwise_alignment(cloud, cloud * 1.01)
+
+    assert proposal["status"] != "ALIGNED"
+    assert proposal["scale_applied"] is False
     assert proposal["reason"] in {
         "LOW_OVERLAP", "SCALE_CONFLICT", "ALIGNMENT_RESIDUAL_HIGH", "AMBIGUOUS_ALIGNMENT"
     }
@@ -78,6 +135,22 @@ def test_repetitive_spherical_geometry_is_not_given_a_confident_pose():
     proposal = propose_pairwise_alignment(reference, moving)
     assert proposal["status"] == "NEEDS_REVIEW"
     assert proposal["reason"] == "AMBIGUOUS_ALIGNMENT"
+
+
+def test_rotationally_symmetric_cylinder_is_not_given_a_confident_pose():
+    theta, height = np.meshgrid(np.linspace(0.0, 2.0 * np.pi, 32, endpoint=False),
+                                np.linspace(-20.0, 20.0, 25))
+    reference = np.column_stack((5.0 * np.cos(theta.ravel()),
+                                 5.0 * np.sin(theta.ravel()), height.ravel()))
+    moving = reference @ _rotation()
+
+    proposal = propose_pairwise_alignment(reference, moving)
+
+    assert proposal["status"] == "NEEDS_REVIEW"
+    assert proposal["reason"] == "AMBIGUOUS_ALIGNMENT"
+    assert proposal["matrix"] is None
+    assert proposal["overlap_fraction"] == pytest.approx(1.0)
+    assert proposal["competing_transforms"] == 2
 
 
 def test_registration_sampling_keeps_similarly_sized_sparse_view_regions():
