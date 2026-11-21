@@ -6,6 +6,8 @@ on:
       - "scan2cad_recovery/quest_*.py"
       - "scripts/verify_pcvr_geometry.py"
       - "tests/test_quest_geometry.py"
+      - "tests/test_quest_fusion.py"
+      - "tests/test_pcvr_static_contracts.py"
       - ".github/workflows/pcvr-geometry.yml"
   push:
     branches:
@@ -13,6 +15,8 @@ on:
     paths:
       - "scan2cad_recovery/quest_*.py"
       - "scripts/verify_pcvr_geometry.py"
+      - "tests/test_quest_fusion.py"
+      - "tests/test_pcvr_static_contracts.py"
       - ".github/workflows/pcvr-geometry.yml"
 
 permissions:
@@ -35,7 +39,8 @@ jobs:
           python -m pip install --disable-pip-version-check \
             "numpy==1.26.4" \
             "Pillow==11.3.0" \
-            "opencv-contrib-python-headless==4.11.0.86"
+            "opencv-contrib-python-headless==4.11.0.86" \
+            "pytest==8.4.2"
       - name: Compile production Quest geometry modules
         run: |
           python -m compileall -q \
@@ -48,3 +53,5 @@ jobs:
             scan2cad_recovery/quest_live.py
       - name: Run actual module synthetic stereo and fiducial smoke
         run: python scripts/verify_pcvr_geometry.py
+      - name: Test cumulative voxel fusion and Unity wiring contracts
+        run: python -m pytest -q tests/test_quest_fusion.py tests/test_pcvr_static_contracts.py
