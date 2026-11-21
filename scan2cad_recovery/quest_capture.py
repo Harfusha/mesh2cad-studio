@@ -197,7 +197,8 @@ def next_view(manifest: dict) -> dict:
     }
 
 
-def import_capture_bundle(store, project_id: str, expected_revision: int, path: Path) -> dict:
+def import_capture_bundle(store, project_id: str, expected_revision: int, path: Path, *,
+                          observed_points_unity_mm: list[float] | None = None) -> dict:
     manifest, frames = inspect_bundle(path)
     with store.transaction() as c:
         store.check(c, project_id, expected_revision)
@@ -234,6 +235,27 @@ def import_capture_bundle(store, project_id: str, expected_revision: int, path: 
                     prior[digest] = photo_id
                     added.append(photo_id)
                 linked.append({"photo_id": photo_id, **frame})
+            provisional_artifact = None
+            if observed_points_unity_mm and cal is not None:
+                from .quest_observations import provisional_ply
+                data, count = provisional_ply(observed_points_unity_mm)
+                quest_id = ident("quest")
+                artifact_id = ident("artifact")
+                relative = f"quest/{quest_id}/observed_points.ply"
+                digest = store.publish(project_id, relative, data)
+                published.append(relative)
+                c.execute(
+                    "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) "
+                    "VALUES(?,?,?,?,?,?,?)",
+                    (artifact_id, project_id, quest_id, "QUEST_REVIEW_ONLY_OBSERVATIONS",
+                     relative, digest, utc()),
+                )
+                provisional_artifact = {
+                    "artifact_id": artifact_id, "sha256": digest,
+                    "point_count": count, "source": "UNVERIFIED_STEREO",
+                    "status": "REVIEW_ONLY",
+                    "url": f"/api/v1/projects/{project_id}/artifacts/{artifact_id}",
+                }
             revision = store.bump(c, project_id, expected_revision)
             payload = {
                 "schema": SCHEMA, "scan_asset_id": asset["id"], "scan_sha256": asset["sha256"],
@@ -243,6 +265,7 @@ def import_capture_bundle(store, project_id: str, expected_revision: int, path: 
                 "pose_status": "REVIEW_REQUIRED",
                 "geometry_changed": False, "camera_frames": linked,
                 "next_view": next_view(manifest),
+                "provisional_observations": provisional_artifact,
             }
             c.execute(
                 "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
@@ -264,6 +287,7 @@ def import_capture_bundle(store, project_id: str, expected_revision: int, path: 
         "new_photo_count": len(added), "scan_asset_id": asset["id"],
         "scale_calibrated": cal is not None,
         "next_view": payload["next_view"],
+        "provisional_observations": provisional_artifact,
         "geometry_changed": False, "cad_export_allowed": False,
     }
 
@@ -278,6 +302,15 @@ def get_capture(store, project_id: str, workflow_id: str) -> dict:
         if asset["sha256"] != result["scan_sha256"]:
             raise Conflict("QUEST_SOURCE_SCAN_CHANGED")
         store.verify_checked(project_id, asset["relative_path"], asset["sha256"])
+        if result.get("provisional_observations"):
+            observed = result["provisional_observations"]
+            artifact = c.execute(
+                "SELECT sha256,relative_path FROM artifacts WHERE project_id=? AND id=?",
+                (project_id, observed["artifact_id"]),
+            ).fetchone()
+            if artifact is None or artifact["sha256"] != observed["sha256"]:
+                raise Conflict("QUEST_PROVISIONAL_OBSERVATIONS_CHANGED")
+            store.verify_checked(project_id, artifact["relative_path"], artifact["sha256"])
         for frame in result["camera_frames"]:
             photo = c.execute(
                 "SELECT sha256,relative_path FROM reference_photos WHERE project_id=? AND id=?",
