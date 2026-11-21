@@ -298,5 +298,113 @@ def register_quest_workspace_routes(
         result["original_scan_preserved"] = True
         return result
 
+    @router.post("/auto-snap")
+    def workspace_auto_snap(pid: str, body: dict) -> dict:
+        """Align reference model to observed physical stereo points via ICP Auto-Snap."""
+        if not isinstance(body, dict):
+            raise HTTPException(422, detail={"code": "INVALID_REQUEST_BODY"})
+        raw_pts = body.get("observed_points_mm")
+        if not isinstance(raw_pts, list) or len(raw_pts) < 12:
+            raise HTTPException(422, detail={"code": "INSUFFICIENT_OBSERVED_POINTS"})
+
+        import numpy as np
+        if isinstance(raw_pts[0], (int, float)):
+            if len(raw_pts) % 3 != 0:
+                raise HTTPException(422, detail={"code": "MALFORMED_OBSERVED_POINTS"})
+            obs = np.asarray(raw_pts, dtype=np.float64).reshape(-1, 3)
+        else:
+            obs = np.asarray(raw_pts, dtype=np.float64)
+            if obs.ndim != 2 or obs.shape[1] != 3:
+                raise HTTPException(422, detail={"code": "MALFORMED_OBSERVED_POINTS"})
+
+        candidate_id = body.get("candidate_id")
+        asset_id = body.get("asset_id")
+
+        ref_points = []
+        if candidate_id:
+            if not re.fullmatch(r"cad-[0-9a-f]{24}", candidate_id):
+                raise HTTPException(422, detail={"code": "INVALID_CAD_CANDIDATE_ID"})
+            try:
+                prev = candidate_preview(pid, candidate_id, max_points=2500)
+                ref_points = prev.get("display_vertices") or prev.get("display_points") or []
+            except ValueError as exc:
+                raise HTTPException(422, detail={"code": str(exc)}) from exc
+        elif asset_id:
+            if not re.fullmatch(r"asset-[0-9a-f]{24}", asset_id):
+                raise HTTPException(422, detail={"code": "INVALID_SCAN_ASSET_ID"})
+            try:
+                prev = scan_preview(pid, asset_id, max_points=2500, scan_frame=False)
+                ref_points = prev.get("display_vertices") or prev.get("display_points") or []
+            except ValueError as exc:
+                raise HTTPException(422, detail={"code": str(exc)}) from exc
+        else:
+            raise HTTPException(422, detail={"code": "TARGET_MODEL_REQUIRED"})
+
+        from .quest_calibration import compute_rigid_auto_snap, compute_tolerance_heatmap
+        snap = compute_rigid_auto_snap(obs, ref_points)
+        heatmap = compute_tolerance_heatmap(obs, ref_points)
+
+        return {
+            "schema": "scan2cad.quest.auto_snap.v1",
+            "project_id": pid,
+            "auto_snap": snap,
+            "status": snap["status"],
+            "transform_matrix": snap["transform_matrix"],
+            "residual_rms_mm": snap["residual_rms_mm"],
+            "inlier_ratio": snap["inlier_ratio"],
+            "point_count": snap["point_count"],
+            "tolerance_heatmap": heatmap,
+            "geometry_changed": False,
+        }
+
+    @router.get("/calibration/optical")
+    def workspace_get_optical_calibration(pid: str) -> dict:
+        from .quest_calibration import OpticalCalibration
+        cfg_path = store.root / "project_files" / pid / "config" / "quest_optical.json"
+        if cfg_path.is_file():
+            try:
+                data = json.loads(cfg_path.read_text(encoding="utf-8"))
+                return OpticalCalibration.from_dict(data).to_dict()
+            except Exception:
+                pass
+        return OpticalCalibration().to_dict()
+
+    @router.post("/calibration/optical")
+    def workspace_set_optical_calibration(pid: str, body: dict) -> dict:
+        from .quest_calibration import OpticalCalibration
+        if not isinstance(body, dict):
+            raise HTTPException(422, detail={"code": "INVALID_CALIBRATION_PAYLOAD"})
+        calib = OpticalCalibration.from_dict(body)
+        calib.calibrated = True
+        cfg_dir = store.root / "project_files" / pid / "config"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        cfg_path = cfg_dir / "quest_optical.json"
+        cfg_path.write_text(json.dumps(calib.to_dict(), indent=2), encoding="utf-8")
+        return calib.to_dict()
+
+    @router.get("/calibration/environment")
+    def workspace_get_environment_filter(pid: str) -> dict:
+        from .quest_calibration import EnvironmentFilter
+        cfg_path = store.root / "project_files" / pid / "config" / "quest_environment.json"
+        if cfg_path.is_file():
+            try:
+                data = json.loads(cfg_path.read_text(encoding="utf-8"))
+                return EnvironmentFilter.from_dict(data).to_dict()
+            except Exception:
+                pass
+        return EnvironmentFilter().to_dict()
+
+    @router.post("/calibration/environment")
+    def workspace_set_environment_filter(pid: str, body: dict) -> dict:
+        from .quest_calibration import EnvironmentFilter
+        if not isinstance(body, dict):
+            raise HTTPException(422, detail={"code": "INVALID_ENVIRONMENT_PAYLOAD"})
+        env = EnvironmentFilter.from_dict(body)
+        cfg_dir = store.root / "project_files" / pid / "config"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        cfg_path = cfg_dir / "quest_environment.json"
+        cfg_path.write_text(json.dumps(env.to_dict(), indent=2), encoding="utf-8")
+        return env.to_dict()
+
     app.include_router(navigator)
     app.include_router(router)

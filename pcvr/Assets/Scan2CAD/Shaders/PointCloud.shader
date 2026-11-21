@@ -26,11 +26,13 @@ Shader "Scan2CAD/PointCloud"
             struct appdata
             {
                 float4 vertex : POSITION;
+                float4 color : COLOR;
             };
 
             struct v2f
             {
                 float4 position : SV_POSITION;
+                float4 color : COLOR;
                 float pointSize : PSIZE;
             };
 
@@ -38,13 +40,16 @@ Shader "Scan2CAD/PointCloud"
             {
                 v2f o;
                 o.position = UnityObjectToClipPos(v.vertex);
+                // When vertex color is default zero/unassigned, fallback to _Color
+                float hasColor = max(max(v.color.r, v.color.g), v.color.b);
+                o.color = hasColor > 0.01 ? v.color : _Color;
                 o.pointSize = _PointSize;
                 return o;
             }
 
             fixed4 frag (v2f i) : SV_Target
             {
-                return _Color;
+                return i.color;
             }
             ENDCG
         }

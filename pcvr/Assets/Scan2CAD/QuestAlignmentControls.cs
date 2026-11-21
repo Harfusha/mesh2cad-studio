@@ -26,7 +26,46 @@ namespace Scan2CAD.PCVR
             alignedObject.position += Vector3.up * rotation.y
                 * movementMetersPerSecond * Time.deltaTime;
             alignedObject.Rotate(Vector3.up, rotation.x * rotationDegreesPerSecond * Time.deltaTime, Space.World);
+        }
 
+        public void SnapRotationToNearest(float stepDegrees = 15f)
+        {
+            if (alignedObject == null || stepDegrees <= 0.1f) return;
+            Vector3 euler = alignedObject.eulerAngles;
+            euler.x = Mathf.Round(euler.x / stepDegrees) * stepDegrees;
+            euler.y = Mathf.Round(euler.y / stepDegrees) * stepDegrees;
+            euler.z = Mathf.Round(euler.z / stepDegrees) * stepDegrees;
+            alignedObject.eulerAngles = euler;
+        }
+
+        public void DropToTablePlane(float tablePlaneY = 0f)
+        {
+            if (alignedObject == null) return;
+            // Calculate lowest world point of renderer bounds if available
+            var renderers = alignedObject.GetComponentsInChildren<Renderer>();
+            if (renderers.Length > 0)
+            {
+                float minY = float.MaxValue;
+                foreach (var r in renderers)
+                {
+                    minY = Mathf.Min(minY, r.bounds.min.y);
+                }
+                float deltaY = tablePlaneY - minY;
+                alignedObject.position += new Vector3(0f, deltaY, 0f);
+            }
+            else
+            {
+                alignedObject.position = new Vector3(alignedObject.position.x, tablePlaneY, alignedObject.position.z);
+            }
+        }
+
+        public void ApplyRigidTransform(Matrix4x4 transformMatrix)
+        {
+            if (alignedObject == null) return;
+            Vector3 pos = transformMatrix.GetColumn(3);
+            Quaternion rot = Quaternion.LookRotation(transformMatrix.GetColumn(2), transformMatrix.GetColumn(1));
+            alignedObject.position = pos;
+            alignedObject.rotation = rot;
         }
     }
 }

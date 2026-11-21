@@ -13,7 +13,10 @@ from PIL import Image
 
 
 def dense_review_points(left: dict, right: dict, left_jpeg: bytes,
-                        right_jpeg: bytes, *, max_points: int = 1400) -> dict:
+                        right_jpeg: bytes, *, max_points: int = 1400,
+                        optical_calibration: dict | None = None,
+                        environment_filter: dict | None = None,
+                        reference_points_mm: list[float] | np.ndarray | None = None) -> dict:
     base = {
         "status": "PREVIEW_UNAVAILABLE", "coordinate_frame": "UNITY_OBJECT_LOCAL_MM",
         "xyz_mm": [], "point_count": 0, "certified": False,
@@ -84,17 +87,24 @@ def dense_review_points(left: dict, right: dict, left_jpeg: bytes,
         relative_angle_deg = np.degrees(np.arccos(np.clip((np.trace(R21)-1)/2, -1, 1)))
         if relative_angle_deg > 15:
             return {**base, "reason": "DENSE_CAMERA_ORIENTATION_INVALID"}
-        no_distortion = np.zeros(5, dtype=np.float64)
+        distortion1 = np.zeros(5, dtype=np.float64)
+        distortion2 = np.zeros(5, dtype=np.float64)
+        if optical_calibration:
+            from .quest_calibration import OpticalCalibration
+            calib = OpticalCalibration.from_dict(optical_calibration)
+            distortion1 = np.asarray(calib.left_distortion, dtype=np.float64)
+            distortion2 = np.asarray(calib.right_distortion, dtype=np.float64)
+
         rect1, rect2, P1, P2, Q, _, _ = cv2.stereoRectify(
-            K1, no_distortion, K2, no_distortion, (width, height), R21, t21,
+            K1, distortion1, K2, distortion2, (width, height), R21, t21,
             flags=cv2.CALIB_ZERO_DISPARITY, alpha=0,
         )
         if not np.isfinite(Q).all() or abs(Q[3, 2]) < 1e-5:
             return {**base, "reason": "DENSE_RECTIFICATION_INVALID"}
         ax, ay = cv2.initUndistortRectifyMap(
-            K1, no_distortion, rect1, P1, (width, height), cv2.CV_32FC1)
+            K1, distortion1, rect1, P1, (width, height), cv2.CV_32FC1)
         bx, by = cv2.initUndistortRectifyMap(
-            K2, no_distortion, rect2, P2, (width, height), cv2.CV_32FC1)
+            K2, distortion2, rect2, P2, (width, height), cv2.CV_32FC1)
         rectified_left = cv2.remap(left_im, ax, ay, cv2.INTER_LINEAR)
         rectified_right = cv2.remap(right_im, bx, by, cv2.INTER_LINEAR)
         disparity_count = min(160, ((width // 4) // 16) * 16)
@@ -138,10 +148,16 @@ def dense_review_points(left: dict, right: dict, left_jpeg: bytes,
         xyz_unity = xyz_camera @ cv_axes
         world = xyz_unity @ pose1[:3, :3].T + pose1[:3, 3]
         object_local = (world - obj1[:3, 3]) @ obj1[:3, :3]
+        from .quest_calibration import EnvironmentFilter, compute_tolerance_heatmap
+        env = EnvironmentFilter.from_dict(environment_filter)
+
         distance = np.linalg.norm(world - pose1[:3, 3], axis=1)
         accepted = (valid_w & np.isfinite(object_local).all(axis=1) &
-                    np.isfinite(distance) & (distance > .12) & (distance < 2.5) &
-                    (np.max(np.abs(object_local), axis=1) < .4))
+                    np.isfinite(distance) &
+                    (distance >= env.min_depth_m) & (distance <= env.max_depth_m) &
+                    (np.max(np.abs(object_local), axis=1) <= env.envelope_radius_m))
+        if env.clip_table_plane:
+            accepted &= (world[:, 1] >= (env.table_plane_y_m - 0.005))
         points = object_local[accepted]
         if len(points) < 20:
             return {**base, "reason": "DENSE_POINTS_OUTSIDE_OBJECT_ENVELOPE"}
@@ -152,6 +168,11 @@ def dense_review_points(left: dict, right: dict, left_jpeg: bytes,
         if len(kept) > max_points:
             sample = np.linspace(0, len(kept) - 1, max_points, dtype=int)
             kept = kept[sample]
+
+        heatmap = None
+        if reference_points_mm is not None:
+            heatmap = compute_tolerance_heatmap(kept, reference_points_mm)
+
         return {
             **base,
             "status": "EXPERIMENTAL_DENSE_STEREO_POINTS",
@@ -159,6 +180,9 @@ def dense_review_points(left: dict, right: dict, left_jpeg: bytes,
             "xyz_mm": kept.round(3).ravel().tolist(),
             "point_count": len(kept),
             "raw_eligible_pixels": int(np.count_nonzero(accepted)),
+            "tolerance_heatmap": heatmap,
+            "optical_calibrated": bool(optical_calibration and optical_calibration.get("calibrated")),
+            "environment_filter": env.to_dict(),
         }
     except (ValueError, TypeError, KeyError, IndexError, ZeroDivisionError,
             OverflowError, RuntimeError, OSError, cv2.error):

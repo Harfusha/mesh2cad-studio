@@ -317,3 +317,21 @@ def test_tracked_object_cannot_reappear_by_mode_toggle_without_new_marker_lock()
     assert "realtime.IsTrackingSuspended" in workspace
     assert "public bool IsTrackingSuspended => overlaySuspendedByTracker;" in stream
     assert "overlaySuspendedByTracker = true;" in stream
+
+
+def test_optical_calibration_and_auto_snap_static_contracts():
+    align = _cs_source("QuestAlignmentControls.cs")
+    assert "SnapRotationToNearest" in align
+    assert "DropToTablePlane" in align
+    assert "ApplyRigidTransform" in align
+
+    calib = _cs_source("QuestCalibrationSettings.cs")
+    assert "stereoBaselineMm" in calib
+    assert "minDepthMeters" in calib
+    assert "maxDepthMeters" in calib
+    assert "clipTablePlane" in calib
+    assert "greenToleranceMm" in calib
+
+    shader = (ROOT / "pcvr" / "Assets" / "Scan2CAD" / "Shaders" / "PointCloud.shader").read_text(encoding="utf-8")
+    assert "float4 color : COLOR;" in shader
+    assert "o.color = hasColor > 0.01 ? v.color : _Color;" in shader
