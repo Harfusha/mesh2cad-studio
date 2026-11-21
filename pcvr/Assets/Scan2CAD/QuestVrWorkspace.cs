@@ -181,7 +181,9 @@ namespace Scan2CAD.PCVR
             if (physicalAlignment != null)
                 physicalAlignment.enabled = !IsInspectionMode;
             if (physicalCaptureRoot != null)
-                physicalCaptureRoot.gameObject.SetActive(!IsInspectionMode);
+                physicalCaptureRoot.gameObject.SetActive(
+                    !IsInspectionMode &&
+                    (realtime == null || !realtime.IsTrackingSuspended));
             if (viewport != null)
                 viewport.SetInspectMode(IsInspectionMode);
         }
