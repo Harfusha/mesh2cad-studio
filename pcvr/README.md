@@ -115,3 +115,30 @@ The repo now includes `pcvr/Assets/Scan2CAD/Editor/QuestPcvrBuild.cs`:
 4. Verify cameras/passthrough/marker localization in physical Quest 3 via Meta Horizon Link. The captured intrinsics now account for MRUK's center crop and retain microsecond sensor timestamps. Actual JPEG orientation and physical geometry error remain device-calibration requirements.
 
 **No Unity runtime, compiler, Meta Link or physical Quest 3 is available in this session.** Do not call this prototype a validated production-ready CAD/metrology scanner until the real device and build gates pass.
+
+## Read-only Windows backend preflight
+
+After starting the Scan2CAD backend and configuring the shared bearer token,
+run this in the repository root:
+
+```powershell
+uv run --no-sync python scripts/verify_pcvr_backend.py
+```
+
+This verifies that the localhost project picker, native VR catalog and
+bounded source geometry preview respond correctly, without modifying any
+project. It does **not** test Meta Quest cameras, passthrough, Unity compilation,
+3D registration or metrology.
+
+The Unity scene/field wiring is also covered by Python-only static tests:
+
+```powershell
+uv run --no-sync pytest -q tests/test_pcvr_static_contracts.py
+```
+
+**Offline safety:** the headset blocks model/project switching and starting
+realtime capture while offline stereopairs are waiting to upload. The B button
+uploads an offline capture; on camera read failure, previously collected pairs
+are retained. The WebSocket server also attempts to persist already accepted
+pairs when a live client disconnects. Storage/DB errors remain a separate
+recovery limitation.
