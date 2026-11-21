@@ -149,6 +149,10 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
         if not hmac.compare_digest(candidate,token):
             raise HTTPException(status_code=401,detail={'code':'UNAUTHORIZED'})
 
+    # Quest Link runs on the same host. Reuse existing bearer auth and Host/Origin guard.
+    from .quest_capture_api import register_quest_capture_routes
+    register_quest_capture_routes(app, store, auth)
+
     @app.exception_handler(RequestValidationError)
     async def request_invalid(_,exc):
         # Never echo arbitrary raw payload values: NaN/Inf cannot be encoded
