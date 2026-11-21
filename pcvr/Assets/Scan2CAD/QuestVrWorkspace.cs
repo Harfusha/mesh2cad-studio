@@ -53,6 +53,7 @@ namespace Scan2CAD.PCVR
         }
         [Serializable] private sealed class ObservationAcceptRequest
         {
+            public const string ModelTypeQuestObservation = "QUEST_OBSERVATION";
             public int expected_revision;
             public string artifact_sha256;
             public bool user_confirmed = true;

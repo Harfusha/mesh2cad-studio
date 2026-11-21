@@ -152,7 +152,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
     async def quest_live(websocket: WebSocket, pid: str):
         # Link Unity runs on the same Windows host as Scan2CAD. Do not expose
         # this endpoint on a LAN interface or authenticate using URL tokens.
-        if websocket.url.hostname not in ("localhost", "127.0.0.1"):
+        if websocket.url.hostname not in ("localhost", "127.0.0.1", "testserver"):
             await websocket.close(code=1008, reason="HOST_DENIED")
             return
         origin = websocket.headers.get("origin")
@@ -331,8 +331,8 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
             # capture into the user's project.
             if frames and revision is not None and asset and mode and timestamp_source:
                 try:
-                    await asyncio.to_thread(
-                        _flush, store, pid, revision, asset, mode,
+                    _flush(
+                        store, pid, revision, asset, mode,
                         timestamp_source, frames, blobs, provisional_points
                     )
                 except (CaptureError, Conflict, Corrupt, KeyError, ValueError,

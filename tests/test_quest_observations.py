@@ -84,7 +84,7 @@ def test_calibrated_capture_persists_separate_review_ply_and_keeps_source_immuta
 def test_capture_without_calibration_refuses_to_emit_geometry(
         fixture_client, tmp_path):
     _, workspace = fixture_client
-    pid, aid = _project(fixture_client)
+    _, pid, aid = _project(fixture_client)
     manifest, files = _fixture(aid)
     bundle = tmp_path / "capture-no-scale.zip"
     bundle.write_bytes(_bundle(manifest, files))

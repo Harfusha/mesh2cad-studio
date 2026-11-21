@@ -6,6 +6,7 @@ bounded, authenticated, non-mutating workspace operations.
 from __future__ import annotations
 
 import math
+import numpy as np
 import pytest
 
 from test_quest_capture import _project
