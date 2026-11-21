@@ -23,6 +23,7 @@ from .quest_capture import (
     next_view, import_capture_bundle,
 )
 from .quest_stereo_preview import provisional_stereo_points
+from .quest_marker_tracking import parse_marker_settings, track_stereo_marker
 from .reference_photos import inspect_reference_photo_bytes, ReferencePhotoError
 from .store import Conflict, Corrupt
 
@@ -159,6 +160,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
         try:
             start = await asyncio.wait_for(receive(), timeout=10)
             asset, revision, mode, timestamp_source = _valid_start(start)
+            marker = parse_marker_settings(start.get("marker"))
             with store.connect() as c:
                 store.check(c, pid, revision)
                 source = store.row(c, "assets", asset, pid)
@@ -185,6 +187,21 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                 if pair_count >= MAX_SESSION_PAIRS:
                     raise CaptureError("QUEST_LIVE_SESSION_PAIR_LIMIT")
                 pair, pair_blobs = _validate_pair(message, asset, mode, timestamp_source)
+                tracking = {"status": "MANUAL_OR_STATIC_REVIEW", "geometry_verified": False}
+                if marker is not None:
+                    pair, tracking = await asyncio.to_thread(
+                        track_stereo_marker, pair, pair_blobs, marker
+                    )
+                    if tracking["status"] != "STEREO_MARKER_TRACKED_REVIEW":
+                        await websocket.send_json({
+                            "type": "feedback", "status": "TRACKING_REQUIRED",
+                            "pair_count": pair_count, "revision": revision,
+                            "tracking": tracking,
+                            "stereo_preview": {"status": "PREVIEW_UNAVAILABLE",
+                                               "xyz_mm": [], "point_count": 0, "certified": False},
+                            "geometry_changed": False, "cad_export_allowed": False,
+                        })
+                        continue
                 frames.extend(pair)
                 blobs.update(pair_blobs)
                 recent.extend(pair)
@@ -210,6 +227,7 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                     "type": "feedback", "status": "LIVE_REVIEW_ONLY",
                     "pair_count": pair_count, "revision": revision,
                     "next_view": guide, "stereo_preview": preview,
+                    "tracking": tracking,
                     "committed_workflow_id": commit.get("workflow_id") if commit else None,
                     "geometry_changed": False, "cad_export_allowed": False,
                 })
