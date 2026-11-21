@@ -301,8 +301,8 @@ namespace Scan2CAD.EditorTools
                 new Color(.20f, .38f, .35f), workspace.AnalyzeSelectedScan);
             Button(panel.transform, "Full Studio (PC)", 0, -380,
                 new Color(.22f, .28f, .43f), workspace.OpenFullStudioOnDesktop);
-            Button(panel.transform, "Reload overlay", 283, -380,
-                new Color(.23f, .30f, .40f), hud.ReloadSource);
+            Button(panel.transform, "Accept review*", 283, -380,
+                new Color(.43f, .28f, .16f), workspace.AcceptReviewedObservations);
             Button(panel.transform, "Prev project", -283, -448,
                 new Color(.16f, .24f, .35f), workspace.PreviousProject);
             Button(panel.transform, "Refresh list", 0, -448,
