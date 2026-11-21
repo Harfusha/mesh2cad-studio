@@ -659,6 +659,27 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
             'units':'mm' if cal else 'source_units',
             'scale_mm_per_source_unit':scale if cal else None}
 
+    @app.get('/api/v1/projects/{pid}/quest/source-preview',dependencies=[Depends(auth)])
+    def quest_source_preview(pid:str,asset_id:str,max_points:int=Query(default=3500,ge=100,le=5000)):
+        """Bounded, read-only calibrated scan overlay for the PCVR companion.
+
+        Flattened mm coordinates avoid Unity JsonUtility nested-array parsing.
+        Conversion from right-handed CAD to Unity's left-handed stage is
+        performed by the headset client. No geometry/candidate is modified.
+        """
+        source=scan_viewer_preview(pid,asset_id,max_points=max_points,scan_frame=False)
+        if source.get('units')!='mm':
+            return {'status':'SCALE_REQUIRED','frame_id':source['frame_id'],
+                    'source_sha256':source['source_sha256'],
+                    'xyz_mm':[],'point_count':0,'geometry_changed':False}
+        points=source.get('display_points',[])
+        return {'status':'PREVIEW_ONLY','frame_id':source['frame_id'],
+                'source_sha256':source['source_sha256'],
+                'units':'mm','xyz_mm':[float(v) for p in points for v in p],
+                'point_count':len(points),'geometry_changed':False,
+                'registration_sha256':source.get('registration_sha256'),
+                'metrology_certified':False}
+
     @app.post('/api/v1/projects/{pid}/calibrate',dependencies=[Depends(auth)])
     def calibrate(pid:str,body:Calibrate):
         if not body.user_confirmed:raise Conflict('CALIBRATION_CONFIRMATION_REQUIRED')
