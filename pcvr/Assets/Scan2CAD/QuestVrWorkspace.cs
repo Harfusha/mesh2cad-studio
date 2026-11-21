@@ -257,20 +257,28 @@ namespace Scan2CAD.PCVR
         public void PreviousProject() => NavigateProject(-1);
         public void NextProject() => NavigateProject(1);
 
+        private bool CanChangeProject()
+        {
+            return IsInspectionMode && !busy && !loadingProjects && !runningCatalog &&
+                (realtime == null || !realtime.IsSessionActive) &&
+                bridge != null && !bridge.IsOfflineUploading && bridge.FrameCount == 0;
+        }
+
         public void RefreshProjects()
         {
-            if (!busy && !loadingProjects && !runningCatalog &&
-                (realtime == null || !realtime.IsSessionActive))
-                StartCoroutine(FetchProjects(true));
+            if (!CanChangeProject())
+            {
+                status = "Finish live or queued offline capture before changing projects.";
+                return;
+            }
+            StartCoroutine(FetchProjects(true));
         }
 
         private void NavigateProject(int delta)
         {
-            if (!IsInspectionMode || busy || loadingProjects || runningCatalog ||
-                projects == null || projects.Length == 0 ||
-                (realtime != null && realtime.IsSessionActive))
+            if (!CanChangeProject() || projects == null || projects.Length == 0)
             {
-                status = "Finish active capture and enter inspection to change projects.";
+                status = "Finish live or queued offline capture before changing projects.";
                 return;
             }
             int next = (selectedProjectIndex + delta + projects.Length) % projects.Length;
@@ -281,10 +289,18 @@ namespace Scan2CAD.PCVR
         {
             if (bridge == null || projects == null || index < 0 || index >= projects.Length)
                 yield break;
-            selectedProjectIndex = index;
+            if (!CanChangeProject())
+            {
+                status = "Cannot switch project while capture data is still pending.";
+                yield break;
+            }
             var selected = projects[index];
-            if (realtime != null) realtime.ResetPreview();
+            // Update the selected UI index only after the capture bridge
+            // has accepted switching; otherwise project and model diverge.
             bridge.SelectProject(selected.id, selected.revision);
+            selectedProjectIndex = index;
+            if (realtime != null) realtime.ResetPreview();
+            physicalSource?.LoadOriginalScan();
             catalog = null;
             selectedModelIndex = 0;
             selectedWorkflowIndex = 0;
