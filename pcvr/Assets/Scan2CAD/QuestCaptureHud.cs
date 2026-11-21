@@ -43,6 +43,7 @@ namespace Scan2CAD.PCVR
                 modelLabel.text = "Model: " + workspace.SelectedModelLabel;
             if (workflowLabel != null && workspace != null)
                 workflowLabel.text = "Workflow: " + workspace.SelectedWorkflowLabel +
+                    " | Proposals: " + workspace.AnalysisProposalCount +
                     " | Questions: " + workspace.PendingQuestions;
             if (status != null)
             {
