@@ -45,6 +45,19 @@ namespace Scan2CAD.PCVR
         {
             public string proposal_id, asset_id, sha256;
         }
+        [Serializable] private sealed class ObservationItem
+        {
+            public string workflow_id, artifact_id, sha256;
+            public int point_count;
+            public bool accepted;
+        }
+        [Serializable] private sealed class ObservationAcceptRequest
+        {
+            public int expected_revision;
+            public string artifact_sha256;
+            public bool user_confirmed = true;
+            public bool risk_acknowledged = true;
+        }
         [Serializable] private sealed class WorkflowItem
         {
             public string workflow_id, type, status, step;
@@ -56,6 +69,7 @@ namespace Scan2CAD.PCVR
             public SourceItem[] assets;
             public CandidateItem[] candidates;
             public ProposalItem[] proposals;
+            public ObservationItem[] observations;
             public WorkflowItem[] workflows;
         }
         [Serializable] private sealed class AnalysisRequest
@@ -85,6 +99,8 @@ namespace Scan2CAD.PCVR
         private string currentPreviewId = "";
         private string status = "Connecting to local Scan2CAD...";
         private float cancelArmedUntil;
+        private float acceptArmedUntil;
+        private string acceptArmedWorkflow;
 
         public bool IsInspectionMode { get; private set; }
         public string Status => status;
@@ -209,7 +225,8 @@ namespace Scan2CAD.PCVR
         }
 
         private int ModelCount => (catalog?.assets?.Length ?? 0) +
-            (catalog?.candidates?.Length ?? 0);
+            (catalog?.candidates?.Length ?? 0) +
+            (catalog?.observations?.Length ?? 0);
 
         public void PreviousModel() => NavigateModel(-1);
         public void NextModel() => NavigateModel(1);
@@ -367,10 +384,15 @@ namespace Scan2CAD.PCVR
             int sourceCount = catalog.assets?.Length ?? 0;
             if (selectedModelIndex < sourceCount)
                 return catalog.assets[selectedModelIndex].asset_id;
+            int candidateCount = catalog.candidates?.Length ?? 0;
             int candidateIndex = selectedModelIndex - sourceCount;
             if (catalog.candidates != null && candidateIndex >= 0 &&
-                candidateIndex < catalog.candidates.Length)
+                candidateIndex < candidateCount)
                 return catalog.candidates[candidateIndex].candidate_id;
+            int questIndex = selectedModelIndex - sourceCount - candidateCount;
+            if (catalog.observations != null && questIndex >= 0 &&
+                questIndex < catalog.observations.Length)
+                return catalog.observations[questIndex].workflow_id;
             return "";
         }
 
@@ -399,13 +421,17 @@ namespace Scan2CAD.PCVR
             busy = true;
             string id = SelectedIdentifier();
             int sourceCount = catalog.assets?.Length ?? 0;
+            int cadCount = catalog.candidates?.Length ?? 0;
             bool source = selectedModelIndex < sourceCount;
+            bool cad = !source && selectedModelIndex < sourceCount + cadCount;
             string modelPath = source
                 ? "/models/source/" + Uri.EscapeDataString(id)
-                : "/models/cad/" + Uri.EscapeDataString(id);
+                : cad
+                    ? "/models/cad/" + Uri.EscapeDataString(id)
+                    : "/models/quest/" + Uri.EscapeDataString(id);
             string label = source
                 ? catalog.assets[selectedModelIndex].label
-                : "CAD " + id;
+                : cad ? "CAD " + id : "Quest observations (UNVERIFIED) " + id;
             string url = UriRoot() + "/api/v1/projects/" +
                 Uri.EscapeDataString(bridge.ProjectId) + "/quest/workspace" + modelPath;
             status = "Loading VR model: " + label;
