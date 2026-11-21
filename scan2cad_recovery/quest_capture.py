@@ -356,7 +356,7 @@ def accept_provisional_observations(store, project_id: str, workflow_id: str,
         if evidence["sha256"] != artifact_sha256 or evidence["kind"] != "QUEST_REVIEW_ONLY_OBSERVATIONS":
             raise Conflict("QUEST_OBSERVATION_ARTIFACT_CHANGED")
         raw = store.read_checked(project_id, evidence["relative_path"], evidence["sha256"])
-        if (not raw.startswith(b"ply\\nformat ascii 1.0\\n")
+        if (not raw.startswith(b"ply\nformat ascii 1.0\n")
                 or b"comment scan2cad_quest_status REVIEW_ONLY" not in raw[:512]):
             raise Conflict("QUEST_OBSERVATION_HEADER_INVALID")
         asset_id = ident("asset")
