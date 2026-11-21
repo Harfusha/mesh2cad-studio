@@ -135,7 +135,8 @@ namespace Scan2CAD.EditorTools
             // direct OVRInput bindings (X/A/Y/Menu), independent of UI raycasting.
             new GameObject("Scan2CAD UI EventSystem",
                 typeof(EventSystem), typeof(StandaloneInputModule));
-            BuildHud(cameraRig.centerEyeAnchor, realtime, bridge, overlay, bootstrap, workspace);
+            BuildHud(cameraRig.centerEyeAnchor, cameraRig.trackingSpace,
+                realtime, bridge, overlay, bootstrap, workspace, viewport);
 
             Directory.CreateDirectory("Assets/Scenes");
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -174,8 +175,10 @@ namespace Scan2CAD.EditorTools
 
         private static Material MakeMaterial(string name, Color color)
         {
-            var shader = Shader.Find(name.EndsWith("Surface", StringComparison.Ordinal)
-                ? "Scan2CAD/Surface" : "Scan2CAD/PointCloud");
+            var shader = Shader.Find(name == "VrHudPointerRay"
+                ? "Sprites/Default"
+                : name.EndsWith("Surface", StringComparison.Ordinal)
+                    ? "Scan2CAD/Surface" : "Scan2CAD/PointCloud");
             if (shader == null) shader = Shader.Find("Unlit/Color");
             if (shader == null) shader = Shader.Find("Sprites/Default");
             if (shader == null) throw new InvalidOperationException("Unity unlit shader unavailable");
@@ -202,9 +205,10 @@ namespace Scan2CAD.EditorTools
         }
 
         private static void BuildHud(
-            Transform head, QuestRealtimeStreamer realtime,
+            Transform head, Transform trackingSpace, QuestRealtimeStreamer realtime,
             QuestCaptureBridge capture, QuestSourceScanOverlay overlay,
-            QuestSessionBootstrap bootstrap, QuestVrWorkspace workspace)
+            QuestSessionBootstrap bootstrap, QuestVrWorkspace workspace,
+            QuestVrModelViewport viewport)
         {
             var canvasObject = new GameObject(
                 "Scan2CAD passthrough HUD",
@@ -225,6 +229,21 @@ namespace Scan2CAD.EditorTools
             var panelRect = panel.GetComponent<RectTransform>();
             panelRect.sizeDelta = rect.sizeDelta;
             panel.GetComponent<Image>().color = new Color(.025f, .045f, .07f, .82f);
+
+            var laser = new GameObject("Quest right-controller UI ray");
+            var rayLine = laser.AddComponent<LineRenderer>();
+            rayLine.useWorldSpace = true;
+            rayLine.positionCount = 2;
+            rayLine.startWidth = .0018f;
+            rayLine.endWidth = .0010f;
+            rayLine.sharedMaterial = MakeMaterial("VrHudPointerRay",
+                new Color(.5f, .95f, 1f, .85f));
+            var pointer = canvasObject.AddComponent<QuestVrHudPointer>();
+            Assign(pointer, "canvas", canvas);
+            Assign(pointer, "raycaster", canvasObject.GetComponent<GraphicRaycaster>());
+            Assign(pointer, "trackingSpace", trackingSpace);
+            Assign(pointer, "pointerLine", rayLine);
+            Assign(viewport, "hudPointer", pointer);
 
             var hud = canvasObject.AddComponent<QuestCaptureHud>();
             Assign(hud, "realtime", realtime);
