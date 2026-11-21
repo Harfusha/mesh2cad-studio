@@ -160,3 +160,15 @@ revision only when no capture session or offline photos remain in flight.
 A retry of GitHub Actions run `44935890044` still failed before any job
 reported steps or runner identity; this cannot be used as a passing or
 diagnostic Python/Unity test. Unity/Quest hardware validation remains open.
+
+## 2026-11-21 end-to-end hardening update
+
+- Added real-module synthetic rotating-target smoke `python scripts/verify_pcvr_geometry.py` and an independent Linux CI workflow `.github/workflows/pcvr-geometry.yml`. Both are **synthetic-only**: successful results are not headset or mechanical accuracy certification.
+- Stereo reconstruction now rejects epipolar-inconsistent OpenCV keypoint matches, including non-rectified rigs with different per-eye intrinsics. Native `cv2.error` exceptions fail closed instead of crashing the WebSocket.
+- In rotating-object mode the physical overlay is hidden if stereo AprilTag tracking is lost; it becomes visible again only after a confirmed marker reacquisition.
+- The headset opens with a compact translucent status strip; choose **Tools** to expand native controls and **Minimize** to collapse them. Menu hides the UI and controller laser.
+- Windows build preflight refuses to build unless **OpenXR is configured for Standalone Windows** under Unity XR Plug-in Management.
+- **Controller A/B duplication is fixed:** `QuestCaptureHud` exclusively owns A (capture) and B (upload offline); `QuestAlignmentControls` only changes physical alignment. When realtime is active A sends one pair through WebSocket, while B is disabled. When realtime is inactive A collects local stereopairs and B uploads their ZIP to Scan2CAD. There is also an **Upload offline (B)** button in the expanded cockpit. Previous frames remain queued if the server rejects an upload.
+- Additional tests cover rotated AprilTag poses, binocular stereo projection, replay, epipolar mismatch, native OpenCV failure, single controller input ownership, compact HUD and physical overlay loss/recovery.
+
+**Not finished:** the repository still has no validated Unity/Meta Quest 3 binary or physical calibration data. Dense GPU photogrammetric surface fusion and all advanced CAD editor functionality native to VR are still out of scope of the implemented prototype. The original desktop Studio remains the complete fallback through Meta Link Desktop. Do not merge the Draft PR as a production release.
