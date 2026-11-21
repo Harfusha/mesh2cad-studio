@@ -311,8 +311,12 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
             # The finalizer persists any accepted but unflushed stereo pairs.
             return
         except (CaptureError, Conflict, Corrupt, KeyError, ValueError,
-                asyncio.TimeoutError, zipfile.BadZipFile) as exc:
-            code = "QUEST_LIVE_TIMEOUT" if isinstance(exc, asyncio.TimeoutError) else str(exc)
+                asyncio.TimeoutError, zipfile.BadZipFile, OSError) as exc:
+            # Filesystem failures must not leak a Windows path or traceback
+            # into a VR status label. Surface a bounded operational code.
+            code = ("QUEST_LIVE_TIMEOUT" if isinstance(exc, asyncio.TimeoutError)
+                    else "QUEST_LIVE_STORAGE_FAILURE" if isinstance(exc, OSError)
+                    else str(exc))
             if len(code) > 96:
                 code = "QUEST_LIVE_INVALID_DATA"
             try:
