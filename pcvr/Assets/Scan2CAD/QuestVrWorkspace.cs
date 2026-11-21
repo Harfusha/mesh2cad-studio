@@ -379,6 +379,16 @@ namespace Scan2CAD.PCVR
                     if (parsed != null && parsed.schema == "scan2cad.vr.catalog.v1")
                     {
                         catalog = parsed;
+                        // An interrupted WS session may have been flushed by
+                        // the backend after the connection disappeared.
+                        // When NO session or offline photos are in flight,
+                        // refresh the client's monotonic revision from the
+                        // authoritative project snapshot before next capture.
+                        if (bridge != null && parsed.project_id == bridge.ProjectId &&
+                            (realtime == null || !realtime.IsSessionActive) &&
+                            !bridge.IsOfflineUploading && bridge.FrameCount == 0 &&
+                            parsed.revision > bridge.CurrentRevision)
+                            bridge.SetRealtimeRevision(parsed.revision);
                         RestoreSelection(previouslySelected);
                         status = "Loaded Scan2CAD project: " + ProjectLabel;
                         if (loadModel && ModelCount > 0 && !busy)
