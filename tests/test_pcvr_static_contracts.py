@@ -289,3 +289,13 @@ def test_offline_capture_keeps_queued_images_until_import_is_confirmed():
     success = bridge.index('LastStatus = "Imported " + response.frame_count')
     assert bridge.index("frames.Clear();", success) > success
     assert bridge.index("images.Clear();", success) > success
+
+
+def test_realtime_preview_voxel_index_respects_display_memory_budget():
+    streamer = _cs_source("QuestRealtimeStreamer.cs")
+    assert "i < values.Length && points.Count < maxDisplayedPoints" in streamer
+    assert "Mathf.FloorToInt(p.x / 0.002f)" in streamer
+    assert "Mathf.FloorToInt(p.y / 0.002f)" in streamer
+    assert "Mathf.FloorToInt(p.z / 0.002f)" in streamer
+    assert "if (occupiedCells.Add(cell))" in streamer
+    assert "occupiedCells.Clear();" in streamer
