@@ -10,7 +10,9 @@ from PIL import Image
 from scan2cad_recovery.quest_marker_tracking import (
     parse_marker_settings, track_stereo_marker,
 )
-from scan2cad_recovery.quest_stereo_preview import provisional_stereo_points
+from scan2cad_recovery.quest_stereo_preview import (
+    provisional_stereo_points, _camera_projection, _epipolar_consistency,
+)
 from scan2cad_recovery.quest_capture import CaptureError
 
 pytestmark = pytest.mark.unit
@@ -53,6 +55,7 @@ def test_sparse_stereo_recovers_synthetic_planar_feature_geometry():
     result = provisional_stereo_points(a, b, _jpeg(left), _jpeg(right))
     assert result["status"] == "EXPERIMENTAL_STEREO_POINTS", result
     assert result["point_count"] >= 80
+    assert result["epipolar_inlier_count"] >= 80
     assert result["certified"] is False
     assert result["geometry_changed"] is False
     points = np.asarray(result["xyz_mm"]).reshape(-1, 3)
@@ -87,7 +90,7 @@ def test_marker_settings_fail_closed_on_unrigid_or_invalid_offsets():
         parse_marker_settings({**settings, "object_to_marker": twisted})
 
 
-def _draw_apriltag(eye_x):
+def _draw_apriltag(eye_x, *, yaw_deg=0., stage_marker_x=0.):
     import cv2
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
     bitmap = cv2.aruco.generateImageMarker(dictionary, 0, 320)
@@ -96,9 +99,21 @@ def _draw_apriltag(eye_x):
     real_corners = np.array([
         [-size/2, size/2, 0], [size/2, size/2, 0],
         [size/2, -size/2, 0], [-size/2, -size/2, 0]], float)
-    physical_rotation, _ = cv2.Rodrigues(np.diag([1, -1, -1]).astype(float))
+    # Build image corners from a REAL rotated marker in Unity stage space.
+    # Tag frame convention is the same mapping used by the production solver.
+    a = np.deg2rad(yaw_deg)
+    stage_rotation = np.array([
+        [np.cos(a), 0, np.sin(a)],
+        [0, 1, 0],
+        [-np.sin(a), 0, np.cos(a)],
+    ], dtype=float)
+    cv_to_unity = np.diag([1., -1., 1.])
+    marker_handedness = np.diag([1., 1., -1.])
+    physical_rotation, _ = cv2.Rodrigues(
+        cv_to_unity @ stage_rotation @ marker_handedness)
     projected, _ = cv2.projectPoints(
-        real_corners, physical_rotation, np.array([-eye_x, 0, depth]),
+        real_corners, physical_rotation,
+        np.array([stage_marker_x - eye_x, 0, depth]),
         K, np.zeros(5))
     uv = projected.reshape(4, 2).astype(np.float32)
     src = np.array([[0, 0], [319, 0], [319, 319], [0, 319]], np.float32)
@@ -150,3 +165,240 @@ def test_marker_tracking_rejects_marker_missing_in_second_camera():
     result, status = track_stereo_marker(frames, images, settings)
     assert status["status"] == "TRACKING_LOST"
     assert result is frames
+
+
+@pytest.mark.parametrize("yaw_deg", (15., 30., 45., 60.))
+def test_stereo_tracker_recovers_rotated_marker_pose(yaw_deg):
+    """Rotating the physical object must rotate its recovered local frame."""
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "aruco"):
+        pytest.skip("OpenCV contrib ArUco unavailable")
+    settings = parse_marker_settings(
+        {"id": 0, "size_mm": 80., "object_to_marker": _matrix()})
+    frames = [
+        _camera("left", -.03, width=1280, height=960, focal=1000.),
+        _camera("right", .03, width=1280, height=960, focal=1000.),
+    ]
+    images = {
+        frame["file"]: _draw_apriltag(
+            -.03 if frame["eye"] == "left" else .03, yaw_deg=yaw_deg
+        ) for frame in frames
+    }
+    observed, status = track_stereo_marker(frames, images, settings)
+    assert status["status"] == "STEREO_MARKER_TRACKED_REVIEW", status
+    pose = np.asarray(observed[0]["object_to_stage"], dtype=float)
+    theta = np.deg2rad(yaw_deg)
+    expected = np.array([
+        [np.cos(theta), 0, np.sin(theta)],
+        [0, 1, 0],
+        [-np.sin(theta), 0, np.cos(theta)],
+    ])
+    error_r = pose[:3, :3].T @ expected
+    error_deg = np.degrees(np.arccos(np.clip((np.trace(error_r) - 1) / 2, -1, 1)))
+    assert error_deg < 5, (yaw_deg, error_deg, status)
+    assert abs(pose[2, 3] - .6) < .01
+    assert np.linalg.det(pose[:3, :3]) == pytest.approx(1, abs=1e-3)
+    assert status["geometry_verified"] is False
+
+
+def test_stereo_tracker_rejects_inconsistent_rotating_object_pose():
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "aruco"):
+        pytest.skip("OpenCV contrib ArUco unavailable")
+    settings = parse_marker_settings(
+        {"id": 0, "size_mm": 80., "object_to_marker": _matrix()})
+    frames = [
+        _camera("left", -.03, width=1280, height=960, focal=1000.),
+        _camera("right", .03, width=1280, height=960, focal=1000.),
+    ]
+    # Physically inconsistent position between the eyes (e.g. a moved tag).
+    images = {
+        frames[0]["file"]: _draw_apriltag(-.03, yaw_deg=30.),
+        frames[1]["file"]: _draw_apriltag(
+            .03, yaw_deg=30., stage_marker_x=.06),
+    }
+    observed, status = track_stereo_marker(frames, images, settings)
+    assert observed is frames
+    assert status["status"] == "TRACKING_LOST", status
+    assert status["reason"] == "STEREO_MARKER_POSES_DISAGREE"
+    assert status["translation_disagreement_mm"] > 40
+
+
+def test_rotating_textured_target_end_to_end_marker_and_stereo_reconstruction():
+    """Synthetic Quest pair exercises both tracking and camera projection.
+
+    An 80mm AprilTag occupies the centre of a 240mm textured plane, physically
+    rotated 30 degrees. No external calibrated object is needed for this unit
+    test. A successful test is NOT real-headset metrology certification.
+    """
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "aruco"):
+        pytest.skip("OpenCV contrib ArUco unavailable")
+    size = 720
+    rng = np.random.default_rng(120)
+    target = rng.integers(0, 256, (size, size), dtype=np.uint8)
+    tag = cv2.aruco.generateImageMarker(
+        cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11),
+        0, 240,
+    )
+    # Physical board 240mm across; tag 240/720 * 240mm = exactly 80mm.
+    offset = (size - 240) // 2
+    target[offset - 10:offset + 250, offset - 10:offset + 250] = 255
+    target[offset:offset + 240, offset:offset + 240] = tag
+    yaw = np.deg2rad(30.)
+    rotation = np.array([
+        [np.cos(yaw), 0., np.sin(yaw)],
+        [0., 1., 0.],
+        [-np.sin(yaw), 0., np.cos(yaw)],
+    ])
+    board_corners = np.asarray([
+        [-.12, .12, 0], [.12, .12, 0],
+        [.12, -.12, 0], [-.12, -.12, 0],
+    ], dtype=float)
+    source_corners = np.asarray([
+        [0, 0], [size - 1, 0],
+        [size - 1, size - 1], [0, size - 1]
+    ], dtype=np.float32)
+    settings = parse_marker_settings(
+        {"id": 0, "size_mm": 80., "object_to_marker": _matrix()}
+    )
+    frames, images = [], {}
+    for eye, eye_x in (("left", -.03), ("right", .03)):
+        frame = _camera(
+            eye, eye_x, width=1280, height=960, focal=1000., object_z=.0
+        )
+        # Incoming pose deliberately wrong; stereo tag detector must correct.
+        frames.append(frame)
+        world_corners = board_corners @ rotation.T + [0., 0., .6]
+        camera_xyz = world_corners - [eye_x, 0., 0.]
+        target_pixels = np.column_stack((
+            1000. * camera_xyz[:, 0] / camera_xyz[:, 2] + 640.,
+            -1000. * camera_xyz[:, 1] / camera_xyz[:, 2] + 480.,
+        )).astype(np.float32)
+        rendered = cv2.warpPerspective(
+            target, cv2.getPerspectiveTransform(source_corners, target_pixels),
+            (1280, 960), borderValue=255,
+        )
+        images[frame["file"]] = _jpeg(rendered)
+
+    tracked, status = track_stereo_marker(frames, images, settings)
+    assert status["status"] == "STEREO_MARKER_TRACKED_REVIEW", status
+    assert status["geometry_verified"] is False
+    observed_pose = np.asarray(tracked[0]["object_to_stage"])
+    assert np.linalg.norm(observed_pose[:3, 3] - [0., 0., .6]) < .02
+
+    preview = provisional_stereo_points(
+        tracked[0], tracked[1],
+        images[tracked[0]["file"]], images[tracked[1]["file"]],
+    )
+    assert preview["status"] == "EXPERIMENTAL_STEREO_POINTS", preview
+    assert preview["point_count"] >= 60
+    assert preview["certified"] is False
+    assert preview["geometry_changed"] is False
+    local_points = np.asarray(preview["xyz_mm"]).reshape(-1, 3)
+    assert np.median(np.abs(local_points[:, 2])) < 25.
+    assert np.max(np.abs(local_points)) < 400
+
+
+def test_epipolar_rejects_wrong_vertical_correspondence_before_triangulation():
+    """Badly offset stereo images cannot produce a plausible surface cloud."""
+    pytest.importorskip("cv2")
+    rng = np.random.default_rng(123)
+    left = rng.integers(0, 256, (480, 640), dtype=np.uint8)
+    right = np.zeros_like(left)
+    # Correct 50px horizontal disparity but an impossible +25px vertical
+    # offset for a parallel, horizontally spaced stereo camera pair.
+    right[25:, :-50] = left[:-25, 50:]
+    frame1, frame2 = _camera("left", -.03), _camera("right", .03)
+    result = provisional_stereo_points(
+        frame1, frame2, _jpeg(left), _jpeg(right)
+    )
+    assert result["status"] == "PREVIEW_UNAVAILABLE", result
+    assert result["reason"] == "STEREO_EPIPOLAR_INCONSISTENT", result
+    assert result["xyz_mm"] == []
+    assert result["geometry_changed"] is False
+
+
+def test_known_camera_epipolar_geometry_handles_toed_in_stereo_rig():
+    """Pure NumPy regression: real rig orientation + unequal lens intrinsics."""
+    left, right = _camera("left", -.03), _camera("right", .03)
+    angle = np.deg2rad(8.)
+    right["camera_to_stage"] = [
+        [np.cos(angle), 0., np.sin(angle), .03],
+        [0., 1., 0., 0.],
+        [-np.sin(angle), 0., np.cos(angle), 0.],
+        [0., 0., 0., 1.],
+    ]
+    right["intrinsics"].update({
+        "fx": 530., "fy": 515., "cx": 300., "cy": 250.,
+    })
+    object_to_stage = np.asarray(left["object_to_stage"], dtype=float)
+    P1 = _camera_projection(left, object_to_stage, 1., 1.)
+    P2 = _camera_projection(right, object_to_stage, 1., 1.)
+    xyz = np.asarray([
+        [-.09, -.06, 0.], [.08, -.04, .02],
+        [.02, .08, -.01], [.07, .04, .06],
+        [-.02, -.08, .03], [.06, -.02, .01],
+        [-.08, .04, .02], [.04, .07, .03],
+        [.01, -.01, 0.], [-.06, .01, -.03],
+        [.06, .03, -.04], [-.03, .04, .01],
+    ])
+    hom = np.column_stack((xyz, np.ones(len(xyz))))
+    left_h, right_h = hom @ P1.T, hom @ P2.T
+    u1 = left_h[:, :2] / left_h[:, 2:3]
+    u2 = right_h[:, :2] / right_h[:, 2:3]
+    assert _epipolar_consistency(
+        left, right, P1, P2, u1, u2, 1., 1.,
+    ).all()
+    # Wrong camera vertical image orientation, skew or stale metadata is not
+    # a plausible known-rig correspondence.
+    inverted = u2.copy()
+    inverted[:, 1] += 25.
+    assert not _epipolar_consistency(
+        left, right, P1, P2, u1, inverted, 1., 1.,
+    ).any()
+
+
+def test_opencv_native_exception_fails_closed_in_stereo_preview(monkeypatch):
+    cv2 = pytest.importorskip("cv2")
+    original = cv2.ORB_create
+    def raise_native_error(*args, **kwargs):
+        raise cv2.error("TEST_NATIVE_OPENCV_ERROR")
+    monkeypatch.setattr(cv2, "ORB_create", raise_native_error)
+    try:
+        left, right = _camera("left", -.03), _camera("right", .03)
+        rng = np.random.default_rng(2)
+        image = _jpeg(rng.integers(0, 256, (480, 640), dtype=np.uint8))
+        result = provisional_stereo_points(left, right, image, image)
+        assert result["status"] == "PREVIEW_UNAVAILABLE"
+        assert result["reason"] == "STEREO_NUMERIC_OR_IMAGE_FAILURE"
+        assert result["xyz_mm"] == []
+        assert result["geometry_changed"] is False
+    finally:
+        monkeypatch.setattr(cv2, "ORB_create", original)
+
+
+def test_opencv_native_exception_fails_closed_in_tag_detection(monkeypatch):
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "aruco"):
+        pytest.skip("OpenCV contrib ArUco unavailable")
+    original = cv2.solvePnP
+    def raise_native_error(*args, **kwargs):
+        raise cv2.error("TEST_NATIVE_OPENCV_ERROR")
+    monkeypatch.setattr(cv2, "solvePnP", raise_native_error)
+    try:
+        frames = [
+            _camera("left", -.03, width=1280, height=960, focal=1000.),
+            _camera("right", .03, width=1280, height=960, focal=1000.),
+        ]
+        blobs = {frames[0]["file"]: _draw_apriltag(-.03),
+                 frames[1]["file"]: _draw_apriltag(.03)}
+        settings = parse_marker_settings({
+            "id": 0, "size_mm": 80., "object_to_marker": _matrix(),
+        })
+        unchanged, tracking = track_stereo_marker(frames, blobs, settings)
+        assert unchanged is frames
+        assert tracking["status"] == "TRACKING_LOST"
+        assert tracking["reason"] == "MARKER_NOT_VISIBLE_IN_BOTH_CAMERAS"
+    finally:
+        monkeypatch.setattr(cv2, "solvePnP", original)

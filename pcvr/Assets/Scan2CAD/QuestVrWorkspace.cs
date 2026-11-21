@@ -182,7 +182,9 @@ namespace Scan2CAD.PCVR
             if (physicalAlignment != null)
                 physicalAlignment.enabled = !IsInspectionMode;
             if (physicalCaptureRoot != null)
-                physicalCaptureRoot.gameObject.SetActive(!IsInspectionMode);
+                physicalCaptureRoot.gameObject.SetActive(
+                    !IsInspectionMode &&
+                    (realtime == null || !realtime.IsTrackingSuspended));
             if (viewport != null)
                 viewport.SetInspectMode(IsInspectionMode);
         }
@@ -258,20 +260,28 @@ namespace Scan2CAD.PCVR
         public void PreviousProject() => NavigateProject(-1);
         public void NextProject() => NavigateProject(1);
 
+        private bool CanChangeProject()
+        {
+            return IsInspectionMode && !busy && !loadingProjects && !runningCatalog &&
+                (realtime == null || !realtime.IsSessionActive) &&
+                bridge != null && !bridge.IsOfflineUploading && bridge.FrameCount == 0;
+        }
+
         public void RefreshProjects()
         {
-            if (!busy && !loadingProjects && !runningCatalog &&
-                (realtime == null || !realtime.IsSessionActive))
-                StartCoroutine(FetchProjects(true));
+            if (!CanChangeProject())
+            {
+                status = "Finish live or queued offline capture before changing projects.";
+                return;
+            }
+            StartCoroutine(FetchProjects(true));
         }
 
         private void NavigateProject(int delta)
         {
-            if (!IsInspectionMode || busy || loadingProjects || runningCatalog ||
-                projects == null || projects.Length == 0 ||
-                (realtime != null && realtime.IsSessionActive))
+            if (!CanChangeProject() || projects == null || projects.Length == 0)
             {
-                status = "Finish active capture and enter inspection to change projects.";
+                status = "Finish live or queued offline capture before changing projects.";
                 return;
             }
             int next = (selectedProjectIndex + delta + projects.Length) % projects.Length;
@@ -282,10 +292,18 @@ namespace Scan2CAD.PCVR
         {
             if (bridge == null || projects == null || index < 0 || index >= projects.Length)
                 yield break;
-            selectedProjectIndex = index;
+            if (!CanChangeProject())
+            {
+                status = "Cannot switch project while capture data is still pending.";
+                yield break;
+            }
             var selected = projects[index];
-            if (realtime != null) realtime.ResetPreview();
+            // Update the selected UI index only after the capture bridge
+            // has accepted switching; otherwise project and model diverge.
             bridge.SelectProject(selected.id, selected.revision);
+            selectedProjectIndex = index;
+            if (realtime != null) realtime.ResetPreview();
+            physicalSource?.LoadOriginalScan();
             catalog = null;
             selectedModelIndex = 0;
             selectedWorkflowIndex = 0;
@@ -376,8 +394,16 @@ namespace Scan2CAD.PCVR
                     status = "Workspace catalog failed (HTTP " + request.responseCode + ")";
                 else
                 {
-                    var parsed = JsonUtility.FromJson<Catalog>(request.downloadHandler.text);
-                    if (parsed != null && parsed.schema == "scan2cad.vr.catalog.v1")
+                    Catalog parsed = null;
+                    try { parsed = JsonUtility.FromJson<Catalog>(request.downloadHandler.text); }
+                    catch (ArgumentException) { }
+                    // A bad/stale catalog response must not lock the refresh
+                    // coroutine or cross-load geometry from another project.
+                    if (parsed != null && parsed.schema == "scan2cad.vr.catalog.v1" &&
+                        parsed.project_id == bridge.ProjectId && parsed.revision >= 0 &&
+                        parsed.assets != null && parsed.candidates != null &&
+                        parsed.observations != null && parsed.workflows != null &&
+                        parsed.proposals != null)
                     {
                         catalog = parsed;
                         // An interrupted WS session may have been flushed by
@@ -444,10 +470,15 @@ namespace Scan2CAD.PCVR
             if (busy || ModelCount == 0 || viewport == null) yield break;
             busy = true;
             string id = SelectedIdentifier();
+            // Never leave the previous mesh visible under a newly selected
+            // model label while its download is pending or has failed.
+            viewport.ClearPreview();
             int sourceCount = catalog.assets?.Length ?? 0;
             int cadCount = catalog.candidates?.Length ?? 0;
             bool source = selectedModelIndex < sourceCount;
             bool cad = !source && selectedModelIndex < sourceCount + cadCount;
+            string expectedModelType = source ? "SOURCE_SCAN" :
+                cad ? "CAD_CANDIDATE" : "QUEST_OBSERVATION";
             string modelPath = source
                 ? "/models/source/" + Uri.EscapeDataString(id)
                 : cad
@@ -468,20 +499,44 @@ namespace Scan2CAD.PCVR
                     status = "Preview HTTP " + request.responseCode + " for " + label;
                 else
                 {
-                    Preview preview = JsonUtility.FromJson<Preview>(request.downloadHandler.text);
-                    if (preview == null || preview.schema != "scan2cad.vr.model.v1" ||
-                        preview.model_id != id ||
-                        preview.vertex_count != preview.xyz_vertices.Length / 3 ||
-                        preview.point_count != preview.xyz_points.Length / 3 ||
-                        preview.triangle_count != preview.triangle_indices.Length / 3)
-                        status = "VR geometry response invalid";
+                    Preview preview = null;
+                    try
+                    {
+                        preview = JsonUtility.FromJson<Preview>(request.downloadHandler.text);
+                    }
+                    catch (ArgumentException)
+                    {
+                        // A malformed or outdated server payload must never
+                        // trigger an unhandled NullReferenceException in VR.
+                    }
+                    bool valid = preview != null &&
+                        preview.schema == "scan2cad.vr.model.v1" &&
+                        preview.status == "PREVIEW_ONLY" &&
+                        preview.model_id == id &&
+                        preview.model_type == expectedModelType &&
+                        !preview.geometry_changed && !preview.metrology_certified &&
+                        preview.xyz_vertices != null && preview.xyz_points != null &&
+                        preview.triangle_indices != null &&
+                        preview.vertex_count >= 0 && preview.point_count >= 0 &&
+                        preview.triangle_count >= 0 &&
+                        preview.vertex_count <= 30000 &&
+                        preview.point_count <= 5000 &&
+                        preview.triangle_count <= 10000 &&
+                        preview.vertex_count * 3 == preview.xyz_vertices.Length &&
+                        preview.point_count * 3 == preview.xyz_points.Length &&
+                        preview.triangle_count * 3 == preview.triangle_indices.Length;
+                    if (!valid)
+                    {
+                        currentPreviewId = "";
+                        status = "VR model preview invalid or inconsistent with selection";
+                    }
                     else
                     {
                         try
                         {
                             bool ok = viewport.Display(
-                                label, preview.units, preview.model_type, preview.xyz_vertices,
-                                preview.triangle_indices, preview.xyz_points);
+                                label, preview.units, preview.model_type,
+                                preview.xyz_vertices, preview.triangle_indices, preview.xyz_points);
                             currentPreviewId = ok ? id : "";
                             status = ok ? "Inspecting " + label + " | " + preview.units :
                                 "VR geometry could not be displayed";
@@ -489,6 +544,7 @@ namespace Scan2CAD.PCVR
                         catch (Exception exc)
                         {
                             currentPreviewId = "";
+                            viewport.ClearPreview();
                             status = "VR geometry invalid: " + exc.GetType().Name;
                         }
                     }

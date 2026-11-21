@@ -26,6 +26,9 @@ namespace Scan2CAD.EditorTools
             var rig = LocateRig();
             if (rig == null)
             {
+                if (Application.isBatchMode)
+                    throw new InvalidOperationException(
+                        "Meta XR SDK / OVRCameraRig prefab is missing. Import the Meta XR Core SDK before running the PCVR build.");
                 EditorUtility.DisplayDialog("Meta XR SDK missing",
                     "Import a Meta XR Core SDK with OVRCameraRig prefab before generating the scene. " +
                     "Meta Horizon Link camera access requires a modern compatible MRUK package.",
@@ -109,7 +112,6 @@ namespace Scan2CAD.EditorTools
             Assign(overlay, "possibleOpenEdgesMaterial", MakeMaterial("OpenEdgesWarning", new Color(1f, .2f, .17f)));
             Assign(align, "alignedObject", aligned.transform);
             Assign(align, "head", cameraRig.centerEyeAnchor);
-            Assign(align, "capture", bridge);
 
             Assign(marker, "markerAnchor", tagAnchor.transform);
             Assign(marker, "scannedObject", aligned.transform);
@@ -142,6 +144,11 @@ namespace Scan2CAD.EditorTools
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
+            if (Application.isBatchMode)
+            {
+                Debug.Log("Scan2CAD PCVR scene generated for Windows build: " + ScenePath);
+                return;
+            }
             EditorUtility.DisplayDialog("Scan2CAD PCVR scene generated",
                 "Scene: " + ScenePath + "\n\n" +
                 "Enable Meta Horizon Link Developer Runtime Features / Passthrough over Link. " +
@@ -222,13 +229,25 @@ namespace Scan2CAD.EditorTools
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.worldCamera = head.GetComponent<Camera>();
             var rect = canvasObject.GetComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(900, 980);
+            rect.sizeDelta = new Vector2(900, 1120);
 
             var panel = new GameObject("Cockpit panel", typeof(RectTransform), typeof(Image));
             panel.transform.SetParent(canvasObject.transform, false);
             var panelRect = panel.GetComponent<RectTransform>();
             panelRect.sizeDelta = rect.sizeDelta;
             panel.GetComponent<Image>().color = new Color(.025f, .045f, .07f, .82f);
+
+            // Default mode: only a small, high-offset translucent status
+            // strip is visible. The full tool cockpit is opened on demand
+            // so it does not obscure the physical object in passthrough.
+            var compactPanel = new GameObject(
+                "Compact passthrough HUD", typeof(RectTransform), typeof(Image));
+            compactPanel.transform.SetParent(canvasObject.transform, false);
+            var compactRect = compactPanel.GetComponent<RectTransform>();
+            compactRect.sizeDelta = new Vector2(520, 165);
+            compactRect.anchoredPosition = new Vector2(150, 320);
+            compactPanel.GetComponent<Image>().color =
+                new Color(.025f, .045f, .07f, .72f);
 
             var laser = new GameObject("Quest right-controller UI ray");
             var rayLine = laser.AddComponent<LineRenderer>();
@@ -252,7 +271,13 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "sourceOverlay", overlay);
             Assign(hud, "session", bootstrap);
             Assign(hud, "panel", panel);
+            Assign(hud, "compactPanel", compactPanel);
+            Assign(hud, "compactStatus", Text(
+                compactPanel.transform, "Compact status", 17,
+                -72, 0, 360, 130, Color.white));
             Assign(hud, "hudPointer", pointer);
+            Button(compactPanel.transform, "Tools", 180, 0,
+                new Color(.12f, .32f, .39f), hud.ToggleCompact);
             Assign(hud, "title", Text(panel.transform, "Title", 28, 0, 351, 820, 55, Color.white));
             Assign(hud, "workspaceLabel", Text(panel.transform, "Project / mode", 17, 0, 293, 842, 75,
                 new Color(.73f, .87f, .95f)));
@@ -264,6 +289,8 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "advice", Text(panel.transform, "Instructions", 14, 0, 54, 830, 90,
                 new Color(.85f, .9f, .95f)));
 
+            Button(panel.transform, "Minimize", 342, 422,
+                new Color(.15f, .26f, .34f), hud.ToggleCompact);
             Button(panel.transform, "Prev model", -283, -20, new Color(.11f, .24f, .4f),
                 workspace.PreviousModel);
             Button(panel.transform, "Next model", 0, -20, new Color(.11f, .24f, .4f),
@@ -310,6 +337,8 @@ namespace Scan2CAD.EditorTools
                 new Color(.17f, .31f, .34f), workspace.RefreshProjects);
             Button(panel.transform, "Next project", 283, -448,
                 new Color(.16f, .24f, .35f), workspace.NextProject);
+            Button(panel.transform, "Upload offline (B)", 0, -518,
+                new Color(.12f, .35f, .31f), hud.UploadOffline);
         }
 
         private static Text Text(Transform parent, string name, int fontSize,

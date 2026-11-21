@@ -121,9 +121,9 @@ def register_quest_workspace_routes(
             "schema": "scan2cad.vr.projects.v1",
             "projects": [
                 {"id": r["id"], "name": r["name"][:120],
-                 "revision": r["revision"]} for r in projects
+                 "revision": r["revision"]} for r in projects[:128]
             ],
-            "truncated": len(projects) == 128,
+            "truncated": len(projects) > 128,
         }
 
     router = APIRouter(

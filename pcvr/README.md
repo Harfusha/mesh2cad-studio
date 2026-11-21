@@ -160,3 +160,71 @@ revision only when no capture session or offline photos remain in flight.
 A retry of GitHub Actions run `44935890044` still failed before any job
 reported steps or runner identity; this cannot be used as a passing or
 diagnostic Python/Unity test. Unity/Quest hardware validation remains open.
+
+## 2026-11-21 end-to-end hardening update
+
+- Added real-module synthetic rotating-target smoke `python scripts/verify_pcvr_geometry.py` and an independent Linux CI workflow `.github/workflows/pcvr-geometry.yml`. Both are **synthetic-only**: successful results are not headset or mechanical accuracy certification.
+- Stereo reconstruction now rejects epipolar-inconsistent OpenCV keypoint matches, including non-rectified rigs with different per-eye intrinsics. Native `cv2.error` exceptions fail closed instead of crashing the WebSocket.
+- In rotating-object mode the physical overlay is hidden if stereo AprilTag tracking is lost; it becomes visible again only after a confirmed marker reacquisition.
+- The headset opens with a compact translucent status strip; choose **Tools** to expand native controls and **Minimize** to collapse them. Menu hides the UI and controller laser.
+- Windows build preflight refuses to build unless **OpenXR is configured for Standalone Windows** under Unity XR Plug-in Management.
+- **Controller A/B duplication is fixed:** `QuestCaptureHud` exclusively owns A (capture) and B (upload offline); `QuestAlignmentControls` only changes physical alignment. When realtime is active A sends one pair through WebSocket, while B is disabled. When realtime is inactive A collects local stereopairs and B uploads their ZIP to Scan2CAD. There is also an **Upload offline (B)** button in the expanded cockpit. Previous frames remain queued if the server rejects an upload.
+- Additional tests cover rotated AprilTag poses, binocular stereo projection, replay, epipolar mismatch, native OpenCV failure, single controller input ownership, compact HUD and physical overlay loss/recovery.
+
+**Not finished:** the repository still has no validated Unity/Meta Quest 3 binary or physical calibration data. Dense GPU photogrammetric surface fusion and all advanced CAD editor functionality native to VR are still out of scope of the implemented prototype. The original desktop Studio remains the complete fallback through Meta Link Desktop. Do not merge the Draft PR as a production release.
+
+## Session-wide rotating-object stereo fusion (experimental)
+
+Quest PCVR now supports a cumulative, bounded **review-only** point cloud:
+
+1. Stereo captures use synchronized camera sensor timestamps.
+2. When the physical target is rotated, AprilTag tracking must succeed in both eyes; lost tracking hides the stale physical overlay.
+3. Sparse ORB stereo matches first pass known-camera epipolar checks.
+4. If those checks pass, quest_dense_preview.py applies zero-distortion stereo rectification, left/right-consistent OpenCV SGBM depth, and bounded conversion into object-local millimetres.
+5. quest_live.py merges sparse and dense points and sends at most 1,800 points per live feedback event.
+6. quest_fusion.py keeps a deterministic 2 mm voxelized sample of no more than 25,000 points across the **entire live session**. After every six stereo pairs, a review-only PLY snapshot contains all accumulated views, not just the last six. Image evidence remains immutable in separate photo batches.
+7. The newest Quest observation remains review-only. Accept review requires explicit double confirmation and produces a NEW uncalibrated scan; no gaps or CAD faces are inferred automatically.
+
+On Windows with Unity 6 and Meta XR SDK installed, run from the repository root:
+
+    powershell -ExecutionPolicy Bypass -File .\scripts\build_pcvr_windows.ps1
+
+This headless command generates the Unity scene, requires Standalone OpenXR, builds a Windows PCVR EXE, optionally checks the authenticated loopback backend, and writes build logs and SHA-256 manifest under ignored pcvr/BuildLogs/. It does not store bearer tokens or replace physical-device tests.
+
+Synthetic verification commands with optional OpenCV contrib installed:
+
+    python scripts/verify_pcvr_geometry.py
+    pytest -q tests/test_quest_dense_preview.py tests/test_quest_fusion.py tests/test_quest_geometry.py tests/test_quest_live.py
+
+**Important:** stereo depth assumes no camera lens distortion until verified calibration data are available. There is no trusted object/background segmentation, true surface meshing or automatic geometric gap closure. The cloud may include unverified background pixels and must be physically registered and measured before CAD acceptance. Full native advanced CAD editor functionality and actual Quest 3 / Meta Link testing are still outstanding.
+
+## Safety and robustness corrections (2026-11-21)
+
+- The headset project picker returns **at most 128** entries. `truncated`
+  is true only when there is a 129th project, not merely 128 projects.
+- Switching projects in inspection mode is blocked when offline stereo
+  photographs remain queued, the ZIP is uploading, or a WebSocket session is
+  active. The selected project label changes only after the capture bridge
+  accepts the switch.
+- Model preview responses are validated for identity, expected model type,
+  unchanged geometry, explicit review status, non-null arrays and bounded
+  counts. Invalid or incomplete responses cannot leave stale geometry from
+  another selected project visible.
+- Offline photos are **retained** until the server confirms the expected
+  workflow ID, revision increment, complete image count, and review-required
+  status. Network ambiguity still needs manual reconciliation; this is not
+  crash-safe offline persistence.
+- Unity's live 2mm display voxel set stops growing when its point limit is
+  reached. All three axes use floor-based voxels, matching Python and avoiding
+  an unbounded auxiliary `HashSet`.
+- Deterministic multiview voxel-fusion tie-breaking now handles 32-bit hash
+  collisions independently of camera order.
+- When a tracked physical object is lost, switching between inspection and
+  capture modes cannot accidentally reactivate an outdated 1:1 overlay.
+- The camera timestamp conversion uses UTC epoch ticks compatible with
+  Unity's supported C# compatibility profiles.
+
+These safeguards are committed, but the branch remains a **Draft PR**.
+Live Quest 3 camera/image-origin verification, Unity compilation, full
+desktop CAD feature parity and independent measurement accuracy remain
+unverified and therefore cannot be called complete.

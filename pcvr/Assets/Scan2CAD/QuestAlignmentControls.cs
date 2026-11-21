@@ -9,7 +9,6 @@ namespace Scan2CAD.PCVR
     {
         [SerializeField] private Transform alignedObject;
         [SerializeField] private Transform head;
-        [SerializeField] private QuestCaptureBridge capture;
         [SerializeField, Range(0.005f, 0.4f)] private float movementMetersPerSecond = 0.06f;
         [SerializeField, Range(2f, 120f)] private float rotationDegreesPerSecond = 25f;
         [SerializeField] private bool controlsEnabled = true;
@@ -28,10 +27,6 @@ namespace Scan2CAD.PCVR
                 * movementMetersPerSecond * Time.deltaTime;
             alignedObject.Rotate(Vector3.up, rotation.x * rotationDegreesPerSecond * Time.deltaTime, Space.World);
 
-            if (capture != null && OVRInput.GetDown(OVRInput.Button.One))
-                capture.CaptureStereoPair();
-            if (capture != null && OVRInput.GetDown(OVRInput.Button.Two))
-                capture.UploadCapturedSession();
         }
     }
 }

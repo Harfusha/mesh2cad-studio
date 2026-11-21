@@ -193,3 +193,127 @@ def test_rig_quality_is_advisory_and_untrusted_points_are_gated():
     assert "def _stereo_rig_quality(" in server
     assert 'rig_quality["status"] == "CAMERA_RIG_SUSPECT"' in server
     assert '"reason": "CAMERA_RIG_SUSPECT"' in server
+
+
+def test_rotating_target_overlay_does_not_freeze_on_last_tracked_pose():
+    stream = _cs_source("QuestRealtimeStreamer.cs")
+    assert 'response.tracking.status == "STEREO_MARKER_TRACKED_REVIEW"' in stream
+    assert "overlaySuspendedByTracker = true;" in stream
+    assert "alignedObject.gameObject.SetActive(false);" in stream
+    assert "guidanceMarker.gameObject.SetActive(false);" in stream
+    assert "alignedObject.gameObject.SetActive(true);" in stream
+    assert "ApplyObservedMarkerPose(response.tracking)" in stream
+
+
+def test_passthrough_hud_defaults_to_compact_and_expands_on_demand():
+    hud = _cs_source("QuestCaptureHud.cs")
+    builder = BUILDER.read_text(encoding="utf-8")
+    assert "private bool startCompact = true;" in hud
+    assert "public void ToggleCompact()" in hud
+    assert "compactPanel.SetActive(!hidden && compact);" in hud
+    assert "panel.SetActive(!hidden && !compact);" in hud
+    assert 'Assign(hud, "compactPanel", compactPanel);' in builder
+    assert 'Button(compactPanel.transform, "Tools"' in builder
+    assert 'Button(panel.transform, "Minimize"' in builder
+
+
+def test_exactly_one_capture_controller_input_owner_and_offline_save_button():
+    alignment = _cs_source("QuestAlignmentControls.cs")
+    hud = _cs_source("QuestCaptureHud.cs")
+    builder = BUILDER.read_text(encoding="utf-8")
+    assert "OVRInput.GetDown(OVRInput.Button.One)" not in alignment
+    assert "OVRInput.GetDown(OVRInput.Button.Two)" not in alignment
+    assert "OVRInput.GetDown(OVRInput.Button.One)" in hud
+    assert "OVRInput.GetDown(OVRInput.Button.Two)" in hud
+    assert "public void UploadOffline()" in hud
+    assert "capture?.UploadCapturedSession();" in hud
+    assert "capture?.CaptureStereoPair();" in hud
+    assert 'Assign(align, "capture"' not in builder
+    assert 'Button(panel.transform, "Upload offline (B)"' in builder
+
+
+def test_compact_hud_exposes_offline_pair_count_and_upload_state():
+    hud = _cs_source("QuestCaptureHud.cs")
+    assert "capture.FrameCount / 2" in hud
+    assert "capture.IsOfflineUploading" in hud
+    assert "pairs | B: Upload" in hud
+    assert "public void UploadOffline()" in hud
+
+
+def test_evidence_point_budgets_agree_across_server_unity_and_immutable_ply():
+    backend = (ROOT / "scan2cad_recovery" / "quest_live.py").read_text(encoding="utf-8")
+    fusion = (ROOT / "scan2cad_recovery" / "quest_fusion.py").read_text(encoding="utf-8")
+    observations = (
+        ROOT / "scan2cad_recovery" / "quest_observations.py"
+    ).read_text(encoding="utf-8")
+    streamer = _cs_source("QuestRealtimeStreamer.cs")
+    assert "limit: int = 1800" in backend
+    assert "fusion = BoundedReviewFusion(max_points=25_000" in backend
+    assert "MAX_REVIEW_POINTS = 25_000" in observations
+    assert "max_points: int = 25_000" in fusion
+    assert "values.Length > 3 * 2000" in streamer
+    assert "fusion.snapshot()" in backend
+    assert "fusion.add(preview[" in backend
+
+
+def test_native_model_preview_rejects_untrusted_or_missing_geometry_arrays():
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    assert "preview.xyz_vertices != null && preview.xyz_points != null" in workspace
+    assert "preview.triangle_indices != null" in workspace
+    assert "preview.model_type == expectedModelType" in workspace
+    assert "viewport.ClearPreview();" in workspace
+    assert "preview.vertex_count * 3 == preview.xyz_vertices.Length" in workspace
+    assert "preview.point_count * 3 == preview.xyz_points.Length" in workspace
+
+
+def test_headless_pcvr_builder_has_nonblocking_unity_and_windows_build_gates():
+    builder = BUILDER.read_text(encoding="utf-8")
+    script = (ROOT / "scripts" / "build_pcvr_windows.ps1").read_text(encoding="utf-8")
+    build = (UNITY / "Editor" / "QuestPcvrBuild.cs").read_text(encoding="utf-8")
+    assert "Application.isBatchMode" in builder
+    assert "XRGeneralSettingsPerBuildTarget" in build
+    assert "OpenXR" in build
+    assert "QuestPcvrSceneBuilder.Generate" in script
+    assert "QuestPcvrBuild.BuildWindows" in script
+    assert "Get-FileHash" in script
+    assert "SCAN2CAD_SESSION_TOKEN" in script
+
+
+def test_offline_capture_keeps_queued_images_until_import_is_confirmed():
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    assert "Choose a project and calibrated source before capturing" in bridge
+    assert 'response.status != "REVIEW_REQUIRED"' in bridge
+    assert "response.revision != expectedRevision + 1" in bridge
+    assert "response.frame_count != frames.Count" in bridge
+    assert "Server response inconsistent: retain offline images" in bridge
+    success = bridge.index('LastStatus = "Imported " + response.frame_count')
+    assert bridge.index("frames.Clear();", success) > success
+    assert bridge.index("images.Clear();", success) > success
+
+
+def test_realtime_preview_voxel_index_respects_display_memory_budget():
+    streamer = _cs_source("QuestRealtimeStreamer.cs")
+    assert "i < values.Length && points.Count < maxDisplayedPoints" in streamer
+    assert "Mathf.FloorToInt(p.x / 0.002f)" in streamer
+    assert "Mathf.FloorToInt(p.y / 0.002f)" in streamer
+    assert "Mathf.FloorToInt(p.z / 0.002f)" in streamer
+    assert "if (occupiedCells.Add(cell))" in streamer
+    assert "occupiedCells.Clear();" in streamer
+
+
+def test_workspace_catalog_rejects_malformed_or_cross_project_json():
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    assert "catch (ArgumentException) { }" in workspace
+    assert 'parsed.project_id == bridge.ProjectId' in workspace
+    assert 'parsed.observations != null && parsed.workflows != null' in workspace
+    assert 'parsed.proposals != null' in workspace
+    assert 'parsed.assets != null && parsed.candidates != null' in workspace
+    assert "runningCatalog = false;" in workspace
+
+
+def test_tracked_object_cannot_reappear_by_mode_toggle_without_new_marker_lock():
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    stream = _cs_source("QuestRealtimeStreamer.cs")
+    assert "realtime.IsTrackingSuspended" in workspace
+    assert "public bool IsTrackingSuspended => overlaySuspendedByTracker;" in stream
+    assert "overlaySuspendedByTracker = true;" in stream

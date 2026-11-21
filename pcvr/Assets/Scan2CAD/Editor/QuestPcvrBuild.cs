@@ -7,6 +7,7 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
+using UnityEditor.XR.Management;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -70,6 +71,20 @@ namespace Scan2CAD.EditorTools
             {
                 EditorSceneManager.CloseScene(inspection, true);
             }
+            var xrSettings = XRGeneralSettingsPerBuildTarget
+                .XRGeneralSettingsForBuildTarget(BuildTargetGroup.Standalone);
+            if (xrSettings == null || xrSettings.Manager == null ||
+                xrSettings.Manager.activeLoaders == null ||
+                xrSettings.Manager.activeLoaders.Count == 0)
+                return "Windows XR loader is not enabled. In Project Settings > XR Plug-in Management > PC Standalone, enable OpenXR.";
+            bool hasOpenXR = false;
+            foreach (var loader in xrSettings.Manager.activeLoaders)
+                if (loader != null && loader.GetType().Name.IndexOf(
+                        "OpenXR", StringComparison.OrdinalIgnoreCase) >= 0)
+                    hasOpenXR = true;
+            if (!hasOpenXR)
+                return "No active OpenXR loader for Windows Standalone PCVR. Configure XR Plug-in Management before building.";
+
             var scenes = EditorBuildSettings.scenes;
             bool included = false;
             foreach (var scene in scenes)

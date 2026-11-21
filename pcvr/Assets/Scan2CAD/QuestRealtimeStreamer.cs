@@ -88,6 +88,7 @@ namespace Scan2CAD.PCVR
         private bool pending;
         private bool connected;
         private bool finishRequested;
+        private bool overlaySuspendedByTracker;
         private readonly List<Vector3> points = new List<Vector3>();
         private readonly HashSet<Vector3Int> occupiedCells = new HashSet<Vector3Int>();
         private Mesh cloudMesh;
@@ -95,6 +96,7 @@ namespace Scan2CAD.PCVR
         public string LastStatus { get; private set; } = "Realtime disconnected";
         public int LivePoints => points.Count;
         public bool IsConnected => connected;
+        public bool IsTrackingSuspended => overlaySuspendedByTracker;
         public bool IsSessionActive => connected || socket != null || pending;
 
         private GameObject cloudNode;
@@ -163,6 +165,14 @@ namespace Scan2CAD.PCVR
                     return;
                 }
                 connected = true;
+                // No marker tracking in stationary/manual mode: explicit
+                // alignment is owned by the user, not a stale fiducial pose.
+                if ((markerConfig == null || !markerConfig.IsConfigured) &&
+                    overlaySuspendedByTracker && alignedObject != null)
+                {
+                    overlaySuspendedByTracker = false;
+                    alignedObject.gameObject.SetActive(true);
+                }
                 bridge.StereoPairCaptured += OnStereoCaptured;
                 LastStatus = "Realtime capture connected";
                 // Automatically sample a rotating object only when dual-camera
@@ -223,8 +233,28 @@ namespace Scan2CAD.PCVR
                     return;
                 }
                 bridge.SetRealtimeRevision(response.revision);
-                if (response.tracking != null && response.tracking.status == "STEREO_MARKER_TRACKED_REVIEW")
-                    ApplyObservedMarkerPose(response.tracking);
+                if (markerConfig != null && markerConfig.IsConfigured)
+                {
+                    // A previous object pose is not a valid overlay after a
+                    // marker has disappeared while the physical part rotates.
+                    bool tracked = response.tracking != null &&
+                        response.tracking.status == "STEREO_MARKER_TRACKED_REVIEW";
+                    if (tracked)
+                    {
+                        ApplyObservedMarkerPose(response.tracking);
+                        if (overlaySuspendedByTracker && alignedObject != null)
+                            alignedObject.gameObject.SetActive(true);
+                        overlaySuspendedByTracker = false;
+                    }
+                    else
+                    {
+                        overlaySuspendedByTracker = true;
+                        if (alignedObject != null)
+                            alignedObject.gameObject.SetActive(false);
+                        if (guidanceMarker != null)
+                            guidanceMarker.gameObject.SetActive(false);
+                    }
+                }
                 LastStatus = "Realtime: " + response.pair_count + " pairs; " + response.status +
                     (response.tracking == null ? "" : " / " + response.tracking.status) +
                     (response.rig_quality == null ? "" :
@@ -326,17 +356,23 @@ namespace Scan2CAD.PCVR
                 preview.xyz_mm == null || preview.xyz_mm.Length % 3 != 0) return;
             var values = preview.xyz_mm;
             if (values.Length / 3 != preview.point_count || values.Length > 3 * 2000) return;
-            // 2 mm display voxels avoid repeatedly drawing identical stereo samples.
-            for (int i = 0; i < values.Length; i += 3)
+            // Match server-side floor-based 2 mm voxels. Stop recording
+            // occupied cells when the display budget is full: the old code
+            // kept growing the HashSet even after points were capped, causing
+            // session-long memory growth for moving textured objects.
+            for (int i = 0; i < values.Length && points.Count < maxDisplayedPoints; i += 3)
             {
                 var p = new Vector3(values[i], values[i + 1], values[i + 2]) * 0.001f;
                 if (float.IsNaN(p.x) || float.IsNaN(p.y) || float.IsNaN(p.z) ||
-                    float.IsInfinity(p.x) || float.IsInfinity(p.y) || float.IsInfinity(p.z)) continue;
+                    float.IsInfinity(p.x) || float.IsInfinity(p.y) || float.IsInfinity(p.z))
+                    continue;
+                if (Mathf.Abs(p.x) > .4f || Mathf.Abs(p.y) > .4f || Mathf.Abs(p.z) > .4f)
+                    continue;
                 var cell = new Vector3Int(
-                    Mathf.RoundToInt(p.x / 0.002f),
-                    Mathf.RoundToInt(p.y / 0.002f),
-                    Mathf.RoundToInt(p.z / 0.002f));
-                if (occupiedCells.Add(cell) && points.Count < maxDisplayedPoints)
+                    Mathf.FloorToInt(p.x / 0.002f),
+                    Mathf.FloorToInt(p.y / 0.002f),
+                    Mathf.FloorToInt(p.z / 0.002f));
+                if (occupiedCells.Add(cell))
                     points.Add(p);
             }
             if (points.Count == 0) return;
