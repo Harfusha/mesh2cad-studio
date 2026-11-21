@@ -79,6 +79,7 @@ namespace Scan2CAD.PCVR
         private Coroutine loop;
         private bool pending;
         private bool connected;
+        private bool finishRequested;
         private readonly List<Vector3> points = new List<Vector3>();
         private readonly HashSet<Vector3Int> occupiedCells = new HashSet<Vector3Int>();
         private Mesh cloudMesh;
@@ -194,7 +195,15 @@ namespace Scan2CAD.PCVR
                 LastStatus = "Realtime transport stopped: " + exc.GetType().Name;
                 StopRealtime();
             }
-            finally { pending = false; }
+            finally
+            {
+                pending = false;
+                if (finishRequested && connected)
+                {
+                    finishRequested = false;
+                    FinishRealtime();
+                }
+            }
         }
 
         private static string FrameJson(QuestCaptureBridge.Frame frame, byte[] jpeg)
@@ -296,7 +305,13 @@ namespace Scan2CAD.PCVR
 
         public async void FinishRealtime()
         {
-            if (!connected || pending) return;
+            if (!connected) return;
+            if (pending)
+            {
+                finishRequested = true;
+                LastStatus = "Finishing after current stereo pair...";
+                return;
+            }
             pending = true;
             try
             {
@@ -321,6 +336,7 @@ namespace Scan2CAD.PCVR
         public void StopRealtime()
         {
             connected = false;
+            finishRequested = false;
             if (bridge != null) bridge.StereoPairCaptured -= OnStereoCaptured;
             if (loop != null) { StopCoroutine(loop); loop = null; }
             if (cancellation != null) cancellation.Cancel();
