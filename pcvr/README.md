@@ -57,6 +57,18 @@ The revision value is only an example. Use the real current project revision; th
 5. Check the live status, sparse green experimental points and yellow next-view marker. **Red open edges are only candidates for incomplete scan boundaries, not confirmed missing geometry.**
 6. View workflow images and optional review-only PLY from the desktop project's API. Import the PLY as a new uncalibrated scan only with an explicit risk acknowledgement via `POST .../quest/captures/{workflow_id}/observations/accept`. Use normal multiscan registration and separate geometric validation before CAD export.
 
+## Enable optional stereo geometry and AprilTag tracking on Windows
+
+Install the project normally first (`uv sync --locked`). Then explicitly install the optional OpenCV runtime **into the existing virtual environment**, without modifying the shared locked Python requirements:
+
+```powershell
+.\scripts\install_pcvr_opencv.ps1
+```
+
+After this, launch using `uv run --no-sync scan2cad-recovery --port 8765 --data-dir "$PWD\workspace"`, so that `uv` does not remove the untracked optional OpenCV package. Check `python -c "import cv2; print(cv2.__version__, hasattr(cv2, 'aruco'))"` inside the virtual environment.
+
+**Important:** installing OpenCV alone does not calibrate cameras or validate 3D reconstruction. The Ubuntu/Linux and Windows CI jobs remain unchanged; the optional module is not automatically added to `uv.lock`.
+
 ## Security and accuracy
 
 - Unity processes **never put bearer tokens in scenes**. The server remains loopback-only.
