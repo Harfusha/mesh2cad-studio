@@ -86,3 +86,30 @@ Hardware test matrix before production:
 6. As pairs stream, the HUD shows points, suggested next views and open source boundaries. Persisted review-only PLY is available through the capture workflow, not directly imported into CAD. Inspect it for background contamination, registration and dimension error before downstream use.
 
 **Acceptance remains hardware-blocked:** this GitHub-side implementation is NOT evidence that the app builds on the exact Meta SDK, that Meta Link permits both camera streams on the user's firmware, or that the cloud is a true surface reconstruction accurate enough for engineering CAD. PR must remain draft until Unity compiler, real camera calibration, headset acceptance and end-to-end real scan measurements pass.
+
+## Native immersive workspace and model viewer (VR inspection extension)
+
+The companion now provides a second, independent **inspection** experience alongside the physical-object capture loop. The existing desktop preview is NOT deleted, because it remains the proven fallback for platforms without Quest Link and for editing tasks not yet implemented natively in VR.
+
+**Backend endpoints (bearer-authenticated; 127.0.0.1 only):**
+- `GET /api/v1/projects/{pid}/quest/workspace/catalog` — project name/revision; source assets; which sources have measured scale; CAD candidate IDs; up to 24 recent workflow summaries; pending-question count. Avoid large/private worker payloads.
+- `GET /api/v1/projects/{pid}/quest/workspace/models/source/{asset_id}?max_points=N` — the same bounded raw/registered source vertices, sampled existing faces and points used by the desktop viewer, flattened for Unity. An uncalibrated scan is displayed with `source_units`, **never represented as physical millimetres**.
+- `GET /api/v1/projects/{pid}/quest/workspace/models/cad/{candidate_id}?max_points=N` — actual existing CAD surface triangle samples from the desktop preview engine. No implicit triangulation of holes, no silent B-Rep mutation. The final CAD model is not recomputed by the client.
+
+**Unity components:**
+- `QuestVrModelViewport.cs`: shaded surface mesh or unmodified source point cloud, view-centering and bounded model scale; one-hand translation, two-hand rotation/resize, joystick move/rotate and index-trigger zoom. Source and CAD surface normals use reversed winding when mapping the right-handed source to Unity left-handed rendering.
+- `QuestVrWorkspace.cs`: source/CAD navigation, current workflow status, workflow creation/pause/resume/cancel (cancel requires two confirmations within 8 s), project revision refresh, and **separate** inspection/capture transform trees. Changing virtual scale during inspection NEVER changes the physical marker/object pose or source geometry.
+- `QuestVrHudPointer.cs`: right controller world-space laser for the Unity `GraphicRaycaster` so full native cockpit buttons can be operated without desktop mouse input. The same right index trigger does not zoom the 3D preview while pointing at UI.
+- Scene generator now instantiates independent inspection, 1:1 physical capture, stereo streamer, Unity HUD, and pointer. Right thumbstick click switches between inspection and capture; X/Y choose previous/next model in inspection and start/finish live capture in physical mode. Left thumbstick click resets the inspection view.
+- `Full Studio (PC)` button launches `http://127.0.0.1:<configured-port>/studio/` only. The full established Scan2CAD web application remains available through **Meta Horizon Link Desktop** in the headset, rather than through an unsupported or unsafe embedded WebView.
+
+**Important scope:** the native headset interface now covers project/model navigation, source/CAD inspection and selected workflow controls, **not** every advanced desktop operation (CAD parameter editing, source/file upload, sectioning, 2D annotation, report editing or arbitrarily complex interactive questions). This is an explicit parity gap. It must not be described as full native Scan2CAD feature equivalence. Advanced operations remain accessible through the actual desktop Studio, which the user may view through Link Desktop.
+
+**Checks added:** `tests/test_quest_workspace.py` validates auth, catalog, source units, read-only behavior, bounded existing geometry, actual triangle indices and invalid data rejection. Unity scripts have passed a basic balanced-delimiters source check, **not** a Unity compiler, Oculus runtime or GPU rendering validation.
+
+**Meta documentation, useful for device setup:**
+- <https://developers.meta.com/vr/documentation/unity/unity-link/> — Windows PCVR OpenXR runtime, Link developer flags, camera access permission (v2.1+) and Play-in-Editor/standalone modes.
+- <https://developers.meta.com/vr/documentation/unity/unity-passthrough-use-over-link/> — passthrough over Link is currently developer-only.
+- <https://developers.meta.com/vr/reference/mruk/v209/class_meta_x_r_passthrough_camera_access/> — MRUK v209 camera access source API.
+
+Do not promote PR #2 until Windows CI, Unity compile/scene generation, the Quest hardware-camera tests and physical model registration tests pass.
