@@ -12,6 +12,22 @@ The engineering code is present, but **a tested Windows executable is not suppli
 - **Rotating parts:** optional AprilTag 36h11 marker tracking using both cameras. Both must see the tag and agree on pose; otherwise that pair is rejected and the user sees a tracking warning.
 - **Review:** source geometry never changes automatically. With a calibrated source, separate `QUEST_REVIEW_ONLY_OBSERVATIONS` PLY files preserve provisional points. Explicit hash-bound user confirmation can import that PLY as a **new, uncalibrated** source asset, never replacing the original scan or triggering CAD.
 
+## Native VR workspace (new)
+
+The physical Scan2CAD scan can stay on the desk while you switch into a separate **freeform 3D inspection viewer**. This is a world-space scene, not a 2D screenshot of the web preview.
+
+- **Source scans AND CAD candidates** use Scan2CAD's existing authorized, bounded preview services. Real tessellated triangles are drawn as a shaded Unity mesh, and point-only scans stay point clouds. The source remains immutable.
+- **Model list and project status** from `GET /api/v1/projects/{pid}/quest/workspace/catalog`. Previous/next buttons or X/Y select a source or CAD candidate. A newly completed candidate can be picked up by Refresh.
+- **Move, rotate and scale the preview in mid-air** using controller grips and joysticks. Hold one grip to drag the model; hold both grips to rotate and resize around the midpoint. Use index triggers to zoom and press the left thumbstick to reset view.
+- **Inspect vs capture** with right-stick click or the cockpit button. Inspection transforms **never** propagate to `object_to_stage`, CAD units or marker registration. Capture requires a physically scaled source, shows the normal 1:1 MR overlay and keeps the inspection display hidden.
+- **VR workflow controls:** select an existing workflow, pause/resume/cancel with explicit double-confirm cancellation, start a RE workflow, see recent statuses and count of pending questions. Read-only CAD/source preview is still subordinate to the existing desktop review gates.
+- **World-space controller UI ray:** aim the **right controller** at the panel and press its index trigger. The pointer is a real Unity `GraphicRaycaster`, independent of editor mouse. Hide the entire panel using the menu button.
+- **All remaining desktop functionality:** the `Full Studio (PC)` button opens the existing locally hosted Scan2CAD Studio in the Windows browser; use **Meta Link Desktop** to see and operate that window in the headset. This is an explicit fallback rather than an untested embedded WebView.
+
+**Not full native feature parity yet:** all of the advanced desktop CAD authoring, interactive feature editing, question forms, source upload, 2D photo annotation, GPU jobs and report controls have not been ported individually to Unity. Only the named VR workspace features above are implemented as native controls. Do not remove the desktop preview; it remains the compatibility/fallback path.
+
+The new work lives in `QuestVrModelViewport.cs`, `QuestVrWorkspace.cs`, `QuestVrHudPointer.cs` and `scan2cad_recovery/quest_workspace_api.py`. Backend API coverage: `tests/test_quest_workspace.py`.
+
 ## Reproduce locally
 
 ### 1. Start the Scan2CAD server
