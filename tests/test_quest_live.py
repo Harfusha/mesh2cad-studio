@@ -282,7 +282,11 @@ def test_live_capture_rejects_partial_eye_replay_with_new_other_eye(fixture_clie
         ws.send_json(pair(0))
         assert ws.receive_json()["pair_count"] == 1
         reused_left = pair(1)
-        reused_left["frames"][0]["timestamp_us"] = pair(0)["frames"][0]["timestamp_us"]
+        old_left_ts = pair(0)["frames"][0]["timestamp_us"]
+        reused_left["frames"][0]["timestamp_us"] = old_left_ts
+        # Preserve an otherwise synchronized two-eye pair: the test must
+        # reach the per-eye replay check, not the earlier 40ms sync check.
+        reused_left["frames"][1]["timestamp_us"] = old_left_ts + 3000
         ws.send_json(reused_left)
         error = ws.receive_json()
         assert error["type"] == "error"
