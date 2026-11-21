@@ -118,6 +118,9 @@ namespace Scan2CAD.PCVR
         public string ProjectLabel => catalog == null ? "No project" :
             catalog.project_name + " | revision " + catalog.revision;
         public string SelectedModelLabel => viewport == null ? "Preview unavailable" : viewport.ModelLabel;
+        public string SelectedModelStatus => viewport == null ? "" :
+            viewport.EvidenceStatus + " | " + viewport.DisplayBounds +
+            " | visual zoom " + viewport.VisualZoom.ToString("0.##") + "×";
         public string SelectedWorkflowLabel
         {
             get
