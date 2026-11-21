@@ -24,6 +24,47 @@ def _camera_projection(frame: dict, object_to_stage: np.ndarray, scale_x: float,
     return K @ np.column_stack((R, t))
 
 
+def _epipolar_consistency(
+    left: dict, right: dict, P1: np.ndarray, P2: np.ndarray,
+    u1: np.ndarray, u2: np.ndarray, scale_x: float, scale_y: float,
+) -> np.ndarray:
+    """Symmetric pixel distance to the *known* two-camera epipolar geometry.
+
+    A generic feature match or a successful triangulation alone is not proof
+    of binocular correspondence. Use both submitted camera extrinsics and
+    both per-eye intrinsic matrices (not a fronto-parallel assumption).
+    """
+    def intrinsic(frame: dict) -> np.ndarray:
+        k = frame["intrinsics"]
+        return np.array([
+            [k["fx"] * scale_x, 0., k["cx"] * scale_x],
+            [0., k["fy"] * scale_y, k["cy"] * scale_y],
+            [0., 0., 1.],
+        ], dtype=np.float64)
+
+    K1, K2 = intrinsic(left), intrinsic(right)
+    extr1 = np.linalg.solve(K1, P1)
+    extr2 = np.linalg.solve(K2, P2)
+    R21 = extr2[:, :3] @ extr1[:, :3].T
+    t21 = extr2[:, 3] - R21 @ extr1[:, 3]
+    tx, ty, tz = t21
+    skew = np.array([
+        [0., -tz, ty], [tz, 0., -tx], [-ty, tx, 0.],
+    ])
+    F = np.linalg.solve(K2.T, skew @ R21) @ np.linalg.inv(K1)
+    x1 = np.column_stack((u1, np.ones(len(u1))))
+    x2 = np.column_stack((u2, np.ones(len(u2))))
+    lines2 = x1 @ F.T
+    lines1 = x2 @ F
+    numerator = np.abs(np.einsum("ij,ij->i", x2, lines2))
+    denominator = np.sqrt(
+        np.sum(lines1[:, :2] ** 2, axis=1) +
+        np.sum(lines2[:, :2] ** 2, axis=1)
+    )
+    distance = numerator / np.maximum(denominator, 1e-12)
+    return np.isfinite(distance) & (distance <= 1.8)
+
+
 def provisional_stereo_points(left: dict, right: dict, left_jpeg: bytes, right_jpeg: bytes) -> dict:
     base = {
         "status": "PREVIEW_UNAVAILABLE", "geometry_changed": False,
@@ -89,6 +130,12 @@ def provisional_stereo_points(left: dict, right: dict, left_jpeg: bytes, right_j
             return {**base, "reason": "STEREO_NOT_ENOUGH_MUTUAL_MATCHES"}
         u1 = np.array([kp1[m.queryIdx].pt for m in matches], np.float64)
         u2 = np.array([kp2[m.trainIdx].pt for m in matches], np.float64)
+        epipolar = _epipolar_consistency(
+            left, right, P1, P2, u1, u2, sx, sy
+        )
+        if np.count_nonzero(epipolar) < 12:
+            return {**base, "reason": "STEREO_EPIPOLAR_INCONSISTENT"}
+        u1, u2 = u1[epipolar], u2[epipolar]
         homogeneous = cv2.triangulatePoints(P1, P2, u1.T, u2.T).T
         w = homogeneous[:, 3]
         finite = np.abs(w) > 1e-10
@@ -122,6 +169,7 @@ def provisional_stereo_points(left: dict, right: dict, left_jpeg: bytes, right_j
                 "xyz_mm": (candidate.astype(np.float32) * 1000).round(2).reshape(-1).tolist(),
                 "point_count": int(len(candidate)),
                 "reprojection_median_px": round(float(np.median(error[valid])), 3),
+                "epipolar_inlier_count": int(np.count_nonzero(epipolar)),
                 "warnings": base["warnings"] + ["POSES_NOT_METROLOGY_VALIDATED"]}
     except (ValueError, TypeError, OverflowError, RuntimeError, OSError, AttributeError, KeyError):
         return {**base, "reason": "STEREO_NUMERIC_OR_IMAGE_FAILURE"}
