@@ -87,13 +87,14 @@ namespace Scan2CAD.PCVR
         public string LastStatus { get; private set; } = "Realtime disconnected";
         public int LivePoints => points.Count;
         public bool IsConnected => connected;
+        public bool IsSessionActive => connected || socket != null || pending;
 
         private GameObject cloudNode;
 
         public void ResetPreview()
         {
-            if (connected || pending)
-                throw new InvalidOperationException("Cannot reset points during live capture.");
+            if (IsSessionActive)
+                throw new InvalidOperationException("Cannot reset points while a capture session is active.");
             points.Clear();
             occupiedCells.Clear();
             if (cloudNode != null) Destroy(cloudNode);
@@ -121,6 +122,7 @@ namespace Scan2CAD.PCVR
             }
             try
             {
+                ResetPreview();
                 cancellation = new CancellationTokenSource();
                 socket = new ClientWebSocket();
                 socket.Options.SetRequestHeader("Authorization", "Bearer " + bridge.BearerToken);
@@ -148,7 +150,6 @@ namespace Scan2CAD.PCVR
                 var reply = JsonUtility.FromJson<Feedback>(await ReadText());
                 if (reply.type != "ready")
                     throw new InvalidOperationException("Server did not accept the capture session");
-                ResetPreview();
                 connected = true;
                 bridge.StereoPairCaptured += OnStereoCaptured;
                 LastStatus = "Realtime capture connected";
