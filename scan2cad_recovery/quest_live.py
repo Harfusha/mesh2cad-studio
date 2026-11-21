@@ -45,7 +45,7 @@ def _valid_start(message: dict) -> tuple[str, int, str, str]:
         raise CaptureError("INVALID_SCAN_ASSET_ID")
     if type(revision) is not int or revision < 0:
         raise CaptureError("INVALID_PROJECT_REVISION")
-    if mode not in ("STATIC", "OBJECT_POSE_PER_FRAME"):
+    if mode not in ("STATIC", "MANUAL_KEYFRAME", "OBJECT_POSE_PER_FRAME"):
         raise CaptureError("UNSUPPORTED_OBJECT_MOTION_MODE")
     source = message.get("timestamp_source")
     if source not in ("SENSOR", "APPLICATION_WALL_CLOCK"):
