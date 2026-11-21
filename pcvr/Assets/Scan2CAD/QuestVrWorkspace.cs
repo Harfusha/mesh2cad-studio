@@ -212,6 +212,7 @@ namespace Scan2CAD.PCVR
                     status = "Finish live capture before changing the source.";
                     return;
                 }
+                if (realtime != null) realtime.ResetPreview();
                 bridge.SelectCaptureSource(selected.asset_id, catalog.revision);
                 physicalSource?.LoadOriginalScan();
             }
@@ -282,6 +283,7 @@ namespace Scan2CAD.PCVR
                 yield break;
             selectedProjectIndex = index;
             var selected = projects[index];
+            if (realtime != null) realtime.ResetPreview();
             bridge.SelectProject(selected.id, selected.revision);
             catalog = null;
             selectedModelIndex = 0;
@@ -336,6 +338,7 @@ namespace Scan2CAD.PCVR
                                 var selected = projects[selectedProjectIndex];
                                 if (current < 0)
                                 {
+                                    if (realtime != null) realtime.ResetPreview();
                                     bridge.SelectProject(selected.id, selected.revision);
                                     catalog = null;
                                     selectedModelIndex = 0;
