@@ -188,3 +188,22 @@ def test_vr_workspace_mesh_preview_exposes_actual_stl_triangles_only(fixture_cli
     assert "display_vertices" not in browser_preview.json()
     assert "display_faces" not in browser_preview.json()
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+
+def test_vr_project_picker_reports_exact_128_item_limit(fixture_client):
+    client, _ = fixture_client
+    for index in range(128):
+        response = client.post("/api/v1/projects",
+                               json={"name": f"PCVR project {index:03d}"})
+        assert response.status_code == 201, response.text
+    listing = client.get("/api/v1/quest/projects")
+    assert listing.status_code == 200, listing.text
+    assert len(listing.json()["projects"]) == 128
+    assert listing.json()["truncated"] is False
+
+    overflow = client.post("/api/v1/projects", json={"name": "Overflow project"})
+    assert overflow.status_code == 201
+    listing = client.get("/api/v1/quest/projects")
+    assert listing.status_code == 200, listing.text
+    assert len(listing.json()["projects"]) == 128
+    assert listing.json()["truncated"] is True
+    assert listing.json()["projects"][0]["id"] == overflow.json()["id"]
