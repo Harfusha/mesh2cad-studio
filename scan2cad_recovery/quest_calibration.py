@@ -32,12 +32,16 @@ class EnvironmentFilter:
         envelope_radius_m: float = DEFAULT_ENVELOPE_RADIUS_M,
         clip_table_plane: bool = True,
         table_plane_y_m: float = 0.0,
+        filter_skin: bool = True,
+        skin_dilation_px: int = 5,
     ) -> None:
         self.min_depth_m = max(0.05, float(min_depth_m))
         self.max_depth_m = min(5.0, max(self.min_depth_m + 0.1, float(max_depth_m)))
         self.envelope_radius_m = max(0.05, float(envelope_radius_m))
         self.clip_table_plane = bool(clip_table_plane)
         self.table_plane_y_m = float(table_plane_y_m)
+        self.filter_skin = bool(filter_skin)
+        self.skin_dilation_px = max(0, int(skin_dilation_px))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -46,6 +50,8 @@ class EnvironmentFilter:
             "envelope_radius_m": round(self.envelope_radius_m, 4),
             "clip_table_plane": self.clip_table_plane,
             "table_plane_y_m": round(self.table_plane_y_m, 4),
+            "filter_skin": self.filter_skin,
+            "skin_dilation_px": self.skin_dilation_px,
         }
 
     @classmethod
@@ -58,6 +64,8 @@ class EnvironmentFilter:
             envelope_radius_m=data.get("envelope_radius_m", DEFAULT_ENVELOPE_RADIUS_M),
             clip_table_plane=data.get("clip_table_plane", True),
             table_plane_y_m=data.get("table_plane_y_m", 0.0),
+            filter_skin=data.get("filter_skin", True),
+            skin_dilation_px=data.get("skin_dilation_px", 5),
         )
 
     def filter_points(

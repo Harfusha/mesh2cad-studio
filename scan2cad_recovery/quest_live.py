@@ -21,13 +21,15 @@ from pathlib import Path
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from .quest_capture import (
-    CaptureError, SCHEMA, MAX_IMAGE_BYTES, validate_manifest,
+    CaptureError, SCHEMA, MAX_IMAGE_BYTES, VALID_MOTION_MODES, validate_manifest,
     next_view, import_capture_bundle,
 )
 from .quest_stereo_preview import provisional_stereo_points
 from .quest_dense_preview import dense_review_points
 from .quest_fusion import BoundedReviewFusion
 from .quest_marker_tracking import parse_marker_settings, track_stereo_marker
+from .hand_segmentation import filter_hand_points
+from .quest_calibration import compute_rigid_auto_snap
 from .reference_photos import inspect_reference_photo_bytes, ReferencePhotoError
 from .store import Conflict, Corrupt
 
@@ -49,7 +51,7 @@ def _valid_start(message: dict) -> tuple[str, int, str, str]:
         raise CaptureError("INVALID_SCAN_ASSET_ID")
     if type(revision) is not int or revision < 0:
         raise CaptureError("INVALID_PROJECT_REVISION")
-    if mode not in ("STATIC", "MANUAL_KEYFRAME", "OBJECT_POSE_PER_FRAME"):
+    if mode not in VALID_MOTION_MODES:
         raise CaptureError("UNSUPPORTED_OBJECT_MOTION_MODE")
     source = message.get("timestamp_source")
     if source not in ("SENSOR", "APPLICATION_WALL_CLOCK"):
@@ -222,9 +224,9 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
             start = await asyncio.wait_for(receive(), timeout=10)
             asset, revision, mode, timestamp_source = _valid_start(start)
             marker = parse_marker_settings(start.get("marker"))
-            if mode == "OBJECT_POSE_PER_FRAME" and marker is None:
+            if mode in ("OBJECT_POSE_PER_FRAME", "FIDUCIAL_PUCK") and marker is None:
                 raise CaptureError("QUEST_MOVING_OBJECT_TRACKER_REQUIRED")
-            if marker is not None and mode != "OBJECT_POSE_PER_FRAME":
+            if marker is not None and mode not in ("OBJECT_POSE_PER_FRAME", "FIDUCIAL_PUCK"):
                 raise CaptureError("QUEST_MARKER_MOTION_MODE_REQUIRED")
             with store.connect() as c:
                 store.check(c, pid, revision)
@@ -320,6 +322,21 @@ def register_quest_live_routes(app: FastAPI, store, auth_token: str) -> None:
                         pair_blobs[left["file"]], pair_blobs[right["file"]]
                     )
                     preview = _merge_review_stereo(preview, dense)
+                    if mode == "BARE_HAND_KEYFRAME" and preview.get("xyz_mm"):
+                        pts = np.asarray(preview["xyz_mm"]).reshape(-1, 3)
+                        clean_pts, _ = filter_hand_points(pts, envelope_radius_mm=300.0)
+                        prior = fusion.snapshot()
+                        if len(prior) >= 20 and len(clean_pts) >= 20:
+                            snap = compute_rigid_auto_snap(clean_pts, np.asarray(prior))
+                            if snap.get("status") == "AUTO_SNAP_CONVERGED":
+                                R = np.asarray(snap["rotation_matrix"], dtype=np.float64)
+                                t = np.asarray(snap["translation_vector_mm"], dtype=np.float64)
+                                clean_pts = (clean_pts @ R.T) + t
+                                preview["auto_snap"] = snap
+                            else:
+                                preview["alignment"] = "ALIGNMENT_UNCERTAIN"
+                        preview["xyz_mm"] = clean_pts.ravel().tolist()
+                        preview["point_count"] = len(clean_pts)
                     # Retain a bounded, deterministic sample of all accepted
                     # object-local views. Old photo batches are immutable, and
                     # each new workflow contains an updated cumulative cloud.

@@ -69,12 +69,18 @@ def _intrinsics(value: Any) -> dict:
     return {"fx": fx, "fy": fy, "cx": cx, "cy": cy, "width": width, "height": height}
 
 
+VALID_MOTION_MODES = (
+    "STATIC", "MANUAL_KEYFRAME", "OBJECT_POSE_PER_FRAME",
+    "BARE_HAND_KEYFRAME", "FIDUCIAL_PUCK", "CONTROLLER_ANCHOR",
+)
+
+
 def validate_manifest(value: Any) -> dict:
     if not isinstance(value, dict) or value.get("schema") != SCHEMA:
         raise CaptureError("INVALID_QUEST_SCHEMA")
     if value.get("stage_frame") != "UNITY_WORLD_METERS":
         raise CaptureError("UNSUPPORTED_STAGE_FRAME")
-    if value.get("motion_mode") not in ("STATIC", "MANUAL_KEYFRAME", "OBJECT_POSE_PER_FRAME"):
+    if value.get("motion_mode") not in VALID_MOTION_MODES:
         raise CaptureError("UNSUPPORTED_OBJECT_MOTION_MODE")
     if value.get("timestamp_source") not in ("APPLICATION_WALL_CLOCK", "SENSOR"):
         raise CaptureError("UNKNOWN_TIMESTAMP_SOURCE")

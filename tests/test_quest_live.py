@@ -385,3 +385,19 @@ def test_live_session_fuses_review_points_across_incremental_photo_batches(
     assert counts == [60, 70]
     assert all(observation["accepted"] is False for observation in observations)
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 4
+
+
+def test_valid_start_accepts_in_hand_modes():
+    from scan2cad_recovery.quest_live import _valid_start
+    asset = "asset-0123456789abcdef01234567"
+    for mode in ("BARE_HAND_KEYFRAME", "FIDUCIAL_PUCK", "CONTROLLER_ANCHOR"):
+        a, rev, m, src = _valid_start({
+            "type": "start",
+            "scan_asset_id": asset,
+            "expected_revision": 1,
+            "motion_mode": mode,
+            "timestamp_source": "SENSOR"
+        })
+        assert m == mode
+
+
