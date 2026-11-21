@@ -10,6 +10,7 @@ using UnityEditor.Events;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
 
@@ -114,6 +115,10 @@ namespace Scan2CAD.EditorTools
             Assign(bootstrap, "realtime", realtime);
             Assign(bootstrap, "sourceOverlay", overlay);
 
+            // Editor mouse input for a world-space cockpit; VR buttons have
+            // direct OVRInput bindings (X/A/Y/Menu), independent of UI raycasting.
+            new GameObject("Scan2CAD UI EventSystem",
+                typeof(EventSystem), typeof(StandaloneInputModule));
             BuildHud(cameraRig.centerEyeAnchor, realtime, bridge, overlay, bootstrap);
 
             Directory.CreateDirectory("Assets/Scenes");
