@@ -203,3 +203,35 @@ def test_static_live_mode_refuses_target_motion(fixture_client):
         assert feedback["type"] == "error"
         assert feedback["code"] == "QUEST_STATIC_OBJECT_MOVED"
     assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+
+
+def test_live_moving_mode_requires_real_marker_configuration(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json(start(aid, revision=1))
+        result = ws.receive_json()
+        assert result["type"] == "error"
+        assert result["code"] == "QUEST_MOVING_OBJECT_TRACKER_REQUIRED"
+    assert client.get(f"/api/v1/projects/{pid}").json()["revision"] == 1
+
+
+def test_live_disconnect_commits_validated_pending_keyframes(fixture_client):
+    client, _ = fixture_client
+    pid, aid = project(client)
+    with client.websocket_connect(f"/api/v1/projects/{pid}/quest/live", headers=AUTH) as ws:
+        ws.send_json({**start(aid), "motion_mode": "MANUAL_KEYFRAME"})
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json(pair(0))
+        feedback = ws.receive_json()
+        assert feedback["type"] == "feedback"
+        assert feedback["pair_count"] == 1
+        # No /finish: the server must publish accepted evidence anyway.
+        ws.close()
+    current = client.get(f"/api/v1/projects/{pid}").json()
+    assert current["revision"] == 2
+    workflows = client.get(f"/api/v1/projects/{pid}/workflows").json()
+    captured = [x for x in workflows if x["type"] == "QUEST_CAPTURE"]
+    assert len(captured) == 1
+    assert len(captured[0]["payload"]["camera_frames"]) == 2
+    assert captured[0]["status"] == "REVIEW_REQUIRED"
