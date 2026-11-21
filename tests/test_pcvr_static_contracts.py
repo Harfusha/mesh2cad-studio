@@ -230,3 +230,11 @@ def test_exactly_one_capture_controller_input_owner_and_offline_save_button():
     assert "capture?.CaptureStereoPair();" in hud
     assert 'Assign(align, "capture"' not in builder
     assert 'Button(panel.transform, "Upload offline (B)"' in builder
+
+
+def test_compact_hud_exposes_offline_pair_count_and_upload_state():
+    hud = _cs_source("QuestCaptureHud.cs")
+    assert "capture.FrameCount / 2" in hud
+    assert "capture.IsOfflineUploading" in hud
+    assert '"pairs | B: Upload"' in hud
+    assert "public void UploadOffline()" in hud
