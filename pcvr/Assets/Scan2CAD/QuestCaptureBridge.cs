@@ -176,8 +176,14 @@ namespace Scan2CAD.PCVR
         // Bind this action to a VR button or hand interaction in Unity.
         public void CaptureStereoPair()
         {
-            if (uploading || frames.Count > 22 || string.IsNullOrEmpty(projectId))
+            if (uploading || frames.Count > 22)
                 return;
+            if (string.IsNullOrEmpty(projectId) || string.IsNullOrEmpty(scanAssetId) ||
+                string.IsNullOrEmpty(bearerToken))
+            {
+                LastStatus = "Choose a project and calibrated source before capturing";
+                return;
+            }
             if (left == null || right == null || alignedObject == null ||
                 !left.IsPlaying || !right.IsPlaying)
             {
@@ -395,12 +401,33 @@ namespace Scan2CAD.PCVR
                     }
                     else
                     {
-                        var response = JsonUtility.FromJson<UploadResponse>(req.downloadHandler.text);
-                        expectedRevision = response.revision;
-                        LastStatus = "Imported " + response.frame_count + " photos; review required";
-                        if (response.next_view != null) SetNextView(response.next_view);
-                        frames.Clear();
-                        images.Clear();
+                        UploadResponse response = null;
+                        try { response = JsonUtility.FromJson<UploadResponse>(req.downloadHandler.text); }
+                        catch (ArgumentException) { }
+                        // Do NOT discard local evidence if HTTP 2xx returned
+                        // an unexpected body, stale revision, or wrong frame
+                        // count. The archive may already exist server-side,
+                        // so the user must review/reconcile instead of
+                        // implicitly retrying or overwriting provenance.
+                        if (response == null ||
+                            response.status != "REVIEW_REQUIRED" ||
+                            string.IsNullOrEmpty(response.workflow_id) ||
+                            !Regex.IsMatch(response.workflow_id, @"^workflow-[0-9a-f]{24}$") ||
+                            response.revision != expectedRevision + 1 ||
+                            response.frame_count != frames.Count)
+                        {
+                            LastStatus = "Server response inconsistent: retain offline images for manual review";
+                            Debug.LogError("Scan2CAD Quest capture: " + LastStatus);
+                        }
+                        else
+                        {
+                            expectedRevision = response.revision;
+                            LastStatus = "Imported " + response.frame_count +
+                                " photos; review required";
+                            if (response.next_view != null) SetNextView(response.next_view);
+                            frames.Clear();
+                            images.Clear();
+                        }
                     }
                 }
             }
