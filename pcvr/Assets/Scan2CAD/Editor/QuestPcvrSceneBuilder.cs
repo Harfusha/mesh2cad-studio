@@ -252,6 +252,7 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "sourceOverlay", overlay);
             Assign(hud, "session", bootstrap);
             Assign(hud, "panel", panel);
+            Assign(hud, "hudPointer", pointer);
             Assign(hud, "title", Text(panel.transform, "Title", 28, 0, 351, 820, 55, Color.white));
             Assign(hud, "workspaceLabel", Text(panel.transform, "Project / mode", 17, 0, 293, 842, 75,
                 new Color(.73f, .87f, .95f)));
