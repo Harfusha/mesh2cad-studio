@@ -678,6 +678,11 @@ def create_app(data_dir:Path,token:str,*,enable_terminal:bool=False)->FastAPI:
                 'units':'mm','xyz_mm':[float(v) for p in points for v in p],
                 'point_count':len(points),'geometry_changed':False,
                 'registration_sha256':source.get('registration_sha256'),
+                'open_boundary_xyz_mm':[
+                    float(v) for p in source.get('open_boundary',{}).get('display_points',[])[:5000]
+                    for v in p
+                ],
+                'open_boundary_status':'POSSIBLE_MESH_OPEN_EDGES_NOT_CONFIRMED_HOLES',
                 'metrology_certified':False}
 
     @app.post('/api/v1/projects/{pid}/calibrate',dependencies=[Depends(auth)])
