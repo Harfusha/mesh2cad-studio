@@ -171,3 +171,25 @@ def test_live_server_checks_replayed_camera_timestamps():
     assert 'last_accepted_timestamp_us = {"left": 0, "right": 0}' in server
     assert 'QUEST_STEREO_FRAME_REPLAYED' in server
     assert 'last_accepted_timestamp_us[frame["eye"]] = frame["timestamp_us"]' in server
+
+
+def test_live_revision_recovery_and_rig_diagnostic_guards():
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    stream = _cs_source("QuestRealtimeStreamer.cs")
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    hud = _cs_source("QuestCaptureHud.cs")
+    assert "parsed.revision > bridge.CurrentRevision" in workspace
+    assert "!bridge.IsOfflineUploading && bridge.FrameCount == 0" in workspace
+    assert "bridge.SetRealtimeRevision(parsed.revision)" in workspace
+    assert "SafeBackendCode" in stream
+    assert "rig_quality" in stream
+    assert "CameraStatus" in bridge
+    assert "hudPointer.enabled = !hidden;" in hud
+
+
+def test_rig_quality_is_advisory_and_untrusted_points_are_gated():
+    server = (ROOT / "scan2cad_recovery" / "quest_live.py").read_text(encoding="utf-8")
+    assert '"geometry_verified": False' in server
+    assert "def _stereo_rig_quality(" in server
+    assert 'rig_quality["status"] == "CAMERA_RIG_SUSPECT"' in server
+    assert '"reason": "CAMERA_RIG_SUSPECT"' in server
