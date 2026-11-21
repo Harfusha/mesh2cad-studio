@@ -67,6 +67,7 @@ namespace Scan2CAD.PCVR
         private string bearerToken;
         private int expectedRevision;
         private bool uploading;
+        private long lastCapturedStereoTimestampUs;
         public string LastStatus { get; private set; } = "Not configured";
         public int FrameCount => frames.Count;
         public string ProjectId => projectId;
@@ -104,12 +105,24 @@ namespace Scan2CAD.PCVR
             if (uploading || frames.Count > 22 || string.IsNullOrEmpty(projectId))
                 return;
             if (left == null || right == null || alignedObject == null ||
-                !left.IsPlaying || !right.IsPlaying ||
-                !left.IsUpdatedThisFrame || !right.IsUpdatedThisFrame)
+                !left.IsPlaying || !right.IsPlaying)
             {
                 LastStatus = "Both cameras and an aligned object are required";
                 return;
             }
+            // Cameras need not update in exactly the same Unity rendering frame.
+            // Match by sensor timestamp and never reuse a stale stereo pair.
+            long leftTs = new DateTimeOffset(left.Timestamp.ToUniversalTime())
+                .ToUnixTimeMilliseconds() * 1000;
+            long rightTs = new DateTimeOffset(right.Timestamp.ToUniversalTime())
+                .ToUnixTimeMilliseconds() * 1000;
+            long newer = Math.Max(leftTs, rightTs);
+            if (Math.Abs(leftTs - rightTs) > 40000 || newer <= lastCapturedStereoTimestampUs)
+            {
+                LastStatus = "Waiting for a new synchronized left/right pair";
+                return;
+            }
+            lastCapturedStereoTimestampUs = newer;
 
             // Snapshot object pose for this pair. An external object tracker can
             // later drive alignedObject; manual pose is NOT verified metrology.
