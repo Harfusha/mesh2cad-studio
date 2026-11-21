@@ -62,8 +62,16 @@ namespace Scan2CAD.PCVR
             public float reprojection_error_px;
         }
 
+        [Serializable] private sealed class RigQuality
+        {
+            public string status;
+            public float baseline_mm, relative_orientation_deg, timestamp_difference_ms;
+            public bool geometry_verified;
+        }
+
         [Serializable] private sealed class Feedback
         {
+            public RigQuality rig_quality;
             public Tracking tracking;
             public string type;
             public string status;
@@ -209,7 +217,11 @@ namespace Scan2CAD.PCVR
                 if (response.tracking != null && response.tracking.status == "STEREO_MARKER_TRACKED_REVIEW")
                     ApplyObservedMarkerPose(response.tracking);
                 LastStatus = "Realtime: " + response.pair_count + " pairs; " + response.status +
-                    (response.tracking == null ? "" : " / " + response.tracking.status);
+                    (response.tracking == null ? "" : " / " + response.tracking.status) +
+                    (response.rig_quality == null ? "" :
+                        " / stereo " + response.rig_quality.baseline_mm.ToString("0.#") +
+                        "mm; sync " + response.rig_quality.timestamp_difference_ms.ToString("0.#") +
+                        "ms; " + response.rig_quality.status);
                 DisplayAdvisoryPreview(response.stereo_preview);
                 DisplayNextView(response.next_view);
             }
