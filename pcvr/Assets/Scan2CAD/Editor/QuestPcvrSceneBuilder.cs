@@ -109,7 +109,6 @@ namespace Scan2CAD.EditorTools
             Assign(overlay, "possibleOpenEdgesMaterial", MakeMaterial("OpenEdgesWarning", new Color(1f, .2f, .17f)));
             Assign(align, "alignedObject", aligned.transform);
             Assign(align, "head", cameraRig.centerEyeAnchor);
-            Assign(align, "capture", bridge);
 
             Assign(marker, "markerAnchor", tagAnchor.transform);
             Assign(marker, "scannedObject", aligned.transform);
@@ -222,7 +221,7 @@ namespace Scan2CAD.EditorTools
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.worldCamera = head.GetComponent<Camera>();
             var rect = canvasObject.GetComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(900, 980);
+            rect.sizeDelta = new Vector2(900, 1120);
 
             var panel = new GameObject("Cockpit panel", typeof(RectTransform), typeof(Image));
             panel.transform.SetParent(canvasObject.transform, false);
@@ -330,6 +329,8 @@ namespace Scan2CAD.EditorTools
                 new Color(.17f, .31f, .34f), workspace.RefreshProjects);
             Button(panel.transform, "Next project", 283, -448,
                 new Color(.16f, .24f, .35f), workspace.NextProject);
+            Button(panel.transform, "Upload offline (B)", 0, -518,
+                new Color(.12f, .35f, .31f), hud.UploadOffline);
         }
 
         private static Text Text(Transform parent, string name, int fontSize,
