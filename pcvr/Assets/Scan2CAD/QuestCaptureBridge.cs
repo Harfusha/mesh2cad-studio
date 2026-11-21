@@ -72,6 +72,7 @@ namespace Scan2CAD.PCVR
         private long lastCapturedRightTimestampUs;
         public string LastStatus { get; private set; } = "Not configured";
         public int FrameCount => frames.Count;
+        public bool IsOfflineUploading => uploading;
         public string ProjectId => projectId;
         public string ScanAssetId => scanAssetId;
         public int CurrentRevision => expectedRevision;
@@ -111,6 +112,8 @@ namespace Scan2CAD.PCVR
 
         public void SelectProject(string project, int revision)
         {
+            if (uploading || StereoPairCaptured != null || frames.Count > 0)
+                throw new InvalidOperationException("Finish active or offline capture before changing project");
             if (!Regex.IsMatch(project ?? "", @"^project-[0-9a-f]{24}$") || revision < 0)
                 throw new ArgumentException("Invalid project selection or revision");
             if (string.IsNullOrEmpty(bearerToken))
@@ -131,8 +134,9 @@ namespace Scan2CAD.PCVR
                 !Regex.IsMatch(asset ?? "", @"^asset-[0-9a-f]{24}$") ||
                 revision < 0)
                 throw new ArgumentException("Invalid capture source or project");
-            if (uploading || StereoPairCaptured != null)
-                throw new InvalidOperationException("Finish active capture before changing source");
+            if (uploading || StereoPairCaptured != null || frames.Count > 0)
+                throw new InvalidOperationException(
+                    "Upload or explicitly clear pending offline stereopairs before changing source");
             scanAssetId = asset;
             expectedRevision = revision;
             frames.Clear();
