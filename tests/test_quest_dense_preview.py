@@ -91,7 +91,7 @@ def test_sparse_dense_merge_is_bounded_deduplicated_and_never_certifies():
         "warnings": ["NO_OBJECT_SEGMENTATION"], "certified": False,
     }
     merged = _merge_review_stereo(sparse, dense)
-    assert merged["point_count"] <= 2400
+    assert merged["point_count"] <= 1800
     assert len(merged["xyz_mm"]) == 3 * merged["point_count"]
     assert merged["certified"] is False
     assert merged["geometry_changed"] is False
