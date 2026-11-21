@@ -232,7 +232,8 @@ def register_quest_workspace_routes(
         if not re.fullmatch(r"asset-[0-9a-f]{24}", asset_id):
             raise HTTPException(422, detail={"code": "INVALID_SCAN_ASSET_ID"})
         try:
-            preview = scan_preview(pid, asset_id, max_points=max_points, scan_frame=False)
+            preview = scan_preview(pid, asset_id, max_points=max_points, scan_frame=False,
+                                   mesh_faces=2400)
             return pack_vr_preview(preview, model_type="SOURCE_SCAN", model_id=asset_id)
         except ValueError as exc:
             raise HTTPException(422, detail={"code": str(exc)}) from exc
