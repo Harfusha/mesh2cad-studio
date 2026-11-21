@@ -343,7 +343,10 @@ namespace Scan2CAD.PCVR
         {
             if (timestamp == default(DateTime)) return 0;
             var value = timestamp.ToUniversalTime();
-            return (value.Ticks - DateTime.UnixEpoch.Ticks) / 10L;
+            // DateTime.UnixEpoch is not available on every Unity .NET
+            // compatibility profile; use the universal UTC tick origin.
+            const long unixEpochTicks = 621355968000000000L;
+            return (value.Ticks - unixEpochTicks) / 10L;
         }
 
         private static float[] Flatten(Matrix4x4 m)
