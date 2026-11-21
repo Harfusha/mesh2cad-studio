@@ -148,3 +148,17 @@ def test_vr_mesh_opt_in_keeps_point_only_ply_as_points():
 def test_vr_mesh_face_budget_is_rejected_before_loading(limit):
     with pytest.raises(ValueError, match="INVALID_VR_MESH_BUDGET"):
         preview(PLY, "ply", 1., 100, max_mesh_faces=limit)
+
+
+def test_vr_triangle_ply_preserves_existing_mesh_faces(tmp_path):
+    import trimesh
+    mesh = trimesh.creation.box(extents=(40, 20, 6))
+    source = tmp_path / "mesh.ply"
+    mesh.export(source)
+    result = preview(source, "ply", 1., 200, max_mesh_faces=50)
+    assert result["status"] == "PREVIEW_ONLY"
+    assert result["display_triangle_count"] == len(mesh.faces)
+    assert len(result["display_faces"]) == len(mesh.faces)
+    assert len(result["display_vertices"]) == len(mesh.faces) * 3
+    assert result["display_mesh_lod"] == "REAL_SOURCE_TRIANGLES_SAMPLED_NOT_COMPLETE"
+    assert result["open_boundary"]["edge_count"] == 0
