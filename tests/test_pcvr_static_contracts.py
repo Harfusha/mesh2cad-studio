@@ -144,3 +144,30 @@ def test_unity_manifest_and_generated_scene_path_are_consistent():
     assert "OVRPassthroughLayer" in builder
     assert "PassthroughCameraAccess.CameraPositionType.Left" in builder
     assert "PassthroughCameraAccess.CameraPositionType.Right" in builder
+
+
+def test_two_cameras_are_snapshotted_before_jpeg_encoding():
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    left = bridge.index("var leftSnapshot = leftPixels.ToArray();")
+    right = bridge.index("var rightSnapshot = rightPixels.ToArray();")
+    encode_first = bridge.index('CaptureEye(left, "left", objectMatrix')
+    encode_second = bridge.index('CaptureEye(right, "right", objectMatrix')
+    assert left < right < encode_first < encode_second
+    assert "leftReadTs != leftTs || rightReadTs != rightTs" in bridge
+    assert "texture.SetPixels32(pixelSnapshot)" in bridge
+    assert "camera.GetColors()" not in bridge[bridge.index("private Frame CaptureEye("):]
+
+
+def test_overlay_discards_stale_asynchronous_project_results():
+    overlay = _cs_source("QuestSourceScanOverlay.cs")
+    assert "requestGeneration++" in overlay
+    assert "generation != requestGeneration" in overlay
+    assert "project != bridge.ProjectId || asset != bridge.ScanAssetId" in overlay
+    assert "ClearOverlay();" in overlay
+
+
+def test_live_server_checks_replayed_camera_timestamps():
+    server = (ROOT / "scan2cad_recovery" / "quest_live.py").read_text(encoding="utf-8")
+    assert 'last_accepted_timestamp_us = {"left": 0, "right": 0}' in server
+    assert 'QUEST_STEREO_FRAME_REPLAYED' in server
+    assert 'last_accepted_timestamp_us[frame["eye"]] = frame["timestamp_us"]' in server
