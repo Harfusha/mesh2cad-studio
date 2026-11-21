@@ -36,6 +36,8 @@ millimetre accuracy target without evaluating measurements against a standard.**
 - [ ] **Scan2CAD > Generate Quest PCVR Passthrough Scene** produces a valid Unity scene
 - [ ] **Scan2CAD > Validate Quest PCVR Project** succeeds
 - [ ] **Scan2CAD > Build Windows PCVR Companion** compiles; capture compiler/build log and EXE SHA-256
+- [ ] Windows PC Standalone XR Plug-in Management has an active **OpenXR** loader (preflight must fail otherwise)
+- [ ] `python scripts/verify_pcvr_geometry.py` passes with installed OpenCV contrib; this is only a synthetic rotating-target check
 - [ ] Confirm no production secrets are stored in scene assets, logs, materials or build artifacts
 
 ## B. Headset, native UI and scene isolation
@@ -48,7 +50,10 @@ millimetre accuracy target without evaluating measurements against a standard.**
 - [ ] Native CAD candidate mesh and unverified Quest observation PLY are selectable individually
 - [ ] One-hand drag, two-hand rotate/scale, sticks, triggers and reset manipulate the viewer
 - [ ] Visual zoom **never changes** actual source dimensions or `object_to_stage` used during capture
+- [ ] Compact translucent HUD is the default; its Tools button expands the full cockpit
+- [ ] Full cockpit Minimize returns to compact mode without hiding the selected 3D object
 - [ ] Right-controller laser clicks the correct cockpit button; hiding HUD hides the laser too
+- [ ] With active marker tracking, removing or occluding the tag hides the stale 1:1 object overlay until tracking returns
 - [ ] Switching projects during preview loads shows no old project geometry
 - [ ] Switching projects during active/connecting streaming or pending offline frames is rejected
 - [ ] Menu/control input is not double-delivered to both view manipulation and physical alignment
@@ -59,6 +64,9 @@ millimetre accuracy target without evaluating measurements against a standard.**
 - [ ] Verify left/right sensor center crop, fx/fy/cx/cy, and reprojection errors independently
 - [ ] Verify timestamp difference <= 40ms for accepted pairs, and new timestamps on both eyes
 - [ ] Reverse/duplicate/replay an image: backend rejects the unsafe pair
+- [ ] Synthetic stereo image with impossible vertical disparity produces no provisional points (epipolar check)
+- [ ] Toed-in stereo cameras with unequal intrinsics pass the known-camera epipolar projection check
+- [ ] A simulated native OpenCV error returns an unavailable-preview/tracking-lost response rather than killing the WebSocket
 - [ ] Change one camera while leaving the other stale: backend rejects it
 - [ ] Deliberately misreport baseline/orientation: `CAMERA_RIG_SUSPECT` and no new stereo points
 - [ ] Valid dual-camera snapshots arrive before JPEG encoding; raw camera buffers are never cached
@@ -116,3 +124,10 @@ millimetre accuracy target without evaluating measurements against a standard.**
 
 **Status on 2026-11-21:** none of the device/build evidence above has been
 provided. The PR must remain Draft and no geometry is certified.
+
+## 2026-11-21 additional gate notes
+
+- Real OpenCV geometry modules now expose epipolar-gated stereo matching and fail-closed handling of `cv2.error` exceptions. Unit tests include rotated 15–60° fiducials, physically inconsistent stereo pose, a textured target with stereo triangulation, simulated vertical pixel mismatch, toed-in camera rigs with unequal intrinsics, and native CV failure injection.
+- A dedicated lightweight workflow, `.github/workflows/pcvr-geometry.yml`, installs explicit CPU dependencies and invokes `scripts/verify_pcvr_geometry.py`; it still requires a functioning GitHub Actions runner. The existing CI runs and new synthetic job are failing before steps appear, so **do not claim any full remote test pass**.
+- UI now starts in compact HUD mode; a minimized panel should leave more room for the real object in passthrough.
+- The Windows build preflight checks that a PC Standalone OpenXR loader is actually assigned. It does not automatically reconfigure a missing loader and has **not been compiled** in Unity in this chat.
