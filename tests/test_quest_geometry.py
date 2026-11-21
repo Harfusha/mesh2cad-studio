@@ -402,3 +402,49 @@ def test_opencv_native_exception_fails_closed_in_tag_detection(monkeypatch):
         assert tracking["reason"] == "MARKER_NOT_VISIBLE_IN_BOTH_CAMERAS"
     finally:
         monkeypatch.setattr(cv2, "solvePnP", original)
+
+
+def test_multi_marker_tracking_selects_visible_tag():
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "aruco"):
+        pytest.skip("OpenCV contrib ArUco unavailable")
+    multi_cfg = {
+        "markers": [
+            {"id": 99, "size_mm": 80.0, "object_to_marker": _matrix()},
+            {"id": 0, "size_mm": 80.0, "object_to_marker": _matrix()},
+        ]
+    }
+    parsed = parse_marker_settings(multi_cfg)
+    assert parsed is not None
+    assert "markers" in parsed
+    assert len(parsed["markers"]) == 2
+
+    # Draw tag 0 in both cameras
+    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+    tag_img = cv2.aruco.generateImageMarker(dictionary, 0, 200)
+    frames = [
+        _camera("left", -.03, width=1280, height=960, focal=1000., object_z=0.0),
+        _camera("right", .03, width=1280, height=960, focal=1000., object_z=0.0),
+    ]
+    # Place tag centered at z=0.6m
+    source_corners = np.asarray([[0, 0], [199, 0], [199, 199], [0, 199]], dtype=np.float32)
+    board_corners = np.asarray([[-.04, .04, 0], [.04, .04, 0], [.04, -.04, 0], [-.04, -.04, 0]], dtype=float)
+    images = {}
+    for frame in frames:
+        eye_x = frame["camera_to_stage"][0][3]
+        camera_xyz = board_corners + [0., 0., .6] - [eye_x, 0., 0.]
+        target_pixels = np.column_stack((
+            1000. * camera_xyz[:, 0] / camera_xyz[:, 2] + 640.,
+            -1000. * camera_xyz[:, 1] / camera_xyz[:, 2] + 480.,
+        )).astype(np.float32)
+        rendered = cv2.warpPerspective(
+            tag_img, cv2.getPerspectiveTransform(source_corners, target_pixels),
+            (1280, 960), borderValue=255,
+        )
+        images[frame["file"]] = _jpeg(rendered)
+
+    tracked, tracking = track_stereo_marker(frames, images, parsed)
+    assert tracking["status"] == "STEREO_MARKER_TRACKED_REVIEW"
+    assert tracking["marker_id"] == 0
+
+

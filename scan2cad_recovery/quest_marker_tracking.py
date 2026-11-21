@@ -15,11 +15,7 @@ from PIL import Image
 from .quest_capture import CaptureError, _matrix
 
 
-def parse_marker_settings(value: object) -> dict | None:
-    if value is None:
-        return None
-    if not isinstance(value, dict):
-        raise CaptureError("INVALID_MARKER_SETTINGS")
+def _validate_single_marker(value: dict) -> dict:
     if set(value) != {"id", "size_mm", "object_to_marker"}:
         raise CaptureError("INVALID_MARKER_SETTINGS")
     marker_id = value["id"]
@@ -32,6 +28,20 @@ def parse_marker_settings(value: object) -> dict | None:
     if max(abs(offset[:3, 3])) > 2:
         raise CaptureError("INVALID_OBJECT_MARKER_OFFSET")
     return {"id": marker_id, "size_mm": float(size_mm), "object_to_marker": offset.tolist()}
+
+
+def parse_marker_settings(value: object) -> dict | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise CaptureError("INVALID_MARKER_SETTINGS")
+    if "markers" in value:
+        markers = value.get("markers")
+        if not isinstance(markers, list) or len(markers) == 0 or len(markers) > 16:
+            raise CaptureError("INVALID_MARKER_SETTINGS")
+        parsed_markers = [_validate_single_marker(m) for m in markers]
+        return {"markers": parsed_markers}
+    return _validate_single_marker(value)
 
 
 def _find_marker(frame: dict, jpeg: bytes, settings: dict):
@@ -100,6 +110,20 @@ def track_stereo_marker(frames: list[dict], blobs: dict[str, bytes], settings: d
         import cv2  # noqa: F401
     except ImportError:
         return frames, {"status": "TRACKER_UNAVAILABLE", "reason": "OPENCV_CONTRIB_REQUIRED"}
+
+    if "markers" in settings:
+        marker_list = settings.get("markers", [])
+        candidates = []
+        for single in marker_list:
+            res_frames, res_tracking = track_stereo_marker(frames, blobs, single)
+            if res_tracking.get("status") == "STEREO_MARKER_TRACKED_REVIEW":
+                candidates.append((res_frames, res_tracking))
+        if candidates:
+            # Pick candidate with lowest reprojection error
+            candidates.sort(key=lambda c: c[1].get("reprojection_error_px", 999.0))
+            return candidates[0]
+        return frames, {"status": "TRACKING_LOST", "reason": "MARKER_NOT_VISIBLE_IN_BOTH_CAMERAS"}
+
     detections = []
     for frame in frames:
         try:
