@@ -145,3 +145,75 @@ def test_mcp_confirm_feature_graph_parameters(tmp_path: Path, monkeypatch: pytes
     with store.connect() as c:
         events = c.execute("SELECT type, payload FROM events WHERE project_id=?", (pid,)).fetchall()
         assert any(e["type"] == "FEATURE_GRAPH_PARAMETERS_CONFIRMED" for e in events)
+
+
+def test_feature_graph_freeform_surface_support():
+    from scan2cad_recovery.geometry_evidence import build_scan_feature_graph
+
+    primitives = {
+        "freeform_surfaces": [
+            {
+                "feature_id": "freeform_patch_1",
+                "status": "OBSERVED",
+                "confidence": 0.95,
+                "uncertainty_mm": 0.03,
+                "support_face_indices": [0, 1, 2, 3],
+            }
+        ],
+        "revolutions": [
+            {
+                "feature_id": "revolution_body_1",
+                "status": "OBSERVED",
+                "confidence": 0.98,
+                "support_face_indices": [4, 5],
+            }
+        ],
+    }
+    graph = build_scan_feature_graph(
+        primitives,
+        source_sha256="b" * 64,
+        source_hash_basis="SOURCE_FILE_BYTES",
+        fallback_feature_id="fallback_brep_root",
+        unknown_regions=[],
+    )
+    nodes = {node["source_feature_id"]: node for node in graph["nodes"]}
+    assert "freeform_patch_1" in nodes
+    assert nodes["freeform_patch_1"]["geometry_kind"] == "FREEFORM_BSPLINE"
+    assert "revolution_body_1" in nodes
+    assert nodes["revolution_body_1"]["geometry_kind"] == "REVOLUTION"
+
+
+def test_fit_organic_freeform_solid_within_tolerance_and_fallback():
+    from scan2cad_recovery.spline_fitting import fit_organic_freeform_solid
+    from scan2cad_recovery.cad_compiler import CadCompiler
+
+    # 1. Clean smooth cylinder/profile
+    theta = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+    x = 10.0 * np.cos(theta)
+    y = 5.0 * np.sin(theta)
+    z = np.linspace(0, 15.0, 5)
+    X, Z = np.meshgrid(x, z)
+    Y, _ = np.meshgrid(y, z)
+    smooth_pts = np.column_stack([X.ravel(), Y.ravel(), Z.ravel()])
+
+    # Fit with generous tolerance
+    res_smooth = fit_organic_freeform_solid(smooth_pts, tolerance_mm=2.0)
+    assert res_smooth["within_tolerance"] is True
+    assert res_smooth["status"] == "PARAMETRIC_SURFACE_FITTED"
+    assert res_smooth["fallback_applied"] is False
+
+    # Compile the resulting CAD IR into a solid
+    compiler = CadCompiler(res_smooth["cad_ir"])
+    solid = compiler.compile_geometry()
+    assert solid.val().Volume() > 0
+
+    # 2. Tight unrealistic tolerance -> triggers fail-closed fallback B-Rep
+    res_fallback = fit_organic_freeform_solid(smooth_pts, tolerance_mm=0.000001)
+    assert res_fallback["within_tolerance"] is False
+    assert res_fallback["status"] == "FALLBACK_BREP_TOLERANCE_EXCEEDED"
+    assert res_fallback["fallback_applied"] is True
+
+    # Compile the fallback CAD IR to verify it produces a valid watertight bounding solid
+    compiler_fallback = CadCompiler(res_fallback["cad_ir"])
+    solid_fallback = compiler_fallback.compile_geometry()
+    assert solid_fallback.val().Volume() > 0

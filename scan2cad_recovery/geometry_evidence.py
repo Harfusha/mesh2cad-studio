@@ -74,6 +74,8 @@ def build_scan_feature_graph(
         ("grooves", "GROOVE_CANDIDATE"),
         ("pockets", "POCKET_CANDIDATE"),
         ("hole_fillet_combos", "HOLE_WITH_FILLET"),
+        ("freeform_surfaces", "FREEFORM_BSPLINE"),
+        ("revolutions", "REVOLUTION"),
     ):
         features = primitives.get(group, [])
         if not isinstance(features, list):

@@ -248,3 +248,71 @@ def fit_wavy_surface(
         "holdout_indices": holdout_idx.tolist() if holdout_idx is not None else [],
         "coefficients": [round(float(c), 6) for c in coeffs],
     }
+
+
+def fit_organic_freeform_solid(
+    points_mm: np.ndarray,
+    tolerance_mm: float = 0.05,
+    target_control_points: int = 14,
+) -> dict[str, Any]:
+    """Fit a freeform B-Spline solid conforming to S2C-050/053 fail-closed policy.
+
+    If the fitted B-Spline profile captures the points within tolerance_mm (<= 0.05 mm),
+    produces a parametric BSPLINE_EXTRUSION CAD IR.
+    If tolerance is exceeded or profile fitting fails, gracefully falls back to a valid
+    closed B-Rep bounding solid with status 'FALLBACK_BREP_TOLERANCE_EXCEEDED'.
+    """
+    pts = np.asarray(points_mm, dtype=np.float64)
+    low = pts.min(axis=0)
+    high = pts.max(axis=0)
+    dims = high - low
+    height = float(max(dims[2], 1.0))
+    base_z = float(low[2])
+
+    try:
+        spline_result = fit_spline_profile(pts, target_control_points=target_control_points)
+        rms = spline_result.get("holdout_validation_residual_rms_mm") or spline_result.get("train_fit_residual_rms_mm", 999.0)
+        within_tol = rms <= tolerance_mm
+
+        if within_tol:
+            return {
+                "status": "PARAMETRIC_SURFACE_FITTED",
+                "within_tolerance": True,
+                "tolerance_mm": tolerance_mm,
+                "rms_residual_mm": round(float(rms), 4),
+                "cad_ir": spline_result["cad_ir"],
+                "fallback_applied": False,
+                "geometry_kind": "FREEFORM_BSPLINE",
+            }
+    except Exception:
+        rms = 999.0
+
+    fallback_cad_ir = {
+        "version": "1.0",
+        "units": "mm",
+        "features": [
+            {
+                "id": "fallback_organic_solid",
+                "operation": "EXTRUDED_RECTANGLE",
+                "parameters": {
+                    "length": round(float(max(dims[0], 0.1)), 3),
+                    "width": round(float(max(dims[1], 0.1)), 3),
+                    "height": round(float(max(height, 0.1)), 3),
+                    "position": [
+                        round(float(low[0] + dims[0] / 2), 3),
+                        round(float(low[1] + dims[1] / 2), 3),
+                        round(base_z, 3),
+                    ],
+                },
+            }
+        ],
+    }
+    return {
+        "status": "FALLBACK_BREP_TOLERANCE_EXCEEDED",
+        "within_tolerance": False,
+        "tolerance_mm": tolerance_mm,
+        "rms_residual_mm": round(float(rms), 4),
+        "cad_ir": fallback_cad_ir,
+        "fallback_applied": True,
+        "geometry_kind": "FALLBACK_BOX_BREP",
+    }
