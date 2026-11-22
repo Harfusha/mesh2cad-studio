@@ -1513,6 +1513,12 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
    - ISO 1101 GD&T Rovnoběžnost (Parallelism) a Souosost (Coaxiality) v [metrology_report.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/metrology_report.py) — vyhodnocení úhlové odchylky protilehlých rovin a radiální odchylky os vícenásobných válcových otvorů/hřídelí vůči základně BORE_1.
    - Pokryto testy: 48 statických PCVR kontraktů v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py), [test_metrology_report.py](file:///c:/Ostatní/Scan2Cad/tests/test_metrology_report.py) (5 passed), ruff i cargo check bez chyb.
 
+11. **In-Hand Capture zapojení, Direct Modeler Undo & Heatmap Metrologický Klient**:
+   - Zapojení in-hand skenování v [QuestPcvrSceneBuilder.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/Editor/QuestPcvrSceneBuilder.cs) — komponenta [QuestInHandCapture.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestInHandCapture.cs) napojena na streamer [QuestRealtimeStreamer.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestRealtimeStreamer.cs) pro automatickou dwell detekci klidu a skenování rotujícího dílu v ruce.
+   - Reverzibilita přímého modelování v [QuestDirectModeler.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestDirectModeler.cs) — úprava rozměrů prvků gestem pinch se zaznamenává do [QuestUndoManager.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestUndoManager.cs) a lze ji vrátit stiskem X.
+   - REST klient metrologie v [QuestHeatmapViewer.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestHeatmapViewer.cs) — automatické načtení zprávy `/api/v1/projects/{pid}/metrology/report`, live zobrazení celkového stavu (PASS / REVIEW_REQUIRED), RMS v mm a pass rate % přímo na plovoucí 3D legendě.
+   - Pokryto testy: 49 statických PCVR kontraktů v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py), ruff i cargo check bez chyb.
+
 
 
 

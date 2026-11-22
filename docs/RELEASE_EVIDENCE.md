@@ -381,3 +381,9 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - Direct controller trigger handling in `QuestRadiusGauge.cs` (secondary index trigger captures 3-point bore circumcircle) and `QuestVirtualCaliper.cs` (trigger submits scale calibration).
    - ISO 1101 GD&T Parallelism and Coaxiality/Concentricity metrics in `scan2cad_recovery/metrology_report.py`.
    - Verified via `tests/test_pcvr_static_contracts.py` (48 passed), `tests/test_metrology_report.py` (5 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
+
+11. **In-Hand Capture Auto-Wiring, Direct Modeler Undo & Heatmap REST Client**:
+   - Automatic scene builder wiring of `QuestInHandCapture` into `QuestRealtimeStreamer` and `alignedObject`.
+   - Direct parametric modeling gestures in `QuestDirectModeler.cs` integrated with `QuestUndoManager`.
+   - Automated metrology certificate REST client in `QuestHeatmapViewer.cs` updating floating 3D statistics.
+   - Verified via `tests/test_pcvr_static_contracts.py` (49 passed), `tests/test_metrology_report.py` (5 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
