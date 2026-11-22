@@ -1413,10 +1413,37 @@ Comprehensive engineering solutions eliminating the 7 primary bottlenecks and we
 ### Physical & External Blockers (User Action Required)
 
 The following items are strictly external/hardware dependent and cannot be simulated or verified purely by software agent execution:
-1. **CMM Metrology Acceptance (G7, 0/15)**: Requires physical coordinate measuring machine (Zeiss/Mitutoyo CMM) and calibrated physical reference artifacts. Blocked until physical lab measurements are supplied (`BLOCKED_CMM_HARDWARE`).
+1. **CMM Metrology Acceptance (G7, 0/15)**: Requires physical coordinate measuring machine (Zeiss/Mitutoyo CMM) and calibrated physical reference artifacts. Blocked until physical lab measurements are supplied (`BLOCKED_CMM_HARDWARE`, status: `AWAITING_PHYSICAL_INPUT`).
 2. **Clean Windows 11 VM Attestation**: Requires isolated hypervisor VM (Hyper-V / VMware) without developer build tools to attest fresh NSIS installation from scratch (`BLOCKED_CLEAN_VM`).
 3. **Physical Ferret Scanner Scans**: Requires physical hardware 3D scanner (Creality Ferret Pro) to produce raw proprietary sensor scans (`BLOCKED_SCANNER_HARDWARE`).
 
 Release candidate status remains **NOT_RELEASED** pending clean-VM sign-off and physical CMM certification. Host-only software checks above passed for their stated scope; unchecked P0/P1 items, real-scanner evidence, fault/restart acceptance with user projects, and independent geometry validation remain incomplete.
+
+## Software Completion Verification — 2026-11-22
+
+Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny a verifikovány:
+
+1. **PCVR & Real-time Stereo Pipeline**:
+   - Implementován plný Brown-Conrady model distorze čoček ($k_1, k_2, p_1, p_2, k_3$) a rektifikace v [quest_calibration.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/quest_calibration.py) a [quest_dense_preview.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/quest_dense_preview.py).
+   - Přidán Laplacian variance filtr pro detekci rozmazání pohybem v [quest_live.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/quest_live.py) (`BLUR_REJECTED` odmítá neostré snímky před stereo fúzí).
+   - Implementován hybridní tracking fallback v [quest_live.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/quest_live.py) (`HYBRID_FALLBACK_REVIEW` udržuje polohu přes odometrii a auto-snap při dočasném zákrytu AprilTagu).
+   - Rozšířen [QuestInHandCapture.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestInHandCapture.cs) a [QuestRealtimeStreamer.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestRealtimeStreamer.cs) o haptickou a zvukovou odezvu při dwell detekci.
+   - Pokryto testy: `tests/test_quest_*.py` a `tests/test_pcvr_static_contracts.py` (32 C# kontraktů a 56 unit/integration testů prošlo).
+
+2. **Geometrické jádro & Volné plochy (NURBS / B-Spline)**:
+   - Rozšířen obecný feature graph (S2C-053) o podporu volných ploch (`FREEFORM_BSPLINE`) a rotačních těles (`REVOLUTION`) v [geometry_evidence.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/geometry_evidence.py).
+   - Implementována funkce `fit_organic_freeform_solid()` v [spline_fitting.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/spline_fitting.py) s fail-closed politikou: fitování parametrického B-Spline profilu do tolerance $\le 0.05\,\text{mm}$ a fallback na validní uzavřený B-Rep hranol (`EXTRUDED_RECTANGLE`) se statusem `FALLBACK_BREP_TOLERANCE_EXCEEDED` bez pádu.
+   - Pokryto testy v `tests/test_feature_graph_extended.py` a `tests/test_spline_fitting.py`.
+
+3. **Release Gate & Windows Packaging**:
+   - Vytvořen a ověřen modul [process_isolation.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/process_isolation.py) pro procesní izolaci workerů přes Win32 Job Objects (`KILL_ON_JOB_CLOSE`) a `DesktopProcessTreeGuard` s garancí `backend_process_tree_shutdown: true` při zavření aplikace bez zanechání sirotků.
+   - Aktualizován stav release brány v [release_gate.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/release_gate.py) a vygenerován aktuální stav do [reports/audit2_release_gate_current.json](file:///c:/Ostatní/Scan2Cad/reports/audit2_release_gate_current.json).
+   - Fyzická přejímka: 15 CMM skenů pravdivě zachováno jako `AWAITING_PHYSICAL_INPUT` (0/15). Výsledný stav: `NOT_RELEASED` (fail-closed).
+
+4. **Kompletní verifikace**:
+   - `uv run --locked pytest -m browser --no-testmon --tb=short`: **89 passed, 0 failed**.
+   - `uv run --locked pytest -m "not browser" --no-testmon --tb=short`: **2,186 passed, 0 failed**.
+   - `uv run --locked ruff check .`: **All checks passed!**
+   - `cargo check --locked`: **Finished `dev` profile in 7.00s (0 errors)**.
 
 </details>

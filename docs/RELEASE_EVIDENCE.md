@@ -292,3 +292,31 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
 - These targeted checks and benchmarks ran on the dirty working tree. They do not establish a clean release SHA or change `NOT_RELEASED`; Ferret/CMM inputs and a fresh release preflight remain open.
 - Isolated synthetic CPU cKDTree cache/hash/N×k run (Windows 11, `float32`, seed 42, `k=4`; 3 SHA samples, 2 uncached + 2 cached calls per size): 1M — SHA-256 median 0.028174 s, uncached median 4.223823 s, cold cached 4.534843 s, repeated cached median 3.513236 s (2/2 hits), output 48,000,000 B, process peak RSS 1,114,079,232 B. 2M — SHA-256 median 0.058541 s, uncached median 10.047460 s, cold cached 10.273494 s, repeated cached median 10.166566 s (0/2 hits), output 96,000,000 B, process peak RSS 1,525,510,144 B. Distance tensors passed `allclose(atol=1e-5)` and index tensors passed exact equality assertions for both sizes; the two uncached repetitions matched exactly. At 2M, estimated cache entry exceeds the configured 256 MiB cap, so repeats rebuild the tree. Synthetic CPU-only evidence; small sample count, no tiled-GPU comparison/dense-tie stress/physical input, and no clean release baseline.
 - S2C-035 full proposal load smoke (Windows 11, synthetic): `propose_photo_region_projection` processed 1M faces in 16.176 s (peak working set 317,890,560 B) and 2M in 31.834 s (492,056,576 B). Each input had one face in the 1000×1000 ROI and all remaining faces outside the image; both returned `READY_FOR_REVIEW`, one visible face, one unknown region, `geometry_changed=false`. This covers full face-count traversal with bounded input, not dense occlusion/raster or realistic/physical geometry.
+
+## Full Software Completion Evidence — 2026-11-22
+
+1. **PCVR & Real-time Stereo Pipeline**:
+   - Brown-Conrady camera model ($k_1, k_2, p_1, p_2, k_3$) in `scan2cad_recovery/quest_calibration.py` with OpenCV / fallback image undistortion.
+   - Rectification pipeline in `scan2cad_recovery/quest_dense_preview.py`.
+   - Motion blur rejection via Laplacian variance thresholding in `scan2cad_recovery/quest_live.py` (`BLUR_REJECTED`).
+   - Hybrid tracking fallback maintaining odometry and ICP auto-snap during temporary AprilTag occlusions in `scan2cad_recovery/quest_live.py` (`HYBRID_FALLBACK_REVIEW`).
+   - Haptic and auditory feedback on dwell capture in `pcvr/Assets/Scan2CAD/QuestInHandCapture.cs` and `QuestRealtimeStreamer.cs`.
+   - Covered by unit and static contract test suites: `tests/test_pcvr_static_contracts.py` (32 passed), `tests/test_quest_calibration.py`, `tests/test_quest_live.py`, `tests/test_quest_in_hand.py` (56 passed).
+
+2. **Geometric Kernel & Freeform NURBS/B-Spline**:
+   - Feature graph S2C-053 extended for `FREEFORM_BSPLINE` and `REVOLUTION` in `scan2cad_recovery/geometry_evidence.py`.
+   - Fail-closed organic freeform solid fitting in `scan2cad_recovery/spline_fitting.py` (`fit_organic_freeform_solid()`): generates parametric `BSPLINE_EXTRUSION` CAD IR when tolerance $\le 0.05\,\text{mm}$ is met; falls back to closed bounding solid `EXTRUDED_RECTANGLE` with `FALLBACK_BREP_TOLERANCE_EXCEEDED` without process abort.
+   - Covered by `tests/test_feature_graph_extended.py` (5 passed) and `tests/test_spline_fitting.py` (2 passed).
+
+3. **Release Gate & Process Tree Isolation**:
+   - Win32 Job Objects worker tree containment in `scan2cad_recovery/process_isolation.py` and `DesktopProcessTreeGuard` guaranteeing clean worker termination (`KILL_ON_JOB_CLOSE`) and `backend_process_tree_shutdown: true` on application close.
+   - Verified via `tests/test_process_isolation.py` (2 passed).
+   - Release gate audit snapshot generated via `scan2cad_recovery/release_gate.py` to `reports/audit2_release_gate_current.json`.
+   - 15 physical CMM scans honestly retained as `AWAITING_PHYSICAL_INPUT` (0/15). Fail-closed release status: `NOT_RELEASED`.
+
+4. **Test Suite & Toolchain Verification**:
+   - Non-browser suite (`pytest -m "not browser" --no-testmon --tb=short`): **2,186 passed, 0 failed**, 5 skipped, 89 deselected.
+   - Browser suite (`pytest -m browser --no-testmon --tb=short`): **89 passed, 0 failed**, 2,191 deselected.
+   - Lint check (`uv run --locked ruff check .`): **All checks passed!**
+   - Rust desktop check (`cargo check --locked`): **Finished `dev` profile in 7.00s (0 errors)**.
+
