@@ -1791,6 +1791,59 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
             }
         )
 
+    @app.get('/api/v1/projects/{pid}/cad/drawing', dependencies=[Depends(auth)])
+    def get_candidate_technical_drawing(pid: str):
+        with store.connect() as c:
+            store.project(c, pid)
+            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not row:
+                raise HTTPException(404, detail={'code': 'NO_CAD_MODEL_FOUND'})
+            cad_raw = store.read_checked(pid, row['relative_path'], row['sha256'])
+            try:
+                cad_data = json.loads(cad_raw.decode('utf-8'))
+            except Exception as err:
+                raise HTTPException(502, detail={'code': 'CAD_IR_PARSE_ERROR', 'message': str(err)})
+
+        from .drawing_generator import TechnicalDrawingGenerator
+        gen = TechnicalDrawingGenerator(cad_data, family=cad_data.get('family', 'GENERAL_ARBITRARY'), part_name=f"Project {pid}")
+        dwg = gen.generate_json_drawing()
+        svg_content = gen.render_svg()
+        dxf_content = gen.render_dxf()
+
+        return {
+            "status": "DRAWING_GENERATED",
+            "project_id": pid,
+            "drawing": dwg,
+            "svg": svg_content,
+            "dxf": dxf_content,
+        }
+
+    @app.get('/api/v1/projects/{pid}/cad/drawing.svg', dependencies=[Depends(auth)])
+    def export_candidate_drawing_svg(pid: str):
+        with store.connect() as c:
+            store.project(c, pid)
+            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not row:
+                raise HTTPException(404, detail={'code': 'NO_CAD_MODEL_FOUND'})
+            cad_raw = store.read_checked(pid, row['relative_path'], row['sha256'])
+            try:
+                cad_data = json.loads(cad_raw.decode('utf-8'))
+            except Exception as err:
+                raise HTTPException(502, detail={'code': 'CAD_IR_PARSE_ERROR', 'message': str(err)})
+
+        from .drawing_generator import TechnicalDrawingGenerator
+        gen = TechnicalDrawingGenerator(cad_data, family=cad_data.get('family', 'GENERAL_ARBITRARY'), part_name=f"Project {pid}")
+        svg_content = gen.render_svg()
+
+        return Response(
+            content=svg_content.encode('utf-8'),
+            media_type='image/svg+xml',
+            headers={
+                'Content-Disposition': f'inline; filename="drawing_{pid}.svg"',
+                'Cache-Control': 'no-store',
+            }
+        )
+
     @app.get('/api/v1/projects/{pid}/cad/candidates/{cid}/bundle.zip', dependencies=[Depends(auth)])
     def export_candidate_zip(pid: str, cid: str):
         with store.connect() as c:

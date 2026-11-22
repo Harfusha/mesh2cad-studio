@@ -1863,6 +1863,35 @@ def cad_export_dxf(project_id: str, candidate_id: str) -> dict:
 
 
 @mcp.tool()
+def cad_generate_2d_drawing(project_id: str, candidate_id: str) -> dict:
+    """Generate engineering 2D technical drawing (ISO 128 multi-view) with SVG/DXF for one candidate."""
+    store = get_store()
+    try:
+        model, candidate = _candidate_export_inputs(store, project_id, candidate_id)
+    except KeyError as exc:
+        return {"status": "NOT_FOUND", "candidate_id": candidate_id, "error": str(exc)}
+    except (Corrupt, ValueError) as exc:
+        return {"status": "INTEGRITY_ERROR", "candidate_id": candidate_id, "error": str(exc)}
+    try:
+        from .drawing_generator import TechnicalDrawingGenerator
+        gen = TechnicalDrawingGenerator(model, family=model.get("family", "GENERAL_ARBITRARY"), part_name=f"Part {candidate_id[:8]}")
+        dwg = gen.generate_json_drawing()
+        svg = gen.render_svg()
+        return {
+            "status": "DRAWING_GENERATED",
+            "project_id": project_id,
+            "candidate_id": candidate_id,
+            "standard": dwg["standard"],
+            "projection": dwg["projection"],
+            "dimensions_summary": dwg["dimensions_summary"],
+            "views_count": len(dwg["views"]),
+            "svg_preview": svg[:500] + "... (truncated)",
+        }
+    except Exception as exc:
+        return {"status": "DRAWING_FAILED", "candidate_id": candidate_id, "error": str(exc)}
+
+
+@mcp.tool()
 def cad_export_bundle(project_id: str, candidate_id: str) -> dict:
     """Package the checked candidate deliverables and DXF into a local ZIP artifact."""
     import io

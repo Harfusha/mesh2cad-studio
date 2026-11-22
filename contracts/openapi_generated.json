@@ -2428,6 +2428,80 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/cad/drawing": {
+      "get": {
+        "summary": "Get Candidate Technical Drawing",
+        "operationId": "get_candidate_technical_drawing_api_v1_projects__pid__cad_drawing_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/cad/drawing.svg": {
+      "get": {
+        "summary": "Export Candidate Drawing Svg",
+        "operationId": "export_candidate_drawing_svg_api_v1_projects__pid__cad_drawing_svg_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{pid}/cad/candidates/{cid}/bundle.zip": {
       "get": {
         "summary": "Export Candidate Zip",
