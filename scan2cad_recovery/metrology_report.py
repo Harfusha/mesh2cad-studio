@@ -135,6 +135,47 @@ class MetrologyReportGenerator:
                         "status": "PASS" if passed else "FAIL",
                     })
 
+        # 4. Evaluate Parallelism between Datum A (Plane 1) and parallel planes
+        if planes and len(planes) >= 2:
+            n1 = np.asarray(planes[0].get("normal", [0, 0, 1]), dtype=np.float64)
+            n1 /= max(1e-9, np.linalg.norm(n1))
+            for k in range(1, len(planes)):
+                n2 = np.asarray(planes[k].get("normal", [0, 0, 1]), dtype=np.float64)
+                n2 /= max(1e-9, np.linalg.norm(n2))
+                dot = abs(float(np.dot(n1, n2)))
+                if dot > 0.85:
+                    para_error_deg = math.degrees(math.acos(min(1.0, dot)))
+                    passed = para_error_deg <= 0.5
+                    results.append({
+                        "feature_id": f"PLANE_{k+1}",
+                        "characteristic": "PARALLELISM",
+                        "datum": "A",
+                        "measured_value_deg": round(para_error_deg, 3),
+                        "tolerance_limit_deg": 0.5,
+                        "status": "PASS" if passed else "FAIL",
+                    })
+
+        # 5. Evaluate Coaxiality between Bore 1 (Datum B) and secondary bores
+        if cylinders and len(cylinders) >= 2:
+            c1_center = np.asarray(cylinders[0].get("center", [0, 0, 0]), dtype=np.float64)
+            c1_axis = np.asarray(cylinders[0].get("axis", [0, 0, 1]), dtype=np.float64)
+            c1_axis /= max(1e-9, np.linalg.norm(c1_axis))
+            for m in range(1, len(cylinders)):
+                c2_center = np.asarray(cylinders[m].get("center", [0, 0, 0]), dtype=np.float64)
+                c2_axis = np.asarray(cylinders[m].get("axis", [0, 0, 1]), dtype=np.float64)
+                c2_axis /= max(1e-9, np.linalg.norm(c2_axis))
+                v = c2_center - c1_center
+                radial_dist = float(np.linalg.norm(v - np.dot(v, c1_axis) * c1_axis))
+                passed = radial_dist <= self.tolerance_mm
+                results.append({
+                    "feature_id": f"BORE_{m+1}",
+                    "characteristic": "COAXIALITY",
+                    "datum": "BORE_1",
+                    "measured_value_mm": round(radial_dist, 4),
+                    "tolerance_limit_mm": round(self.tolerance_mm, 4),
+                    "status": "PASS" if passed else "FAIL",
+                })
+
         return results
 
     def generate_report_json(

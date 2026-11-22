@@ -94,6 +94,7 @@ def test_all_quest_pcvr_csharp_sources_have_balanced_literals_and_braces():
     ("tagless", "QuestTaglessAnchor.cs"),
     ("occlusion", "QuestPassthroughOcclusion.cs"),
     ("caliper", "QuestVirtualCaliper.cs"),
+    ("radiusGauge", "QuestRadiusGauge.cs"),
     ("cropBox", "Quest3DCropBox.cs"),
     ("pointBrush", "QuestPointBrush.cs"),
     ("heatmap", "QuestHeatmapViewer.cs"),

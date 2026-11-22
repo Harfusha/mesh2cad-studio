@@ -156,8 +156,11 @@ namespace Scan2CAD.EditorTools
             var studio = new GameObject("Scan2CAD in-VR Studio Tools");
             var caliper = studio.AddComponent<QuestVirtualCaliper>();
             Assign(caliper, "captureBridge", bridge);
+            Assign(caliper, "probeA", cameraRig.leftHandAnchor != null ? cameraRig.leftHandAnchor : cameraRig.trackingSpace);
+            Assign(caliper, "probeB", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
 
             var radiusGauge = studio.AddComponent<QuestRadiusGauge>();
+            Assign(radiusGauge, "probeTip", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
 
             var cropBox = studio.AddComponent<Quest3DCropBox>();
             Assign(cropBox, "captureBridge", bridge);
@@ -166,9 +169,14 @@ namespace Scan2CAD.EditorTools
             var pointBrush = studio.AddComponent<QuestPointBrush>();
             Assign(pointBrush, "scanOverlay", overlay);
             Assign(pointBrush, "undoManager", undo);
+            Assign(pointBrush, "brushTipTransform", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
 
             var heatmap = studio.AddComponent<QuestHeatmapViewer>();
             Assign(heatmap, "heatmapMaterial", MakeMaterial("DeviationHeatmapMat", Color.white));
+            Assign(heatmap, "controllerRayOrigin", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
+
+            var wristRoot = new GameObject("Holographic Wrist Menu Canvas");
+            wristRoot.transform.SetParent(studio.transform, false);
 
             var wristMenu = studio.AddComponent<QuestWristMenu>();
             Assign(wristMenu, "captureBridge", bridge);
@@ -182,6 +190,7 @@ namespace Scan2CAD.EditorTools
             Assign(wristMenu, "undoManager", undo);
             Assign(wristMenu, "centerEyeAnchor", cameraRig.centerEyeAnchor);
             Assign(wristMenu, "leftWristAnchor", cameraRig.leftHandAnchor != null ? cameraRig.leftHandAnchor : cameraRig.trackingSpace);
+            Assign(wristMenu, "menuRoot", wristRoot);
 
             // Editor mouse input for a world-space cockpit; VR buttons have
             // direct OVRInput bindings (X/A/Y/Menu), independent of UI raycasting.

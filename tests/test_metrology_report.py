@@ -65,6 +65,29 @@ def test_metrology_report_perpendicularity():
     assert gdt[2]["measured_value_deg"] == 0.0
 
 
+def test_metrology_report_parallelism_and_coaxiality():
+    gen = MetrologyReportGenerator(part_name="Bearing Housing", project_id="proj-888", tolerance_mm=0.05)
+    # Parallel top and bottom planes
+    planes = [
+        {"points": [[0, 0, 0], [10, 0, 0], [0, 10, 0], [10, 10, 0]], "normal": [0.0, 0.0, 1.0]},
+        {"points": [[0, 0, 20], [10, 0, 20], [0, 10, 20], [10, 10, 20]], "normal": [0.0, 0.0, 1.0]},
+    ]
+    # Coaxial bores along Z axis
+    cylinders = [
+        {"diameter_mm": 50.0, "nominal_diameter_mm": 50.0, "center": [0, 0, 5], "axis": [0, 0, 1]},
+        {"diameter_mm": 30.0, "nominal_diameter_mm": 30.0, "center": [0.01, 0.0, 15], "axis": [0, 0, 1]},
+    ]
+    gdt = gen.evaluate_gdt_features(planes=planes, cylinders=cylinders)
+    characteristics = [item["characteristic"] for item in gdt]
+    assert "PARALLELISM" in characteristics
+    assert "COAXIALITY" in characteristics
+
+    coax = [item for item in gdt if item["characteristic"] == "COAXIALITY"][0]
+    assert coax["status"] == "PASS"
+    assert coax["measured_value_mm"] == 0.01
+    assert coax["datum"] == "BORE_1"
+
+
 def test_metrology_report_html_rendering():
     gen = MetrologyReportGenerator(
         part_name="Precision Bushing",

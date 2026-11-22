@@ -54,6 +54,16 @@ namespace Scan2CAD
         private void Update()
         {
             UpdateMeasurement();
+            CheckCaliperInput();
+        }
+
+        private void CheckCaliperInput()
+        {
+            // When caliper is active, pressing Primary A or Secondary Index Trigger triggers calibration submission
+            if (OVRInput.GetDown(OVRInput.Button.One) || OVRInput.GetDown(OVRInput.Button.SecondaryIndexTrigger))
+            {
+                SubmitCalibrationMeasurement();
+            }
         }
 
         public void UpdateMeasurement()

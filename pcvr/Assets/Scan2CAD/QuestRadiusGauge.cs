@@ -20,6 +20,7 @@ namespace Scan2CAD
         [Header("Tolerance & Metrology")]
         [SerializeField] private float nominalDiameterMm = 20.0f;
         [SerializeField] private float toleranceMm = 0.05f;
+        [SerializeField] private bool controllerInputEnabled = true;
 
         [Header("Probe Points State")]
         [SerializeField] private int recordedPointCount = 0;
@@ -75,6 +76,23 @@ namespace Scan2CAD
         private void Update()
         {
             UpdateTextOrientation();
+            CheckGaugeInput();
+        }
+
+        private void CheckGaugeInput()
+        {
+            if (!controllerInputEnabled || probeTip == null) return;
+
+            // Secondary index trigger records next circumcircle probe point
+            if (OVRInput.GetDown(OVRInput.Button.SecondaryIndexTrigger))
+            {
+                RecordCurrentProbePoint();
+            }
+            // Secondary hand grip resets the gauge points
+            else if (OVRInput.GetDown(OVRInput.Button.SecondaryHandTrigger))
+            {
+                ResetGauge();
+            }
         }
 
         private void UpdateTextOrientation()
