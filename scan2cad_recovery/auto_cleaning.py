@@ -177,12 +177,20 @@ def auto_clean_hobby_scan(
     faces: np.ndarray | None = None,
     std_ratio: float = 2.0,
     close_holes: bool = True,
+    k_neighbors: int = 16,
+    fill_holes: bool | None = None,
+    nb_neighbors: int | None = None,
 ) -> dict[str, Any]:
     """All-in-one automated cleaner for consumer/hobby 3D scans."""
+    if fill_holes is not None:
+        close_holes = fill_holes
+    if nb_neighbors is not None:
+        k_neighbors = nb_neighbors
+
     pts = np.asarray(points, dtype=np.float64)
 
     # 1. Statistical Outlier Removal
-    inliers, outliers, sor_metrics = statistical_outlier_removal(pts, k_neighbors=16, std_ratio=std_ratio)
+    inliers, outliers, sor_metrics = statistical_outlier_removal(pts, k_neighbors=k_neighbors, std_ratio=std_ratio)
     inlier_mask = sor_metrics.get("inlier_mask")
 
     cleaned_pts = inliers

@@ -25,6 +25,10 @@ from scan2cad_recovery.pointcloud_octree import (
     adaptive_voxel_grid_filter,
 )
 from scan2cad_recovery.slicer_integration import open_in_slicer
+from scan2cad_recovery.symmetry_analysis import (
+    detect_bilateral_symmetry,
+    mirror_and_heal_defects,
+)
 from scan2cad_recovery.threemf_export import export_cadquery_to_3mf
 
 pytestmark = [pytest.mark.e2e, pytest.mark.slow]
@@ -337,4 +341,121 @@ def test_e2e_real_teapot_reconstruction_and_slicer(real_scans_dir: Path, tmp_pat
     slic_res = open_in_slicer(out_3mf, slicer_name="orca", dry_run=True)
     assert slic_res["status"] == "DRY_RUN"
     assert slic_res["slicer"] == "orca"
+
+
+def test_e2e_real_greek_helmet_symmetry_healing(real_scans_dir: Path):
+    """E2E Test: Greek helmet archaeological scan -> bilateral symmetry detection -> defect healing."""
+    helmet_path = real_scans_dir / "greek_helmet.obj"
+    assert helmet_path.is_file(), "greek_helmet.obj fixture must exist"
+
+    mesh = trimesh.load(str(helmet_path), force="mesh")
+    pts = np.asarray(mesh.vertices, dtype=np.float64)
+    assert len(pts) > 2000
+
+    # 1. Detect bilateral symmetry plane
+    sym = detect_bilateral_symmetry(pts)
+    assert sym["is_symmetric"] is True
+    assert sym["quality_score"] > 0.80
+
+    # 2. Simulate severe defect: occlude or delete points on left side (proj < -0.1)
+    center = np.asarray(sym["plane_point"])
+    normal = np.asarray(sym["plane_normal"])
+    proj = (pts - center) @ normal
+    intact_mask = proj > -0.1  # cut off one cheek guard region
+    damaged_pts = pts[intact_mask]
+    assert len(damaged_pts) < len(pts)
+
+    # 3. Heal defect via bilateral mirror reconstruction
+    healed_pts, stats = mirror_and_heal_defects(
+        damaged_pts,
+        plane_point=center,
+        plane_normal=normal,
+        merge_tolerance_mm=0.05,
+    )
+    assert stats["mirrored_points_added"] > 0
+
+    # Restored point cloud should be significantly larger and cover the missing cheek guard
+    assert len(healed_pts) > len(damaged_pts)
+    # Check that reconstructed cloud has recovered bilateral coverage
+    proj_healed = (healed_pts - center) @ normal
+    assert np.min(proj_healed) < -0.5
+
+
+def test_e2e_real_wallhole_and_non_manif_hole_healing(real_scans_dir: Path):
+    """E2E Test: Holey and non-manifold scans -> clean, remove non-manifold edges and heal holes."""
+    wall_path = real_scans_dir / "wallhole.obj"
+    non_manif_path = real_scans_dir / "non_manif_hole.ply"
+    assert wall_path.is_file(), "wallhole.obj fixture must exist"
+    assert non_manif_path.is_file(), "non_manif_hole.ply fixture must exist"
+
+    # 1. Clean wallhole.obj with through-hole defect
+    mesh_wall = trimesh.load(str(wall_path), force="mesh")
+    clean_wall = auto_clean_hobby_scan(
+        mesh_wall.vertices,
+        faces=mesh_wall.faces,
+        fill_holes=True,
+        std_ratio=2.0,
+    )
+    assert clean_wall["cleaned_success"] is True
+    assert clean_wall["faces"] is not None
+    assert len(clean_wall["faces"]) > 0
+    assert clean_wall["faces"].max() < len(clean_wall["points"])
+
+    # 2. Clean non_manif_hole.ply with boundary tears
+    mesh_nm = trimesh.load(str(non_manif_path), force="mesh")
+    clean_nm = auto_clean_hobby_scan(
+        mesh_nm.vertices,
+        faces=mesh_nm.faces,
+        fill_holes=True,
+        std_ratio=2.0,
+    )
+    assert clean_nm["cleaned_success"] is True
+    assert clean_nm["faces"] is not None
+    assert clean_nm["faces"].max() < len(clean_nm["points"])
+
+
+def test_e2e_real_casting_cad_reconstruction(real_scans_dir: Path, tmp_path: Path):
+    """E2E Test: Industrial sand casting scan -> clean -> B-Rep solid reconstruction -> 3MF."""
+    casting_path = real_scans_dir / "casting.off"
+    assert casting_path.is_file(), "casting.off fixture must exist"
+
+    mesh = trimesh.load(str(casting_path), force="mesh")
+    pts = np.asarray(mesh.vertices, dtype=np.float64)
+
+    # Clean rough casting outliers
+    cleaned = auto_clean_hobby_scan(pts, std_ratio=2.0)
+    cleaned_pts = cleaned["points"]
+
+    # Reconstruct generic B-Rep
+    brep_res = reconstruct_generic_brep(cleaned_pts, tolerance_mm=0.8, min_inliers=30)
+    assert brep_res["success"] is True
+    assert brep_res["step_bytes"].startswith(b"ISO-10303-21;")
+
+    # Export to 3MF
+    out_3mf = tmp_path / "casting.3mf"
+    export_cadquery_to_3mf(brep_res["cadquery_shape"], output_path=out_3mf, title="Sand Casting")
+    assert out_3mf.is_file()
+
+
+def test_e2e_real_multi_cluster_and_mirror(real_scans_dir: Path):
+    """E2E Test: Multi-body cluster noise filtering & reflective mirror mesh."""
+    multi_path = real_scans_dir / "multi.ply"
+    mirror_path = real_scans_dir / "mirror.ply"
+    assert multi_path.is_file(), "multi.ply fixture must exist"
+    assert mirror_path.is_file(), "mirror.ply fixture must exist"
+
+    # Multi-component noise removal
+    mesh_multi = trimesh.load(str(multi_path), force="mesh")
+    pts_multi = np.asarray(mesh_multi.vertices, dtype=np.float64)
+    clean_multi = auto_clean_hobby_scan(pts_multi, nb_neighbors=10, std_ratio=1.5)
+    assert clean_multi["cleaned_success"] is True
+    assert len(clean_multi["points"]) <= len(pts_multi)
+
+    # Reflection symmetry on mirror mesh
+    mesh_mirror = trimesh.load(str(mirror_path), force="mesh")
+    pts_mirror = np.asarray(mesh_mirror.vertices, dtype=np.float64)
+    sym_mirror = detect_bilateral_symmetry(pts_mirror)
+    assert sym_mirror["is_symmetric"] is True
+    assert sym_mirror["quality_score"] > 0.80
+
 

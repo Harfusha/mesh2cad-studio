@@ -122,6 +122,7 @@ def reconstruct_generic_brep(
     distance_threshold_mm: float = 0.5,
     min_inliers: int = 25,
     sewing_tolerance_mm: float = 0.2,
+    tolerance_mm: float | None = None,
 ) -> dict[str, Any]:
     """Reconstructs an arbitrary multi-primitive CAD model into a watertight STEP B-Rep solid.
 
@@ -130,6 +131,8 @@ def reconstruct_generic_brep(
     3. Trims cylindrical bores/holes and applies boolean CSG cuts/unions.
     4. Sews faces into a closed manifold TopoDS_Solid.
     """
+    if tolerance_mm is not None:
+        distance_threshold_mm = tolerance_mm
     pts = np.asarray(points, dtype=np.float64)
     if pts.ndim != 2 or pts.shape[1] != 3:
         raise GenericBRepError("Points must be (N, 3) array")
@@ -235,6 +238,7 @@ def reconstruct_generic_brep(
             tmp_path.unlink()
 
     return {
+        "success": True,
         "workplane": cq_result,
         "cadquery_shape": cq_result,
         "cadquery_model": cq_result,

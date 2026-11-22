@@ -104,6 +104,48 @@ BENCHMARK_MODELS: dict[str, dict[str, str]] = {
         "sha256": "933aa18c58fb88adcb6ce36fdfa418e59902b54519a99e35f17ccdc107d01506",
         "category": "concentric_tube",
     },
+    "greek_helmet.obj": {
+        "description": "Ancient Greek bronze helmet 3D scan with exact bilateral reflection symmetry",
+        "url": "https://raw.githubusercontent.com/cnr-isti-vclab/meshlab/master/sample/greek_helmet.obj",
+        "sha256": "6b19ccac9b2a42878d4f28c54ddd5bb9b11da8c9b2223beb9566611d854935ea",
+        "category": "symmetric_benchmark",
+    },
+    "chair_model.obj": {
+        "description": "Bilateral mirror symmetric furniture CAD model with planar and curved elements",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/chair_model.obj",
+        "sha256": "7707885a613f733749912dc182ab7172b7498e5fe62810bb1951017612fb8b05",
+        "category": "symmetric_benchmark",
+    },
+    "mirror.ply": {
+        "description": "Pure geometric planar reflection symmetry benchmark mesh",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/mirror.ply",
+        "sha256": "83fb7ba5bf4c73f987bb50d0dc7a52cb7ef287a6ec8c3b82204d4c25263e6538",
+        "category": "symmetric_benchmark",
+    },
+    "non_manif_hole.ply": {
+        "description": "Defective real surface scan with severe non-manifold edges and open boundary holes",
+        "url": "https://raw.githubusercontent.com/cnr-isti-vclab/meshlab/master/sample/non_manif_hole.ply",
+        "sha256": "db3e907ca1eff89e1b76fb17405a4ffdc7d559323f586a50d2d96dd6e32af333",
+        "category": "holey_defect",
+    },
+    "wallhole.obj": {
+        "description": "Surface mesh with through-wall puncture hole defect for hole healing verification",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/wallhole.obj",
+        "sha256": "1fbc5796c69f440c9f1e4052d3044095e9ec742a92cac4f909c7301f39c4e654",
+        "category": "holey_defect",
+    },
+    "casting.off": {
+        "description": "Industrial raw sand casting scan with complex internal voids, porosity, and rough draft",
+        "url": "https://raw.githubusercontent.com/cnr-isti-vclab/meshlab/master/sample/casting.off",
+        "sha256": "5bd607defa673092e2864c0ec96d44f6b12f06d61546a0f1e8d0d64cce165233",
+        "category": "industrial_casting",
+    },
+    "multi.ply": {
+        "description": "Disconnected multi-body cluster mesh with isolated floating components",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/multi.ply",
+        "sha256": "e180441dab6476101f915704083990f8aff3904fed0f4939bebe3235660f77c9",
+        "category": "cluster_noise",
+    },
 }
 
 
