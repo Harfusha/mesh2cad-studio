@@ -89,6 +89,16 @@ def test_all_quest_pcvr_csharp_sources_have_balanced_literals_and_braces():
     ("workspace", "QuestVrWorkspace.cs"),
     ("hud", "QuestCaptureHud.cs"),
     ("pointer", "QuestVrHudPointer.cs"),
+    ("featureLines", "QuestFeatureLineOverlay.cs"),
+    ("modeler", "QuestDirectModeler.cs"),
+    ("tagless", "QuestTaglessAnchor.cs"),
+    ("occlusion", "QuestPassthroughOcclusion.cs"),
+    ("caliper", "QuestVirtualCaliper.cs"),
+    ("cropBox", "Quest3DCropBox.cs"),
+    ("pointBrush", "QuestPointBrush.cs"),
+    ("heatmap", "QuestHeatmapViewer.cs"),
+    ("wristMenu", "QuestWristMenu.cs"),
+    ("undo", "QuestUndoManager.cs"),
 ])
 def test_scene_builder_assigns_only_existing_serialized_fields(component, file):
     source = BUILDER.read_text(encoding="utf-8")

@@ -28,13 +28,16 @@ namespace Scan2CAD
         [SerializeField] private bool hapticsEnabled = true;
         [SerializeField] private float hapticIntensity = 0.2f;
 
-        [Header("Point Cloud Target")]
+        [Header("Point Cloud Target & Undo")]
         [SerializeField] private QuestSourceScanOverlay scanOverlay;
+        [SerializeField] private QuestUndoManager undoManager;
 
         [Header("State")]
         [SerializeField] private int erasedPointsCount = 0;
         [SerializeField] private bool isBrushing = false;
         private float nextHapticTime = 0.0f;
+        private bool wasBrushing = false;
+        private HashSet<int> strokeStartIndices = null;
 
         public BrushMode CurrentMode => currentMode;
         public float BrushRadiusMm
@@ -76,13 +79,36 @@ namespace Scan2CAD
 
             if (triggerHeld)
             {
+                if (!wasBrushing && scanOverlay != null)
+                {
+                    strokeStartIndices = scanOverlay.GetErasedIndices();
+                }
                 isBrushing = true;
                 ExecuteBrushAction();
             }
             else
             {
+                if (wasBrushing && strokeStartIndices != null && scanOverlay != null)
+                {
+                    var finalIndices = scanOverlay.GetErasedIndices();
+                    if (!strokeStartIndices.SetEquals(finalIndices))
+                    {
+                        var startCopy = new HashSet<int>(strokeStartIndices);
+                        var finalCopy = new HashSet<int>(finalIndices);
+                        if (undoManager != null)
+                        {
+                            undoManager.RecordAction(
+                                "Brush " + (currentMode == BrushMode.Restore ? "Restore" : "Erase"),
+                                () => scanOverlay.SetErasedIndices(startCopy),
+                                () => scanOverlay.SetErasedIndices(finalCopy)
+                            );
+                        }
+                    }
+                    strokeStartIndices = null;
+                }
                 isBrushing = false;
             }
+            wasBrushing = isBrushing;
         }
 
         public void ExecuteBrushAction()

@@ -115,6 +115,26 @@ class MetrologyReportGenerator:
                     "status": "PASS" if passed else "FAIL",
                 })
 
+        # 3. Evaluate Perpendicularity between Datum A (Plane 1) and perpendicular planes
+        if planes and len(planes) >= 2:
+            n1 = np.asarray(planes[0].get("normal", [0, 0, 1]), dtype=np.float64)
+            n1 /= max(1e-9, np.linalg.norm(n1))
+            for k in range(1, len(planes)):
+                n2 = np.asarray(planes[k].get("normal", [1, 0, 0]), dtype=np.float64)
+                n2 /= max(1e-9, np.linalg.norm(n2))
+                dot = abs(float(np.dot(n1, n2)))
+                if dot < 0.25:
+                    perp_error_deg = math.degrees(math.asin(min(1.0, dot)))
+                    passed = perp_error_deg <= 0.5
+                    results.append({
+                        "feature_id": f"PLANE_{k+1}",
+                        "characteristic": "PERPENDICULARITY",
+                        "datum": "A",
+                        "measured_value_deg": round(perp_error_deg, 3),
+                        "tolerance_limit_deg": 0.5,
+                        "status": "PASS" if passed else "FAIL",
+                    })
+
         return results
 
     def generate_report_json(

@@ -39,6 +39,7 @@ namespace Scan2CAD
         [Header("Configuration")]
         [SerializeField] private int maxUndoSteps = 50;
         [SerializeField] private bool controllerShortcutsEnabled = true;
+        [SerializeField] private Scan2CAD.PCVR.QuestVrWorkspace workspace;
 
         [Header("State")]
         [SerializeField] private string lastActionDescription = "None";
@@ -61,6 +62,10 @@ namespace Scan2CAD
 
         private void CheckControllerShortcuts()
         {
+            // Only capture undo/redo shortcuts when in inspection or editing modes
+            // to avoid collision with live capture controller bindings
+            if (workspace != null && !workspace.IsInspectionMode) return;
+
             // Left X button triggers Undo
             if (OVRInput.GetDown(OVRInput.Button.Three))
             {

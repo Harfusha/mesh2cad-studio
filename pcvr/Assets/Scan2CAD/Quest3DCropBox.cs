@@ -20,11 +20,15 @@ namespace Scan2CAD
         [SerializeField] private Material wireframeMaterial;
         [SerializeField] private Color boxColor = new Color(0.2f, 0.8f, 1.0f, 0.8f);
 
-        [Header("Backend Bridge")]
+        [Header("Backend Bridge & Undo")]
         [SerializeField] private QuestCaptureBridge captureBridge;
+        [SerializeField] private QuestUndoManager undoManager;
 
         [Header("Status")]
         [SerializeField] private bool isCroppingActive = true;
+        private Vector3 dragStartCenter = Vector3.zero;
+        private Vector3 dragStartExtents = Vector3.zero;
+        private bool isDraggingHandle = false;
 
         public Vector3 BoxCenter => boxCenter;
         public Vector3 BoxExtents => boxExtents;
@@ -158,6 +162,44 @@ namespace Scan2CAD
             return localPoint.x >= min.x && localPoint.x <= max.x &&
                    localPoint.y >= min.y && localPoint.y <= max.y &&
                    localPoint.z >= min.z && localPoint.z <= max.z;
+        }
+
+        public void SetBounds(Vector3 center, Vector3 extents)
+        {
+            boxCenter = center;
+            boxExtents = extents;
+            UpdateHandlePositions();
+            UpdateWireframeLines();
+        }
+
+        public void OnHandleDragStart()
+        {
+            dragStartCenter = boxCenter;
+            dragStartExtents = boxExtents;
+            isDraggingHandle = true;
+        }
+
+        public void OnHandleDragEnd()
+        {
+            if (!isDraggingHandle) return;
+            isDraggingHandle = false;
+
+            if (dragStartCenter != boxCenter || dragStartExtents != boxExtents)
+            {
+                Vector3 startC = dragStartCenter;
+                Vector3 startE = dragStartExtents;
+                Vector3 endC = boxCenter;
+                Vector3 endE = boxExtents;
+
+                if (undoManager != null)
+                {
+                    undoManager.RecordAction(
+                        "Adjust 3D Crop Box",
+                        () => SetBounds(startC, startE),
+                        () => SetBounds(endC, endE)
+                    );
+                }
+            }
         }
 
         public void OnHandleDragged(int handleIndex, Vector3 newWorldPos)

@@ -85,10 +85,101 @@ namespace Scan2CAD
             ClearLines();
             if (string.IsNullOrEmpty(jsonText) || linesContainer == null) return;
 
-            // Simple line parser or programmatic line setup
-            // Feature lines are structured as polyline points in mm
-            // Instantiates LineRenderers attached to linesContainer
+            var polylines = ExtractPolylinesFromJson(jsonText);
+            for (int i = 0; i < polylines.Count; i++)
+            {
+                RenderPolyline(polylines[i]);
+            }
+            polylineCount = lineRenderers.Count;
             overlayVisible = true;
+        }
+
+        private List<Vector3[]> ExtractPolylinesFromJson(string json)
+        {
+            var result = new List<Vector3[]>();
+            int creaseIdx = json.IndexOf("\"crease_polylines\"", StringComparison.Ordinal);
+            if (creaseIdx >= 0)
+            {
+                ParsePolylineSection(json, creaseIdx, result);
+            }
+            int boundIdx = json.IndexOf("\"boundary_loops\"", StringComparison.Ordinal);
+            if (boundIdx >= 0)
+            {
+                ParsePolylineSection(json, boundIdx, result);
+            }
+            return result;
+        }
+
+        private void ParsePolylineSection(string json, int sectionStart, List<Vector3[]> outList)
+        {
+            int arrayStart = json.IndexOf('[', sectionStart);
+            if (arrayStart < 0) return;
+
+            int depth = 0;
+            int polyStart = -1;
+            for (int i = arrayStart; i < json.Length; i++)
+            {
+                char c = json[i];
+                if (c == '[')
+                {
+                    depth++;
+                    if (depth == 2)
+                    {
+                        polyStart = i;
+                    }
+                }
+                else if (c == ']')
+                {
+                    if (depth == 2 && polyStart >= 0)
+                    {
+                        string polyStr = json.Substring(polyStart, i - polyStart + 1);
+                        var pts = ParseSinglePolyline(polyStr);
+                        if (pts != null && pts.Length >= 2)
+                        {
+                            outList.Add(pts);
+                        }
+                        polyStart = -1;
+                    }
+                    depth--;
+                    if (depth == 0) break;
+                }
+            }
+        }
+
+        private Vector3[] ParseSinglePolyline(string polyStr)
+        {
+            var pts = new List<Vector3>();
+            int depth = 0;
+            int pointStart = -1;
+            for (int i = 0; i < polyStr.Length; i++)
+            {
+                char c = polyStr[i];
+                if (c == '[')
+                {
+                    depth++;
+                    if (depth == 2) pointStart = i + 1;
+                }
+                else if (c == ']')
+                {
+                    if (depth == 2 && pointStart >= 0)
+                    {
+                        string ptStr = polyStr.Substring(pointStart, i - pointStart);
+                        string[] coords = ptStr.Split(',');
+                        if (coords.Length == 3)
+                        {
+                            if (float.TryParse(coords[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float x) &&
+                                float.TryParse(coords[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float y) &&
+                                float.TryParse(coords[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float z))
+                            {
+                                pts.Add(new Vector3(x * 0.001f, y * 0.001f, z * 0.001f));
+                            }
+                        }
+                        pointStart = -1;
+                    }
+                    depth--;
+                }
+            }
+            return pts.ToArray();
         }
 
         public void RenderPolyline(Vector3[] worldPoints)

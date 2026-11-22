@@ -193,6 +193,24 @@ namespace Scan2CAD.PCVR
             ApplyPointMask();
         }
 
+        public HashSet<int> GetErasedIndices()
+        {
+            return new HashSet<int>(erasedIndices);
+        }
+
+        public void SetErasedIndices(IEnumerable<int> indices)
+        {
+            erasedIndices.Clear();
+            if (indices != null)
+            {
+                foreach (int idx in indices)
+                {
+                    erasedIndices.Add(idx);
+                }
+            }
+            ApplyPointMask();
+        }
+
         private void ApplyPointMask()
         {
             if (mesh == null || originalPoints == null) return;

@@ -133,6 +133,56 @@ namespace Scan2CAD.EditorTools
             Assign(workspace, "physicalSource", overlay);
             Assign(workspace, "physicalCaptureRoot", aligned.transform);
 
+            // In-VR Undo, Feature lines & Direct modeling services
+            var undo = host.AddComponent<QuestUndoManager>();
+            Assign(undo, "workspace", workspace);
+            var featureLines = host.AddComponent<QuestFeatureLineOverlay>();
+            Assign(featureLines, "captureBridge", bridge);
+            Assign(featureLines, "alignedObject", aligned.transform);
+            Assign(featureLines, "featureLineMaterial", MakeMaterial("FeatureLineCrease", new Color(0f, 0.9f, 1f, 0.95f)));
+
+            var modeler = host.AddComponent<QuestDirectModeler>();
+            Assign(modeler, "workspace", workspace);
+            Assign(modeler, "rightHandAnchor", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
+            Assign(modeler, "leftHandAnchor", cameraRig.leftHandAnchor != null ? cameraRig.leftHandAnchor : cameraRig.trackingSpace);
+
+            var tagless = host.AddComponent<QuestTaglessAnchor>();
+            Assign(tagless, "targetModelTransform", aligned.transform);
+
+            var occlusion = host.AddComponent<QuestPassthroughOcclusion>();
+            Assign(occlusion, "passthroughLayer", passthrough);
+
+            // In-VR Holographic Metrology & Studio Palette
+            var studio = new GameObject("Scan2CAD in-VR Studio Tools");
+            var caliper = studio.AddComponent<QuestVirtualCaliper>();
+            Assign(caliper, "captureBridge", bridge);
+
+            var radiusGauge = studio.AddComponent<QuestRadiusGauge>();
+
+            var cropBox = studio.AddComponent<Quest3DCropBox>();
+            Assign(cropBox, "captureBridge", bridge);
+            Assign(cropBox, "undoManager", undo);
+
+            var pointBrush = studio.AddComponent<QuestPointBrush>();
+            Assign(pointBrush, "scanOverlay", overlay);
+            Assign(pointBrush, "undoManager", undo);
+
+            var heatmap = studio.AddComponent<QuestHeatmapViewer>();
+            Assign(heatmap, "heatmapMaterial", MakeMaterial("DeviationHeatmapMat", Color.white));
+
+            var wristMenu = studio.AddComponent<QuestWristMenu>();
+            Assign(wristMenu, "captureBridge", bridge);
+            Assign(wristMenu, "workspace", workspace);
+            Assign(wristMenu, "caliper", caliper);
+            Assign(wristMenu, "radiusGauge", radiusGauge);
+            Assign(wristMenu, "cropBox", cropBox);
+            Assign(wristMenu, "pointBrush", pointBrush);
+            Assign(wristMenu, "heatmapViewer", heatmap);
+            Assign(wristMenu, "featureLines", featureLines);
+            Assign(wristMenu, "undoManager", undo);
+            Assign(wristMenu, "centerEyeAnchor", cameraRig.centerEyeAnchor);
+            Assign(wristMenu, "leftWristAnchor", cameraRig.leftHandAnchor != null ? cameraRig.leftHandAnchor : cameraRig.trackingSpace);
+
             // Editor mouse input for a world-space cockpit; VR buttons have
             // direct OVRInput bindings (X/A/Y/Menu), independent of UI raycasting.
             new GameObject("Scan2CAD UI EventSystem",

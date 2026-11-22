@@ -48,6 +48,23 @@ def test_metrology_report_gdt_evaluation():
     assert gdt[1]["status"] == "PASS"
 
 
+def test_metrology_report_perpendicularity():
+    gen = MetrologyReportGenerator(part_name="Right Angle Bracket", project_id="proj-999", tolerance_mm=0.05)
+    planes = [
+        {"points": [[0, 0, 0], [10, 0, 0], [0, 10, 0], [10, 10, 0]], "normal": [0.0, 0.0, 1.0]},
+        {"points": [[0, 0, 0], [0, 10, 0], [0, 0, 10], [0, 10, 10]], "normal": [1.0, 0.0, 0.0]},
+    ]
+    gdt = gen.evaluate_gdt_features(planes=planes)
+    # Evaluates flatness of PLANE_1 (Datum A), flatness of PLANE_2, and perpendicularity of PLANE_2 against Datum A
+    assert len(gdt) == 3
+    assert gdt[0]["characteristic"] == "FLATNESS"
+    assert gdt[1]["characteristic"] == "FLATNESS"
+    assert gdt[2]["characteristic"] == "PERPENDICULARITY"
+    assert gdt[2]["datum"] == "A"
+    assert gdt[2]["status"] == "PASS"
+    assert gdt[2]["measured_value_deg"] == 0.0
+
+
 def test_metrology_report_html_rendering():
     gen = MetrologyReportGenerator(
         part_name="Precision Bushing",

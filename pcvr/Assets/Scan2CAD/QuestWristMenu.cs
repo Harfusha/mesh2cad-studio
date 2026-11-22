@@ -39,6 +39,10 @@ namespace Scan2CAD
         [SerializeField] private QuestVirtualCaliper caliper;
         [SerializeField] private QuestRadiusGauge radiusGauge;
         [SerializeField] private Quest3DCropBox cropBox;
+        [SerializeField] private QuestPointBrush pointBrush;
+        [SerializeField] private QuestHeatmapViewer heatmapViewer;
+        [SerializeField] private QuestFeatureLineOverlay featureLines;
+        [SerializeField] private QuestUndoManager undoManager;
 
         [Header("State")]
         [SerializeField] private StudioMode currentMode = StudioMode.Capture;
@@ -89,6 +93,19 @@ namespace Scan2CAD
             if (caliper != null) caliper.gameObject.SetActive(mode == StudioMode.Calibrate);
             if (radiusGauge != null) radiusGauge.gameObject.SetActive(mode == StudioMode.Calibrate || mode == StudioMode.Inspect);
             if (cropBox != null) cropBox.gameObject.SetActive(mode == StudioMode.Crop);
+            if (pointBrush != null) pointBrush.gameObject.SetActive(mode == StudioMode.Crop);
+            if (heatmapViewer != null) heatmapViewer.gameObject.SetActive(mode == StudioMode.Inspect);
+            if (featureLines != null) featureLines.gameObject.SetActive(mode == StudioMode.Inspect || mode == StudioMode.Reconstruct);
+        }
+
+        public void TriggerUndo()
+        {
+            if (undoManager != null) undoManager.Undo();
+        }
+
+        public void TriggerRedo()
+        {
+            if (undoManager != null) undoManager.Redo();
         }
 
         public void SelectFamily(string familyName)
