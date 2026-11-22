@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "description": "Verified open 3D scan and CAD benchmark dataset registry for Scan2CAD metrology and E2E evaluation.",
+  "dataset": {
+    "dataset_id": "open_benchmark_scans",
+    "dataset_class": "community/reference",
+    "status": "VERIFIED_LOCAL",
+    "directory": "fixtures/real_scans",
+    "fetcher_script": "scripts/fetch_benchmark_scans.py",
+    "models": [
+      {
+        "filename": "bunny.ply",
+        "category": "organic_scan",
+        "provenance": "Stanford 3D Scanning Repository laser range scan",
+        "sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad"
+      },
+      {
+        "filename": "fandisk.ply",
+        "category": "mechanical_mesh",
+        "provenance": "CAD Fandisk benchmark scan mesh with planar and cylindrical features",
+        "sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34"
+      },
+      {
+        "filename": "fandisk.step",
+        "category": "mechanical_cad_ground_truth",
+        "provenance": "Exact CAD B-Rep STEP solid reference model for metrology validation",
+        "sha256": "d106af2f0d7a12aa7f6c9b2f1d5255c1f15db163088958c1312f99289596f2f7"
+      },
+      {
+        "filename": "featuretype.stl",
+        "category": "mechanical_prismatic",
+        "provenance": "NIST CAD benchmark part with bosses, holes, fillets, planes",
+        "sha256": "c9946c4bb8034cd43522526a2f325200e2d2322a0c7258f848a81f00e418dab3"
+      },
+      {
+        "filename": "cycloidal.ply",
+        "category": "mechanical_gear",
+        "provenance": "Precision cycloidal reduction gear mesh scan",
+        "sha256": "d10f336ff4c4ca7f2c262b1fd880a2ac2bbe1ea60c072951f3f5003986481e5a"
+      },
+      {
+        "filename": "octagonal_pocket.stl",
+        "category": "mechanical_pocket",
+        "provenance": "Machined octagonal pocket CAD benchmark geometry",
+        "sha256": "5dcb9243f154cdd2bb50842bc7bee8bd38dad6c8033aa4399a0d231211c6947e"
+      },
+      {
+        "filename": "fuze.ply",
+        "category": "mechanical_scan",
+        "provenance": "High-density scan of mechanical artillery fuze with internal bore",
+        "sha256": "48331230eb7aa9b7871ea5845dce133f4ad7bf6d923382d1b2eef6110bbd686d"
+      },
+      {
+        "filename": "suzanne.ply",
+        "category": "organic_mesh",
+        "provenance": "Complex organic sculpt mesh benchmark",
+        "sha256": "08ba5aad744d2963f1462d35861c3a4fb627e6780e63bbedc50faee5b79685a5"
+      },
+      {
+        "filename": "20mm-xyz-cube.stl",
+        "category": "metrology_calibration",
+        "provenance": "Standard 3D printer calibration cube with exact ground truth dimensions (20x20x20mm)",
+        "sha256": "22605742d8305430f1d803fc74cbe222333a9a6903339572171cd6b8b16c4d6c"
+      },
+      {
+        "filename": "conrod.stl",
+        "category": "mechanical_engine_part",
+        "provenance": "Automotive engine connecting rod (ojnice) with dual cylindrical bores and neck",
+        "sha256": "a9ce921371c388b4344bc53b548a27aa85f941ee8f53b31728c7fd57b506a53f"
+      },
+      {
+        "filename": "screwdriver.ply",
+        "category": "tool_scan",
+        "provenance": "Consumer handheld screwdriver scan with ergonomic handle and steel cylindrical shaft",
+        "sha256": "1906a2697fd8b394ced985e8354a723cde99c9dc47083b52142a0042721b9e2c"
+      },
+      {
+        "filename": "many_small_holes.ply",
+        "category": "hole_repair_benchmark",
+        "provenance": "Realistic 3D surface scan with small occlusion holes and sensor artifacts for hole filling benchmark",
+        "sha256": "cc0e70f0d646cd9f5c6a0c2e380e02960772f1eb2ca36c2ece99a2221024b4d0"
+      },
+      {
+        "filename": "teapot.stl",
+        "category": "curved_benchmark",
+        "provenance": "Iconic Utah Teapot benchmark geometry with revolute body, handle, and spout",
+        "sha256": "2c0c36eba0f33d0f10429e9f7e06bf34fa3df0bc9ee1082fd32eb89cd483e9b6"
+      },
+      {
+        "filename": "tube.obj",
+        "category": "concentric_tube",
+        "provenance": "Hollow concentric cylindrical tube CAD geometry for bore and wall thickness metrology",
+        "sha256": "933aa18c58fb88adcb6ce36fdfa418e59902b54519a99e35f17ccdc107d01506"
+      },
+      {
+        "filename": "greek_helmet.obj",
+        "category": "symmetric_benchmark",
+        "provenance": "Ancient Greek bronze helmet 3D scan with exact bilateral reflection symmetry",
+        "sha256": "6b19ccac9b2a42878d4f28c54ddd5bb9b11da8c9b2223beb9566611d854935ea"
+      },
+      {
+        "filename": "chair_model.obj",
+        "category": "symmetric_benchmark",
+        "provenance": "Bilateral mirror symmetric furniture CAD model with planar and curved elements",
+        "sha256": "7707885a613f733749912dc182ab7172b7498e5fe62810bb1951017612fb8b05"
+      },
+      {
+        "filename": "mirror.ply",
+        "category": "symmetric_benchmark",
+        "provenance": "Pure geometric planar reflection symmetry benchmark mesh",
+        "sha256": "83fb7ba5bf4c73f987bb50d0dc7a52cb7ef287a6ec8c3b82204d4c25263e6538"
+      },
+      {
+        "filename": "non_manif_hole.ply",
+        "category": "holey_defect",
+        "provenance": "Defective real surface scan with severe non-manifold edges and open boundary holes",
+        "sha256": "db3e907ca1eff89e1b76fb17405a4ffdc7d559323f586a50d2d96dd6e32af333"
+      },
+      {
+        "filename": "wallhole.obj",
+        "category": "holey_defect",
+        "provenance": "Surface mesh with through-wall puncture hole defect for hole healing verification",
+        "sha256": "1fbc5796c69f440c9f1e4052d3044095e9ec742a92cac4f909c7301f39c4e654"
+      },
+      {
+        "filename": "casting.off",
+        "category": "industrial_casting",
+        "provenance": "Industrial raw sand casting scan with complex internal voids, porosity, and rough draft",
+        "sha256": "5bd607defa673092e2864c0ec96d44f6b12f06d61546a0f1e8d0d64cce165233"
+      },
+      {
+        "filename": "multi.ply",
+        "category": "cluster_noise",
+        "provenance": "Disconnected multi-body cluster mesh with isolated floating components",
+        "sha256": "e180441dab6476101f915704083990f8aff3904fed0f4939bebe3235660f77c9"
+      }
+    ],
+    "license_status": "Public Domain / CC / Open Source Benchmark Assets"
+  }
+}
