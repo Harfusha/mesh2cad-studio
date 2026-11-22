@@ -78,3 +78,31 @@ def test_feature_extractor_handles_empty():
     res = extractor.extract_features([], [])
     assert res["status"] == "EMPTY"
     assert res["crease_segments_count"] == 0
+
+
+def test_feature_extractor_rdp_simplification():
+    extractor = FeatureEdgeExtractor()
+    # Straight collinear line with 6 points along X axis
+    line = [
+        [0.0, 0.0, 0.0],
+        [20.0, 0.0, 0.0],
+        [40.0, 0.0, 0.0],
+        [60.0, 0.0, 0.0],
+        [80.0, 0.0, 0.0],
+        [100.0, 0.0, 0.0],
+    ]
+    simplified = extractor.simplify_polyline(line, tol=0.05)
+    # Perfectly straight line should be simplified down to endpoints
+    assert len(simplified) == 2
+    assert simplified[0] == [0.0, 0.0, 0.0]
+    assert simplified[-1] == [100.0, 0.0, 0.0]
+
+    # Line with a prominent 90-degree corner
+    corner = [
+        [0.0, 0.0, 0.0],
+        [50.0, 0.0, 0.0],
+        [50.0, 50.0, 0.0],
+    ]
+    simplified_corner = extractor.simplify_polyline(corner, tol=0.05)
+    # Corner point deviates by 35.35 mm from chord, so it MUST be preserved
+    assert len(simplified_corner) == 3

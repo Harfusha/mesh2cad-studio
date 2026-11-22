@@ -12,6 +12,8 @@ namespace Scan2CAD.PCVR
     {
         [SerializeField] private Canvas canvas;
         [SerializeField] private GraphicRaycaster raycaster;
+        [SerializeField] private Canvas secondaryCanvas;
+        [SerializeField] private GraphicRaycaster secondaryRaycaster;
         [SerializeField] private Transform trackingSpace;
         [SerializeField] private LineRenderer pointerLine;
         [SerializeField] private float maxDistance = 2.5f;
@@ -40,8 +42,7 @@ namespace Scan2CAD.PCVR
 
         private void Update()
         {
-            if (pointer == null || canvas == null || raycaster == null ||
-                trackingSpace == null || !canvas.gameObject.activeInHierarchy)
+            if (pointer == null || trackingSpace == null)
             {
                 ReleasePress();
                 hovered = null;
@@ -55,18 +56,46 @@ namespace Scan2CAD.PCVR
             Quaternion rotation = trackingSpace.rotation *
                 OVRInput.GetLocalControllerRotation(controller);
             Ray ray = new Ray(origin, rotation * Vector3.forward);
-            Plane plane = new Plane(canvas.transform.forward, canvas.transform.position);
-            float distance;
-            if (!plane.Raycast(ray, out distance) || distance <= 0 ||
-                distance > maxDistance)
+
+            Canvas activeCanvas = null;
+            GraphicRaycaster activeRaycaster = null;
+            float hitDistance = float.MaxValue;
+
+            if (canvas != null && canvas.gameObject.activeInHierarchy && raycaster != null)
+            {
+                Plane plane = new Plane(canvas.transform.forward, canvas.transform.position);
+                if (plane.Raycast(ray, out float d) && d > 0 && d <= maxDistance)
+                {
+                    activeCanvas = canvas;
+                    activeRaycaster = raycaster;
+                    hitDistance = d;
+                }
+            }
+
+            if (secondaryCanvas != null && secondaryCanvas.gameObject.activeInHierarchy && secondaryRaycaster != null)
+            {
+                Plane planeSec = new Plane(secondaryCanvas.transform.forward, secondaryCanvas.transform.position);
+                if (planeSec.Raycast(ray, out float dSec) && dSec > 0 && dSec <= maxDistance)
+                {
+                    if (dSec < hitDistance)
+                    {
+                        activeCanvas = secondaryCanvas;
+                        activeRaycaster = secondaryRaycaster;
+                        hitDistance = dSec;
+                    }
+                }
+            }
+
+            if (activeCanvas == null || activeRaycaster == null)
             {
                 ReleasePress();
                 hovered = null;
                 RenderLine(origin, origin + ray.direction * .5f, false);
                 return;
             }
-            Vector3 point = ray.GetPoint(distance);
-            var camera = canvas.worldCamera;
+
+            Vector3 point = ray.GetPoint(hitDistance);
+            var camera = activeCanvas.worldCamera != null ? activeCanvas.worldCamera : Camera.main;
             if (camera == null)
             {
                 ReleasePress();
@@ -75,7 +104,7 @@ namespace Scan2CAD.PCVR
             }
             pointer.position = RectTransformUtility.WorldToScreenPoint(camera, point);
             hits.Clear();
-            raycaster.Raycast(pointer, hits);
+            activeRaycaster.Raycast(pointer, hits);
             var nextHovered = hits.Count > 0 ? hits[0].gameObject : null;
             if (nextHovered != hovered)
             {

@@ -182,8 +182,13 @@ namespace Scan2CAD.EditorTools
             Assign(heatmap, "heatmapMaterial", MakeMaterial("DeviationHeatmapMat", Color.white));
             Assign(heatmap, "controllerRayOrigin", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
 
-            var wristRoot = new GameObject("Holographic Wrist Menu Canvas");
+            var wristRoot = new GameObject("Holographic Wrist Menu Canvas",
+                typeof(RectTransform), typeof(Canvas),
+                typeof(CanvasScaler), typeof(GraphicRaycaster));
             wristRoot.transform.SetParent(studio.transform, false);
+            var wristCanvas = wristRoot.GetComponent<Canvas>();
+            wristCanvas.renderMode = RenderMode.WorldSpace;
+            var wristRaycaster = wristRoot.GetComponent<GraphicRaycaster>();
 
             var wristMenu = studio.AddComponent<QuestWristMenu>();
             Assign(wristMenu, "captureBridge", bridge);
@@ -204,7 +209,8 @@ namespace Scan2CAD.EditorTools
             new GameObject("Scan2CAD UI EventSystem",
                 typeof(EventSystem), typeof(StandaloneInputModule));
             BuildHud(cameraRig.centerEyeAnchor, cameraRig.trackingSpace,
-                realtime, bridge, overlay, bootstrap, workspace, viewport);
+                realtime, bridge, overlay, bootstrap, workspace, viewport,
+                wristCanvas, wristRaycaster);
 
             Directory.CreateDirectory("Assets/Scenes");
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -281,7 +287,8 @@ namespace Scan2CAD.EditorTools
             Transform head, Transform trackingSpace, QuestRealtimeStreamer realtime,
             QuestCaptureBridge capture, QuestSourceScanOverlay overlay,
             QuestSessionBootstrap bootstrap, QuestVrWorkspace workspace,
-            QuestVrModelViewport viewport)
+            QuestVrModelViewport viewport,
+            Canvas wristCanvas, GraphicRaycaster wristRaycaster)
         {
             var canvasObject = new GameObject(
                 "Scan2CAD passthrough HUD",
@@ -326,6 +333,8 @@ namespace Scan2CAD.EditorTools
             var pointer = canvasObject.AddComponent<QuestVrHudPointer>();
             Assign(pointer, "canvas", canvas);
             Assign(pointer, "raycaster", canvasObject.GetComponent<GraphicRaycaster>());
+            Assign(pointer, "secondaryCanvas", wristCanvas);
+            Assign(pointer, "secondaryRaycaster", wristRaycaster);
             Assign(pointer, "trackingSpace", trackingSpace);
             Assign(pointer, "pointerLine", rayLine);
             Assign(viewport, "hudPointer", pointer);

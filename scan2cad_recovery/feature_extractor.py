@@ -22,6 +22,8 @@ class FeatureEdgeExtractor:
         self,
         vertices: np.ndarray | list[list[float]],
         faces: np.ndarray | list[list[int]],
+        simplify: bool = True,
+        simplify_tol_mm: float = 0.05,
     ) -> dict[str, Any]:
         """Extracts continuous crease polylines and boundary loops."""
         verts = np.asarray(vertices, dtype=np.float64)
@@ -33,6 +35,7 @@ class FeatureEdgeExtractor:
                 "crease_segments_count": 0,
                 "crease_polylines": [],
                 "boundary_loops": [],
+                "simplified": simplify,
             }
 
         # 1. Compute face normals
@@ -73,12 +76,18 @@ class FeatureEdgeExtractor:
                         crease_edges.append((i0, i1))
 
         # 4. Chain edges into continuous 3D polylines
-        crease_polylines = self._chain_edges_to_polylines(verts, crease_edges)
-        boundary_loops = self._chain_edges_to_polylines(verts, boundary_edges)
+        crease_polylines = self._chain_edges_to_polylines(
+            verts, crease_edges, simplify=simplify, simplify_tol=simplify_tol_mm
+        )
+        boundary_loops = self._chain_edges_to_polylines(
+            verts, boundary_edges, simplify=simplify, simplify_tol=simplify_tol_mm
+        )
 
         return {
             "status": "FEATURES_EXTRACTED",
             "threshold_deg": self.threshold_deg,
+            "simplified": simplify,
+            "tolerance_mm": simplify_tol_mm,
             "total_edges": len(edge_map),
             "crease_segments_count": len(crease_edges),
             "boundary_segments_count": len(boundary_edges),
@@ -86,11 +95,46 @@ class FeatureEdgeExtractor:
             "boundary_loops": boundary_loops,
         }
 
+    def simplify_polyline(
+        self,
+        pts: list[list[float]],
+        tol: float = 0.05,
+    ) -> list[list[float]]:
+        """Ramer-Douglas-Peucker 3D polyline simplification preserving corners and curves."""
+        if len(pts) <= 2:
+            return pts
+
+        arr = np.asarray(pts, dtype=np.float64)
+        start = arr[0]
+        end = arr[-1]
+        seg = end - start
+        seg_len_sq = float(np.dot(seg, seg))
+
+        if seg_len_sq < 1e-12:
+            dists = np.linalg.norm(arr[1:-1] - start, axis=1)
+        else:
+            v = arr[1:-1] - start
+            cross = np.cross(v, seg)
+            dists = np.linalg.norm(cross, axis=1) / math.sqrt(seg_len_sq)
+
+        max_idx = int(np.argmax(dists))
+        max_dist = float(dists[max_idx])
+
+        if max_dist > tol:
+            split_idx = max_idx + 1
+            left = self.simplify_polyline(pts[: split_idx + 1], tol)
+            right = self.simplify_polyline(pts[split_idx:], tol)
+            return left[:-1] + right
+        else:
+            return [pts[0], pts[-1]]
+
     def _chain_edges_to_polylines(
         self,
         vertices: np.ndarray,
         edges: list[tuple[int, int]],
         max_chain_len: int = 1000,
+        simplify: bool = True,
+        simplify_tol: float = 0.05,
     ) -> list[list[list[float]]]:
         """Chains adjacent edge indices into ordered 3D polylines."""
         if not edges:
@@ -132,6 +176,8 @@ class FeatureEdgeExtractor:
 
                 if len(chain) >= 2:
                     poly_coords = vertices[chain].round(4).tolist()
+                    if simplify and len(poly_coords) > 2:
+                        poly_coords = self.simplify_polyline(poly_coords, tol=simplify_tol)
                     polylines.append(poly_coords)
 
         return polylines
