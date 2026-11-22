@@ -386,8 +386,15 @@ def test_quest_wrist_menu_and_virtual_caliper_contracts():
     assert "class QuestVirtualCaliper" in caliper
     assert "measuredDistanceMm" in caliper
     assert "nominalReferenceMm" in caliper
+    assert "toleranceBandMm" in caliper
     assert "SubmitCalibrationMeasurement" in caliper
     assert "snapToVertices" in caliper
+    assert "mainCamera" in caliper
+
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    assert "TriggerCalibration(float measuredMm, float nominalMm)" in bridge
+    assert "TriggerCrop(string cropBoundingBoxJson)" in bridge
+    assert "TriggerExport(string format)" in bridge
 
 
 def test_quest_crop_box_and_point_brush_contracts():
@@ -397,6 +404,8 @@ def test_quest_crop_box_and_point_brush_contracts():
     assert "boxExtents" in crop
     assert "GetCropBoundingBoxJson" in crop
     assert "ContainsPoint" in crop
+    assert "OnHandleDragged" in crop
+    assert "SubmitCropToBackend" in crop
 
     brush = _cs_source("QuestPointBrush.cs")
     assert "class QuestPointBrush" in brush
@@ -404,10 +413,12 @@ def test_quest_crop_box_and_point_brush_contracts():
     assert "ExecuteBrushAction" in brush
     assert "erasedPointsCount" in brush
     assert "ResetErasedPoints" in brush
+    assert "nextHapticTime" in brush
 
     overlay = _cs_source("QuestSourceScanOverlay.cs")
     assert "ErasePointsInSphere" in overlay
     assert "RestoreAllErasedPoints" in overlay
+    assert "visibleIndices" in overlay
 
 
 def test_quest_heatmap_viewer_and_shader_contracts():
@@ -418,6 +429,9 @@ def test_quest_heatmap_viewer_and_shader_contracts():
     assert "inToleranceRatio" in heatmap
     assert "ApplyHeatmap" in heatmap
     assert "UpdateSurfaceProbe" in heatmap
+    assert "cachedTriangles" in heatmap
+    assert "cachedDeviations" in heatmap
+    assert "barycentricCoordinate" in heatmap
 
     shader = (ROOT / "pcvr" / "Assets" / "Scan2CAD" / "Shaders" / "DeviationHeatmap.shader").read_text(encoding="utf-8")
     assert 'Shader "Scan2CAD/DeviationHeatmap"' in shader

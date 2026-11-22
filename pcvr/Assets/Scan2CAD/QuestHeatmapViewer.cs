@@ -37,12 +37,17 @@ namespace Scan2CAD
         [SerializeField] private float measuredRmsMm = 0.0f;
         [SerializeField] private float inToleranceRatio = 1.0f;
 
+        private Camera mainCamera;
+        private int[] cachedTriangles;
+        private float[] cachedDeviations;
+
         public float MeasuredRmsMm => measuredRmsMm;
         public float InToleranceRatio => inToleranceRatio;
         public float ToleranceMm => toleranceMm;
 
         private void Start()
         {
+            mainCamera = Camera.main;
             UpdateLegendLabels();
             if (inspectorRay != null)
             {
@@ -86,6 +91,8 @@ namespace Scan2CAD
             }
 
             mesh.colors = colors;
+            cachedTriangles = mesh.triangles;
+            cachedDeviations = (float[])deviationsMm.Clone();
             measuredRmsMm = Mathf.Sqrt(sumSq / Mathf.Max(1, count));
             inToleranceRatio = (float)inTolCount / Mathf.Max(1, count);
 
@@ -132,24 +139,32 @@ namespace Scan2CAD
                 {
                     probeTooltipText.gameObject.SetActive(true);
                     probeTooltipText.transform.position = hit.point + Vector3.up * 0.02f;
-                    if (Camera.main != null)
+                    Camera cam = mainCamera != null ? mainCamera : Camera.main;
+                    if (cam != null)
                     {
                         probeTooltipText.transform.rotation = Quaternion.LookRotation(
-                            probeTooltipText.transform.position - Camera.main.transform.position
+                            probeTooltipText.transform.position - cam.transform.position
                         );
                     }
 
-                    // Query mesh vertex color near hit point
-                    MeshFilter mf = hit.collider.GetComponent<MeshFilter>();
-                    if (mf != null && mf.sharedMesh != null && mf.sharedMesh.colors != null && mf.sharedMesh.colors.Length > 0)
+                    // Query mesh deviation near hit point with barycentric interpolation
+                    int triIndex = hit.triangleIndex;
+                    if (cachedTriangles != null && cachedDeviations != null &&
+                        triIndex >= 0 && triIndex * 3 + 2 < cachedTriangles.Length)
                     {
-                        int triIndex = hit.triangleIndex;
-                        if (triIndex >= 0 && triIndex * 3 + 2 < mf.sharedMesh.triangles.Length)
+                        int v0 = cachedTriangles[triIndex * 3];
+                        int v1 = cachedTriangles[triIndex * 3 + 1];
+                        int v2 = cachedTriangles[triIndex * 3 + 2];
+                        if (v0 < cachedDeviations.Length && v1 < cachedDeviations.Length && v2 < cachedDeviations.Length)
                         {
-                            int v0 = mf.sharedMesh.triangles[triIndex * 3];
-                            float dev = mf.sharedMesh.colors[v0].r;
+                            Vector3 b = hit.barycentricCoordinate;
+                            float dev = b.x * cachedDeviations[v0] + b.y * cachedDeviations[v1] + b.z * cachedDeviations[v2];
                             string status = Mathf.Abs(dev) <= toleranceMm ? "PASS" : "OUT";
                             probeTooltipText.text = $"{dev:+0.000;-0.000;0.000} mm [{status}]";
+                        }
+                        else
+                        {
+                            probeTooltipText.text = "Surface Hit";
                         }
                     }
                     else

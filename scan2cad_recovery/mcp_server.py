@@ -4577,6 +4577,55 @@ def _manual_fixture_region_propose_impl(store, project_id, asset_id, expected_re
         return {'status': 'NEEDS_CLARIFICATION', 'reason': str(exc), 'candidate_created': False}
 
 
+def _crop_box_propose_impl(store, project_id: str, asset_id: str, expected_revision: int, bounds: dict):
+    try:
+        with store.connect() as c:
+            store.check(c, project_id, expected_revision)
+        asset, scale, _ = _cleaning_asset(store, project_id, asset_id)
+        if not bounds or "min" not in bounds or "max" not in bounds:
+            return {"status": "NEEDS_CLARIFICATION", "reason": "bounds must specify min and max 3D vectors", "candidate_created": False}
+
+        import io
+        import trimesh
+        raw = store.read_checked(project_id, asset['relative_path'], asset['sha256'])
+        mesh = trimesh.load(io.BytesIO(raw), file_type=asset['kind'], force='mesh' if asset['kind'] in ('stl', 'obj') else None, process=False)
+        pts = mesh.vertices if hasattr(mesh, 'vertices') else mesh
+        scale_val = scale if scale is not None else 1.0
+        pts_mm = np.asarray(pts, dtype=np.float64) * scale_val
+
+        from scan2cad_recovery.scan_cleaning import propose_crop_box
+        result = propose_crop_box(pts_mm, min_bounds=bounds["min"], max_bounds=bounds["max"])
+
+        payload = {
+            "kind": "SPATIAL_CROP_BOX",
+            "asset_id": asset_id,
+            "asset_sha256": asset["sha256"],
+            "scale": scale,
+            "coordinate_space": "MM",
+            "calibration_status": "CONFIRMED",
+            "bounds": result["bounds"],
+            "proposal_status": result["status"],
+            "total_points": result["total_points"],
+            "kept_count": result["kept_count"],
+            "removed_count": result["removed_count"],
+        }
+        saved = _save_cleaning_workflow(store, project_id, expected_revision, "SPATIAL_CROP_BOX", payload, result["status"])
+        return {
+            **result,
+            "kind": "SPATIAL_CROP_BOX",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "coordinate_space": "MM",
+            **saved,
+        }
+    except Conflict:
+        raise
+    except Corrupt as exc:
+        return _cleaning_integrity_error(exc, project_id)
+    except (KeyError, ValueError) as exc:
+        return {"status": "NEEDS_CLARIFICATION", "reason": str(exc), "candidate_created": False}
+
+
 def _fixture_mesh_review(store, project_id, part, fixture, part_scale, fixture_scale, proposal, excluded_regions=None, *, include_geometry=False):
     """Add advisory face-level evidence; this never defines an applied mask."""
     if part['kind'] not in ('stl', 'obj') or fixture['kind'] not in ('stl', 'obj'):
@@ -6073,6 +6122,15 @@ def manual_fixture_region_propose(project_id: str, asset_id: str, expected_revis
     """Preview user-painted removal and protected regions; preserves unknown occluded surfaces."""
     return bound_mcp_preview(_manual_fixture_region_propose_impl(
         get_store(), project_id, asset_id, expected_revision, remove_strokes, keep_strokes,
+    ))
+
+
+@mcp.tool()
+def crop_box_cleaning_propose(project_id: str, asset_id: str, expected_revision: int,
+                              bounds: dict) -> dict:
+    """Propose 3D spatial bounding box crop to isolate parts from table or background noise."""
+    return bound_mcp_preview(_crop_box_propose_impl(
+        get_store(), project_id, asset_id, expected_revision, bounds,
     ))
 
 

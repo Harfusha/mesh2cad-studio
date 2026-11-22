@@ -20,6 +20,9 @@ namespace Scan2CAD
         [SerializeField] private Material wireframeMaterial;
         [SerializeField] private Color boxColor = new Color(0.2f, 0.8f, 1.0f, 0.8f);
 
+        [Header("Backend Bridge")]
+        [SerializeField] private QuestCaptureBridge captureBridge;
+
         [Header("Status")]
         [SerializeField] private bool isCroppingActive = true;
 
@@ -155,6 +158,48 @@ namespace Scan2CAD
             return localPoint.x >= min.x && localPoint.x <= max.x &&
                    localPoint.y >= min.y && localPoint.y <= max.y &&
                    localPoint.z >= min.z && localPoint.z <= max.z;
+        }
+
+        public void OnHandleDragged(int handleIndex, Vector3 newWorldPos)
+        {
+            if (handleIndex < 0 || handleIndex >= 8) return;
+            Vector3 localPos = transform.InverseTransformPoint(newWorldPos);
+            Vector3 min = boxCenter - boxExtents;
+            Vector3 max = boxCenter + boxExtents;
+
+            // Handle index corner polarity
+            // Indices with max.x: 1, 2, 5, 6; min.x: 0, 3, 4, 7
+            if (handleIndex == 1 || handleIndex == 2 || handleIndex == 5 || handleIndex == 6)
+                max.x = Mathf.Max(localPos.x, min.x + 0.01f);
+            else
+                min.x = Mathf.Min(localPos.x, max.x - 0.01f);
+
+            // Indices with max.y: 4, 5, 6, 7; min.y: 0, 1, 2, 3
+            if (handleIndex >= 4)
+                max.y = Mathf.Max(localPos.y, min.y + 0.01f);
+            else
+                min.y = Mathf.Min(localPos.y, max.y - 0.01f);
+
+            // Indices with max.z: 2, 3, 6, 7; min.z: 0, 1, 4, 5
+            if (handleIndex == 2 || handleIndex == 3 || handleIndex == 6 || handleIndex == 7)
+                max.z = Mathf.Max(localPos.z, min.z + 0.01f);
+            else
+                min.z = Mathf.Min(localPos.z, max.z - 0.01f);
+
+            boxCenter = (min + max) * 0.5f;
+            boxExtents = (max - min) * 0.5f;
+
+            UpdateHandlePositions();
+            UpdateWireframeLines();
+        }
+
+        public void SubmitCropToBackend()
+        {
+            if (captureBridge != null)
+            {
+                captureBridge.TriggerCrop(GetCropBoundingBoxJson());
+                OVRInput.SetControllerVibration(0.2f, 0.15f, OVRInput.Controller.RTouch);
+            }
         }
 
         public void SetCropActive(bool active)

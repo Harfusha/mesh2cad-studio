@@ -3090,6 +3090,14 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
         return _manual_fixture_region_propose_impl(store,pid,body.get('asset_id',''),body.get('expected_revision',-1),
             body.get('remove_strokes'),body.get('keep_strokes',[]))
 
+    @app.post('/api/v1/projects/{pid}/scan-cleaning/crop/propose', dependencies=[Depends(auth)])
+    def propose_crop_box_cleaning(pid: str, body: dict):
+        from .mcp_server import _crop_box_propose_impl
+        bounds = body.get('bounds') or {'min': body.get('min'), 'max': body.get('max')}
+        return _crop_box_propose_impl(
+            store, pid, body.get('asset_id', ''), body.get('expected_revision', -1), bounds
+        )
+
     @app.post('/api/v1/projects/{pid}/scan-cleaning/fixture/propose',dependencies=[Depends(auth)])
     def propose_fixture_cleaning(pid:str,body:dict):
         from .mcp_server import _fixture_removal_propose_impl

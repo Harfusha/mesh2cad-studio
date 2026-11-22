@@ -22,6 +22,7 @@ namespace Scan2CAD.PCVR
         private int requestGeneration;
         private Vector3[] originalPoints;
         private readonly HashSet<int> erasedIndices = new HashSet<int>();
+        private readonly List<int> visibleIndices = new List<int>();
 
         private void ClearOverlay()
         {
@@ -155,9 +156,15 @@ namespace Scan2CAD.PCVR
         public int ErasePointsInSphere(Vector3 center, float radiusMeters, bool restore = false)
         {
             if (mesh == null || originalPoints == null || scanNode == null) return 0;
+            Vector3 localCenter = scanNode.transform.InverseTransformPoint(center);
+
+            // Bounding box pre-check to eliminate unnecessary O(N) scans when brush is distant
+            Bounds b = mesh.bounds;
+            b.Expand(radiusMeters * 2.0f);
+            if (!b.Contains(localCenter)) return 0;
+
             float rSq = radiusMeters * radiusMeters;
             int count = 0;
-            Vector3 localCenter = scanNode.transform.InverseTransformPoint(center);
             for (int i = 0; i < originalPoints.Length; i++)
             {
                 if ((originalPoints[i] - localCenter).sqrMagnitude <= rSq)
@@ -189,15 +196,15 @@ namespace Scan2CAD.PCVR
         private void ApplyPointMask()
         {
             if (mesh == null || originalPoints == null) return;
-            var visible = new List<int>(originalPoints.Length);
+            visibleIndices.Clear();
             for (int i = 0; i < originalPoints.Length; i++)
             {
                 if (!erasedIndices.Contains(i))
                 {
-                    visible.Add(i);
+                    visibleIndices.Add(i);
                 }
             }
-            mesh.SetIndices(visible.ToArray(), MeshTopology.Points, 0);
+            mesh.SetIndices(visibleIndices, MeshTopology.Points, 0);
         }
 
         private void OnDestroy()

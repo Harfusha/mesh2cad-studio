@@ -1479,5 +1479,14 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
    - 3D teplotní mapa odchylek a plovoucí metrologická legenda: [QuestHeatmapViewer.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestHeatmapViewer.cs) a [DeviationHeatmap.shader](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/Shaders/DeviationHeatmap.shader) — vizualizace odchylek povrchu vůči CAD nominálu ($\pm\,\text{mm}$, zelené toleranční pásmo $\le 0.05\,\text{mm}$, červený přebytek, modrý podbrus), 3D colorbar legenda a paprsková inspekční sonda s tooltipem PASS/OUT.
    - Verifikace: [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py) (36 testů s kontrolou párování závorek a uvozovek ve všech C# souborech), 139 quest integračních testů, ruff i cargo check bez chyb.
 
+6. **Optimalizace a zpřesnění In-VR Studia & Backend 3D Ořezu**:
+   - Sub-triangulární barycentrická interpolace odchylek a eliminace GC alokací v [QuestHeatmapViewer.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestHeatmapViewer.cs) (kešování trojúhelníků a kamerové reference).
+   - Živá barevná indikace tolerancí posuvného měřítka v [QuestVirtualCaliper.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestVirtualCaliper.cs) (zelená $\le 0.05\,\text{mm}$, žlutá, červená na kótě i textovém billboardu).
+   - Bounding box pre-filtering pro eliminaci $O(N)$ procházení bodů mračna a znovupoužitelný index pool pro nulovou paměťovou fragmentaci štětce v [QuestSourceScanOverlay.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestSourceScanOverlay.cs).
+   - Interaktivní 8-bodové uchopování a přetahování ořezového boxu `OnHandleDragged` v [Quest3DCropBox.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/Quest3DCropBox.cs).
+   - Backend prostorový 3D ořez: funkce `propose_crop_box` v [scan_cleaning.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/scan_cleaning.py), MCP nástroj `crop_box_cleaning_propose` v [mcp_server.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/mcp_server.py), REST endpoint `POST /api/v1/projects/{pid}/scan-cleaning/crop/propose` v [api.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/api.py) a synchronizovaný OpenAPI kontrakt v [openapi_generated.json](file:///c:/Ostatní/Scan2Cad/contracts/openapi_generated.json).
+   - Pokryto testy: 4 testy v [test_scan_cleaning_crop.py](file:///c:/Ostatní/Scan2Cad/tests/test_scan_cleaning_crop.py), 113 integračních testů čištění a 36 statických PCVR kontraktů.
+
+
 
 </details>

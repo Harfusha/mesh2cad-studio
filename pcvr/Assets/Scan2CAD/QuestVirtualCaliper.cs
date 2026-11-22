@@ -19,6 +19,7 @@ namespace Scan2CAD
         [Header("Measurement State")]
         [SerializeField] private float measuredDistanceMm = 0.0f;
         [SerializeField] private float nominalReferenceMm = 50.0f;
+        [SerializeField] private float toleranceBandMm = 0.05f;
         [SerializeField] private bool snapToVertices = true;
         [SerializeField] private float snapRadiusMm = 5.0f;
 
@@ -26,15 +27,23 @@ namespace Scan2CAD
         [SerializeField] private QuestCaptureBridge captureBridge;
         [SerializeField] private LayerMask pointCloudLayer;
 
+        private Camera mainCamera;
+
         public float MeasuredDistanceMm => measuredDistanceMm;
         public float NominalReferenceMm
         {
             get => nominalReferenceMm;
             set => nominalReferenceMm = Mathf.Max(0.1f, value);
         }
+        public float ToleranceBandMm
+        {
+            get => toleranceBandMm;
+            set => toleranceBandMm = Mathf.Max(0.001f, value);
+        }
 
         private void Start()
         {
+            mainCamera = Camera.main;
             if (dimensionLine != null)
             {
                 dimensionLine.positionCount = 2;
@@ -74,13 +83,26 @@ namespace Scan2CAD
                 Vector3 midPoint = (posA + posB) * 0.5f;
                 measurementText.transform.position = midPoint + Vector3.up * 0.015f;
                 // Face the camera
-                if (Camera.main != null)
+                Camera cam = mainCamera != null ? mainCamera : Camera.main;
+                if (cam != null)
                 {
                     measurementText.transform.rotation = Quaternion.LookRotation(
-                        measurementText.transform.position - Camera.main.transform.position
+                        measurementText.transform.position - cam.transform.position
                     );
                 }
-                measurementText.text = $"{measuredDistanceMm:F2} mm";
+
+                float delta = measuredDistanceMm - nominalReferenceMm;
+                bool inTol = Mathf.Abs(delta) <= toleranceBandMm;
+                Color statusCol = inTol ? new Color(0.1f, 0.9f, 0.2f) : (Mathf.Abs(delta) <= toleranceBandMm * 4.0f ? new Color(1.0f, 0.8f, 0.1f) : new Color(0.95f, 0.2f, 0.1f));
+
+                measurementText.color = statusCol;
+                measurementText.text = $"{measuredDistanceMm:F2} mm (Δ {delta:+0.00;-0.00;0.00}) [{(inTol ? "PASS" : "FAIL")}]";
+
+                if (dimensionLine != null)
+                {
+                    dimensionLine.startColor = statusCol;
+                    dimensionLine.endColor = statusCol;
+                }
             }
         }
 

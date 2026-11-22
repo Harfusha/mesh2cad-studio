@@ -2442,3 +2442,32 @@ def propose_curvature_adaptive_downsample(
         "source_unchanged": True,
         "candidate_created": False,
     }
+
+
+def propose_crop_box(points, *, min_bounds, max_bounds):
+    """Propose bounding box spatial crop for point clouds and meshes."""
+    pts = _points(points, "points", minimum=4)
+    min_b = np.asarray(min_bounds, dtype=np.float64)
+    max_b = np.asarray(max_bounds, dtype=np.float64)
+    if min_b.shape != (3,) or max_b.shape != (3,):
+        raise ValueError("min_bounds and max_bounds must be 3D coordinates")
+
+    actual_min = np.minimum(min_b, max_b)
+    actual_max = np.maximum(min_b, max_b)
+
+    inside = np.all((pts >= actual_min) & (pts <= actual_max), axis=1)
+    removed_indices = np.where(~inside)[0].tolist()
+    kept_indices = np.where(inside)[0].tolist()
+
+    status = "REVIEW_REQUIRED" if len(kept_indices) > 0 else "INSUFFICIENT_DATA"
+    return {
+        "status": status,
+        "total_points": len(pts),
+        "kept_count": len(kept_indices),
+        "removed_count": len(removed_indices),
+        "bounds": {
+            "min": actual_min.tolist(),
+            "max": actual_max.tolist(),
+        },
+        "removed_indices": removed_indices[:1000],
+    }

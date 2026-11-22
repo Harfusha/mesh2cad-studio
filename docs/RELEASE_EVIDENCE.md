@@ -349,3 +349,11 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - Point cloud spray & erase brush in `pcvr/Assets/Scan2CAD/QuestPointBrush.cs` & `pcvr/Assets/Scan2CAD/QuestSourceScanOverlay.cs`: interactive outlier and table point deletion in VR with haptic pulses.
    - 3D Surface Deviation Heatmap & Floating Colorbar in `pcvr/Assets/Scan2CAD/QuestHeatmapViewer.cs` & `pcvr/Assets/Scan2CAD/Shaders/DeviationHeatmap.shader`: per-vertex signed deviation mapping ($\pm\,\text{mm}$, green band $\le 0.05\,\text{mm}$), RMS/in-tolerance statistics, and controller raycast inspection tooltip.
    - Verified via static contracts and delimiter balancing in `tests/test_pcvr_static_contracts.py` (36 passed, 0 failed), 139 quest integration tests (`pytest tests/ -k quest`), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
+
+6. **In-VR Performance Optimizations & 3D Spatial Crop API**:
+   - Sub-triangle barycentric deviation interpolation with cached topology/deviations in `pcvr/Assets/Scan2CAD/QuestHeatmapViewer.cs` (zero array allocation in `Update()`).
+   - Color-coded live tolerance feedback (green $\le 0.05\,\text{mm}$, yellow, red) on caliper dimension line and text tooltip in `pcvr/Assets/Scan2CAD/QuestVirtualCaliper.cs`.
+   - Bounding box pre-filtering and reusable index buffer pooling in `pcvr/Assets/Scan2CAD/QuestSourceScanOverlay.cs` and 20Hz haptic rate-limiting in `pcvr/Assets/Scan2CAD/QuestPointBrush.cs`.
+   - 8-handle drag manipulation (`OnHandleDragged`) in `pcvr/Assets/Scan2CAD/Quest3DCropBox.cs`.
+   - Backend spatial 3D bounding crop API `POST /api/v1/projects/{pid}/scan-cleaning/crop/propose`, MCP tool `crop_box_cleaning_propose`, `propose_crop_box` in `scan2cad_recovery/scan_cleaning.py`.
+   - Verified via `tests/test_scan_cleaning_crop.py` (4 passed), 113 cleaning tests (`pytest tests/ -k cleaning`), `tests/test_pcvr_static_contracts.py` (36 passed), and updated `contracts/openapi_generated.json`.

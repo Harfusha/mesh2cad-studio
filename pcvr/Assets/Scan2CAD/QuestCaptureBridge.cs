@@ -513,13 +513,80 @@ namespace Scan2CAD.PCVR
         public void TriggerExport(string format)
         {
             if (string.IsNullOrEmpty(projectId)) return;
-            LastStatus = "Export requested for " + format + "...";
+            StartCoroutine(ExportRoutine(format));
+        }
+
+        private IEnumerator ExportRoutine(string format)
+        {
+            string url;
+            if (format.Equals("dxf", StringComparison.OrdinalIgnoreCase))
+            {
+                url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/cad/dxf";
+            }
+            else if (format.Equals("svg", StringComparison.OrdinalIgnoreCase))
+            {
+                url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/cad/drawing.svg";
+            }
+            else
+            {
+                url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/cad/drawing";
+            }
+            using (var req = UnityWebRequest.Get(url))
+            {
+                if (!string.IsNullOrEmpty(bearerToken))
+                    req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    LastStatus = "Export for " + format.ToUpperInvariant() + " downloaded successfully (" + req.downloadHandler.data.Length + " bytes).";
+                }
+                else
+                {
+                    LastStatus = "Export failed: HTTP " + req.responseCode;
+                }
+            }
         }
 
         public void TriggerCalibration(float scaleFactor)
         {
             if (string.IsNullOrEmpty(projectId)) return;
             StartCoroutine(CalibrationRoutine(scaleFactor));
+        }
+
+        public void TriggerCalibration(float measuredMm, float nominalMm)
+        {
+            if (measuredMm <= 0.0001f) return;
+            float scaleFactor = nominalMm / measuredMm;
+            TriggerCalibration(scaleFactor);
+        }
+
+        public void TriggerCrop(string cropBoundingBoxJson)
+        {
+            if (string.IsNullOrEmpty(projectId)) return;
+            StartCoroutine(CropRoutine(cropBoundingBoxJson));
+        }
+
+        private IEnumerator CropRoutine(string cropBoundingBoxJson)
+        {
+            string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/scan-cleaning/crop/propose";
+            string payload = "{\"expected_revision\":" + expectedRevision + ",\"asset_id\":\"" + scanAssetId + "\",\"bounds\":" + cropBoundingBoxJson + "}";
+            using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(payload));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                if (!string.IsNullOrEmpty(bearerToken))
+                    req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    LastStatus = "Spatial 3D crop proposal submitted to backend.";
+                }
+                else
+                {
+                    LastStatus = "Crop proposal HTTP " + req.responseCode;
+                }
+            }
         }
 
         private IEnumerator CalibrationRoutine(float scaleFactor)

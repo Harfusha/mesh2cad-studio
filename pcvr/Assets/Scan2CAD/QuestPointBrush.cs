@@ -34,6 +34,7 @@ namespace Scan2CAD
         [Header("State")]
         [SerializeField] private int erasedPointsCount = 0;
         [SerializeField] private bool isBrushing = false;
+        private float nextHapticTime = 0.0f;
 
         public BrushMode CurrentMode => currentMode;
         public float BrushRadiusMm
@@ -98,9 +99,10 @@ namespace Scan2CAD
                 if (modified > 0)
                 {
                     erasedPointsCount += modified;
-                    if (hapticsEnabled)
+                    if (hapticsEnabled && Time.time >= nextHapticTime)
                     {
                         OVRInput.SetControllerVibration(hapticIntensity, 0.05f, OVRInput.Controller.RTouch);
+                        nextHapticTime = Time.time + 0.05f;
                     }
                 }
             }
