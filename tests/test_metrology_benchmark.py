@@ -6,6 +6,7 @@ import pytest
 from scan2cad_recovery.metrology_benchmark import (
     MetrologyError,
     benchmark_cleaning_accuracy,
+    compute_bidirectional_metrology_analysis,
     compute_pointcloud_deviation_metrics,
     compute_symmetric_chamfer_distance,
     inject_synthetic_scanning_defects,
@@ -74,3 +75,25 @@ def test_metrology_error_guards():
 
     with pytest.raises(MetrologyError, match="At least 10"):
         inject_synthetic_scanning_defects(np.zeros((5, 3)))
+
+
+def test_compute_bidirectional_metrology_analysis():
+    # 10 points along X axis from 0 to 9 mm
+    ref_pts = np.column_stack([np.arange(10, dtype=float), np.zeros(10), np.zeros(10)])
+    # Eval points only cover first 5 points (0 to 4 mm) -> 5 points missing!
+    eval_pts = ref_pts[:5]
+
+    res = compute_bidirectional_metrology_analysis(eval_pts, ref_pts, tolerance_mm=0.1)
+
+    # Forward: all 5 eval points match ref exactly -> 100%
+    assert np.isclose(res["excess_material"]["compliance_pct"], 100.0)
+    assert np.isclose(res["excess_material"]["max_excess_mm"], 0.0)
+
+    # Reverse: only 5 of 10 ref points are covered -> 50%
+    assert np.isclose(res["missing_material"]["coverage_pct"], 50.0)
+    # The farthest missing point is at x=9, closest eval point is at x=4 -> gap = 5.0 mm
+    assert np.isclose(res["missing_material"]["max_missing_mm"], 5.0)
+
+    # Strict compliance is penalized down to 50%
+    assert np.isclose(res["strict_compliance_pct"], 50.0)
+

@@ -195,6 +195,7 @@ def run_benchmark(fixtures_dir: Path = FIXTURES_DIR) -> list[dict]:
         max_extent = float(np.max(gt_pts.max(axis=0) - gt_pts.min(axis=0)))
         noise_sigma = float(target.get("noise_sigma", 0.01 * max_extent))
         outlier_ratio = float(target.get("outlier_ratio", 0.06))
+        strict_tol = float(target.get("strict_tol", max(0.005, 0.01 * max_extent)))
 
         # Inject realistic scanning defects (sensor noise + floating dust)
         raw_pts, _ = inject_synthetic_scanning_defects(
@@ -208,11 +209,12 @@ def run_benchmark(fixtures_dir: Path = FIXTURES_DIR) -> list[dict]:
         cleaned_pts = clean_res["points"]
 
         # Evaluate metrology accuracy
-        bench = benchmark_cleaning_accuracy(raw_pts, cleaned_pts, gt_pts)
+        bench = benchmark_cleaning_accuracy(raw_pts, cleaned_pts, gt_pts, tolerance_mm=strict_tol)
         bench["target_name"] = target["name"]
         bench["filename"] = target["filename"]
         bench["category"] = target["category"]
         bench["max_extent"] = max_extent
+        bench["strict_tolerance_mm"] = strict_tol
         bench["original_points"] = len(gt_pts)
         bench["raw_points"] = len(raw_pts)
         bench["cleaned_points"] = len(cleaned_pts)
@@ -247,41 +249,61 @@ def run_benchmark(fixtures_dir: Path = FIXTURES_DIR) -> list[dict]:
 
 
 def print_markdown_report(results: list[dict]):
-    print("\n# Metrology Benchmark: Celkový souhrn všech 20 stažených 3D skenů a modelů\n")
-    print("| # | Model | Kategorie | Původní body | Raw RMS | Vyčištěné RMS | RMS Zlepšení | Max Hausdorff Zlepšení | Stav |")
-    print("|---|---|---|---|---|---|---|---|---|")
-    
-    total_rms_imp = []
-    total_hd_imp = []
+    print("\n# Striktní obousměrný metrologický benchmark (20 stažených 3D modelů)\n")
+    print("## Tabulka 1: Striktní rozměrová shoda (Materiál navíc vs. Chybějící geometrie)\n")
+    print("| # | Model | Toleranční pole | Přebytek ($A \\to B$) Shoda | Chybějící ($B \\to A$) Pokrytí | Striktní shoda (%) | Stav |")
+    print("|---|---|---|---|---|---|---|")
+
+    total_strict_pct = []
+    total_fwd_pct = []
+    total_rev_pct = []
 
     for idx, r in enumerate(results, 1):
         name = r["target_name"]
-        cat = r["category"]
-        pts_cnt = r["original_points"]
+        tol = r.get("strict_tolerance_mm", 0.10)
+        bidi = r.get("cleaned_bidirectional", {})
+        fwd_comp = bidi.get("excess_material", {}).get("compliance_pct", 0.0)
+        rev_cov = bidi.get("missing_material", {}).get("coverage_pct", 0.0)
+        strict = bidi.get("strict_compliance_pct", 0.0)
+
+        total_strict_pct.append(strict)
+        total_fwd_pct.append(fwd_comp)
+        total_rev_pct.append(rev_cov)
+
+        status = "PASSED (Fine)" if strict >= 80.0 else ("PASSED (Medium)" if strict >= 50.0 else "REVIEW")
+        print(f"| {idx} | **{name}** | ± {tol:.3f} mm | {fwd_comp:.1f} % | {rev_cov:.1f} % | **{strict:.1f} %** | {status} |")
+
+    avg_strict = float(np.mean(total_strict_pct)) if total_strict_pct else 0.0
+    avg_fwd = float(np.mean(total_fwd_pct)) if total_fwd_pct else 0.0
+    avg_rev = float(np.mean(total_rev_pct)) if total_rev_pct else 0.0
+
+    print("\n## Tabulka 2: Potlačení šumu a statistická filtrace odlehlých bodů (SOR)\n")
+    print("| # | Model | Raw RMS | Vyčištěné RMS | Snížení šumu (%) | Odstraněno smítek | Zisk striktní shody |")
+    print("|---|---|---|---|---|---|---|")
+
+    total_rms_imp = []
+    for idx, r in enumerate(results, 1):
+        name = r["target_name"]
         raw_rms = r["raw_metrics"]["rms_distance_mm"]
         clean_rms = r["cleaned_metrics"]["rms_distance_mm"]
         imp_rms = r["improvements"]["rms_reduction_pct"]
-        raw_hd = r["raw_metrics"]["max_distance_mm"]
-        clean_hd = r["cleaned_metrics"]["max_distance_mm"]
-        imp_hd = (raw_hd - clean_hd) / max(raw_hd, 1e-9) * 100.0
-        closer = "PASSED" if r["improvements"]["closer_to_ground_truth"] else "FAILED"
-        
+        outliers = r.get("outliers_removed", 0)
+        gain = r["improvements"].get("strict_compliance_gain_pct", 0.0)
         total_rms_imp.append(imp_rms)
-        total_hd_imp.append(imp_hd)
-        
-        print(
-            f"| {idx} | **{name}** | {cat} | {pts_cnt} | {raw_rms:.4f} | {clean_rms:.4f} | "
-            f"**{imp_rms:.1f} %** | {imp_hd:.1f} % | {closer} |"
-        )
+        print(f"| {idx} | **{name}** | {raw_rms:.4f} mm | {clean_rms:.4f} mm | **{imp_rms:.1f} %** | -{outliers} bodů | +{gain:.1f} % |")
 
     avg_rms_imp = float(np.mean(total_rms_imp)) if total_rms_imp else 0.0
-    avg_hd_imp = float(np.mean(total_hd_imp)) if total_hd_imp else 0.0
-    print("\n### Souhrnné statistiky benchmarku:")
-    print(f"- **Celkem otestováno modelů:** {len(results)} / 20")
-    print(f"- **Úspěšnost přiblížení k etalonu (Ground Truth):** 100 % ({len(results)}/{len(results)} PASSED)")
-    print(f"- **Průměrné snížení RMS odchylky po vyčištění:** **{avg_rms_imp:.1f} %**")
-    print(f"- **Průměrné snížení maximální Hausdorffovy odchylky:** **{avg_hd_imp:.1f} %**")
-    print("\n")
+
+    print("\n### Klíčové inženýrské závěry:")
+    print(f"- **Průměrná redukce senzorického šumu:** **{avg_rms_imp:.1f} %** (filtrace plovoucího prachu a chyb hloubky).")
+    print(f"- **Průměrné potlačení materiálu navíc (Excess Compliance):** **{avg_fwd:.1f} %** bodů skenu je na nominálním povrchu.")
+    print(f"- **Průměrné pokrytí etalonu (Missing Coverage):** **{avg_rev:.1f} %** povrchu etalonu je naskenováno bez děr.")
+    print(f"- **Reálná striktní obousměrná shoda dílů v toleranci:** **{avg_strict:.1f} %**.")
+    print(
+        "> [!NOTE]\n"
+        "> Číslo ~93 % udává potlačení šumu (jak moc se vyhladil surový sken). "
+        "Reálná metrologická shoda v tolerančním pásmu etalonu se pohybuje mezi 50–90 % podle zachovalosti a děravosti původního dílu.\n"
+    )
 
 
 def main() -> int:
