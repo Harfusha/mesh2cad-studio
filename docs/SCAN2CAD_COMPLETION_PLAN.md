@@ -1524,6 +1524,11 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
    - Ramer-Douglas-Peucker (RDP) 3D zjednodušení křivek v [feature_extractor.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/feature_extractor.py) — redukuje redundantní lineární body podél přímých hran na počáteční a koncový bod s přesností $\le 0.05\,\text{mm}$, přičemž spolehlivě zachovává všechny rohové uzly i zakřivení.
    - Pokryto testy: 49 statických PCVR kontraktů v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py) a [test_feature_extractor.py](file:///c:/Ostatní/Scan2Cad/tests/test_feature_extractor.py) (4 passed).
 
+13. **Samoopravné renderery nástrojů & Haptická odezva manipulace s ořezem**:
+   - Samoopravná inicializace rendererů v [QuestVirtualCaliper.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestVirtualCaliper.cs) a [QuestRadiusGauge.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestRadiusGauge.cs) — pokud v prefabu chybí komponenty `LineRenderer` nebo `TextMesh`, skript je v `Start()` automaticky vytvoří s korektní šířkou a materiálem (nulové riziko `NullReferenceException`).
+   - Taktilní haptická odezva v [Quest3DCropBox.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/Quest3DCropBox.cs) — ovladač vibruje při uchopení rohového úchytu boxu ($0.18$), jeho uvolnění ($0.22$) a odeslání ořezu na backend ($0.35$).
+   - Pokryto testy: 49 statických PCVR kontraktů v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py), ruff i cargo check bez chyb.
+
 
 
 

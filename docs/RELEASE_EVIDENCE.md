@@ -392,3 +392,8 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - Dual-canvas interactive laser pointer in `pcvr/Assets/Scan2CAD/QuestVrHudPointer.cs` targeting both the main cockpit HUD and the floating wrist menu canvas.
    - 3D Ramer-Douglas-Peucker polyline simplification in `scan2cad_recovery/feature_extractor.py` compressing crease lines with $\le 0.05\,\text{mm}$ error bound.
    - Verified via `tests/test_pcvr_static_contracts.py` (49 passed), `tests/test_feature_extractor.py` (4 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
+
+13. **Self-Healing Renderer Fallbacks & Tactile Crop Handle Haptics**:
+   - Automated self-healing initialization for `LineRenderer` and `TextMesh` components in `pcvr/Assets/Scan2CAD/QuestVirtualCaliper.cs` and `pcvr/Assets/Scan2CAD/QuestRadiusGauge.cs`.
+   - Distinct tactile haptic feedback in `pcvr/Assets/Scan2CAD/Quest3DCropBox.cs` on handle grab ($0.18$), release ($0.22$), and backend submission ($0.35$).
+   - Verified via `tests/test_pcvr_static_contracts.py` (49 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
