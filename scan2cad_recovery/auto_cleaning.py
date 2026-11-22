@@ -11,6 +11,7 @@ import math
 from typing import Any
 
 import numpy as np
+import scipy.sparse as sp
 from scipy.spatial import cKDTree
 
 
@@ -172,6 +173,49 @@ def fill_small_mesh_holes(
     }
 
 
+def taubin_mesh_smoothing(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    iterations: int = 5,
+    lamb: float = 0.5,
+    nu: float = -0.53,
+) -> np.ndarray:
+    """Applies non-shrinking Taubin mesh surface smoothing.
+
+    Attenuates high-frequency scanner micro-noise and surface roughness while
+    preserving overall bounding dimensions, sharp feature positions, and internal volume.
+    """
+    V = np.asarray(vertices, dtype=np.float64).copy()
+    if len(V) == 0 or len(faces) == 0 or iterations <= 0:
+        return V
+
+    f = np.asarray(faces, dtype=np.int64)
+    # Build unique undirected edges
+    edges = np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    edges = np.vstack([edges, edges[:, [1, 0]]])
+    edges = np.unique(edges, axis=0)
+
+    # Filter out-of-bounds edges
+    valid_edge = (edges[:, 0] < len(V)) & (edges[:, 1] < len(V))
+    edges = edges[valid_edge]
+    if len(edges) == 0:
+        return V
+
+    A = sp.csr_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(len(V), len(V)))
+    deg = np.array(A.sum(axis=1)).flatten()
+    deg[deg == 0] = 1.0
+    InvDeg = sp.diags(1.0 / deg)
+    W = InvDeg @ A
+
+    for _ in range(iterations):
+        delta = W.dot(V) - V
+        V += lamb * delta
+        delta = W.dot(V) - V
+        V += nu * delta
+
+    return V
+
+
 def auto_clean_hobby_scan(
     points: np.ndarray,
     faces: np.ndarray | None = None,
@@ -180,6 +224,7 @@ def auto_clean_hobby_scan(
     k_neighbors: int = 16,
     fill_holes: bool | None = None,
     nb_neighbors: int | None = None,
+    smooth_iterations: int = 0,
 ) -> dict[str, Any]:
     """All-in-one automated cleaner for consumer/hobby 3D scans."""
     if fill_holes is not None:
@@ -219,6 +264,10 @@ def auto_clean_hobby_scan(
         cleaned_pts, cleaned_faces, hole_metrics = fill_small_mesh_holes(
             cleaned_pts, cleaned_faces, max_hole_perimeter_mm=50.0
         )
+
+    # 3. Taubin non-shrinking mesh surface smoothing
+    if cleaned_faces is not None and len(cleaned_faces) > 0 and smooth_iterations > 0:
+        cleaned_pts = taubin_mesh_smoothing(cleaned_pts, cleaned_faces, iterations=smooth_iterations)
 
     return {
         "points": cleaned_pts,

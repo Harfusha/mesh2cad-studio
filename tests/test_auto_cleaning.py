@@ -8,6 +8,7 @@ from scan2cad_recovery.auto_cleaning import (
     fill_small_mesh_holes,
     find_mesh_boundary_loops,
     statistical_outlier_removal,
+    taubin_mesh_smoothing,
 )
 
 pytestmark = pytest.mark.unit
@@ -75,3 +76,34 @@ def test_auto_cleaning_error_guards():
         bad_pts = np.zeros((20, 3))
         bad_pts[0, 0] = np.nan
         statistical_outlier_removal(bad_pts)
+
+
+def test_taubin_mesh_smoothing():
+    import trimesh
+
+    sphere = trimesh.creation.icosphere(subdivisions=3, radius=10.0)
+    verts = np.asarray(sphere.vertices, dtype=np.float64)
+    faces = np.asarray(sphere.faces, dtype=np.int64)
+
+    # Add high-frequency micro jitter
+    jitter = np.random.default_rng(42).normal(0, 0.05, verts.shape)
+    noisy_verts = verts + jitter
+    initial_radius = float(np.mean(np.linalg.norm(noisy_verts, axis=1)))
+
+    smoothed = taubin_mesh_smoothing(noisy_verts, faces, iterations=5, lamb=0.5, nu=-0.53)
+    final_radius = float(np.mean(np.linalg.norm(smoothed, axis=1)))
+
+    # Taubin smoothing preserves radial volume (no severe shrinkage, radius preserved within 0.1 mm)
+    assert np.isclose(initial_radius, final_radius, atol=0.1)
+
+    # Surface noise variance should be reduced
+    noisy_var = float(np.var(np.linalg.norm(noisy_verts, axis=1)))
+    smooth_var = float(np.var(np.linalg.norm(smoothed, axis=1)))
+    assert smooth_var < noisy_var
+
+    # Test integrated in auto_clean_hobby_scan
+    res = auto_clean_hobby_scan(noisy_verts, faces=faces, smooth_iterations=3)
+    assert res["cleaned_success"] is True
+    assert 0 < len(res["points"]) <= len(noisy_verts)
+
+
