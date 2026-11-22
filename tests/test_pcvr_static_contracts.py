@@ -81,6 +81,7 @@ def test_all_quest_pcvr_csharp_sources_have_balanced_literals_and_braces():
 @pytest.mark.parametrize(("component", "file"), [
     ("bridge", "QuestCaptureBridge.cs"),
     ("realtime", "QuestRealtimeStreamer.cs"),
+    ("inHand", "QuestInHandCapture.cs"),
     ("overlay", "QuestSourceScanOverlay.cs"),
     ("align", "QuestAlignmentControls.cs"),
     ("marker", "QuestMarkerConfig.cs"),

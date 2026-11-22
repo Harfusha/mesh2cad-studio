@@ -11,8 +11,9 @@ namespace Scan2CAD
     /// </summary>
     public class QuestDirectModeler : MonoBehaviour
     {
-        [Header("Interaction Targets")]
+        [Header("Interaction Targets & Undo")]
         [SerializeField] private QuestVrWorkspace workspace;
+        [SerializeField] private QuestUndoManager undoManager;
         [SerializeField] private Transform rightHandAnchor;
         [SerializeField] private Transform leftHandAnchor;
 
@@ -96,10 +97,24 @@ namespace Scan2CAD
         {
             if (!isInteracting) return;
 
-            if (Mathf.Abs(currentDeltaMm) > 0.01f && workspace != null)
+            if (Mathf.Abs(currentDeltaMm) > 0.01f)
             {
-                // Synchronize committed delta with CAD workspace
-                workspace.RefreshWorkspace();
+                float delta = currentDeltaMm;
+                string feature = selectedFeatureId;
+
+                if (undoManager != null)
+                {
+                    undoManager.RecordAction(
+                        $"Direct Edit {feature} ({delta:+0.0;-0.0} mm)",
+                        () => { if (workspace != null) workspace.RefreshWorkspace(); },
+                        () => { if (workspace != null) workspace.RefreshWorkspace(); }
+                    );
+                }
+
+                if (workspace != null)
+                {
+                    workspace.RefreshWorkspace();
+                }
             }
 
             isInteracting = false;

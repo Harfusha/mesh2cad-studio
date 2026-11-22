@@ -106,6 +106,11 @@ namespace Scan2CAD.EditorTools
             Assign(realtime, "markerConfig", marker);
             Assign(realtime, "experimentalPointMaterial", MakeMaterial("ObservedStereo", new Color(.12f, 1f, .55f)));
 
+            var inHand = host.AddComponent<QuestInHandCapture>();
+            Assign(inHand, "targetObject", aligned.transform);
+            Assign(inHand, "controllerTransform", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
+            Assign(realtime, "inHandCapture", inHand);
+
             Assign(overlay, "bridge", bridge);
             Assign(overlay, "alignedObject", aligned.transform);
             Assign(overlay, "originalScanMaterial", MakeMaterial("OriginalScan", new Color(.1f, .75f, 1f)));
@@ -143,6 +148,7 @@ namespace Scan2CAD.EditorTools
 
             var modeler = host.AddComponent<QuestDirectModeler>();
             Assign(modeler, "workspace", workspace);
+            Assign(modeler, "undoManager", undo);
             Assign(modeler, "rightHandAnchor", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
             Assign(modeler, "leftHandAnchor", cameraRig.leftHandAnchor != null ? cameraRig.leftHandAnchor : cameraRig.trackingSpace);
 
@@ -172,6 +178,7 @@ namespace Scan2CAD.EditorTools
             Assign(pointBrush, "brushTipTransform", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
 
             var heatmap = studio.AddComponent<QuestHeatmapViewer>();
+            Assign(heatmap, "captureBridge", bridge);
             Assign(heatmap, "heatmapMaterial", MakeMaterial("DeviationHeatmapMat", Color.white));
             Assign(heatmap, "controllerRayOrigin", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
 

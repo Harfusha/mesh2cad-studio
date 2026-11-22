@@ -1,5 +1,8 @@
 using System;
+using System.Collections;
 using UnityEngine;
+using UnityEngine.Networking;
+using Scan2CAD.PCVR;
 
 namespace Scan2CAD
 {
@@ -11,10 +14,11 @@ namespace Scan2CAD
     /// </summary>
     public class QuestHeatmapViewer : MonoBehaviour
     {
-        [Header("Heatmap Rendering")]
+        [Header("Heatmap Rendering & Backend")]
         [SerializeField] private Material heatmapMaterial;
         [SerializeField] private MeshFilter targetMeshFilter;
         [SerializeField] private MeshRenderer targetMeshRenderer;
+        [SerializeField] private QuestCaptureBridge captureBridge;
 
         [Header("Tolerance Bands")]
         [SerializeField] private float toleranceMm = 0.05f;
@@ -103,6 +107,76 @@ namespace Scan2CAD
                 targetMeshRenderer.sharedMaterial = heatmapMaterial;
             }
 
+            UpdateLegendLabels();
+        }
+
+        public void FetchAndApplyMetrologyReport()
+        {
+            if (captureBridge == null || string.IsNullOrEmpty(captureBridge.ProjectId)) return;
+            StartCoroutine(FetchMetrologyRoutine());
+        }
+
+        private IEnumerator FetchMetrologyRoutine()
+        {
+            string url = captureBridge.LoopbackBackend.TrimEnd('/') +
+                         "/api/v1/projects/" + UnityWebRequest.EscapeURL(captureBridge.ProjectId) +
+                         "/metrology/report?tolerance_mm=" + toleranceMm.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+
+            using (var req = UnityWebRequest.Get(url))
+            {
+                if (!string.IsNullOrEmpty(captureBridge.BearerToken))
+                {
+                    req.SetRequestHeader("Authorization", "Bearer " + captureBridge.BearerToken);
+                }
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    ParseMetrologySummary(req.downloadHandler.text);
+                }
+            }
+        }
+
+        public void ParseMetrologySummary(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return;
+
+            string status = "UNKNOWN";
+            int statusIdx = json.IndexOf("\"overall_status\":\"", StringComparison.Ordinal);
+            if (statusIdx >= 0)
+            {
+                int end = json.IndexOf('"', statusIdx + 18);
+                if (end > statusIdx) status = json.Substring(statusIdx + 18, end - (statusIdx + 18));
+            }
+
+            int rmsIdx = json.IndexOf("\"rms_mm\":", StringComparison.Ordinal);
+            if (rmsIdx >= 0)
+            {
+                int end = json.IndexOfAny(new[] { ',', '}', '\n' }, rmsIdx + 9);
+                if (end > rmsIdx && float.TryParse(json.Substring(rmsIdx + 9, end - (rmsIdx + 9)),
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float r))
+                {
+                    measuredRmsMm = r;
+                }
+            }
+
+            float passRate = 0f;
+            int passIdx = json.IndexOf("\"pass_rate_percent\":", StringComparison.Ordinal);
+            if (passIdx >= 0)
+            {
+                int end = json.IndexOfAny(new[] { ',', '}', '\n' }, passIdx + 20);
+                if (end > passIdx && float.TryParse(json.Substring(passIdx + 20, end - (passIdx + 20)),
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float p))
+                {
+                    passRate = p;
+                    inToleranceRatio = p / 100.0f;
+                }
+            }
+
+            if (statsSummaryText != null)
+            {
+                statsSummaryText.text = $"GD&T: {status} | RMS: {measuredRmsMm:F3} mm | Pass: {passRate:F1}%";
+                statsSummaryText.color = status == "PASS" ? Color.green : Color.yellow;
+            }
             UpdateLegendLabels();
         }
 
