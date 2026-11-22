@@ -403,3 +403,12 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - Stage Stepper Ribbon on cockpit HUD in `pcvr/Assets/Scan2CAD/QuestCaptureHud.cs` and `pcvr/Assets/Scan2CAD/Editor/QuestPcvrSceneBuilder.cs`, synchronized with `pcvr/Assets/Scan2CAD/QuestWristMenu.cs`.
    - Bidirectional studio stage synchronization API `GET /api/v1/projects/{pid}/studio/stage` and `POST /api/v1/projects/{pid}/studio/stage` in `scan2cad_recovery/api.py`.
    - Verified via `tests/test_pcvr_static_contracts.py` (51 passed), `tests/test_studio_stage_api.py` (3 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
+
+15. **Universal Auto-Surfacing, CAD Sketcher, Out-of-Core Octree, Generic B-Rep & 3D Slicer Integration**:
+   - Freeform NURBS Auto-Surfacing with bicubic $G^1$ B-Splines, OpenCASCADE sewing into watertight solids, and hybrid prismatic/organic modeling in `scan2cad_recovery/auto_surfacing.py`.
+   - Interactive 2D CAD Sketcher with cross-section slicing, least-squares line/circle/arc fitting, and CadQuery extrusion in `scan2cad_recovery/cad_sketcher.py`.
+   - Out-of-Core hierarchical Octree streaming (Potree binary format) and edge-preserving adaptive voxel grid decimation in `scan2cad_recovery/pointcloud_octree.py`.
+   - Template-free Generic B-Rep boundary reconstructor from multi-primitive RANSAC intersections in `scan2cad_recovery/generic_brep_reconstruction.py`.
+   - Automated hobby scan Statistical Outlier Removal (SOR) and mesh hole filling in `scan2cad_recovery/auto_cleaning.py`.
+   - Direct slicer dispatch (Bambu Studio, PrusaSlicer, OrcaSlicer, Cura) and standard `.3mf` package export in `scan2cad_recovery/slicer_integration.py` and `scan2cad_recovery/threemf_export.py`.
+   - Verified via 86 passed tests in `tests/test_auto_surfacing.py`, `tests/test_cad_sketcher.py`, `tests/test_pointcloud_octree.py`, `tests/test_generic_brep_reconstruction.py`, `tests/test_auto_cleaning.py`, `tests/test_slicer_and_3mf.py`, `tests/test_new_features_api.py`, `ruff check .` (0 errors), and `cargo check --locked` (0 errors).

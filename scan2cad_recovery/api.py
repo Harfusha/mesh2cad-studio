@@ -1,6 +1,7 @@
 """Token-protected loopback FastAPI review workflow and orchestrator conforming to Master Spec v10.0."""
 from __future__ import annotations
 import asyncio,hashlib,hmac,json,os,secrets,shutil,subprocess,sys,tempfile,time,threading
+import numpy as np
 from contextvars import ContextVar
 from contextlib import asynccontextmanager,nullcontext
 from importlib.util import find_spec
@@ -3283,6 +3284,147 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
             store.event(c, pid, 'STUDIO_STAGE_TRANSITION', payload)
 
         return get_studio_stage(pid)
+
+    @app.post('/api/v1/projects/{pid}/sketch/slice', dependencies=[Depends(auth)])
+    def sketch_slice_api(pid: str, body: dict):
+        from .cad_sketcher import slice_point_cloud_plane
+        p_pt = np.asarray(body.get('plane_point', [0, 0, 0]), dtype=np.float64)
+        p_norm = np.asarray(body.get('plane_normal', [0, 0, 1]), dtype=np.float64)
+        thickness = float(body.get('thickness_mm', 1.0))
+        pts = body.get('points')
+        if pts is None:
+            pts = np.zeros((0, 3), dtype=np.float64)
+        else:
+            pts = np.asarray(pts, dtype=np.float64)
+        res = slice_point_cloud_plane(pts, p_pt, p_norm, thickness_mm=thickness)
+        return {
+            "point_count": res["point_count"],
+            "points_2d": res["points_2d"].tolist() if isinstance(res["points_2d"], np.ndarray) else res["points_2d"],
+            "plane_point": res["plane_point"],
+            "plane_normal": res["plane_normal"],
+            "u_axis": res["u_axis"],
+            "v_axis": res["v_axis"],
+        }
+
+    @app.post('/api/v1/projects/{pid}/sketch/fit', dependencies=[Depends(auth)])
+    def sketch_fit_api(pid: str, body: dict):
+        from .cad_sketcher import fit_slice_line, fit_slice_circle, fit_slice_arc, SketcherError
+        prim_type = body.get('primitive_type', 'line').lower()
+        pts_2d = np.asarray(body.get('points_2d', []), dtype=np.float64)
+        try:
+            if prim_type == 'circle':
+                return fit_slice_circle(pts_2d)
+            elif prim_type == 'arc':
+                return fit_slice_arc(pts_2d)
+            else:
+                return fit_slice_line(pts_2d)
+        except SketcherError as exc:
+            raise HTTPException(422, detail={'code': str(exc)}) from exc
+
+    @app.post('/api/v1/projects/{pid}/sketch/compile', dependencies=[Depends(auth)])
+    def sketch_compile_api(pid: str, body: dict):
+        from .cad_sketcher import compile_sketch_to_cadquery, SketcherError
+        entities = body.get('entities', [])
+        depth = float(body.get('depth_mm', 10.0))
+        op = body.get('operation', 'extrude')
+        try:
+            res = compile_sketch_to_cadquery(entities, depth_mm=depth, operation=op)
+            return {
+                "is_solid": res["is_solid"],
+                "volume_mm3": res["volume_mm3"],
+                "surface_area_mm2": res["surface_area_mm2"],
+                "python_code": res["python_code"],
+                "step_bytes_len": len(res["step_bytes"]),
+            }
+        except SketcherError as exc:
+            raise HTTPException(422, detail={'code': str(exc)}) from exc
+
+    @app.post('/api/v1/projects/{pid}/cad/auto-surface', dependencies=[Depends(auth)])
+    def cad_auto_surface_api(pid: str, body: dict):
+        from .auto_surfacing import fit_auto_surface_solid, AutoSurfacingError
+        pts = np.asarray(body.get('points', []), dtype=np.float64)
+        target_patches = int(body.get('target_patches', 16))
+        closed_solid = bool(body.get('closed_solid', True))
+        hybrid = bool(body.get('hybrid', True))
+        try:
+            res = fit_auto_surface_solid(pts, target_patches=target_patches, closed_solid=closed_solid, hybrid=hybrid)
+            return {
+                "is_solid": res["is_solid"],
+                "topology": res["topology"],
+                "patch_count": res["patch_count"],
+                "surface_area_mm2": res["surface_area_mm2"],
+                "volume_mm3": res["volume_mm3"],
+                "rms_residual_mm": res["rms_residual_mm"],
+                "step_bytes_len": len(res["step_bytes"]),
+            }
+        except AutoSurfacingError as exc:
+            raise HTTPException(422, detail={'code': str(exc)}) from exc
+
+    @app.post('/api/v1/projects/{pid}/cad/generic-brep', dependencies=[Depends(auth)])
+    def cad_generic_brep_api(pid: str, body: dict):
+        from .generic_brep_reconstruction import reconstruct_generic_brep, GenericBRepError
+        pts = np.asarray(body.get('points', []), dtype=np.float64)
+        try:
+            res = reconstruct_generic_brep(pts)
+            return {
+                "is_solid": res["is_solid"],
+                "reconstruction_mode": res["reconstruction_mode"],
+                "planes_count": res["planes_count"],
+                "cylinders_count": res["cylinders_count"],
+                "cylinders_cut": res["cylinders_cut"],
+                "volume_mm3": res["volume_mm3"],
+                "step_bytes_len": len(res["step_bytes"]),
+            }
+        except GenericBRepError as exc:
+            raise HTTPException(422, detail={'code': str(exc)}) from exc
+
+    @app.post('/api/v1/projects/{pid}/slicer/open', dependencies=[Depends(auth)])
+    def slicer_open_api(pid: str, body: dict):
+        from .slicer_integration import open_in_slicer, SlicerIntegrationError
+        slicer = body.get('slicer', 'bambu')
+        model_path = body.get('model_path')
+        dry_run = bool(body.get('dry_run', False))
+        if not model_path:
+            raise HTTPException(422, detail={'code': 'MODEL_PATH_REQUIRED'})
+        try:
+            return open_in_slicer(model_path, slicer_name=slicer, dry_run=dry_run)
+        except SlicerIntegrationError as exc:
+            raise HTTPException(422, detail={'code': str(exc)}) from exc
+
+    @app.post('/api/v1/projects/{pid}/export/3mf', dependencies=[Depends(auth)])
+    def export_3mf_api(pid: str, body: dict):
+        from .threemf_export import export_3mf_bytes, ThreeMfExportError
+        verts = np.asarray(body.get('vertices', []), dtype=np.float64)
+        tris = np.asarray(body.get('triangles', []), dtype=np.int64)
+        title = str(body.get('title', 'Scan2CAD Model'))
+        try:
+            pkg_bytes = export_3mf_bytes(verts, tris, title=title)
+            return Response(
+                content=pkg_bytes,
+                media_type='application/vnd.ms-package.3dmanufacturing-3dmodel+xml',
+                headers={'Content-Disposition': f'attachment; filename="{title}.3mf"'},
+            )
+        except ThreeMfExportError as exc:
+            raise HTTPException(422, detail={'code': str(exc)}) from exc
+
+    @app.get('/api/v1/projects/{pid}/octree/meta', dependencies=[Depends(auth)])
+    def octree_meta_api(pid: str):
+        oct_dir = store.root / 'project_files' / pid / 'octree'
+        meta_file = oct_dir / 'octree.json'
+        if not meta_file.is_file():
+            raise HTTPException(404, detail={'code': 'OCTREE_NOT_BUILT'})
+        return json.loads(meta_file.read_text(encoding='utf-8'))
+
+    @app.get('/api/v1/projects/{pid}/octree/node/{node_id}', dependencies=[Depends(auth)])
+    def octree_node_api(pid: str, node_id: str):
+        from .pointcloud_octree import PointCloudOctreeBuilder, OctreeError
+        oct_dir = store.root / 'project_files' / pid / 'octree'
+        builder = PointCloudOctreeBuilder(oct_dir)
+        try:
+            tile_bytes = builder.get_node_bytes(node_id)
+            return Response(content=tile_bytes, media_type='application/octet-stream')
+        except OctreeError as exc:
+            raise HTTPException(404, detail={'code': str(exc)}) from exc
 
     # VR preview uses exactly the existing bounded scan/CAD preview engines.
     from .quest_workspace_api import register_quest_workspace_routes
