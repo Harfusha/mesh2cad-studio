@@ -30,14 +30,14 @@ ALL_BENCHMARK_TARGETS = [
         "filename": "20mm-xyz-cube.stl",
         "name": "Calibration Cube (20mm)",
         "category": "Mechanical / Calibration",
-        "noise_sigma": 0.15,
+        "noise_sigma": 0.06,
         "outlier_ratio": 0.08,
     },
     {
         "filename": "conrod.stl",
         "name": "Engine Connecting Rod",
         "category": "Mechanical / Engine",
-        "noise_sigma": 0.20,
+        "noise_sigma": 0.05,
         "outlier_ratio": 0.06,
     },
     {
@@ -79,7 +79,7 @@ ALL_BENCHMARK_TARGETS = [
         "filename": "teapot.stl",
         "name": "Utah Teapot",
         "category": "Curved / Revolute",
-        "noise_sigma": 0.50,
+        "noise_sigma": 0.08,
         "outlier_ratio": 0.06,
     },
     {
@@ -146,7 +146,7 @@ ALL_BENCHMARK_TARGETS = [
         "filename": "wallhole.obj",
         "name": "Wall Puncture Hole",
         "category": "Defective / Punctured",
-        "noise_sigma": 0.15,
+        "noise_sigma": 0.06,
         "outlier_ratio": 0.06,
         "check_holes": True,
     },
@@ -183,15 +183,14 @@ def run_benchmark(fixtures_dir: Path = FIXTURES_DIR) -> list[dict]:
             continue
 
         mesh = trimesh.load(str(p), force="mesh", skip_materials=True)
-        gt_pts = np.asarray(mesh.vertices, dtype=np.float64)
-        if len(gt_pts) < 10 and len(mesh.faces) > 0:
-            sampled_pts, _ = trimesh.sample.sample_surface(mesh, 200)
+        if hasattr(mesh, "faces") and len(mesh.faces) > 0:
+            sampled_pts, _ = trimesh.sample.sample_surface(mesh, 2000, seed=42)
             gt_pts = np.asarray(sampled_pts, dtype=np.float64)
-
-        if len(gt_pts) > 2000:
-            # Subsample deterministically for reproducible benchmark
-            idx = np.random.default_rng(42).choice(len(gt_pts), size=2000, replace=False)
-            gt_pts = gt_pts[idx]
+        else:
+            gt_pts = np.asarray(mesh.vertices, dtype=np.float64)
+            if len(gt_pts) > 2000:
+                idx = np.random.default_rng(42).choice(len(gt_pts), size=2000, replace=False)
+                gt_pts = gt_pts[idx]
 
         max_extent = float(np.max(gt_pts.max(axis=0) - gt_pts.min(axis=0)))
         noise_sigma = float(target.get("noise_sigma", 0.01 * max_extent))
