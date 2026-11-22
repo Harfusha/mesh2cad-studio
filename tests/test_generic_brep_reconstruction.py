@@ -55,3 +55,47 @@ def test_reconstruct_generic_brep_box_with_hole():
 def test_generic_brep_error_guards():
     with pytest.raises(GenericBRepError, match="INSUFFICIENT_POINTS"):
         reconstruct_generic_brep(np.zeros((5, 3)))
+
+    with pytest.raises(GenericBRepError, match="At least 3 inliers"):
+        make_planar_face_from_boundary(np.zeros(3), np.array([0, 0, 1]), np.zeros((2, 3)))
+
+    with pytest.raises(GenericBRepError, match="Zero plane normal"):
+        make_planar_face_from_boundary(np.zeros(3), np.zeros(3), np.ones((4, 3)))
+
+
+def test_make_planar_face_from_boundary_collinear_fallback():
+    p0 = np.array([0.0, 0.0, 0.0])
+    normal = np.array([0.0, 0.0, 1.0])
+    # 4 collinear points trigger ConvexHull exception -> fallback bounding box
+    pts = np.array([
+        [0.0, 0.0, 0.0],
+        [10.0, 0.0, 0.0],
+        [20.0, 0.0, 0.0],
+        [30.0, 0.0, 0.0],
+    ])
+    face = make_planar_face_from_boundary(p0, normal, pts)
+    assert face is not None
+
+
+def test_reconstruct_generic_brep_cube():
+    # 6 faces of a cube [0..30]
+    face_pts = []
+    # Z=0, Z=30
+    for z in (0.0, 30.0):
+        x, y = np.meshgrid(np.linspace(0, 30, 8), np.linspace(0, 30, 8))
+        face_pts.append(np.column_stack([x.ravel(), y.ravel(), np.full(64, z)]))
+    # X=0, X=30
+    for x_val in (0.0, 30.0):
+        y, z = np.meshgrid(np.linspace(0, 30, 8), np.linspace(0, 30, 8))
+        face_pts.append(np.column_stack([np.full(64, x_val), y.ravel(), z.ravel()]))
+    # Y=0, Y=30
+    for y_val in (0.0, 30.0):
+        x, z = np.meshgrid(np.linspace(0, 30, 8), np.linspace(0, 30, 8))
+        face_pts.append(np.column_stack([x.ravel(), np.full(64, y_val), z.ravel()]))
+
+    all_pts = np.vstack(face_pts)
+    res = reconstruct_generic_brep(all_pts, distance_threshold_mm=1.0, min_inliers=30)
+    assert res["is_solid"] is True
+    assert res["reconstruction_mode"] == "GENERIC_BOUNDARY_BREP"
+    assert res["volume_mm3"] > 0.0
+

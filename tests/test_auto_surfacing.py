@@ -87,3 +87,48 @@ def test_fit_auto_surface_error_guards():
         bad_pts = np.zeros((30, 3))
         bad_pts[0, 0] = np.nan
         fit_auto_surface_solid(bad_pts)
+
+
+def test_fit_bicubic_quad_patch_with_surface_sample():
+    from scan2cad_recovery.auto_surfacing import fit_quad_patch_control_points
+
+    c_sw = np.array([0.0, 0.0, 0.0])
+    c_se = np.array([10.0, 0.0, 0.0])
+    c_nw = np.array([0.0, 10.0, 0.0])
+    c_ne = np.array([10.0, 10.0, 0.0])
+
+    def sample_fn(u: float, v: float, p: np.ndarray) -> np.ndarray:
+        return p + np.array([0.0, 0.0, np.sin(u * np.pi) * np.sin(v * np.pi) * 2.0])
+
+    ctrl = fit_quad_patch_control_points(c_nw, c_ne, c_sw, c_se, surface_sample_func=sample_fn)
+    assert ctrl.shape == (4, 4, 3)
+    assert ctrl[0, 0, 2] == 0.0
+    assert ctrl[1, 1, 2] > 0.0
+
+
+def test_fit_auto_surface_solid_hybrid_cut():
+    u, v = np.mgrid[0 : 2 * np.pi : 18j, 0 : np.pi : 12j]
+    r = 25.0
+    x = r * np.cos(u) * np.sin(v)
+    y = r * np.sin(u) * np.sin(v)
+    z = r * np.cos(v)
+    pts = np.vstack([x.ravel(), y.ravel(), z.ravel()]).T
+
+    cyl_prim = {
+        "type": "CYLINDRICAL_SURFACE",
+        "axis_origin": [0.0, 0.0, 0.0],
+        "axis_direction": [0.0, 0.0, 1.0],
+        "radius_mm": 5.0,
+    }
+
+    res = fit_auto_surface_solid(
+        pts,
+        target_patches=6,
+        closed_solid=True,
+        hybrid=True,
+        primitives=[cyl_prim],
+    )
+    assert res["is_solid"] is True
+    assert res["hybrid_features_applied"] is True
+    assert res["volume_mm3"] > 0.0
+

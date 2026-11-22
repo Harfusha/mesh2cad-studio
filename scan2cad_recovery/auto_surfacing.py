@@ -259,6 +259,7 @@ def fit_auto_surface_solid(
     tolerance_mm: float = 0.05,
     closed_solid: bool = True,
     hybrid: bool = True,
+    primitives: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Main Auto-Surfacing Entry Point: Reconstructs a full CadQuery B-Rep Solid from 3D points.
 
@@ -286,12 +287,13 @@ def fit_auto_surface_solid(
     is_closed = closed_solid and not is_thin_sheet
 
     # Hybrid segmentation
-    primitives: list[dict[str, Any]] = []
+    if primitives is None:
+        primitives = []
+        if hybrid and len(pts) >= 50:
+            segmenter = GeometricPointSegmenter(distance_threshold_mm=tolerance_mm * 4.0, min_inliers=25)
+            seg_result = segmenter.segment(pts)
+            primitives = seg_result.get("primitives", [])
     residual_points = pts
-    if hybrid and len(pts) >= 50:
-        segmenter = GeometricPointSegmenter(distance_threshold_mm=tolerance_mm * 4.0, min_inliers=25)
-        seg_result = segmenter.segment(pts)
-        primitives = seg_result.get("primitives", [])
 
     # Generate quad patches
     if is_closed:

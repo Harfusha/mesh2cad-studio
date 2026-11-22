@@ -71,6 +71,13 @@ def make_planar_face_from_boundary(
         # Fallback bounding box
         min_uv = uv_pts.min(axis=0)
         max_uv = uv_pts.max(axis=0)
+        # Ensure non-zero width and height to prevent degenerate zero-length edges
+        if max_uv[0] - min_uv[0] < 1e-4:
+            max_uv[0] += 1.0
+            min_uv[0] -= 1.0
+        if max_uv[1] - min_uv[1] < 1e-4:
+            max_uv[1] += 1.0
+            min_uv[1] -= 1.0
         uv_ordered = np.array([
             [min_uv[0], min_uv[1]],
             [max_uv[0], min_uv[1]],

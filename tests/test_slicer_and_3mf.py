@@ -73,3 +73,51 @@ def test_slicer_integration_dry_run(tmp_path: Path):
     # Nonexistent file
     with pytest.raises(SlicerIntegrationError, match="does not exist"):
         open_in_slicer(tmp_path / "nonexistent.step")
+
+
+def test_find_slicer_executable_platforms(monkeypatch: pytest.MonkeyPatch):
+    import sys
+
+    # Test Darwin
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(Path, "is_file", lambda p: "BambuStudio" in str(p))
+    exe = find_slicer_executable("bambu")
+    assert exe is not None
+    assert "BambuStudio" in str(exe)
+
+    # Test Linux
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(Path, "is_file", lambda p: "prusa-slicer" in str(p))
+    exe_linux = find_slicer_executable("prusa")
+    assert exe_linux is not None
+    assert "prusa-slicer" in str(exe_linux)
+
+
+def test_open_in_slicer_execution_mocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import subprocess
+    dummy_model = tmp_path / "model.3mf"
+    dummy_model.write_text("dummy")
+
+    class MockProcess:
+        pid = 12345
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: MockProcess())
+    monkeypatch.setattr("scan2cad_recovery.slicer_integration.find_slicer_executable", lambda s: Path("C:/Tools/BambuStudio.exe"))
+
+    res = open_in_slicer(dummy_model, slicer_name="bambu", dry_run=False)
+    assert res["status"] == "DISPATCHED"
+    assert res["executable_found"] is True
+    assert "BambuStudio" in str(res["executable_path"])
+
+    # Test protocol URI fallback launch
+    import webbrowser
+    opened_urls: list[str] = []
+    monkeypatch.setattr(webbrowser, "open", lambda url: opened_urls.append(url) or True)
+    monkeypatch.setattr("scan2cad_recovery.slicer_integration.find_slicer_executable", lambda s: None)
+
+    res_uri = open_in_slicer(dummy_model, slicer_name="orca", dry_run=False)
+    assert res_uri["status"] == "DISPATCHED"
+    assert res_uri["executable_found"] is False
+    assert "orcaslicer://" in res_uri["protocol_uri"]
+    assert res_uri["protocol_uri"] is not None
+
