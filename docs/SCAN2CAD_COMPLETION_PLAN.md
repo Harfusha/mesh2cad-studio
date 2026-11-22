@@ -1500,6 +1500,13 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
    - REST endpoint: `GET /api/v1/projects/{pid}/features/edges?threshold_deg=35.0`, MCP nástroj `extract_cad_feature_edges` v [mcp_server.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/mcp_server.py) a synchronizovaný [openapi_generated.json](file:///c:/Ostatní/Scan2Cad/contracts/openapi_generated.json).
    - Pokryto testy: [test_feature_extractor.py](file:///c:/Ostatní/Scan2Cad/tests/test_feature_extractor.py) (3 passed) a [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py) (37 passed).
 
+9. **Kompletní zapojení In-VR Studia v Scene Builderu, Polyline parser & GD&T Kolmost**:
+   - Automatické zapojení celého in-VR studia v 1 kliku: [QuestPcvrSceneBuilder.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/Editor/QuestPcvrSceneBuilder.cs) — generování a provázání všech 19 subsystémů PCVR (`QuestUndoManager`, `QuestFeatureLineOverlay`, `QuestDirectModeler`, `QuestTaglessAnchor`, `QuestPassthroughOcclusion`, `QuestVirtualCaliper`, `QuestRadiusGauge`, `Quest3DCropBox`, `QuestPointBrush`, `QuestHeatmapViewer`, `QuestWristMenu`).
+   - Streaming polyline parser pro CAD feature lines: [QuestFeatureLineOverlay.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestFeatureLineOverlay.cs) — vestavěný víceúrovňový JSON parser 3D křivek s převodem z milimetrů na metry v Unity prostoru.
+   - Integrovaná reverzibilita nástrojů: [QuestPointBrush.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestPointBrush.cs) a [Quest3DCropBox.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/Quest3DCropBox.cs) ukládají delty do [QuestUndoManager.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestUndoManager.cs) s ochranou proti kolizím vstupů při aktivním skenování.
+   - ISO 1101 GD&T Kolmost (Perpendicularity): [metrology_report.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/metrology_report.py) — vyhodnocení úhlové odchylky rovin vůči vztažné rovině (Datum A).
+   - Pokryto testy: 47 statických PCVR kontraktů v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py), [test_metrology_report.py](file:///c:/Ostatní/Scan2Cad/tests/test_metrology_report.py) (4 passed), ruff a cargo check bez chyb.
+
 
 
 

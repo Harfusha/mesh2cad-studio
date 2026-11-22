@@ -368,3 +368,10 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - High-contrast CAD wireframe rendering in `pcvr/Assets/Scan2CAD/QuestFeatureLineOverlay.cs`.
    - Dihedral angle crease and boundary loop extractor in `scan2cad_recovery/feature_extractor.py`, REST endpoint `GET /api/v1/projects/{pid}/features/edges`, MCP tool `extract_cad_feature_edges`.
    - Verified via `tests/test_feature_extractor.py` (3 passed), `tests/test_pcvr_static_contracts.py` (37 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
+
+9. **Scene Builder Auto-Wiring, Polyline Streaming & GD&T Perpendicularity**:
+   - 1-click generation and wiring of all 19 PCVR studio components in `pcvr/Assets/Scan2CAD/Editor/QuestPcvrSceneBuilder.cs`.
+   - Streaming polyline JSON parser in `pcvr/Assets/Scan2CAD/QuestFeatureLineOverlay.cs` converting mm to Unity meters without GC fragmentation.
+   - Undo/Redo delta tracking in `pcvr/Assets/Scan2CAD/QuestPointBrush.cs` and `pcvr/Assets/Scan2CAD/Quest3DCropBox.cs` with mode-aware input arbitration.
+   - ISO 1101 GD&T perpendicularity evaluation in `scan2cad_recovery/metrology_report.py`.
+   - Verified via `tests/test_pcvr_static_contracts.py` (47 passed), `tests/test_metrology_report.py` (4 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).

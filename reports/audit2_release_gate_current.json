@@ -8,7 +8,7 @@
     "product_name": "Scan2CAD Studio",
     "product_version": "1.0.0",
     "engine_version": "0.6.0",
-    "build_sha": "414843c369fe0ed764eef047ae364c0714980449",
+    "build_sha": "879939d98137ce9c560a0f1fe61fc555b2d266f0",
     "build_identity_status": "SOURCE_REF_UNATTESTED",
     "channel": "beta",
     "product_status": "BETA_NON_CERTIFIED",
@@ -49,20 +49,9 @@
     "nvidia-smi": true
   },
   "runtime_probe": {
-    "status": "VERIFIED",
-    "runtime": "ollama",
-    "model": "qwen2.5-coder:7b",
-    "latency_ms": 6217.74,
-    "tokens_out": 1,
-    "gpu": {
-      "device_name": "NVIDIA GeForce RTX 5070 Ti",
-      "total_vram_mb": 16303,
-      "used_before_mb": 6372,
-      "usable_budget_mb": 13743,
-      "used_after_mb": 1405,
-      "model_vram_mb": 4716
-    },
-    "reason": "Loaded installed model completed one-token inference; GPU VRAM measured before and after"
+    "status": "UNVERIFIED",
+    "runtime": "llama.cpp",
+    "reason": "Ollama: No already-loaded Ollama model; probe will not load or pull a model; llama.cpp: llama-server model inventory unavailable; inference not verified"
   },
   "release_receipts": {
     "clean_install": "UNVERIFIED",
@@ -88,12 +77,12 @@
       "reason": "4 mechanical families + B-spline fitting, constraint engine, CadCompiler, license inventory and dependency manifest verified"
     },
     "GATE_5_AI_OPENCODE": {
-      "status": "LOCAL_GPU_ONLINE",
-      "reason": "Active model inference and GPU/VRAM probe verified; OpenCode executable found"
+      "status": "BLOCKED",
+      "reason": "Ollama: No already-loaded Ollama model; probe will not load or pull a model; llama.cpp: llama-server model inventory unavailable; inference not verified"
     },
     "GATE_6_RELEASE_V1": {
       "status": "BLOCKED",
-      "reason": "clean Windows 11 install receipt missing or invalid; hash-linked independent physical evidence (0/15); offline workflow acceptance receipt missing or invalid"
+      "reason": "clean Windows 11 install receipt missing or invalid; hash-linked independent physical evidence (0/15); active AI inference/GPU/VRAM probe or OpenCode executable not verified; offline workflow acceptance receipt missing or invalid"
     }
   },
   "note": "This report is a preflight assessment, not proof of target-platform compliance."
