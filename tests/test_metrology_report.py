@@ -1,0 +1,66 @@
+"""Unit and integration tests for engineering metrology report generator."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from scan2cad_recovery.metrology_report import MetrologyReportGenerator
+
+pytestmark = [pytest.mark.unit, pytest.mark.integration]
+
+
+def test_metrology_report_surface_statistics():
+    gen = MetrologyReportGenerator(part_name="Test Part", project_id="proj-123", tolerance_mm=0.05)
+    # 10 deviations: 8 within +/- 0.05 mm, 1 excess (+0.08), 1 undercut (-0.09)
+    devs = [0.01, -0.02, 0.03, -0.01, 0.04, -0.03, 0.00, 0.02, 0.08, -0.09]
+    stats = gen.compute_surface_statistics(devs)
+
+    assert stats["point_count"] == 10
+    assert stats["pass_rate_percent"] == 80.0
+    assert stats["max_excess_mm"] == 0.08
+    assert stats["max_undercut_mm"] == -0.09
+    assert stats["rms_mm"] > 0.0
+
+
+def test_metrology_report_gdt_evaluation():
+    gen = MetrologyReportGenerator(part_name="Test Plate", project_id="proj-456", tolerance_mm=0.05)
+
+    planes = [{
+        "points": [
+            [0.0, 0.0, 0.01],
+            [10.0, 0.0, -0.01],
+            [0.0, 10.0, 0.02],
+            [10.0, 10.0, -0.02],
+        ],
+        "normal": [0.0, 0.0, 1.0],
+    }]
+
+    cylinders = [{
+        "diameter_mm": 20.02,
+        "nominal_diameter_mm": 20.00,
+    }]
+
+    gdt = gen.evaluate_gdt_features(planes, cylinders)
+    assert len(gdt) == 2
+    assert gdt[0]["feature_id"] == "PLANE_1"
+    assert gdt[0]["status"] == "PASS"
+    assert gdt[1]["feature_id"] == "BORE_1"
+    assert gdt[1]["status"] == "PASS"
+
+
+def test_metrology_report_html_rendering():
+    gen = MetrologyReportGenerator(
+        part_name="Precision Bushing",
+        project_id="proj-789",
+        tolerance_mm=0.05,
+        source_sha256="a" * 64,
+        candidate_sha256="b" * 64,
+    )
+    devs = [0.01, -0.01, 0.02, 0.00, -0.02]
+    html_output = gen.generate_report_html(devs)
+
+    assert "<!DOCTYPE html>" in html_output
+    assert "Engineering Metrology Inspection Certificate" in html_output
+    assert "Precision Bushing" in html_output
+    assert "proj-789" in html_output
+    assert "INSPECTION CERTIFIED [PASS]" in html_output

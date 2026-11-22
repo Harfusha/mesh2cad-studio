@@ -3901,6 +3901,100 @@
         "summary": "Get Gdt Report"
       }
     },
+    "/api/v1/projects/{pid}/metrology/report": {
+      "get": {
+        "operationId": "get_candidate_metrology_report_api_v1_projects__pid__metrology_report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tolerance_mm",
+            "required": false,
+            "schema": {
+              "default": 0.05,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Candidate Metrology Report"
+      }
+    },
+    "/api/v1/projects/{pid}/metrology/report.html": {
+      "get": {
+        "operationId": "get_candidate_metrology_report_html_api_v1_projects__pid__metrology_report_html_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tolerance_mm",
+            "required": false,
+            "schema": {
+              "default": 0.05,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Candidate Metrology Report Html"
+      }
+    },
     "/api/v1/projects/{pid}/multiscan": {
       "get": {
         "operationId": "list_confirmed_multiscan_api_v1_projects__pid__multiscan_get",

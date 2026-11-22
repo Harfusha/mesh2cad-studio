@@ -381,6 +381,7 @@ def test_quest_wrist_menu_and_virtual_caliper_contracts():
     assert "CheckWristGaze" in menu
     assert "TriggerReconstructInVr" in menu
     assert "TriggerExportInVr" in menu
+    assert "radiusGauge" in menu
 
     caliper = _cs_source("QuestVirtualCaliper.cs")
     assert "class QuestVirtualCaliper" in caliper
@@ -390,6 +391,15 @@ def test_quest_wrist_menu_and_virtual_caliper_contracts():
     assert "SubmitCalibrationMeasurement" in caliper
     assert "snapToVertices" in caliper
     assert "mainCamera" in caliper
+
+    gauge = _cs_source("QuestRadiusGauge.cs")
+    assert "class QuestRadiusGauge" in gauge
+    assert "circleRingRenderer" in gauge
+    assert "axisRenderer" in gauge
+    assert "nominalDiameterMm" in gauge
+    assert "RecordPoint" in gauge
+    assert "ComputeCircumcircle" in gauge
+    assert "ResetGauge" in gauge
 
     bridge = _cs_source("QuestCaptureBridge.cs")
     assert "TriggerCalibration(float measuredMm, float nominalMm)" in bridge

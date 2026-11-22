@@ -1868,6 +1868,56 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
             "script_code": script_code,
         }
 
+    @app.get('/api/v1/projects/{pid}/metrology/report', dependencies=[Depends(auth)])
+    def get_candidate_metrology_report(pid: str, tolerance_mm: float = 0.05):
+        with store.connect() as c:
+            store.project(c, pid)
+            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not row:
+                raise HTTPException(404, detail={'code': 'NO_CAD_MODEL_FOUND'})
+            val_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='validation.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            deviations = []
+            if val_row:
+                try:
+                    val_data = json.loads(store.read_checked(pid, val_row['relative_path'], val_row['sha256']).decode('utf-8'))
+                    deviations = val_data.get('surface_deviations_mm', [])
+                except Exception:
+                    pass
+
+        from .metrology_report import MetrologyReportGenerator
+        part_name = f"Part {pid}"
+        gen = MetrologyReportGenerator(part_name=part_name, project_id=pid, tolerance_mm=tolerance_mm, candidate_sha256=row['sha256'])
+        return gen.generate_report_json(deviations)
+
+    @app.get('/api/v1/projects/{pid}/metrology/report.html', dependencies=[Depends(auth)])
+    def get_candidate_metrology_report_html(pid: str, tolerance_mm: float = 0.05):
+        with store.connect() as c:
+            store.project(c, pid)
+            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not row:
+                raise HTTPException(404, detail={'code': 'NO_CAD_MODEL_FOUND'})
+            val_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='validation.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            deviations = []
+            if val_row:
+                try:
+                    val_data = json.loads(store.read_checked(pid, val_row['relative_path'], val_row['sha256']).decode('utf-8'))
+                    deviations = val_data.get('surface_deviations_mm', [])
+                except Exception:
+                    pass
+
+        from .metrology_report import MetrologyReportGenerator
+        part_name = f"Part {pid}"
+        gen = MetrologyReportGenerator(part_name=part_name, project_id=pid, tolerance_mm=tolerance_mm, candidate_sha256=row['sha256'])
+        html_content = gen.generate_report_html(deviations)
+        return Response(
+            content=html_content.encode('utf-8'),
+            media_type='text/html',
+            headers={
+                'Content-Disposition': f'inline; filename="metrology_report_{pid}.html"',
+                'Cache-Control': 'no-store',
+            }
+        )
+
     @app.get('/api/v1/projects/{pid}/cad/candidates/{cid}/bundle.zip', dependencies=[Depends(auth)])
     def export_candidate_zip(pid: str, cid: str):
         with store.connect() as c:

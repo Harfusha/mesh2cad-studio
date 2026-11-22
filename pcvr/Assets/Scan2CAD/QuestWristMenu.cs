@@ -37,6 +37,7 @@ namespace Scan2CAD
         [SerializeField] private QuestCaptureBridge captureBridge;
         [SerializeField] private QuestVrWorkspace workspace;
         [SerializeField] private QuestVirtualCaliper caliper;
+        [SerializeField] private QuestRadiusGauge radiusGauge;
         [SerializeField] private Quest3DCropBox cropBox;
 
         [Header("State")]
@@ -86,6 +87,7 @@ namespace Scan2CAD
         {
             currentMode = mode;
             if (caliper != null) caliper.gameObject.SetActive(mode == StudioMode.Calibrate);
+            if (radiusGauge != null) radiusGauge.gameObject.SetActive(mode == StudioMode.Calibrate || mode == StudioMode.Inspect);
             if (cropBox != null) cropBox.gameObject.SetActive(mode == StudioMode.Crop);
         }
 

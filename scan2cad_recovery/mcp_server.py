@@ -6135,6 +6135,29 @@ def crop_box_cleaning_propose(project_id: str, asset_id: str, expected_revision:
 
 
 @mcp.tool()
+def generate_metrology_report(project_id: str, tolerance_mm: float = 0.05) -> dict:
+    """Generate engineering metrology inspection certificate with GD&T statistics against CAD ground truth."""
+    store = get_store()
+    with store.connect() as c:
+        store.project(c, project_id)
+        row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        if not row:
+            return {"status": "UNAVAILABLE", "reason": "NO_CAD_MODEL_FOUND"}
+        val_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='validation.json' ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        deviations = []
+        if val_row:
+            try:
+                val_data = json.loads(store.read_checked(project_id, val_row['relative_path'], val_row['sha256']).decode('utf-8'))
+                deviations = val_data.get('surface_deviations_mm', [])
+            except Exception:
+                pass
+
+    from scan2cad_recovery.metrology_report import MetrologyReportGenerator
+    gen = MetrologyReportGenerator(part_name=f"Part {project_id}", project_id=project_id, tolerance_mm=tolerance_mm, candidate_sha256=row['sha256'])
+    return gen.generate_report_json(deviations)
+
+
+@mcp.tool()
 def fixture_removal_propose(project_id: str, part_asset_id: str, fixture_asset_id: str,
                             expected_revision: int, excluded_regions: list[dict] | None = None) -> dict:
     """Align fixture-only and combined-part scans and return a removal preview."""

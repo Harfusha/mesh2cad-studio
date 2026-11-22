@@ -1487,6 +1487,13 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
    - Backend prostorový 3D ořez: funkce `propose_crop_box` v [scan_cleaning.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/scan_cleaning.py), MCP nástroj `crop_box_cleaning_propose` v [mcp_server.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/mcp_server.py), REST endpoint `POST /api/v1/projects/{pid}/scan-cleaning/crop/propose` v [api.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/api.py) a synchronizovaný OpenAPI kontrakt v [openapi_generated.json](file:///c:/Ostatní/Scan2Cad/contracts/openapi_generated.json).
    - Pokryto testy: 4 testy v [test_scan_cleaning_crop.py](file:///c:/Ostatní/Scan2Cad/tests/test_scan_cleaning_crop.py), 113 integračních testů čištění a 36 statických PCVR kontraktů.
 
+7. **In-VR 3-Bodový kruhový radius gauge & Automatický metrologický certifikát**:
+   - In-VR 3-bodový radius/diameter gauge: [QuestRadiusGauge.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestRadiusGauge.cs) — dotyk 3 bodů na válcové ploše otvoru nebo hřídele spočítá střed $\mathbf{c}$, osu $\hat{\mathbf{n}}$, poloměr $R$, průměr $\varnothing$ v mm, vykreslí 3D prstenec a porovná toleranci s nominální hodnotou. Integrováno do zápěstního menu [QuestWristMenu.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestWristMenu.cs).
+   - Automatický generátor metrologického certifikátu (ISO 1101 / ISO 2768): [metrology_report.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/metrology_report.py) — výpočet GD&T tolerancí (rovinnost, válcovitost, průměry otvorů), globální statistiky odchylek vůči CAD nominálu (RMS, pass rate %, max excess/undercut), export do strukturovaného JSON i tiskového HTML protokolu.
+   - REST endpointy: `GET /api/v1/projects/{pid}/metrology/report` a `report.html`, MCP nástroj `generate_metrology_report` v [mcp_server.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/mcp_server.py).
+   - Pokryto testy: [test_metrology_report.py](file:///c:/Ostatní/Scan2Cad/tests/test_metrology_report.py) (3 passed), [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py) (36 passed).
+
+
 
 
 </details>

@@ -357,3 +357,8 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - 8-handle drag manipulation (`OnHandleDragged`) in `pcvr/Assets/Scan2CAD/Quest3DCropBox.cs`.
    - Backend spatial 3D bounding crop API `POST /api/v1/projects/{pid}/scan-cleaning/crop/propose`, MCP tool `crop_box_cleaning_propose`, `propose_crop_box` in `scan2cad_recovery/scan_cleaning.py`.
    - Verified via `tests/test_scan_cleaning_crop.py` (4 passed), 113 cleaning tests (`pytest tests/ -k cleaning`), `tests/test_pcvr_static_contracts.py` (36 passed), and updated `contracts/openapi_generated.json`.
+
+7. **In-VR Radius Gauge & GD&T Metrology Certificate**:
+   - In-VR 3-point cylindrical hole and shaft radius/diameter gauge in `pcvr/Assets/Scan2CAD/QuestRadiusGauge.cs` with circumcircle spatial solver, 3D ring visualizer, and tolerance status.
+   - Traceable engineering inspection report generator in `scan2cad_recovery/metrology_report.py`: ISO 1101 GD&T (flatness, cylindricity), RMS/pass-rate statistics, JSON data and responsive printable HTML certificates (`/api/v1/projects/{pid}/metrology/report[.html]`), MCP tool `generate_metrology_report`.
+   - Verified via `tests/test_metrology_report.py` (3 passed), `tests/test_pcvr_static_contracts.py` (36 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
