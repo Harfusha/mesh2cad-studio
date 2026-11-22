@@ -1529,8 +1529,10 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
    - Taktilní haptická odezva v [Quest3DCropBox.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/Quest3DCropBox.cs) — ovladač vibruje při uchopení rohového úchytu boxu ($0.18$), jeho uvolnění ($0.22$) a odeslání ořezu na backend ($0.35$).
    - Pokryto testy: 49 statických PCVR kontraktů v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py), ruff i cargo check bez chyb.
 
-
-
-
+14. **Sjednocený 4-krokový Studio Pipeline & Obousměrná Desktop-VR Synchronizace**:
+   - Centrální orchestrátor studia v [QuestStudioOrchestrator.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestStudioOrchestrator.cs) — sjednocuje roztříštěné nástroje do lineárního 4-krokového pipeline: `[1. SCAN] -> [2. CLEAN] -> [3. CAD] -> [4. INSPECT & EXPORT]`. Při změně fáze automaticky aktivuje pouze relevantní nástroje (Scan: streamer + in-hand capture; Clean: 3D crop box + point brush; CAD: feature lines + modeler; Inspect: deviation heatmap + virtual caliper + bore radius gauge) a deaktivuje nerelevantní.
+   - Stepper Ribbon na kokpitu v [QuestCaptureHud.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestCaptureHud.cs) a [QuestPcvrSceneBuilder.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/Editor/QuestPcvrSceneBuilder.cs) — nahrazuje nepřehledný shluk tlačítek elegantním horním stepper pásem se 4 fázemi, vizuálním stavem fáze a tlačítky `Prev Stage` / `Next Stage`. Propojeno se zápěstním menu [QuestWristMenu.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestWristMenu.cs).
+   - Obousměrná synchronizace stavu studia v [api.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/api.py) — endpointy `GET /api/v1/projects/{pid}/studio/stage` a `POST /api/v1/projects/{pid}/studio/stage` umožňují desktopové aplikaci (Tauri) i VR headsetu sdílet identický stav workflow, historii přechodů v databázi `events` a seznam aktivních nástrojů v reálném čase.
+   - Pokryto testy: 51 statických PCVR kontraktů v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py), 3 testy API v [test_studio_stage_api.py](file:///c:/Ostatní/Scan2Cad/tests/test_studio_stage_api.py), celkem 67 passed, ruff i cargo check bez chyb.
 
 </details>

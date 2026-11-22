@@ -43,6 +43,7 @@ namespace Scan2CAD
         [SerializeField] private QuestHeatmapViewer heatmapViewer;
         [SerializeField] private QuestFeatureLineOverlay featureLines;
         [SerializeField] private QuestUndoManager undoManager;
+        [SerializeField] private QuestStudioOrchestrator orchestrator;
 
         [Header("State")]
         [SerializeField] private StudioMode currentMode = StudioMode.Capture;

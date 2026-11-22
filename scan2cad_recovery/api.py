@@ -3216,6 +3216,74 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
             body.get('proposal_sha256'),
         )
 
+    @app.get('/api/v1/projects/{pid}/studio/stage', dependencies=[Depends(auth)])
+    def get_studio_stage(pid: str):
+        with store.connect() as c:
+            proj = c.execute('SELECT id, name FROM projects WHERE id=?', (pid,)).fetchone()
+            if proj is None:
+                raise HTTPException(404, detail={'code': 'PROJECT_NOT_FOUND'})
+            row = c.execute(
+                "SELECT payload, created_at FROM events WHERE project_id=? AND type='STUDIO_STAGE_TRANSITION' ORDER BY sequence DESC LIMIT 1",
+                (pid,)
+            ).fetchone()
+        pipeline = [
+            {"index": 0, "name": "scan", "title": "1. SCAN", "description": "Stereo keyframe capture & point cloud streaming"},
+            {"index": 1, "name": "clean", "title": "2. CLEAN", "description": "3D bounding box crop & outlier point brush"},
+            {"index": 2, "name": "cad", "title": "3. CAD", "description": "Parametric B-Rep & NURBS feature reconstruction"},
+            {"index": 3, "name": "inspect_export", "title": "4. INSPECT & EXPORT", "description": "±0.05 mm deviation heatmap, caliper metrology & STEP export"}
+        ]
+        stage_tools = {
+            "scan": ["realtime_streamer", "in_hand_capture", "source_overlay"],
+            "clean": ["crop_box", "point_brush", "undo_manager"],
+            "cad": ["feature_lines", "direct_modeler", "cad_reconstruct"],
+            "inspect_export": ["heatmap_viewer", "virtual_caliper", "radius_gauge", "export_cad"],
+        }
+        if row is not None:
+            data = json.loads(row['payload'])
+            stage = data.get('stage', 'scan')
+            stage_index = data.get('stage_index', 0)
+            source = data.get('source', 'unknown')
+            updated_at = row['created_at']
+        else:
+            stage = 'scan'
+            stage_index = 0
+            source = 'initial'
+            updated_at = utc()
+
+        return {
+            "project_id": pid,
+            "stage": stage,
+            "stage_index": stage_index,
+            "source": source,
+            "active_tools": stage_tools.get(stage, stage_tools["scan"]),
+            "updated_at": updated_at,
+            "pipeline": pipeline,
+        }
+
+    @app.post('/api/v1/projects/{pid}/studio/stage', dependencies=[Depends(auth)])
+    def set_studio_stage(pid: str, body: dict):
+        if not isinstance(body, dict):
+            raise HTTPException(422, detail={'code': 'INVALID_STAGE_PAYLOAD'})
+        stage = body.get('stage', 'scan').lower()
+        valid_stages = ("scan", "clean", "cad", "inspect_export")
+        if stage not in valid_stages:
+            raise HTTPException(422, detail={'code': 'INVALID_STAGE_NAME'})
+        stage_index = body.get('stage_index')
+        if stage_index is None:
+            stage_index = valid_stages.index(stage)
+        elif stage_index not in (0, 1, 2, 3):
+            raise HTTPException(422, detail={'code': 'INVALID_STAGE_INDEX'})
+        source = str(body.get('source', 'desktop'))[:32]
+
+        with store.transaction() as c:
+            proj = c.execute('SELECT id, name FROM projects WHERE id=?', (pid,)).fetchone()
+            if proj is None:
+                raise HTTPException(404, detail={'code': 'PROJECT_NOT_FOUND'})
+            payload = {'stage': stage, 'stage_index': stage_index, 'source': source}
+            store.event(c, pid, 'STUDIO_STAGE_TRANSITION', payload)
+
+        return get_studio_stage(pid)
+
     # VR preview uses exactly the existing bounded scan/CAD preview engines.
     from .quest_workspace_api import register_quest_workspace_routes
     register_quest_workspace_routes(app, store, auth, scan_viewer_preview, candidate_preview)

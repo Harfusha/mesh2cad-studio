@@ -397,3 +397,9 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - Automated self-healing initialization for `LineRenderer` and `TextMesh` components in `pcvr/Assets/Scan2CAD/QuestVirtualCaliper.cs` and `pcvr/Assets/Scan2CAD/QuestRadiusGauge.cs`.
    - Distinct tactile haptic feedback in `pcvr/Assets/Scan2CAD/Quest3DCropBox.cs` on handle grab ($0.18$), release ($0.22$), and backend submission ($0.35$).
    - Verified via `tests/test_pcvr_static_contracts.py` (49 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
+
+14. **Unified 4-Stage Guided Pipeline & Bidirectional Desktop-VR Stage Synchronization**:
+   - Central VR studio orchestrator in `pcvr/Assets/Scan2CAD/QuestStudioOrchestrator.cs` unifying tools into a 4-stage pipeline: `[1. SCAN] -> [2. CLEAN] -> [3. CAD] -> [4. INSPECT & EXPORT]`, activating only context-relevant tools per stage.
+   - Stage Stepper Ribbon on cockpit HUD in `pcvr/Assets/Scan2CAD/QuestCaptureHud.cs` and `pcvr/Assets/Scan2CAD/Editor/QuestPcvrSceneBuilder.cs`, synchronized with `pcvr/Assets/Scan2CAD/QuestWristMenu.cs`.
+   - Bidirectional studio stage synchronization API `GET /api/v1/projects/{pid}/studio/stage` and `POST /api/v1/projects/{pid}/studio/stage` in `scan2cad_recovery/api.py`.
+   - Verified via `tests/test_pcvr_static_contracts.py` (51 passed), `tests/test_studio_stage_api.py` (3 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).

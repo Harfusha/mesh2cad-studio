@@ -204,13 +204,30 @@ namespace Scan2CAD.EditorTools
             Assign(wristMenu, "leftWristAnchor", cameraRig.leftHandAnchor != null ? cameraRig.leftHandAnchor : cameraRig.trackingSpace);
             Assign(wristMenu, "menuRoot", wristRoot);
 
+            var orchestrator = studio.AddComponent<QuestStudioOrchestrator>();
+            Assign(orchestrator, "realtimeStreamer", realtime);
+            Assign(orchestrator, "inHandCapture", inHand);
+            Assign(orchestrator, "sourceOverlay", overlay);
+            Assign(orchestrator, "cropBox", cropBox);
+            Assign(orchestrator, "pointBrush", pointBrush);
+            Assign(orchestrator, "featureLines", featureLines);
+            Assign(orchestrator, "directModeler", modeler);
+            Assign(orchestrator, "heatmapViewer", heatmap);
+            Assign(orchestrator, "caliper", caliper);
+            Assign(orchestrator, "radiusGauge", radiusGauge);
+            Assign(orchestrator, "undoManager", undo);
+            Assign(orchestrator, "captureBridge", bridge);
+            Assign(orchestrator, "workspace", workspace);
+            Assign(orchestrator, "wristMenu", wristMenu);
+            Assign(wristMenu, "orchestrator", orchestrator);
+
             // Editor mouse input for a world-space cockpit; VR buttons have
             // direct OVRInput bindings (X/A/Y/Menu), independent of UI raycasting.
             new GameObject("Scan2CAD UI EventSystem",
                 typeof(EventSystem), typeof(StandaloneInputModule));
             BuildHud(cameraRig.centerEyeAnchor, cameraRig.trackingSpace,
                 realtime, bridge, overlay, bootstrap, workspace, viewport,
-                wristCanvas, wristRaycaster);
+                wristCanvas, wristRaycaster, orchestrator);
 
             Directory.CreateDirectory("Assets/Scenes");
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -288,7 +305,8 @@ namespace Scan2CAD.EditorTools
             QuestCaptureBridge capture, QuestSourceScanOverlay overlay,
             QuestSessionBootstrap bootstrap, QuestVrWorkspace workspace,
             QuestVrModelViewport viewport,
-            Canvas wristCanvas, GraphicRaycaster wristRaycaster)
+            Canvas wristCanvas, GraphicRaycaster wristRaycaster,
+            QuestStudioOrchestrator orchestrator)
         {
             var canvasObject = new GameObject(
                 "Scan2CAD passthrough HUD",
@@ -345,6 +363,7 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "capture", capture);
             Assign(hud, "sourceOverlay", overlay);
             Assign(hud, "session", bootstrap);
+            Assign(hud, "orchestrator", orchestrator);
             Assign(hud, "panel", panel);
             Assign(hud, "compactPanel", compactPanel);
             Assign(hud, "compactStatus", Text(
@@ -353,18 +372,29 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "hudPointer", pointer);
             Button(compactPanel.transform, "Tools", 180, 0,
                 new Color(.12f, .32f, .39f), hud.ToggleCompact);
-            Assign(hud, "title", Text(panel.transform, "Title", 28, 0, 351, 820, 55, Color.white));
-            Assign(hud, "workspaceLabel", Text(panel.transform, "Project / mode", 17, 0, 293, 842, 75,
+            Assign(hud, "title", Text(panel.transform, "Title", 28, 0, 480, 820, 55, Color.white));
+            Assign(hud, "stageLabel", Text(panel.transform, "Stage label", 18, 0, 435, 820, 36,
+                new Color(.35f, .85f, 1f)));
+
+            // 4-Stage Guided Studio Pipeline Stepper Ribbon
+            Button(panel.transform, "1. SCAN", -280, 385, new Color(.08f, .36f, .32f), hud.SetStageScan);
+            Button(panel.transform, "2. CLEAN", -95, 385, new Color(.12f, .30f, .45f), hud.SetStageClean);
+            Button(panel.transform, "3. CAD", 95, 385, new Color(.24f, .22f, .48f), hud.SetStageCad);
+            Button(panel.transform, "4. INSPECT", 280, 385, new Color(.45f, .24f, .18f), hud.SetStageInspect);
+            Button(panel.transform, "Prev Stage", -140, 335, new Color(.15f, .24f, .34f), hud.PrevStage);
+            Button(panel.transform, "Next Stage", 140, 335, new Color(.18f, .36f, .30f), hud.NextStage);
+
+            Assign(hud, "workspaceLabel", Text(panel.transform, "Project / mode", 17, 0, 280, 842, 60,
                 new Color(.73f, .87f, .95f)));
-            Assign(hud, "modelLabel", Text(panel.transform, "Selected model", 16, 0, 225, 835, 84, Color.white));
-            Assign(hud, "workflowLabel", Text(panel.transform, "Workflow", 16, 0, 195, 830, 44,
+            Assign(hud, "modelLabel", Text(panel.transform, "Selected model", 16, 0, 220, 835, 60, Color.white));
+            Assign(hud, "workflowLabel", Text(panel.transform, "Workflow", 16, 0, 168, 830, 44,
                 new Color(.78f, .83f, .97f)));
-            Assign(hud, "status", Text(panel.transform, "Live status", 15, 0, 147, 825, 90,
+            Assign(hud, "status", Text(panel.transform, "Live status", 15, 0, 115, 825, 70,
                 new Color(.42f, 1f, .72f)));
-            Assign(hud, "advice", Text(panel.transform, "Instructions", 14, 0, 54, 830, 90,
+            Assign(hud, "advice", Text(panel.transform, "Instructions", 14, 0, 35, 830, 75,
                 new Color(.85f, .9f, .95f)));
 
-            Button(panel.transform, "Minimize", 342, 422,
+            Button(panel.transform, "Minimize", 342, 480,
                 new Color(.15f, .26f, .34f), hud.ToggleCompact);
             Button(panel.transform, "Prev model", -283, -20, new Color(.11f, .24f, .4f),
                 workspace.PreviousModel);

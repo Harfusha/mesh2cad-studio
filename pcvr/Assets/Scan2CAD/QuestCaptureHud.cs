@@ -15,6 +15,8 @@ namespace Scan2CAD.PCVR
         [SerializeField] private QuestCaptureBridge capture;
         [SerializeField] private QuestSourceScanOverlay sourceOverlay;
         [SerializeField] private QuestSessionBootstrap session;
+        [SerializeField] private QuestStudioOrchestrator orchestrator;
+        [SerializeField] private Text stageLabel;
         [SerializeField] private Text title;
         [SerializeField] private Text status;
         [SerializeField] private Text advice;
@@ -65,6 +67,11 @@ namespace Scan2CAD.PCVR
             if (Time.unscaledTime < nextUpdate) return;
             nextUpdate = Time.unscaledTime + updateInterval;
             if (title != null) title.text = "SCAN2CAD STUDIO | PCVR";
+            if (stageLabel != null && orchestrator != null)
+            {
+                stageLabel.text = "STAGE " + ((int)orchestrator.CurrentStage + 1) + "/4: " +
+                    orchestrator.CurrentStage.ToString().ToUpperInvariant();
+            }
             if (compactStatus != null)
             {
                 string mode = workspace != null && workspace.IsInspectionMode
@@ -141,6 +148,13 @@ namespace Scan2CAD.PCVR
 
         public void FinishLive() => realtime?.FinishRealtime();
         public void ReloadSource() => sourceOverlay?.LoadOriginalScan();
+
+        public void SetStageScan() => orchestrator?.SetStage(QuestStudioOrchestrator.StudioStage.Scan);
+        public void SetStageClean() => orchestrator?.SetStage(QuestStudioOrchestrator.StudioStage.Clean);
+        public void SetStageCad() => orchestrator?.SetStage(QuestStudioOrchestrator.StudioStage.Cad);
+        public void SetStageInspect() => orchestrator?.SetStage(QuestStudioOrchestrator.StudioStage.InspectExport);
+        public void NextStage() => orchestrator?.NextStage();
+        public void PrevStage() => orchestrator?.PrevStage();
 
         public void TogglePanel()
         {

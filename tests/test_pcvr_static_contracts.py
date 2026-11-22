@@ -101,6 +101,7 @@ def test_all_quest_pcvr_csharp_sources_have_balanced_literals_and_braces():
     ("heatmap", "QuestHeatmapViewer.cs"),
     ("wristMenu", "QuestWristMenu.cs"),
     ("undo", "QuestUndoManager.cs"),
+    ("orchestrator", "QuestStudioOrchestrator.cs"),
 ])
 def test_scene_builder_assigns_only_existing_serialized_fields(component, file):
     source = BUILDER.read_text(encoding="utf-8")
@@ -478,4 +479,40 @@ def test_quest_undo_manager_and_feature_lines_contracts():
     assert "RenderPolyline" in lines
     assert "SetOverlayVisible" in lines
     assert "ClearLines" in lines
+
+
+def test_quest_studio_orchestrator_and_stepper_ribbon_contracts():
+    orch = _cs_source("QuestStudioOrchestrator.cs")
+    assert "class QuestStudioOrchestrator" in orch
+    assert "enum StudioStage" in orch
+    assert "Scan = 0" in orch
+    assert "Clean = 1" in orch
+    assert "Cad = 2" in orch
+    assert "InspectExport = 3" in orch
+    assert "SetStage(" in orch
+    assert "NextStage()" in orch
+    assert "PrevStage()" in orch
+    assert "ApplyStageSubsystems" in orch
+    assert "PostStageToBackend" in orch
+
+    hud = _cs_source("QuestCaptureHud.cs")
+    assert "orchestrator" in hud
+    assert "stageLabel" in hud
+    assert "SetStageScan()" in hud
+    assert "SetStageClean()" in hud
+    assert "SetStageCad()" in hud
+    assert "SetStageInspect()" in hud
+    assert "NextStage()" in hud
+    assert "PrevStage()" in hud
+
+    wrist = _cs_source("QuestWristMenu.cs")
+    assert "orchestrator" in wrist
+
+    builder = BUILDER.read_text(encoding="utf-8")
+    assert 'Button(panel.transform, "1. SCAN"' in builder
+    assert 'Button(panel.transform, "2. CLEAN"' in builder
+    assert 'Button(panel.transform, "3. CAD"' in builder
+    assert 'Button(panel.transform, "4. INSPECT"' in builder
+    assert 'Button(panel.transform, "Prev Stage"' in builder
+    assert 'Button(panel.transform, "Next Stage"' in builder
 
