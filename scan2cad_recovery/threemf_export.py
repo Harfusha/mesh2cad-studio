@@ -134,8 +134,26 @@ def export_cadquery_to_3mf(
     )
     # Tessellate shape to mesh
     mesh_data = shape.tessellate(tolerance_mm)
-    vertices = np.array([[v.x, v.y, v.z] for v in mesh_data[0]], dtype=np.float64)
-    triangles = np.array(mesh_data[1], dtype=np.int64)
+    if len(mesh_data[0]) > 0 and len(mesh_data[1]) > 0:
+        vertices = np.array([[v.x, v.y, v.z] for v in mesh_data[0]], dtype=np.float64)
+        triangles = np.array(mesh_data[1], dtype=np.int64)
+    else:
+        # Fallback for Compounds: tessellate individual faces and stitch indices
+        verts_list: list[list[float]] = []
+        tris_list: list[list[int]] = []
+        faces = shape.Faces() if hasattr(shape, "Faces") else []
+        for face in faces:
+            f_mesh = face.tessellate(tolerance_mm)
+            if not f_mesh[0] or not f_mesh[1]:
+                continue
+            base_idx = len(verts_list)
+            for v in f_mesh[0]:
+                verts_list.append([v.x, v.y, v.z])
+            for t in f_mesh[1]:
+                tris_list.append([t[0] + base_idx, t[1] + base_idx, t[2] + base_idx])
+
+        vertices = np.array(verts_list, dtype=np.float64)
+        triangles = np.array(tris_list, dtype=np.int64)
 
     pkg_bytes = export_3mf_bytes(vertices, triangles, title=title)
     if output_path is not None:

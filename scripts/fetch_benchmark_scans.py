@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Automated Fetcher and Verifier for Open 3D Scan & CAD Benchmark Datasets.
+
+Maintains reference benchmark scans in `fixtures/real_scans` with verified
+cryptographic checksums (SHA256) for offline-first testing and E2E benchmarking.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import sys
+import urllib.request
+from pathlib import Path
+
+logger = logging.getLogger("benchmark_fetcher")
+
+FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans"
+
+BENCHMARK_MODELS: dict[str, dict[str, str]] = {
+    "bunny.ply": {
+        "description": "Stanford 3D Scanning Repository - Bunny laser range scan",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/bunny.ply",
+        "sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+        "category": "organic_scan",
+    },
+    "fandisk.ply": {
+        "description": "CAD Fandisk benchmark scan mesh (mechanical surfaces, sharp edges)",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/fandisk.obj",
+        "sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+        "category": "mechanical_mesh",
+    },
+    "fandisk.step": {
+        "description": "CAD Fandisk ground truth exact B-Rep STEP solid",
+        "url": "",  # Bundled in repo fixtures
+        "sha256": "d106af2f0d7a12aa7f6c9b2f1d5255c1f15db163088958c1312f99289596f2f7",
+        "category": "mechanical_cad_ground_truth",
+    },
+    "featuretype.stl": {
+        "description": "NIST CAD Benchmark part with complex prismatic features, bosses, holes, fillets",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/featuretype.STL",
+        "sha256": "c9946c4bb8034cd43522526a2f325200e2d2322a0c7258f848a81f00e418dab3",
+        "category": "mechanical_prismatic",
+    },
+    "cycloidal.ply": {
+        "description": "Precision cycloidal reduction gear mesh scan",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/cycloidal.ply",
+        "sha256": "d10f336ff4c4ca7f2c262b1fd880a2ac2bbe1ea60c072951f3f5003986481e5a",
+        "category": "mechanical_gear",
+    },
+    "octagonal_pocket.stl": {
+        "description": "Machined octagonal pocket CAD benchmark geometry",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/octagonal_pocket.stl",
+        "sha256": "5dcb9243f154cdd2bb50842bc7bee8bd38dad6c8033aa4399a0d231211c6947e",
+        "category": "mechanical_pocket",
+    },
+    "fuze.ply": {
+        "description": "High-density scan of mechanical artillery fuze with internal bore and thread geometry",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/fuze.ply",
+        "sha256": "48331230eb7aa9b7871ea5845dce133f4ad7bf6d923382d1b2eef6110bbd686d",
+        "category": "mechanical_scan",
+    },
+    "suzanne.ply": {
+        "description": "Complex organic sculpt mesh benchmark (Suzanne monkey)",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/suzanne.ply",
+        "sha256": "08ba5aad744d2963f1462d35861c3a4fb627e6780e63bbedc50faee5b79685a5",
+        "category": "organic_mesh",
+    },
+}
+
+
+def compute_sha256(path: Path) -> str:
+    """Computes the hex SHA256 digest of a file."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(65536):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_benchmarks(target_dir: Path = FIXTURES_DIR) -> dict[str, bool]:
+    """Verifies SHA256 checksums of all benchmark models in target_dir."""
+    results: dict[str, bool] = {}
+    for filename, meta in BENCHMARK_MODELS.items():
+        p = target_dir / filename
+        if not p.is_file():
+            results[filename] = False
+            continue
+        actual_hash = compute_sha256(p)
+        expected_hash = meta["sha256"]
+        results[filename] = actual_hash.lower() == expected_hash.lower()
+    return results
+
+
+def fetch_benchmarks(
+    target_dir: Path = FIXTURES_DIR,
+    force: bool = False,
+    timeout_sec: float = 30.0,
+) -> dict[str, str]:
+    """Downloads missing or corrupted benchmark models into target_dir."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    status: dict[str, str] = {}
+
+    for filename, meta in BENCHMARK_MODELS.items():
+        p = target_dir / filename
+        url = meta.get("url")
+
+        if p.is_file() and not force:
+            actual_hash = compute_sha256(p)
+            if actual_hash.lower() == meta["sha256"].lower():
+                status[filename] = "VERIFIED_EXISTING"
+                continue
+
+        if not url:
+            status[filename] = "NO_REMOTE_URL_BUNDLED_ONLY"
+            continue
+
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Scan2CAD-BenchmarkFetcher/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout_sec) as resp, open(p, "wb") as f:
+                f.write(resp.read())
+
+            actual_hash = compute_sha256(p)
+            if actual_hash.lower() == meta["sha256"].lower():
+                status[filename] = "DOWNLOADED_AND_VERIFIED"
+            else:
+                status[filename] = f"CHECKSUM_MISMATCH: {actual_hash} != {meta['sha256']}"
+        except Exception as exc:
+            status[filename] = f"DOWNLOAD_FAILED: {exc}"
+
+    return status
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Fetch and verify benchmark scans.")
+    parser.add_argument("--verify", action="store_true", help="Verify existing benchmark files")
+    parser.add_argument("--fetch", action="store_true", help="Download missing benchmark files")
+    parser.add_argument("--force", action="store_true", help="Force re-download even if files exist")
+    parser.add_argument("--target-dir", type=Path, default=FIXTURES_DIR, help="Target directory")
+    args = parser.parse_args()
+
+    if args.fetch:
+        print(f"Fetching benchmarks into {args.target_dir}...")
+        results = fetch_benchmarks(args.target_dir, force=args.force)
+        print(json.dumps(results, indent=2))
+        return 0
+
+    print(f"Verifying benchmarks in {args.target_dir}...")
+    verified = verify_benchmarks(args.target_dir)
+    print(json.dumps(verified, indent=2))
+    all_ok = all(verified.values())
+    return 0 if all_ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

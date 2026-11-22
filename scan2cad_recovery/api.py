@@ -3285,6 +3285,26 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
 
         return get_studio_stage(pid)
 
+    @app.post('/api/v1/projects/{pid}/clean', dependencies=[Depends(auth)])
+    def clean_scan_api(pid: str, body: dict):
+        from .auto_cleaning import auto_clean_hobby_scan, AutoCleaningError
+        pts = np.asarray(body.get('points', []), dtype=np.float64)
+        faces_in = body.get('faces')
+        faces = np.asarray(faces_in, dtype=np.int64) if faces_in is not None else None
+        std_ratio = float(body.get('std_ratio', 2.0))
+        close_holes = bool(body.get('close_holes', True))
+        try:
+            res = auto_clean_hobby_scan(pts, faces=faces, std_ratio=std_ratio, close_holes=close_holes)
+            return {
+                "points_count": len(res["points"]),
+                "sor_metrics": res["sor_metrics"],
+                "hole_metrics": res["hole_metrics"],
+                "cleaned_success": res["cleaned_success"],
+                "quality_status": res["quality_status"],
+            }
+        except AutoCleaningError as exc:
+            raise HTTPException(422, detail={'code': str(exc)}) from exc
+
     @app.post('/api/v1/projects/{pid}/sketch/slice', dependencies=[Depends(auth)])
     def sketch_slice_api(pid: str, body: dict):
         from .cad_sketcher import slice_point_cloud_plane

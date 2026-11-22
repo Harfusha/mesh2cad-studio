@@ -141,6 +141,7 @@ def slice_mesh_plane(
 
     return {
         "segment_count": len(segments_3d),
+        "point_count": len(pts_2d_arr),
         "segments_2d": segments_2d,
         "points_2d": pts_2d_arr,
         "plane_point": p0.tolist(),

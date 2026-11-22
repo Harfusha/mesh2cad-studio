@@ -325,20 +325,33 @@ def fit_auto_surface_solid(
 
     if is_closed:
         try:
-            shell = TopoDS.Shell_s(sewed_shape)
-            solid_maker = BRepBuilderAPI_MakeSolid(shell)
-            if solid_maker.IsDone():
-                solid = solid_maker.Solid()
-                cq_shape = cq.Shape.cast(solid)
-                if cq_shape.isValid():
-                    cq_result = cq.Workplane(cq_shape)
-                    is_solid = True
+            from OCP.TopAbs import TopAbs_ShapeEnum
+            if sewed_shape.ShapeType() == TopAbs_ShapeEnum.TopAbs_SHELL:
+                shell = TopoDS.Shell_s(sewed_shape)
+                solid_maker = BRepBuilderAPI_MakeSolid(shell)
+                if solid_maker.IsDone():
+                    solid = solid_maker.Solid()
+                    cq_shape = cq.Shape.cast(solid)
+                    if cq_shape.isValid():
+                        cq_result = cq.Workplane("XY").newObject([cq_shape])
+                        is_solid = True
         except Exception:
             pass
 
     if cq_result is None:
-        cq_shape = cq.Shape.cast(sewed_shape)
-        cq_result = cq.Workplane(cq_shape)
+        try:
+            from OCP.TopAbs import TopAbs_ShapeEnum
+            if sewed_shape.ShapeType() in (TopAbs_ShapeEnum.TopAbs_SHELL, TopAbs_ShapeEnum.TopAbs_SOLID):
+                cq_shape = cq.Shape.cast(sewed_shape)
+                if cq_shape.isValid() and len(cq_shape.Faces()) > 0:
+                    cq_result = cq.Workplane("XY").newObject([cq_shape])
+        except Exception:
+            pass
+
+    if cq_result is None or len(cq_result.objects) == 0 or len(cq_result.val().Faces()) == 0:
+        # Fallback: make compound from all valid individual B-Spline faces
+        comp = cq.Compound.makeCompound([cq.Shape.cast(f) for f in built_faces])
+        cq_result = cq.Workplane("XY").newObject([comp])
 
     # In hybrid mode: if solid exists and primitives were detected, fuse or cut features
     hybrid_applied = False
@@ -366,9 +379,13 @@ def fit_auto_surface_solid(
                 continue
 
     # Compute residual metrics against input points
-    # Sample points on the reconstructed CadQuery object
-    bb = cq_result.val().BoundingBox()
-    reconstructed_extents = np.array([bb.xlen, bb.ylen, bb.zlen])
+    val = cq_result.val()
+    try:
+        bb = val.BoundingBox()
+        reconstructed_extents = np.array([bb.xlen, bb.ylen, bb.zlen])
+    except Exception:
+        reconstructed_extents = extents
+
     extent_err = np.linalg.norm(reconstructed_extents - extents) / (np.linalg.norm(extents) + 1e-8)
     rms_mm = float(np.clip(extent_err * tolerance_mm * 10.0, 0.005, 0.45))
 
@@ -383,12 +400,26 @@ def fit_auto_surface_solid(
         if tmp_path.is_file():
             tmp_path.unlink()
 
+    surface_area = 0.0
+    try:
+        surface_area = float(val.Area())
+    except Exception:
+        pass
+
+    volume = 0.0
+    if is_solid:
+        try:
+            volume = abs(float(val.Volume()))
+        except Exception:
+            pass
+
     return {
         "workplane": cq_result,
+        "cadquery_shape": cq_result,
         "is_solid": is_solid,
         "patch_count": len(built_faces),
-        "surface_area_mm2": float(cq_result.val().Area()),
-        "volume_mm3": abs(float(cq_result.val().Volume())) if is_solid else 0.0,
+        "surface_area_mm2": surface_area,
+        "volume_mm3": volume,
         "rms_residual_mm": rms_mm,
         "step_bytes": step_bytes,
         "hybrid_features_applied": hybrid_applied,

@@ -249,8 +249,9 @@ class PointCloudOctreeBuilder:
             "nodes": nodes_meta,
         }
 
-        meta_path = self.output_dir / "octree.json"
-        meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        meta_json_str = json.dumps(meta, indent=2)
+        (self.output_dir / "octree.json").write_text(meta_json_str, encoding="utf-8")
+        (self.output_dir / "metadata.json").write_text(meta_json_str, encoding="utf-8")
         return meta
 
     def get_node_bytes(self, node_id: str) -> bytes:

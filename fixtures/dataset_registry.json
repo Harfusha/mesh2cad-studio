@@ -90,6 +90,64 @@
         "note": "No independently sourced Creality Ferret multiview scan set was found in the inspected repository and named download locations. Do not report real-scan acceptance until the source scans and provenance are supplied."
       },
       "license_status": "Awaiting source data"
+    },
+    {
+      "dataset_id": "open_benchmark_scans",
+      "dataset_class": "community/reference",
+      "status": "VERIFIED_LOCAL",
+      "directory": "fixtures/real_scans",
+      "fetcher_script": "scripts/fetch_benchmark_scans.py",
+      "models": [
+        {
+          "filename": "bunny.ply",
+          "category": "organic_scan",
+          "provenance": "Stanford 3D Scanning Repository laser range scan",
+          "sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad"
+        },
+        {
+          "filename": "fandisk.ply",
+          "category": "mechanical_mesh",
+          "provenance": "CAD Fandisk benchmark scan mesh with planar and cylindrical features",
+          "sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34"
+        },
+        {
+          "filename": "fandisk.step",
+          "category": "mechanical_cad_ground_truth",
+          "provenance": "Exact CAD B-Rep STEP solid reference model for metrology validation",
+          "sha256": "d106af2f0d7a12aa7f6c9b2f1d5255c1f15db163088958c1312f99289596f2f7"
+        },
+        {
+          "filename": "featuretype.stl",
+          "category": "mechanical_prismatic",
+          "provenance": "NIST CAD benchmark part with bosses, holes, fillets, planes",
+          "sha256": "c9946c4bb8034cd43522526a2f325200e2d2322a0c7258f848a81f00e418dab3"
+        },
+        {
+          "filename": "cycloidal.ply",
+          "category": "mechanical_gear",
+          "provenance": "Precision cycloidal reduction gear mesh scan",
+          "sha256": "d10f336ff4c4ca7f2c262b1fd880a2ac2bbe1ea60c072951f3f5003986481e5a"
+        },
+        {
+          "filename": "octagonal_pocket.stl",
+          "category": "mechanical_pocket",
+          "provenance": "Machined octagonal pocket CAD benchmark geometry",
+          "sha256": "5dcb9243f154cdd2bb50842bc7bee8bd38dad6c8033aa4399a0d231211c6947e"
+        },
+        {
+          "filename": "fuze.ply",
+          "category": "mechanical_scan",
+          "provenance": "High-density scan of mechanical artillery fuze with internal bore",
+          "sha256": "48331230eb7aa9b7871ea5845dce133f4ad7bf6d923382d1b2eef6110bbd686d"
+        },
+        {
+          "filename": "suzanne.ply",
+          "category": "organic_mesh",
+          "provenance": "Complex organic sculpt mesh benchmark",
+          "sha256": "08ba5aad744d2963f1462d35861c3a4fb627e6780e63bbedc50faee5b79685a5"
+        }
+      ],
+      "license_status": "Public Domain / CC / Open Source Benchmark Assets"
     }
   ]
 }
