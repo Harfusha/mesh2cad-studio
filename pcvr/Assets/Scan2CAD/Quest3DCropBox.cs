@@ -177,6 +177,7 @@ namespace Scan2CAD
             dragStartCenter = boxCenter;
             dragStartExtents = boxExtents;
             isDraggingHandle = true;
+            OVRInput.SetControllerVibration(0.18f, 0.08f, OVRInput.Controller.RTouch);
         }
 
         public void OnHandleDragEnd()
@@ -199,6 +200,7 @@ namespace Scan2CAD
                         () => SetBounds(endC, endE)
                     );
                 }
+                OVRInput.SetControllerVibration(0.22f, 0.1f, OVRInput.Controller.RTouch);
             }
         }
 

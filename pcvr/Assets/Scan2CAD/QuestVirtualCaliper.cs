@@ -44,10 +44,34 @@ namespace Scan2CAD
         private void Start()
         {
             mainCamera = Camera.main;
+            if (dimensionLine == null)
+            {
+                dimensionLine = GetComponent<LineRenderer>();
+                if (dimensionLine == null)
+                {
+                    dimensionLine = gameObject.AddComponent<LineRenderer>();
+                    dimensionLine.startWidth = 0.002f;
+                    dimensionLine.endWidth = 0.002f;
+                }
+            }
             if (dimensionLine != null)
             {
                 dimensionLine.positionCount = 2;
                 dimensionLine.useWorldSpace = true;
+            }
+            if (measurementText == null)
+            {
+                measurementText = GetComponentInChildren<TextMesh>();
+                if (measurementText == null)
+                {
+                    var textObj = new GameObject("CaliperMeasurementText");
+                    textObj.transform.SetParent(transform, false);
+                    measurementText = textObj.AddComponent<TextMesh>();
+                    measurementText.fontSize = 24;
+                    measurementText.characterSize = 0.0025f;
+                    measurementText.alignment = TextAlignment.Center;
+                    measurementText.anchor = TextAnchor.MiddleCenter;
+                }
             }
         }
 

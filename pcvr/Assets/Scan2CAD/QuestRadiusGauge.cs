@@ -54,6 +54,12 @@ namespace Scan2CAD
 
         private void SetupRenderers()
         {
+            if (circleRingRenderer == null)
+            {
+                var ringObj = new GameObject("CircleRingRenderer");
+                ringObj.transform.SetParent(transform, false);
+                circleRingRenderer = ringObj.AddComponent<LineRenderer>();
+            }
             if (circleRingRenderer != null)
             {
                 circleRingRenderer.positionCount = 37;
@@ -63,6 +69,12 @@ namespace Scan2CAD
                 circleRingRenderer.enabled = false;
             }
 
+            if (axisRenderer == null)
+            {
+                var axisObj = new GameObject("AxisRenderer");
+                axisObj.transform.SetParent(transform, false);
+                axisRenderer = axisObj.AddComponent<LineRenderer>();
+            }
             if (axisRenderer != null)
             {
                 axisRenderer.positionCount = 2;
@@ -70,6 +82,21 @@ namespace Scan2CAD
                 axisRenderer.startWidth = 0.002f;
                 axisRenderer.endWidth = 0.002f;
                 axisRenderer.enabled = false;
+            }
+
+            if (measurementText == null)
+            {
+                measurementText = GetComponentInChildren<TextMesh>();
+                if (measurementText == null)
+                {
+                    var textObj = new GameObject("RadiusGaugeText");
+                    textObj.transform.SetParent(transform, false);
+                    measurementText = textObj.AddComponent<TextMesh>();
+                    measurementText.fontSize = 24;
+                    measurementText.characterSize = 0.0025f;
+                    measurementText.alignment = TextAlignment.Center;
+                    measurementText.anchor = TextAnchor.MiddleCenter;
+                }
             }
         }
 
