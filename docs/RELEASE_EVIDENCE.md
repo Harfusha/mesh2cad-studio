@@ -387,3 +387,8 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - Direct parametric modeling gestures in `QuestDirectModeler.cs` integrated with `QuestUndoManager`.
    - Automated metrology certificate REST client in `QuestHeatmapViewer.cs` updating floating 3D statistics.
    - Verified via `tests/test_pcvr_static_contracts.py` (49 passed), `tests/test_metrology_report.py` (5 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
+
+12. **Dual-Canvas Laser Ray Pointer & RDP Polyline Simplification**:
+   - Dual-canvas interactive laser pointer in `pcvr/Assets/Scan2CAD/QuestVrHudPointer.cs` targeting both the main cockpit HUD and the floating wrist menu canvas.
+   - 3D Ramer-Douglas-Peucker polyline simplification in `scan2cad_recovery/feature_extractor.py` compressing crease lines with $\le 0.05\,\text{mm}$ error bound.
+   - Verified via `tests/test_pcvr_static_contracts.py` (49 passed), `tests/test_feature_extractor.py` (4 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).

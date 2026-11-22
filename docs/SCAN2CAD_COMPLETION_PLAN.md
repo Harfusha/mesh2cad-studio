@@ -1519,6 +1519,11 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
    - REST klient metrologie v [QuestHeatmapViewer.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestHeatmapViewer.cs) — automatické načtení zprávy `/api/v1/projects/{pid}/metrology/report`, live zobrazení celkového stavu (PASS / REVIEW_REQUIRED), RMS v mm a pass rate % přímo na plovoucí 3D legendě.
    - Pokryto testy: 49 statických PCVR kontraktů v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py), ruff i cargo check bez chyb.
 
+12. **Duální laserový raycast pointer & RDP zjednodušení CAD hran**:
+   - Duální laserový ukazatel pro VR UI v [QuestVrHudPointer.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestVrHudPointer.cs) — laserový paprsek pravého ovladače testuje jak primární kokpitový HUD canvas, tak sekundární plovoucí plátno zápěstního menu [QuestWristMenu.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestWristMenu.cs), což umožňuje pohodlné klikání na tlačítka palety z dálky.
+   - Ramer-Douglas-Peucker (RDP) 3D zjednodušení křivek v [feature_extractor.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/feature_extractor.py) — redukuje redundantní lineární body podél přímých hran na počáteční a koncový bod s přesností $\le 0.05\,\text{mm}$, přičemž spolehlivě zachovává všechny rohové uzly i zakřivení.
+   - Pokryto testy: 49 statických PCVR kontraktů v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py) a [test_feature_extractor.py](file:///c:/Ostatní/Scan2Cad/tests/test_feature_extractor.py) (4 passed).
+
 
 
 
