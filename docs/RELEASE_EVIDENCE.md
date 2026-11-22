@@ -375,3 +375,9 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - Undo/Redo delta tracking in `pcvr/Assets/Scan2CAD/QuestPointBrush.cs` and `pcvr/Assets/Scan2CAD/Quest3DCropBox.cs` with mode-aware input arbitration.
    - ISO 1101 GD&T perpendicularity evaluation in `scan2cad_recovery/metrology_report.py`.
    - Verified via `tests/test_pcvr_static_contracts.py` (47 passed), `tests/test_metrology_report.py` (4 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
+
+10. **Controller Probing & Trigger Inputs, GD&T Parallelism & Coaxiality**:
+   - Explicit scene builder wiring for controller probe transforms (`probeA`, `probeB`, `probeTip`, `brushTipTransform`, `controllerRayOrigin`, `menuRoot`).
+   - Direct controller trigger handling in `QuestRadiusGauge.cs` (secondary index trigger captures 3-point bore circumcircle) and `QuestVirtualCaliper.cs` (trigger submits scale calibration).
+   - ISO 1101 GD&T Parallelism and Coaxiality/Concentricity metrics in `scan2cad_recovery/metrology_report.py`.
+   - Verified via `tests/test_pcvr_static_contracts.py` (48 passed), `tests/test_metrology_report.py` (5 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).

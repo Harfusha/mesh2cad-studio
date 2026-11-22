@@ -1507,6 +1507,12 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
    - ISO 1101 GD&T Kolmost (Perpendicularity): [metrology_report.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/metrology_report.py) — vyhodnocení úhlové odchylky rovin vůči vztažné rovině (Datum A).
    - Pokryto testy: 47 statických PCVR kontraktů v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py), [test_metrology_report.py](file:///c:/Ostatní/Scan2Cad/tests/test_metrology_report.py) (4 passed), ruff a cargo check bez chyb.
 
+10. **Propojení sond ovladačů, triggery měření & GD&T Rovnoběžnost / Souosost**:
+   - Zapojení fyzických sond ovladačů v [QuestPcvrSceneBuilder.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/Editor/QuestPcvrSceneBuilder.cs) — přímé propojení `probeA` a `probeB` pro obouruční posuvné měřítko, `probeTip` pro rádiusový kalibr, `brushTipTransform` pro štětec bodů, `controllerRayOrigin` pro metrologickou sondu a `menuRoot` pro zápěstní menu.
+   - Intuitivní vstupy měření v [QuestRadiusGauge.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestRadiusGauge.cs) a [QuestVirtualCaliper.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestVirtualCaliper.cs) — stisk pravého index triggeru zaznamená bod kružnice otvoru, pravý grip resetuje body, tlačítko A / index trigger odešle kalibrační měření.
+   - ISO 1101 GD&T Rovnoběžnost (Parallelism) a Souosost (Coaxiality) v [metrology_report.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/metrology_report.py) — vyhodnocení úhlové odchylky protilehlých rovin a radiální odchylky os vícenásobných válcových otvorů/hřídelí vůči základně BORE_1.
+   - Pokryto testy: 48 statických PCVR kontraktů v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py), [test_metrology_report.py](file:///c:/Ostatní/Scan2Cad/tests/test_metrology_report.py) (5 passed), ruff i cargo check bez chyb.
+
 
 
 
