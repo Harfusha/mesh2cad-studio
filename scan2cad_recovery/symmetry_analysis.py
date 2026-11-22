@@ -135,7 +135,7 @@ def mirror_and_heal_defects(
     extents = pts.max(axis=0) - pts.min(axis=0)
     max_extent = float(np.max(extents)) if len(extents) > 0 else 1.0
     if merge_tolerance_mm is None:
-        effective_merge_tol = min(0.2, max(1e-4, 0.01 * max_extent))
+        effective_merge_tol = min(0.3, max(1e-4, 0.01 * max_extent))
     else:
         effective_merge_tol = merge_tolerance_mm
 

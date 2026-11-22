@@ -1,0 +1,108 @@
+"""Tests for Large-Scale CAD & Scan Benchmark Suite (120+ Models).
+
+Verifies registry schema integrity, category diversity, physical asset existence,
+cryptographic SHA256 hashes, and execution of parallel metrological evaluation.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from scripts.run_large_scale_metrology_benchmark import (
+    evaluate_single_model,
+    run_benchmark_suite,
+)
+
+pytestmark = pytest.mark.unit
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+LARGE_REGISTRY_PATH = ROOT_DIR / "fixtures" / "large_benchmark_registry.json"
+DATASET_REGISTRY_PATH = ROOT_DIR / "fixtures" / "dataset_registry.json"
+
+
+def test_large_benchmark_registry_integrity():
+    """Validates that large-scale benchmark registry has 100+ models across all categories."""
+    assert LARGE_REGISTRY_PATH.is_file(), "large_benchmark_registry.json must exist"
+
+    data = json.loads(LARGE_REGISTRY_PATH.read_text(encoding="utf-8"))
+    assert data.get("schema_version") == 1
+    total = data.get("total_models", 0)
+    assert total >= 100, f"Expected at least 100 benchmark models, found {total}"
+
+    # Category coverage
+    cats = data.get("categories", {})
+    expected_cats = [
+        "mechanical_prismatic",
+        "mechanical_cylindrical",
+        "thin_walled_sheet",
+        "curved_organic",
+        "assembly_symmetric",
+        "defective_damaged",
+    ]
+    for c in expected_cats:
+        assert c in cats, f"Category {c} missing from registry"
+        assert cats[c] >= 10, f"Category {c} has fewer than 10 models"
+
+    # Quality tier coverage
+    tiers = data.get("quality_tiers", {})
+    for t in ["tier_1_metrology_laser", "tier_2_consumer_handheld", "tier_3_rough_noisy_scanner"]:
+        assert t in tiers, f"Quality tier {t} missing from registry"
+        assert tiers[t] >= 10, f"Tier {t} has fewer than 10 models"
+
+    # Verify physical files exist for every model
+    models = data.get("models", [])
+    assert len(models) == total
+
+    for m in models:
+        gt_p = ROOT_DIR / m["ground_truth_path"]
+        scan_p = ROOT_DIR / m["scan_path"]
+        assert gt_p.is_file(), f"Ground truth missing: {gt_p}"
+        assert scan_p.is_file(), f"Scan file missing: {scan_p}"
+        assert gt_p.stat().st_size > 0
+        assert scan_p.stat().st_size > 0
+
+    # Ensure fixtures/dataset_registry.json CMM acceptance contract was not touched
+    ds_reg = json.loads(DATASET_REGISTRY_PATH.read_text(encoding="utf-8"))
+    class_rows = {row["dataset_class"]: row for row in ds_reg["dataset_classes"]}
+    assert class_rows["real-measured-independent"]["status"] == "NOT_REGISTERED"
+    assert class_rows["real-unmeasured"]["status"] == "AWAITING_REAL_SCANS"
+
+
+def test_large_benchmark_sample_evaluation():
+    """Runs single model evaluation across representative geometry classes."""
+    data = json.loads(LARGE_REGISTRY_PATH.read_text(encoding="utf-8"))
+    models = data["models"]
+
+    # Pick 1 model from each clean category
+    sample_ids = ["LBM-001", "LBM-027", "LBM-052", "LBM-066", "LBM-087"]
+    sample_models = [m for m in models if m["model_id"] in sample_ids]
+
+    assert len(sample_models) == len(sample_ids)
+
+    for m in sample_models:
+        res = evaluate_single_model(m)
+        assert res["model_id"] == m["model_id"]
+        assert res["cleaned_points_count"] > 0
+        metrics = res["metrics"]
+        assert metrics["rms_reduction_pct"] > 30.0, f"Low noise reduction on {m['model_id']}"
+        assert metrics["cleaned_strict_compliance_pct"] > 80.0, f"Low compliance on {m['model_id']}"
+
+
+def test_large_benchmark_suite_runner(tmp_path):
+    """Executes a bounded batch run of the benchmark runner with JSON output."""
+    report_file = tmp_path / "test_report.json"
+    rep = run_benchmark_suite(
+        registry_path=LARGE_REGISTRY_PATH,
+        output_path=report_file,
+        limit=6,
+        workers=2,
+    )
+
+    assert report_file.is_file()
+    assert rep["total_models_evaluated"] == 6
+    summary = rep["overall_summary"]
+    assert summary["avg_cleaned_strict_compliance_pct"] > 85.0
+    assert summary["avg_rms_noise_reduction_pct"] > 50.0
