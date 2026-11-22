@@ -7,6 +7,7 @@ from scan2cad_recovery.auto_cleaning import (
     auto_clean_hobby_scan,
     fill_small_mesh_holes,
     find_mesh_boundary_loops,
+    snap_points_to_cad_primitives,
     statistical_outlier_removal,
     taubin_mesh_smoothing,
 )
@@ -105,5 +106,50 @@ def test_taubin_mesh_smoothing():
     res = auto_clean_hobby_scan(noisy_verts, faces=faces, smooth_iterations=3)
     assert res["cleaned_success"] is True
     assert 0 < len(res["points"]) <= len(noisy_verts)
+
+
+def test_snap_points_to_cad_primitives():
+    # 100 points on plane Z = 5.0 with Gaussian noise +-0.05 mm
+    rng = np.random.default_rng(42)
+    x = rng.uniform(-20, 20, 100)
+    y = rng.uniform(-20, 20, 100)
+    z = np.full(100, 5.0) + rng.normal(0, 0.05, 100)
+    noisy_plane = np.column_stack([x, y, z])
+
+    snapped, metrics = snap_points_to_cad_primitives(noisy_plane, distance_threshold_mm=0.2)
+    assert metrics["planes_snapped"] >= 1
+    assert metrics["snapped_points"] > 80
+
+    # Points snapped to the plane have distance to that plane essentially zero (< 1e-4 mm)
+    from scan2cad_recovery.geometric_segmenter import GeometricPointSegmenter
+    seg = GeometricPointSegmenter(distance_threshold_mm=0.2)
+    seg_res = seg.segment(snapped)
+    assert len(seg_res["primitives"]) >= 1
+    prim = seg_res["primitives"][0]
+    p0 = np.array(prim["plane_point"])
+    n = np.array(prim["plane_normal"])
+    dist_snapped = (snapped - p0) @ n
+    assert np.max(np.abs(dist_snapped)) < 1e-4
+
+    # Test integrated in auto_clean_hobby_scan
+    res = auto_clean_hobby_scan(noisy_plane, snap_primitives=True)
+    assert res["cleaned_success"] is True
+    assert res["primitive_snap_metrics"]["planes_snapped"] >= 1
+
+
+def test_bilateral_symmetry_healing_integrated():
+    # Symmetric dumbbell: two clusters at X=-15 and X=+15, but right side has missing cluster points
+    rng = np.random.default_rng(42)
+    left_cluster = rng.normal(loc=[-15.0, 0.0, 0.0], scale=1.0, size=(100, 3))
+    # Right cluster has half missing
+    right_cluster = rng.normal(loc=[15.0, 0.0, 0.0], scale=1.0, size=(40, 3))
+    incomplete_pts = np.vstack([left_cluster, right_cluster])
+
+    res = auto_clean_hobby_scan(incomplete_pts, heal_symmetry=True)
+    assert res["cleaned_success"] is True
+    assert res["symmetry_metrics"]["is_symmetric"] is True
+    assert res["symmetry_metrics"]["healed_points"] > 0
+    assert len(res["points"]) > len(incomplete_pts)
+
 
 

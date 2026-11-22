@@ -1919,6 +1919,104 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
             }
         )
 
+    @app.get('/api/v1/projects/{pid}/metrology/heatmap', dependencies=[Depends(auth)])
+    def get_candidate_deviation_heatmap(pid: str, tolerance_mm: float = 0.05):
+        """Returns deviation heatmap metadata and direct download URL for WebGL / VR inspector."""
+        with store.connect() as c:
+            store.project(c, pid)
+            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND (kind='deviation_heatmap.ply' OR relative_path LIKE '%deviation_heatmap.ply') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if row:
+                return {
+                    "status": "HEATMAP_AVAILABLE",
+                    "project_id": pid,
+                    "tolerance_band_mm": tolerance_mm,
+                    "artifact_id": row["id"],
+                    "sha256": row["sha256"],
+                    "download_url": f"/api/v1/projects/{pid}/artifacts/{row['id']}",
+                    "ply_url": f"/api/v1/projects/{pid}/metrology/heatmap.ply",
+                    "webgl_ready": True,
+                    "pcvr_ready": True,
+                }
+
+            scan_asset = c.execute("SELECT * FROM assets WHERE project_id=? AND (kind='ply' OR kind='stl' OR kind='obj') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            cad_art = c.execute("SELECT * FROM artifacts WHERE project_id=? AND (kind='model.stl' OR kind='model.obj') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not scan_asset or not cad_art:
+                raise HTTPException(404, detail={'code': 'SCAN_OR_CAD_MODEL_NOT_FOUND'})
+
+            scan_bytes = store.read_checked(pid, scan_asset['relative_path'], scan_asset['sha256'])
+            cad_bytes = store.read_checked(pid, cad_art['relative_path'], cad_art['sha256'])
+
+        import trimesh
+        import io
+        from .heatmap_generator import HeatmapGenerator
+        scan_mesh = trimesh.load(io.BytesIO(scan_bytes), file_type=scan_asset['kind'])
+        cad_mesh = trimesh.load(io.BytesIO(cad_bytes), file_type=cad_art['kind'].split('.')[-1])
+
+        scan_pts = scan_mesh.vertices if hasattr(scan_mesh, 'vertices') else np.asarray(scan_mesh)
+        gen = HeatmapGenerator(tolerance_band_mm=tolerance_mm)
+        tmp_ply = Path(tempfile.gettempdir()) / f"heatmap_{pid}.ply"
+        res = gen.generate_heatmap(scan_pts, cad_mesh, output_ply_path=tmp_ply)
+
+        return {
+            "status": "HEATMAP_COMPUTED",
+            "project_id": pid,
+            "tolerance_band_mm": tolerance_mm,
+            "point_count": res["point_count"],
+            "min_deviation_mm": res["min_deviation_mm"],
+            "max_deviation_mm": res["max_deviation_mm"],
+            "rms_deviation_mm": res["rms_deviation_mm"],
+            "in_tolerance_percentage": res["in_tolerance_percentage"],
+            "ply_url": f"/api/v1/projects/{pid}/metrology/heatmap.ply",
+            "webgl_ready": True,
+            "pcvr_ready": True,
+        }
+
+    @app.get('/api/v1/projects/{pid}/metrology/heatmap.ply', dependencies=[Depends(auth)])
+    def get_candidate_deviation_heatmap_ply(pid: str, tolerance_mm: float = 0.05):
+        """Streams the deviation heatmap PLY with per-vertex RGB colors for PCVR / WebGL."""
+        with store.connect() as c:
+            store.project(c, pid)
+            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND (kind='deviation_heatmap.ply' OR relative_path LIKE '%deviation_heatmap.ply') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if row:
+                content = store.read_checked(pid, row['relative_path'], row['sha256'])
+                return Response(
+                    content=content,
+                    media_type='application/octet-stream',
+                    headers={
+                        'Content-Disposition': f'inline; filename="deviation_heatmap_{pid}.ply"',
+                        'Cache-Control': 'no-store',
+                    }
+                )
+
+            scan_asset = c.execute("SELECT * FROM assets WHERE project_id=? AND (kind='ply' OR kind='stl' OR kind='obj') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            cad_art = c.execute("SELECT * FROM artifacts WHERE project_id=? AND (kind='model.stl' OR kind='model.obj') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not scan_asset or not cad_art:
+                raise HTTPException(404, detail={'code': 'SCAN_OR_CAD_MODEL_NOT_FOUND'})
+
+            scan_bytes = store.read_checked(pid, scan_asset['relative_path'], scan_asset['sha256'])
+            cad_bytes = store.read_checked(pid, cad_art['relative_path'], cad_art['sha256'])
+
+        import trimesh
+        import io
+        from .heatmap_generator import HeatmapGenerator
+        scan_mesh = trimesh.load(io.BytesIO(scan_bytes), file_type=scan_asset['kind'])
+        cad_mesh = trimesh.load(io.BytesIO(cad_bytes), file_type=cad_art['kind'].split('.')[-1])
+
+        scan_pts = scan_mesh.vertices if hasattr(scan_mesh, 'vertices') else np.asarray(scan_mesh)
+        gen = HeatmapGenerator(tolerance_band_mm=tolerance_mm)
+        tmp_ply = Path(tempfile.gettempdir()) / f"heatmap_{pid}.ply"
+        gen.generate_heatmap(scan_pts, cad_mesh, output_ply_path=tmp_ply)
+        content = tmp_ply.read_bytes()
+
+        return Response(
+            content=content,
+            media_type='application/octet-stream',
+            headers={
+                'Content-Disposition': f'inline; filename="deviation_heatmap_{pid}.ply"',
+                'Cache-Control': 'no-store',
+            }
+        )
+
     @app.get('/api/v1/projects/{pid}/features/edges', dependencies=[Depends(auth)])
     def get_candidate_feature_edges(pid: str, threshold_deg: float = 35.0):
         with store.connect() as c:
@@ -3293,13 +3391,26 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
         faces = np.asarray(faces_in, dtype=np.int64) if faces_in is not None else None
         std_ratio = float(body.get('std_ratio', 2.0))
         close_holes = bool(body.get('close_holes', True))
+        smooth_iterations = int(body.get('smooth_iterations', 0))
+        snap_primitives = bool(body.get('snap_primitives', False))
+        heal_symmetry = bool(body.get('heal_symmetry', False))
         try:
-            res = auto_clean_hobby_scan(pts, faces=faces, std_ratio=std_ratio, close_holes=close_holes)
+            res = auto_clean_hobby_scan(
+                pts,
+                faces=faces,
+                std_ratio=std_ratio,
+                close_holes=close_holes,
+                smooth_iterations=smooth_iterations,
+                snap_primitives=snap_primitives,
+                heal_symmetry=heal_symmetry,
+            )
             safe_sor = {k: v for k, v in res["sor_metrics"].items() if k != "inlier_mask"}
             return {
                 "points_count": len(res["points"]),
                 "sor_metrics": safe_sor,
                 "hole_metrics": res["hole_metrics"],
+                "symmetry_metrics": res.get("symmetry_metrics", {}),
+                "primitive_snap_metrics": res.get("primitive_snap_metrics", {}),
                 "cleaned_success": res["cleaned_success"],
                 "quality_status": res["quality_status"],
             }

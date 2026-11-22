@@ -74,10 +74,16 @@ class GeometricPointSegmenter:
 
             actual_indices = remaining_indices[best_inliers]
             labels[actual_indices] = 0  # PLANAR_SURFACE
+            n_vec = plane_params[:3]
+            p0 = np.mean(pts[actual_indices], axis=0).tolist()
             primitives.append({
                 "type": "PLANE",
-                "normal": [round(float(c), 4) for c in plane_params[:3]],
+                "primitive_type": "PLANAR_SURFACE",
+                "normal": [round(float(c), 4) for c in n_vec],
+                "plane_normal": [float(c) for c in n_vec],
+                "plane_point": p0,
                 "d": round(float(plane_params[3]), 4),
+                "inliers": actual_indices.tolist(),
                 "inlier_count": len(actual_indices),
             })
             mask = np.ones(len(remaining_indices), dtype=bool)
@@ -100,10 +106,15 @@ class GeometricPointSegmenter:
             labels[actual_indices] = class_idx
             primitives.append({
                 "type": "CYLINDER",
+                "primitive_type": "CYLINDRICAL_SURFACE",
                 "is_hole": is_hole,
                 "radius": round(float(r), 4),
+                "radius_mm": float(r),
                 "axis": [round(float(c), 4) for c in cyl_params["axis"]],
+                "axis_direction": [float(c) for c in cyl_params["axis"]],
                 "center": [round(float(c), 4) for c in cyl_params["center"]],
+                "axis_origin": [float(c) for c in cyl_params["center"]],
+                "inliers": actual_indices.tolist(),
                 "inlier_count": len(actual_indices),
             })
             mask = np.ones(len(remaining_indices), dtype=bool)

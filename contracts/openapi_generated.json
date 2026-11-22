@@ -2633,6 +2633,102 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/metrology/heatmap": {
+      "get": {
+        "summary": "Get Candidate Deviation Heatmap",
+        "description": "Returns deviation heatmap metadata and direct download URL for WebGL / VR inspector.",
+        "operationId": "get_candidate_deviation_heatmap_api_v1_projects__pid__metrology_heatmap_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "tolerance_mm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 0.05,
+              "title": "Tolerance Mm"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/metrology/heatmap.ply": {
+      "get": {
+        "summary": "Get Candidate Deviation Heatmap Ply",
+        "description": "Streams the deviation heatmap PLY with per-vertex RGB colors for PCVR / WebGL.",
+        "operationId": "get_candidate_deviation_heatmap_ply_api_v1_projects__pid__metrology_heatmap_ply_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "tolerance_mm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 0.05,
+              "title": "Tolerance Mm"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{pid}/features/edges": {
       "get": {
         "summary": "Get Candidate Feature Edges",

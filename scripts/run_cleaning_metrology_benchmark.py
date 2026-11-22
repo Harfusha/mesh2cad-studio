@@ -16,6 +16,7 @@ import numpy as np
 import trimesh
 
 from scan2cad_recovery.auto_cleaning import auto_clean_hobby_scan
+from scan2cad_recovery.metrology import get_iso_tolerance
 from scan2cad_recovery.metrology_benchmark import (
     benchmark_cleaning_accuracy,
     inject_synthetic_scanning_defects,
@@ -195,7 +196,8 @@ def run_benchmark(fixtures_dir: Path = FIXTURES_DIR) -> list[dict]:
         max_extent = float(np.max(gt_pts.max(axis=0) - gt_pts.min(axis=0)))
         noise_sigma = float(target.get("noise_sigma", 0.01 * max_extent))
         outlier_ratio = float(target.get("outlier_ratio", 0.06))
-        strict_tol = float(target.get("strict_tol", max(0.005, 0.01 * max_extent)))
+        iso_tol = get_iso_tolerance(max_extent, tolerance_class="m")
+        strict_tol = float(target.get("strict_tol", iso_tol))
 
         # Inject realistic scanning defects (sensor noise + floating dust)
         raw_pts, _ = inject_synthetic_scanning_defects(
@@ -204,8 +206,14 @@ def run_benchmark(fixtures_dir: Path = FIXTURES_DIR) -> list[dict]:
             outlier_ratio=outlier_ratio,
         )
 
-        # Run automated cleaning
-        clean_res = auto_clean_hobby_scan(raw_pts, std_ratio=2.0)
+        # Run automated cleaning with CAD primitive snapping and bilateral symmetry healing
+        heal_sym = bool(target.get("check_symmetry", False))
+        clean_res = auto_clean_hobby_scan(
+            raw_pts,
+            std_ratio=2.0,
+            snap_primitives=True,
+            heal_symmetry=heal_sym,
+        )
         cleaned_pts = clean_res["points"]
 
         # Evaluate metrology accuracy

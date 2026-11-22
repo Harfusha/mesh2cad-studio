@@ -125,12 +125,19 @@ def mirror_and_heal_defects(
     points: np.ndarray,
     plane_point: np.ndarray,
     plane_normal: np.ndarray,
-    merge_tolerance_mm: float = 0.2,
+    merge_tolerance_mm: float | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Heals one-sided defects or missing regions by mirroring contralateral intact points."""
     pts = np.asarray(points, dtype=np.float64)
     p0 = np.asarray(plane_point, dtype=np.float64)
     n = np.asarray(plane_normal, dtype=np.float64)
+
+    extents = pts.max(axis=0) - pts.min(axis=0)
+    max_extent = float(np.max(extents)) if len(extents) > 0 else 1.0
+    if merge_tolerance_mm is None:
+        effective_merge_tol = min(0.2, max(1e-4, 0.01 * max_extent))
+    else:
+        effective_merge_tol = merge_tolerance_mm
 
     reflected = reflect_points_across_plane(pts, p0, n)
 
@@ -138,7 +145,7 @@ def mirror_and_heal_defects(
     orig_tree = cKDTree(pts)
     dists, _ = orig_tree.query(reflected, k=1)
 
-    missing_mask = dists > merge_tolerance_mm
+    missing_mask = dists > effective_merge_tol
     recovered_points = reflected[missing_mask]
 
     if len(recovered_points) > 0:

@@ -133,3 +133,56 @@ def test_octree_streaming_api(fixture_client, tmp_path):
     assert len(tile_resp.content) > 0
     assert tile_resp.headers["content-type"] == "application/octet-stream"
 
+
+def test_deviation_heatmap_and_clean_api(fixture_client, tmp_path):
+    client, store_root = fixture_client
+    project = client.post("/api/v1/projects", json={"name": "Heatmap & Clean Test"}).json()
+    pid = project["id"]
+
+    # 1. Test clean API with symmetry and CAD snapping
+    pts = np.random.uniform(-10, 10, (100, 3)).tolist()
+    clean_resp = client.post(
+        f"/api/v1/projects/{pid}/clean",
+        json={"points": pts, "snap_primitives": True, "heal_symmetry": True},
+    )
+    assert clean_resp.status_code == 200, clean_resp.text
+    clean_data = clean_resp.json()
+    assert clean_data["cleaned_success"] is True
+    assert "symmetry_metrics" in clean_data
+    assert "primitive_snap_metrics" in clean_data
+
+    # 2. Test metrology heatmap endpoint with pre-stored artifact
+    # Store dummy deviation_heatmap.ply artifact in project store
+    from hashlib import sha256
+    from scan2cad_recovery.store import Store
+    store = Store(store_root)
+    ply_content = b"ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n0 0 0 0 255 0\n1 1 1 255 0 0\n"
+    digest = sha256(ply_content).hexdigest()
+    cid = "cad-" + "a" * 24
+    rel_path = f"cad/{cid}/deviation_heatmap.ply"
+    full_path = Path(store_root) / "project_files" / pid / rel_path
+    full_path.parent.mkdir(parents=True, exist_ok=True)
+    full_path.write_bytes(ply_content)
+
+    with store.transaction() as c:
+        c.execute(
+            "INSERT INTO artifacts(id, project_id, candidate_id, kind, relative_path, sha256, created_at) VALUES(?,?,?,?,?,?,?)",
+            ("art-heat-1", pid, cid, "deviation_heatmap.ply", rel_path, digest, "2026-11-22T00:00:00Z"),
+        )
+
+    # Query heatmap metadata
+    heat_meta = client.get(f"/api/v1/projects/{pid}/metrology/heatmap")
+    assert heat_meta.status_code == 200, heat_meta.text
+    meta_json = heat_meta.json()
+    assert meta_json["status"] == "HEATMAP_AVAILABLE"
+    assert meta_json["webgl_ready"] is True
+    assert meta_json["pcvr_ready"] is True
+    assert meta_json["sha256"] == digest
+
+    # Stream heatmap PLY
+    heat_ply = client.get(f"/api/v1/projects/{pid}/metrology/heatmap.ply")
+    assert heat_ply.status_code == 200, heat_ply.text
+    assert heat_ply.content == ply_content
+    assert "deviation_heatmap" in heat_ply.headers["content-disposition"]
+
+

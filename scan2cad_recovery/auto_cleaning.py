@@ -216,6 +216,83 @@ def taubin_mesh_smoothing(
     return V
 
 
+def snap_points_to_cad_primitives(
+    points: np.ndarray,
+    distance_threshold_mm: float = 0.3,
+    min_inliers: int = 15,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Snaps noisy scan points belonging to detected CAD primitives onto exact geometric equations.
+
+    Eliminates residual sensor micro-noise on planar faces and cylindrical bores,
+    improving strict metrological tolerance compliance.
+    """
+    from .geometric_segmenter import GeometricPointSegmenter
+
+    pts = np.asarray(points, dtype=np.float64).copy()
+    if len(pts) < min_inliers:
+        return pts, {
+            "primitives_detected": 0,
+            "snapped_points": 0,
+            "planes_snapped": 0,
+            "cylinders_snapped": 0,
+        }
+
+    extents = pts.max(axis=0) - pts.min(axis=0)
+    max_extent = float(np.max(extents)) if len(extents) > 0 else 1.0
+    effective_thresh = min(distance_threshold_mm, max(1e-4, 0.008 * max_extent))
+
+    seg = GeometricPointSegmenter(distance_threshold_mm=effective_thresh, min_inliers=min_inliers)
+    res = seg.segment(pts)
+    prims = res.get("primitives", [])
+
+    snapped_mask = np.zeros(len(pts), dtype=bool)
+    planes_snapped = 0
+    cylinders_snapped = 0
+
+    for prim in prims:
+        ptype = prim.get("primitive_type") or prim.get("type")
+        inliers = prim.get("inliers", [])
+        if len(inliers) < 3:
+            continue
+        inl_arr = np.asarray(inliers, dtype=np.int64)
+
+        if ptype in ("PLANAR_SURFACE", "PLANE"):
+            p0 = np.asarray(prim["plane_point"], dtype=np.float64)
+            n = np.asarray(prim.get("plane_normal", prim.get("normal", [0, 0, 1])), dtype=np.float64)
+            norm_n = np.linalg.norm(n)
+            if norm_n > 1e-7:
+                n = n / norm_n
+                dists = (pts[inl_arr] - p0) @ n
+                pts[inl_arr] -= np.outer(dists, n)
+                snapped_mask[inl_arr] = True
+                planes_snapped += 1
+
+        elif ptype in ("CYLINDRICAL_SURFACE", "CYLINDER"):
+            axis_pt = np.asarray(prim.get("axis_origin", prim.get("center", [0, 0, 0])), dtype=np.float64)
+            axis_dir = np.asarray(prim.get("axis_direction", prim.get("axis", [0, 0, 1])), dtype=np.float64)
+            r = float(prim.get("radius_mm", prim.get("radius", 1.0)))
+            norm_v = np.linalg.norm(axis_dir)
+            if norm_v > 1e-7 and r > 1e-4:
+                v = axis_dir / norm_v
+                inlier_pts = pts[inl_arr]
+                p_proj = axis_pt + np.outer((inlier_pts - axis_pt) @ v, v)
+                rad_vec = inlier_pts - p_proj
+                rad_dist = np.linalg.norm(rad_vec, axis=1, keepdims=True)
+                valid = rad_dist.flatten() > 1e-6
+                if np.any(valid):
+                    valid_idx = inl_arr[valid]
+                    pts[valid_idx] = p_proj[valid] + r * (rad_vec[valid] / rad_dist[valid])
+                    snapped_mask[valid_idx] = True
+                    cylinders_snapped += 1
+
+    return pts, {
+        "primitives_detected": len(prims),
+        "snapped_points": int(np.count_nonzero(snapped_mask)),
+        "planes_snapped": planes_snapped,
+        "cylinders_snapped": cylinders_snapped,
+    }
+
+
 def auto_clean_hobby_scan(
     points: np.ndarray,
     faces: np.ndarray | None = None,
@@ -225,6 +302,8 @@ def auto_clean_hobby_scan(
     fill_holes: bool | None = None,
     nb_neighbors: int | None = None,
     smooth_iterations: int = 0,
+    snap_primitives: bool = False,
+    heal_symmetry: bool = False,
 ) -> dict[str, Any]:
     """All-in-one automated cleaner for consumer/hobby 3D scans."""
     if fill_holes is not None:
@@ -269,11 +348,55 @@ def auto_clean_hobby_scan(
     if cleaned_faces is not None and len(cleaned_faces) > 0 and smooth_iterations > 0:
         cleaned_pts = taubin_mesh_smoothing(cleaned_pts, cleaned_faces, iterations=smooth_iterations)
 
+    # 4. Bilateral Symmetry Healing
+    symmetry_metrics = {
+        "is_symmetric": False,
+        "symmetry_detected": False,
+        "healed_points": 0,
+    }
+    if heal_symmetry and len(cleaned_pts) >= 8:
+        try:
+            from .symmetry_analysis import detect_bilateral_symmetry, mirror_and_heal_defects
+            sym_info = detect_bilateral_symmetry(cleaned_pts)
+            if sym_info.get("is_symmetric", False):
+                healed_pts, heal_info = mirror_and_heal_defects(
+                    cleaned_pts,
+                    plane_point=np.array(sym_info["plane_point"]),
+                    plane_normal=np.array(sym_info["plane_normal"]),
+                )
+                symmetry_metrics = {
+                    "is_symmetric": True,
+                    "symmetry_detected": True,
+                    "quality_score": sym_info.get("quality_score", 0.0),
+                    "plane_point": sym_info.get("plane_point"),
+                    "plane_normal": sym_info.get("plane_normal"),
+                    "healed_points": heal_info.get("recovered_points_count", 0),
+                    "mirrored_points_added": heal_info.get("mirrored_points_added", 0),
+                }
+                cleaned_pts = healed_pts
+        except Exception:
+            pass
+
+    # 5. Snapping to Analytical CAD Primitives (Planes & Cylinders)
+    primitive_snap_metrics = {
+        "primitives_detected": 0,
+        "snapped_points": 0,
+        "planes_snapped": 0,
+        "cylinders_snapped": 0,
+    }
+    if snap_primitives and len(cleaned_pts) >= 15:
+        try:
+            cleaned_pts, primitive_snap_metrics = snap_points_to_cad_primitives(cleaned_pts)
+        except Exception:
+            pass
+
     return {
         "points": cleaned_pts,
         "faces": cleaned_faces,
         "sor_metrics": sor_metrics,
         "hole_metrics": hole_metrics,
+        "symmetry_metrics": symmetry_metrics,
+        "primitive_snap_metrics": primitive_snap_metrics,
         "cleaned_success": True,
         "quality_status": "CLEANED_READY_FOR_RECONSTRUCTION",
     }

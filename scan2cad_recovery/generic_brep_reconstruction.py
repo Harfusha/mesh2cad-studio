@@ -146,8 +146,14 @@ def reconstruct_generic_brep(
     seg_result = segmenter.segment(pts)
     primitives = seg_result.get("primitives", [])
 
-    planes = [p for p in primitives if p["type"] == "PLANAR_SURFACE"]
-    cylinders = [p for p in primitives if p["type"] == "CYLINDRICAL_SURFACE"]
+    planes = [
+        p for p in primitives
+        if p.get("type") in ("PLANAR_SURFACE", "PLANE") or p.get("primitive_type") == "PLANAR_SURFACE"
+    ]
+    cylinders = [
+        p for p in primitives
+        if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER") or p.get("primitive_type") == "CYLINDRICAL_SURFACE"
+    ]
 
     sewing = BRepBuilderAPI_Sewing(sewing_tolerance_mm)
     faces_built: list[Any] = []
