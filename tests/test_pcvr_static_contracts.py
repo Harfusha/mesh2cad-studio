@@ -353,3 +353,23 @@ def test_quest_in_hand_capture_component_contract():
     assert "inHandCapture != null" in streamer
     assert "BARE_HAND_KEYFRAME" in streamer
 
+
+def test_quest_direct_modeler_and_passthrough_contracts():
+    modeler = _cs_source("QuestDirectModeler.cs")
+    assert "class QuestDirectModeler" in modeler
+    assert "snapStepMm" in modeler
+    assert "currentDeltaMm" in modeler
+    assert "TriggerHapticTick" in modeler
+    assert "CommitInteraction" in modeler
+
+    occlusion = _cs_source("QuestPassthroughOcclusion.cs")
+    assert "class QuestPassthroughOcclusion" in occlusion
+    assert "enableOcclusion" in occlusion
+    assert "SetOcclusionEnabled" in occlusion
+
+    anchor = _cs_source("QuestTaglessAnchor.cs")
+    assert "class QuestTaglessAnchor" in anchor
+    assert "isAnchorLocked" in anchor
+    assert "LockCurrentPoseAsAnchor" in anchor
+    assert "SnapToSurfaceRay" in anchor
+
