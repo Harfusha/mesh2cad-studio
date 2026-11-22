@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using Scan2CAD.PCVR;
+
+namespace Scan2CAD
+{
+    /// <summary>
+    /// In-VR Laser & Spray Point Brush for cleaning noise, table artifacts,
+    /// and outlier points directly from point clouds prior to surface segmentation.
+    /// </summary>
+    public class QuestPointBrush : MonoBehaviour
+    {
+        public enum BrushMode
+        {
+            Erase,
+            Select,
+            Restore
+        }
+
+        [Header("Brush Tip & Spatial Anchor")]
+        [SerializeField] private Transform brushTipTransform;
+        [SerializeField] private Transform brushVisualSphere;
+        [SerializeField] private float brushRadiusMm = 25.0f;
+        [SerializeField] private BrushMode currentMode = BrushMode.Erase;
+
+        [Header("Haptics & Feedback")]
+        [SerializeField] private bool hapticsEnabled = true;
+        [SerializeField] private float hapticIntensity = 0.2f;
+
+        [Header("Point Cloud Target")]
+        [SerializeField] private QuestSourceScanOverlay scanOverlay;
+
+        [Header("State")]
+        [SerializeField] private int erasedPointsCount = 0;
+        [SerializeField] private bool isBrushing = false;
+
+        public BrushMode CurrentMode => currentMode;
+        public float BrushRadiusMm
+        {
+            get => brushRadiusMm;
+            set
+            {
+                brushRadiusMm = Mathf.Clamp(value, 5.0f, 200.0f);
+                UpdateVisualSphere();
+            }
+        }
+        public int ErasedPointsCount => erasedPointsCount;
+        public bool IsBrushing => isBrushing;
+
+        private void Start()
+        {
+            UpdateVisualSphere();
+        }
+
+        private void Update()
+        {
+            CheckBrushInput();
+        }
+
+        private void UpdateVisualSphere()
+        {
+            if (brushVisualSphere != null)
+            {
+                float diameterMeters = (brushRadiusMm * 2.0f) / 1000.0f;
+                brushVisualSphere.localScale = new Vector3(diameterMeters, diameterMeters, diameterMeters);
+            }
+        }
+
+        private void CheckBrushInput()
+        {
+            // Right controller trigger activates brushing
+            bool triggerHeld = OVRInput.Get(OVRInput.Button.SecondaryIndexTrigger) ||
+                               OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger);
+
+            if (triggerHeld)
+            {
+                isBrushing = true;
+                ExecuteBrushAction();
+            }
+            else
+            {
+                isBrushing = false;
+            }
+        }
+
+        public void ExecuteBrushAction()
+        {
+            if (brushTipTransform == null) return;
+
+            Vector3 center = brushTipTransform.position;
+            float radiusMeters = brushRadiusMm / 1000.0f;
+
+            // In an active point cloud mesh or particle system, find and mark points
+            if (scanOverlay != null)
+            {
+                int modified = scanOverlay.ErasePointsInSphere(center, radiusMeters, currentMode == BrushMode.Restore);
+                if (modified > 0)
+                {
+                    erasedPointsCount += modified;
+                    if (hapticsEnabled)
+                    {
+                        OVRInput.SetControllerVibration(hapticIntensity, 0.05f, OVRInput.Controller.RTouch);
+                    }
+                }
+            }
+        }
+
+        public void SetMode(BrushMode mode)
+        {
+            currentMode = mode;
+        }
+
+        public void ResetErasedPoints()
+        {
+            erasedPointsCount = 0;
+            if (scanOverlay != null)
+            {
+                scanOverlay.RestoreAllErasedPoints();
+            }
+        }
+    }
+}

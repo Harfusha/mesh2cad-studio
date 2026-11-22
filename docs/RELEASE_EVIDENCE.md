@@ -341,6 +341,11 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - In-VR direct parametric modeler with ISO stepping and haptic ticks in `pcvr/Assets/Scan2CAD/QuestDirectModeler.cs`.
    - Meta Quest Depth Passthrough occlusion layer in `pcvr/Assets/Scan2CAD/QuestPassthroughOcclusion.cs`.
    - Tagless SLAM spatial anchor manager in `pcvr/Assets/Scan2CAD/QuestTaglessAnchor.cs`.
-   - Covered by static contracts and delimiter balancing in `tests/test_pcvr_static_contracts.py` (33 passed).
 
-
+5. **Standalone In-VR CAD Studio**:
+   - Gaze-activated palm/wrist holographic palette in `pcvr/Assets/Scan2CAD/QuestWristMenu.cs`: mode switching (`CAPTURE`, `CALIBRATE`, `CROP`, `RECONSTRUCT`, `INSPECT`, `EXPORT`), family selection, and 1-click CAD reconstruction trigger.
+   - Virtual 3D Caliper in `pcvr/Assets/Scan2CAD/QuestVirtualCaliper.cs`: two-handed mm dimension measurement with dynamic 3D dimension line, vertex snap, and 1-click backend calibration reference trigger.
+   - Spatial 3D Bounding Crop Box in `pcvr/Assets/Scan2CAD/Quest3DCropBox.cs`: 8-handle wireframe box with real-time extent calculation and JSON crop export for backend point cloud cropping.
+   - Point cloud spray & erase brush in `pcvr/Assets/Scan2CAD/QuestPointBrush.cs` & `pcvr/Assets/Scan2CAD/QuestSourceScanOverlay.cs`: interactive outlier and table point deletion in VR with haptic pulses.
+   - 3D Surface Deviation Heatmap & Floating Colorbar in `pcvr/Assets/Scan2CAD/QuestHeatmapViewer.cs` & `pcvr/Assets/Scan2CAD/Shaders/DeviationHeatmap.shader`: per-vertex signed deviation mapping ($\pm\,\text{mm}$, green band $\le 0.05\,\text{mm}$), RMS/in-tolerance statistics, and controller raycast inspection tooltip.
+   - Verified via static contracts and delimiter balancing in `tests/test_pcvr_static_contracts.py` (36 passed, 0 failed), 139 quest integration tests (`pytest tests/ -k quest`), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).

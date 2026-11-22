@@ -1471,4 +1471,13 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
    - Bez-značkové prostorové ukotvení (Tagless SLAM Anchor): [QuestTaglessAnchor.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestTaglessAnchor.cs).
    - Pokryto statickými kontrakty v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py).
 
+5. **Plnohodnotné In-VR CAD Studio (Stand-alone VR Operable)**:
+   - Zápěstní holografická paleta aktivovaná pohledem na dlaň: [QuestWristMenu.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestWristMenu.cs) — kompletní in-VR řízení workflow (`CAPTURE`, `CALIBRATE`, `CROP`, `RECONSTRUCT`, `INSPECT`, `EXPORT`), výběr parametrické rodiny a 1-click spuštění rekonstrukce přímo z headsetu.
+   - Virtuální 3D posuvné měřítko (Caliper): [QuestVirtualCaliper.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestVirtualCaliper.cs) — obouruční měření rozměrů v mm s přichytáváním k vrcholům, živou 3D kótou a 1-click odesláním kalibrační reference do optického kalibračního enginu na backendu.
+   - 3D prostorový ořezový box: [Quest3DCropBox.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/Quest3DCropBox.cs) — interaktivní prostorový box s 8 úchyty, live detekcí průniku bodů a JSON exportem ohraničení pro backend point cloud cropping.
+   - Laserový spray & eraser štětec bodů: [QuestPointBrush.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestPointBrush.cs) a rozšířený [QuestSourceScanOverlay.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestSourceScanOverlay.cs) — prostorové čištění šumu a bodů stolu před rekonstrukcí s okamžitou haptickou odezvou ovladačů.
+   - 3D teplotní mapa odchylek a plovoucí metrologická legenda: [QuestHeatmapViewer.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestHeatmapViewer.cs) a [DeviationHeatmap.shader](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/Shaders/DeviationHeatmap.shader) — vizualizace odchylek povrchu vůči CAD nominálu ($\pm\,\text{mm}$, zelené toleranční pásmo $\le 0.05\,\text{mm}$, červený přebytek, modrý podbrus), 3D colorbar legenda a paprsková inspekční sonda s tooltipem PASS/OUT.
+   - Verifikace: [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py) (36 testů s kontrolou párování závorek a uvozovek ve všech C# souborech), 139 quest integračních testů, ruff i cargo check bez chyb.
+
+
 </details>

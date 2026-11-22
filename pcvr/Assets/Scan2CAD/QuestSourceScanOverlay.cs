@@ -2,6 +2,7 @@
 // This is a visualization aid; no camera-pose registration is certified.
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.Rendering;
@@ -19,6 +20,8 @@ namespace Scan2CAD.PCVR
         private GameObject scanNode;
         private GameObject openEdgeNode;
         private int requestGeneration;
+        private Vector3[] originalPoints;
+        private readonly HashSet<int> erasedIndices = new HashSet<int>();
 
         private void ClearOverlay()
         {
@@ -30,6 +33,8 @@ namespace Scan2CAD.PCVR
             openEdgeNode = null;
             mesh = null;
             edgeMesh = null;
+            originalPoints = null;
+            erasedIndices.Clear();
         }
 
         [Serializable] private sealed class Preview
@@ -108,6 +113,8 @@ namespace Scan2CAD.PCVR
                     renderer.sharedMaterial = originalScanMaterial;
                 mesh = new Mesh { name = "Scan2CAD reference", indexFormat = IndexFormat.UInt32 };
                 mesh.vertices = points;
+                originalPoints = points;
+                erasedIndices.Clear();
                 var indices = new int[points.Length];
                 for (int i = 0; i < indices.Length; i++) indices[i] = i;
                 mesh.SetIndices(indices, MeshTopology.Points, 0);
@@ -143,6 +150,54 @@ namespace Scan2CAD.PCVR
                 }
                 LastStatus = "Original scan preview loaded: " + data.point_count + " points";
             }
+        }
+
+        public int ErasePointsInSphere(Vector3 center, float radiusMeters, bool restore = false)
+        {
+            if (mesh == null || originalPoints == null || scanNode == null) return 0;
+            float rSq = radiusMeters * radiusMeters;
+            int count = 0;
+            Vector3 localCenter = scanNode.transform.InverseTransformPoint(center);
+            for (int i = 0; i < originalPoints.Length; i++)
+            {
+                if ((originalPoints[i] - localCenter).sqrMagnitude <= rSq)
+                {
+                    if (restore)
+                    {
+                        if (erasedIndices.Remove(i)) count++;
+                    }
+                    else
+                    {
+                        if (erasedIndices.Add(i)) count++;
+                    }
+                }
+            }
+            if (count > 0)
+            {
+                ApplyPointMask();
+            }
+            return count;
+        }
+
+        public void RestoreAllErasedPoints()
+        {
+            if (erasedIndices.Count == 0) return;
+            erasedIndices.Clear();
+            ApplyPointMask();
+        }
+
+        private void ApplyPointMask()
+        {
+            if (mesh == null || originalPoints == null) return;
+            var visible = new List<int>(originalPoints.Length);
+            for (int i = 0; i < originalPoints.Length; i++)
+            {
+                if (!erasedIndices.Contains(i))
+                {
+                    visible.Add(i);
+                }
+            }
+            mesh.SetIndices(visible.ToArray(), MeshTopology.Points, 0);
         }
 
         private void OnDestroy()

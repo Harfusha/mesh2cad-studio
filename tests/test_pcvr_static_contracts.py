@@ -373,3 +373,56 @@ def test_quest_direct_modeler_and_passthrough_contracts():
     assert "LockCurrentPoseAsAnchor" in anchor
     assert "SnapToSurfaceRay" in anchor
 
+
+def test_quest_wrist_menu_and_virtual_caliper_contracts():
+    menu = _cs_source("QuestWristMenu.cs")
+    assert "class QuestWristMenu" in menu
+    assert "enum StudioMode" in menu
+    assert "CheckWristGaze" in menu
+    assert "TriggerReconstructInVr" in menu
+    assert "TriggerExportInVr" in menu
+
+    caliper = _cs_source("QuestVirtualCaliper.cs")
+    assert "class QuestVirtualCaliper" in caliper
+    assert "measuredDistanceMm" in caliper
+    assert "nominalReferenceMm" in caliper
+    assert "SubmitCalibrationMeasurement" in caliper
+    assert "snapToVertices" in caliper
+
+
+def test_quest_crop_box_and_point_brush_contracts():
+    crop = _cs_source("Quest3DCropBox.cs")
+    assert "class Quest3DCropBox" in crop
+    assert "boxCenter" in crop
+    assert "boxExtents" in crop
+    assert "GetCropBoundingBoxJson" in crop
+    assert "ContainsPoint" in crop
+
+    brush = _cs_source("QuestPointBrush.cs")
+    assert "class QuestPointBrush" in brush
+    assert "brushRadiusMm" in brush
+    assert "ExecuteBrushAction" in brush
+    assert "erasedPointsCount" in brush
+    assert "ResetErasedPoints" in brush
+
+    overlay = _cs_source("QuestSourceScanOverlay.cs")
+    assert "ErasePointsInSphere" in overlay
+    assert "RestoreAllErasedPoints" in overlay
+
+
+def test_quest_heatmap_viewer_and_shader_contracts():
+    heatmap = _cs_source("QuestHeatmapViewer.cs")
+    assert "class QuestHeatmapViewer" in heatmap
+    assert "toleranceMm" in heatmap
+    assert "measuredRmsMm" in heatmap
+    assert "inToleranceRatio" in heatmap
+    assert "ApplyHeatmap" in heatmap
+    assert "UpdateSurfaceProbe" in heatmap
+
+    shader = (ROOT / "pcvr" / "Assets" / "Scan2CAD" / "Shaders" / "DeviationHeatmap.shader").read_text(encoding="utf-8")
+    assert 'Shader "Scan2CAD/DeviationHeatmap"' in shader
+    assert "_ToleranceMm" in shader
+    assert "_InTolColor" in shader
+    assert "_ExcessColor" in shader
+    assert "_UnderColor" in shader
+

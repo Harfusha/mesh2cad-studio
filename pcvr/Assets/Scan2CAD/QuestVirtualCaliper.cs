@@ -1,0 +1,131 @@
+using System;
+using UnityEngine;
+
+namespace Scan2CAD
+{
+    /// <summary>
+    /// In-VR Virtual 3D Caliper for millimeter-precision metrology and reference calibration.
+    /// Features two draggable/grabbable jaw probes, live distance measurement,
+    /// dynamic 3D dimension line, and 1-click submission to the optical calibration backend.
+    /// </summary>
+    public class QuestVirtualCaliper : MonoBehaviour
+    {
+        [Header("Probe Anchors")]
+        [SerializeField] private Transform probeA;
+        [SerializeField] private Transform probeB;
+        [SerializeField] private LineRenderer dimensionLine;
+        [SerializeField] private TextMesh measurementText;
+
+        [Header("Measurement State")]
+        [SerializeField] private float measuredDistanceMm = 0.0f;
+        [SerializeField] private float nominalReferenceMm = 50.0f;
+        [SerializeField] private bool snapToVertices = true;
+        [SerializeField] private float snapRadiusMm = 5.0f;
+
+        [Header("Integration")]
+        [SerializeField] private QuestCaptureBridge captureBridge;
+        [SerializeField] private LayerMask pointCloudLayer;
+
+        public float MeasuredDistanceMm => measuredDistanceMm;
+        public float NominalReferenceMm
+        {
+            get => nominalReferenceMm;
+            set => nominalReferenceMm = Mathf.Max(0.1f, value);
+        }
+
+        private void Start()
+        {
+            if (dimensionLine != null)
+            {
+                dimensionLine.positionCount = 2;
+                dimensionLine.useWorldSpace = true;
+            }
+        }
+
+        private void Update()
+        {
+            UpdateMeasurement();
+        }
+
+        public void UpdateMeasurement()
+        {
+            if (probeA == null || probeB == null) return;
+
+            Vector3 posA = probeA.position;
+            Vector3 posB = probeB.position;
+
+            if (snapToVertices)
+            {
+                posA = TrySnapToNearestPoint(posA);
+                posB = TrySnapToNearestPoint(posB);
+            }
+
+            // World units are meters in Unity; multiply by 1000 for mm
+            measuredDistanceMm = Vector3.Distance(posA, posB) * 1000.0f;
+
+            if (dimensionLine != null)
+            {
+                dimensionLine.SetPosition(0, posA);
+                dimensionLine.SetPosition(1, posB);
+            }
+
+            if (measurementText != null)
+            {
+                Vector3 midPoint = (posA + posB) * 0.5f;
+                measurementText.transform.position = midPoint + Vector3.up * 0.015f;
+                // Face the camera
+                if (Camera.main != null)
+                {
+                    measurementText.transform.rotation = Quaternion.LookRotation(
+                        measurementText.transform.position - Camera.main.transform.position
+                    );
+                }
+                measurementText.text = $"{measuredDistanceMm:F2} mm";
+            }
+        }
+
+        private Vector3 TrySnapToNearestPoint(Vector3 probePos)
+        {
+            float radiusMeters = snapRadiusMm / 1000.0f;
+            Collider[] colliders = Physics.OverlapSphere(probePos, radiusMeters, pointCloudLayer);
+            if (colliders != null && colliders.Length > 0)
+            {
+                Vector3 closest = probePos;
+                float closestDistSq = radiusMeters * radiusMeters;
+                foreach (Collider col in colliders)
+                {
+                    Vector3 pt = col.ClosestPoint(probePos);
+                    float dSq = (pt - probePos).sqrMagnitude;
+                    if (dSq < closestDistSq)
+                    {
+                        closestDistSq = dSq;
+                        closest = pt;
+                    }
+                }
+                return closest;
+            }
+            return probePos;
+        }
+
+        /// <summary>
+        /// Sends the measured distance to the backend calibration engine
+        /// to rectify the optical scale and focal length.
+        /// </summary>
+        public void SubmitCalibrationMeasurement()
+        {
+            if (measuredDistanceMm <= 0.001f) return;
+
+            if (captureBridge != null)
+            {
+                captureBridge.TriggerCalibration(measuredDistanceMm, nominalReferenceMm);
+            }
+            OVRInput.SetControllerVibration(0.3f, 0.2f, OVRInput.Controller.RTouch);
+        }
+
+        public void SetNominalFromSelection(float nominalMm)
+        {
+            nominalReferenceMm = nominalMm;
+            UpdateMeasurement();
+        }
+    }
+}

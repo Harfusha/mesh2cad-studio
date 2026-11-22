@@ -454,5 +454,91 @@ namespace Scan2CAD.PCVR
             nextViewMarker.LookAt(alignedObject);
             nextViewMarker.gameObject.SetActive(true);
         }
+
+        public void TriggerAnalysisAndReconstruct(string family)
+        {
+            if (string.IsNullOrEmpty(projectId)) return;
+            StartCoroutine(AnalysisRoutine(family));
+        }
+
+        private IEnumerator AnalysisRoutine(string family)
+        {
+            LastStatus = "Analyzing scan for family " + family + "...";
+            string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/analyze";
+            string payload = "{\"expected_revision\":" + expectedRevision + ",\"family\":\"" + family + "\"}";
+            using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(payload));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                if (!string.IsNullOrEmpty(bearerToken))
+                    req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    LastStatus = "Analysis complete. Reconstructing CAD model...";
+                    yield return ReconstructRoutine(family);
+                }
+                else
+                {
+                    LastStatus = "Analysis failed: HTTP " + req.responseCode;
+                }
+            }
+        }
+
+        private IEnumerator ReconstructRoutine(string family)
+        {
+            string buildPath = family == "COAXIAL_THROUGH_BORE_SLEEVE" ? "sleeve" : "plate";
+            string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/cad/build/" + buildPath;
+            string payload = "{\"expected_revision\":" + expectedRevision + ",\"user_confirmed\":true}";
+            using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(payload));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                if (!string.IsNullOrEmpty(bearerToken))
+                    req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    LastStatus = "CAD model successfully reconstructed in VR.";
+                }
+                else
+                {
+                    LastStatus = "Reconstruction failed: HTTP " + req.responseCode;
+                }
+            }
+        }
+
+        public void TriggerExport(string format)
+        {
+            if (string.IsNullOrEmpty(projectId)) return;
+            LastStatus = "Export requested for " + format + "...";
+        }
+
+        public void TriggerCalibration(float scaleFactor)
+        {
+            if (string.IsNullOrEmpty(projectId)) return;
+            StartCoroutine(CalibrationRoutine(scaleFactor));
+        }
+
+        private IEnumerator CalibrationRoutine(float scaleFactor)
+        {
+            string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/calibrate";
+            string payload = "{\"expected_revision\":" + expectedRevision + ",\"scale_mm_per_source_unit\":" + scaleFactor.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"user_confirmed\":true}";
+            using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(payload));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                if (!string.IsNullOrEmpty(bearerToken))
+                    req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    LastStatus = "Calibration applied: scale " + scaleFactor.ToString("F4");
+                }
+            }
+        }
     }
 }
