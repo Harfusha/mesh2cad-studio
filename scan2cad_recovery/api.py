@@ -1918,6 +1918,28 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
             }
         )
 
+    @app.get('/api/v1/projects/{pid}/features/edges', dependencies=[Depends(auth)])
+    def get_candidate_feature_edges(pid: str, threshold_deg: float = 35.0):
+        with store.connect() as c:
+            store.project(c, pid)
+            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND (kind='model.stl' OR kind='model.obj') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not row:
+                asset = c.execute("SELECT * FROM assets WHERE project_id=? AND (kind='stl' OR kind='obj' OR kind='ply') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+                if not asset:
+                    raise HTTPException(404, detail={'code': 'NO_SURFACE_MESH_FOUND'})
+                row = asset
+            raw = store.read_checked(pid, row['relative_path'], row['sha256'])
+
+        import io
+        import trimesh
+        mesh = trimesh.load(io.BytesIO(raw), file_type=row['kind'].split('.')[-1], force='mesh', process=False)
+        if not hasattr(mesh, 'faces') or len(mesh.faces) == 0:
+            raise HTTPException(400, detail={'code': 'NO_FACES_IN_GEOMETRY'})
+
+        from .feature_extractor import FeatureEdgeExtractor
+        extractor = FeatureEdgeExtractor(threshold_deg=threshold_deg)
+        return extractor.extract_features(mesh.vertices, mesh.faces)
+
     @app.get('/api/v1/projects/{pid}/cad/candidates/{cid}/bundle.zip', dependencies=[Depends(auth)])
     def export_candidate_zip(pid: str, cid: str):
         with store.connect() as c:

@@ -6158,6 +6158,31 @@ def generate_metrology_report(project_id: str, tolerance_mm: float = 0.05) -> di
 
 
 @mcp.tool()
+def extract_cad_feature_edges(project_id: str, threshold_deg: float = 35.0) -> dict:
+    """Extract sharp crease polylines and boundary loops from reconstructed mesh or scan."""
+    store = get_store()
+    with store.connect() as c:
+        store.project(c, project_id)
+        row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND (kind='model.stl' OR kind='model.obj') ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        if not row:
+            asset = c.execute("SELECT * FROM assets WHERE project_id=? AND (kind='stl' OR kind='obj' OR kind='ply') ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+            if not asset:
+                return {"status": "UNAVAILABLE", "reason": "NO_SURFACE_MESH_FOUND"}
+            row = asset
+        raw = store.read_checked(project_id, row['relative_path'], row['sha256'])
+
+    import io
+    import trimesh
+    mesh = trimesh.load(io.BytesIO(raw), file_type=row['kind'].split('.')[-1], force='mesh', process=False)
+    if not hasattr(mesh, 'faces') or len(mesh.faces) == 0:
+        return {"status": "UNAVAILABLE", "reason": "NO_FACES_IN_GEOMETRY"}
+
+    from scan2cad_recovery.feature_extractor import FeatureEdgeExtractor
+    extractor = FeatureEdgeExtractor(threshold_deg=threshold_deg)
+    return extractor.extract_features(mesh.vertices, mesh.faces)
+
+
+@mcp.tool()
 def fixture_removal_propose(project_id: str, part_asset_id: str, fixture_asset_id: str,
                             expected_revision: int, excluded_regions: list[dict] | None = None) -> dict:
     """Align fixture-only and combined-part scans and return a removal preview."""

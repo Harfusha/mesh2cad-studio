@@ -450,3 +450,20 @@ def test_quest_heatmap_viewer_and_shader_contracts():
     assert "_ExcessColor" in shader
     assert "_UnderColor" in shader
 
+
+def test_quest_undo_manager_and_feature_lines_contracts():
+    undo = _cs_source("QuestUndoManager.cs")
+    assert "class QuestUndoManager" in undo
+    assert "maxUndoSteps" in undo
+    assert "RecordAction" in undo
+    assert "Undo()" in undo
+    assert "Redo()" in undo
+    assert "ClearHistory" in undo
+
+    lines = _cs_source("QuestFeatureLineOverlay.cs")
+    assert "class QuestFeatureLineOverlay" in lines
+    assert "featureLineMaterial" in lines
+    assert "RenderPolyline" in lines
+    assert "SetOverlayVisible" in lines
+    assert "ClearLines" in lines
+

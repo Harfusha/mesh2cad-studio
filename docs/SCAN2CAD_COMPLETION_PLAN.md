@@ -1493,6 +1493,14 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
    - REST endpointy: `GET /api/v1/projects/{pid}/metrology/report` a `report.html`, MCP nástroj `generate_metrology_report` v [mcp_server.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/mcp_server.py).
    - Pokryto testy: [test_metrology_report.py](file:///c:/Ostatní/Scan2Cad/tests/test_metrology_report.py) (3 passed), [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py) (36 passed).
 
+8. **In-VR Undo/Redo & Extraktor CAD hran (Crease Feature Lines)**:
+   - In-VR Undo/Redo správce: [QuestUndoManager.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestUndoManager.cs) — reverzibilní zásobník akcí pro mazání bodů, ořez i úpravu rozměrů s klávesovými zkratkami na ovladači (Left X = Undo, Left Y = Redo) a haptickým potvrzením.
+   - Vykreslování CAD obrysových hran ve VR: [QuestFeatureLineOverlay.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestFeatureLineOverlay.cs) — zobrazení ostrých hran a obrysových smyček přímo přes naskenovaný objekt.
+   - Extraktor geometrických hran a ostrých přechodů: [feature_extractor.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/feature_extractor.py) — klasifikace hran podle dihedrálního úhlu, řetězení do spojitých 3D křivek (polylines) a vyhledávání hraničních smyček.
+   - REST endpoint: `GET /api/v1/projects/{pid}/features/edges?threshold_deg=35.0`, MCP nástroj `extract_cad_feature_edges` v [mcp_server.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/mcp_server.py) a synchronizovaný [openapi_generated.json](file:///c:/Ostatní/Scan2Cad/contracts/openapi_generated.json).
+   - Pokryto testy: [test_feature_extractor.py](file:///c:/Ostatní/Scan2Cad/tests/test_feature_extractor.py) (3 passed) a [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py) (37 passed).
+
+
 
 
 

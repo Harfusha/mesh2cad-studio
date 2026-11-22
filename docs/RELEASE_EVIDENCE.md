@@ -362,3 +362,9 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - In-VR 3-point cylindrical hole and shaft radius/diameter gauge in `pcvr/Assets/Scan2CAD/QuestRadiusGauge.cs` with circumcircle spatial solver, 3D ring visualizer, and tolerance status.
    - Traceable engineering inspection report generator in `scan2cad_recovery/metrology_report.py`: ISO 1101 GD&T (flatness, cylindricity), RMS/pass-rate statistics, JSON data and responsive printable HTML certificates (`/api/v1/projects/{pid}/metrology/report[.html]`), MCP tool `generate_metrology_report`.
    - Verified via `tests/test_metrology_report.py` (3 passed), `tests/test_pcvr_static_contracts.py` (36 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
+
+8. **In-VR Undo/Redo & Feature Edge Extraction**:
+   - Reversible VR action stack in `pcvr/Assets/Scan2CAD/QuestUndoManager.cs` (controller shortcuts Left X/Y, haptic ticks).
+   - High-contrast CAD wireframe rendering in `pcvr/Assets/Scan2CAD/QuestFeatureLineOverlay.cs`.
+   - Dihedral angle crease and boundary loop extractor in `scan2cad_recovery/feature_extractor.py`, REST endpoint `GET /api/v1/projects/{pid}/features/edges`, MCP tool `extract_cad_feature_edges`.
+   - Verified via `tests/test_feature_extractor.py` (3 passed), `tests/test_pcvr_static_contracts.py` (37 passed), `ruff check .` (0 errors), and `cargo check --locked` (0 errors).

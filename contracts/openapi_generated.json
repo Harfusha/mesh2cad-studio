@@ -3687,6 +3687,53 @@
         "summary": "Stream Project Events"
       }
     },
+    "/api/v1/projects/{pid}/features/edges": {
+      "get": {
+        "operationId": "get_candidate_feature_edges_api_v1_projects__pid__features_edges_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pid",
+            "required": true,
+            "schema": {
+              "title": "Pid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "threshold_deg",
+            "required": false,
+            "schema": {
+              "default": 35.0,
+              "title": "Threshold Deg",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Candidate Feature Edges"
+      }
+    },
     "/api/v1/projects/{pid}/frame/register": {
       "post": {
         "description": "Review-only human confirmation of SCAN_CALIBRATED -> PART_LOCAL.\n\nA frame is immutable per imported asset and has no side effects on RAW.\nReimport the source if you need a changed registration.",

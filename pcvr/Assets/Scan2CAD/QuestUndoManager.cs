@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Scan2CAD
+{
+    /// <summary>
+    /// In-VR Undo / Redo Manager for Meta Quest.
+    /// Provides reversible action tracking for point cloud editing,
+    /// 3D crop bounds, metrology measurements, and direct CAD modeling.
+    /// Supports controller shortcuts (Left X / Y buttons) and haptic feedback.
+    /// </summary>
+    public class QuestUndoManager : MonoBehaviour
+    {
+        public sealed class ReversibleAction
+        {
+            public string Description { get; }
+            private readonly Action undoDelegate;
+            private readonly Action redoDelegate;
+
+            public ReversibleAction(string description, Action undo, Action redo)
+            {
+                Description = description ?? "Action";
+                undoDelegate = undo;
+                redoDelegate = redo;
+            }
+
+            public void ExecuteUndo()
+            {
+                undoDelegate?.Invoke();
+            }
+
+            public void ExecuteRedo()
+            {
+                redoDelegate?.Invoke();
+            }
+        }
+
+        [Header("Configuration")]
+        [SerializeField] private int maxUndoSteps = 50;
+        [SerializeField] private bool controllerShortcutsEnabled = true;
+
+        [Header("State")]
+        [SerializeField] private string lastActionDescription = "None";
+        private readonly Stack<ReversibleAction> undoStack = new Stack<ReversibleAction>();
+        private readonly Stack<ReversibleAction> redoStack = new Stack<ReversibleAction>();
+
+        public bool CanUndo => undoStack.Count > 0;
+        public bool CanRedo => redoStack.Count > 0;
+        public string LastActionDescription => lastActionDescription;
+        public int UndoCount => undoStack.Count;
+        public int RedoCount => redoStack.Count;
+
+        private void Update()
+        {
+            if (controllerShortcutsEnabled)
+            {
+                CheckControllerShortcuts();
+            }
+        }
+
+        private void CheckControllerShortcuts()
+        {
+            // Left X button triggers Undo
+            if (OVRInput.GetDown(OVRInput.Button.Three))
+            {
+                Undo();
+            }
+            // Left Y button triggers Redo
+            else if (OVRInput.GetDown(OVRInput.Button.Four))
+            {
+                Redo();
+            }
+        }
+
+        public void RecordAction(string description, Action undoAction, Action redoAction)
+        {
+            if (undoAction == null) return;
+
+            var action = new ReversibleAction(description, undoAction, redoAction);
+            undoStack.Push(action);
+            redoStack.Clear();
+
+            lastActionDescription = description;
+
+            // Trim oldest if exceeding max steps
+            if (undoStack.Count > maxUndoSteps)
+            {
+                var temp = new List<ReversibleAction>(undoStack);
+                temp.RemoveAt(temp.Count - 1);
+                undoStack.Clear();
+                for (int i = temp.Count - 1; i >= 0; i--)
+                {
+                    undoStack.Push(temp[i]);
+                }
+            }
+        }
+
+        public bool Undo()
+        {
+            if (undoStack.Count == 0) return false;
+
+            var action = undoStack.Pop();
+            action.ExecuteUndo();
+            redoStack.Push(action);
+
+            lastActionDescription = "Undo: " + action.Description;
+            OVRInput.SetControllerVibration(0.2f, 0.1f, OVRInput.Controller.LTouch);
+            return true;
+        }
+
+        public bool Redo()
+        {
+            if (redoStack.Count == 0) return false;
+
+            var action = redoStack.Pop();
+            action.ExecuteRedo();
+            undoStack.Push(action);
+
+            lastActionDescription = "Redo: " + action.Description;
+            OVRInput.SetControllerVibration(0.2f, 0.1f, OVRInput.Controller.LTouch);
+            return true;
+        }
+
+        public void ClearHistory()
+        {
+            undoStack.Clear();
+            redoStack.Clear();
+            lastActionDescription = "None";
+        }
+    }
+}
