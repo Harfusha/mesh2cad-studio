@@ -5,10 +5,12 @@ import pytest
 
 from scan2cad_recovery.metrology_benchmark import (
     MetrologyError,
+    benchmark_cad_reconstruction_accuracy,
     benchmark_cleaning_accuracy,
     compute_bidirectional_metrology_analysis,
     compute_pointcloud_deviation_metrics,
     compute_symmetric_chamfer_distance,
+    inject_aggressive_scanning_defects,
     inject_synthetic_scanning_defects,
 )
 
@@ -96,4 +98,42 @@ def test_compute_bidirectional_metrology_analysis():
 
     # Strict compliance is penalized down to 50%
     assert np.isclose(res["strict_compliance_pct"], 50.0)
+
+
+def test_inject_aggressive_defects_occlusion_and_noise():
+    gt_pts = np.random.uniform(0, 50, (200, 3))
+    raw_scan, meta = inject_aggressive_scanning_defects(
+        gt_pts, noise_sigma_mm=0.15, outlier_ratio=0.10, occlusion_ratio=0.20, seed=42
+    )
+
+    assert meta["occluded_points_removed"] > 0
+    assert meta["remaining_surface_points"] < len(gt_pts)
+    assert meta["outlier_points"] >= 15
+    assert len(raw_scan) == meta["total_raw_points"]
+
+
+def test_benchmark_cad_reconstruction_accuracy_iso_fine():
+    pts_gt = np.random.uniform(0, 20, (100, 3))  # 20mm cube extent
+    # Exact match
+    res_exact = benchmark_cad_reconstruction_accuracy(pts_gt, pts_gt, tolerance_class="f")
+    assert res_exact["strict_tolerance_mm"] == 0.10  # ISO 2768-f for 20mm is 0.10mm
+    assert np.isclose(res_exact["strict_compliance_pct"], 100.0)
+
+    # Shifted match (0.15mm shift -> exceeds 0.10mm tolerance)
+    pts_shifted = pts_gt + np.array([0.0, 0.0, 0.15])
+    res_shifted = benchmark_cad_reconstruction_accuracy(pts_shifted, pts_gt, tolerance_class="f")
+    assert res_shifted["strict_compliance_pct"] == 0.0
+
+
+def test_benchmark_cad_mesh_surface_accuracy_subdivided():
+    import trimesh
+
+    box1 = trimesh.creation.box([25, 25, 25])
+    box2 = trimesh.creation.box([25, 25, 25]).subdivide()
+
+    res = benchmark_cad_reconstruction_accuracy(box2, box1, tolerance_class="f", sample_count=1000)
+    assert res["strict_compliance_pct"] >= 99.0
+    assert res["symmetric_rms_mm"] < 0.01
+
+
 

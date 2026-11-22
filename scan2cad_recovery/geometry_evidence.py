@@ -85,8 +85,15 @@ def build_scan_feature_graph(
                 raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
             feature_id = feature.get("feature_id")
             support_faces = feature.get("support_face_indices", [])
-            if not isinstance(feature_id, str) or not feature_id or feature_id in feature_ids:
+            if not isinstance(feature_id, str) or not feature_id:
                 raise ValueError("INVALID_SCAN_FEATURE_GRAPH")
+            if feature_id in feature_ids:
+                count = 1
+                base_id = feature_id
+                while f"{base_id}_{count}" in feature_ids:
+                    count += 1
+                feature_id = f"{base_id}_{count}"
+                feature["feature_id"] = feature_id
             if (not isinstance(support_faces, list)
                     or any(type(index) is not int or index < 0 for index in support_faces)):
                 raise ValueError("INVALID_SCAN_FEATURE_GRAPH")

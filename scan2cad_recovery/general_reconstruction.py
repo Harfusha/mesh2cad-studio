@@ -3563,6 +3563,8 @@ def reconstruct_arbitrary_scan(
         raise GeneralReconstructionError("INVALID_SCALE_MM")
     if not HAS_OCP:
         raise GeneralReconstructionError("OpenCASCADE (OCP) and CadQuery required for B-Rep reconstruction")
+    input_path = Path(input_path)
+    output_dir = Path(output_dir)
     if (planar_patch_tolerance_mm is not None
             and (not math.isfinite(planar_patch_tolerance_mm)
                  or planar_patch_tolerance_mm < 0)):
@@ -3612,7 +3614,7 @@ def reconstruct_arbitrary_scan(
     if checkpoint is None:
         # Load mesh or point cloud
         faces = None
-        if suffix in (".obj", ".stl", ".ply"):
+        if suffix in (".obj", ".stl", ".ply", ".off"):
             if preloaded_mesh is not None:
                 if not isinstance(preloaded_mesh, trimesh.Trimesh) or len(preloaded_mesh.faces) == 0:
                     raise GeneralReconstructionError("TOPOLOGY_REQUIRED")
@@ -3624,7 +3626,20 @@ def reconstruct_arbitrary_scan(
                     # Merge STL's duplicated triangle vertices so adjacent faces retain
                     # usable edge connectivity for safe decimation and B-Rep sewing.
                     m = trimesh.load(str(input_path), process=True)
+                    if isinstance(m, trimesh.Scene):
+                        geoms = [g for g in m.geometry.values() if hasattr(g, "faces") and len(g.faces) > 0]
+                        m = trimesh.util.concatenate(geoms) if geoms else m
                     if hasattr(m, "faces") and len(m.faces) > 0:
+                        if hasattr(m, "area_faces"):
+                            non_null = m.area_faces > 1e-7
+                            if not non_null.all():
+                                m = m.copy()
+                                m.update_faces(non_null)
+                                m.remove_unreferenced_vertices()
+                        try:
+                            m.fix_normals()
+                        except Exception:
+                            pass
                         with np.errstate(over="ignore", invalid="ignore"):
                             vertices = np.asarray(m.vertices, dtype=np.float64) * scale_mm
                         faces = np.asarray(m.faces, dtype=np.int32)
@@ -4044,7 +4059,10 @@ def reconstruct_arbitrary_scan(
         if len(shells) == 1 and len(cq.Shape(shells[0]).Faces()) == len(faces) and BRep_Tool.IsClosed_s(shells[0]):
             solid_maker = BRepBuilderAPI_MakeSolid(shells[0])
             if solid_maker.IsDone():
-                solid_obj = solid_maker.Solid()
+                made_solid = solid_maker.Solid()
+                if cq.Shape(made_solid).Volume() < 0:
+                    made_solid = TopoDS.Solid_s(made_solid.Reversed())
+                solid_obj = made_solid
 
     if solid_obj is not None:
         shape = cq.Shape(solid_obj)
@@ -4056,6 +4074,18 @@ def reconstruct_arbitrary_scan(
         shape = sewed_cq
 
     is_valid = shape.isValid()
+    if not is_valid:
+        try:
+            from OCP.ShapeFix import ShapeFix_Shape
+            sfs = ShapeFix_Shape(shape.wrapped)
+            sfs.SetPrecision(1e-2)
+            sfs.Perform()
+            fixed_cand = cq.Shape(sfs.Shape())
+            if fixed_cand.isValid():
+                shape = fixed_cand
+                is_valid = True
+        except Exception:
+            pass
     solids = shape.Solids()
     solid_count = len(solids)
     vol = float(sum(item.Volume() for item in solids)) if solids else None

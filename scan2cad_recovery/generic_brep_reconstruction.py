@@ -195,12 +195,59 @@ def reconstruct_generic_brep(
             pass
 
     # If direct sewing into solid didn't close or < 4 planes detected,
-    # construct oriented bounding prism from detected planes and cut cylinders
+    # adaptively reconstruct via oriented 2.5D contour extrusion or auto-surfacing
     if cq_result is None or not is_solid:
-        # Compute oriented bounding box
+        try:
+            # 1. Determine optimal extrusion axis (either dominant plane normal or principal axis)
+            center = pts.mean(axis=0)
+            centered = pts - center
+            if len(planes) > 0:
+                best_plane = max(planes, key=lambda p: len(p.get("inliers", [])))
+                w = np.asarray(best_plane.get("plane_normal", [0, 0, 1]), dtype=np.float64)
+                w /= np.linalg.norm(w) + 1e-12
+                helper = np.array([0.0, 0.0, 1.0]) if abs(w[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+                u = np.cross(helper, w)
+                u /= np.linalg.norm(u) + 1e-12
+                v = np.cross(w, u)
+                v /= np.linalg.norm(v) + 1e-12
+            else:
+                cov = centered.T @ centered / len(pts)
+                evals, evecs = np.linalg.eigh(cov)
+                idx_sort = np.argsort(evals)[::-1]
+                u, v, w = evecs[:, idx_sort[0]], evecs[:, idx_sort[1]], evecs[:, idx_sort[2]]
+
+            pts_2d = np.column_stack([centered @ u, centered @ v])
+            z_vals = centered @ w
+            z_min, z_max = float(z_vals.min()), float(z_vals.max())
+            height = max(1e-3, z_max - z_min)
+
+            hull = ConvexHull(pts_2d)
+            loop_2d = pts_2d[hull.vertices]
+            if len(loop_2d) >= 3:
+                wp_plane = cq.Plane(origin=tuple(center + w * z_min), xDir=tuple(u), normal=tuple(w))
+                extruded = cq.Workplane(wp_plane).polyline(loop_2d.tolist()).close().extrude(height)
+                if extruded.val().isValid() and extruded.val().Volume() > 0:
+                    cq_result = extruded
+                    is_solid = True
+        except Exception:
+            pass
+
+    # Final fallback if contour extrusion failed: Auto-Surfacing
+    if cq_result is None or not is_solid:
+        try:
+            from .auto_surfacing import fit_auto_surface_solid
+            surf_res = fit_auto_surface_solid(pts, tolerance_mm=distance_threshold_mm, hybrid=True, primitives=primitives)
+            if surf_res.get("is_solid") and surf_res.get("cadquery_shape"):
+                cq_result = surf_res["cadquery_shape"]
+                is_solid = True
+        except Exception:
+            pass
+
+    # Absolute safety fallback: oriented bounding prism
+    if cq_result is None or not is_solid:
         p_min = pts.min(axis=0)
         p_max = pts.max(axis=0)
-        dims = p_max - p_min
+        dims = np.maximum(p_max - p_min, 1e-3)
         center = (p_min + p_max) * 0.5
         box = (
             cq.Workplane("XY")
