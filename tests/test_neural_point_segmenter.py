@@ -53,3 +53,14 @@ def test_segmenter_hybrid_part():
     combined = np.vstack([plane, cyl])
     with pytest.raises(RuntimeError, match="NEURAL_MODEL_WEIGHTS_UNAVAILABLE"):
         segment_point_cloud(combined)
+
+
+def test_segmenter_geometric_fallback():
+    from scan2cad_recovery.neural_point_segmenter import segment_point_cloud_geometric
+    plane = _make_plane(60)
+    cyl = _make_cylinder(60)
+    combined = np.vstack([plane, cyl])
+    res = segment_point_cloud_geometric(combined)
+    assert res["method"] == "DETERMINISTIC_GEOMETRIC_RANSAC"
+    assert res["point_count"] == 120
+    assert res["primitives_count"] >= 1

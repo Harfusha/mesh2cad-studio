@@ -21,7 +21,7 @@ class NeuralPointSegmenter:
     def __init__(self, device: str | None = None) -> None:
         self._device = device or "cpu"
 
-    def segment(self, points: np.ndarray, batch_size: int = 2048) -> dict[str, Any]:
+    def segment(self, points: np.ndarray, batch_size: int = 2048, fallback_to_geometric: bool = False) -> dict[str, Any]:
         pts = np.asarray(points, dtype=np.float32)
         if pts.ndim != 2 or pts.shape[1] != 3:
             raise ValueError("POINTS_MUST_HAVE_SHAPE_N_BY_3")
@@ -37,9 +37,18 @@ class NeuralPointSegmenter:
                 "point_count": 0,
                 "model_available": False,
             }
+        if fallback_to_geometric:
+            from .geometric_segmenter import GeometricPointSegmenter
+            return GeometricPointSegmenter().segment(pts)
         raise RuntimeError("NEURAL_MODEL_WEIGHTS_UNAVAILABLE")
 
 
-def segment_point_cloud(points: np.ndarray) -> dict[str, Any]:
-    """Segment points only when trained weights become available."""
-    return NeuralPointSegmenter().segment(points)
+def segment_point_cloud(points: np.ndarray, fallback_to_geometric: bool = False) -> dict[str, Any]:
+    """Segment points, using deterministic geometric segmentation if fallback is enabled."""
+    return NeuralPointSegmenter().segment(points, fallback_to_geometric=fallback_to_geometric)
+
+
+def segment_point_cloud_geometric(points: np.ndarray) -> dict[str, Any]:
+    """Segment points deterministically using multi-primitive RANSAC without neural weights."""
+    from .geometric_segmenter import GeometricPointSegmenter
+    return GeometricPointSegmenter().segment(points)
