@@ -1844,6 +1844,30 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
             }
         )
 
+    @app.get('/api/v1/projects/{pid}/cad/freecad-script', dependencies=[Depends(auth)])
+    def get_candidate_freecad_script(pid: str):
+        with store.connect() as c:
+            store.project(c, pid)
+            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
+            if not row:
+                raise HTTPException(404, detail={'code': 'NO_CAD_MODEL_FOUND'})
+            cad_raw = store.read_checked(pid, row['relative_path'], row['sha256'])
+            try:
+                cad_data = json.loads(cad_raw.decode('utf-8'))
+            except Exception as err:
+                raise HTTPException(502, detail={'code': 'CAD_IR_PARSE_ERROR', 'message': str(err)})
+
+        from .cad_bridge import FreeCadScriptBridge
+        bridge = FreeCadScriptBridge(cad_data, family=cad_data.get('family', 'GENERAL_ARBITRARY'))
+        script_code = bridge.generate_freecad_script(document_name=f"Project_{pid}")
+
+        return {
+            "status": "FREECAD_SCRIPT_GENERATED",
+            "project_id": pid,
+            "filename": f"freecad_macro_{pid}.py",
+            "script_code": script_code,
+        }
+
     @app.get('/api/v1/projects/{pid}/cad/candidates/{cid}/bundle.zip', dependencies=[Depends(auth)])
     def export_candidate_zip(pid: str, cid: str):
         with store.connect() as c:

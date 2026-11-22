@@ -2502,6 +2502,43 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/cad/freecad-script": {
+      "get": {
+        "summary": "Get Candidate Freecad Script",
+        "operationId": "get_candidate_freecad_script_api_v1_projects__pid__cad_freecad_script_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{pid}/cad/candidates/{cid}/bundle.zip": {
       "get": {
         "summary": "Export Candidate Zip",
