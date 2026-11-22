@@ -1446,4 +1446,29 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
    - `uv run --locked ruff check .`: **All checks passed!**
    - `cargo check --locked`: **Finished `dev` profile in 7.00s (0 errors)**.
 
+## Pokročilá rozšíření dokonalosti (Perfection Enhancements) — 2026-11-22
+
+1. **2D Technický výkresový generátor (ISO 128 / ISO 5456)**:
+   - Implementován modul [drawing_generator.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/drawing_generator.py) pro 4-pohledové ortogonální promítání (nárys, půdorys, bokorys, izometrie) s kótami, osami, ISO rohovým razítkem a tolerancí ISO 2768-m.
+   - Dual export: AutoCAD R12 DXF a plně škálovatelné SVG.
+   - API endpointy: `GET /api/v1/projects/{pid}/cad/drawing` a `/drawing.svg`.
+   - MCP nástroj: `cad_generate_2d_drawing`.
+   - Pokryto testy v [test_drawing_generator.py](file:///c:/Ostatní/Scan2Cad/tests/test_drawing_generator.py).
+
+2. **Deterministický geometrický segmenter mračen bodů**:
+   - Implementován modul [geometric_segmenter.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/geometric_segmenter.py) pro iterativní RANSAC separaci primitiv (roviny, válcová vrtání, hřídele, přechodové oblasti) bez nutnosti externích neuronových vah.
+   - Integrován do [neural_point_segmenter.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/neural_point_segmenter.py) jako okamžitý geometrický fallback.
+   - Pokryto testy v [test_geometric_segmenter.py](file:///c:/Ostatní/Scan2Cad/tests/test_geometric_segmenter.py) a [test_neural_point_segmenter.py](file:///c:/Ostatní/Scan2Cad/tests/test_neural_point_segmenter.py).
+
+3. **Živý CAD Bridge pro FreeCAD / Parametrické editory**:
+   - Implementován modul [cad_bridge.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/cad_bridge.py) a synchronizační makro [freecad_bridge_addon.py](file:///c:/Ostatní/Scan2Cad/scripts/freecad_bridge_addon.py) pro živou rekonstrukci v nativním FreeCAD prostředí.
+   - API endpoint: `GET /api/v1/projects/{pid}/cad/freecad-script`.
+   - Pokryto testy v [test_cad_bridge.py](file:///c:/Ostatní/Scan2Cad/tests/test_cad_bridge.py).
+
+4. **PCVR Pokročilé interakce**:
+   - In-VR přímé modelování a úprava kót gesty rukou: [QuestDirectModeler.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestDirectModeler.cs).
+   - Hloubková okluze reálných rukou a nástrojů přes Quest Passthrough: [QuestPassthroughOcclusion.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestPassthroughOcclusion.cs).
+   - Bez-značkové prostorové ukotvení (Tagless SLAM Anchor): [QuestTaglessAnchor.cs](file:///c:/Ostatní/Scan2Cad/pcvr/Assets/Scan2CAD/QuestTaglessAnchor.cs).
+   - Pokryto statickými kontrakty v [test_pcvr_static_contracts.py](file:///c:/Ostatní/Scan2Cad/tests/test_pcvr_static_contracts.py).
+
 </details>

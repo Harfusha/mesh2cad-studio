@@ -320,3 +320,27 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - Lint check (`uv run --locked ruff check .`): **All checks passed!**
    - Rust desktop check (`cargo check --locked`): **Finished `dev` profile in 7.00s (0 errors)**.
 
+## Perfection Enhancements Evidence — 2026-11-22
+
+1. **2D Technical Drawing Generator (ISO 128 / ISO 5456)**:
+   - Module `scan2cad_recovery/drawing_generator.py` generating 4 orthogonal projection views (Top, Front, Right, Isometric) with bounding dimensions, center lines, and title block.
+   - Dual vector export: DXF (`render_dxf`) and SVG (`render_svg`).
+   - Covered by `tests/test_drawing_generator.py` (2 passed).
+
+2. **Deterministic Geometric Multi-Primitive Segmenter**:
+   - Module `scan2cad_recovery/geometric_segmenter.py` using multi-primitive RANSAC to segment planes, bores, shafts, and freeform transition patches without neural black-box weights.
+   - Integrated as geometric fallback in `scan2cad_recovery/neural_point_segmenter.py`.
+   - Covered by `tests/test_geometric_segmenter.py` (3 passed) and `tests/test_neural_point_segmenter.py` (5 passed).
+
+3. **Live FreeCAD Synchronization Bridge**:
+   - Module `scan2cad_recovery/cad_bridge.py` generating native FreeCAD Part/Draft macro code.
+   - Synchronizer addon macro in `scripts/freecad_bridge_addon.py` for live model updates over HTTP/WebSocket.
+   - Covered by `tests/test_cad_bridge.py` (2 passed).
+
+4. **PCVR Advanced In-VR Interaction**:
+   - In-VR direct parametric modeler with ISO stepping and haptic ticks in `pcvr/Assets/Scan2CAD/QuestDirectModeler.cs`.
+   - Meta Quest Depth Passthrough occlusion layer in `pcvr/Assets/Scan2CAD/QuestPassthroughOcclusion.cs`.
+   - Tagless SLAM spatial anchor manager in `pcvr/Assets/Scan2CAD/QuestTaglessAnchor.cs`.
+   - Covered by static contracts and delimiter balancing in `tests/test_pcvr_static_contracts.py` (33 passed).
+
+
