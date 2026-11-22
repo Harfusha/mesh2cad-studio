@@ -70,6 +70,7 @@ def statistical_outlier_removal(
         "initial_points": n_pts,
         "retained_points": len(inliers),
         "removed_outliers": len(outliers),
+        "inlier_mask": inlier_mask,
         "outlier_ratio": float(len(outliers) / n_pts) if n_pts > 0 else 0.0,
         "mean_neighbor_dist_mm": mean_d,
         "std_neighbor_dist_mm": std_d,
@@ -182,15 +183,33 @@ def auto_clean_hobby_scan(
 
     # 1. Statistical Outlier Removal
     inliers, outliers, sor_metrics = statistical_outlier_removal(pts, k_neighbors=16, std_ratio=std_ratio)
+    inlier_mask = sor_metrics.get("inlier_mask")
 
     cleaned_pts = inliers
-    cleaned_faces = faces
+    cleaned_faces = None
+
+    # Re-index faces if vertices were filtered
+    if faces is not None and len(faces) > 0:
+        if inlier_mask is not None and not inlier_mask.all():
+            old_to_new = np.full(len(pts), -1, dtype=np.int64)
+            old_to_new[inlier_mask] = np.arange(len(inliers), dtype=np.int64)
+            f_arr = np.asarray(faces, dtype=np.int64)
+            valid_tri_mask = (
+                (old_to_new[f_arr[:, 0]] >= 0)
+                & (old_to_new[f_arr[:, 1]] >= 0)
+                & (old_to_new[f_arr[:, 2]] >= 0)
+            )
+            valid_tris = f_arr[valid_tri_mask]
+            cleaned_faces = old_to_new[valid_tris]
+        else:
+            cleaned_faces = np.asarray(faces, dtype=np.int64)
+
     hole_metrics = {"holes_detected": 0, "holes_closed": 0, "new_faces_added": 0}
 
     # 2. Hole filling if mesh provided
-    if faces is not None and len(faces) > 0 and close_holes:
+    if cleaned_faces is not None and len(cleaned_faces) > 0 and close_holes:
         cleaned_pts, cleaned_faces, hole_metrics = fill_small_mesh_holes(
-            cleaned_pts, faces, max_hole_perimeter_mm=50.0
+            cleaned_pts, cleaned_faces, max_hole_perimeter_mm=50.0
         )
 
     return {

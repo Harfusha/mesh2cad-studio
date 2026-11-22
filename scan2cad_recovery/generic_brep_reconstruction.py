@@ -236,6 +236,8 @@ def reconstruct_generic_brep(
 
     return {
         "workplane": cq_result,
+        "cadquery_shape": cq_result,
+        "cadquery_model": cq_result,
         "is_solid": is_solid,
         "primitives_found": len(primitives),
         "planes_count": len(planes),

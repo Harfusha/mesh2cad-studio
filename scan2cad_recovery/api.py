@@ -3295,9 +3295,10 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
         close_holes = bool(body.get('close_holes', True))
         try:
             res = auto_clean_hobby_scan(pts, faces=faces, std_ratio=std_ratio, close_holes=close_holes)
+            safe_sor = {k: v for k, v in res["sor_metrics"].items() if k != "inlier_mask"}
             return {
                 "points_count": len(res["points"]),
-                "sor_metrics": res["sor_metrics"],
+                "sor_metrics": safe_sor,
                 "hole_metrics": res["hole_metrics"],
                 "cleaned_success": res["cleaned_success"],
                 "quality_status": res["quality_status"],

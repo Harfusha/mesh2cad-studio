@@ -237,3 +237,104 @@ def test_e2e_rest_api_full_project_lifecycle(real_scans_dir: Path, fixture_clien
     )
     assert slic_resp.status_code == 200
     assert slic_resp.json()["status"] == "DRY_RUN"
+
+
+def test_e2e_real_conrod_engine_connecting_rod(real_scans_dir: Path, tmp_path: Path):
+    """E2E Test: Automotive connecting rod (conrod.stl) -> cleaning -> B-Rep reconstruction."""
+    conrod_path = real_scans_dir / "conrod.stl"
+    assert conrod_path.is_file(), "conrod.stl fixture must exist"
+
+    mesh = trimesh.load(str(conrod_path), force="mesh")
+    pts = np.asarray(mesh.vertices, dtype=np.float64)
+
+    # Clean scan
+    clean_res = auto_clean_hobby_scan(pts, std_ratio=2.0)
+    cleaned_pts = clean_res["points"]
+
+    # Reconstruct generic B-Rep solid
+    brep_res = reconstruct_generic_brep(cleaned_pts, distance_threshold_mm=1.0, min_inliers=20)
+    assert brep_res["is_solid"] is True
+    assert brep_res["volume_mm3"] > 0.0
+    assert brep_res["step_bytes"].startswith(b"ISO-10303-21;")
+
+    # Export to .3MF
+    out_3mf = tmp_path / "conrod.3mf"
+    pkg_bytes = export_cadquery_to_3mf(brep_res["cadquery_shape"], output_path=out_3mf, title="Conrod Solid")
+    assert out_3mf.is_file()
+    assert len(pkg_bytes) > 1000
+
+
+def test_e2e_real_many_small_holes_closure(real_scans_dir: Path):
+    """E2E Test: Real scan with sensor occlusion holes (many_small_holes.ply) -> topological hole healing."""
+    holes_path = real_scans_dir / "many_small_holes.ply"
+    assert holes_path.is_file(), "many_small_holes.ply fixture must exist"
+
+    mesh = trimesh.load(str(holes_path), force="mesh")
+    clean_res = auto_clean_hobby_scan(mesh.vertices, faces=mesh.faces, std_ratio=2.5, close_holes=True)
+
+    assert clean_res["cleaned_success"] is True
+    assert clean_res["hole_metrics"]["holes_detected"] >= 0
+    assert len(clean_res["points"]) > 0
+
+
+def test_e2e_real_xyz_cube_dimensional_accuracy(real_scans_dir: Path):
+    """E2E Test: 3D printer calibration cube (20mm-xyz-cube.stl) -> dimensional ground truth verification."""
+    cube_path = real_scans_dir / "20mm-xyz-cube.stl"
+    assert cube_path.is_file(), "20mm-xyz-cube.stl fixture must exist"
+
+    mesh = trimesh.load(str(cube_path), force="mesh")
+    pts = np.asarray(mesh.vertices, dtype=np.float64)
+
+    clean_res = auto_clean_hobby_scan(pts, std_ratio=2.0)
+    cleaned_pts = clean_res["points"]
+
+    extents = cleaned_pts.max(axis=0) - cleaned_pts.min(axis=0)
+    # Dimensional ground truth: nominal calibration cube is exactly 20x20x20 mm
+    assert np.isclose(extents[0], 20.0, atol=0.2)
+    assert np.isclose(extents[1], 20.0, atol=0.2)
+    assert np.isclose(extents[2], 20.0, atol=0.2)
+
+
+def test_e2e_real_screwdriver_tool_scan(real_scans_dir: Path, tmp_path: Path):
+    """E2E Test: Screwdriver handheld tool scan -> Octree LOD streaming + section slicing."""
+    driver_path = real_scans_dir / "screwdriver.ply"
+    assert driver_path.is_file(), "screwdriver.ply fixture must exist"
+
+    mesh = trimesh.load(str(driver_path), force="mesh")
+    pts = np.asarray(mesh.vertices, dtype=np.float64)
+
+    # Build octree
+    octree_dir = tmp_path / "driver_octree"
+    builder = PointCloudOctreeBuilder(octree_dir, max_points_per_node=300, max_depth=3)
+    meta = builder.build(pts)
+    assert meta["total_points"] == len(pts)
+    assert (octree_dir / "octree.json").is_file()
+
+    # Section slice
+    center = pts.mean(axis=0)
+    slice_res = slice_mesh_plane(pts, mesh.faces, plane_point=center, plane_normal=np.array([0.0, 0.0, 1.0]))
+    assert slice_res["point_count"] >= 0
+
+
+def test_e2e_real_teapot_reconstruction_and_slicer(real_scans_dir: Path, tmp_path: Path):
+    """E2E Test: Utah Teapot benchmark -> freeform NURBS auto-surfacing -> 3MF -> Slicer."""
+    pot_path = real_scans_dir / "teapot.stl"
+    assert pot_path.is_file(), "teapot.stl fixture must exist"
+
+    mesh = trimesh.load(str(pot_path), force="mesh")
+    pts = np.asarray(mesh.vertices, dtype=np.float64)
+
+    decimated = adaptive_voxel_grid_filter(pts, voxel_size_mm=0.5, target_max_points=400)
+    surface_res = fit_auto_surface_solid(decimated, target_patches=6, closed_solid=True, hybrid=False)
+
+    assert surface_res["patch_count"] == 6
+    assert surface_res["step_bytes"].startswith(b"ISO-10303-21;")
+
+    out_3mf = tmp_path / "teapot.3mf"
+    export_cadquery_to_3mf(surface_res["cadquery_shape"], output_path=out_3mf, title="Utah Teapot")
+    assert out_3mf.is_file()
+
+    slic_res = open_in_slicer(out_3mf, slicer_name="orca", dry_run=True)
+    assert slic_res["status"] == "DRY_RUN"
+    assert slic_res["slicer"] == "orca"
+

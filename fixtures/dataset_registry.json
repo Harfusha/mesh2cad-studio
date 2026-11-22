@@ -145,6 +145,42 @@
           "category": "organic_mesh",
           "provenance": "Complex organic sculpt mesh benchmark",
           "sha256": "08ba5aad744d2963f1462d35861c3a4fb627e6780e63bbedc50faee5b79685a5"
+        },
+        {
+          "filename": "20mm-xyz-cube.stl",
+          "category": "metrology_calibration",
+          "provenance": "Standard 3D printer calibration cube with exact ground truth dimensions (20x20x20mm)",
+          "sha256": "22605742d8305430f1d803fc74cbe222333a9a6903339572171cd6b8b16c4d6c"
+        },
+        {
+          "filename": "conrod.stl",
+          "category": "mechanical_engine_part",
+          "provenance": "Automotive engine connecting rod (ojnice) with dual cylindrical bores and neck",
+          "sha256": "a9ce921371c388b4344bc53b548a27aa85f941ee8f53b31728c7fd57b506a53f"
+        },
+        {
+          "filename": "screwdriver.ply",
+          "category": "tool_scan",
+          "provenance": "Consumer handheld screwdriver scan with ergonomic handle and steel cylindrical shaft",
+          "sha256": "1906a2697fd8b394ced985e8354a723cde99c9dc47083b52142a0042721b9e2c"
+        },
+        {
+          "filename": "many_small_holes.ply",
+          "category": "hole_repair_benchmark",
+          "provenance": "Realistic 3D surface scan with small occlusion holes and sensor artifacts for hole filling benchmark",
+          "sha256": "cc0e70f0d646cd9f5c6a0c2e380e02960772f1eb2ca36c2ece99a2221024b4d0"
+        },
+        {
+          "filename": "teapot.stl",
+          "category": "curved_benchmark",
+          "provenance": "Iconic Utah Teapot benchmark geometry with revolute body, handle, and spout",
+          "sha256": "2c0c36eba0f33d0f10429e9f7e06bf34fa3df0bc9ee1082fd32eb89cd483e9b6"
+        },
+        {
+          "filename": "tube.obj",
+          "category": "concentric_tube",
+          "provenance": "Hollow concentric cylindrical tube CAD geometry for bore and wall thickness metrology",
+          "sha256": "933aa18c58fb88adcb6ce36fdfa418e59902b54519a99e35f17ccdc107d01506"
         }
       ],
       "license_status": "Public Domain / CC / Open Source Benchmark Assets"

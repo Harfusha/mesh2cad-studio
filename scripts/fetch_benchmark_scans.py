@@ -68,6 +68,42 @@ BENCHMARK_MODELS: dict[str, dict[str, str]] = {
         "sha256": "08ba5aad744d2963f1462d35861c3a4fb627e6780e63bbedc50faee5b79685a5",
         "category": "organic_mesh",
     },
+    "20mm-xyz-cube.stl": {
+        "description": "Standard 3D printer calibration cube with exact ground truth dimensions (20x20x20mm)",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/20mm-xyz-cube.stl",
+        "sha256": "22605742d8305430f1d803fc74cbe222333a9a6903339572171cd6b8b16c4d6c",
+        "category": "metrology_calibration",
+    },
+    "conrod.stl": {
+        "description": "Automotive engine connecting rod (ojnice) with dual cylindrical bores and neck",
+        "url": "https://raw.githubusercontent.com/cnr-isti-vclab/meshlab/master/sample/conrod.stl",
+        "sha256": "a9ce921371c388b4344bc53b548a27aa85f941ee8f53b31728c7fd57b506a53f",
+        "category": "mechanical_engine_part",
+    },
+    "screwdriver.ply": {
+        "description": "Consumer handheld screwdriver scan with ergonomic handle and steel cylindrical shaft",
+        "url": "https://raw.githubusercontent.com/cnr-isti-vclab/meshlab/master/sample/screwdriver.ply",
+        "sha256": "1906a2697fd8b394ced985e8354a723cde99c9dc47083b52142a0042721b9e2c",
+        "category": "tool_scan",
+    },
+    "many_small_holes.ply": {
+        "description": "Realistic 3D surface scan with small occlusion holes and sensor artifacts for hole filling benchmark",
+        "url": "https://raw.githubusercontent.com/cnr-isti-vclab/meshlab/master/sample/many_small_holes.ply",
+        "sha256": "cc0e70f0d646cd9f5c6a0c2e380e02960772f1eb2ca36c2ece99a2221024b4d0",
+        "category": "hole_repair_benchmark",
+    },
+    "teapot.stl": {
+        "description": "Iconic Utah Teapot benchmark geometry with revolute body, handle, and spout",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/teapot.stl",
+        "sha256": "2c0c36eba0f33d0f10429e9f7e06bf34fa3df0bc9ee1082fd32eb89cd483e9b6",
+        "category": "curved_benchmark",
+    },
+    "tube.obj": {
+        "description": "Hollow concentric cylindrical tube CAD geometry for bore and wall thickness metrology",
+        "url": "https://raw.githubusercontent.com/mikedh/trimesh/master/models/tube.obj",
+        "sha256": "933aa18c58fb88adcb6ce36fdfa418e59902b54519a99e35f17ccdc107d01506",
+        "category": "concentric_tube",
+    },
 }
 
 
