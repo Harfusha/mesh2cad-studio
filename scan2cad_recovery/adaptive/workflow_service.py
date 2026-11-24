@@ -138,21 +138,50 @@ def _load_existing_seed_candidates(
             )
             if not isinstance(mesh, trimesh.Trimesh) or len(mesh.vertices) == 0 or len(mesh.faces) == 0:
                 continue
-            geom_hash = compute_geometry_hash(mesh)
+            orig_geom_hash: str | None = None
+            orig_confidence = 0.80
+            orig_metrics: dict[str, Any] = {}
+            orig_is_solid: bool | None = None
+            cad_json_art = by_kind.get("model.cad.json")
+            if cad_json_art is not None:
+                try:
+                    cad_doc = json.loads(
+                        store.read_checked(pid, cad_json_art["relative_path"], cad_json_art["sha256"]).decode("utf-8")
+                    )
+                    if isinstance(cad_doc, dict):
+                        if isinstance(cad_doc.get("geometry_hash"), str) and cad_doc["geometry_hash"]:
+                            orig_geom_hash = str(cad_doc["geometry_hash"])
+                        if isinstance(cad_doc.get("metrics"), dict):
+                            orig_metrics = dict(cad_doc["metrics"])
+                        if isinstance(cad_doc.get("is_solid"), bool):
+                            orig_is_solid = bool(cad_doc["is_solid"])
+                        if isinstance(cad_doc.get("confidence"), (int, float)) and math.isfinite(float(cad_doc["confidence"])):
+                            orig_confidence = float(cad_doc["confidence"])
+                except Exception:
+                    pass
+            stl_geom_hash = compute_geometry_hash(mesh)
+            geom_hash = orig_geom_hash or stl_geom_hash
+            is_solid = bool(orig_is_solid if orig_is_solid is not None else mesh.is_watertight)
             seeds.append(
                 Candidate(
                     id=f"seed_{cid}",
                     representation=(
                         CandidateRepresentation.BREP_SOLID
-                        if mesh.is_watertight
+                        if is_solid
                         else CandidateRepresentation.ORGANIC_MESH
                     ),
                     artifact_hash=stl_art["sha256"],
                     geometry_hash=geom_hash,
                     geometry_ref=mesh,
-                    is_solid=bool(mesh.is_watertight),
-                    confidence=0.80,
-                    metadata={"seed_source_candidate_id": cid, "source_asset_id": source_asset_id},
+                    is_solid=is_solid,
+                    confidence=orig_confidence,
+                    metrics=orig_metrics,
+                    metadata={
+                        "seed_source_candidate_id": cid,
+                        "source_asset_id": source_asset_id,
+                        "original_geometry_hash": geom_hash,
+                        "stl_geometry_hash": stl_geom_hash,
+                    },
                 )
             )
         except Exception:
@@ -226,6 +255,7 @@ def _export_candidate_to_files(
         "representation": cand.representation.value,
         "geometry_hash": cand.geometry_hash,
         "is_solid": bool(cand.is_solid),
+        "confidence": float(cand.confidence),
         "metrics": cand.metrics,
     }
     cad_json_path.write_text(json.dumps(cad_doc, sort_keys=True, indent=2) + "\n", encoding="utf-8")
@@ -357,6 +387,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     pts = np.asarray(load_scan(primary_path, primary_row["kind"] if primary_row["kind"] in ("ply", "stl", "obj") else primary_path.suffix.lstrip(".").lower()), dtype=np.float32)
 
     extra_clouds: list[np.ndarray] = []
+    quest_clouds: list[np.ndarray] = []
     with store.connect() as c:
         cal = c.execute(
             "SELECT * FROM calibrations WHERE asset_id=? AND project_id=?",
@@ -373,6 +404,20 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                 suf = ep.suffix.lstrip(".").lower()
                 if suf in ("ply", "stl", "obj"):
                     extra_clouds.append(np.asarray(load_scan(ep, suf), dtype=np.float32))
+            except Exception:
+                continue
+        # F-055: Ingest Quest capture review-only PLY artifacts strictly as IMAGE_CONSTRAINED
+        quest_rows = c.execute(
+            "SELECT relative_path, sha256 FROM artifacts WHERE project_id=? AND kind='QUEST_REVIEW_ONLY_OBSERVATIONS' ORDER BY created_at DESC LIMIT 4",
+            (pid,),
+        ).fetchall()
+        for qr in quest_rows:
+            try:
+                qp = store.path(pid, qr["relative_path"])
+                store.verify_checked(pid, qr["relative_path"], qr["sha256"])
+                q_pts = np.asarray(load_scan(qp, "ply"), dtype=np.float32)
+                if q_pts.ndim == 2 and q_pts.shape[1] == 3 and len(q_pts) >= 5:
+                    quest_clouds.append(q_pts)
             except Exception:
                 continue
 
@@ -416,6 +461,43 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     profile = TargetProfile(prof_name) if prof_name in {p.value for p in TargetProfile} else TargetProfile.BALANCED
     max_steps = max(1, min(12, int(params.get("max_steps", 6))))
 
+    # F-067: Idempotent resume — if same input asset + no pending question, reuse existing artifact without re-running pipeline.
+    _existing_cid = payload.get("latest_candidate_id")
+    _existing_sha = payload.get("primary_asset_sha256")
+    _pending_q = payload.get("pending_question_id")
+    if (
+        _existing_cid
+        and isinstance(_existing_cid, str)
+        and _existing_cid.startswith("cad-")
+        and _existing_sha == primary_row["sha256"]
+        and not _pending_q
+    ):
+        with store.connect() as _c:
+            _existing_art = _c.execute(
+                "SELECT 1 FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.step'",
+                (pid, _existing_cid),
+            ).fetchone()
+        if _existing_art is not None:
+            _prev_wf_status = payload.get("wf_status_before_interrupt", "REVIEW_REQUIRED")
+            _settled = _prev_wf_status if _prev_wf_status in ("COMPLETED", "REVIEW_REQUIRED", "WAITING_FOR_INPUT", "FAILED_TERMINAL") else "REVIEW_REQUIRED"
+            with store.transaction() as _c:
+                _c.execute(
+                    "UPDATE workflows SET status=?, current_step='RESUMED_IDEMPOTENT', updated_at=? WHERE id=? AND project_id=?",
+                    (_settled, utc(), wid, pid),
+                )
+                store.event(_c, pid, "WORKFLOW_UPDATED", {"workflow_id": wid, "status": _settled, "candidate_id": _existing_cid, "idempotent_resume": True})
+            return {
+                "workflow_id": wid,
+                "project_id": pid,
+                "status": _settled,
+                "current_step": "RESUMED_IDEMPOTENT",
+                "candidate_id": _existing_cid,
+                "question_id": None,
+                "quality_metrics": payload.get("quality_metrics", {}),
+                "action_trace": payload.get("action_trace", []),
+                "diagnostics": {"idempotent_resume": True},
+            }
+
     job_dir = _job_checkpoint_dir(store, pid, wid)
     ckpt_store = ReconstructionCheckpointStore(
         job_dir,
@@ -455,6 +537,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         project_revision=int(project["revision"]),
         sensor_calibration_id=ref_id,
         extra_scan_clouds=extra_clouds or None,
+        quest_observations=quest_clouds or None,
         existing_candidates=seed_candidates or None,
         on_step_checkpoint=_on_step,
     )
@@ -471,7 +554,14 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     if export_cand is not None:
         geom_hash = export_cand.geometry_hash or compute_geometry_hash(export_cand.geometry_ref)
         known_hashes = set(payload.get("published_geometry_hashes", []))
-        if geom_hash not in known_hashes:
+        orig_hash = export_cand.metadata.get("original_geometry_hash")
+        seed_cid = export_cand.metadata.get("seed_source_candidate_id")
+        is_existing_candidate = (
+            geom_hash in known_hashes
+            or (isinstance(orig_hash, str) and orig_hash in known_hashes)
+            or (isinstance(seed_cid, str) and bool(seed_cid))
+        )
+        if not is_existing_candidate:
             new_cid = ident("cad")
             last_vr = res.validation_receipts[-1] if res.validation_receipts else None
             val_summary = {
@@ -521,7 +611,13 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                         },
                     )
         else:
-            published_cid = payload.get("latest_candidate_id")
+            published_cid = (
+                str(seed_cid)
+                if isinstance(seed_cid, str) and seed_cid
+                else payload.get("latest_candidate_id")
+            )
+            if published_cid:
+                payload["latest_candidate_id"] = published_cid
 
     # Save workflow final/waiting state & emit ClarificationQuestion if paused for input
     new_qid: str | None = None

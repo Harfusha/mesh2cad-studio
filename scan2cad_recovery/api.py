@@ -78,6 +78,11 @@ async def _api_lifespan(app):
             payload=json.loads(row['payload'])
             payload.pop('pause_requested',None)
             payload.pop('cancel_requested',None)
+            # F-067: Preserve pre-interrupt status so idempotent resume can restore it
+            prior_status = payload.get("wf_status_before_interrupt") or "REVIEW_REQUIRED"
+            if payload.get("latest_candidate_id"):
+                prior_status = payload.get("wf_status_before_interrupt") or "REVIEW_REQUIRED"
+            payload["wf_status_before_interrupt"] = prior_status
             c.execute(
                 'UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=?',
                 ('INTERRUPTED',json.dumps(payload,sort_keys=True),utc(),row['id']),

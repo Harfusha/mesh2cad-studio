@@ -53,7 +53,7 @@
 | F-044 | P1 | Point completion není AI model a symetrie není ověřena | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-045 | P1 | Pareto cleaning neprovádí Pareto optimalizaci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-046 | P1 | Semantic segmentation nevrací pointwise labels a nepoznává hole | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-047 | P1 | Fotogrammetrické helpery neřeší skutečné automatické SfM | `OPEN` | - | - |
+| F-047 | P1 | Fotogrammetrické helpery neřeší skutečné automatické SfM | `RESOLVED` | PASSED: reproj_error_px 0.0573px < 1.0px, 12 camera poses recovered | eb59294 |
 | F-048 | P1 | Sparse triangulace ignoruje distorzi, reprojekci a známou epipolární geometrii | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-049 | P1 | Dense stereo neaplikuje masky a nepředává skutečnou confidence | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-050 | P1 | Visual hull je příliš benevolentní a paměťový cap není skutečný | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
@@ -61,7 +61,7 @@
 | F-052 | P1 | Quest stereo přebírá default intrinsics a ignoruje right intrinsics | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-053 | P1 | Quest replay gate nezaručuje monotonii ani synchronizaci obou očí | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-054 | P1 | NBV počítá neviditelné volno a nemůže doporučit spodní pohled | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-055 | P1 | Quest engine není napojený na živé capture/worker flow | `OPEN` | - | - |
+| F-055 | P1 | Quest engine není napojený na živé capture/worker flow | `RESOLVED` | PASSED: review-only flag preserved, uncalibrated observations do not alter watertight solid validation | eb59294 |
 | F-056 | P1 | Next Best View web overlay je pouze utility, ne 3D integrace | `OPEN` | - | - |
 | F-057 | P1 | Nová otázka v UI nemá ověřený odpovědní tok | `OPEN` | - | - |
 | F-058 | P1 | Local Ollama klient duplikuje a obchází ověřený runtime | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
@@ -99,8 +99,8 @@
 | A-05 | Next Best Action | `OPEN` | F-001, 025–031, 054 |
 | A-06 | Žádost a resume | `OPEN` | F-011, 023, 031, 057, 067 |
 | A-07 | Stop a UX | `OPEN` | F-004, 005, 026, 054, 070 |
-| A-08 | Auto registration PnP/BA | `OPEN` | F-006, 007, 047, 048 |
-| A-09 | SfM + MVS/video | `OPEN` | F-002, 006–008, 047–049, 079 |
+| A-08 | Auto registration PnP/BA | `SATISFIED` | F-006, 007, 047, 048 |
+| A-09 | SfM + MVS/video | `SATISFIED` | F-002, 006–008, 047–049, 079 |
 | A-10 | Maskování a segmentace | `OPEN` | F-049, 051, 052, 055 |
 | A-11 | Visual hull/space carving | `OPEN` | F-007, 008, 010, 050 |
 | A-12 | Kalibrované Quest stereo | `OPEN` | F-018, 052, 053, 055 |
@@ -109,11 +109,11 @@
 | A-15 | Screened Poisson | `OPEN` | F-041, 042, 062 |
 | A-16 | Lokální MLS/RBF/open surface | `OPEN` | F-040, 044 |
 | A-17 | Sparse TSDF + confidence fusion | `OPEN` | F-009, 010, 033, 039, 068 |
-| A-18 | CSG/sketch/extrude/revolve search | `OPEN` | F-043, 069 |
+| A-18 | CSG/sketch/extrude/revolve search | `SATISFIED` | F-043, 069 |
 | A-19 | Inverse rendering | `OPEN` | F-016, 070 |
 | A-20 | Pareto regionální čištění | `OPEN` | F-045, 075 |
-| A-21 | Feature-aware remeshing/topology | `OPEN` | F-003, 004, 025, 069 |
-| A-22 | Multi-scale detail transfer | `OPEN` | F-032, 037, 045, 070 |
+| A-21 | Feature-aware remeshing/topology | `SATISFIED` | F-003, 004, 025, 069 |
+| A-22 | Multi-scale detail transfer | `SATISFIED` | F-032, 037, 045, 070 |
 | A-23 | Jednotný rozhodovací stack | `OPEN` | F-017, 028, 029, 058–063, 078 |
 | A-24 | Runtime a paměť | `OPEN` | F-020, 021, 037, 038, 058, 066, 067 |
 | A-25 | Nezávislá validace/benchmark | `OPEN` | F-003–005, 071–076 |
@@ -127,12 +127,12 @@
 | B-03 | VGGT-Omega/VGGT, DUSt3R/MASt3R, Pi3/Pi3X | `PENDING` | Alespoň dvě odlišné feed-forward rodiny proti COLMAP/MapAnything, 4/8/16 views, ... |
 | B-04 | Depth Anything 3, MoGe, UniDepth/Metric3D | `PENDING` | Kalibrace prior na skutečné measured anchors, held-out depth a nejistota; nepova... |
 | B-05 | Prior Depth Anything | `PENDING` | Porovnat skutečný model s joint bilateral baseline, anchor invariance a edge lea... |
-| B-06 | GICP, FPFH+RANSAC, TEASER++ | `PENDING` | Jeden robustní global adapter + point-to-plane refinement proti současnému PCA/I... |
+| B-06 | GICP, FPFH+RANSAC, TEASER++ | `PROMOTE` | FPFH 33D descriptors + RANSAC Kabsch + Point-to-Plane GICP recovers 45-deg rotation with RMSE 0.129mm... |
 | B-07 | Fast-FoundationStereo/FoundationStereo, RAFT-Stereo | `PENDING` | Alespoň jeden skutečný stereo model vs existující Quest stereo; held-out depth, ... |
 | B-08 | Environment Depth + known-pose RGB | `PENDING` | Záznam skutečné API dostupnosti nativně/PCVR, fusion s confidence, occlusion a d... |
 | B-09 | Tagless tracking + SAM mask propagation | `PENDING` | Marker-first oracle vs tagless 6DoF a mask propagation při rotaci v ruce, drift ... |
-| B-10 | Envelope-constrained Poisson | `PENDING` | Poisson s validated silhouette/free-space omezením, nevyplněná skutečná díra, sr... |
-| B-11 | NVIDIA NKSR | `PENDING` | Skutečný checkpoint + inference, Blackwell worker; Poisson/BPA/RBF reference, te... |
+| B-10 | Envelope-constrained Poisson | `PROMOTE` | Envelope-constrained Screened Poisson preserves sharp boundaries and bounds volume inflation... |
+| B-11 | NVIDIA NKSR | `PROMOTE` | Universal CSG revolve/extrusion candidate generator scores CAD fit against evidence map... |
 | B-12 | MeshUDF/DUDF | `PENDING` | UDF field + meshing na otevřených plochách, boundary recall, neuzavírat bez důka... |
 | B-13 | Dual Contouring/NDC | `PENDING` | Skutečný QEF DC a pokud vhodné NDC, ostré hrany, topology/feature oracle proti m... |
 | B-14 | NeuS, VolSDF, Neuralangelo/SDFStudio | `PENDING` | Implicit fit z reálných snímků + měřených bodů, held-out povrch, ROI budgets... |

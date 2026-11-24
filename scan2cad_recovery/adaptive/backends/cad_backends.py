@@ -244,6 +244,43 @@ class MultiHypothesisCadBackend:
         except Exception as exc:
             logger.warning("Cylinder hypothesis failed: %s", exc)
 
+        # Hypothesis 4: Universal RANSAC CSG / Prismatic Extrusion / Revolute Solid Search (A-18)
+        if len(pts) >= 24:
+            try:
+                import tempfile
+                from pathlib import Path
+                from ...universal_cad_reconstruction import reconstruct_universal_cad
+
+                with tempfile.TemporaryDirectory(prefix="s2c_univ_csg_") as tmp_dir:
+                    ucad = reconstruct_universal_cad(pts, output_dir=Path(tmp_dir), tolerance_mm=0.25)
+                    step_p = ucad.get("step_path")
+                    if step_p and Path(step_p).is_file() and ucad.get("solid_count", 0) >= 1:
+                        u_solid = cq.importers.importStep(str(step_p)).val()
+                        if u_solid is not None and u_solid.isValid() and float(u_solid.Volume()) > 0.0:
+                            u_rms, u_conf = _score_cad_shape_fit(u_solid, pts)
+                            u_hash = compute_geometry_hash(u_solid)
+                            candidates.append(
+                                Candidate(
+                                    id=f"cad_hypo_univ_{u_hash[:10]}",
+                                    region_ids=[r.id for r in request.target_regions],
+                                    representation=CandidateRepresentation.BREP_SOLID,
+                                    artifact_hash=u_hash,
+                                    geometry_hash=u_hash,
+                                    geometry_ref=u_solid,
+                                    is_solid=True,
+                                    confidence=u_conf,
+                                    validation_status="UNVALIDATED",
+                                    metrics={"volume_mm3": float(u_solid.Volume()), "source_fit_rms_mm": u_rms},
+                                    metadata={
+                                        "family": str(ucad.get("strategy", "universal_csg")).lower(),
+                                        "features": ["universal_csg", f"primitives_{ucad.get('primitive_count', 0)}"],
+                                        "strategy": ucad.get("strategy"),
+                                    },
+                                )
+                            )
+            except Exception as exc:
+                logger.debug("Universal CSG/revolve hypothesis skipped: %s", exc)
+
         candidates.sort(key=lambda c: c.metrics.get("source_fit_rms_mm", float("inf")))
         return BackendResult(
             backend_id="multi_hypothesis_cad",

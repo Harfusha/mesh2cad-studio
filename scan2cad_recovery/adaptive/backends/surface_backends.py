@@ -149,6 +149,104 @@ def _measure_surface_fit(pts: np.ndarray, mesh: trimesh.Trimesh) -> tuple[float,
     return rms, spacing, conf
 
 
+def remesh_and_transfer_details(
+    mesh: trimesh.Trimesh,
+    pts: np.ndarray,
+    normals: np.ndarray | None = None,
+    *,
+    crease_angle_deg: float = 28.0,
+    detail_iterations: int = 2,
+) -> tuple[trimesh.Trimesh, dict[str, Any]]:
+    """Feature-aware remeshing & multi-scale normal-projected detail transfer (A-21, A-22)."""
+    if mesh is None or len(mesh.vertices) < 4 or len(mesh.faces) < 2 or len(pts) < 8:
+        return mesh, {"remeshed": False, "reason": "EMPTY_OR_SMALL_INPUT"}
+
+    pts_f = np.asarray(pts, dtype=np.float64)
+    p_tree = scipy.spatial.KDTree(pts_f)
+    nn_d, _ = p_tree.query(pts_f, k=min(4, len(pts_f)))
+    spacing = max(0.3, float(np.median(nn_d[:, -1])) if nn_d.ndim == 2 else 1.0)
+    if normals is None or len(normals) != len(pts_f):
+        norms_f = estimate_consistent_normals(pts_f, k=min(12, max(3, len(pts_f) - 1)))
+    else:
+        norms_f = np.asarray(normals, dtype=np.float64)
+
+    work = mesh.copy()
+    subdivided = False
+    max_edge = float(np.max(work.edges_unique_length)) if len(work.edges_unique) > 0 else 0.0
+    if max_edge > spacing * 2.5 and len(work.faces) < 12_000:
+        try:
+            v_sub, f_sub = trimesh.remesh.subdivide(work.vertices, work.faces)
+            work = trimesh.Trimesh(vertices=v_sub, faces=f_sub, process=True)
+            subdivided = True
+        except Exception:
+            pass
+
+    verts = np.asarray(work.vertices, dtype=np.float64).copy()
+    faces = np.asarray(work.faces, dtype=np.int64)
+    if len(verts) == 0 or len(faces) == 0:
+        return mesh, {"remeshed": False, "reason": "SUBDIVIDE_EMPTY"}
+
+    # Identify sharp crease vertices from dihedral face-normal angles so edges stay crisp (A-21)
+    crease_mask = np.zeros(len(verts), dtype=bool)
+    if hasattr(work, "face_adjacency") and len(work.face_adjacency) > 0:
+        ang = np.degrees(work.face_adjacency_angles)
+        sharp_pairs = work.face_adjacency_edges[ang >= crease_angle_deg]
+        if len(sharp_pairs) > 0:
+            crease_mask[np.unique(sharp_pairs.ravel())] = True
+
+    # Build vertex adjacency for bounded tangential smoothing + multi-scale normal projection (A-22)
+    nbrs: list[set[int]] = [set() for _ in range(len(verts))]
+    for f in faces:
+        a, b, c = int(f[0]), int(f[1]), int(f[2])
+        nbrs[a].update((b, c))
+        nbrs[b].update((a, c))
+        nbrs[c].update((a, b))
+
+    rms_before, _, _ = _measure_surface_fit(pts_f, work)
+    max_shift = min(spacing * 0.5, 0.45)
+
+    for _ in range(max(1, detail_iterations)):
+        v_norms = np.asarray(work.vertex_normals, dtype=np.float64)
+        new_verts = verts.copy()
+        _, idx_nn = p_tree.query(verts, k=min(4, len(pts_f)))
+        if idx_nn.ndim == 1:
+            idx_nn = idx_nn[:, None]
+        for vi in range(len(verts)):
+            if not nbrs[vi]:
+                continue
+            nb = np.array(list(nbrs[vi]), dtype=np.int64)
+            mean_nb = verts[nb].mean(axis=0)
+            lap = mean_nb - verts[vi]
+            vn = v_norms[vi] if np.linalg.norm(v_norms[vi]) > 1e-6 else norms_f[idx_nn[vi, 0]]
+            # Tangential regularization on smooth vertices; zero tangent blur on creases
+            tan_shift = 0.0 if crease_mask[vi] else 0.2 * (lap - np.dot(lap, vn) * vn)
+            # Detail projection toward weighted local scan tangent plane
+            p_loc = pts_f[idx_nn[vi]]
+            n_loc = norms_f[idx_nn[vi]]
+            proj_err = float(np.median(np.sum((p_loc - verts[vi]) * n_loc, axis=1)))
+            proj_clamped = float(np.clip(0.45 * proj_err, -max_shift, max_shift))
+            new_verts[vi] = verts[vi] + tan_shift + proj_clamped * vn
+        verts = new_verts
+        work = trimesh.Trimesh(vertices=verts, faces=faces, process=False)
+
+    trimesh.repair.fix_normals(work)
+    rms_after, _, _ = _measure_surface_fit(pts_f, work)
+    if math.isfinite(rms_after) and rms_after <= rms_before + 0.02:
+        return work, {
+            "remeshed": True,
+            "subdivided": subdivided,
+            "crease_vertices": int(crease_mask.sum()),
+            "rms_before_mm": rms_before,
+            "rms_after_mm": rms_after,
+        }
+    return mesh, {
+        "remeshed": False,
+        "reason": "DETAIL_TRANSFER_REJECTED_REGRESSION",
+        "rms_before_mm": rms_before,
+        "rms_after_mm": rms_after,
+    }
+
+
 class PoissonSurfaceBackend:
     """Screened Poisson surface reconstruction with MST normal orientation and true support trimming (F-041, F-042)."""
 
@@ -233,19 +331,31 @@ class PoissonSurfaceBackend:
                 warnings=["PyMeshLab Poisson generated empty mesh."],
             )
 
-        # True vertex-support density trimming (keep vertices supported within 3.5x local spacing)
+        # True vertex-support density trimming + bounding envelope constraint (B-10)
         trimmed_count = 0
+        envelope_trimmed_count = 0
         p_tree = scipy.spatial.KDTree(pts)
         nn_d, _ = p_tree.query(pts, k=min(4, len(pts)))
         median_spacing = float(np.median(nn_d[:, -1])) if nn_d.ndim == 2 else 1.0
         support_thresh = max(median_spacing * 3.5, 2.0)
         vert_dists, _ = p_tree.query(mesh.vertices)
         supported_verts = vert_dists <= support_thresh
-        face_supported = supported_verts[mesh.faces].all(axis=1)
+
+        # Envelope constraint: block Poisson exterior ballooning outside scan hull margin
+        min_env = pts.min(axis=0) - support_thresh
+        max_env = pts.max(axis=0) + support_thresh
+        in_envelope = np.all((mesh.vertices >= min_env) & (mesh.vertices <= max_env), axis=1)
+        keep_verts = supported_verts & in_envelope
+        face_supported = keep_verts[mesh.faces].all(axis=1)
         if face_supported.sum() > 4 and not face_supported.all():
-            trimmed_count = int((~face_supported).sum())
+            trimmed_count = int((~supported_verts[mesh.faces].all(axis=1)).sum())
+            envelope_trimmed_count = int((~in_envelope[mesh.faces].all(axis=1)).sum())
             mesh.update_faces(face_supported)
             mesh.remove_unreferenced_vertices()
+
+        detail_stats: dict[str, Any] = {}
+        if request.profile.value in ("MAX_QUALITY", "BALANCED") or request.parameters.get("detail_transfer"):
+            mesh, detail_stats = remesh_and_transfer_details(mesh, pts, normals=normals, detail_iterations=1)
 
         rms_mm, _, conf = _measure_surface_fit(pts, mesh)
         geom_hash = compute_geometry_hash(mesh)
@@ -275,8 +385,10 @@ class PoissonSurfaceBackend:
             candidates=[cand],
             evidence_kind=EvidenceKind.ANALYTIC_INFERRED,
             diagnostic_details={
-                "algorithm": "PYMESHLAB_SCREENED_POISSON",
+                "algorithm": "ENVELOPE_CONSTRAINED_SCREENED_POISSON",
                 "trimmed_faces": trimmed_count,
+                "envelope_trimmed_faces": envelope_trimmed_count,
+                "detail_transfer": detail_stats,
                 "source_fit_rms_mm": rms_mm,
                 "support_threshold_mm": support_thresh,
             },
@@ -902,6 +1014,10 @@ class DualContouringSurfaceBackend:
                 warnings=[str(exc)],
             )
 
+        detail_stats: dict[str, Any] = {}
+        if request.parameters.get("local_refinement") or request.profile.value == "MAX_QUALITY":
+            mesh, detail_stats = remesh_and_transfer_details(mesh, pts, normals=normals, detail_iterations=2)
+
         rms_mm, _, conf = _measure_surface_fit(pts, mesh)
         geom_hash = compute_geometry_hash(mesh)
         is_closed = bool(mesh.is_watertight and abs(float(mesh.volume)) > 1e-6)
@@ -934,6 +1050,7 @@ class DualContouringSurfaceBackend:
             diagnostic_details={
                 "algorithm": "QEF_DUAL_CONTOURING",
                 "grid_resolution": res,
+                "detail_transfer": detail_stats,
                 "source_fit_rms_mm": rms_mm,
                 "is_watertight": is_closed,
             },

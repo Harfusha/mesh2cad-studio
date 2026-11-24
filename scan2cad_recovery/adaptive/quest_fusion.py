@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 import numpy as np
 
@@ -204,6 +205,85 @@ class QuestAdaptiveFusionEngine:
         if is_calibrated:
             self.integrate_depth_tsdf(evidence_map, pts_obj, cam_center, confidence)
         return affected
+
+    def ingest_capture_bundle(
+        self,
+        bundle_path: Path | str,
+        evidence_map: EvidenceMap,
+        *,
+        calibration_id: str | None = None,
+        observation_prefix: str = "quest_bundle",
+    ) -> dict[str, Any]:
+        """Ingest captured Meta Quest 3 ZIP bundle preserving REVIEW_ONLY gating unless calibrated (F-055)."""
+        import cv2
+        from ..quest_capture import inspect_bundle
+
+        manifest, frame_entries = inspect_bundle(Path(bundle_path))
+        ordered = sorted(frame_entries, key=lambda item: (int(item[0]["timestamp_us"]), str(item[0]["eye"])))
+
+        left_frames = [item for item in ordered if item[0]["eye"] == "left"]
+        right_frames = [item for item in ordered if item[0]["eye"] == "right"]
+        integrated_pairs = 0
+        total_points = 0
+        evidence_kinds: set[str] = set()
+
+        for idx, l_item in enumerate(left_frames):
+            l_meta, l_bytes, _ = l_item
+            # Find nearest right eye within max_eye_skew_us
+            r_candidates = [
+                r_item for r_item in right_frames
+                if abs(int(r_item[0]["timestamp_us"]) - int(l_meta["timestamp_us"])) <= self.max_eye_skew_us
+            ]
+            if not r_candidates:
+                continue
+            r_meta, r_bytes, _ = min(r_candidates, key=lambda r_it: abs(int(r_it[0]["timestamp_us"]) - int(l_meta["timestamp_us"])))
+
+            l_img = cv2.imdecode(np.frombuffer(l_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+            r_img = cv2.imdecode(np.frombuffer(r_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+            if l_img is None or r_img is None:
+                continue
+
+            cam_stage = np.asarray(l_meta["camera_to_stage"], dtype=np.float64).reshape(4, 4)
+            obj_stage = np.asarray(l_meta["object_to_stage"], dtype=np.float64).reshape(4, 4)
+            rel_m = np.linalg.inv(obj_stage) @ cam_stage
+            rel_mm = rel_m.copy()
+            rel_mm[:3, 3] *= 1000.0
+            validate_rigid_se3(rel_mm)
+
+            pts, conf = self.compute_dense_stereo(
+                l_img,
+                r_img,
+                l_meta["intrinsics"],
+                r_meta["intrinsics"],
+                baseline_mm=64.0,
+                timestamp_us=int(l_meta["timestamp_us"]),
+                right_timestamp_us=int(r_meta["timestamp_us"]),
+            )
+            if len(pts) == 0:
+                continue
+            obs_id = f"{observation_prefix}_{idx}"
+            self.integrate_into_evidence_map(
+                evidence_map,
+                pts,
+                rel_mm,
+                observation_id=obs_id,
+                confidence=conf,
+                sensor_calibration_id=calibration_id,
+            )
+            integrated_pairs += 1
+            total_points += len(pts)
+            obs_rec = evidence_map.observations.get(obs_id)
+            if obs_rec is not None:
+                evidence_kinds.add(obs_rec.evidence_kind.value)
+
+        return {
+            "status": "SUCCESS" if integrated_pairs > 0 else "REVIEW_REQUIRED",
+            "review_only": calibration_id is None,
+            "integrated_pairs": integrated_pairs,
+            "total_points": total_points,
+            "evidence_kinds": sorted(evidence_kinds),
+            "scan_asset_id": manifest.get("scan_asset_id"),
+        }
 
     def integrate_depth_tsdf(
         self,

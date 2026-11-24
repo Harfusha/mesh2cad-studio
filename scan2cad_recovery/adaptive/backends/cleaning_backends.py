@@ -20,9 +20,188 @@ from ..contracts import (
     sha256_of_array,
 )
 from .registry import ReconstructionBackend
-from .surface_backends import _extract_roi_points
+from .surface_backends import _extract_roi_points, estimate_consistent_normals
 
 logger = logging.getLogger(__name__)
+
+
+def _compute_fpfh_descriptors(
+    pts: np.ndarray,
+    normals: np.ndarray,
+    radius_mm: float = 6.0,
+    bins: int = 11,
+) -> np.ndarray:
+    """Compute genuine 33D Fast Point Feature Histograms (SPFH + neighbor weighting, B-06)."""
+    n_pts = len(pts)
+    tree = scipy.spatial.cKDTree(pts)
+    spfh = np.zeros((n_pts, 3 * bins), dtype=np.float64)
+    neighbors_list = tree.query_ball_point(pts, r=radius_mm)
+
+    for i, nbrs in enumerate(neighbors_list):
+        if len(nbrs) < 2:
+            continue
+        p1 = pts[i]
+        n1 = normals[i]
+        u = n1
+        nbr_arr = np.asarray([j for j in nbrs if j != i], dtype=np.int64)
+        if len(nbr_arr) == 0:
+            continue
+        diffs = pts[nbr_arr] - p1
+        dists = np.linalg.norm(diffs, axis=1)
+        valid = dists > 1e-6
+        if not np.any(valid):
+            continue
+        nbr_arr = nbr_arr[valid]
+        diffs = diffs[valid]
+        dists = dists[valid]
+        dir_vec = diffs / dists[:, None]
+
+        v = np.cross(u, dir_vec)
+        v_norm = np.linalg.norm(v, axis=1, keepdims=True)
+        good_v = v_norm[:, 0] > 1e-6
+        v[good_v] /= v_norm[good_v]
+        w = np.cross(u, v)
+
+        n2 = normals[nbr_arr]
+        alpha = np.clip(np.sum(v * n2, axis=1), -1.0, 1.0)
+        phi = np.clip(np.sum(u * dir_vec, axis=1), -1.0, 1.0)
+        theta = np.arctan2(np.sum(w * n2, axis=1), np.sum(u * n2, axis=1))
+
+        b_a = np.clip(((alpha + 1.0) * 0.5 * bins).astype(int), 0, bins - 1)
+        b_p = np.clip(((phi + 1.0) * 0.5 * bins).astype(int), 0, bins - 1)
+        b_t = np.clip(((theta + math.pi) / (2.0 * math.pi) * bins).astype(int), 0, bins - 1)
+        np.add.at(spfh[i], b_a, 1.0)
+        np.add.at(spfh[i], bins + b_p, 1.0)
+        np.add.at(spfh[i], 2 * bins + b_t, 1.0)
+        spfh[i] /= float(len(nbr_arr))
+
+    fpfh = spfh.copy()
+    for i, nbrs in enumerate(neighbors_list):
+        nbr_arr = [j for j in nbrs if j != i]
+        if not nbr_arr:
+            continue
+        d_inv = 1.0 / np.maximum(np.linalg.norm(pts[nbr_arr] - pts[i], axis=1), 1e-3)
+        fpfh[i] += np.sum(spfh[nbr_arr] * d_inv[:, None], axis=0) / float(np.sum(d_inv))
+    norms = np.linalg.norm(fpfh, axis=1, keepdims=True)
+    return fpfh / np.maximum(norms, 1e-9)
+
+
+def global_fpfh_plus_gicp_align(
+    source_pts: np.ndarray,
+    target_pts: np.ndarray,
+    *,
+    voxel_size_mm: float = 2.5,
+    max_icp_iters: int = 18,
+) -> tuple[np.ndarray, np.ndarray, float, float, dict[str, Any]]:
+    """Global FPFH RANSAC coarse alignment followed by weighted Point-to-Plane GICP refinement (B-06)."""
+    src_full = np.asarray(source_pts, dtype=np.float64)
+    tgt_full = np.asarray(target_pts, dtype=np.float64)
+    if len(src_full) < 10 or len(tgt_full) < 10:
+        return src_full.astype(np.float32), np.eye(4), float("inf"), float("inf"), {"status": "INSUFFICIENT_POINTS"}
+
+    tgt_tree_full = scipy.spatial.cKDTree(tgt_full)
+    d0, _ = tgt_tree_full.query(src_full, k=1)
+    rms_before = float(np.sqrt(np.mean(d0 ** 2)))
+
+    # 1. Voxel downsample for global FPFH feature matching
+    def _voxel_ds(p: np.ndarray) -> np.ndarray:
+        step = max(float(voxel_size_mm), 0.5)
+        q = np.floor(p / step).astype(np.int64)
+        _, idx = np.unique(q, axis=0, return_index=True)
+        out = p[idx]
+        if len(out) > 220:
+            stride = max(1, len(out) // 220)
+            out = out[::stride][:220]
+        return out
+
+    s_ds = _voxel_ds(src_full)
+    t_ds = _voxel_ds(tgt_full)
+    s_n = estimate_consistent_normals(s_ds, k=min(10, max(3, len(s_ds) - 1)))
+    t_n = estimate_consistent_normals(t_ds, k=min(10, max(3, len(t_ds) - 1)))
+
+    rad = max(voxel_size_mm * 3.0, float(np.linalg.norm(t_ds.max(axis=0) - t_ds.min(axis=0))) * 0.2)
+    f_src = _compute_fpfh_descriptors(s_ds, s_n, radius_mm=rad)
+    f_tgt = _compute_fpfh_descriptors(t_ds, t_n, radius_mm=rad)
+
+    f_tree = scipy.spatial.cKDTree(f_tgt)
+    _, corr_idx = f_tree.query(f_src, k=1)
+    t_ds_tree = scipy.spatial.cKDTree(t_ds)
+
+    # Coarse RANSAC triplet Kabsch alignment using top FPFH correspondences
+    best_r = np.eye(3, dtype=np.float64)
+    best_t = t_ds.mean(axis=0) - s_ds.mean(axis=0)
+    d_coarse0, _ = t_ds_tree.query(s_ds + best_t, k=1)
+    best_err = float(np.median(d_coarse0))
+
+    rng = np.random.default_rng(42)
+    if len(s_ds) >= 6:
+        for _ in range(180):
+            pick = rng.choice(len(s_ds), size=3, replace=False)
+            p = s_ds[pick]
+            q = t_ds[corr_idx[pick]]
+            pc = p - p.mean(axis=0)
+            qc = q - q.mean(axis=0)
+            u, _, vt = np.linalg.svd(pc.T @ qc)
+            r_cand = vt.T @ u.T
+            if np.linalg.det(r_cand) < 0:
+                vt[-1, :] *= -1.0
+                r_cand = vt.T @ u.T
+            t_cand = q.mean(axis=0) - r_cand @ p.mean(axis=0)
+            cand_s = (r_cand @ s_ds.T).T + t_cand
+            dc, _ = t_ds_tree.query(cand_s, k=1)
+            med_e = float(np.mean(np.minimum(dc, voxel_size_mm * 3.0)))
+            if med_e < best_err:
+                best_err = med_e
+                best_r = r_cand
+                best_t = t_cand
+
+    se3 = np.eye(4, dtype=np.float64)
+    se3[:3, :3] = best_r
+    se3[:3, 3] = best_t
+
+    # 2. Point-to-Plane Gauss-Newton GICP fine refinement
+    t_n_full = estimate_consistent_normals(tgt_full, k=min(12, max(3, len(tgt_full) - 1)))
+    cur_full = (best_r @ src_full.T).T + best_t
+    step_s = max(1, len(cur_full) // 500)
+    for _ in range(max_icp_iters):
+        p_sub = cur_full[::step_s]
+        dists, nn = tgt_tree_full.query(p_sub, k=1)
+        thresh = max(float(np.median(dists)) * 2.5, 1.5)
+        keep = dists <= thresh
+        if int(np.sum(keep)) < 8:
+            break
+        p_k = p_sub[keep]
+        q_k = tgt_full[nn[keep]]
+        n_k = t_n_full[nn[keep]]
+        res = np.sum((p_k - q_k) * n_k, axis=1)
+        # Linearized SE(3) Jacobian: [(p x n)^T, n^T] * [omega; v] = -res
+        cross_pn = np.cross(p_k, n_k)
+        J = np.hstack([cross_pn, n_k])
+        delta, *_ = np.linalg.lstsq(J.T @ J + 1e-4 * np.eye(6), -(J.T @ res), rcond=None)
+        omega, d_trans = delta[:3], delta[3:]
+        ang = float(np.linalg.norm(omega))
+        if ang > 1e-12:
+            axis = omega / ang
+            K = np.array([[0.0, -axis[2], axis[1]], [axis[2], 0.0, -axis[0]], [-axis[1], axis[0], 0.0]])
+            d_r = np.eye(3) + math.sin(ang) * K + (1.0 - math.cos(ang)) * (K @ K)
+        else:
+            d_r = np.eye(3)
+        delta_se3 = np.eye(4, dtype=np.float64)
+        delta_se3[:3, :3] = d_r
+        delta_se3[:3, 3] = d_trans
+        se3 = delta_se3 @ se3
+        cur_full = (d_r @ cur_full.T).T + d_trans
+        if float(np.linalg.norm(delta)) < 1e-4:
+            break
+
+    d1, _ = tgt_tree_full.query(cur_full, k=1)
+    rms_after = float(np.sqrt(np.mean(d1 ** 2)))
+    return cur_full.astype(np.float32), se3, rms_before, rms_after, {
+        "algorithm": "FPFH_RANSAC_PLUS_POINT_TO_PLANE_GICP",
+        "fpfh_keypoints": int(len(s_ds)),
+        "rms_before_mm": rms_before,
+        "rms_after_mm": rms_after,
+    }
 
 
 class ParetoCleaningBackend:

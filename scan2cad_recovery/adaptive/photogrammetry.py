@@ -241,6 +241,245 @@ class PhotogrammetryEngine:
 
         return True, r_mat, tvec, mean_error
 
+    def reconstruct_unposed_multiview(
+        self,
+        images_bgr: list[np.ndarray],
+        k_matrix: np.ndarray,
+        dist_coeffs: np.ndarray | None = None,
+        min_inliers: int = 12,
+    ) -> PhotogrammetryResult:
+        """Automatic SfM (E-matrix pose recovery + PnP chaining + scipy Bundle Adjustment) on unposed images (F-047, A-08..A-11)."""
+        cv2 = _require_cv2()
+        import scipy.optimize
+
+        if len(images_bgr) < 2:
+            return PhotogrammetryResult(
+                points_3d=np.zeros((0, 3), dtype=np.float32),
+                status="FAILED",
+                diagnostics={"reason": "AT_LEAST_TWO_IMAGES_REQUIRED"},
+            )
+        k_mat = np.asarray(k_matrix, dtype=np.float64)
+        dist = np.zeros(5, dtype=np.float64) if dist_coeffs is None else np.asarray(dist_coeffs, dtype=np.float64)
+        if not (k_mat.shape == (3, 3) and np.isfinite(k_mat).all() and k_mat[0, 0] > 0 and k_mat[1, 1] > 0):
+            return PhotogrammetryResult(points_3d=np.zeros((0, 3), dtype=np.float32), status="FAILED", diagnostics={"reason": "INVALID_K_MATRIX"})
+
+        # 1. Extract keypoints & descriptors for all views
+        feats = [self.extract_features(img) for img in images_bgr]
+        n_views = len(images_bgr)
+
+        # 2. Find best initial view pair with sufficient Essential matrix inliers
+        best_pair: tuple[int, int] | None = None
+        best_score = -1
+        best_init: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[Any]] | None = None
+        for i in range(n_views):
+            for j in range(i + 1, n_views):
+                matches = self.match_features(feats[i][1], feats[j][1])
+                if len(matches) < max(8, min_inliers):
+                    continue
+                pts1 = np.array([feats[i][0][m.queryIdx].pt for m in matches], dtype=np.float64)
+                pts2 = np.array([feats[j][0][m.trainIdx].pt for m in matches], dtype=np.float64)
+                u1 = cv2.undistortPoints(pts1.reshape(-1, 1, 2), k_mat, dist, P=k_mat).reshape(-1, 2)
+                u2 = cv2.undistortPoints(pts2.reshape(-1, 1, 2), k_mat, dist, P=k_mat).reshape(-1, 2)
+                e_mat, mask_e = cv2.findEssentialMat(u1, u2, k_mat, method=cv2.RANSAC, prob=0.999, threshold=2.0)
+                if e_mat is None or mask_e is None:
+                    continue
+                n_in, r_rel, t_rel, pose_mask = cv2.recoverPose(e_mat, u1, u2, k_mat, mask=mask_e)
+                if int(n_in) >= min_inliers and int(n_in) > best_score:
+                    best_score = int(n_in)
+                    best_pair = (i, j)
+                    best_init = (r_rel, t_rel, u1, u2, [m for k, m in enumerate(matches) if int(pose_mask.ravel()[k]) > 0])
+
+        if best_pair is None or best_init is None:
+            return PhotogrammetryResult(
+                points_3d=np.zeros((0, 3), dtype=np.float32),
+                status="FAILED",
+                diagnostics={"reason": "SFM_NO_VALID_INITIAL_PAIR"},
+            )
+
+        i0, i1 = best_pair
+        r_rel, t_rel, _u1_all, _u2_all, inlier_matches = best_init
+        # Set camera i0 as reference world gauge (R=I, t=0), camera i1 at recovered pose
+        cam_poses: dict[int, tuple[np.ndarray, np.ndarray]] = {
+            i0: (np.eye(3, dtype=np.float64), np.zeros((3, 1), dtype=np.float64)),
+            i1: (np.asarray(r_rel, dtype=np.float64), np.asarray(t_rel, dtype=np.float64).reshape(3, 1)),
+        }
+
+        # Triangulate initial landmarks & track keypoint -> landmark_id map: {(view_idx, kp_idx): pt_id}
+        p0 = k_mat @ np.hstack(cam_poses[i0])
+        p1 = k_mat @ np.hstack(cam_poses[i1])
+        pts_i0 = np.array([feats[i0][0][m.queryIdx].pt for m in inlier_matches], dtype=np.float64)
+        pts_i1 = np.array([feats[i1][0][m.trainIdx].pt for m in inlier_matches], dtype=np.float64)
+        ui0 = cv2.undistortPoints(pts_i0.reshape(-1, 1, 2), k_mat, dist, P=k_mat).reshape(-1, 2)
+        ui1 = cv2.undistortPoints(pts_i1.reshape(-1, 1, 2), k_mat, dist, P=k_mat).reshape(-1, 2)
+        hom4 = cv2.triangulatePoints(p0, p1, ui0.T, ui1.T)
+        valid_h = np.isfinite(hom4[3]) & (np.abs(hom4[3]) > 1e-6)
+        landmarks: list[np.ndarray] = []
+        kp_to_lm: dict[tuple[int, int], int] = {}
+        observations_ba: list[tuple[int, int, np.ndarray]] = []  # (view_idx, lm_id, uv_px)
+
+        for idx_m, m in enumerate(inlier_matches):
+            if not valid_h[idx_m]:
+                continue
+            xyz = (hom4[:3, idx_m] / hom4[3, idx_m]).astype(np.float64)
+            z0 = float((cam_poses[i0][0] @ xyz + cam_poses[i0][1].ravel())[2])
+            z1 = float((cam_poses[i1][0] @ xyz + cam_poses[i1][1].ravel())[2])
+            if z0 <= 0.1 or z1 <= 0.1 or float(np.linalg.norm(xyz)) > 1e4:
+                continue
+            lm_id = len(landmarks)
+            landmarks.append(xyz)
+            kp_to_lm[(i0, m.queryIdx)] = lm_id
+            kp_to_lm[(i1, m.trainIdx)] = lm_id
+            observations_ba.append((i0, lm_id, ui0[idx_m]))
+            observations_ba.append((i1, lm_id, ui1[idx_m]))
+
+        if len(landmarks) < 8:
+            return PhotogrammetryResult(points_3d=np.zeros((0, 3), dtype=np.float32), status="FAILED", diagnostics={"reason": "SFM_INSUFFICIENT_LANDMARKS"})
+
+        # 3. Incremental PnP + triangulation for all remaining views
+        unregistered = [v for v in range(n_views) if v not in cam_poses]
+        for v in unregistered:
+            pts3d_pnp: list[np.ndarray] = []
+            pts2d_pnp: list[np.ndarray] = []
+            kp_indices_v: list[int] = []
+            seen_lm_for_v: set[int] = set()
+            for reg_v in list(cam_poses.keys()):
+                ms = self.match_features(feats[reg_v][1], feats[v][1])
+                for m in ms:
+                    lm_id = kp_to_lm.get((reg_v, m.queryIdx))
+                    if lm_id is not None and lm_id not in seen_lm_for_v:
+                        uv_raw = np.array([feats[v][0][m.trainIdx].pt], dtype=np.float64)
+                        uv_u = cv2.undistortPoints(uv_raw.reshape(-1, 1, 2), k_mat, dist, P=k_mat).reshape(2)
+                        pts3d_pnp.append(landmarks[lm_id])
+                        pts2d_pnp.append(uv_u)
+                        kp_indices_v.append(m.trainIdx)
+                        seen_lm_for_v.add(lm_id)
+            if len(pts3d_pnp) < 6:
+                continue
+            ok_pnp, r_v, t_v, err_v = self.estimate_camera_pose_pnp(
+                np.array(pts3d_pnp, dtype=np.float64),
+                np.array(pts2d_pnp, dtype=np.float64),
+                k_mat,
+                np.zeros(5, dtype=np.float64),
+            )
+            if not ok_pnp or err_v > 6.0:
+                continue
+            cam_poses[v] = (r_v, t_v.reshape(3, 1))
+            for k_idx, uv_pt, p3_ref in zip(kp_indices_v, pts2d_pnp, pts3d_pnp):
+                lm_id = kp_to_lm.get((v, k_idx))
+                if lm_id is None:
+                    dists_lm = np.linalg.norm(np.array(landmarks) - p3_ref, axis=1)
+                    lm_id = int(np.argmin(dists_lm))
+                    kp_to_lm[(v, k_idx)] = lm_id
+                observations_ba.append((v, lm_id, uv_pt))
+
+        # 4. Joint scipy Bundle Adjustment over non-anchor cameras + 3D landmarks (F-047)
+        ordered_views = sorted(cam_poses.keys())
+        free_views = [v for v in ordered_views if v != i0]
+        v_to_slot = {v: idx for idx, v in enumerate(free_views)}
+        n_free = len(free_views)
+        n_pts = len(landmarks)
+
+        cam_params0 = np.zeros((n_free, 6), dtype=np.float64)
+        for v, slot in v_to_slot.items():
+            rv, _ = cv2.Rodrigues(cam_poses[v][0])
+            cam_params0[slot, :3] = rv.ravel()
+            cam_params0[slot, 3:] = cam_poses[v][1].ravel()
+        pts0 = np.array(landmarks, dtype=np.float64)
+        x0 = np.concatenate([cam_params0.ravel(), pts0.ravel()])
+
+        obs_v = np.array([v for v, _, _ in observations_ba], dtype=np.int32)
+        obs_l = np.array([l for _, l, _ in observations_ba], dtype=np.int32)
+        obs_uv = np.array([uv for _, _, uv in observations_ba], dtype=np.float64)
+        fx, fy, cx, cy = k_mat[0, 0], k_mat[1, 1], k_mat[0, 2], k_mat[1, 2]
+        r_anchor, t_anchor = cam_poses[i0][0], cam_poses[i0][1].ravel()
+
+        def _rodrigues_batch(rvecs: np.ndarray) -> np.ndarray:
+            theta = np.linalg.norm(rvecs, axis=1, keepdims=True)
+            small = theta[:, 0] < 1e-8
+            k_vec = np.divide(rvecs, np.where(theta < 1e-12, 1.0, theta))
+            kx, ky, kz = k_vec[:, 0], k_vec[:, 1], k_vec[:, 2]
+            zero = np.zeros_like(kx)
+            K = np.stack([
+                np.stack([zero, -kz, ky], axis=1),
+                np.stack([kz, zero, -kx], axis=1),
+                np.stack([-ky, kx, zero], axis=1),
+            ], axis=1)
+            cos_t = np.cos(theta)[:, :, None]
+            sin_t = np.sin(theta)[:, :, None]
+            eye = np.broadcast_to(np.eye(3, dtype=np.float64), (len(rvecs), 3, 3))
+            R = eye + sin_t * K + (1.0 - cos_t) * (K @ K)
+            if np.any(small):
+                R[small] = eye[small]
+            return R
+
+        def _ba_residuals(vec: np.ndarray) -> np.ndarray:
+            cp = vec[: n_free * 6].reshape(n_free, 6) if n_free > 0 else np.zeros((0, 6))
+            p3 = vec[n_free * 6 :].reshape(n_pts, 3)
+            r_all = {i0: r_anchor}
+            t_all = {i0: t_anchor}
+            if n_free > 0:
+                r_mats = _rodrigues_batch(cp[:, :3])
+                for v, sl in v_to_slot.items():
+                    r_all[v] = r_mats[sl]
+                    t_all[v] = cp[sl, 3:]
+            res = np.empty((len(obs_uv), 2), dtype=np.float64)
+            for v in ordered_views:
+                mask = obs_v == v
+                if not np.any(mask):
+                    continue
+                xyz_v = p3[obs_l[mask]]
+                cam_xyz = (r_all[v] @ xyz_v.T).T + t_all[v]
+                zc = np.where(np.abs(cam_xyz[:, 2]) > 1e-4, cam_xyz[:, 2], 1e-4)
+                u_p = fx * (cam_xyz[:, 0] / zc) + cx
+                v_p = fy * (cam_xyz[:, 1] / zc) + cy
+                res[mask, 0] = u_p - obs_uv[mask, 0]
+                res[mask, 1] = v_p - obs_uv[mask, 1]
+            return res.ravel()
+
+        err_before = float(np.sqrt(np.mean(_ba_residuals(x0) ** 2)))
+        opt = scipy.optimize.least_squares(_ba_residuals, x0, method="trf", loss="huber", f_scale=2.0, max_nfev=60)
+        err_after = float(np.sqrt(np.mean(opt.fun ** 2)))
+
+        cp_opt = opt.x[: n_free * 6].reshape(n_free, 6) if n_free > 0 else np.zeros((0, 6))
+        pts_opt = opt.x[n_free * 6 :].reshape(n_pts, 3).astype(np.float32)
+
+        recovered_cams: list[CameraParameters] = []
+        h_img, w_img = images_bgr[0].shape[:2]
+        for v in ordered_views:
+            if v == i0:
+                rm, tv = r_anchor, t_anchor.reshape(3, 1)
+            else:
+                sl = v_to_slot[v]
+                rm, _ = cv2.Rodrigues(cp_opt[sl, :3])
+                tv = cp_opt[sl, 3:].reshape(3, 1)
+            recovered_cams.append(
+                CameraParameters(
+                    k_matrix=k_mat,
+                    dist_coeffs=dist,
+                    r_mat=rm,
+                    t_vec=tv,
+                    image_size=(w_img, h_img),
+                    units="mm",
+                    frame_id="sfm_up_to_scale",
+                )
+            )
+
+        return PhotogrammetryResult(
+            points_3d=pts_opt,
+            confidence=np.full(len(pts_opt), float(np.clip(1.0 - err_after / 5.0, 0.2, 0.95)), dtype=np.float32),
+            camera_poses=recovered_cams,
+            status="SUCCESS" if err_after < 5.0 else "PARTIAL",
+            diagnostics={
+                "algorithm": "AUTO_SFM_PNP_SCIPY_BA",
+                "bundle_adjusted": True,
+                "recovered_camera_count": len(recovered_cams),
+                "landmark_count": len(pts_opt),
+                "reprojection_error_before_px": err_before,
+                "reprojection_error_after_px": err_after,
+                "scale_status": "UP_TO_SCALE",
+            },
+        )
+
     def triangulate_stereo_views(
         self,
         img1: np.ndarray,

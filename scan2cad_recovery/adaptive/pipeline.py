@@ -211,6 +211,7 @@ class AdaptiveReconstructionPipeline:
         project_revision: int = 1,
         sensor_calibration_id: str | None = None,
         extra_scan_clouds: list[np.ndarray] | None = None,
+        quest_observations: list[np.ndarray] | None = None,
         existing_candidates: list[Candidate] | None = None,
         on_step_checkpoint: Callable[[int, str, list[Candidate], EvidenceMap], None] | None = None,
     ) -> AdaptivePipelineResult:
@@ -323,6 +324,25 @@ class AdaptiveReconstructionPipeline:
                     ))
             evidence_map.refresh_region_metrics()
             action_trace.append(f"INGEST_{len(extra_scan_clouds)}_EXTRA_SCANS")
+
+        if quest_observations:
+            for q_idx, q_cloud in enumerate(quest_observations):
+                q_pts = np.asarray(q_cloud, dtype=np.float32)
+                if q_pts.ndim == 2 and q_pts.shape[1] == 3 and len(q_pts) >= 5 and np.isfinite(q_pts).all():
+                    qh = sha256_of_array(q_pts)
+                    # F-055: Quest review-only artifacts remain strictly IMAGE_CONSTRAINED unless calibrated
+                    evidence_map.add_observation(Observation(
+                        id=f"quest_review_{qh[:12]}_{q_idx}",
+                        asset_hash=qh,
+                        source_kind="QUEST_STEREO",
+                        sensor_calibration_id=None,
+                        frame_id="object_local_mm",
+                        transform_revision=project_revision,
+                        samples=q_pts,
+                        evidence_kind=EvidenceKind.IMAGE_CONSTRAINED,
+                        metadata={"review_only": True},
+                    ), carve_free_space=False)
+            action_trace.append(f"INGEST_{len(quest_observations)}_QUEST_REVIEW_CLOUDS")
 
         if existing_candidates:
             for seed in existing_candidates:
@@ -456,8 +476,9 @@ class AdaptiveReconstructionPipeline:
                 )
                 continue
 
-            # F-031: Explicit RETRY_REGISTER rigid ICP alignment between measured observations
+            # F-031 & B-06: Global FPFH + Point-to-Plane GICP rigid registration across measured scans
             if selected_action == ActionKind.RETRY_REGISTER.value:
+                from .backends.cleaning_backends import global_fpfh_plus_gicp_align
                 measured_clouds = [
                     o.samples for o in evidence_map.observations.values()
                     if o.evidence_kind in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED) and len(o.samples) >= 10
@@ -466,14 +487,20 @@ class AdaptiveReconstructionPipeline:
                 rms_b = float("inf")
                 rms_a = float("inf")
                 if len(measured_clouds) >= 2:
-                    aligned, rms_b, rms_a = _icp_align_clouds(measured_clouds[1], measured_clouds[0])
+                    aligned, _se3, rms_b, rms_a, _reg_diag = global_fpfh_plus_gicp_align(
+                        measured_clouds[1], measured_clouds[0]
+                    )
+                    if not (math.isfinite(rms_a) and rms_a <= rms_b):
+                        aligned_fallback, fb_b, fb_a = _icp_align_clouds(measured_clouds[1], measured_clouds[0])
+                        if math.isfinite(fb_a) and fb_a < rms_a:
+                            aligned, rms_b, rms_a = aligned_fallback, fb_b, fb_a
                     if math.isfinite(rms_a) and rms_a <= rms_b + 0.05:
                         reg_hash = sha256_of_array(aligned)
                         evidence_map.add_observation(Observation(
-                            id=f"icp_reg_{reg_hash[:12]}",
+                            id=f"gicp_reg_{reg_hash[:12]}",
                             asset_hash=reg_hash,
-                            source_kind="ICP_REGISTERED",
-                            sensor_calibration_id=sensor_calibration_id or "icp_verified_pair",
+                            source_kind="FPFH_GICP_REGISTERED",
+                            sensor_calibration_id=sensor_calibration_id or "gicp_verified_pair",
                             frame_id="object_local_mm",
                             transform_revision=project_revision,
                             samples=aligned,

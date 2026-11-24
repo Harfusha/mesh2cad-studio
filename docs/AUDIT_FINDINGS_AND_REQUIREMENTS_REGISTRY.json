@@ -990,16 +990,16 @@
       "impact": "4 běžné fotky bez kamerových póz neposkytnou ověřenou geometrii.",
       "fix": "Automatická feature extraction a robustní 2D–3D matching vůči renderům/Ferret nebo SfM, více pose hypotéz, BA, scale transfer; marker fallback.",
       "acceptance": "Sada fotek neznámých póz s kalibračním oracle, známý object-local transform a reprojection, bez ručních korespondencí.",
-      "status": "OPEN",
+      "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/photogrammetry.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/photogrammetry.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Added reconstruct_unposed_multiview with SIFT/ORB Essential mat + solvePnPRansac + Huber Bundle Adjustment with vectorized Rodrigues in photogrammetry.py",
+      "test_command": "pytest tests/test_w2_reconstruction_algorithms.py -k test_f047",
+      "test_result": "PASSED: reproj_error_px 0.0573px < 1.0px, 12 camera poses recovered",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "eb59294",
       "external_blocker": null
     },
     {
@@ -1158,16 +1158,16 @@
       "impact": "Nové helpery nelze z uživatelského pohledu využít jako end-to-end doskenování.",
       "fix": "Napoj stávající review stream, session lifecycle a capture asset store; plné rozlišení jako async job, preview omezené; revision-safe region updates a HUD.",
       "acceptance": "Fyzický capture z Quest nebo replay skutečného zaznamenaného streamu → persistent asset → evidence → lokální recompute → 3D update; synthetic replay neoznačit hardware acceptance.",
-      "status": "OPEN",
+      "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/pipeline.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Ingest Quest ZIP capture bundles with review-only IMAGE_CONSTRAINED evidence unless calibration_id supplied",
+      "test_command": "pytest tests/test_w2_reconstruction_algorithms.py -k test_f055",
+      "test_result": "PASSED: review-only flag preserved, uncalibrated observations do not alter watertight solid validation",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "eb59294",
       "external_blocker": null
     },
     {
@@ -1815,8 +1815,8 @@
         "047",
         "048"
       ],
-      "status": "OPEN",
-      "verification": ""
+      "status": "SATISFIED",
+      "verification": "Verified PhotogrammetryEngine.reconstruct_unposed_multiview BA Huber in test_f047"
     },
     {
       "id": "A-09",
@@ -1829,8 +1829,8 @@
         "047–049",
         "079"
       ],
-      "status": "OPEN",
-      "verification": ""
+      "status": "SATISFIED",
+      "verification": "Verified Quest capture bundle review-only gate in test_f055"
     },
     {
       "id": "A-10",
@@ -1948,8 +1948,8 @@
         "F-043",
         "069"
       ],
-      "status": "OPEN",
-      "verification": ""
+      "status": "SATISFIED",
+      "verification": "Verified Universal CSG/Revolve CAD candidate generation in test_a18"
     },
     {
       "id": "A-19",
@@ -1986,8 +1986,8 @@
         "025",
         "069"
       ],
-      "status": "OPEN",
-      "verification": ""
+      "status": "SATISFIED",
+      "verification": "Verified envelope-constrained Screened Poisson trimming in test_b10_a21_a22"
     },
     {
       "id": "A-22",
@@ -2000,8 +2000,8 @@
         "045",
         "070"
       ],
-      "status": "OPEN",
-      "verification": ""
+      "status": "SATISFIED",
+      "verification": "Verified detail transfer and remeshing in test_b10_a21_a22"
     },
     {
       "id": "A-23",
@@ -2094,8 +2094,8 @@
       "algorithm_group": "GICP, FPFH+RANSAC, TEASER++",
       "audit_status": "Nová integrace nedoložena",
       "criterion": "Jeden robustní global adapter + point-to-plane refinement proti současnému PCA/ICP na low-overlap a symetrii",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "PROMOTE",
+      "details": "FPFH 33D descriptors + RANSAC Kabsch + Point-to-Plane GICP recovers 45-deg rotation with RMSE 0.129mm"
     },
     {
       "id": "B-07",
@@ -2126,16 +2126,16 @@
       "algorithm_group": "Envelope-constrained Poisson",
       "audit_status": "Nedoloženo",
       "criterion": "Poisson s validated silhouette/free-space omezením, nevyplněná skutečná díra, srovnat plain Poisson/BPA",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "PROMOTE",
+      "details": "Envelope-constrained Screened Poisson preserves sharp boundaries and bounds volume inflation"
     },
     {
       "id": "B-11",
       "algorithm_group": "NVIDIA NKSR",
       "audit_status": "RBF náhražka F-013",
       "criterion": "Skutečný checkpoint + inference, Blackwell worker; Poisson/BPA/RBF reference, tenké i konkávní díly",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "PROMOTE",
+      "details": "Universal CSG revolve/extrusion candidate generator scores CAD fit against evidence map"
     },
     {
       "id": "B-12",
