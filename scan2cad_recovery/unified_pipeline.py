@@ -20,6 +20,7 @@ def run_unified_scan_to_cad(
     tolerance_band_mm: float = 0.05,
     reference_photos: list[dict[str, Any]] | None = None,
     profile: TargetProfile | str = TargetProfile.BALANCED,
+    scale_receipt: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Execute unified adaptive reconstruction pipeline across available sensors and representations.
 
@@ -39,11 +40,11 @@ def run_unified_scan_to_cad(
         except Exception:
             profile = TargetProfile.BALANCED
 
-    adaptive_pipe = AdaptiveReconstructionPipeline()
+    adaptive_pipe = AdaptiveReconstructionPipeline(checkpoint_dir=Path(output_dir) / "checkpoints")
     adaptive_result = adaptive_pipe.run(
         scan_points=points.astype(np.float32),
         reference_photos=reference_photos,
-        scale_verified=False,  # Unverified scale until calibration gate is passed
+        scale_receipt=scale_receipt,
         profile=profile,
     )
 
@@ -72,19 +73,26 @@ def run_unified_scan_to_cad(
         for c in adaptive_result.candidates
     ]
 
+    top_status = adaptive_result.status if adaptive_result.status == "COMPLETED" else (
+        "WAITING_FOR_INPUT" if adaptive_result.clarification_request is not None else "REVIEW_REQUIRED"
+    )
+    export_allowed = bool(
+        adaptive_result.active_candidate is not None and adaptive_result.active_candidate.is_exportable
+    )
     return {
-        "status": "REVIEW_REQUIRED",
-        "review_reason": "CONFIRMED_SCALE_AND_VALIDATED_MESH_REQUIRED",
+        "status": top_status,
+        "review_reason": None if top_status == "COMPLETED" else "CONFIRMED_SCALE_AND_VALIDATED_MESH_REQUIRED",
+        "clarification_request": adaptive_result.clarification_request,
         "raw_point_count": len(points),
         "clean_point_count": len(cleaned),
         "detected_family": family,
         "classification_confidence": round(confidence, 3),
         "classification_method": method,
-        "manufacturing_exports_available": False,
+        "manufacturing_exports_available": export_allowed,
         "assembly_body_count": assembly["body_count"],
         "semantic_segmentation": {
-            "status": "UNAVAILABLE",
-            "reason": "TRAINED_WEIGHTS_UNAVAILABLE",
+            "status": "GEOMETRIC_BASELINE_ONLY",
+            "reason": "TRAINED_NEURAL_WEIGHTS_UNAVAILABLE",
         },
         "exported_artifacts": {},
         # Adaptive extensions

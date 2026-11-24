@@ -19,11 +19,20 @@ class VoxelState(int):
     UNKNOWN = 0
     KNOWN_FREE_SPACE = 1
     OBSERVED_SURFACE = 2
+    PRIOR_HYPOTHESIS = 3
+    CONFLICT = 4
+
+
+_MEASURED_KINDS = frozenset({
+    EvidenceKind.RAW_MEASURED,
+    EvidenceKind.REGISTERED_MEASURED,
+    EvidenceKind.MULTIVIEW_TRIANGULATED,
+})
 
 
 @dataclass
 class EvidenceVoxel:
-    """Micro-volume element holding fused multi-sensory evidence."""
+    """Micro-volume element holding separated measured, prior, and free-space evidence."""
     coord: tuple[int, int, int]
     state: int = VoxelState.UNKNOWN
     point_count: int = 0
@@ -31,27 +40,48 @@ class EvidenceVoxel:
     mean_position: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float32))
     mean_normal: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float32))
     variance: float = 0.0
+    welford_m2: float = 0.0
+    sensor_variance: float = 0.0
     observation_ids: set[str] = field(default_factory=set)
+    independent_groups: set[str] = field(default_factory=set)
+    carved_by_obs_ids: set[str] = field(default_factory=set)
     region_id: str | None = None
+    evidence_kinds: set[EvidenceKind] = field(default_factory=set)
+    is_measured: bool = False
+    is_prior: bool = False
+    conflict_count: int = 0
+    prior_point_count: int = 0
+    prior_confidence: float = 0.0
+    prior_mean_position: np.ndarray = field(default_factory=lambda: np.zeros(3, dtype=np.float32))
+    source_observation_ids: dict[str, str] = field(default_factory=dict)  # {obs_id: evidence_kind}
 
 
 class EvidenceMap:
     """Unified multi-modal spatial evidence map conforming to spec §3 A-01, A-02."""
 
-    def __init__(self, voxel_size_mm: float = 2.0, max_voxels: int = 250_000) -> None:
-        self.voxel_size_mm = float(voxel_size_mm)
+    def __init__(self, voxel_size_mm: float = 2.0, max_voxels: int = 250_000, max_coord_mm: float = 1e6) -> None:
+        vs = float(voxel_size_mm)
+        if not math.isfinite(vs) or vs <= 0.0:
+            raise ValueError(f"INVALID_VOXEL_SIZE_MM: {voxel_size_mm!r}")
+        if int(max_voxels) < 1:
+            raise ValueError(f"INVALID_MAX_VOXELS: {max_voxels!r}")
+        self.voxel_size_mm = vs
         self.inv_voxel_size = 1.0 / self.voxel_size_mm
-        self.max_voxels = max_voxels
-        
+        self.max_voxels = int(max_voxels)
+        self.max_coord_mm = float(max_coord_mm)
+        self.revision: int = 0
+        self.dropped_new_voxels: int = 0
+        self.conflicts: list[dict[str, Any]] = []
+
         # Spatial storage: map from (ix, iy, iz) -> EvidenceVoxel
         self.voxels: dict[tuple[int, int, int], EvidenceVoxel] = {}
-        
+
         # Observations registry
         self.observations: dict[str, Observation] = {}
-        
+
         # Regions registry
         self.regions: dict[str, Region] = {}
-        
+
         # Invalidation dependency graph:
         # observation_id -> set[region_id]
         self.obs_to_regions: dict[str, set[str]] = {}
@@ -66,81 +96,196 @@ class EvidenceMap:
         """Incorporate a new sensory observation into the evidence map.
         
         Returns the set of region IDs affected by this observation.
+        Raises ValueError if obs.id already registered with a different asset_hash.
         """
+        # F-009 / F-036: Duplicate / idempotent check BEFORE validation or mutation
+        existing = self.observations.get(obs.id)
+        if existing is not None:
+            if existing.asset_hash != obs.asset_hash:
+                raise ValueError(
+                    f"Observation id={obs.id!r} already registered with asset_hash="
+                    f"{existing.asset_hash!r}, rejecting re-ingest with {obs.asset_hash!r}"
+                )
+            # Idempotent: same id + same hash -> no metric/confidence change
+            return set(self.obs_to_regions.get(obs.id, set()))
+
+        raw_samples = np.asarray(obs.samples, dtype=np.float32)
+        if raw_samples.size > 0:
+            if raw_samples.ndim != 2 or raw_samples.shape[1] != 3:
+                raise ValueError(f"INVALID_OBSERVATION_SHAPE: {raw_samples.shape}")
+            if not np.isfinite(raw_samples).all():
+                raise ValueError("NONFINITE_OBSERVATION_POINTS")
+            if float(np.max(np.abs(raw_samples))) > self.max_coord_mm:
+                raise ValueError(
+                    f"OBSERVATION_COORDINATES_OUT_OF_RANGE_MM (max={float(np.max(np.abs(raw_samples))):.1f})"
+                )
+
+        cam_pos = obs.metadata.get("camera_position") or obs.metadata.get("sensor_origin")
+        cam_arr: np.ndarray | None = None
+        if cam_pos is not None:
+            cam_arr = np.asarray(cam_pos, dtype=np.float32).reshape(-1)
+            if cam_arr.shape != (3,) or not np.isfinite(cam_arr).all():
+                raise ValueError("INVALID_SENSOR_CAMERA_POSITION")
+            if float(np.max(np.abs(cam_arr))) > self.max_coord_mm:
+                raise ValueError("SENSOR_CAMERA_POSITION_OUT_OF_RANGE_MM")
+
+        normals = obs.normals
+        if normals is not None:
+            norm_arr = np.asarray(normals, dtype=np.float32)
+            if raw_samples.size > 0 and norm_arr.shape != raw_samples.shape:
+                raise ValueError(f"INVALID_NORMALS_SHAPE: {norm_arr.shape}")
+            if not np.isfinite(norm_arr).all():
+                normals = None
+            else:
+                normals = norm_arr
+
+        # Validation succeeded: commit observation
         self.observations[obs.id] = obs
+        self.revision += 1
         affected_regions: set[str] = set()
-        
-        pts = np.asarray(obs.samples, dtype=np.float32)
+
+        pts = raw_samples
         if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) == 0:
             return affected_regions
-            
-        normals = obs.normals
-        if normals is not None and (normals.shape != pts.shape or not np.isfinite(normals).all()):
-            normals = None
 
         # Adaptive spatial LOD decimation for massive point clouds (A-24)
         orig_count = len(pts)
+        cov_arr: np.ndarray | None = None
+        fallback_cov: float = 0.0
+        if obs.covariance is not None:
+            raw_cov = np.asarray(obs.covariance, dtype=np.float64)
+            if raw_cov.ndim == 0:
+                fallback_cov = max(0.0, float(raw_cov)) if math.isfinite(float(raw_cov)) else 0.0
+            elif raw_cov.ndim == 1 and len(raw_cov) == orig_count:
+                cov_arr = np.where(np.isfinite(raw_cov) & (raw_cov >= 0.0), raw_cov, 0.0)
+            elif raw_cov.ndim == 2 and len(raw_cov) == orig_count:
+                row_mean = np.mean(raw_cov, axis=1)
+                cov_arr = np.where(np.isfinite(row_mean) & (row_mean >= 0.0), row_mean, 0.0)
+
         if orig_count > 250_000:
             pts, normals = self._decimate_cloud_adaptive_lod(pts, normals, max_points=200_000)
+            if cov_arr is not None and len(cov_arr) > 0:
+                fallback_cov = float(np.mean(cov_arr))
+                cov_arr = None
             obs.metadata["decimated_from"] = orig_count
             obs.metadata["lod_active"] = True
 
-        # 1. Integrate surface points into voxel grid
+        is_measured_obs = obs.evidence_kind in _MEASURED_KINDS
+        group_key = obs.correlation_group or obs.id
+
+        # 1. Integrate points into strictly separated measured / prior voxel layers
         vcoords = np.floor(pts * self.inv_voxel_size).astype(np.int32)
         for i in range(len(pts)):
-            if len(self.voxels) >= self.max_voxels:
-                break
             coord = (int(vcoords[i, 0]), int(vcoords[i, 1]), int(vcoords[i, 2]))
             voxel = self.voxels.get(coord)
             if voxel is None:
-                voxel = EvidenceVoxel(coord=coord, state=VoxelState.OBSERVED_SURFACE)
+                if len(self.voxels) >= self.max_voxels:
+                    self.dropped_new_voxels += 1
+                    continue
+                initial_state = VoxelState.OBSERVED_SURFACE if is_measured_obs else VoxelState.PRIOR_HYPOTHESIS
+                voxel = EvidenceVoxel(coord=coord, state=initial_state)
                 self.voxels[coord] = voxel
-                
-            voxel.state = VoxelState.OBSERVED_SURFACE
+
+            voxel.evidence_kinds.add(obs.evidence_kind)
             voxel.observation_ids.add(obs.id)
-            voxel.point_count += 1
-            # Running average of position
-            weight = 1.0 / voxel.point_count
-            voxel.mean_position = voxel.mean_position * (1.0 - weight) + pts[i] * weight
-            if normals is not None:
-                norm_i = normals[i]
-                norm_len = float(np.linalg.norm(norm_i))
-                if norm_len > 1e-4:
-                    unit_norm = norm_i / norm_len
-                    voxel.mean_normal = voxel.mean_normal * (1.0 - weight) + unit_norm * weight
-            
-            # Confidence based on evidence kind and point count
-            base_conf = 1.0 if obs.evidence_kind in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED) else 0.7
-            voxel.confidence = min(1.0, voxel.confidence + base_conf * 0.1)
+            voxel.source_observation_ids[obs.id] = obs.evidence_kind.value
 
-        # 2. Carve free space if camera/sensor center is specified in observation metadata
-        cam_pos = obs.metadata.get("camera_position") or obs.metadata.get("sensor_origin")
-        if carve_free_space and cam_pos is not None:
-            self._carve_sensor_rays(np.asarray(cam_pos, dtype=np.float32), pts, obs.id)
+            if is_measured_obs:
+                if voxel.state == VoxelState.KNOWN_FREE_SPACE:
+                    voxel.conflict_count += 1
+                    voxel.observation_ids.add(f"CONFLICT:{obs.id}")
+                    self.conflicts.append({
+                        "coord": coord,
+                        "obs_id": obs.id,
+                        "reason": "MEASURED_SURFACE_IN_CARVED_FREE_SPACE",
+                    })
+                voxel.state = VoxelState.OBSERVED_SURFACE
+                voxel.is_measured = True
+                prev_n = voxel.point_count
+                voxel.point_count = prev_n + 1
+                delta = pts[i] - voxel.mean_position
+                voxel.mean_position = voxel.mean_position + delta / float(voxel.point_count)
+                if prev_n > 0:
+                    delta2 = pts[i] - voxel.mean_position
+                    voxel.welford_m2 += float(np.dot(delta, delta2))
+                pt_cov = float(cov_arr[i]) if cov_arr is not None else fallback_cov
+                voxel.sensor_variance += (pt_cov - voxel.sensor_variance) / float(voxel.point_count)
+                pos_var = (voxel.welford_m2 / float(voxel.point_count)) if prev_n > 0 else 0.0
+                voxel.variance = pos_var + voxel.sensor_variance
+                if normals is not None:
+                    norm_i = normals[i]
+                    norm_len = float(np.linalg.norm(norm_i))
+                    if norm_len > 1e-4:
+                        unit_norm = norm_i / norm_len
+                        w_n = 1.0 / float(voxel.point_count)
+                        voxel.mean_normal = voxel.mean_normal * (1.0 - w_n) + unit_norm * w_n
 
-        # 3. Determine which existing regions overlap with new observation
+                # Measured confidence bounded by unique independent correlation groups (never copy count!)
+                voxel.independent_groups.add(group_key)
+                n_indep = len(voxel.independent_groups)
+                base_weight = 0.85 if obs.evidence_kind == EvidenceKind.MULTIVIEW_TRIANGULATED else 1.0
+                var_penalty = 1.0 / (1.0 + 0.1 * max(0.0, voxel.variance))
+                voxel.confidence = min(1.0, (1.0 - (0.55 ** n_indep)) * base_weight * var_penalty)
+            else:
+                # Prior / Generative hypothesis NEVER promotes UNKNOWN -> OBSERVED_SURFACE
+                # and NEVER increases measured confidence or overwrites KNOWN_FREE_SPACE.
+                voxel.is_prior = True
+                if voxel.state == VoxelState.KNOWN_FREE_SPACE:
+                    voxel.conflict_count += 1
+                    voxel.observation_ids.add(f"CONFLICT:{obs.id}")
+                    self.conflicts.append({
+                        "coord": coord,
+                        "obs_id": obs.id,
+                        "reason": "PRIOR_HYPOTHESIS_IN_FREE_SPACE",
+                    })
+                elif voxel.state == VoxelState.UNKNOWN:
+                    voxel.state = VoxelState.PRIOR_HYPOTHESIS
+                voxel.prior_point_count += 1
+                w_p = 1.0 / float(voxel.prior_point_count)
+                voxel.prior_mean_position = voxel.prior_mean_position * (1.0 - w_p) + pts[i] * w_p
+                voxel.prior_confidence = min(0.75, voxel.prior_confidence + 0.05) if voxel.prior_confidence < 0.75 else voxel.prior_confidence
+
+        # 2. Carve free space ONLY with calibrated metric ray provenance (F-010)
+        should_carve = (
+            carve_free_space
+            and cam_arr is not None
+            and obs.evidence_kind in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED)
+            and bool(obs.sensor_calibration_id)
+        )
+        if should_carve and cam_arr is not None:
+            self._carve_sensor_rays(
+                cam_arr, pts, obs.id, calibration_id=obs.sensor_calibration_id
+            )
+
+        # 3. Determine which existing regions overlap with new observation (only measured/triangulated expand/dirty measured surfaces cleanly)
         min_p = pts.min(axis=0)
         max_p = pts.max(axis=0)
         obs_bounds = ((float(min_p[0]), float(min_p[1]), float(min_p[2])),
                       (float(max_p[0]), float(max_p[1]), float(max_p[2])))
-        
+
         for reg_id, region in self.regions.items():
             if self._boxes_intersect(region.bounds, obs_bounds):
                 affected_regions.add(reg_id)
                 self.dirty_regions.add(reg_id)
                 if obs.id not in region.evidence_ids:
                     region.evidence_ids.append(obs.id)
-                    
+
         # Track in dependency graph
         if obs.id not in self.obs_to_regions:
             self.obs_to_regions[obs.id] = set()
         self.obs_to_regions[obs.id].update(affected_regions)
-        
-        # If no regions exist yet, partition the map
+
+        # If no regions exist yet (and we have measured points), partition the map
         if not self.regions:
             self.partition_regions()
             affected_regions = set(self.regions.keys())
-            
+        elif is_measured_obs:
+            # Refresh affected regions or spawn regions for points outside old bounds (F-033)
+            if affected_regions:
+                self.refresh_region_metrics(affected_regions)
+            else:
+                self._expand_regions_for_points(pts, obs.id, affected_regions)
+
         return affected_regions
 
     def _decimate_cloud_adaptive_lod(
@@ -166,136 +311,223 @@ class EvidenceMap:
         sampled_normals = normals[unique_indices] if normals is not None else None
         return sampled_pts, sampled_normals
 
-    def _carve_sensor_rays(self, sensor_origin: np.ndarray, surface_pts: np.ndarray, obs_id: str) -> None:
-        """Ray-carve known free space between sensor origin and observed surface points."""
-        # Sample subset of rays to keep carving bounded and efficient
+    def _carve_sensor_rays(
+        self,
+        sensor_origin: np.ndarray,
+        surface_pts: np.ndarray,
+        obs_id: str,
+        calibration_id: str | None = None,
+    ) -> None:
+        """Ray-carve known free space without skipping voxels, recording conflicts & bounds (F-010, F-038, F-039)."""
         n_pts = len(surface_pts)
         step = max(1, n_pts // 500)
         sampled_pts = surface_pts[::step]
-        
+
         origin = sensor_origin.astype(np.float32)
+        ray_step = self.voxel_size_mm * 0.5
+        max_ray_steps = 2000
+
         for pt in sampled_pts:
             direction = pt - origin
             dist = float(np.linalg.norm(direction))
-            if dist < self.voxel_size_mm * 2.0:
+            if not math.isfinite(dist) or dist < self.voxel_size_mm * 2.0:
                 continue
-                
+
             unit_dir = direction / dist
-            # Step along the ray up to slightly before the surface (leaving a safety margin)
             max_t = dist - (self.voxel_size_mm * 1.5)
-            if max_t <= 0:
+            if max_t <= 0.0:
                 continue
-                
-            ray_step = self.voxel_size_mm * 2.0
-            cur_t = self.voxel_size_mm
-            while cur_t < max_t:
+
+            # Clip starting offset so ultra-distant cameras stay bounded (F-038)
+            start_t = max(self.voxel_size_mm, max_t - ray_step * max_ray_steps)
+            cur_t = start_t
+            visited: set[tuple[int, int, int]] = set()
+            n_steps = 0
+            while cur_t < max_t and n_steps < max_ray_steps:
+                n_steps += 1
                 sample_p = origin + unit_dir * cur_t
-                coord = (int(math.floor(sample_p[0] * self.inv_voxel_size)),
-                         int(math.floor(sample_p[1] * self.inv_voxel_size)),
-                         int(math.floor(sample_p[2] * self.inv_voxel_size)))
-                
-                voxel = self.voxels.get(coord)
-                if voxel is None:
-                    if len(self.voxels) < self.max_voxels:
-                        self.voxels[coord] = EvidenceVoxel(coord=coord, state=VoxelState.KNOWN_FREE_SPACE)
-                elif voxel.state == VoxelState.UNKNOWN:
-                    voxel.state = VoxelState.KNOWN_FREE_SPACE
-                    
+                coord = (
+                    int(math.floor(sample_p[0] * self.inv_voxel_size)),
+                    int(math.floor(sample_p[1] * self.inv_voxel_size)),
+                    int(math.floor(sample_p[2] * self.inv_voxel_size)),
+                )
+                if coord not in visited:
+                    visited.add(coord)
+                    voxel = self.voxels.get(coord)
+                    if voxel is None:
+                        if len(self.voxels) < self.max_voxels:
+                            vx = EvidenceVoxel(coord=coord, state=VoxelState.KNOWN_FREE_SPACE)
+                            vx.carved_by_obs_ids.add(obs_id)
+                            self.voxels[coord] = vx
+                    elif voxel.state == VoxelState.UNKNOWN:
+                        voxel.state = VoxelState.KNOWN_FREE_SPACE
+                        voxel.carved_by_obs_ids.add(obs_id)
+                    elif voxel.state == VoxelState.PRIOR_HYPOTHESIS:
+                        voxel.state = VoxelState.KNOWN_FREE_SPACE
+                        voxel.carved_by_obs_ids.add(obs_id)
+                        voxel.conflict_count += 1
+                        voxel.observation_ids.add(f"CONFLICT:{obs_id}")
+                        self.conflicts.append({
+                            "coord": coord,
+                            "obs_id": obs_id,
+                            "calibration_id": calibration_id,
+                            "reason": "FREE_SPACE_RAY_DISPROVES_PRIOR",
+                        })
+                    elif voxel.state == VoxelState.OBSERVED_SURFACE:
+                        # Conflict: calibrated ray passes through observed surface (do not ignore or clear surface)
+                        voxel.conflict_count += 1
+                        voxel.observation_ids.add(f"CONFLICT:{obs_id}")
+                        self.conflicts.append({
+                            "coord": coord,
+                            "obs_id": obs_id,
+                            "calibration_id": calibration_id,
+                            "reason": "FREE_SPACE_RAY_INTERSECTS_SURFACE",
+                        })
+                        break  # Unknown behind first hit (F-039)
                 cur_t += ray_step
 
-    def partition_regions(self, target_region_size_mm: float = 25.0) -> list[Region]:
-        """Partition the voxel evidence space into cohesive functional/geometric regions."""
+    def partition_regions(self, target_region_size_mm: float = 25.0, max_regions: int = 512) -> list[Region]:
+        """Sparse O(N) grouping of observed surface voxels into bounded functional/geometric regions (F-038)."""
         surface_voxels = [v for v in self.voxels.values() if v.state == VoxelState.OBSERVED_SURFACE]
         if not surface_voxels:
             return []
-            
+
         pts = np.array([v.mean_position for v in surface_voxels], dtype=np.float32)
         min_b = pts.min(axis=0)
         max_b = pts.max(axis=0)
-        extent = max_b - min_b
-        
-        # Grid dimensions for region partition
-        nx = max(1, int(math.ceil(extent[0] / target_region_size_mm)))
-        ny = max(1, int(math.ceil(extent[1] / target_region_size_mm)))
-        nz = max(1, int(math.ceil(extent[2] / target_region_size_mm)))
-        
-        step_x = max(extent[0] / nx, self.voxel_size_mm)
-        step_y = max(extent[1] / ny, self.voxel_size_mm)
-        step_z = max(extent[2] / nz, self.voxel_size_mm)
-        
+        extent = np.maximum(max_b - min_b, self.voxel_size_mm)
+
+        # Auto-expand step size if object is huge to keep region count bounded
+        est_cells = max(1.0, (extent[0] / target_region_size_mm) * (extent[1] / target_region_size_mm) * (extent[2] / target_region_size_mm))
+        scale_up = max(1.0, (est_cells / float(max_regions)) ** (1.0 / 3.0))
+        step = max(float(target_region_size_mm) * scale_up, self.voxel_size_mm)
+
+        cell_coords = np.floor((pts - min_b) / step).astype(np.int64)
+        cell_bins: dict[tuple[int, int, int], list[int]] = {}
+        for idx, c in enumerate(cell_coords):
+            key = (int(c[0]), int(c[1]), int(c[2]))
+            cell_bins.setdefault(key, []).append(idx)
+
         new_regions: dict[str, Region] = {}
-        for ix in range(nx):
-            for iy in range(ny):
-                for iz in range(nz):
-                    reg_min = min_b + np.array([ix * step_x, iy * step_y, iz * step_z], dtype=np.float32)
-                    reg_max = reg_min + np.array([step_x, step_y, step_z], dtype=np.float32)
-                    
-                    # Find voxels in this cell
-                    mask = (
-                        (pts[:, 0] >= reg_min[0]) & (pts[:, 0] <= reg_max[0]) &
-                        (pts[:, 1] >= reg_min[1]) & (pts[:, 1] <= reg_max[1]) &
-                        (pts[:, 2] >= reg_min[2]) & (pts[:, 2] <= reg_max[2])
-                    )
-                    cell_pts = pts[mask]
-                    if len(cell_pts) < 5:
-                        continue
-                        
-                    reg_id = f"reg_{ix}_{iy}_{iz}"
-                    
-                    # Compute region geometric properties
-                    # Normal variation / curvature
-                    cell_normals = np.array([surface_voxels[idx].mean_normal for idx in np.where(mask)[0]], dtype=np.float32)
-                    norm_lengths = np.linalg.norm(cell_normals, axis=1)
-                    valid_normals = cell_normals[norm_lengths > 1e-3]
-                    
-                    flags: set[str] = set()
-                    if len(valid_normals) > 5:
-                        norm_cov = np.cov(valid_normals.T)
-                        eigvals = np.linalg.eigvalsh(norm_cov)
-                        curvature = float(eigvals[0] / (np.sum(eigvals) + 1e-6))
-                        if curvature < 0.05:
-                            flags.add("FLAT")
-                        elif curvature > 0.2:
-                            flags.add("HIGH_CURVATURE")
-                    elif len(cell_pts) >= 5:
-                        # Fallback: PCA on point positions for surface variation
-                        pt_cov = np.cov(cell_pts.T)
-                        eigvals = np.linalg.eigvalsh(pt_cov)
-                        curv = float(eigvals[0] / (np.sum(eigvals) + 1e-6))
-                        if curv < 0.05:
-                            flags.add("FLAT")
-                        elif curv > 0.10:
-                            flags.add("HIGH_CURVATURE")
-                            
-                    # Point density
-                    cell_volume = max(1.0, float(step_x * step_y * step_z))
-                    density = float(len(cell_pts) / cell_volume)
-                    
-                    # Gather observation IDs
-                    obs_ids: set[str] = set()
-                    for idx in np.where(mask)[0]:
-                        obs_ids.update(surface_voxels[idx].observation_ids)
-                        surface_voxels[idx].region_id = reg_id
-                        
-                    bounds = ((float(reg_min[0]), float(reg_min[1]), float(reg_min[2])),
-                              (float(reg_max[0]), float(reg_max[1]), float(reg_max[2])))
-                              
-                    region = Region(
-                        id=reg_id,
-                        bounds=bounds,
-                        observability=min(1.0, len(cell_pts) / 50.0),
-                        evidence_ids=sorted(list(obs_ids)),
-                        criticality=0.5,
-                        noise_level=0.1,
-                        point_density=density,
-                        flags=flags,
-                        uncertainty=max(0.05, 1.0 - min(1.0, len(cell_pts) / 100.0)),
-                    )
-                    new_regions[reg_id] = region
-                    
+        # Deterministic ordering; sort largest clusters first if capped
+        sorted_items = sorted(cell_bins.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:max_regions]
+
+        for (ix, iy, iz), voxel_indices in sorted_items:
+            if len(voxel_indices) < 5:
+                continue
+
+            idx_arr = np.asarray(voxel_indices, dtype=np.int64)
+            cell_pts = pts[idx_arr]
+            reg_min = min_b + np.array([ix * step, iy * step, iz * step], dtype=np.float32)
+            reg_max = reg_min + np.array([step, step, step], dtype=np.float32)
+            reg_id = f"reg_{ix}_{iy}_{iz}"
+
+            cell_normals = np.array([surface_voxels[int(i)].mean_normal for i in idx_arr], dtype=np.float32)
+            norm_lengths = np.linalg.norm(cell_normals, axis=1)
+            valid_normals = cell_normals[norm_lengths > 1e-3]
+
+            flags: set[str] = set()
+            if len(valid_normals) > 5:
+                norm_cov = np.cov(valid_normals.T)
+                eigvals = np.linalg.eigvalsh(norm_cov)
+                curvature = float(eigvals[0] / (np.sum(eigvals) + 1e-6))
+                if curvature < 0.05:
+                    flags.add("FLAT")
+                elif curvature > 0.2:
+                    flags.add("HIGH_CURVATURE")
+            elif len(cell_pts) >= 5:
+                pt_cov = np.cov(cell_pts.T)
+                eigvals = np.linalg.eigvalsh(pt_cov)
+                curv = float(eigvals[0] / (np.sum(eigvals) + 1e-6))
+                if curv < 0.05:
+                    flags.add("FLAT")
+                elif curv > 0.10:
+                    flags.add("HIGH_CURVATURE")
+
+            cell_volume = max(1.0, float(step * step * step))
+            density = float(len(cell_pts) / cell_volume)
+
+            obs_ids: set[str] = set()
+            for idx in idx_arr:
+                obs_ids.update(surface_voxels[int(idx)].observation_ids)
+                surface_voxels[int(idx)].region_id = reg_id
+
+            bounds = ((float(reg_min[0]), float(reg_min[1]), float(reg_min[2])),
+                      (float(reg_max[0]), float(reg_max[1]), float(reg_max[2])))
+
+            norm_var = float(np.mean([surface_voxels[int(i)].variance for i in idx_arr]))
+            noise_est = float(min(1.0, math.sqrt(max(0.0, norm_var)) / max(self.voxel_size_mm, 1e-3)))
+            obs_ratio = float(min(1.0, sum(1 for i in idx_arr if surface_voxels[int(i)].is_measured) / 50.0))
+            uncert = float(min(1.0, max(0.02, (1.0 - obs_ratio) * 0.7 + noise_est * 0.3)))
+
+            region = Region(
+                id=reg_id,
+                bounds=bounds,
+                observability=obs_ratio,
+                evidence_ids=sorted(list(obs_ids)),
+                criticality=0.5,
+                noise_level=noise_est,
+                point_density=density,
+                flags=flags,
+                uncertainty=uncert,
+            )
+            new_regions[reg_id] = region
+
         self.regions = new_regions
         self.dirty_regions = set(new_regions.keys())
         return list(new_regions.values())
+
+    def refresh_region_metrics(self, region_ids: Iterable[str] | None = None) -> None:
+        """Incrementally recompute noise, density, observability, and uncertainty for regions (F-033, F-035)."""
+        targets = list(region_ids) if region_ids is not None else list(self.regions.keys())
+        surface_voxels = [v for v in self.voxels.values() if v.state == VoxelState.OBSERVED_SURFACE]
+        if not surface_voxels:
+            return
+        pts = np.array([v.mean_position for v in surface_voxels], dtype=np.float32)
+        for rid in targets:
+            reg = self.regions.get(rid)
+            if reg is None:
+                continue
+            min_b, max_b = reg.bounds
+            mask = (
+                (pts[:, 0] >= min_b[0]) & (pts[:, 0] <= max_b[0]) &
+                (pts[:, 1] >= min_b[1]) & (pts[:, 1] <= max_b[1]) &
+                (pts[:, 2] >= min_b[2]) & (pts[:, 2] <= max_b[2])
+            )
+            indices = np.where(mask)[0]
+            if len(indices) == 0:
+                continue
+            ext = np.maximum(np.array(max_b) - np.array(min_b), self.voxel_size_mm)
+            vol = max(1.0, float(ext[0] * ext[1] * ext[2]))
+            reg.point_density = float(len(indices) / vol)
+            mean_var = float(np.mean([surface_voxels[i].variance for i in indices]))
+            reg.noise_level = float(min(1.0, math.sqrt(max(0.0, mean_var)) / max(self.voxel_size_mm, 1e-3)))
+            reg.observability = float(min(1.0, len(indices) / 50.0))
+            reg.uncertainty = float(min(1.0, max(0.02, (1.0 - reg.observability) * 0.7 + reg.noise_level * 0.3)))
+
+    def _expand_regions_for_points(self, pts: np.ndarray, obs_id: str, affected_out: set[str]) -> None:
+        """Create new regions for measured observations landing outside existing bounds (F-033)."""
+        if len(pts) < 5:
+            return
+        min_b = pts.min(axis=0)
+        max_b = pts.max(axis=0)
+        new_id = f"reg_ext_{len(self.regions)}"
+        ext = np.maximum(max_b - min_b, self.voxel_size_mm)
+        vol = max(1.0, float(ext[0] * ext[1] * ext[2]))
+        dens = float(len(pts) / vol)
+        obs_r = float(min(1.0, len(pts) / 50.0))
+        reg = Region(
+            id=new_id,
+            bounds=((float(min_b[0]), float(min_b[1]), float(min_b[2])),
+                    (float(max_b[0]), float(max_b[1]), float(max_b[2]))),
+            observability=obs_r,
+            evidence_ids=[obs_id],
+            point_density=dens,
+            uncertainty=max(0.05, 1.0 - obs_r),
+        )
+        self.regions[new_id] = reg
+        self.dirty_regions.add(new_id)
+        affected_out.add(new_id)
 
     def register_candidate(self, candidate: Candidate) -> None:
         """Register a candidate in the dependency graph."""
@@ -322,14 +554,25 @@ class EvidenceMap:
                 self.dirty_regions.discard(rid)
 
     def get_surface_cloud(self, region_ids: list[str] | None = None) -> np.ndarray:
-        """Extract array of surface point coordinates, optionally filtered by regions."""
+        """Extract ONLY verified measured surface point coordinates (never prior/generative hypotheses)."""
         if region_ids is not None:
             target_set = set(region_ids)
             pts = [v.mean_position for v in self.voxels.values()
-                   if v.state == VoxelState.OBSERVED_SURFACE and v.region_id in target_set]
+                   if v.state == VoxelState.OBSERVED_SURFACE and v.is_measured and v.region_id in target_set]
         else:
-            pts = [v.mean_position for v in self.voxels.values() if v.state == VoxelState.OBSERVED_SURFACE]
-            
+            pts = [v.mean_position for v in self.voxels.values()
+                   if v.state == VoxelState.OBSERVED_SURFACE and v.is_measured]
+
+        if not pts:
+            return np.zeros((0, 3), dtype=np.float32)
+        return np.array(pts, dtype=np.float32)
+
+    def get_prior_cloud(self, region_ids: list[str] | None = None) -> np.ndarray:
+        """Extract separate prior / generative hypothesis points without mixing into observed surface."""
+        pts = [
+            v.prior_mean_position for v in self.voxels.values()
+            if v.prior_point_count > 0 and (region_ids is None or v.region_id in region_ids)
+        ]
         if not pts:
             return np.zeros((0, 3), dtype=np.float32)
         return np.array(pts, dtype=np.float32)

@@ -1,9 +1,10 @@
-"""Multi-layer decision architecture and local Jev-Image/decision stack (§6 A-23)."""
+"""Unified local-first multi-layer decision architecture (F-001, F-017, F-059..061, §6 A-23)."""
 from __future__ import annotations
 
 import json
 import logging
 import math
+import time
 from dataclasses import dataclass, field
 from typing import Any
 import numpy as np
@@ -23,6 +24,16 @@ from .local_model_client import query_local_reasoning, query_local_vision
 logger = logging.getLogger(__name__)
 
 
+def _parse_strict_confidence(raw: Any) -> tuple[bool, float]:
+    """Validate AI output confidence strictly finite in [0.0, 1.0] without defaults (F-060)."""
+    if raw is None or isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return False, 0.0
+    val = float(raw)
+    if not math.isfinite(val) or val < 0.0 or val > 1.0:
+        return False, 0.0
+    return True, val
+
+
 @dataclass
 class DecisionRequest:
     """Standardized decision query conforming to §6.2."""
@@ -38,11 +49,18 @@ class DecisionRequest:
 
 @dataclass
 class DecisionResponse:
-    """Structured, verified decision response conforming to §6.2."""
-    selected_option: str  # Action name, Candidate ID, or FailureCause
+    """Structured, verified decision response carrying full action identity (F-001, F-017)."""
+    selected_option: str  # ActionKind name, Candidate ID, or FailureCause
+    action_id: str = ""
+    backend_id: str = ""
+    target_region_ids: list[str] = field(default_factory=list)
+    expected_revision: int = 0
     is_abstain: bool = False
-    confidence_score: float = 1.0
+    confidence_score: float = 0.0
     layer_used: int = 0
+    model_used: bool = False
+    model_id: str = ""
+    model_digest: str = ""
     reason_codes: list[str] = field(default_factory=list)
     evidence_refs: list[str] = field(default_factory=list)
     normalized_features: dict[str, float] | None = None
@@ -51,7 +69,7 @@ class DecisionResponse:
 
 
 class DecisionEngine:
-    """Unified multi-layer decision stack combining rules, rankers, and local vision decision models (§6)."""
+    """Unified multi-layer local decision stack combining hard rules, tabular ranking, and verified local models."""
 
     def __init__(self) -> None:
         self.ranker = ActionRanker()
@@ -62,67 +80,123 @@ class DecisionEngine:
         candidates: list[Candidate],
         scale_verified: bool = True,
         profile: TargetProfile = TargetProfile.BALANCED,
+        available_backends: set[str] | None = None,
     ) -> DecisionResponse:
-        """Evaluate the complete decision stack to choose the optimal next workflow step."""
-        # Layer 0: Hard Invariant Rules (Scale, Revision, Topology, Security)
+        """Evaluate local decision stack preserving exact selected action_id, backend_id, and target regions (F-001)."""
+        # Layer 0: Hard Invariant Rules (Scale, Regions, Plateau)
         if not scale_verified:
             return DecisionResponse(
-                selected_option="REQUEST_CALIBRATION",
+                selected_option=ActionKind.REQUEST_CALIBRATION.value,
+                action_id="act_request_calibration",
+                backend_id="calibration_gate",
+                target_region_ids=list(evidence_map.regions.keys()),
+                expected_revision=evidence_map.revision,
                 is_abstain=False,
                 confidence_score=1.0,
                 layer_used=0,
+                model_used=False,
                 reason_codes=["SCALE_UNVERIFIED_HARD_GATE"],
             )
 
         if not evidence_map.regions:
             return DecisionResponse(
-                selected_option="RUN_INTAKE_DIAGNOSTIC",
-                is_abstain=False,
-                confidence_score=1.0,
+                selected_option=ActionKind.STOP.value,
+                action_id="act_stop_no_regions",
+                backend_id="system",
+                expected_revision=evidence_map.revision,
+                is_abstain=True,
+                confidence_score=0.0,
                 layer_used=0,
-                reason_codes=["NO_REGIONS_PARTITIONED"],
+                model_used=False,
+                reason_codes=["NO_MEASURED_REGIONS_PARTITIONED"],
             )
 
-        # Check plateau: if no improvement for 2 iterations, stop with partial review (A-07)
         if self.ranker.is_plateau_reached(max_stagnant=2):
             return DecisionResponse(
-                selected_option="STOP",
+                selected_option=ActionKind.STOP.value,
+                action_id="act_stop_plateau",
+                backend_id="system",
+                expected_revision=evidence_map.revision,
                 is_abstain=False,
                 confidence_score=0.95,
                 layer_used=0,
+                model_used=False,
                 reason_codes=["OPTIMIZATION_PLATEAU_REACHED"],
             )
 
-        # Layer 1: Heuristic Action Ranker
-        ranked_actions = self.ranker.rank_actions(evidence_map, candidates, profile)
+        # Layer 1/2: Feasible action ranking
+        ranked_actions = self.ranker.rank_actions(
+            evidence_map, candidates, profile, available_backends=available_backends
+        )
         if not ranked_actions:
             return DecisionResponse(
-                selected_option="STOP",
+                selected_option=ActionKind.STOP.value,
+                action_id="act_stop_no_feasible",
+                backend_id="system",
+                expected_revision=evidence_map.revision,
                 is_abstain=True,
-                confidence_score=0.5,
+                confidence_score=0.0,
                 layer_used=1,
+                model_used=False,
                 reason_codes=["NO_FEASIBLE_ACTIONS"],
             )
 
-        top_action = ranked_actions[0]
+        action_by_id: dict[str, RankedAction] = {r.action.id: r for r in ranked_actions}
+        top_ranked = ranked_actions[0]
 
-        # Layer 2: Fast Statistical / Expected Loss Reduction Check
-        if len(ranked_actions) > 1 and abs(top_action.score - ranked_actions[1].score) < 0.2:
-            # Action scores are close: invoke Layer 5 Local Decision Model (Jev-Image / Jev-Omni architecture)
-            local_decision = self._consult_local_decision_model(
+        # When top two feasible actions are nearly tied, consult local reasoning model with FULL evidence context (F-059)
+        if len(ranked_actions) > 1 and abs(top_ranked.score - ranked_actions[1].score) < 0.2:
+            top_slice = ranked_actions[:3]
+            local_resp = self._consult_local_decision_model(
                 task_type="SELECT_ACTION",
-                options=[r.action.operation.value for r in ranked_actions[:3]],
+                options=[r.action.id for r in top_slice],
                 evidence_map=evidence_map,
-                top_ranked=top_action.action.operation.value,
+                top_ranked=top_ranked.action.id,
+                action_metadata=[
+                    {
+                        "action_id": r.action.id,
+                        "operation": r.action.operation.value,
+                        "backend_id": r.action.backend_id,
+                        "target_regions": r.action.target_regions,
+                        "score": round(r.score, 4),
+                        "expected_gain": round(r.expected_loss_reduction, 4),
+                    }
+                    for r in top_slice
+                ],
+                candidates=candidates,
             )
-            if not local_decision.is_abstain:
-                return local_decision
+            if not local_resp.is_abstain and local_resp.action_id in action_by_id:
+                chosen = action_by_id[local_resp.action_id].action
+                return DecisionResponse(
+                    selected_option=chosen.operation.value,
+                    action_id=chosen.id,
+                    backend_id=chosen.backend_id,
+                    target_region_ids=list(chosen.target_regions),
+                    expected_revision=evidence_map.revision,
+                    is_abstain=False,
+                    confidence_score=local_resp.confidence_score,
+                    layer_used=local_resp.layer_used,
+                    model_used=local_resp.model_used,
+                    model_id=local_resp.model_id,
+                    model_digest=local_resp.model_digest,
+                    reason_codes=local_resp.reason_codes,
+                    evidence_refs=local_resp.evidence_refs,
+                    latency_ms=local_resp.latency_ms,
+                )
 
+        act = top_ranked.action
         return DecisionResponse(
-            selected_option=top_action.action.operation.value,
-            confidence_score=min(1.0, max(0.5, 0.7 + top_action.expected_loss_reduction * 0.1)),
+            selected_option=act.operation.value,
+            action_id=act.id,
+            backend_id=act.backend_id,
+            target_region_ids=list(act.target_regions),
+            expected_revision=evidence_map.revision,
+            is_abstain=False,
+            confidence_score=float(np.clip(0.5 + top_ranked.expected_loss_reduction * 0.08, 0.1, 0.95)),
             layer_used=1,
-            reason_codes=[top_action.reason],
+            model_used=False,
+            reason_codes=[top_ranked.reason],
+            evidence_refs=sorted(list(evidence_map.observations.keys())),
         )
 
     def diagnose_defect_cause(
@@ -131,14 +205,18 @@ class DecisionEngine:
         image_roi: np.ndarray | None = None,
         depth_roi: np.ndarray | None = None,
     ) -> DecisionResponse:
-        """Diagnose root cause of geometric discrepancy (§6.1: OCCLUSION, SCAN_GAP, REAL_HOLE, etc.)."""
-        # Layer 0 / 1: Deterministic geometric rules
-        if "FLAT" in region.flags and region.observability > 0.8:
-            if region.residuals_rms_mm < 0.1:
-                return DecisionResponse(selected_option=FailureCause.SCAN_GAP.value, layer_used=0, confidence_score=0.95)
+        """Diagnose root cause of surface discrepancy; defaults to UNKNOWN/abstain when ambiguous (F-061)."""
+        if "FLAT" in region.flags and region.observability > 0.8 and region.residuals_rms_mm < 0.1:
+            return DecisionResponse(
+                selected_option=FailureCause.SCAN_GAP.value,
+                is_abstain=False,
+                confidence_score=0.85,
+                layer_used=0,
+                model_used=False,
+                reason_codes=["DETERMINISTIC_FLAT_OBSERVED_GAP"],
+            )
 
-        # Layer 5: Local Decision Model (Jev-Image offline structured classification)
-        return self._local_jev_classify_defect(region, image_roi, depth_roi)
+        return self._classify_defect_local_or_rule(region, image_roi, depth_roi)
 
     def _consult_local_decision_model(
         self,
@@ -146,52 +224,102 @@ class DecisionEngine:
         options: list[str],
         evidence_map: EvidenceMap,
         top_ranked: str,
+        action_metadata: list[dict[str, Any]] | None = None,
+        candidates: list[Candidate] | None = None,
     ) -> DecisionResponse:
-        """Local self-hosted decision model conforming to §6 Layer 5 (no external cloud APIs)."""
-        # Try fast local Ollama reasoning model if available on loopback
-        prompt = (
-            f"You are the orchestrator for 3D scan reconstruction. Choose the single best action from: {options}. "
-            f"Top candidate is '{top_ranked}'. Return JSON: {{\"selected\": \"<exact_option>\", \"confidence\": 0.9}}"
-        )
-        llm_res = query_local_reasoning(prompt, timeout_s=1.5)
-        if llm_res and isinstance(llm_res, dict):
-            chosen = str(llm_res.get("selected", "")).strip()
-            if chosen in options:
-                c_conf = float(llm_res.get("confidence", 0.90))
-                return DecisionResponse(
-                    selected_option=chosen,
-                    is_abstain=False,
-                    confidence_score=min(1.0, max(0.5, c_conf)),
-                    layer_used=5,
-                    reason_codes=["LOCAL_OLLAMA_REASONING_SELECTED"],
-                )
-
-        # Offline structured decision logic simulating local Jev-Omni / VLM
-        if top_ranked in options:
+        """Query local Ollama model with full ROI evidence; fail-closed to honest rule fallback (F-017, F-059, F-060)."""
+        if not options or task_type not in ("SELECT_ACTION", "CANDIDATE_PREFERENCE", "DIAGNOSE_DEFECT") or top_ranked not in options:
+            fallback_opt = options[0] if options else ActionKind.STOP.value
             return DecisionResponse(
-                selected_option=top_ranked,
-                is_abstain=False,
-                confidence_score=0.88,
-                layer_used=5,
-                reason_codes=["LOCAL_DECISION_MODEL_AFFIRMED"],
+                selected_option=fallback_opt,
+                action_id=fallback_opt if action_metadata else "",
+                is_abstain=True,
+                confidence_score=0.0,
+                layer_used=1,
+                model_used=False,
+                reason_codes=["INVALID_DECISION_REQUEST_ABSTAIN"],
             )
 
-        return DecisionResponse(
-            selected_option=options[0],
-            is_abstain=True,
-            confidence_score=0.5,
-            layer_used=5,
-            reason_codes=["LOCAL_MODEL_ABSTAIN_FALLBACK_RULE"],
+        region_summary = [
+            {
+                "id": r.id,
+                "observability": round(r.observability, 3),
+                "noise_level": round(r.noise_level, 3),
+                "uncertainty": round(r.uncertainty, 3),
+                "flags": sorted(list(r.flags)),
+            }
+            for r in list(evidence_map.regions.values())[:8]
+        ]
+        cand_summary = [
+            {"id": c.id, "rep": c.representation.value, "status": c.validation_status, "rms": c.metrics.get("source_fit_rms_mm")}
+            for c in (candidates or [])[:6]
+        ]
+        evidence_context = {
+            "evidence_revision": evidence_map.revision,
+            "regions": region_summary,
+            "candidates": cand_summary,
+            "action_options": action_metadata or [{"option": o} for o in options],
+            "conflicts": len(evidence_map.conflicts),
+        }
+        prompt = (
+            f"3D scan reconstruction decision task={task_type}. "
+            f"Evidence={json.dumps(evidence_context)}. "
+            f"Select ONE allowed id from {options}. Return strict JSON: {{\"selected\": \"<id>\", \"confidence\": 0.85}}"
         )
 
-    def _local_jev_classify_defect(
+        t0 = time.perf_counter()
+        llm_res = query_local_reasoning(prompt, timeout_s=1.5)
+        lat_ms = (time.perf_counter() - t0) * 1000.0
+
+        if llm_res and isinstance(llm_res, dict):
+            chosen = str(llm_res.get("selected", "")).strip()
+            conf_ok, conf_val = _parse_strict_confidence(llm_res.get("confidence"))
+            receipt = llm_res.get("_model_receipt") if isinstance(llm_res.get("_model_receipt"), dict) else {}
+            if chosen in options and conf_ok and conf_val >= 0.5:
+                return DecisionResponse(
+                    selected_option=chosen,
+                    action_id=chosen,
+                    is_abstain=False,
+                    confidence_score=conf_val,
+                    layer_used=5,
+                    model_used=True,
+                    model_id=str(receipt.get("model_id", "")),
+                    model_digest=str(receipt.get("model_digest", "")),
+                    reason_codes=["LOCAL_OLLAMA_REASONING_SELECTED"],
+                    evidence_refs=sorted(list(evidence_map.observations.keys())),
+                    latency_ms=lat_ms,
+                )
+            # Invalid model output (F-060: NaN, bad confidence, out-of-whitelist ID -> strict abstain)
+            return DecisionResponse(
+                selected_option=top_ranked,
+                action_id=top_ranked,
+                is_abstain=True,
+                confidence_score=0.0,
+                layer_used=1,
+                model_used=False,
+                reason_codes=["LOCAL_MODEL_INVALID_OUTPUT_ABSTAIN"],
+                latency_ms=lat_ms,
+            )
+
+        # F-017: Honest offline fallback — layer 1 rule fallback, model_used=False!
+        return DecisionResponse(
+            selected_option=top_ranked,
+            action_id=top_ranked,
+            is_abstain=True,
+            confidence_score=0.0,
+            layer_used=1,
+            model_used=False,
+            reason_codes=["RULE_FALLBACK_NO_MODEL"],
+            latency_ms=lat_ms,
+        )
+
+    def _classify_defect_local_or_rule(
         self,
         region: Region,
         image_roi: np.ndarray | None,
         depth_roi: np.ndarray | None,
     ) -> DecisionResponse:
-        """Offline Jev-Image structured defect classification (§6.1)."""
-        # Feature extraction from ROI
+        """Defect classification via verified local vision model or transparent rule fallback (F-017, F-061)."""
         features: dict[str, float] = {
             "observability": float(region.observability),
             "point_density": float(region.point_density),
@@ -199,55 +327,62 @@ class DecisionEngine:
             "criticality": float(region.criticality),
         }
 
-        # Try local Ollama vision model if image ROI is available
         if image_roi is not None and image_roi.size > 100:
             v_prompt = (
-                "You are an expert in 3D scan surface quality metrology. Inspect this crop of a 3D scan surface discrepancy. "
-                "Classify the defect cause as one of: OCCLUSION, SCAN_GAP, REAL_HOLE, REGISTRATION_ERROR, THIN_WALL, REFLECTION. "
-                "Return JSON with keys 'cause' (string) and 'confidence' (float 0.0 to 1.0)."
+                "Inspect this 3D scan surface discrepancy ROI. Classify as ONE of: "
+                "OCCLUSION, SCAN_GAP, REAL_HOLE, REGISTRATION_ERROR, THIN_WALL, REFLECTION, UNKNOWN. "
+                "Return strict JSON: {\"cause\": \"<ENUM>\", \"confidence\": 0.0_to_1.0}"
             )
+            t0 = time.perf_counter()
             v_res = query_local_vision(image_roi, v_prompt, timeout_s=2.0)
+            lat_ms = (time.perf_counter() - t0) * 1000.0
             if v_res and isinstance(v_res, dict):
-                cand_cause = str(v_res.get("cause", "")).upper()
-                if cand_cause in {e.value for e in FailureCause}:
-                    c_conf = float(v_res.get("confidence", 0.85))
+                cand_cause = str(v_res.get("cause", "")).strip().upper()
+                conf_ok, conf_val = _parse_strict_confidence(v_res.get("confidence"))
+                receipt = v_res.get("_model_receipt") if isinstance(v_res.get("_model_receipt"), dict) else {}
+                if cand_cause in {e.value for e in FailureCause} and conf_ok and conf_val >= 0.5:
                     return DecisionResponse(
                         selected_option=cand_cause,
-                        is_abstain=False,
-                        confidence_score=min(1.0, max(0.5, c_conf)),
+                        is_abstain=(cand_cause == FailureCause.UNKNOWN.value),
+                        confidence_score=conf_val,
                         layer_used=5,
+                        model_used=True,
+                        model_id=str(receipt.get("model_id", "")),
+                        model_digest=str(receipt.get("model_digest", "")),
                         reason_codes=[f"LOCAL_OLLAMA_VISION_CLASSIFIED_{cand_cause}"],
-                        normalized_features=features if "normalized_features" in DecisionResponse.__dataclass_fields__ else None,
+                        normalized_features=features,
+                        latency_ms=lat_ms,
                     )
 
-        # Local neural / rule classifier fallback
+        # Deterministic heuristic rule classifier (honest layer 1, default UNKNOWN when ambiguous! F-061)
+        is_abstain = False
         if region.observability < 0.2:
             cause = FailureCause.OCCLUSION
-            conf = 0.89
+            conf = 0.70
         elif "THIN_WALL" in region.flags:
             cause = FailureCause.THIN_WALL
-            conf = 0.85
+            conf = 0.65
         elif "HIGH_CURVATURE" in region.flags and region.noise_level > 0.2:
             cause = FailureCause.REGISTRATION_ERROR
-            conf = 0.78
+            conf = 0.60
         elif region.point_density < 0.05:
             cause = FailureCause.SCAN_GAP
-            conf = 0.82
-        else:
+            conf = 0.65
+        elif "HOLE" in region.flags and region.observability >= 0.75:
             cause = FailureCause.REAL_HOLE
-            conf = 0.75
-
-        # Fail-closed validation against FailureCause enum
-        valid_causes = {e.value for e in FailureCause}
-        if cause.value not in valid_causes:
+            conf = 0.72
+        else:
+            # F-061: Without distinguishing free-space/silhouette/hole evidence, abstain as UNKNOWN!
             cause = FailureCause.UNKNOWN
-            conf = 0.5
+            conf = 0.0
+            is_abstain = True
 
         return DecisionResponse(
             selected_option=cause.value,
-            is_abstain=False,
+            is_abstain=is_abstain,
             confidence_score=conf,
-            layer_used=5,
-            reason_codes=[f"LOCAL_JEV_INFERRED_{cause.value}"],
-            normalized_features=features if "normalized_features" in DecisionResponse.__dataclass_fields__ else None,
+            layer_used=1,
+            model_used=False,
+            reason_codes=[f"RULE_HEURISTIC_{cause.value}"],
+            normalized_features=features,
         )

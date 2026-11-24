@@ -1,9 +1,9 @@
-"""Trainable tabular regression model for Layer 2 Next Best Action expected loss prediction (§6.2, §6.3)."""
+"""Trainable tabular regression model for Layer 2 Next Best Action expected loss prediction (F-028, F-063)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 import numpy as np
@@ -24,7 +24,8 @@ FEATURE_NAMES = [
     "is_solid_present",
 ]
 
-# Baseline prior weights for cold-start (before telemetry fitting)
+MODEL_SCHEMA_VERSION = 2
+
 DEFAULT_PRIORS: dict[str, dict[str, float]] = {
     "RUN_BACKEND": {
         "observability": 1.2,
@@ -90,26 +91,43 @@ DEFAULT_PRIORS: dict[str, dict[str, float]] = {
 
 
 class TabularLossPredictor:
-    """Fast, offline regularized ridge regression predictor for Layer 2 loss reduction."""
+    """Offline regularized Ridge predictor with strict train/serve feature parity and model versioning."""
 
-    def __init__(self, model_weights: dict[str, dict[str, float]] | None = None) -> None:
+    def __init__(
+        self,
+        model_weights: dict[str, dict[str, float]] | None = None,
+        model_version: str = "cold_start_priors_v2",
+        is_trained: bool = False,
+        train_record_count: int = 0,
+    ) -> None:
         self.weights = model_weights if model_weights is not None else {k: dict(v) for k, v in DEFAULT_PRIORS.items()}
+        self.model_version = model_version
+        self.is_trained = is_trained
+        self.train_record_count = train_record_count
+
+    @property
+    def model_digest(self) -> str:
+        payload = json.dumps(self.weights, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
 
     def extract_features(
         self,
-        features: dict[str, float] | None,
-        candidate_count: int = 0,
-        is_solid_present: bool = False,
+        features: dict[str, Any] | None,
+        candidate_count: int | None = None,
+        is_solid_present: bool | None = None,
     ) -> dict[str, float]:
-        """Normalize and assemble feature dictionary."""
+        """Single schema-validated feature vector shared between fit() and predict() (F-028)."""
         f = features or {}
         flags = f.get("flags", [])
-        if isinstance(flags, (list, set)):
+        if isinstance(flags, (list, set, tuple)):
             has_flat_flag = "FLAT" in flags
             has_high_curv_flag = "HIGH_CURVATURE" in flags
         else:
             has_flat_flag = False
             has_high_curv_flag = False
+
+        cand_cnt = candidate_count if candidate_count is not None else int(f.get("candidate_count", 0))
+        solid_pres = is_solid_present if is_solid_present is not None else bool(f.get("is_solid_present", False))
 
         return {
             "observability": float(f.get("observability", 0.5)),
@@ -119,60 +137,57 @@ class TabularLossPredictor:
             "curvature": float(f.get("curvature", 0.1)),
             "has_flat": 1.0 if f.get("has_flat") or has_flat_flag else 0.0,
             "has_high_curvature": 1.0 if f.get("has_high_curvature") or has_high_curv_flag else 0.0,
-            "candidate_count": float(candidate_count),
-            "is_solid_present": 1.0 if is_solid_present else 0.0,
+            "candidate_count": float(cand_cnt),
+            "is_solid_present": 1.0 if solid_pres else 0.0,
         }
 
-    def predict(self, features: dict[str, float], action_name: str) -> float:
-        """Predict expected loss reduction E[Delta loss] >= 0.0."""
-        # Find matching action weights
+    def predict(self, features: dict[str, Any], action_name: str) -> float:
+        """Predict expected loss reduction preserving exact train/serve feature parity (F-028)."""
         w = self.weights.get(action_name)
         if w is None:
-            # Fallback to general RUN_BACKEND
             w = self.weights.get("RUN_BACKEND", DEFAULT_PRIORS["RUN_BACKEND"])
 
         norm_f = self.extract_features(features)
-        val = w.get("bias", 1.0)
+        val = float(w.get("bias", 1.0))
         for feat_name in FEATURE_NAMES:
-            val += w.get(feat_name, 0.0) * norm_f.get(feat_name, 0.0)
-
-        # Non-negative bounded prediction
+            val += float(w.get(feat_name, 0.0)) * norm_f.get(feat_name, 0.0)
         return float(np.clip(val, 0.0, 25.0))
 
-    def fit(self, records: list[ReconstructionStepRecord], l2_reg: float = 1.0) -> None:
-        """Fit model weights per action using Ridge Regression over telemetry records."""
+    def fit(self, records: list[ReconstructionStepRecord], l2_reg: float = 1.0) -> dict[str, Any]:
+        """Fit per-action Ridge models with holdout validation metric receipt (F-063)."""
         if not records:
-            return
+            return {"trained": False, "reason": "NO_RECORDS"}
 
-        # Group records by action
         action_groups: dict[str, list[ReconstructionStepRecord]] = {}
         for r in records:
             action_groups.setdefault(r.chosen_action, []).append(r)
 
+        fitted_actions: list[str] = []
+        holdout_maes: dict[str, float] = {}
         for action_name, group in action_groups.items():
             if len(group) < 3:
                 continue
 
+            # Deterministic 80/20 split when >= 5 samples for offline generalization telemetry
+            split_idx = max(3, int(len(group) * 0.8)) if len(group) >= 5 else len(group)
+            train_grp = group[:split_idx]
+            val_grp = group[split_idx:]
+
             X_list: list[list[float]] = []
             y_list: list[float] = []
-
-            for rec in group:
+            for rec in train_grp:
                 norm_f = self.extract_features(
                     rec.state_features,
                     candidate_count=rec.candidate_count,
-                    is_solid_present=rec.metadata.get("is_solid_present", False),
+                    is_solid_present=bool(rec.metadata.get("is_solid_present", False)),
                 )
-                row = [1.0] + [norm_f[name] for name in FEATURE_NAMES]
-                X_list.append(row)
-                y_list.append(rec.loss_reduction)
+                X_list.append([1.0] + [norm_f[name] for name in FEATURE_NAMES])
+                y_list.append(float(rec.loss_reduction))
 
             X = np.array(X_list, dtype=np.float64)
             y = np.array(y_list, dtype=np.float64)
-
-            # Ridge regression: w = (X^T X + lambda I)^(-1) X^T y
-            n_features = X.shape[1]
-            reg_matrix = l2_reg * np.eye(n_features)
-            reg_matrix[0, 0] = 0.0  # Do not regularize bias
+            reg_matrix = l2_reg * np.eye(X.shape[1])
+            reg_matrix[0, 0] = 0.0
 
             try:
                 w_vec = np.linalg.solve(X.T @ X + reg_matrix, X.T @ y)
@@ -180,17 +195,64 @@ class TabularLossPredictor:
                 for idx, feat_name in enumerate(FEATURE_NAMES):
                     new_w[feat_name] = float(w_vec[idx + 1])
                 self.weights[action_name] = new_w
-            except Exception as e:
-                logger.warning("Ridge regression fit failed for %s: %s", action_name, e)
+                fitted_actions.append(action_name)
+                if val_grp:
+                    errs = []
+                    for vr in val_grp:
+                        vf = self.extract_features(
+                            vr.state_features,
+                            candidate_count=vr.candidate_count,
+                            is_solid_present=bool(vr.metadata.get("is_solid_present", False)),
+                        )
+                        pred_y = new_w["bias"] + sum(new_w[fn] * vf[fn] for fn in FEATURE_NAMES)
+                        errs.append(abs(float(np.clip(pred_y, 0.0, 25.0)) - float(vr.loss_reduction)))
+                    holdout_maes[action_name] = float(np.mean(errs))
+            except Exception as exc:
+                logger.warning("Ridge regression fit failed for %s: %s", action_name, exc)
+
+        self.is_trained = bool(fitted_actions)
+        self.train_record_count = len(records)
+        if fitted_actions:
+            self.model_version = f"ridge_v2_n{len(records)}_{self.model_digest[:8]}"
+        return {
+            "trained": self.is_trained,
+            "fitted_actions": fitted_actions,
+            "holdout_mae": holdout_maes,
+            "model_version": self.model_version,
+            "model_digest": self.model_digest,
+        }
 
     def save(self, file_path: Path | str) -> None:
-        """Serialize predictor weights to JSON."""
+        """Serialize predictor weights and provenance manifest to JSON."""
         p = Path(file_path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(self.weights, indent=2), encoding="utf-8")
+        payload = {
+            "schema_version": MODEL_SCHEMA_VERSION,
+            "feature_names": FEATURE_NAMES,
+            "model_version": self.model_version,
+            "model_digest": self.model_digest,
+            "is_trained": self.is_trained,
+            "train_record_count": self.train_record_count,
+            "weights": self.weights,
+        }
+        p.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     @classmethod
     def load(cls, file_path: Path | str) -> TabularLossPredictor:
-        """Deserialize predictor weights from JSON."""
-        data = json.loads(Path(file_path).read_text(encoding="utf-8"))
-        return cls(model_weights=data)
+        """Deserialize predictor verifying schema compatibility and digest."""
+        raw = json.loads(Path(file_path).read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and "weights" in raw and "schema_version" in raw:
+            weights = raw["weights"]
+            if raw.get("feature_names") != FEATURE_NAMES:
+                raise ValueError("PREDICTOR_FEATURE_SCHEMA_MISMATCH")
+            inst = cls(
+                model_weights=weights,
+                model_version=str(raw.get("model_version", "loaded")),
+                is_trained=bool(raw.get("is_trained", False)),
+                train_record_count=int(raw.get("train_record_count", 0)),
+            )
+            expected_dig = raw.get("model_digest")
+            if expected_dig and inst.model_digest != expected_dig:
+                raise ValueError("PREDICTOR_DIGEST_MISMATCH")
+            return inst
+        return cls(model_weights=raw)

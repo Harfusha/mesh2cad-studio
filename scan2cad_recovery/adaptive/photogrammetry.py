@@ -5,24 +5,103 @@ import logging
 import math
 from dataclasses import dataclass, field
 from typing import Any
-import cv2
 import numpy as np
 
 logger = logging.getLogger(__name__)
 
+_UNIT_TO_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
+
+
+def _require_cv2():
+    try:
+        import cv2
+        return cv2
+    except ImportError as exc:
+        raise RuntimeError("OPENCV_NOT_INSTALLED") from exc
+
+
+def compute_stereo_disparity_with_lr_check(
+    gray1: np.ndarray,
+    gray2: np.ndarray,
+    *,
+    num_disparities: int = 64,
+    block_size: int = 5,
+    lr_tolerance: float = 2.0,
+    min_disp: float = 0.5,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Compute StereoSGBM left disparity with horizontally flipped right-to-left consistency."""
+    cv2 = _require_cv2()
+    h, w = gray1.shape[:2]
+    n_disp = max(16, (int(num_disparities) // 16) * 16)
+    sgbm = cv2.StereoSGBM_create(
+        minDisparity=0,
+        numDisparities=n_disp,
+        blockSize=int(block_size),
+        P1=8 * int(block_size) ** 2,
+        P2=32 * int(block_size) ** 2,
+        disp12MaxDiff=1,
+        uniquenessRatio=10,
+        speckleWindowSize=100,
+        speckleRange=32,
+    )
+    disp_l = sgbm.compute(gray1, gray2).astype(np.float32) / 16.0
+    g2_flip = np.ascontiguousarray(gray2[:, ::-1])
+    g1_flip = np.ascontiguousarray(gray1[:, ::-1])
+    disp_r = sgbm.compute(g2_flip, g1_flip).astype(np.float32)[:, ::-1] / 16.0
+
+    yy, xx = np.meshgrid(np.arange(h), np.arange(w), indexing="ij")
+    xr = np.round(xx - disp_l).astype(np.int32)
+    in_x = (xr >= 0) & (xr < w)
+    xr_clamped = np.clip(xr, 0, w - 1)
+    disp_r_matched = disp_r[yy, xr_clamped]
+    lr_err = np.abs(disp_l - disp_r_matched)
+    valid_lr = (
+        np.isfinite(disp_l)
+        & (disp_l > min_disp)
+        & (disp_l < float(n_disp))
+        & in_x
+        & (disp_r_matched > 0.0)
+        & (lr_err <= lr_tolerance)
+    )
+    return disp_l, valid_lr, lr_err, yy, xr_clamped
+
 
 @dataclass
 class CameraParameters:
-    """Intrinsic and extrinsic camera parameters."""
+    """Intrinsic and extrinsic camera parameters in object-local mm coordinates (F-007)."""
     k_matrix: np.ndarray  # 3x3
     dist_coeffs: np.ndarray  # 4, 5, or 8
     r_mat: np.ndarray = field(default_factory=lambda: np.eye(3, dtype=np.float64))  # World to Camera
     t_vec: np.ndarray = field(default_factory=lambda: np.zeros((3, 1), dtype=np.float64))  # World to Camera
     image_size: tuple[int, int] = (1920, 1080)  # (width, height)
+    units: str = "mm"  # Explicit metric units ("mm", "cm", "m")
+    frame_id: str = "object_local_mm"
+    calibration_id: str | None = None
+
+    def normalized_to_mm(self) -> CameraParameters:
+        """Return copy with translation scaled cleanly to canonical mm."""
+        unit = str(self.units).lower().strip()
+        if unit not in _UNIT_TO_MM:
+            raise ValueError(f"UNSUPPORTED_CAMERA_UNITS: {self.units!r}")
+        scale = _UNIT_TO_MM[unit]
+        r_arr = np.asarray(self.r_mat, dtype=np.float64)
+        t_arr = np.asarray(self.t_vec, dtype=np.float64).reshape(3, 1) * scale
+        k_arr = np.asarray(self.k_matrix, dtype=np.float64)
+        d_arr = np.asarray(self.dist_coeffs, dtype=np.float64)
+        return CameraParameters(
+            k_matrix=k_arr,
+            dist_coeffs=d_arr,
+            r_mat=r_arr,
+            t_vec=t_arr,
+            image_size=self.image_size,
+            units="mm",
+            frame_id="object_local_mm",
+            calibration_id=self.calibration_id,
+        )
 
     @property
     def projection_matrix(self) -> np.ndarray:
-        """3x4 projection matrix P = K [R | t]."""
+        """3x4 projection matrix P = K [R | t] in camera's unit space."""
         rt = np.hstack([self.r_mat, self.t_vec.reshape(3, 1)])
         return self.k_matrix @ rt
 
@@ -35,55 +114,88 @@ class CameraParameters:
 @dataclass
 class PhotogrammetryResult:
     """Output of photogrammetry and triangulation processing."""
-    points_3d: np.ndarray  # (N, 3)
+    points_3d: np.ndarray  # (N, 3) in mm
     colors: np.ndarray | None = None  # (N, 3) uint8
-    confidence: np.ndarray | None = None  # (N,) float
-    reprojection_errors: np.ndarray | None = None  # (N,) float
+    confidence: np.ndarray | None = None  # (N,) float [0, 1]
+    reprojection_errors: np.ndarray | None = None  # (N,) float pixels
     camera_poses: list[CameraParameters] = field(default_factory=list)
-    visual_hull_voxels: np.ndarray | None = None  # (M, 3) points bounding object volume
+    visual_hull_voxels: np.ndarray | None = None  # (M, 3) volumetric constraint points
     status: str = "SUCCESS"
     diagnostics: dict[str, Any] = field(default_factory=dict)
+
+
+def _fundamental_from_cameras(cam1: CameraParameters, cam2: CameraParameters) -> np.ndarray | None:
+    """Compute ground-truth Fundamental matrix F from calibrated camera poses."""
+    r_rel = cam2.r_mat @ cam1.r_mat.T
+    t_rel = (cam2.t_vec.reshape(3) - r_rel @ cam1.t_vec.reshape(3))
+    t_norm = float(np.linalg.norm(t_rel))
+    if t_norm < 1e-6:
+        return None
+    tx = np.array([
+        [0.0, -t_rel[2], t_rel[1]],
+        [t_rel[2], 0.0, -t_rel[0]],
+        [-t_rel[1], t_rel[0], 0.0],
+    ], dtype=np.float64)
+    essential = tx @ r_rel
+    k1_inv = np.linalg.inv(cam1.k_matrix)
+    k2_inv_t = np.linalg.inv(cam2.k_matrix).T
+    return k2_inv_t @ essential @ k1_inv
 
 
 class PhotogrammetryEngine:
     """Deterministic, local photogrammetry and multi-view geometry suite."""
 
     def __init__(self) -> None:
-        # Use SIFT if available, otherwise ORB
-        try:
-            self.sift = cv2.SIFT_create(nfeatures=2000)
-        except Exception:
-            self.sift = None
-        self.orb = cv2.ORB_create(nfeatures=2000)
+        self._sift = None
+        self._orb = None
+
+    def _ensure_detectors(self) -> None:
+        cv2 = _require_cv2()
+        if self._orb is None:
+            try:
+                self._sift = cv2.SIFT_create(nfeatures=2000)
+            except Exception:
+                self._sift = None
+            self._orb = cv2.ORB_create(nfeatures=2000)
 
     def extract_features(self, image_bgr: np.ndarray) -> tuple[Any, np.ndarray]:
         """Extract keypoints and descriptors from an image."""
+        cv2 = _require_cv2()
+        self._ensure_detectors()
         gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY) if image_bgr.ndim == 3 else image_bgr
-        if self.sift is not None:
-            kp, desc = self.sift.detectAndCompute(gray, None)
+        if self._sift is not None:
+            kp, desc = self._sift.detectAndCompute(gray, None)
             if desc is not None and len(desc) > 0:
                 return kp, desc
-        return self.orb.detectAndCompute(gray, None)
+        assert self._orb is not None
+        return self._orb.detectAndCompute(gray, None)
 
-    def match_features(self, desc1: np.ndarray, desc2: np.ndarray, ratio_thresh: float = 0.75) -> list[cv2.DMatch]:
-        """Match feature descriptors using Lowe's ratio test (B-01)."""
+    def match_features(self, desc1: np.ndarray, desc2: np.ndarray, ratio_thresh: float = 0.75) -> list[Any]:
+        """Match feature descriptors using bidirectional ratio test (B-01)."""
+        cv2 = _require_cv2()
         if desc1 is None or desc2 is None or len(desc1) == 0 or len(desc2) == 0:
             return []
 
-        # Determine metric based on descriptor type (floating point for SIFT, Hamming for ORB)
         norm_type = cv2.NORM_L2 if desc1.dtype == np.float32 else cv2.NORM_HAMMING
         bf = cv2.BFMatcher(norm_type)
         try:
-            knn_matches = bf.knnMatch(desc1, desc2, k=2)
+            knn_12 = bf.knnMatch(desc1, desc2, k=2)
+            knn_21 = bf.knnMatch(desc2, desc1, k=2)
         except Exception:
             return []
 
-        good_matches: list[cv2.DMatch] = []
-        for m_n in knn_matches:
+        reverse_best: dict[int, int] = {}
+        for m_n in knn_21:
+            if len(m_n) == 2 and m_n[0].distance < ratio_thresh * m_n[1].distance:
+                reverse_best[m_n[0].queryIdx] = m_n[0].trainIdx
+
+        good_matches: list[Any] = []
+        for m_n in knn_12:
             if len(m_n) == 2:
                 m, n = m_n
                 if m.distance < ratio_thresh * n.distance:
-                    good_matches.append(m)
+                    if not reverse_best or reverse_best.get(m.trainIdx) == m.queryIdx:
+                        good_matches.append(m)
         return good_matches
 
     def estimate_camera_pose_pnp(
@@ -94,6 +206,7 @@ class PhotogrammetryEngine:
         dist_coeffs: np.ndarray | None = None,
     ) -> tuple[bool, np.ndarray, np.ndarray, float]:
         """Estimate camera pose from 3D-2D correspondences using PnP RANSAC (A-08)."""
+        cv2 = _require_cv2()
         if len(points_3d) < 6 or len(points_3d) != len(points_2d):
             return False, np.eye(3), np.zeros((3, 1)), float("inf")
 
@@ -104,6 +217,8 @@ class PhotogrammetryEngine:
         pts_2d = np.ascontiguousarray(points_2d, dtype=np.float64)
         k_mat = np.ascontiguousarray(k_matrix, dtype=np.float64)
         dist = np.ascontiguousarray(dist_coeffs, dtype=np.float64)
+        if not (np.isfinite(pts_3d).all() and np.isfinite(pts_2d).all() and np.isfinite(k_mat).all()):
+            return False, np.eye(3), np.zeros((3, 1)), float("inf")
 
         success, rvec, tvec, inliers = cv2.solvePnPRansac(
             pts_3d,
@@ -120,8 +235,6 @@ class PhotogrammetryEngine:
             return False, np.eye(3), np.zeros((3, 1)), float("inf")
 
         r_mat, _ = cv2.Rodrigues(rvec)
-
-        # Compute mean reprojection error over inliers
         proj_2d, _ = cv2.projectPoints(pts_3d[inliers.flatten()], rvec, tvec, k_mat, dist)
         errors = np.linalg.norm(pts_2d[inliers.flatten()] - proj_2d.reshape(-1, 2), axis=1)
         mean_error = float(np.mean(errors))
@@ -134,8 +247,24 @@ class PhotogrammetryEngine:
         img2: np.ndarray,
         cam1: CameraParameters,
         cam2: CameraParameters,
+        mask1: np.ndarray | None = None,
+        mask2: np.ndarray | None = None,
+        max_reprojection_px: float = 3.0,
+        min_parallax_deg: float = 0.5,
     ) -> PhotogrammetryResult:
-        """Triangulate 3D point cloud from a calibrated image pair (A-09)."""
+        """Triangulate 3D points with undistortion, known epipolar check, parallax & reprojection filter (A-09, F-048)."""
+        cv2 = _require_cv2()
+        c1 = cam1.normalized_to_mm()
+        c2 = cam2.normalized_to_mm()
+
+        baseline_mm = float(np.linalg.norm(c2.camera_center - c1.camera_center))
+        if baseline_mm < 1.0:
+            return PhotogrammetryResult(
+                points_3d=np.zeros((0, 3), dtype=np.float32),
+                status="FAILED",
+                diagnostics={"reason": "ZERO_OR_DEGENERATE_BASELINE", "baseline_mm": baseline_mm},
+            )
+
         kp1, desc1 = self.extract_features(img1)
         kp2, desc2 = self.extract_features(img2)
 
@@ -147,11 +276,59 @@ class PhotogrammetryEngine:
                 diagnostics={"reason": "INSUFFICIENT_CORRESPONDENCES", "matches_found": len(matches)},
             )
 
-        pts1 = np.float32([kp1[m.queryIdx].pt for m in matches])
-        pts2 = np.float32([kp2[m.trainIdx].pt for m in matches])
+        raw_pts1 = np.float64([kp1[m.queryIdx].pt for m in matches])
+        raw_pts2 = np.float64([kp2[m.trainIdx].pt for m in matches])
 
-        # Epipolar constraint filter via Fundamental Matrix RANSAC
-        f_mat, inliers = cv2.findFundamentalMat(pts1, pts2, cv2.FM_RANSAC, 2.0, 0.99)
+        # Filter by optional foreground masks BEFORE triangulation
+        if mask1 is not None or mask2 is not None:
+            keep_mask = np.ones(len(raw_pts1), dtype=bool)
+            if mask1 is not None:
+                h1, w1 = mask1.shape[:2]
+                u1 = np.clip(np.round(raw_pts1[:, 0]).astype(int), 0, w1 - 1)
+                v1 = np.clip(np.round(raw_pts1[:, 1]).astype(int), 0, h1 - 1)
+                keep_mask &= mask1[v1, u1] > 127
+            if mask2 is not None:
+                h2, w2 = mask2.shape[:2]
+                u2 = np.clip(np.round(raw_pts2[:, 0]).astype(int), 0, w2 - 1)
+                v2 = np.clip(np.round(raw_pts2[:, 1]).astype(int), 0, h2 - 1)
+                keep_mask &= mask2[v2, u2] > 127
+            raw_pts1 = raw_pts1[keep_mask]
+            raw_pts2 = raw_pts2[keep_mask]
+            if len(raw_pts1) < 8:
+                return PhotogrammetryResult(
+                    points_3d=np.zeros((0, 3), dtype=np.float32),
+                    status="FAILED",
+                    diagnostics={"reason": "INSUFFICIENT_MASKED_CORRESPONDENCES"},
+                )
+
+        # Undistort pixels before epipolar test and triangulation (F-048)
+        und1 = cv2.undistortPoints(
+            raw_pts1.reshape(-1, 1, 2), c1.k_matrix, c1.dist_coeffs, P=c1.k_matrix
+        ).reshape(-1, 2)
+        und2 = cv2.undistortPoints(
+            raw_pts2.reshape(-1, 1, 2), c2.k_matrix, c2.dist_coeffs, P=c2.k_matrix
+        ).reshape(-1, 2)
+
+        # Epipolar consistency check against known calibrated F matrix if poses differ
+        f_known = _fundamental_from_cameras(c1, c2)
+        if f_known is not None:
+            pts1_h = np.hstack([und1, np.ones((len(und1), 1))])
+            pts2_h = np.hstack([und2, np.ones((len(und2), 1))])
+            epiline2 = (f_known @ pts1_h.T).T
+            denom2 = np.sqrt(epiline2[:, 0] ** 2 + epiline2[:, 1] ** 2) + 1e-9
+            sampson_dist = np.abs(np.sum(pts2_h * epiline2, axis=1)) / denom2
+            epi_ok = sampson_dist <= max_reprojection_px * 2.0
+            und1 = und1[epi_ok]
+            und2 = und2[epi_ok]
+            raw_pts1 = raw_pts1[epi_ok]
+            if len(und1) < 8:
+                return PhotogrammetryResult(
+                    points_3d=np.zeros((0, 3), dtype=np.float32),
+                    status="FAILED",
+                    diagnostics={"reason": "KNOWN_EPIPOLAR_CHECK_FAILED"},
+                )
+
+        f_mat, inliers = cv2.findFundamentalMat(und1, und2, cv2.FM_RANSAC, 2.0, 0.99)
         if inliers is None or inliers.sum() < 8:
             return PhotogrammetryResult(
                 points_3d=np.zeros((0, 3), dtype=np.float32),
@@ -160,42 +337,98 @@ class PhotogrammetryEngine:
             )
 
         inlier_mask = inliers.ravel() == 1
-        pts1 = pts1[inlier_mask]
-        pts2 = pts2[inlier_mask]
+        und1 = und1[inlier_mask]
+        und2 = und2[inlier_mask]
+        raw_pts1 = raw_pts1[inlier_mask]
 
-        p1 = cam1.projection_matrix
-        p2 = cam2.projection_matrix
+        p1 = c1.projection_matrix
+        p2 = c2.projection_matrix
+        pts4d_hom = cv2.triangulatePoints(p1, p2, und1.T, und2.T)
+        w_hom = pts4d_hom[3]
+        valid_w = np.isfinite(w_hom) & (np.abs(w_hom) > 1e-6)
+        if not np.any(valid_w):
+            return PhotogrammetryResult(
+                points_3d=np.zeros((0, 3), dtype=np.float32),
+                status="FAILED",
+                diagnostics={"reason": "DEGENERATE_HOMOGENEOUS_POINTS"},
+            )
 
-        pts4d_hom = cv2.triangulatePoints(p1, p2, pts1.T, pts2.T)
-        pts3d = (pts4d_hom[:3] / pts4d_hom[3]).T.astype(np.float32)
+        pts3d = (pts4d_hom[:3, valid_w] / w_hom[valid_w]).T
+        und1 = und1[valid_w]
+        und2 = und2[valid_w]
+        raw_pts1 = raw_pts1[valid_w]
 
-        # Filter points behind cameras (cheirality check)
-        c1_z = (cam1.r_mat @ pts3d.T + cam1.t_vec)[2, :]
-        c2_z = (cam2.r_mat @ pts3d.T + cam2.t_vec)[2, :]
-        valid_depth = (c1_z > 0.01) & (c2_z > 0.01)
-        pts3d = pts3d[valid_depth]
-        pts1 = pts1[valid_depth]
+        # Cheirality & minimum depth check (in mm)
+        c1_cam = (c1.r_mat @ pts3d.T + c1.t_vec.reshape(3, 1))
+        c2_cam = (c2.r_mat @ pts3d.T + c2.t_vec.reshape(3, 1))
+        valid_depth = (c1_cam[2, :] > 10.0) & (c2_cam[2, :] > 10.0) & np.isfinite(pts3d).all(axis=1)
 
-        # Extract RGB colors from image 1
+        # Parallax angle check
+        center1 = c1.camera_center
+        center2 = c2.camera_center
+        ray1 = pts3d - center1
+        ray2 = pts3d - center2
+        n1 = np.linalg.norm(ray1, axis=1, keepdims=True) + 1e-9
+        n2 = np.linalg.norm(ray2, axis=1, keepdims=True) + 1e-9
+        cos_par = np.clip(np.sum((ray1 / n1) * (ray2 / n2), axis=1), -1.0, 1.0)
+        parallax_deg = np.degrees(np.arccos(cos_par))
+        valid_par = valid_depth & (parallax_deg >= min_parallax_deg)
+
+        # Reprojection error on BOTH cameras against undistorted points
+        rvec1, _ = cv2.Rodrigues(c1.r_mat)
+        rvec2, _ = cv2.Rodrigues(c2.r_mat)
+        zero_dist = np.zeros(5, dtype=np.float64)
+        proj1, _ = cv2.projectPoints(pts3d, rvec1, c1.t_vec, c1.k_matrix, zero_dist)
+        proj2, _ = cv2.projectPoints(pts3d, rvec2, c2.t_vec, c2.k_matrix, zero_dist)
+        err1 = np.linalg.norm(und1 - proj1.reshape(-1, 2), axis=1)
+        err2 = np.linalg.norm(und2 - proj2.reshape(-1, 2), axis=1)
+        mean_err_pt = 0.5 * (err1 + err2)
+        valid_final = valid_par & (err1 <= max_reprojection_px) & (err2 <= max_reprojection_px)
+
+        pts3d_ok = pts3d[valid_final].astype(np.float32)
+        raw1_ok = raw_pts1[valid_final]
+        errs_ok = mean_err_pt[valid_final].astype(np.float32)
+        par_ok = parallax_deg[valid_final]
+
+        if len(pts3d_ok) == 0:
+            return PhotogrammetryResult(
+                points_3d=np.zeros((0, 3), dtype=np.float32),
+                status="FAILED",
+                diagnostics={"reason": "REPROJECTION_OR_PARALLAX_FILTER_EMPTY"},
+            )
+
         h, w = img1.shape[:2]
         colors = []
-        for x, y in pts1:
+        is_color = img1.ndim == 3 and img1.shape[2] >= 3
+        for x, y in raw1_ok:
             ix, iy = int(round(x)), int(round(y))
             if 0 <= ix < w and 0 <= iy < h:
-                colors.append(img1[iy, ix][::-1])  # BGR to RGB
+                if is_color:
+                    colors.append(img1[iy, ix, :3][::-1])
+                else:
+                    g_val = int(img1[iy, ix])
+                    colors.append([g_val, g_val, g_val])
             else:
                 colors.append([128, 128, 128])
-        colors_arr = np.array(colors, dtype=np.uint8) if colors else np.zeros((0, 3), dtype=np.uint8)
+        colors_arr = np.array(colors, dtype=np.uint8)
 
-        confidence = np.full(len(pts3d), 0.85, dtype=np.float32)
+        # Calibrated per-point confidence from reprojection error & parallax
+        err_score = np.exp(-errs_ok / max(max_reprojection_px, 0.5))
+        par_score = np.clip(par_ok / 15.0, 0.1, 1.0)
+        confidence = np.clip(err_score * par_score, 0.05, 0.99).astype(np.float32)
 
         return PhotogrammetryResult(
-            points_3d=pts3d,
+            points_3d=pts3d_ok,
             colors=colors_arr,
             confidence=confidence,
-            camera_poses=[cam1, cam2],
+            reprojection_errors=errs_ok,
+            camera_poses=[c1, c2],
             status="SUCCESS",
-            diagnostics={"triangulated_count": len(pts3d)},
+            diagnostics={
+                "triangulated_count": len(pts3d_ok),
+                "mean_reprojection_px": float(np.mean(errs_ok)),
+                "baseline_mm": baseline_mm,
+            },
         )
 
     def triangulate_dense_stereo_views(
@@ -206,21 +439,33 @@ class PhotogrammetryEngine:
         cam2: CameraParameters,
         num_disparities: int = 64,
         block_size: int = 7,
+        mask1: np.ndarray | None = None,
+        mask2: np.ndarray | None = None,
+        max_points: int = 50_000,
     ) -> PhotogrammetryResult:
-        """Compute dense 3D point cloud from stereo pair using Semi-Global Block Matching (StereoSGBM) (§B-02)."""
+        """Compute dense 3D cloud via StereoSGBM with rectified masks, LR check, and ceil cap (F-049)."""
+        cv2 = _require_cv2()
+        c1 = cam1.normalized_to_mm()
+        c2 = cam2.normalized_to_mm()
+
         h, w = img1.shape[:2]
         img_size = (w, h)
-
-        # Relative pose between cameras
-        r_rel = cam2.r_mat @ cam1.r_mat.T
-        t_rel = cam2.t_vec - r_rel @ cam1.t_vec
+        r_rel = c2.r_mat @ c1.r_mat.T
+        t_rel = c2.t_vec.reshape(3, 1) - r_rel @ c1.t_vec.reshape(3, 1)
+        baseline_mm = float(np.linalg.norm(t_rel))
+        if baseline_mm < 1.0:
+            return PhotogrammetryResult(
+                points_3d=np.zeros((0, 3), dtype=np.float32),
+                status="FAILED",
+                diagnostics={"reason": "ZERO_OR_DEGENERATE_BASELINE"},
+            )
 
         try:
             r1, r2, p1, p2, q_mat, _, _ = cv2.stereoRectify(
-                cam1.k_matrix,
-                cam1.dist_coeffs,
-                cam2.k_matrix,
-                cam2.dist_coeffs,
+                c1.k_matrix,
+                c1.dist_coeffs,
+                c2.k_matrix,
+                c2.dist_coeffs,
                 img_size,
                 r_rel,
                 t_rel,
@@ -228,8 +473,8 @@ class PhotogrammetryEngine:
                 alpha=0.0,
             )
 
-            map1x, map1y = cv2.initUndistortRectifyMap(cam1.k_matrix, cam1.dist_coeffs, r1, p1, img_size, cv2.CV_32FC1)
-            map2x, map2y = cv2.initUndistortRectifyMap(cam2.k_matrix, cam2.dist_coeffs, r2, p2, img_size, cv2.CV_32FC1)
+            map1x, map1y = cv2.initUndistortRectifyMap(c1.k_matrix, c1.dist_coeffs, r1, p1, img_size, cv2.CV_32FC1)
+            map2x, map2y = cv2.initUndistortRectifyMap(c2.k_matrix, c2.dist_coeffs, r2, p2, img_size, cv2.CV_32FC1)
 
             rect1 = cv2.remap(img1, map1x, map1y, cv2.INTER_LINEAR)
             rect2 = cv2.remap(img2, map2x, map2y, cv2.INTER_LINEAR)
@@ -237,87 +482,109 @@ class PhotogrammetryEngine:
             gray1 = cv2.cvtColor(rect1, cv2.COLOR_BGR2GRAY) if rect1.ndim == 3 else rect1
             gray2 = cv2.cvtColor(rect2, cv2.COLOR_BGR2GRAY) if rect2.ndim == 3 else rect2
 
-            sgbm = cv2.StereoSGBM_create(
-                minDisparity=0,
-                numDisparities=max(16, (num_disparities // 16) * 16),
-                blockSize=block_size,
-                P1=8 * 3 * block_size ** 2,
-                P2=32 * 3 * block_size ** 2,
-                disp12MaxDiff=1,
-                uniquenessRatio=10,
-                speckleWindowSize=100,
-                speckleRange=32,
-            )
+            rect_mask1 = cv2.remap(mask1, map1x, map1y, cv2.INTER_NEAREST) > 127 if mask1 is not None else None
+            rect_mask2 = cv2.remap(mask2, map2x, map2y, cv2.INTER_NEAREST) > 127 if mask2 is not None else None
 
-            disp = sgbm.compute(gray1, gray2).astype(np.float32) / 16.0
-            valid_disp_mask = disp > 1.0
+            disp_l, valid_disp_mask, lr_err, yy, xr_clamped = compute_stereo_disparity_with_lr_check(
+                gray1,
+                gray2,
+                num_disparities=num_disparities,
+                block_size=block_size,
+                lr_tolerance=2.0,
+                min_disp=1.0,
+            )
+            if rect_mask1 is not None:
+                valid_disp_mask &= rect_mask1
+            if rect_mask2 is not None:
+                valid_disp_mask &= rect_mask2[yy, xr_clamped]
 
             if not valid_disp_mask.any():
-                # Fallback to sparse triangulation if dense disparity has no texture matches
-                return self.triangulate_stereo_views(img1, img2, cam1, cam2)
+                return self.triangulate_stereo_views(img1, img2, c1, c2, mask1=mask1, mask2=mask2)
 
-            pts_3d_cam = cv2.reprojectImageTo3D(disp, q_mat)
-
-            # Filter points within valid depth range (0.1m to 5.0m)
+            pts_3d_cam = cv2.reprojectImageTo3D(disp_l, q_mat)
             z_cam = pts_3d_cam[:, :, 2]
-            valid_mask = valid_disp_mask & np.isfinite(pts_3d_cam).all(axis=2) & (z_cam > 0.1) & (z_cam < 5.0)
+            valid_mask = (
+                valid_disp_mask
+                & np.isfinite(pts_3d_cam).all(axis=2)
+                & (z_cam > 50.0)
+                & (z_cam < 5000.0)
+            )
 
             valid_cam_pts = pts_3d_cam[valid_mask]
             if len(valid_cam_pts) == 0:
-                return self.triangulate_stereo_views(img1, img2, cam1, cam2)
+                return self.triangulate_stereo_views(img1, img2, c1, c2, mask1=mask1, mask2=mask2)
 
-            # Downsample if dense points exceed 50,000 to keep memory bounded
-            if len(valid_cam_pts) > 50_000:
-                stride = len(valid_cam_pts) // 50_000
-                valid_cam_pts = valid_cam_pts[::stride]
-                sampled_mask_indices = np.where(valid_mask.ravel())[0][::stride]
+            # Strict ceil cap so point count never exceeds max_points (F-049)
+            cap = max(1, int(max_points))
+            valid_flat = np.where(valid_mask.ravel())[0]
+            if len(valid_cam_pts) > cap:
+                stride = int(math.ceil(len(valid_cam_pts) / float(cap)))
+                valid_cam_pts = valid_cam_pts[::stride][:cap]
+                sampled_mask_indices = valid_flat[::stride][:cap]
             else:
-                sampled_mask_indices = np.where(valid_mask.ravel())[0]
+                sampled_mask_indices = valid_flat
 
             pts_cam1 = (r1.T @ valid_cam_pts.T).T
-            pts_world = (cam1.r_mat.T @ (pts_cam1.T - cam1.t_vec)).T.astype(np.float32)
+            pts_world = (c1.r_mat.T @ (pts_cam1.T - c1.t_vec.reshape(3, 1))).T.astype(np.float32)
 
-            colors = rect1.reshape(-1, 3)[sampled_mask_indices][:, ::-1]  # BGR to RGB
+            if rect1.ndim == 3:
+                colors = rect1.reshape(-1, 3)[sampled_mask_indices][:, ::-1]
+            else:
+                g = rect1.reshape(-1)[sampled_mask_indices]
+                colors = np.column_stack([g, g, g])
+
+            # Per-point confidence from LR consistency & disparity SNR
+            grad_x = np.abs(cv2.Sobel(gray1, cv2.CV_32F, 1, 0, ksize=3)).ravel()[sampled_mask_indices]
+            lr_sampled = lr_err.ravel()[sampled_mask_indices]
+            tex_conf = np.clip(grad_x / 40.0, 0.15, 1.0)
+            lr_conf = np.clip(1.0 - lr_sampled / 2.5, 0.1, 1.0)
+            confidence = np.clip(tex_conf * lr_conf, 0.05, 0.99).astype(np.float32)
 
             return PhotogrammetryResult(
                 points_3d=pts_world,
-                colors=colors,
-                confidence=np.full(len(pts_world), 0.90, dtype=np.float32),
-                camera_poses=[cam1, cam2],
+                colors=colors.astype(np.uint8),
+                confidence=confidence,
+                camera_poses=[c1, c2],
                 status="SUCCESS",
-                diagnostics={"dense": True, "dense_point_count": len(pts_world)},
+                diagnostics={
+                    "dense": True,
+                    "dense_point_count": len(pts_world),
+                    "baseline_mm": baseline_mm,
+                    "mean_lr_error_px": float(np.mean(lr_sampled)),
+                },
             )
         except Exception as e:
-            logger.warning("Dense stereoscopy failed (%s), falling back to sparse triangulation", e)
-            return self.triangulate_stereo_views(img1, img2, cam1, cam2)
+            logger.warning("Dense stereoscopy failed (%s), trying sparse triangulation", e)
+            return self.triangulate_stereo_views(img1, img2, c1, c2, mask1=mask1, mask2=mask2)
 
     def extract_foreground_mask(self, image_bgr: np.ndarray, rect: tuple[int, int, int, int] | None = None) -> np.ndarray:
         """Segment foreground object mask using GrabCut and contour analysis (A-10)."""
+        cv2 = _require_cv2()
         h, w = image_bgr.shape[:2]
         mask = np.zeros((h, w), dtype=np.uint8)
 
         if rect is None:
-            # Margin 5% bounding box
             margin_x = max(1, int(w * 0.05))
             margin_y = max(1, int(h * 0.05))
-            rect = (margin_x, margin_y, w - 2 * margin_x, h - 2 * margin_y)
+            rect = (margin_x, margin_y, max(2, w - 2 * margin_x), max(2, h - 2 * margin_y))
 
         bgd_model = np.zeros((1, 65), dtype=np.float64)
         fgd_model = np.zeros((1, 65), dtype=np.float64)
 
         try:
-            cv2.grabCut(image_bgr, mask, rect, bgd_model, fgd_model, 3, cv2.GC_INIT_WITH_RECT)
+            if image_bgr.ndim == 2:
+                img_use = cv2.cvtColor(image_bgr, cv2.COLOR_GRAY2BGR)
+            else:
+                img_use = image_bgr
+            cv2.grabCut(img_use, mask, rect, bgd_model, fgd_model, 3, cv2.GC_INIT_WITH_RECT)
             binary_mask = np.where((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
         except Exception:
-            # Fallback simple thresholding / edge mask
-            gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+            gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY) if image_bgr.ndim == 3 else image_bgr
             _, binary_mask = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
 
-        # Clean noise with morphological opening and closing
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
         binary_mask = cv2.morphologyEx(binary_mask, cv2.MORPH_OPEN, kernel)
         binary_mask = cv2.morphologyEx(binary_mask, cv2.MORPH_CLOSE, kernel)
-
         return binary_mask
 
     def compute_visual_hull(
@@ -326,59 +593,71 @@ class PhotogrammetryEngine:
         cameras: list[CameraParameters],
         bounds: tuple[tuple[float, float, float], tuple[float, float, float]],
         voxel_resolution_mm: float = 3.0,
+        max_grid_voxels: int = 400_000,
     ) -> np.ndarray:
-        """Compute shape from silhouette / visual hull volumetric space carving (A-11)."""
-        if not masks or len(masks) != len(cameras):
+        """Compute strict volumetric visual hull constraint with bounded grid & distortion (F-050)."""
+        cv2 = _require_cv2()
+        if not masks or len(masks) != len(cameras) or voxel_resolution_mm <= 0:
             return np.zeros((0, 3), dtype=np.float32)
 
-        (min_b, max_b) = bounds
-        xs = np.arange(min_b[0], max_b[0] + voxel_resolution_mm, voxel_resolution_mm, dtype=np.float32)
-        ys = np.arange(min_b[1], max_b[1] + voxel_resolution_mm, voxel_resolution_mm, dtype=np.float32)
-        zs = np.arange(min_b[2], max_b[2] + voxel_resolution_mm, voxel_resolution_mm, dtype=np.float32)
+        min_b = np.asarray(bounds[0], dtype=np.float64)
+        max_b = np.asarray(bounds[1], dtype=np.float64)
+        if not (np.isfinite(min_b).all() and np.isfinite(max_b).all()):
+            return np.zeros((0, 3), dtype=np.float32)
+        ext = np.maximum(max_b - min_b, voxel_resolution_mm)
 
-        # Cap grid size to avoid OOM
-        if len(xs) * len(ys) * len(zs) > 500_000:
-            step = 2.0 * voxel_resolution_mm
-            xs = np.arange(min_b[0], max_b[0] + step, step, dtype=np.float32)
-            ys = np.arange(min_b[1], max_b[1] + step, step, dtype=np.float32)
-            zs = np.arange(min_b[2], max_b[2] + step, step, dtype=np.float32)
+        # Compute bounded step BEFORE allocating any meshgrid (F-050)
+        est_nx = max(1.0, ext[0] / voxel_resolution_mm)
+        est_ny = max(1.0, ext[1] / voxel_resolution_mm)
+        est_nz = max(1.0, ext[2] / voxel_resolution_mm)
+        est_total = est_nx * est_ny * est_nz
+        scale_up = max(1.0, (est_total / float(max(1, max_grid_voxels))) ** (1.0 / 3.0))
+        step = float(voxel_resolution_mm * scale_up)
+
+        xs = np.arange(min_b[0], max_b[0] + step * 0.5, step, dtype=np.float32)
+        ys = np.arange(min_b[1], max_b[1] + step * 0.5, step, dtype=np.float32)
+        zs = np.arange(min_b[2], max_b[2] + step * 0.5, step, dtype=np.float32)
 
         gx, gy, gz = np.meshgrid(xs, ys, zs, indexing="ij")
-        grid_pts = np.vstack([gx.ravel(), gy.ravel(), gz.ravel()]).T  # (N, 3)
+        grid_pts = np.vstack([gx.ravel(), gy.ravel(), gz.ravel()]).T  # (N, 3) in mm
+        if len(grid_pts) == 0:
+            return np.zeros((0, 3), dtype=np.float32)
 
-        n_pts = len(grid_pts)
-        pts_hom = np.hstack([grid_pts, np.ones((n_pts, 1), dtype=np.float32)])  # (N, 4)
+        in_view_count = np.zeros(len(grid_pts), dtype=np.int32)
+        excluded = np.zeros(len(grid_pts), dtype=bool)
+        cams_mm = [c.normalized_to_mm() for c in cameras]
 
-        inside_count = np.zeros(n_pts, dtype=np.int32)
-        valid_cam_count = 0
+        for mask, cam in zip(masks, cams_mm):
+            cam_pts = (cam.r_mat @ grid_pts.T + cam.t_vec.reshape(3, 1)).T
+            in_front = cam_pts[:, 2] > 10.0
+            if not in_front.any():
+                continue
 
-        for mask, cam in zip(masks, cameras):
-            p_mat = cam.projection_matrix.astype(np.float32)
-            proj = (p_mat @ pts_hom.T).T
-            depth = proj[:, 2]
-
-            valid_depth = depth > 0.01
-            u = np.zeros(n_pts, dtype=np.float32)
-            v = np.zeros(n_pts, dtype=np.float32)
-            u[valid_depth] = proj[valid_depth, 0] / depth[valid_depth]
-            v[valid_depth] = proj[valid_depth, 1] / depth[valid_depth]
+            rvec, _ = cv2.Rodrigues(cam.r_mat)
+            proj, _ = cv2.projectPoints(grid_pts.astype(np.float64), rvec, cam.t_vec, cam.k_matrix, cam.dist_coeffs)
+            proj_2d = proj.reshape(-1, 2)
 
             h, w = mask.shape[:2]
-            in_view = valid_depth & (u >= 0) & (u < w) & (v >= 0) & (v < h)
+            in_view = (
+                in_front
+                & np.isfinite(proj_2d).all(axis=1)
+                & (proj_2d[:, 0] >= 0) & (proj_2d[:, 0] < w - 0.5)
+                & (proj_2d[:, 1] >= 0) & (proj_2d[:, 1] < h - 0.5)
+            )
             if not in_view.any():
                 continue
 
-            valid_cam_count += 1
-            iu = np.clip(np.round(u).astype(np.int32), 0, w - 1)
-            iv = np.clip(np.round(v).astype(np.int32), 0, h - 1)
+            iu = np.clip(np.round(proj_2d[in_view, 0]).astype(np.int32), 0, w - 1)
+            iv = np.clip(np.round(proj_2d[in_view, 1]).astype(np.int32), 0, h - 1)
+            fg = mask[iv, iu] > 127
 
-            # Check mask value: 255 = foreground
-            inside = in_view & (mask[iv, iu] > 127)
-            inside_count += inside.astype(np.int32)
+            in_view_count[in_view] += 1
+            # Strict known-free rule: ANY valid camera seeing background excludes the voxel!
+            excluded_indices = np.where(in_view)[0][~fg]
+            excluded[excluded_indices] = True
 
-        # Keep points that project inside the silhouette across cameras
-        required_consistency = max(1, int(math.ceil(valid_cam_count * 0.75)))
-        hull_mask = inside_count >= required_consistency
+        required_views = min(2, len(cams_mm))
+        hull_mask = (~excluded) & (in_view_count >= required_views)
         return grid_pts[hull_mask]
 
     def guided_depth_completion(
@@ -387,7 +666,9 @@ class PhotogrammetryEngine:
         sparse_points_3d: np.ndarray,
         camera: CameraParameters,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Project sparse 3D scan points and perform edge-guided depth completion (B-05)."""
+        """Edge-aware joint bilateral depth completion preserving exact measured anchors (F-051)."""
+        cv2 = _require_cv2()
+        cam_mm = camera.normalized_to_mm()
         h, w = image_rgb.shape[:2]
         depth_map = np.zeros((h, w), dtype=np.float32)
         confidence_map = np.zeros((h, w), dtype=np.float32)
@@ -395,40 +676,75 @@ class PhotogrammetryEngine:
         if len(sparse_points_3d) == 0:
             return depth_map, confidence_map
 
-        # Transform 3D points to camera coordinate space
-        pts_cam = (camera.r_mat @ sparse_points_3d.T + camera.t_vec).T
-        valid_z = pts_cam[:, 2] > 0.01
+        pts_cam = (cam_mm.r_mat @ sparse_points_3d.T + cam_mm.t_vec.reshape(3, 1)).T
+        valid_z = pts_cam[:, 2] > 1.0
         pts_cam = pts_cam[valid_z]
         if len(pts_cam) == 0:
             return depth_map, confidence_map
 
-        # Project to image pixels
-        proj = (camera.k_matrix @ pts_cam.T).T
-        u = np.round(proj[:, 0] / proj[:, 2]).astype(np.int32)
-        v = np.round(proj[:, 1] / proj[:, 2]).astype(np.int32)
+        rvec, _ = cv2.Rodrigues(cam_mm.r_mat)
+        pts_world_valid = sparse_points_3d[valid_z]
+        proj, _ = cv2.projectPoints(
+            pts_world_valid.astype(np.float64), rvec, cam_mm.t_vec, cam_mm.k_matrix, cam_mm.dist_coeffs
+        )
+        uv = np.round(proj.reshape(-1, 2)).astype(np.int32)
+        u, v = uv[:, 0], uv[:, 1]
         z = pts_cam[:, 2].astype(np.float32)
 
         in_bounds = (u >= 0) & (u < w) & (v >= 0) & (v < h)
         u, v, z = u[in_bounds], v[in_bounds], z[in_bounds]
 
-        # Populate sparse depth map (keeping closest depth if multiple points project to same pixel)
         for px, py, pz in zip(u, v, z):
-            if depth_map[py, px] == 0 or pz < depth_map[py, px]:
+            if depth_map[py, px] == 0.0 or pz < depth_map[py, px]:
                 depth_map[py, px] = pz
-                confidence_map[py, px] = 1.0
 
-        # Perform Joint Bilateral Inpainting / Morphological guided expansion
-        # 1. Morphological dilation to close small gaps
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-        dilated_depth = cv2.morphologyEx(depth_map, cv2.MORPH_CLOSE, kernel)
+        anchor_mask = depth_map > 0.0
+        if not anchor_mask.any():
+            return depth_map, confidence_map
 
-        # 2. Smooth filled regions guided by image luminance
-        gray = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY)
-        completed_depth = cv2.bilateralFilter(dilated_depth, d=9, sigmaColor=35, sigmaSpace=9)
+        gray = cv2.cvtColor(image_rgb, cv2.COLOR_BGR2GRAY) if image_rgb.ndim == 3 else image_rgb
+        gray_f = gray.astype(np.float32)
 
-        # Compute uncertainty: 1.0 for original anchors, decaying with distance from anchor
-        dist_transform = cv2.distanceTransform((depth_map == 0).astype(np.uint8), cv2.DIST_L2, 5)
-        max_valid_dist = 20.0  # pixels
-        confidence_map = np.clip(1.0 - (dist_transform / max_valid_dist), 0.0, 1.0).astype(np.float32)
+        # True RGB-guided joint bilateral inpainting within local window
+        radius = 6
+        sigma_s2 = 2.0 * (4.0 ** 2)
+        sigma_i2 = 2.0 * (12.0 ** 2)
+        num = np.zeros((h, w), dtype=np.float32)
+        den = np.zeros((h, w), dtype=np.float32)
+
+        anchor_depth = np.where(anchor_mask, depth_map, 0.0)
+        anchor_float = anchor_mask.astype(np.float32)
+
+        for dy in range(-radius, radius + 1):
+            for dx in range(-radius, radius + 1):
+                spatial_w = math.exp(-(dx * dx + dy * dy) / sigma_s2)
+                shifted_d = np.roll(np.roll(anchor_depth, dy, axis=0), dx, axis=1)
+                shifted_a = np.roll(np.roll(anchor_float, dy, axis=0), dx, axis=1)
+                shifted_g = np.roll(np.roll(gray_f, dy, axis=0), dx, axis=1)
+                # Zero out wrapped border effects
+                if dy > 0:
+                    shifted_a[:dy, :] = 0.0
+                elif dy < 0:
+                    shifted_a[dy:, :] = 0.0
+                if dx > 0:
+                    shifted_a[:, :dx] = 0.0
+                elif dx < 0:
+                    shifted_a[:, dx:] = 0.0
+
+                range_w = np.exp(-((gray_f - shifted_g) ** 2) / sigma_i2)
+                w_total = spatial_w * range_w * shifted_a
+                num += w_total * shifted_d
+                den += w_total
+
+        completed_depth = np.where(den > 1e-6, num / np.maximum(den, 1e-6), 0.0).astype(np.float32)
+        # Strictly restore exact measured anchor depths (F-051 anchor invariance!)
+        completed_depth[anchor_mask] = depth_map[anchor_mask]
+
+        # Confidence strictly 0 wherever completed depth is missing/invalid
+        dist_transform = cv2.distanceTransform((~anchor_mask).astype(np.uint8), cv2.DIST_L2, 5)
+        max_valid_dist = float(radius * 2)
+        raw_conf = np.clip(1.0 - (dist_transform / max_valid_dist), 0.0, 1.0).astype(np.float32)
+        confidence_map = np.where(completed_depth > 0.0, raw_conf, 0.0).astype(np.float32)
+        confidence_map[anchor_mask] = 1.0
 
         return completed_depth, confidence_map

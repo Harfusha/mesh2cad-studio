@@ -4,10 +4,9 @@ from __future__ import annotations
 import logging
 import math
 from typing import Any
-import cadquery as cq
 import numpy as np
 import scipy.optimize
-import trimesh
+import scipy.spatial
 
 from ..contracts import (
     BackendResult,
@@ -19,30 +18,107 @@ from ..contracts import (
     ReconstructionRequest,
     Region,
     ResourceEstimate,
+    compute_geometry_hash,
+    sha256_of_array,
 )
+from ..photogrammetry import CameraParameters, PhotogrammetryEngine
+from .photogrammetry_backend import _decode_image_bgr, _extract_camera
 from .registry import ReconstructionBackend
 
 logger = logging.getLogger(__name__)
 
 
+def _box_surface_residuals(pts: np.ndarray, center: np.ndarray, half: np.ndarray) -> np.ndarray:
+    """True unsigned point-to-AABB-surface residual vector per point (fixes F-016 shrinkage bug)."""
+    d = np.abs(pts - center) - half
+    outside_dist = np.linalg.norm(np.maximum(d, 0.0), axis=1)
+    # Inside box: distance to nearest face is max component (which is <= 0)
+    inside_mask = np.all(d < 0.0, axis=1)
+    inside_dist = np.where(inside_mask, -np.max(d, axis=1), 0.0)
+    return outside_dist + inside_dist
+
+
+def _detect_interior_hole_evidence(pts: np.ndarray, min_b: np.ndarray, max_b: np.ndarray) -> dict[str, Any]:
+    """Detect whether interior XY footprint shows genuine missing-interior hole evidence (F-043)."""
+    ext = np.maximum(max_b - min_b, 1e-3)
+    center = (min_b + max_b) / 2.0
+    rel = np.linalg.norm(pts[:, :2] - center[:2], axis=1)
+    max_r = min(ext[0], ext[1]) * 0.45
+    if max_r < 2.0 or len(pts) < 30:
+        return {"has_hole": False, "estimated_radius": 0.0, "confidence": 0.0}
+
+    inner_r = max_r * 0.35
+    outer_r = max_r * 0.75
+    inner_pts = pts[rel <= inner_r]
+    ring_pts = pts[(rel > inner_r) & (rel <= outer_r)]
+
+    inner_area = math.pi * (inner_r ** 2)
+    ring_area = math.pi * (outer_r ** 2 - inner_r ** 2)
+    inner_dens = len(inner_pts) / max(inner_area, 1e-6)
+    ring_dens = len(ring_pts) / max(ring_area, 1e-6)
+    expected_inner = ring_dens * inner_area
+
+    # Only infer an opening when ring is strongly sampled (expected_inner >= 6) AND inner zone is starkly depleted
+    if expected_inner >= 6.0 and len(ring_pts) >= 24 and inner_dens < 0.15 * ring_dens:
+        return {
+            "has_hole": True,
+            "is_through": len(inner_pts) <= 1,
+            "estimated_radius": float(inner_r * 0.9),
+            "confidence": float(min(0.95, 1.0 - inner_dens / max(ring_dens, 1e-6))),
+        }
+    return {"has_hole": False, "estimated_radius": 0.0, "confidence": 0.0}
+
+
+def _score_cad_shape_fit(solid: Any, pts: np.ndarray) -> tuple[float, float]:
+    """Tessellate OCC shape and measure bidirectional fit RMS (mm) and calibrated heuristic score."""
+    try:
+        verts_raw, tris_raw = solid.tessellate(0.5)
+        if not verts_raw or not tris_raw:
+            return float("inf"), 0.1
+        import trimesh
+        mesh = trimesh.Trimesh(
+            vertices=np.array([(v.x, v.y, v.z) for v in verts_raw], dtype=np.float64),
+            faces=np.asarray(tris_raw, dtype=np.int64),
+            process=True,
+        )
+        samples, _ = trimesh.sample.sample_surface(mesh, min(2000, max(200, len(pts) * 3)))
+        s_tree = scipy.spatial.KDTree(samples)
+        p_to_m, _ = s_tree.query(pts)
+        p_tree = scipy.spatial.KDTree(pts)
+        m_to_p, _ = p_tree.query(samples)
+        rms = float(math.sqrt(0.5 * (float(np.mean(p_to_m ** 2)) + float(np.mean(m_to_p ** 2)))))
+        ext_diag = max(float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0))), 1.0)
+        conf = float(np.clip(math.exp(-rms / (ext_diag * 0.08)), 0.05, 0.96))
+        return rms, conf
+    except Exception:
+        return float("inf"), 0.1
+
+
 class MultiHypothesisCadBackend:
-    """Multi-hypothesis CSG decomposition and beam-search CAD generator (A-18)."""
+    """Multi-hypothesis CSG candidate generator using evidence-backed feature tests (F-043, A-18)."""
 
     def probe(self) -> CapabilityReport:
+        avail = True
+        reason = None
+        try:
+            import cadquery  # noqa: F401
+        except ImportError as exc:
+            avail = False
+            reason = f"CADQUERY_NOT_INSTALLED: {exc}"
         return CapabilityReport(
             backend_id="multi_hypothesis_cad",
-            available=True,
-            version="1.0.0",
-            description="Multi-hypothesis parametric CSG beam search over extrusions, bores, and steps.",
+            available=avail,
+            version="1.1.0",
+            description="Multi-hypothesis parametric CSG candidate generator scoring box, evidence-backed bore, and cylinder.",
             supported_representations=[CandidateRepresentation.BREP_SOLID],
-            supported_evidence_kinds=[EvidenceKind.ANALYTIC_INFERRED],
+            supported_evidence_kinds=[EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED, EvidenceKind.MULTIVIEW_TRIANGULATED],
             requires_gpu=False,
             cuda_available=False,
             license_type="LGPL-2.1",
+            reason_unavailable=reason,
         )
 
     def applicable(self, request: ReconstructionRequest, region: Region) -> bool:
-        # Ideal for regular or technical regions
         return "FLAT" in region.flags or region.target_family in ("plate", "cylinder", "sleeve")
 
     def estimate(self, request: ReconstructionRequest) -> ResourceEstimate:
@@ -55,6 +131,11 @@ class MultiHypothesisCadBackend:
         )
 
     def execute(self, request: ReconstructionRequest) -> BackendResult:
+        try:
+            import cadquery as cq
+        except ImportError as exc:
+            return BackendResult(backend_id="multi_hypothesis_cad", status="UNAVAILABLE", failure_code=f"CADQUERY_MISSING: {exc}")
+
         all_pts = [obs.samples for obs in request.observations if len(obs.samples) > 0]
         if not all_pts:
             return BackendResult(backend_id="multi_hypothesis_cad", status="FAILED", failure_code="NO_POINTS")
@@ -65,90 +146,135 @@ class MultiHypothesisCadBackend:
 
         min_b = pts.min(axis=0)
         max_b = pts.max(axis=0)
-        extents = np.maximum(max_b - min_b, 0.1)
+        extents = np.maximum(max_b - min_b, 0.2)
         center = (min_b + max_b) / 2.0
+        hole_info = _detect_interior_hole_evidence(pts, min_b, max_b)
 
         candidates: list[Candidate] = []
 
-        # Hypothesis 1: Rectangular Plate with central counterbore
+        # Hypothesis 1: Solid Rectangular Plate (no unverified hole fabrication! F-043)
         try:
-            plate = (
+            solid_box = (
                 cq.Workplane("XY")
-                .box(extents[0], extents[1], extents[2])
-                .translate((center[0], center[1], center[2]))
+                .box(float(extents[0]), float(extents[1]), float(extents[2]))
+                .translate((float(center[0]), float(center[1]), float(center[2])))
+                .val()
             )
-            # Add central hole if points suggest depression in center
-            hole_r = min(extents[0], extents[1]) * 0.2
-            plate_with_hole = plate.faces(">Z").workplane().hole(hole_r * 2.0, depth=extents[2] * 0.8)
-            plate_solid = plate_with_hole.val()
-
+            rms, conf = _score_cad_shape_fit(solid_box, pts)
+            ghash = compute_geometry_hash(solid_box)
             candidates.append(
                 Candidate(
-                    id=f"cad_hypo_plate_{request.request_id[:8]}",
+                    id=f"cad_hypo_solid_plate_{ghash[:10]}",
                     region_ids=[r.id for r in request.target_regions],
                     representation=CandidateRepresentation.BREP_SOLID,
-                    geometry_ref=plate_solid,
-                    is_solid=True,
-                    confidence=0.91,
-                    metrics={"volume_mm3": plate_solid.Volume(), "type": 1.0},
-                    metadata={"family": "plate", "features": ["box", "counterbore"]},
+                    artifact_hash=ghash,
+                    geometry_hash=ghash,
+                    geometry_ref=solid_box,
+                    is_solid=bool(solid_box.Volume() > 0),
+                    confidence=conf,
+                    validation_status="UNVALIDATED",
+                    metrics={"volume_mm3": float(solid_box.Volume()), "source_fit_rms_mm": rms},
+                    metadata={"family": "plate", "features": ["box"]},
                 )
             )
         except Exception as exc:
-            logger.warning("Plate hypothesis failed: %s", exc)
+            logger.warning("Solid plate hypothesis failed: %s", exc)
 
-        # Hypothesis 2: Stepped / Revolved Cylinder
+        # Hypothesis 2: Plate with Bore ONLY when point evidence shows interior opening (F-043)
+        if hole_info["has_hole"]:
+            try:
+                hole_r = float(hole_info["estimated_radius"])
+                depth = float(extents[2] * (1.2 if hole_info["is_through"] else 0.75))
+                plate = (
+                    cq.Workplane("XY")
+                    .box(float(extents[0]), float(extents[1]), float(extents[2]))
+                    .translate((float(center[0]), float(center[1]), float(center[2])))
+                )
+                if hole_info["is_through"]:
+                    plate_bored = plate.faces(">Z").workplane().hole(hole_r * 2.0).val()
+                else:
+                    plate_bored = plate.faces(">Z").workplane().hole(hole_r * 2.0, depth=depth).val()
+                rms, conf = _score_cad_shape_fit(plate_bored, pts)
+                ghash = compute_geometry_hash(plate_bored)
+                candidates.append(
+                    Candidate(
+                        id=f"cad_hypo_bored_plate_{ghash[:10]}",
+                        region_ids=[r.id for r in request.target_regions],
+                        representation=CandidateRepresentation.BREP_SOLID,
+                        artifact_hash=ghash,
+                        geometry_hash=ghash,
+                        geometry_ref=plate_bored,
+                        is_solid=bool(plate_bored.Volume() > 0),
+                        confidence=conf,
+                        validation_status="UNVALIDATED",
+                        metrics={"volume_mm3": float(plate_bored.Volume()), "source_fit_rms_mm": rms},
+                        metadata={"family": "plate", "features": ["box", "evidence_hole"], "hole_info": hole_info},
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Bored plate hypothesis failed: %s", exc)
+
+        # Hypothesis 3: Cylinder
         try:
-            radius = (extents[0] + extents[1]) / 4.0
-            height = extents[2]
-            cyl = (
+            radius = float((extents[0] + extents[1]) / 4.0)
+            height = float(extents[2])
+            cyl_solid = (
                 cq.Workplane("XY")
                 .cylinder(height, radius)
-                .translate((center[0], center[1], center[2]))
+                .translate((float(center[0]), float(center[1]), float(center[2])))
+                .val()
             )
-            cyl_solid = cyl.val()
+            rms, conf = _score_cad_shape_fit(cyl_solid, pts)
+            ghash = compute_geometry_hash(cyl_solid)
             candidates.append(
                 Candidate(
-                    id=f"cad_hypo_cyl_{request.request_id[:8]}",
+                    id=f"cad_hypo_cyl_{ghash[:10]}",
                     region_ids=[r.id for r in request.target_regions],
                     representation=CandidateRepresentation.BREP_SOLID,
+                    artifact_hash=ghash,
+                    geometry_hash=ghash,
                     geometry_ref=cyl_solid,
-                    is_solid=True,
-                    confidence=0.85,
-                    metrics={"volume_mm3": cyl_solid.Volume(), "type": 2.0},
+                    is_solid=bool(cyl_solid.Volume() > 0),
+                    confidence=conf,
+                    validation_status="UNVALIDATED",
+                    metrics={"volume_mm3": float(cyl_solid.Volume()), "source_fit_rms_mm": rms},
                     metadata={"family": "cylinder", "features": ["cylinder"]},
                 )
             )
         except Exception as exc:
             logger.warning("Cylinder hypothesis failed: %s", exc)
 
+        candidates.sort(key=lambda c: c.metrics.get("source_fit_rms_mm", float("inf")))
         return BackendResult(
             backend_id="multi_hypothesis_cad",
             status="SUCCESS" if candidates else "FAILED",
             candidates=candidates,
             evidence_kind=EvidenceKind.ANALYTIC_INFERRED,
-            diagnostic_details={"hypotheses_generated": len(candidates)},
+            diagnostic_details={
+                "hypotheses_generated": len(candidates),
+                "hole_detected": hole_info["has_hole"],
+            },
         )
 
 
 class PointCloudCompletionBackend:
-    """AI Point Cloud Completion for missing/unobserved patches (B-20)."""
+    """Symmetry & boundary extrapolation prior baseline (honest heuristic, no neural weights; F-044)."""
 
     def probe(self) -> CapabilityReport:
         return CapabilityReport(
             backend_id="point_cloud_completion",
             available=True,
-            version="1.0.0",
-            description="Point cloud completion (PoinTr/AdaPoinTr prior) using reflectional symmetry and geometric priors.",
+            version="1.1.0",
+            description="Symmetry-checked reflection and boundary hole-fill heuristic baseline (not AdaPoinTr weights).",
             supported_representations=[CandidateRepresentation.POINT_CLOUD],
             supported_evidence_kinds=[EvidenceKind.GENERATIVE_HYPOTHESIS],
             requires_gpu=False,
             cuda_available=False,
             license_type="MIT",
+            baseline_proxy=True,
         )
 
     def applicable(self, request: ReconstructionRequest, region: Region) -> bool:
-        # Applicable when region is incomplete or has low observability
         return region.observability < 0.6 or "SCAN_GAP" in region.flags
 
     def estimate(self, request: ReconstructionRequest) -> ResourceEstimate:
@@ -166,29 +292,37 @@ class PointCloudCompletionBackend:
             return BackendResult(backend_id="point_cloud_completion", status="FAILED", failure_code="NO_POINTS")
 
         pts = np.vstack(all_pts).astype(np.float32)
+        if len(pts) < 10:
+            return BackendResult(backend_id="point_cloud_completion", status="FAILED", failure_code="INSUFFICIENT_POINTS")
+
         centroid = np.mean(pts, axis=0)
-
-        # Symmetry reflection completion: reflect points across principal planes (X, Y)
-        # Find principal axes via PCA
         cov = np.cov((pts - centroid).T)
-        eigvals, eigvecs = np.linalg.eigh(cov)
-        normal = eigvecs[:, 2]  # Principal normal
-
-        # Reflected points: p' = p - 2 * ((p - c) . n) * n
-        diff = pts - centroid
-        proj = np.dot(diff, normal)[:, None] * normal
-        reflected_pts = (pts - 2.0 * proj).astype(np.float32)
-
-        # Filter out points that are already close to an observed point
+        _, eigvecs = np.linalg.eigh(cov)
         kdtree = scipy.spatial.KDTree(pts)
-        dists, _ = kdtree.query(reflected_pts)
-        new_inferred_pts = reflected_pts[dists > 3.0]  # Points further than 3mm from existing
+        ext_diag = max(float(np.linalg.norm(pts.max(axis=0) - pts.min(axis=0))), 1.0)
 
-        # Local MLS boundary hole filling for asymmetric gaps (§B-20)
+        # Evaluate reflection residuals across all 3 principal axes; keep mirror only if asymmetry residual low (F-044)
+        best_sym_inferred = np.zeros((0, 3), dtype=np.float32)
+        best_sym_rms = float("inf")
+        sym_verified = False
+        diff = pts - centroid
+        for ax in range(3):
+            n_ax = eigvecs[:, ax]
+            refl = (pts - 2.0 * np.dot(diff, n_ax)[:, None] * n_ax).astype(np.float32)
+            d_r, _ = kdtree.query(refl)
+            # Mirror overlap score on points that DO have counterparts (< 15% diag) vs far missing side
+            near_mask = d_r <= ext_diag * 0.15
+            if near_mask.sum() >= max(4, int(0.35 * len(pts))):
+                sym_rms = float(np.sqrt(np.mean(d_r[near_mask] ** 2)))
+                if sym_rms < best_sym_rms:
+                    best_sym_rms = sym_rms
+                    best_sym_inferred = refl[d_r > 3.0]
+                    sym_verified = sym_rms <= ext_diag * 0.05
+
         hole_inferred_pts: list[np.ndarray] = []
         if len(pts) >= 20:
             k_nn = min(15, len(pts) - 1)
-            nn_dists, nn_indices = kdtree.query(pts, k=k_nn)
+            _, nn_indices = kdtree.query(pts, k=k_nn)
             boundary_candidates = []
             stride = max(1, len(pts) // 300)
             for i in range(0, len(pts), stride):
@@ -200,8 +334,11 @@ class PointCloudCompletionBackend:
                     t1, t2 = ev_local[:, 2], ev_local[:, 1]
                     angles = np.arctan2(np.dot(diffs, t2), np.dot(diffs, t1))
                     sorted_angles = np.sort(angles)
-                    max_gap = max(float(np.max(np.diff(sorted_angles))), float(2.0 * np.pi - (sorted_angles[-1] - sorted_angles[0])))
-                    if max_gap > 2.0:  # > 115 deg gap indicates hole/boundary edge
+                    max_gap = max(
+                        float(np.max(np.diff(sorted_angles))),
+                        float(2.0 * np.pi - (sorted_angles[-1] - sorted_angles[0])),
+                    )
+                    if max_gap > 2.0:
                         boundary_candidates.append(pts[i])
 
             if len(boundary_candidates) >= 4:
@@ -214,123 +351,255 @@ class PointCloudCompletionBackend:
                         step_pt = bp + (inward_vec / dist_c) * min(3.0, dist_c * 0.5)
                         hole_inferred_pts.append(step_pt.astype(np.float32))
 
-        candidate_pool = [new_inferred_pts]
+        pool: list[np.ndarray] = []
+        if sym_verified and len(best_sym_inferred) > 0:
+            pool.append(best_sym_inferred)
         if hole_inferred_pts:
             h_pts = np.array(hole_inferred_pts, dtype=np.float32)
             h_dists, _ = kdtree.query(h_pts)
             valid_h = h_pts[h_dists > 2.0]
             if len(valid_h) > 0:
-                candidate_pool.append(valid_h)
+                pool.append(valid_h)
 
-        combined_inferred = np.vstack(candidate_pool) if any(len(p) > 0 for p in candidate_pool) else np.zeros((0, 3), dtype=np.float32)
-        completed_cloud = np.vstack([pts, combined_inferred]) if len(combined_inferred) > 0 else pts
+        # F-009 / F-044: Hypothesis observation contains ONLY inferred points, NEVER mutating or re-emitting raw points!
+        inferred_only = np.vstack(pool).astype(np.float32) if pool else np.zeros((0, 3), dtype=np.float32)
+        obs_hash = sha256_of_array(inferred_only)
+        prior_conf = 0.55 if sym_verified else 0.30
 
         out_obs = Observation(
-            id=f"completion_obs_{request.request_id[:8]}",
-            asset_hash="completion_hash",
-            source_kind="GENERATIVE_COMPLETION",
-            samples=completed_cloud,
+            id=f"completion_obs_{obs_hash[:12]}",
+            asset_hash=obs_hash,
+            source_kind="SYMMETRY_MLS_COMPLETION_PRIOR",
+            samples=inferred_only,
             evidence_kind=EvidenceKind.GENERATIVE_HYPOTHESIS,
-            metadata={"original_count": len(pts), "inferred_count": len(combined_inferred)},
+            metadata={
+                "raw_point_count": len(pts),
+                "inferred_only_count": len(inferred_only),
+                "symmetry_verified": sym_verified,
+                "symmetry_rms_mm": best_sym_rms if math.isfinite(best_sym_rms) else None,
+            },
         )
 
+        # Candidate preview holds combined cloud marked distinctly non-solid, unvalidated, generative
+        preview_cloud = np.vstack([pts, inferred_only]) if len(inferred_only) > 0 else pts
+        cand_hash = sha256_of_array(preview_cloud)
         cand = Candidate(
-            id=f"completion_cand_{request.request_id[:8]}",
+            id=f"completion_cand_{cand_hash[:12]}",
             region_ids=[r.id for r in request.target_regions],
             representation=CandidateRepresentation.POINT_CLOUD,
-            geometry_ref=completed_cloud,
+            artifact_hash=cand_hash,
+            geometry_hash=cand_hash,
+            geometry_ref=preview_cloud,
             is_solid=False,
-            confidence=0.72,  # Distinctly marked as generative hypothesis
-            metrics={"inferred_points": float(len(combined_inferred))},
-            metadata={"is_generative": True},
+            confidence=prior_conf,
+            validation_status="UNVALIDATED",
+            metrics={"inferred_points": float(len(inferred_only))},
+            metadata={"is_generative": True, "symmetry_verified": sym_verified, "baseline_heuristic": True},
         )
 
         return BackendResult(
             backend_id="point_cloud_completion",
             status="SUCCESS",
             candidates=[cand],
-            evidence_produced=[out_obs],
+            evidence_produced=[out_obs] if len(inferred_only) > 0 else [],
             evidence_kind=EvidenceKind.GENERATIVE_HYPOTHESIS,
-            warnings=["Geometry contains generative completion hypotheses; verify against physical part."],
-            diagnostic_details={"inferred_points": len(new_inferred_pts)},
+            warnings=["Generative prior baseline only; raw evidence untouched and verification required."],
+            diagnostic_details={
+                "inferred_points": int(len(inferred_only)),
+                "symmetry_verified": sym_verified,
+                "algorithm": "SYMMETRY_AND_BOUNDARY_HEURISTIC",
+            },
         )
 
 
+def _render_box_silhouette_mask(
+    center: np.ndarray,
+    dims: np.ndarray,
+    cam: CameraParameters,
+    h: int,
+    w: int,
+) -> np.ndarray | None:
+    """Project a parametric box into calibrated image frame and rasterize filled 2D silhouette."""
+    import cv2
+    hx, hy, hz = dims[0] * 0.5, dims[1] * 0.5, dims[2] * 0.5
+    corners = np.array([
+        [center[0] + sx * hx, center[1] + sy * hy, center[2] + sz * hz]
+        for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)
+    ], dtype=np.float64)
+    cam_pts = (cam.r_mat @ corners.T + cam.t_vec.reshape(3, 1)).T
+    if np.any(cam_pts[:, 2] <= 5.0):
+        return None
+    rvec, _ = cv2.Rodrigues(cam.r_mat)
+    proj, _ = cv2.projectPoints(corners, rvec, cam.t_vec, cam.k_matrix, cam.dist_coeffs)
+    uv = np.round(proj.reshape(-1, 2)).astype(np.int32)
+    if len(uv) < 3:
+        return None
+    hull = cv2.convexHull(uv)
+    mask = np.zeros((h, w), dtype=np.uint8)
+    cv2.fillConvexPoly(mask, hull, 255)
+    return mask
+
+
 class InverseRenderingOptimizerBackend:
-    """Inverse rendering and analysis-by-synthesis optimizer against 2D photos (A-19)."""
+    """Real analysis-by-synthesis optimizer minimizing 2D silhouette + 3D point surface residual (F-016)."""
 
     def probe(self) -> CapabilityReport:
+        avail = True
+        reason = None
+        try:
+            import cadquery  # noqa: F401
+            import cv2  # noqa: F401
+        except ImportError as exc:
+            avail = False
+            reason = f"MISSING_DEPENDENCY: {exc}"
         return CapabilityReport(
             backend_id="inverse_rendering_optimizer",
-            available=True,
-            version="1.0.0",
-            description="Analysis-by-synthesis: non-linear least squares optimization of CAD dimensions against photo silhouettes.",
+            available=avail,
+            version="2.0.0",
+            description="Differentiable/numeric analysis-by-synthesis CAD optimization against rendered photo silhouettes.",
             supported_representations=[CandidateRepresentation.BREP_SOLID],
             supported_evidence_kinds=[EvidenceKind.IMAGE_CONSTRAINED],
             requires_gpu=False,
             cuda_available=False,
             license_type="MIT",
+            reason_unavailable=reason,
         )
 
     def applicable(self, request: ReconstructionRequest, region: Region) -> bool:
-        has_photos = any(obs.source_kind == "REFERENCE_PHOTO" for obs in request.observations)
-        has_cad = any(obs.evidence_kind == EvidenceKind.ANALYTIC_INFERRED for obs in request.observations)
-        return has_photos and has_cad
+        photos = [obs for obs in request.observations if obs.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO")]
+        has_valid_photo = any(
+            (_decode_image_bgr(p.metadata) is not None and _extract_camera(p.metadata, _decode_image_bgr(p.metadata).shape) is not None)
+            for p in photos
+        )
+        has_pts = any(len(obs.samples) > 0 for obs in request.observations)
+        return has_valid_photo and has_pts
 
     def estimate(self, request: ReconstructionRequest) -> ResourceEstimate:
         return ResourceEstimate(
             estimated_ram_mb=350.0,
             estimated_vram_mb=0.0,
-            estimated_duration_s=0.5,
+            estimated_duration_s=0.8,
             gpu_required=False,
             cpu_fallback_available=True,
         )
 
     def execute(self, request: ReconstructionRequest) -> BackendResult:
-        # Optimize parametric dimension (e.g. scale, width, height) to minimize distance to 3D and 2D features
+        try:
+            import cadquery as cq
+            import cv2  # noqa: F401
+        except ImportError as exc:
+            return BackendResult(backend_id="inverse_rendering_optimizer", status="UNAVAILABLE", failure_code=f"DEPENDENCY_MISSING: {exc}")
+
         all_pts = [obs.samples for obs in request.observations if len(obs.samples) > 0]
         if not all_pts:
             return BackendResult(backend_id="inverse_rendering_optimizer", status="FAILED", failure_code="NO_POINTS")
 
+        # Require real calibrated photo(s) + pose + foreground mask (F-016)
+        photos = [obs for obs in request.observations if obs.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO")]
+        views: list[tuple[np.ndarray, CameraParameters]] = []
+        photo_engine = PhotogrammetryEngine()
+        for p in photos:
+            img = _decode_image_bgr(p.metadata)
+            if img is None:
+                continue
+            cam = _extract_camera(p.metadata, img.shape)
+            if cam is None:
+                continue
+            fg = p.metadata.get("foreground_mask")
+            if isinstance(fg, np.ndarray) and fg.shape[:2] == img.shape[:2]:
+                mask_bin = (fg > 127).astype(np.uint8) * 255
+            else:
+                mask_bin = photo_engine.extract_foreground_mask(img)
+            if np.any(mask_bin > 0):
+                views.append((mask_bin, cam))
+
+        if not views:
+            return BackendResult(
+                backend_id="inverse_rendering_optimizer",
+                status="FAILED",
+                failure_code="MISSING_CALIBRATED_PHOTO_SILHOUETTE",
+                warnings=["Inverse rendering requires real image pixels, foreground silhouette, and calibrated pose."],
+            )
+
         pts = np.vstack(all_pts).astype(np.float64)
         min_b = pts.min(axis=0)
         max_b = pts.max(axis=0)
-        initial_dim = max_b - min_b
+        initial_dim = np.maximum(max_b - min_b, 1.0)
+        center = (min_b + max_b) / 2.0
 
-        # Loss function: L2 distance from box edges to observed points
+        def _silhouette_iou(dims: np.ndarray) -> float:
+            ious: list[float] = []
+            for obs_mask, cam in views:
+                pred = _render_box_silhouette_mask(center, dims, cam, obs_mask.shape[0], obs_mask.shape[1])
+                if pred is None:
+                    ious.append(0.0)
+                    continue
+                inter = np.logical_and(pred > 127, obs_mask > 127).sum()
+                union = np.logical_or(pred > 127, obs_mask > 127).sum()
+                ious.append(float(inter) / max(float(union), 1.0))
+            return float(np.mean(ious)) if ious else 0.0
+
         def loss_fn(params: np.ndarray) -> np.ndarray:
-            dim_x, dim_y, dim_z = params
-            # Bounding box residuals
-            half = np.array([dim_x, dim_y, dim_z]) / 2.0
-            centered = np.abs(pts - (min_b + max_b) / 2.0)
-            res = centered - half
-            return res.ravel()
+            dims = np.asarray(params, dtype=np.float64)
+            half = dims * 0.5
+            pts_res = _box_surface_residuals(pts, center, half)
+            # Combine 3D surface fit residual + rendered pixel silhouette discrepancy
+            sil_errs = []
+            for obs_mask, cam in views:
+                pred = _render_box_silhouette_mask(center, dims, cam, obs_mask.shape[0], obs_mask.shape[1])
+                if pred is None:
+                    sil_errs.append(50.0)
+                else:
+                    inter = np.logical_and(pred > 127, obs_mask > 127).sum()
+                    union = np.logical_or(pred > 127, obs_mask > 127).sum()
+                    iou = float(inter) / max(float(union), 1.0)
+                    # Scaled residual comparable to mm scale
+                    sil_errs.append((1.0 - iou) * math.sqrt(len(pts)) * 10.0)
+            return np.concatenate([pts_res, np.asarray(sil_errs, dtype=np.float64)])
+
+        init_vec = loss_fn(initial_dim)
+        init_cost = 0.5 * float(np.sum(init_vec ** 2))
+        init_iou = _silhouette_iou(initial_dim)
 
         res = scipy.optimize.least_squares(
             loss_fn,
             x0=initial_dim,
-            bounds=(initial_dim * 0.8, initial_dim * 1.2),
-            max_nfev=25,
+            bounds=(initial_dim * 0.5, initial_dim * 1.5),
+            diff_step=0.5,
+            max_nfev=30,
         )
 
         optimized_dim = res.x
-        center = (min_b + max_b) / 2.0
+        final_cost = float(res.cost)
+        final_iou = _silhouette_iou(optimized_dim)
         optimized_solid = (
             cq.Workplane("XY")
-            .box(optimized_dim[0], optimized_dim[1], optimized_dim[2])
-            .translate((center[0], center[1], center[2]))
+            .box(float(optimized_dim[0]), float(optimized_dim[1]), float(optimized_dim[2]))
+            .translate((float(center[0]), float(center[1]), float(center[2])))
             .val()
         )
+        rms_mm, conf = _score_cad_shape_fit(optimized_solid, pts)
+        # Blend pixel IoU into calibration-free score
+        conf = float(np.clip(0.5 * conf + 0.5 * final_iou, 0.05, 0.96))
+        ghash = compute_geometry_hash(optimized_solid)
 
         cand = Candidate(
-            id=f"inv_render_cand_{request.request_id[:8]}",
+            id=f"inv_render_cand_{ghash[:10]}",
             region_ids=[r.id for r in request.target_regions],
             representation=CandidateRepresentation.BREP_SOLID,
+            artifact_hash=ghash,
+            geometry_hash=ghash,
             geometry_ref=optimized_solid,
-            is_solid=True,
-            confidence=0.94,
-            metrics={"volume_mm3": optimized_solid.Volume(), "cost": float(res.cost)},
-            metadata={"optimized_dimensions": list(optimized_dim)},
+            is_solid=bool(optimized_solid.Volume() > 0),
+            confidence=conf,
+            validation_status="UNVALIDATED",
+            metrics={
+                "volume_mm3": float(optimized_solid.Volume()),
+                "cost": final_cost,
+                "silhouette_iou": final_iou,
+                "source_fit_rms_mm": rms_mm,
+            },
+            metadata={"optimized_dimensions": [float(x) for x in optimized_dim]},
         )
 
         return BackendResult(
@@ -338,5 +607,11 @@ class InverseRenderingOptimizerBackend:
             status="SUCCESS",
             candidates=[cand],
             evidence_kind=EvidenceKind.IMAGE_CONSTRAINED,
-            diagnostic_details={"initial_cost": float(np.sum(loss_fn(initial_dim)**2)), "final_cost": float(res.cost)},
+            diagnostic_details={
+                "initial_cost": init_cost,
+                "final_cost": final_cost,
+                "initial_silhouette_iou": init_iou,
+                "final_silhouette_iou": final_iou,
+                "view_count": len(views),
+            },
         )

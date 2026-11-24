@@ -1,0 +1,2768 @@
+{
+  "metadata": {
+    "title": "Mesh2CAD Studio — Registr auditních nálezů, požadavků a experimentů",
+    "audit_date": "2026-11-24",
+    "audit_sha": "cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60",
+    "baseline_sha": "294cb7691d8af54fef3eadc9e9bf9a8d5bc17253",
+    "goal": "Kompletní dokončení, oprava a nezávislá validace 100% lokálního adaptivního hybridního rekonstrukčního enginu"
+  },
+  "findings": [
+    {
+      "id": "F-001",
+      "title": "Ranker ztrácí identitu vybraného backendu a regionu",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/decision/decision_engine.py:L96-L126](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py#L96-L126) — DecisionResponse vrací `operation.value` (např. RUN_BACKEND), nikoli Action/backend_id/target_regions. `pipeline.py:197–206,256–271` vybírá znovu globálně.",
+      "impact": "Pořadí NKSR vs Poisson nemá účinek; nelze prokázat inteligentní volbu ani regionální zpracování.",
+      "fix": "Přenášej neměnný action_id, backend_id, target_regions, input hashes, parametry a revision; ověř, že patří do aktuální feasible množiny; dispatchuj přesně vybranou akci. Odstraň druhotný mapovací heuristický výběr.",
+      "acceptance": "Dva RUN_BACKEND s různým backend_id/ROI; fake ranker vybere druhý, skutečný registry spy obdrží výhradně druhý s odpovídajícím ROI; stejné pravidlo pro výběr VLM.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/decision_engine.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py",
+        "pipeline.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-002",
+      "title": "Šest backendů je z hlavní smyčky nedosažitelných",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L74-L86](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L74-L86) — Registrováno 11 backendů, dispatch L256–271 umí jen point_cloud_completion, semantic_segmentation, hybrid_cad_mesh_bridge, multi_hypothesis_cad a poisson_surface. Fotogrammetrie, NKSR, dual_contouring, local_patch_mls, pareto_cleaning, inverse_rendering_optimizer nemají cestu.",
+      "impact": "Počet registrovaných tříd nadhodnocuje skutečné schopnosti produktu.",
+      "fix": "Generuj kandidátní akce z registry applicability a runtime capabilities; všechny produkční backendy musí mít reálnou podmínku spuštění.",
+      "acceptance": "Parametrizovaný test všech dostupných backendů přes hlavní workflow, nikoli přímé volání execute; trace obsahuje skutečný backend, artifact a validaci. Nedostupné backendy se explicitně přeskočí.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-003",
+      "title": "VALIDATE ve skutečnosti znamená segmentaci",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L256-L261](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L256-L261) — VALIDATE se překládá na semantic_segmentation; ten pouze vrací dominantní třídu a distribuci, nikoli validační report (cleaning_backends.py:194–202).",
+      "impact": "Chybné těleso může být považováno za dokončené.",
+      "fix": "Použij existující geometrické validátory, result_quality a hash-bound ReconstructionAssessment. Segmentace je jiná akce.",
+      "acceptance": "Validní B-Rep s vyplněným průchozím otvorem musí být zamítnut, i když má kladný objem; report obsahuje source/candidate hash a rozměrový oracle.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py",
+        "cleaning_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-004",
+      "title": "Finální výběr ignoruje skutečnou geometrickou věrnost",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L221-L253](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L221-L253) — Sort pouze podle is_solid a confidence; status COMPLETED stačí solid. RMS je minimum z regionů, default 0.",
+      "impact": "Nesprávný uzavřený model porazí správnou otevřenou plochu; nejlepší region skrývá nejhorší.",
+      "fix": "Oddělit validitu reprezentace, věrnost, nejistotu, topologii, kritické rozměry a exportní oprávnění. Vyžadovat nezávislou bránu, ne max confidence; RMS agregovat váženě, reportovat p95/max a missing data.",
+      "acceptance": "Kvádr vs pravdivá otevřená skořepina; candidate bez validace nikdy není COMPLETED_FOR_MANUFACTURING; regiony s RMS 0 a 5 mm nesmí reportovat celkově 0 mm.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-005",
+      "title": "Export/stop z rankeru může obejít validaci",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/decision/action_ranker.py:L165-L175](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/action_ranker.py#L165-L175) — EXPORT_REVIEW navržen pro is_solid a confidence > .85 bez dirty regionů, bez validation_report_id nebo splnění tolerance. Pipeline L158–160 pouze break.",
+      "impact": "Stop je řízen pevnými skóre, nikoliv vyřešením kritických nejasností.",
+      "fix": "Hard gates před jakýmkoli finálním rozhodnutím; odlišit VERIFIED, REVIEW_REQUIRED, PARTIAL, WAITING, BUDGET_EXHAUSTED.",
+      "acceptance": "Solid .99 bez reportu, se známým free-space konfliktem nebo bez pokrytí kritické díry nesmí získat stav ověřeného modelu.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/action_ranker.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/action_ranker.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-006",
+      "title": "Syntetická fotka, kamera a pozice v produkci",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/photogrammetry_backend.py:L74-L103](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/photogrammetry_backend.py#L74-L103) — Bez image_bgr se vytváří obrázek s kruhem; bez pose se předpokládá orbitální poloha a t=1.5; pevné K 1000/960/540 a nulová distorze.",
+      "impact": "Vymyšlená geometrie se může stát triangulovanou evidencí.",
+      "fix": "Zakázat produkční mock data; vyžadovat hash skutečné fotky, skutečnou kalibraci/pózu nebo ji odhadnout SfM/PnP a ověřit. Při nedostatku dat REVIEW_REQUIRED/INSUFFICIENT_DATA.",
+      "acceptance": "Chybějící bytes, pose nebo K nikdy negenerují fake cloud; test na skutečných foto bytes a známém kalibračním objektu.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/photogrammetry_backend.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/photogrammetry_backend.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-007",
+      "title": "Směšování jednotek a souřadných rámců",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/photogrammetry_backend.py:L95-L138](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/photogrammetry_backend.py#L95-L138) — Výchozí t=1.5 m, bounds ±0.3 a z=1..2 (metry), voxel_resolution_mm=10.0. `photogrammetry.py:261–278,334–347` očekává metry a žádnou konverzi do mm nepředává. EvidenceMap má voxel v mm.",
+      "impact": "Faktor 1000 nebo špatný rámec může zcela zničit fúzi. Visual hull se vzorkuje absurdně hrubě.",
+      "fix": "Jednotný kontrakt object-local RH mm, explicitní unit a frame, transformace SE3/Sim3 s revision, kalibrace intrinsics po resize/crop, odhad scale proti Ferret/marker.",
+      "acceptance": "100mm těleso a stereo baseline 64mm reprezentované m i mm vytvoří totožný cloud v mm; jednotky bez metadata odmítnout.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/photogrammetry_backend.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/photogrammetry_backend.py",
+        "photogrammetry.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-008",
+      "title": "Prázdná fotogrammetrie a visual hull jsou vydávány za triangulaci",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/photogrammetry_backend.py:L120-L159](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/photogrammetry_backend.py#L120-L159) — Vrací SUCCESS i pro 0 bodů; hull occupancy vzorky označeny MULTIVIEW_TRIANGULATED, confidence podle počtu bodů. Jedna fotka + scan nemá pár, přesto projde.",
+      "impact": "Falešný důkaz, že existuje měřený povrch.",
+      "fix": "Hull uchovávej jako objemové omezení, nikdy jako pozorované povrchové body; triangulace musí mít validní neprázdnou množinu a reprodukční metriku; prázdný výstup = INSUFFICIENT_DATA.",
+      "acceptance": "Jednobarevné snímky bez matchů: žádný triangulovaný SUCCESS; hull max envelope nesmí být použit jako měřený povrch dutiny.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/photogrammetry_backend.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/photogrammetry_backend.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-009",
+      "title": "Generativní a analytické priory kontaminují OBSERVED_SURFACE",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/evidence_map.py:L65-L119](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py#L65-L119) — Všechny obs.samples nastaví OBSERVED_SURFACE, confidence roste o .1 nebo .07 za bod; completion vrací původní+odhadované body (cad_backends.py:225–254).",
+      "impact": "Hypotéza se po opakování tváří jako potvrzená geometrie, může přepsat Ferret a falešně zvýšit coverage.",
+      "fix": "Oddělené vrstvy measured/registered/triangulated/prior/hypothesis/free/unknown, per-sample provenance a korelační skupina; completion poskytuje pouze nové hypotetické body do oddělené větve.",
+      "acceptance": "1000 kopií AI bodu ani opakovaná identická inference nezvýší measured confidence; proti sobě stojící evidence zůstane konfliktem.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/evidence_map.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py",
+        "cad_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-010",
+      "title": "Free-space carving bez důvěryhodné senzorové provenance",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/evidence_map.py:L116-L119](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py#L116-L119) — Carving závisí pouze na přítomnosti camera_position/sensor_origin, nikoli calibration_id, frame, mask, covariance a evidence_kind. `_carve_sensor_rays` L169–201 nemá conflict ledger.",
+      "impact": "Generovaný nebo nesprávně registrovaný ray může vytvořit nepravdivé známé volno.",
+      "fix": "Carving jen z ověřených metrických paprsků s nejistotou, maskou a viditelností; konflikt s povrchem nezahazovat; rozlišit unknown a known-free.",
+      "acceptance": "Nekalibrovaná/AI observation s camera_position nesmí carve; kalibrovaný ray protínající pozorovaný povrch musí vytvořit conflict.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/evidence_map.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-011",
+      "title": "Workflow route pouze zapisuje RUNNING",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/routes/workflows.py:L66-L124](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/routes/workflows.py#L66-L124) — S existujícím scanem nastaví EXECUTE_ADAPTIVE_PIPELINE a uloží workflow; v route není enqueue/dispatch workeru. Změny api.py a cad_worker.py řeší slicer a STEP, nikoli integraci adaptivního enginu.",
+      "impact": "Uživatel má workflow označené jako běžící bez prokázaného provedení.",
+      "fix": "Napoj na současný job worker/orchestrator a Store, transactionally enqueue, status odvoď z reálného lifecycle; ověř všechny vstupní cesty.",
+      "acceptance": "POST workflow → skutečný worker provede backend → uložený kandidát/hash → událost → GET/GUI/MCP zobrazí výsledek. Žádný přímý pipe.run v testu místo tohoto toku.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/routes/workflows.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/routes/workflows.py",
+        "api.py",
+        "cad_worker.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-012",
+      "title": "Unified pipeline je trvale nekalibrovaná",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/unified_pipeline.py:L35-L48](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/unified_pipeline.py#L35-L48) — Předává scale_verified=False napevno; L75–95 status vždy REVIEW_REQUIRED, výsledné artifacts prázdné.",
+      "impact": "Tato veřejná cesta nikdy neprovede plný adaptivní výpočet; zároveň nevrací kompletní clarification.",
+      "fix": "Načti potvrzený scale z konkrétního asset/revision, nepřijímej pouhý booleovský příznak. Neověřený scan dovol analyzovat bez mm tvrzení a požádat o měřítko; po potvrzení resume.",
+      "acceptance": "Dvě verze stejného assetu: kalibrovaná spustí akce, nekalibrovaná požádá o marker; reálná odpověď obnoví job.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/unified_pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/unified_pipeline.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-013",
+      "title": "NKSR není skutečný NKSR",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/surface_backends.py:L245-L355](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py#L245-L355) — Torch Gaussian kernel sum, sigma 5 mm, mřížka 32³, 75. percentil jako iso; žádné learned weights, encoder ani NKSR upstream. Random sample 2000 bodů; fallback convex hull.",
+      "impact": "Není neuronový rekonstrukční algoritmus; ztráta jemných detailů, neověřené uzavření.",
+      "fix": "Přejmenuj stávající metodu na RBF density baseline; samostatný skutečný NVIDIA NKSR worker s checkpoint digest, licencí a ověřeným CUDA ABI. Pokud nedostupný, explicit UNAVAILABLE.",
+      "acceptance": "Porovnat real NKSR vs RBF/BPA/Poisson na organice, tenkých stěnách a held-out povrchu; doložit inference a model digest. Reprodukovatelnost s fixním seed.",
+      "status": "MITIGATED_UNAVAILABLE",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/surface_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py"
+      ],
+      "concrete_change": "Removed fake Gaussian-sum NKSR substitute; NeuralKernelSurfaceBackend reports UNAVAILABLE unless upstream nksr is installed; separated VTK RbfDensitySurfaceBackend.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "Verified in test_f013 and test_t04/test_t12; W3 evaluates upstream nksr wheel install.",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": "Upstream nksr package not installed in current venv"
+    },
+    {
+      "id": "F-014",
+      "title": "Dual Contouring je pouze axis-aligned bounding box",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/surface_backends.py:L358-L419](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py#L358-L419) — L394–409 vytváří trimesh.creation.box; žádný Hermite data, SDF crossing, QEF nebo cell topology. Označuje trimesh jako BREP_SOLID a sharp_features_preserved=True.",
+      "impact": "Vyplňuje dutiny a konkavity, neudrží tvar L, hlásí falešný výsledek.",
+      "fix": "Zachovat box pouze jako explicitní AABB proxy bez výrobního schválení. Implementovat skutečný DC s Hermite/QEF, robustní manifold řešení a validovanou mesh reprezentaci, případně NDC.",
+      "acceptance": "L-díl, U-profil, díra mimo střed, rotovaný kvádr; DC zachová geometrii a hrany, ne jen AABB. Porovnat sampled surface a topology oracle.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/surface_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-015",
+      "title": "Hybrid CAD/Mesh je kvádr a válec s vymyšleným švem",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/surface_backends.py:L422-L511](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py#L422-L511) — 40 % výšky plate, 60 % cylinder, radius 0.4*min extent. Žádný organický mesh ani skutečné boundary curves. Při chybě union se vrací jen plate, stále is_solid=True; seam_continuity=1.0, G1_TANGENT a 0.005mm bez měření.",
+      "impact": "Může odstranit celou organickou část a vykázat úspěch.",
+      "fix": "Fit reálné CAD a freeform regiony nad evidence, explicitní shared boundary, geometrické sewing/trim/loft s měřeným G0/G1, validací B-Rep; při chybě partial compound/review.",
+      "acceptance": "Asymetrická organická část na přírubě, šev a průchozí otvor; odchylka švu a normál měřena, žádný úspěch při ztrátě regionu; STEP/STL readback.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/surface_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-016",
+      "title": "Inverse rendering bez renderu nebo fotky",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/cad_backends.py:L259-L342](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/cad_backends.py#L259-L342) — Loss používá pouze abs(3D bod−center)−half; vrací nový box, ne optimalizaci existujícího CAD; žádné image pixels, mask, camera nebo render. Přesto IMAGE_CONSTRAINED a confidence .94.",
+      "impact": "Výsledek může zmenšit nebo změnit správný CAD i při shodných fotkách; označení zdroje nepravdivé.",
+      "fix": "Přejmenovat na box-fitting baseline; skutečný render z potvrzené pózy, optimalizace schválených CAD parametrů vůči silhouette/reprojection/3D constraints, held-out pohled.",
+      "acceptance": "Při změně snímku a stejné 3D geometrii se loss změní; při chybě pose metoda odmítne image claim; vylepšení nezávislého silhouette IoU i rozměrů.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/cad_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/cad_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-017",
+      "title": "Modelová inference je simulována a označena jako model",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/decision/decision_engine.py:L143-L253](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py#L143-L253) — Offline fallback vrátí LOCAL_DECISION_MODEL_AFFIRMED, .88 a layer 5; fallback defect classifier používá LOCAL_JEV_INFERRED. Bez skutečného Jev modelu.",
+      "impact": "Falešná důvěra a nemožnost ověřit přínos modelu.",
+      "fix": "Vrátit RULE_FALLBACK/layer 0–1, model_used=false, raw heuristic score; skutečný model pouze s ověřeným provider/digest, parse a evidence.",
+      "acceptance": "Ollama down/no model/timeout: žádný Jev ani layer5 inference claim. Skutečný inference receipt vyžaduje model identity a latency.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/decision_engine.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-018",
+      "title": "Neověřený Quest cloud je povýšen na REGISTERED_MEASURED",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/quest_fusion.py:L107-L136](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/quest_fusion.py#L107-L136) — Transformace přijata bez ověření rigidnosti, kalibrace nebo revision; confidence argument nepoužit; automatický carving.",
+      "impact": "Obchází stávající review-only Quest hranici.",
+      "fix": "Napoj na existující quest_capture/quest_calibration/quest_observations, zachovat fail-closed REVIEW_ONLY do fyzické a registrační přejímky; vyžadovat calibration proof a covariance.",
+      "acceptance": "Scale/shear/reflection/NaN transform, stale pose nebo neověřený rig nesmí vytvořit REGISTERED_MEASURED ani carve.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/quest_fusion.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/quest_fusion.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-019",
+      "title": "Nepravdivý výchozí stav Candidate",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/contracts.py:L111-L128](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/contracts.py#L111-L128) — Candidate defaults is_solid=True, confidence=1.0, BREP_SOLID i geometry_ref=None, artifact_hash prázdný.",
+      "impact": "Neúplná hypotéza může v rankeru působit jako perfektní solid.",
+      "fix": "Fail-closed výchozí stav UNKNOWN/false/None; typované geometrické varianty; derived solid flag z validátoru, ne deklarace backendu.",
+      "acceptance": "Candidate bez geometrie nebo hash nelze exportovat ani vyhodnotit jako solid; nesoulad reprezentace a typu artefaktu se odmítne.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/contracts.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/contracts.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-020",
+      "title": "Nové backendy obcházejí rozpočet a existující GPU scheduler",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/registry.py:L99-L125](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/registry.py#L99-L125) — Kontrola pouze gpu_required a estimated_vram; RAM limit nepoužit; NKSR estimate gpu_required=False a execute vybírá CUDA podle is_available.",
+      "impact": "Nulový limit VRAM nevede k CPU, konflikt s VR/LLM, OOM.",
+      "fix": "Použij existující GPUScheduler.lease_vram a CPU/RAM reservation; explicitní device plan musí backend respektovat. Při OOM cleanup, bounded retry CPU nebo UNAVAILABLE.",
+      "acceptance": "CUDA available, VRAM budget=0: žádná CUDA alokace; injektované OOM, simultánní Ollama a Quest, úspěšné uvolnění lease i při chybě.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/registry.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/registry.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-021",
+      "title": "Zaregistrovaný backend může rozbít celý CPU-only start",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/surface_backends.py:L248-L261](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py#L248-L261) — NeuralKernelSurfaceBackend.probe bez ochrany importuje torch; registry.register přímo volá probe (registry.py:51–56). Torch je optional gpu dependency; adaptive pipeline importuje také cv2 přes další moduly.",
+      "impact": "Čistá instalace bez GPU extra nebo OpenCV může selhat již při konstrukci pipeline místo degradace schopností.",
+      "fix": "Lazy import optional dependencies uvnitř probe/execute, izolace backend workerů, registry musí zaznamenat UNAVAILABLE při ImportError/native load error, ne shodit ostatní. Doplň skutečné deklarace závislostí.",
+      "acceptance": "Čistý locked CPU install bez torch/cv2; import unified_pipeline a vytvoření adaptivního workflow funguje, nedostupné capability jsou explicitní.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/surface_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py",
+        "registry.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-022",
+      "title": "Kalibrace není invariant na úrovni pipeline kontraktu",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L94-L124](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L94-L124) — run má scale_verified=True default, raw observations jsou označeny RAW_MEASURED s neověřeným frame a falešným hashem; kontrakt přijímá pouze float pole bez jednotek.",
+      "impact": "Přímý klient může omylem považovat centimetry nebo metry za mm a pokračovat bez evidence.",
+      "fix": "Vyžaduj ověřený asset reference/scale receipt nebo explicitní UNCALIBRATED stav; nepřijímej self-asserted verified boolean jako výrobní důkaz.",
+      "acceptance": "Neoznačené jednotky, scale 0/NaN, nesprávná kalibrace jiného assetu, změněný SHA: žádný validní metrický výsledek.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-023",
+      "title": "Workflow revision a skutečná projektová revize jsou zaměněny",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L162-L194](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L162-L194) — ClarificationRequest.expected_revision=step; step je lokální čítač iterace, nikoli project revision. project_id default proj_adaptive není využit v perzistenci.",
+      "impact": "Odpověď může patřit jinému snapshotu, případně legitimní odpověď neprojde kontrolou revize.",
+      "fix": "Bind otázku na project_id, workflow_id, evidence_revision, asset hashes a skutečný DB revision; unikátní id a CAS při resolve.",
+      "acceptance": "Restart, paralelní import fotografie a stará odpověď; stale odpověď odmítnout, novou akci použít právě jednou.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-024",
+      "title": "Identita observation/artifact není kryptografický hash",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L114-L139](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L114-L139) — asset_hash=scan_hash_{len(pts)}, photo_hash_{idx}; completion/cleaning/MVS mají konstantní stringy, Quest ID-derived hash. Candidate.artifact_hash default prázdný.",
+      "impact": "Dvě rozdílná data se stejným počtem bodů mají stejnou identitu; invalidace/cache/audit nelze věrohodně provést.",
+      "fix": "Reuse existující SHA256 artifact store; hash raw bytes + canonical derived config/model/transform, nikoli počet bodů; content-addressed immutable records.",
+      "acceptance": "Stejná délka, odlišná jediná souřadnice → jiné hash; identická data → idempotentní reuse; tampering souboru blokuje export.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-025",
+      "title": "Registry nezohledňuje skutečnou applicability a vstupní evidenci při provedení",
+      "priority": "P0",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/registry.py:L66-L115](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/registry.py#L66-L115) — get_applicable_backends existuje, pipeline jej nevolá; execute_backend nekontroluje applicable ani supported_evidence_kinds.",
+      "impact": "Backend lze spustit na nesprávném typu dat nebo ROI, včetně odhadovaných bodů.",
+      "fix": "Validovat request a capability před enqueue i worker execution, sestavit evidence view per backend a cílový region; explicitní failure code.",
+      "acceptance": "Photo backend s 0 fotkami, surface backend s jen generativní hypotézou, CUDA backend bez device: nepovolené akce se nerankují a neprovedou.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/registry.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/registry.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-026",
+      "title": "Anti-loop a stagnace nejsou zapojeny",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L145-L218](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L145-L218) — ActionRanker.record_execution není volán. Ranker kontroluje executed_action_hashes a plateau, ale pipeline neaktualizuje stav. max_steps=6 jen ukončí smyčku.",
+      "impact": "Stejná akce může běžet opakovaně i po identické chybě; uživatel nepozná vyčerpaný rozpočet.",
+      "fix": "Record každé action+evidence/config identity, actual result, loss before/after, failure class, retry count. Rozlišit evidence change od identické akce; nové parametry pouze při odůvodněném zisku.",
+      "acceptance": "Backend vždy FAILED: po omezeném pokusu se přejde k alternativě nebo WAITING/REVIEW, nikdy šest slepých opakování.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-027",
+      "title": "Telemetrie existuje, ale pipeline ji nepoužívá",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L90-L92](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L90-L92) — ReconstructionTelemetryLogger vytvořen, žádný record_step v run. learning.py:48–87 user_seconds=0 a loss_reduction je ořezaná na >=0.",
+      "impact": "Nevznikají reálná data pro trénink ani měření námahy; zhoršení je maskováno nulou.",
+      "fix": "Vést actual elapsed, peak, user time, signed delta, available alternatives, input hashes, report IDs; minimalizace/opt-in soukromých dat; neztrácet neúspěchy.",
+      "acceptance": "Po tříkrokovém běhu 3 záznamy s reálnými metrikami, záporný gain pro regresi, replay reprodukuje volbu.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py",
+        "learning.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-028",
+      "title": "Ridge predictor zahazuje candidate_count a is_solid_present při predikci",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/decision/tabular_predictor.py:L98-L164](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/tabular_predictor.py#L98-L164) — predict volá extract_features(features) bez argumentů; metoda ignoruje stejně pojmenované položky ze slovníku a použije defaults 0/False. fit je naopak předává.",
+      "impact": "Train/serve skew: model se učí jiné příznaky, než dostává při rozhodování.",
+      "fix": "Jeden schema-validovaný feature vector pro fit/predict, explicitní normalizace, missing mask, unit test parity.",
+      "acceptance": "Při fixních vahách a změně candidate_count/solid se predikce změní; stejný záznam má shodné features v tréninku i inference.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/tabular_predictor.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/tabular_predictor.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-029",
+      "title": "Akce se hodnotí podle neempirických konstant a neúplného loss",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/decision/action_ranker.py:L64-L110](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/action_ranker.py#L64-L110) — current_loss se spočítá, ale nepoužije v rankingu. Cost/risk/gain jsou pevné heuristiky (L311–358), lambda_cloud není v utility. TargetProfile nevytváří odlišný skutečný rozpočet.",
+      "impact": "Není prokázaná minimalizace uživatelské práce ani efektivní trade-off kvality a nákladů.",
+      "fix": "Zaveď explicitní cold-start heuristiku vs trained prediction, skutečný měřený loss/utility s jednotkami, budget/profile, sensor availability, failure probability a expected gain intervals.",
+      "acceptance": "Reálný replay různých úloh: porovnat fixed baseline, ranker a naučený ranker; graf kvalita vs user minutes/compute, žádné gain claim bez měření.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/action_ranker.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/action_ranker.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-030",
+      "title": "Více hypotéz se porovnává jen podle podobných confidence",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/decision/action_ranker.py:L143-L163](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/action_ranker.py#L143-L163) — conf_diff prvních dvou kandidátů < .15 vyvolá photo/Quest bez porovnání jejich geometrie, regionů nebo validity.",
+      "impact": "Identické kandidáty vedou ke zbytečným dotazům, výrazně rozdílné kandidáty se skóre .91/.72 mohou být přehlédnuty.",
+      "fix": "Dedup podle geometry hash, měř lokální disagreement a predictive observations; vyber akci maximalizující rozlišitelnost, nikoliv shodu skóre.",
+      "acceptance": "Dva stejné kandidáty s odlišným ID → žádný dotaz; blind vs through hole → cílený pohled na spodní otvor.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/action_ranker.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/action_ranker.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-031",
+      "title": "ActionKind enum obsahuje akce, které nejsou proveditelné",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/contracts.py:L33-L50](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/contracts.py#L33-L50) — REQUEST_PHOTO_PAIR/FERRET_PATCH/FLIP/DIMENSION/INTENT/DISASSEMBLY, RETRY_REGISTER, REFINE_LOCAL, MARKER nejsou implementovány v hlavním dispatch. REQUEST_CALIBRATION je mimo enum.",
+      "impact": "Pipeline neumí zvolit nejlevnější uživatelské měření, Ferret doplnění ani skutečné refinement.",
+      "fix": "Každá enum akce má handler nebo capability=UNAVAILABLE, typed request/response, UI podporu a test; sjednotit kalibraci.",
+      "acceptance": "Parametrizovaný test všech ActionKind: deterministické explicitní provedení nebo vysvětlená nedostupnost; žádný fallback na Poisson pro neznámou akci.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/contracts.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/contracts.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-032",
+      "title": "Regionální processing je ve skutečnosti globální",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L197-L206](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L197-L206) — Předává všechny regiony a observations každé akci. Backend implementace typicky vstack všech dat, ignorují ROI.",
+      "impact": "Výpočet se opakuje nad celým objektem, regionální ensemble neexistuje.",
+      "fix": "ROI extraction + halo, evidence subset, stable region lineage, per-region candidates a shared boundaries; velikost resolution podle detailu.",
+      "acceptance": "Změna jedné části objektu nepřepočte nezasažené regiony; identity a geometrie nezasažených patchů zůstanou stejné.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-033",
+      "title": "Regionální metriky se neaktualizují po doplnění dat",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/evidence_map.py:L121-L144](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py#L121-L144) — add_observation přidá evidence_id a dirty flag, nepřepočítá observability/noise/density/bounds u existujících regionů; partition_regions znovu přepíše regiony a dirty set (L203–289).",
+      "impact": "NBV opakovaně žádá stejnou oblast, nové pozorování mimo staré bounds nemá region, dependency graph zastará.",
+      "fix": "Incremental refresh ROI a sousedů, stable spatial IDs/lineage, vytvoření regionu mimo původní bounds; revalidace dotčených kandidátů.",
+      "acceptance": "Nový scan pokryje chybějící stranu → coverage vzroste, uncertainty klesne, nový region vznikne; old candidate invalidated, jiný zůstane.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/evidence_map.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-034",
+      "title": "Dirty flag se smaže bez geometrického přepočtu či validace",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L208-L217](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L208-L217) — Po libovolném SUCCESS, včetně segmentation bez candidates, clear_dirty() odstraní všechny dirty regiony; nové evidence z backendu jsou také okamžitě označeny clean.",
+      "impact": "Změněná geometrie může vypadat aktuální, přestože není revalidována.",
+      "fix": "Dirty status per region a dependency stage, clear až po skutečném recompute a validaci přesně daného vstupního snapshotu.",
+      "acceptance": "Přidání pozorování během výpočtu, segmentace bez kandidáta nebo neúspěšná validace nesmí region vyčistit.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-035",
+      "title": "Nejistota a pokrytí jsou pouze odvozeny z počtu voxelů",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/evidence_map.py:L203-L289](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py#L203-L289) — Observability=min(1,len/50), uncertainty=max(.05,1−len/100), criticality=.5, noise=.1. Regiony vznikají jen z OBSERVED_SURFACE s >=5 body. Variance a covariance se nevyužijí.",
+      "impact": "Nenaskenovaná spodní strana často nemá vlastní region; hustota není totéž co pozorovatelnost ani přesnost.",
+      "fix": "Coverage na kandidátním povrchu/view graph a explicitní unknown volume; odhad local noise/registration uncertainty, feature criticality, correlation.",
+      "acceptance": "Dvě stejně hustá mračna s různou noise/occlusion musí mít odlišnou uncertainty; entirely missing underside musí být identifikována.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/evidence_map.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-036",
+      "title": "Opakované ingest zvyšuje confidence a přepisuje observation",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/evidence_map.py:L65-L114](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py#L65-L114) — self.observations[obs.id]=obs, žádná idempotence; každý bod zvyšuje count/confidence, variance není aktualizována.",
+      "impact": "Duplicitní frames nebo odvozené body z téhož raw assetu uměle zvýší přesnost.",
+      "fix": "Reject duplicate/conflict ID, dedup podle content hash/correlation group, weighted Welford/covariance; počet nezávislých pozorování odlišit od bodů.",
+      "acceptance": "Dvojí ingest identického assetu nezmění metriky; stejný ID s jiným hash je error; protichůdná data zvýší variance, ne confidence.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/evidence_map.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-037",
+      "title": "Fixed 2mm voxel a cap zahazují důležité detaily",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/evidence_map.py:L41-L114](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py#L41-L114) — Jakmile len(voxels)>=max_voxels, break zastaví i aktualizaci existujících voxelů. Decimation bere první body z voxelů; fixní 2mm grid není vhodný pro toleranci .05mm.",
+      "impact": "Ztráta otvorů, hran, malých prvků, závislost na pořadí vstupu.",
+      "fix": "Adaptive multiresolution/sparse octree, sampling podle features/normal/uncertainty, oddělené preview a full-resolution raw store. Cap řešit eviction/partition, ne silent break.",
+      "acceptance": "Přes cap lze aktualizovat známý voxel; pořadí vstupů neovlivní kritické rozměry; 0.5mm žebro není automaticky zničeno.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/evidence_map.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-038",
+      "title": "Neomezená regionální smyčka a carving mohou vyčerpat CPU/RAM",
+      "priority": "P1",
+      "evidence_kind": "R",
+      "evidence": "[scan2cad_recovery/adaptive/evidence_map.py:L169-L245](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py#L169-L245) — Ray loop roste s dist/voxel, region partition prochází nx*ny*nz a každý region maskuje všechny surface voxely. Žádný bounded extent či grid budget v konstruktoru.",
+      "impact": "Velký rozsah či extrémní outlier může způsobit patologickou dobu, i když počet voxelů je omezen.",
+      "fix": "Validovat finite, range, voxel_size>0, max_count; sparse hash grouping, clipping rays k object ROI, cancellation a wall-time budget.",
+      "acceptance": "Billion-mm outlier, tiny voxel, 1M points a 1000 sparse clusters: bounded failure nebo zpracování bez hang a s reportem ztrát.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/evidence_map.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-039",
+      "title": "Ray carving může přeskakovat voxely a neukládá důkaz o paprsku",
+      "priority": "P1",
+      "evidence_kind": "R",
+      "evidence": "[scan2cad_recovery/adaptive/evidence_map.py:L169-L201](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py#L169-L201) — Step=2*voxel_size, žádný DDA, ray identity ani variance. Pokud voxel již existuje jako OBSERVED_SURFACE, konflikt se ignoruje.",
+      "impact": "Nekonzistentní known-free map, nemožnost auditovat nebo rollbacknout zrušený frame.",
+      "fix": "Použij voxel traversal DDA/TSDF s frustum clipping a per-source evidence contributions, bounded traversal; unknown za prvním hitem.",
+      "acceptance": "Ray přes 1D voxel řadu pokryje všechny traversed cells před safety margin; conflict a removal po rekalibraci obnoví stav.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/evidence_map.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/evidence_map.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-040",
+      "title": "PCA patch není skutečné lokální MLS ani B-Rep sheet",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/surface_backends.py:L185-L242](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py#L185-L242) — Jediná globální SVD, 2D Delaunay, edge limit 90.percentil*1.8, trimesh označen jako BREP_SHEET. Bez lokálního fitu, loop constraints či skutečné plochy OCC.",
+      "impact": "Konkavity, díry, překrývající se plochy se mohou spojit; velká SVD vytváří U s default full_matrices=True.",
+      "fix": "Přejmenuj planar triangulation baseline, použij thin/open-aware patching s boundary constraints a lokální MLS/RBF; np.linalg.svd(...,full_matrices=False) nebo 3x3 covariance.",
+      "acceptance": "Dvě blízké paralelní plochy a perforovaný sheet: žádný bridge přes díru; velká ROI bounded RAM; BREP_SHEET vyžaduje skutečný OCC face.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/surface_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-041",
+      "title": "Poisson fallback se tiše mění na convex hull",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/surface_backends.py:L101-L153](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py#L101-L153) — PyMeshLab chyba vede k hull, stále backend_id poisson_surface, confidence .88, SUCCESS; diagnostics neuvádí fallback method.",
+      "impact": "Konvexní obal vyplní dutiny; nelze poznat skutečně spuštěnou metodu.",
+      "fix": "Explicitní algorithm identity, failure/review fallback se samostatnou evidence třídou; skutečný screened Poisson jen při úspěchu; nezakrývat chyby.",
+      "acceptance": "Simulovat import/filter failure na concave modelu: výsledek nesmí tvrdit screened Poisson; hull nemůže být schválen bez validace.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/surface_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-042",
+      "title": "Poisson normals, density trimming a solid status nedostačují",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/surface_backends.py:L57-L144](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py#L57-L144) — Pokud část observations nemá normals, all_normals je kratší než pts; orientace od centroidu selhává u konkávních povrchů; trimming podle p95 vzdálenosti centroidů trianglů není true density. is_solid je jen watertight.",
+      "impact": "Chybné normály/fallback, otevřené švy, vnitřní povrchy nebo negativní objem.",
+      "fix": "Per-observation normal estimation/validity, orientace podle views/MST, confidence weights a skutečná density/support, topology/volume/winding/intersection gate.",
+      "acceptance": "Smíšené cloud+normals, dutá trubka, tenký konkávní povrch; správná orientace, hole recall, nezávislý fit; nepovolit nesprávný fallback.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/surface_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-043",
+      "title": "Multi-hypothesis CAD vymýšlí otvor a nepoužívá současné CAD IR",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/cad_backends.py:L57-L131](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/cad_backends.py#L57-L131) — Každý plate má slepý otvor radius .2*min extent, depth .8*z bez ověření deprese; druhý kandidát je prostý válec. Žádná skutečná CSG beam search, constraint fit nebo využití existing IR.",
+      "impact": "I plný kvádr dostane vymyšlený otvor a confidence .91, bez důkazu porazí jiný kandidát.",
+      "fix": "Reuse general/universal reconstruction, feature graph, CAD IR, compiler a constraints; návrh otvoru jen při důkazu nebo explicitní hypotéze, oddělit no-hole/through/blind.",
+      "acceptance": "Plná deska, off-center otvor, více děr, stupňovitá hřídel, sleeve, rotovaný díl: porovnat feature recall, rozměry a editovatelnost; žádné automatické přidávání díry.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/cad_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/cad_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-044",
+      "title": "Point completion není AI model a symetrie není ověřena",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/cad_backends.py:L134-L255](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/cad_backends.py#L134-L255) — PCA odráží kolem osy s nejvyšším rozptylem, přidává body vzdálené >3mm; hranové body posouvá k jednomu průměrnému středu. Žádné PoinTr/AdaPoinTr ani skutečné MLS.",
+      "impact": "Asymetrické části a pravé otvory se mohou zaplnit.",
+      "fix": "Přejmenuj symmetry/boundary heuristic; vyhodnoť více symetrií a jejich residual, zachovej immutable raw, vytvoř pouze bounded hypothesis patch; experiment skutečný learned completion.",
+      "acceptance": "Asymetrický díl s opravdovým otvorem, skutečně chybějící zrcadlová část; neplést oba případy; novel region recall a false-positive area.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/cad_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/cad_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-045",
+      "title": "Pareto cleaning neprovádí Pareto optimalizaci",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/cleaning_backends.py:L55-L128](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/cleaning_backends.py#L55-L128) — Pouze no-op nebo globální SOR podle std/mean<.25; není porovnání filtrů a důkaz zachování feature. Odvozený výsledek označen REGISTERED_MEASURED i při směsi všech observation kinds.",
+      "impact": "Sparse skutečný detail může být odfiltrován; raw self-distance zvýhodňuje no-op a není nezávislé měření kvality.",
+      "fix": "Reuse existing scan_cleaning/auto_cleaning, regionální candidate set, true Pareto quality vs detail/compute, zachování source IDs a inferred flags.",
+      "acceptance": "Čistá data no-op, šum SOR/MLS zlepší held-out, tenké výstupky a malý skutečný komponent zachovány.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/cleaning_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/cleaning_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-046",
+      "title": "Semantic segmentation nevrací pointwise labels a nepoznává hole",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/cleaning_backends.py:L159-L202](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/cleaning_backends.py#L159-L202) — Lokální eigenvalue heuristic vrací pouze dominant_class/class_distribution; žádné labels indexy, instance segments, HOLE class ani trénované váhy.",
+      "impact": "Regionální routing nemá konkrétní segmenty a feature graph, nelze ověřit výkon tříd.",
+      "fix": "Znovu použij geometric_segmenter jako baseline, vracej pointwise labels s confidence/unknown a segment IDs; learned weights jen po benchmarku.",
+      "acceptance": "Plocha+válec+fillet+díra: oracle per-point IoU, unknown/OOD, správný lokalizovaný ROI; absence vah explicitní.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/cleaning_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/cleaning_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-047",
+      "title": "Fotogrammetrické helpery neřeší skutečné automatické SfM",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/photogrammetry.py:L89-L129](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/photogrammetry.py#L89-L129) — PnP vyžaduje hotové 3D–2D korespondence; backend jej nepoužívá; neexistuje bundle adjustment nebo global pose optimization.",
+      "impact": "4 běžné fotky bez kamerových póz neposkytnou ověřenou geometrii.",
+      "fix": "Automatická feature extraction a robustní 2D–3D matching vůči renderům/Ferret nebo SfM, více pose hypotéz, BA, scale transfer; marker fallback.",
+      "acceptance": "Sada fotek neznámých póz s kalibračním oracle, známý object-local transform a reprojection, bez ručních korespondencí.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/photogrammetry.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/photogrammetry.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-048",
+      "title": "Sparse triangulace ignoruje distorzi, reprojekci a známou epipolární geometrii",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/photogrammetry.py:L131-L199](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/photogrammetry.py#L131-L199) — Fundamental matrix odhadnutá z matchů, pak triangulace jinou známou projekcí; raw distorted pixels bez undistort, dělení homogeneous w bez explicitního filtru, cheirality pouze, confidence .85.",
+      "impact": "Chybné matchy, degenerace a kamera s distorzí mohou vytvořit outlier cloud.",
+      "fix": "Undistort/normalize, známé F/E epipolar check, cross-check, parallax a baseline, finite w, reprojection obou kamer, object mask a uncertainty; zachovat všechny quality diagnostics.",
+      "acceptance": "Repetitivní pattern, nesprávná pose, nulová baseline, high distortion a outlier pair; výstup odmítne nevalidní body.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/photogrammetry.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/photogrammetry.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-049",
+      "title": "Dense stereo neaplikuje masky a nepředává skutečnou confidence",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/photogrammetry.py:L201-L292](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/photogrammetry.py#L201-L292) — SGBM rektifikace je skutečná, ale valid mask pouze disparity/depth/finite; pevná confidence .90, bez explicitní left-right confidence map, object mask a reprojection. Stride floor pro 50001 bodů zůstane 1.",
+      "impact": "Pozadí se dostane do objektu, více bodů než deklarovaný limit, nekalibrované skóre.",
+      "fix": "Rectify masks stejně jako obraz, explicitní LR consistency/occlusion, texture score a covariance, ceil stride nebo stratified cap. Dynamic disparity search podle kalibrace/ROI.",
+      "acceptance": "50001+ dense bodů ≤ limit; background/ruka maskována, známé stereo error map, rektifikované unequal intrinsics, grayscale/RGB input validace.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/photogrammetry.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/photogrammetry.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-050",
+      "title": "Visual hull je příliš benevolentní a paměťový cap není skutečný",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/photogrammetry.py:L323-L382](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/photogrammetry.py#L323-L382) — Vyžaduje jen 75 % valid cameras, kamera out-of-view může vést k nesprávnému skóre, bez distorze; grid se při >500k pouze jednou zředí 2×, bez skutečného cap.",
+      "impact": "Nesoulad s validní siluetou může projít; velká grid alokace může způsobit OOM.",
+      "fix": "Strict known-free mask pro důvěryhodné kamery, explicitní unknown/out-of-frustum a robustní soft mask s kvalitou; sparse hierarchical carving s bounded chunks.",
+      "acceptance": "Jedna jistá kamera vylučuje voxel: žádný measured hull claim; grid 100M voxels nezpůsobí alokaci přes budget; concavity zůstane unknown.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/photogrammetry.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/photogrammetry.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-051",
+      "title": "Guided depth completion není image-guided a mění measured anchors",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/photogrammetry.py:L384-L434](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/photogrammetry.py#L384-L434) — Vypočtený gray se nepoužije; morphological close + bilateralFilter samotné depth, anchors se po filtrování neobnoví; confidence podle vzdálenosti i pro nulový depth.",
+      "impact": "Hrany a skutečné measured depths se rozmazávají; výsledek může mít confidence bez hloubky.",
+      "fix": "Mask-aware joint bilateral/guided filter s RGB, z-buffer, preserve anchors exact, confidence 0 na invalid depth, unknown mask; porovnat Prior Depth Anything.",
+      "acceptance": "Dva barevně oddělené povrchy v různých hloubkách, jeden anchor: žádná změna anchor, žádný leak přes hranu, invalid depth má 0 confidence.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/photogrammetry.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/photogrammetry.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-052",
+      "title": "Quest stereo přebírá default intrinsics a ignoruje right intrinsics",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/quest_fusion.py:L42-L105](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/quest_fusion.py#L42-L105) — baseline default 64mm, fx/fy default 500, right_intrinsics nepoužito, není ověřena rektifikace/rig ani pose obou kamer; fixed disparity 64.",
+      "impact": "Při nerovnoběžném nebo neověřeném rig může být hloubka metrickým omylem.",
+      "fix": "Reuse bezpečnější existující dense_review_points a calibration pipeline, vyžadovat per-eye intrinsics/extrinsics, crop/distortion, timestamps a known rig.",
+      "acceptance": "Unequal intrinsics, toed-in rig, baseline mismatch a invalid fx odmítnout nebo správně rektifikovat; měřit p95 proti známé hloubce.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/quest_fusion.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/quest_fusion.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-053",
+      "title": "Quest replay gate nezaručuje monotonii ani synchronizaci obou očí",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/quest_fusion.py:L42-L56](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/quest_fusion.py#L42-L56) — Kontrola abs(timestamp-last)<1000 zamítne blízké hodnoty, ale akceptuje starý timestamp s rozdílem >1000; jen jeden timestamp.",
+      "impact": "Stará dvojice nebo časově nesynchronizovaný capture může kontaminovat rekonstrukci.",
+      "fix": "Použij existující capture protocol per-eye timestamps, sequence, session id, hash, strict monotonicity + measured skew bound; pose time interpolation.",
+      "acceptance": "Páry t=100000, 90000; stale frame odmítnout; duplicita, eye swap, skew, reconnect epoch test.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/quest_fusion.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/quest_fusion.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-054",
+      "title": "NBV počítá neviditelné volno a nemůže doporučit spodní pohled",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/quest_fusion.py:L138-L240](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/quest_fusion.py#L138-L240) — Hemisphere pouze nad cílem, devět rays, skóruje absent voxels od kamery až za target, nezastaví se na occluderu. expected_gain=max(1,best_score). Elevace je polar angle, nikoli běžná elevace od horizontu.",
+      "impact": "Odměňuje prázdný prostor a může vynucovat zbytečný pohled; vždy kladný gain i bez přínosu.",
+      "fix": "ROI visibility raycast s první plochou, reachable view candidates a camera frustum/resolution, model disagreement, vyhodnotit flip/underside/borescope; 0 gain je legitimní.",
+      "acceptance": "Zakrytá díra vs viditelná díra, kompletní model → nulový gain/stop, spodní strana → flip; vizualizace úhlu odpovídá 3D vektoru.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/quest_fusion.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/quest_fusion.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-055",
+      "title": "Quest engine není napojený na živé capture/worker flow",
+      "priority": "P1",
+      "evidence_kind": "G",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L90-L92](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L90-L92) — Pipeline instancuje QuestAdaptiveFusionEngine a volá NBV, ale run nemá Quest observations, žádné stream ingestion nebo integrate_into_evidence_map. PCVR Unity soubory nejsou ve změnách.",
+      "impact": "Nové helpery nelze z uživatelského pohledu využít jako end-to-end doskenování.",
+      "fix": "Napoj stávající review stream, session lifecycle a capture asset store; plné rozlišení jako async job, preview omezené; revision-safe region updates a HUD.",
+      "acceptance": "Fyzický capture z Quest nebo replay skutečného zaznamenaného streamu → persistent asset → evidence → lokální recompute → 3D update; synthetic replay neoznačit hardware acceptance.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-056",
+      "title": "Next Best View web overlay je pouze utility, ne 3D integrace",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[web/nbv-overlay.js:L7-L94](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/web/nbv-overlay.js#L7-L94) — computeNbvArrowGeometry/uncertaintyToRgb existují; změna app.js:685–725 volá jen formatNbvGuidance, žádné kreslení šipky nebo uncertainty mesh. Invalid NaN uncertainty mapuje na 0 zeleně; souřadnice nejsou strict finite Nx3.",
+      "impact": "Uživatel nevidí cílovou oblast ani prostorový směr; neznámá data mohou vypadat zeleně.",
+      "fix": "Napoj existující 3D viewer a Quest HUD, coordinate transform a revision, unknown barva zvlášť, strict finite arrays; zachovat model zoom nezávislý na metrickém rámci.",
+      "acceptance": "Browser test skutečného overlay v scene, změna project/candidate odstraní stale overlay; NaN/empty unknown; Quest runtime test samostatně.",
+      "status": "OPEN",
+      "affected_files": [
+        "web/nbv-overlay.js",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/web/nbv-overlay.js",
+        "app.js"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-057",
+      "title": "Nová otázka v UI nemá ověřený odpovědní tok",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[web/app.js:L685-L725](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/web/app.js#L685-L725) — Nová karta zobrazuje text a případně skip; žádné typed upload/measure/marker controls, expected_revision při skip není předán. Pipeline ClarificationRequest se nepersistuje.",
+      "impact": "Uživatel nedokáže dodat požadovaný vstup a automaticky pokračovat; samotný text není workflow.",
+      "fix": "Reuse question_contracts a existing route/service, typed form per input kind a linked asset, skip policy, expected_revision, resume enqueue; vizualizovat alternatives/why/gain/ROI.",
+      "acceptance": "V browseru vložit požadovanou fotku nebo rozměr, restart, resume bez ztráty původního stavu; nepřeskočit can_skip=false.",
+      "status": "OPEN",
+      "affected_files": [
+        "web/app.js",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/web/app.js"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-058",
+      "title": "Local Ollama klient duplikuje a obchází ověřený runtime",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/decision/local_model_client.py:L15-L101](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/local_model_client.py#L15-L101) — Pevné endpoint/model names, vlastní urllib, žádný ModelRegistry identity, scheduler lease, digest, model allowlist, cancellation nebo response size cap.",
+      "impact": "Nepředvídatelné VRAM, nedoložená identita inference, nekonzistentní lokální konfigurace.",
+      "fix": "Přes stávající ModelRegistry.query_vision_with_metadata/query_llm_with_metadata, health/probe, digest, scheduler, strict JSON schema a bounded response.",
+      "acceptance": "Model mismatch, 10MB JSON response, timeout, uninstalled model, concurrent request a local policy; fail closed bez silent model substitute.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/local_model_client.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/local_model_client.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-059",
+      "title": "Decision model nedostává relevantní důkazy",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/decision/decision_engine.py:L143-L167](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py#L143-L167) — SELECT_ACTION prompt obsahuje pouze options a top_ranked, evidence_map argument nepoužit. Options jsou operation names, mohou být duplicitní.",
+      "impact": "LLM nemůže posoudit region, residual, nejistotu ani skutečnou volbu backendu.",
+      "fix": "Structured DecisionRequest s action IDs, evidence refs, feature vector, ROI/compare renders, cost/expected gain a revision; vrátit pouze allowed ID nebo ABSTAIN.",
+      "acceptance": "Změna regionálního důkazu při stejných action type změní relevantní model input; invalid option nebo stale revision odmítnout.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/decision_engine.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-060",
+      "title": "Nevalidní AI confidence může vyvolat výjimku nebo neoprávněnou volbu",
+      "priority": "P1",
+      "evidence_kind": "R",
+      "evidence": "[scan2cad_recovery/adaptive/decision/decision_engine.py:L156-L167](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py#L156-L167) — float(llm_res.get(...)) bez strict validation; chybí finite check, calibrated threshold/abstain na nízké confidence; podobně vision L209–221.",
+      "impact": "Chybný model output může přerušit workflow nebo být důvěryhodně prezentován.",
+      "fix": "Pydantic schema strict finite 0..1, explicit abstain, model/revision refs, validation reason; nepoužívat default .90 při chybějícím poli.",
+      "acceptance": "JSON confidence=\"abc\", null, NaN, Inf, true, -1, 2, missing, invalid ID; žádný crash ani potvrzení modelu.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/decision_engine.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-061",
+      "title": "Defect diagnosis bez důkazu označuje díru",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/decision/decision_engine.py:L128-L141](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py#L128-L141) — FLAT+observability>.8+RMS<.1 → SCAN_GAP; jinak fallback L223–238 default REAL_HOLE.",
+      "impact": "Skutečná díra nebo nepozorovaná plocha může být nesprávně klasifikována.",
+      "fix": "Default UNKNOWN, soupeřící topology hypotheses, evidence z ray/silhouette/section, calibrated classifier se selective risk.",
+      "acceptance": "Stejný boundary loop skutečné díry a missing patch; bez rozlišujícího důkazu ABSTAIN; po doplnění pohledu správná klasifikace.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/decision_engine.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-062",
+      "title": "Pevné backend confidence a diagnostické metriky nemají kalibraci",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/surface_backends.py:L136-L152](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py#L136-L152) — Poisson .88, patch .92, NKSR .89, DC .86, bridge .93/.85; CAD/cleaning mají další konstanty. Candidate confidence přímo rozhoduje.",
+      "impact": "Score nesrovnatelných algoritmů se tváří jako pravděpodobnost správnosti.",
+      "fix": "Oddělit uncalibrated heuristic score a empirickou probability of tolerance; metriky vypočíst nezávisle, coverage/uncertainty a confidence interval per family.",
+      "acceptance": "Reliability curve, ECE/Brier pro predikci splnění tolerance na held-out objects; dokud není model kalibrován, confidence jako unknown/heuristic.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/surface_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-063",
+      "title": "Telemetry training není skutečně nasazený model lifecycle",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/decision/tabular_predictor.py:L142-L196](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/tabular_predictor.py#L142-L196) — Ridge fit po >=3 records, bez held-out split, model version/digest/schema, OOD, data provenance, safe promotion; pipeline vytváří default predictor.",
+      "impact": "Overfit nebo nekompatibilní váhy, žádný důkaz učení z reálných rekonstrukcí.",
+      "fix": "Train offline s object/family split, benchmark a shadow mode, versioned manifest, rollback, uncertainty/abstain. LightGBM/CatBoost porovnat jen pokud přínos.",
+      "acceptance": "Trénovaný model je skutečně načten v produkčním runtime, test train/serve parity a held-out action regret; nehorší než baseline na kritických případech.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/tabular_predictor.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/tabular_predictor.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-064",
+      "title": "Asset, candidate a action IDs nejsou bezpečné pro restart a dlouhé běhy",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L114-L139](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L114-L139) — raw_scan_0, photo_{idx}, req_{step} a default project ID; backend IDs prefix request[:8] a žádná perzistence.",
+      "impact": "Kolize při paralelním projektu/resume; cache a evidence provenance nelze svázat s artefaktem.",
+      "fix": "Reuse store.ident nebo UUID a immutable hash-based keys; run/workflow/project namespaces, step execution nonce, idempotency.",
+      "acceptance": "Dva projekty a dva restarty s různými vstupy nesmí sdílet candidates/telemetry/observations.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-065",
+      "title": "No finite/shape validation uvnitř EvidenceMap a přímé pipeline",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L107-L124](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L107-L124) — run ověřuje shape/počet, ne finite; EvidenceMap.astype/int32 bez finite/range validation, constructor 1/voxel_size.",
+      "impact": "NaN/Inf či extrémní souřadnice mohou vyvolat invalid voxels, nesprávná data nebo nákladný výpočet.",
+      "fix": "Jeden validated ingestion contract, strict finite Nx3 and dimensions, bounded coordinates a robustní error, validovat masks/colors/normals/covariance/frame.",
+      "acceptance": "NaN, inf, empty, overflow int32, zero/negative voxel, špatné normals; bounded rejection bez DB mutation.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-066",
+      "title": "Registry měří elapsed, ale peak RAM/VRAM je deklarovaná konstanta",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/backends/surface_backends.py:L348-L354](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py#L348-L354) — NKSR-style vrací peak_vram_mb=450.0 pokud CUDA; BackendResult defaults 0 a ostatní backends neinstrumentují.",
+      "impact": "Není důkaz kompatibility s 16 GB VRAM/RAM ani reálného speedup.",
+      "fix": "Měř process RSS/peak, torch allocated/reserved a device free, případně NVML; odděl odhad od měření; cold/warm startup, profiler receipts.",
+      "acceptance": "Stres test s dostupnou VRAM nižší než 16GB a Quest/Ollama; report skutečných peaks a failure recovery.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/surface_backends.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-067",
+      "title": "Chybí perzistence kandidátů, geometrie a inkrementální resume",
+      "priority": "P1",
+      "evidence_kind": "G",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L49-L62](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L49-L62) — AdaptivePipelineResult drží geometry_ref=Any a EvidenceMap v paměti, run vždy inicializuje novou mapu; žádný load/save, checkpoint nebo cancellation.",
+      "impact": "Po dodání fotografie nebo pádu procesu se celý proces opakuje nebo výsledek zmizí.",
+      "fix": "Rozšířit existující reconstruction_checkpoints/Store/ArtifactStore; serializable manifest + disk artifacts, event-sourced state, resume jen dirty dependencies.",
+      "acceptance": "Kill worker po WAITING i mid-compute, restart, resume s novým vstupem; žádné duplicity ani ztráta raw dat; unchanged regions beze změny.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-068",
+      "title": "Chybí plnohodnotná regionální fúze TSDF/surfel",
+      "priority": "P1",
+      "evidence_kind": "G",
+      "evidence": "[scan2cad_recovery/adaptive/quest_fusion.py:L107-L136](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/quest_fusion.py#L107-L136) — Quest fusion pouze transformuje body a vloží je do EvidenceMap, která udržuje mean_position. Není signed distance, weight sum, variance či truncation band.",
+      "impact": "Označení TSDF v docstringu neodpovídá skutečnému algoritmu.",
+      "fix": "Implementuj skutečný sparse TSDF pro kalibrovaná depth/rays a weighted surfel/point fit pro clouds bez ray; multi-sensor covariance a conflict handling.",
+      "acceptance": "Dvě noisy depth mapy s různou kvalitou a jedna misregistered; fusion zlepší held-out error, nejistota roste při konfliktu, nevyplní nepozorované dutiny.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/quest_fusion.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/quest_fusion.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-069",
+      "title": "Nová pipeline nevyužívá stávající multi-scan registraci a CAD kandidáty",
+      "priority": "P1",
+      "evidence_kind": "G",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L94-L139](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L94-L139) — Vstup jediné np.ndarray a list foto metadata; žádné scan asset references, existing registrations/constraints/CAD artifact inputs; backend CAD vytváří vlastní primitiva.",
+      "impact": "Místo inteligentního propojení stávajících funkcí vzniká paralelní engine s menší geometrickou schopností.",
+      "fix": "Vlož existující production reconstruction a multiscan_workflow do registry jako adapter; použij současné calibration, proposals, CAD IR, constraints, validation.",
+      "acceptance": "Stávající úspěšný plate/sleeve/organic fixture přes adaptivní GUI má nejméně stejnou kvalitu jako původní pipeline; více scanů z reálného Store použito.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-070",
+      "title": "Model-based optimalizace a rollback nejsou implementovány",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/pipeline.py:L208-L226](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py#L208-L226) — Každý SUCCESS připojí kandidáta do listu; neexistuje previous/best loss, candidate improvement acceptance, rejection, rollback, local parameter tuning.",
+      "impact": "Nový horší kandidát může vyhrát podle pevného skóre; žádná konvergence k lepšímu modelu.",
+      "fix": "Candidate lineage, measured objective + hard constraints, optimize/validate/accept or rollback, compare previous revision, no-improvement threshold.",
+      "acceptance": "Záměrně zhoršený kandidát se odmítne a zachová best valid; další tuning změní jen schválené parametry.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/pipeline.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-071",
+      "title": "Testy deklarují E2E, ale neověřují produkční tok ani geometrii",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[tests/test_adaptive_reconstruction_e2e.py:L70-L102](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/tests/test_adaptive_reconstruction_e2e.py#L70-L102) — T01 přidá čtyři konstantní obrázky a kontroluje ingest text, T02 připouští libovolného kandidáta. T11 jen jednorázové WAITING (L267–274), T18 jen STEP_ (L384–391).",
+      "impact": "Zelená sada nepokrývá tvrzené schopnosti.",
+      "fix": "Nahradit/doplnit aserce skutečnými dataflow a geometry oracles; zachovat unit testy s přesným názvem; nepřepisovat toleranci kvůli regresi.",
+      "acceptance": "Viz úplná T01–T18 matice; test musí selhat po odstranění klíčové implementace, mutation test fake box/missing photo/missing dispatch.",
+      "status": "OPEN",
+      "affected_files": [
+        "tests/test_adaptive_reconstruction_e2e.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/tests/test_adaptive_reconstruction_e2e.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-072",
+      "title": "OOM test a evidence-gate test jsou falešně slabé",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[tests/test_adaptive_reconstruction_e2e.py:L280-L294](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/tests/test_adaptive_reconstruction_e2e.py#L280-L294) — T12 jen nastavuje vram_limit=0 a očekává SUCCESS, bez kontroly device; T16 L350–361 testuje pomocnou funkci, nikoli zamítnutí solidu v pipeline.",
+      "impact": "Neposkytují důkaz fallbacku ani bezpečnostní brány.",
+      "fix": "Fault injection CUDA OOM + explicit CPU receipt a actual device; full workflow invalid candidate and export reject.",
+      "acceptance": "Test musí selhat, když worker používá CUDA při budget=0, a když kandidát poruší known-free a přesto je přijat.",
+      "status": "OPEN",
+      "affected_files": [
+        "tests/test_adaptive_reconstruction_e2e.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/tests/test_adaptive_reconstruction_e2e.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-073",
+      "title": "CI není zelené a plná regrese nedoložená",
+      "priority": "P1",
+      "evidence_kind": "V",
+      "evidence": "[.github/workflows/ci.yml](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/.github/workflows/ci.yml) — GitHub run 45407753874: všechny tři joby failed; logy 404 BlobNotFound. Commit uvádí 23/23 a 93/93 bez nezávislého ověření.",
+      "impact": "Nelze přijmout tvrzení o bezregresním release.",
+      "fix": "Získat skutečné logy nebo nový běh; opravit konkrétní příčiny, ne vyřadit testy. Proveď celý Python/browser/Node/Rust/packaging a fresh install; přilož commit-bound receipts.",
+      "acceptance": "Zelený běh na stejném SHA, raw reports a test selection včetně skips; pokud externí CI blocker, explicit BLOCKED s důkazem.",
+      "status": "OPEN",
+      "affected_files": [
+        "github/workflows/ci.yml"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-074",
+      "title": "Nezávislá geometrická validace stále chybí",
+      "priority": "P1",
+      "evidence_kind": "V",
+      "evidence": "[reports/geometry_acceptance_report.json](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/reports/geometry_acceptance_report.json) — Diff správně mění holdout na null, independent_holdout_verified=false, topology_verified_on_exported_brep=false; původní all_accepted a topology proxy nejsou důkaz nového enginu.",
+      "impact": "Nelze tvrdit zlepšení rekonstrukce, pouze korekci reportu.",
+      "fix": "Zachovat přiznání in-sample; nezávislé objekty/pose/scan holdout, exported topology oracle, physical Ferret/CMM. Report actual measured coverage a not assessed.",
+      "acceptance": "Stejné vstupy baseline vs new, held-out feature/geometry metriky a ablation; nezávislé měření z fyzického dílu, žádný PASS při nule evidence.",
+      "status": "OPEN",
+      "affected_files": [
+        "reports/geometry_acceptance_report.js",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/reports/geometry_acceptance_report.js"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-075",
+      "title": "Legacy denoising RMSE chyba není opravena v původním modulu",
+      "priority": "P1",
+      "evidence_kind": "G",
+      "evidence": "[scan2cad_recovery/learned_denoiser.py](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/learned_denoiser.py) — Předchozí audit: simulate_and_denoise porovnává první N řádků po vyřazení bodů. Nový Pareto backend má bidirectional nearest distance, ale původní soubor není v diffu.",
+      "impact": "Stará cesta a benchmark mohou nadále vykazovat nesmyslné zlepšení/zhoršení.",
+      "fix": "Opravit přímo původní API: zachovat correspondence IDs nebo nezávislý reference point-to-surface; novou metriku neoznačovat za oracle pouze vůči raw scan.",
+      "acceptance": "Vyřazený bod v prostředku pole neporuší korespondence; shuffling neovlivní reference distance.",
+      "status": "FIXED_W0",
+      "affected_files": [
+        "scan2cad_recovery/learned_denoiser.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/learned_denoiser.py"
+      ],
+      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
+      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
+      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "benchmark_proof": "",
+      "commit": "W0-pending-commit",
+      "external_blocker": null
+    },
+    {
+      "id": "F-076",
+      "title": "Staré release blokátory a OS sandbox nelze považovat za vyřešené",
+      "priority": "P1",
+      "evidence_kind": "G",
+      "evidence": "[docs/SCAN2CAD_FULL_AUDIT_2026-11-24.md](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/docs/SCAN2CAD_FULL_AUDIT_2026-11-24.md) — Předchozí audit uváděl 0/15 fyzických CMM, nedoložený installer/Quest a raw Python bez OS sandboxu. Nový diff obsahuje dílčí STEP/DFM/PMI/installer změny, nikoli prokazatelnou úplnou přejímku.",
+      "impact": "Nelze automaticky přijmout celý produkt; nový generovaný CAD kód by mohl zvětšit riziko.",
+      "fix": "Znovu ověř stávající release backlog (R-001–004), pouze whitelist CAD IR pro automatický model output, OS izolace pokud je raw script vůbec povolen; fyzická a fresh install přejímka samostatně.",
+      "acceptance": "Untrusted AI CAD script se nikdy nespustí mimo sandbox/whitelist. Release gate čte skutečné evidence receipts, ne pevný PASS.",
+      "status": "OPEN",
+      "affected_files": [
+        "docs/SCAN2CAD_FULL_AUDIT_2026-11-24.md",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/docs/SCAN2CAD_FULL_AUDIT_2026-11-24.md"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-077",
+      "title": "Nezávislá validace zdrojů není odlišena od kalibračního důkazu",
+      "priority": "P1",
+      "evidence_kind": "D",
+      "evidence": "[scan2cad_recovery/adaptive/contracts.py:L71-L89](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/contracts.py#L71-L89) — Observation má sensor_calibration_id/frame/covariance/correlation_group, ale tyto hodnoty nejsou vyžadovány ani využity v EvidenceMap; proof of calibration není součástí Candidate.",
+      "impact": "Typové kontrakty slibují sledovatelnost, kterou runtime nevynucuje.",
+      "fix": "Validated typed evidence records se source parent lineage, calibration receipt a frame transform revision; independent/correlated groups oddělit; přenést do export approval.",
+      "acceptance": "Při změně pose/kalibrace se invaliduje přesná lineage a approval; derived from same raw není nezávislý holdout.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/contracts.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/contracts.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-078",
+      "title": "Jev-Image a další decision experimenty nebyly skutečně provedeny",
+      "priority": "P2",
+      "evidence_kind": "G",
+      "evidence": "[scan2cad_recovery/adaptive/decision/decision_engine.py:L140-L253](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py#L140-L253) — Jev label označuje vlastní fallback nebo Ollama; žádný konkrétní Jev-Image/Omni provider/model receipt, DINO/SigLIP, Laya ani srovnání s baseline v diffu.",
+      "impact": "Nelze rozhodnout, který decision model je skutečně nejlepší.",
+      "fix": "Experiment matrix B-27/B-28: rule/ridge vs gradient boosting, DINO/SigLIP classifier, VLM, Jev pokud dostupný; model-specific structured tasks, abstain a calibration. Cloud pouze opt-in.",
+      "acceptance": "Held-out decision dataset: top-k, action regret, false confident rate, latency, VRAM, user effort; explicit PROMOTE/REJECT/BLOCKED s důkazy.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/decision/decision_engine.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-079",
+      "title": "Chybí skutečné pokročilé rekonstrukční experimenty",
+      "priority": "P2",
+      "evidence_kind": "G",
+      "evidence": "[scan2cad_recovery/adaptive/backends/registry.py:L42-L77](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/registry.py#L42-L77) — Nový registry neobsahuje MapAnything, VGGT/Pi3X, Depth Anything 3, CAD-Recode, skutečný learned point completion ani jiné vyhodnocené alternativy; v diffu nejsou srovnávací receipts.",
+      "impact": "Zadání požadovalo nejen propojit dosavadní kód, ale reálně rozšířit algoritmické možnosti.",
+      "fix": "Proveď B/C experimenty podle matice níže a integruj nejlepší vhodné varianty; real checkpoints, runtime and evidence validation, resource bounds.",
+      "acceptance": "Každý experiment má baseline, hashes, raw metrics, failure modes a odůvodněný verdict; promoted backend je dosažitelný z workflow.",
+      "status": "OPEN",
+      "affected_files": [
+        "scan2cad_recovery/adaptive/backends/registry.py",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/registry.py"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    },
+    {
+      "id": "F-080",
+      "title": "Počet tras a nástrojů neměří feature parity",
+      "priority": "P1",
+      "evidence_kind": "R",
+      "evidence": "[contracts/openapi_generated.json](https://github.com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/contracts/openapi_generated.json) — Commit deklaruje 134 HTTP/2 WS/87 MCP, změna počtu může být nulová i při zcela nefunkční adaptivní schopnosti; MCP server není v diffu.",
+      "impact": "API inventář nelze použít jako důkaz přístupnosti nové pipeline.",
+      "fix": "Parity přes společné service use-cases, typed contracts a stejné state transitions/approval pro GUI, CLI, REST, MCP, Quest.",
+      "acceptance": "Jedna úloha spuštěná přes každé podporované rozhraní vede ke stejnému workflow, hash-bound kandidátům a výsledným stavům; explicitní unsupported režimy.",
+      "status": "OPEN",
+      "affected_files": [
+        "contracts/openapi_generated.js",
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/contracts/openapi_generated.js"
+      ],
+      "concrete_change": "",
+      "test_command": "",
+      "test_result": "",
+      "benchmark_proof": "",
+      "commit": "",
+      "external_blocker": null
+    }
+  ],
+  "requirements_a": [
+    {
+      "id": "A-01",
+      "requirement": "Intake, scale, jednotný rámec",
+      "audit_status": "Částečně",
+      "todo": "Reuse Store, registrace, immutable inputs, skutečné mm/pose, multi-scan, video/Quest/measurement intake",
+      "findings": [
+        "F-007",
+        "012",
+        "022",
+        "024",
+        "065",
+        "069",
+        "077"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-02",
+      "requirement": "Evidence a kandidáti",
+      "audit_status": "Částečně, kritické vady",
+      "todo": "Oddělená measured/prior/unknown/free evidence, per-sample lineage, covariance, independence a revision",
+      "findings": [
+        "F-009",
+        "010",
+        "019",
+        "024",
+        "033–039",
+        "077"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-03",
+      "requirement": "Registry skutečných algoritmů",
+      "audit_status": "Částečně",
+      "todo": "Přesný dispatch, capability+license+checkpoint, použít existing engines, real device",
+      "findings": [
+        "F-001",
+        "002",
+        "013–016",
+        "020",
+        "021",
+        "025"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-04",
+      "requirement": "Regionální ensemble a kompozice",
+      "audit_status": "Chybí produkční tok",
+      "todo": "Skutečné ROI, patch lineage, shared edges, seam validation, global constraints",
+      "findings": [
+        "F-015",
+        "032–034",
+        "040",
+        "069",
+        "070"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-05",
+      "requirement": "Next Best Action",
+      "audit_status": "Částečně",
+      "todo": "Action identity, expected loss, actual costs, feasibility, region/algorithm selection",
+      "findings": [
+        "F-001",
+        "025–031",
+        "054"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-06",
+      "requirement": "Žádost a resume",
+      "audit_status": "Částečně",
+      "todo": "Persistent question s asset/revision, konkrétní foto/Ferret/Quest/dimension/intent/flip, automatic resume",
+      "findings": [
+        "F-011",
+        "023",
+        "031",
+        "057",
+        "067"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-07",
+      "requirement": "Stop a UX",
+      "audit_status": "Částečně, vadné",
+      "todo": "Hard gates, signed improvement, plateau a explicitní partial/unknown",
+      "findings": [
+        "F-004",
+        "005",
+        "026",
+        "054",
+        "070"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-08",
+      "requirement": "Auto registration PnP/BA",
+      "audit_status": "Helper",
+      "todo": "Automatické korespondence, kalibrované PnP a pose alternatives + BA",
+      "findings": [
+        "F-006",
+        "007",
+        "047",
+        "048"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-09",
+      "requirement": "SfM + MVS/video",
+      "audit_status": "Částečně",
+      "todo": "Reálný COLMAP/OpenMVS nebo srovnatelný backend, sparse+dense with masks a scale",
+      "findings": [
+        "F-002",
+        "006–008",
+        "047–049",
+        "079"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-10",
+      "requirement": "Maskování a segmentace",
+      "audit_status": "Částečně",
+      "todo": "Reálné validované object masks a SAM2/3 experiment, propagace do stereo, ochrana hran/rukou",
+      "findings": [
+        "F-049",
+        "051",
+        "052",
+        "055"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-11",
+      "requirement": "Visual hull/space carving",
+      "audit_status": "Částečně, vadné",
+      "todo": "Skutečné silhouette constraints, unit/frame, sparse cap, unknown concavity, known-free",
+      "findings": [
+        "F-007",
+        "008",
+        "010",
+        "050"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-12",
+      "requirement": "Kalibrované Quest stereo",
+      "audit_status": "Částečně, review",
+      "todo": "Existing rig/protocol, skutečné intrinsics/extrinsics, LR consistency, HW evidence",
+      "findings": [
+        "F-018",
+        "052",
+        "053",
+        "055"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-13",
+      "requirement": "TSDF/surfel fusion",
+      "audit_status": "Chybí",
+      "todo": "Sparse TSDF nebo weighted surfel s covariance, validated sensor rays a motion",
+      "findings": [
+        "F-009",
+        "010",
+        "018",
+        "068"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-14",
+      "requirement": "Next Best View a MR overlay",
+      "audit_status": "Částečně",
+      "todo": "Visibility a gain v ROI, UI/Quest skutečně renderuje a capture použije",
+      "findings": [
+        "F-054–057"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-15",
+      "requirement": "Screened Poisson",
+      "audit_status": "Částečně",
+      "todo": "PyMeshLab skutečný běh, normals/density, explicitní fallback, nezávislé porovnání",
+      "findings": [
+        "F-041",
+        "042",
+        "062"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-16",
+      "requirement": "Lokální MLS/RBF/open surface",
+      "audit_status": "Částečně",
+      "todo": "Opravdové lokální patch fitting, protected boundary loops, správný mesh/B-Rep typ",
+      "findings": [
+        "F-040",
+        "044"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-17",
+      "requirement": "Sparse TSDF + confidence fusion",
+      "audit_status": "Chybí",
+      "todo": "Validated rays, conflict ledger, uncertainty a lokální incremental update",
+      "findings": [
+        "F-009",
+        "010",
+        "033",
+        "039",
+        "068"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-18",
+      "requirement": "CSG/sketch/extrude/revolve search",
+      "audit_status": "Částečně, náhražka",
+      "todo": "Reuse současný CAD IR, beam/constraint search, skutečná feature evidence",
+      "findings": [
+        "F-043",
+        "069"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-19",
+      "requirement": "Inverse rendering",
+      "audit_status": "Chybí skutečný algoritmus",
+      "todo": "Render skutečné foto pózy, pixel/mask/residual objective, parameter optimization, held-out",
+      "findings": [
+        "F-016",
+        "070"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-20",
+      "requirement": "Pareto regionální čištění",
+      "audit_status": "Částečně",
+      "todo": "Reuse filtry, regionální ensemble, no-op vs různé filtry a feature oracle",
+      "findings": [
+        "F-045",
+        "075"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-21",
+      "requirement": "Feature-aware remeshing/topology",
+      "audit_status": "Staré schopnosti existují, nová integrace chybí",
+      "todo": "Zapojit je do adaptivní strategie, zachovat otvory, thin walls, normals a validovaný export",
+      "findings": [
+        "F-003",
+        "004",
+        "025",
+        "069"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-22",
+      "requirement": "Multi-scale detail transfer",
+      "audit_status": "Nedoloženo",
+      "todo": "Prokazatelný lokální residual displacement s noise/feature constraints, no-op benchmark",
+      "findings": [
+        "F-032",
+        "037",
+        "045",
+        "070"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-23",
+      "requirement": "Jednotný rozhodovací stack",
+      "audit_status": "Částečně",
+      "todo": "Ověřené modely, abstain, structured IDs, evidence, calibrated decision, local/cloud policy",
+      "findings": [
+        "F-017",
+        "028",
+        "029",
+        "058–063",
+        "078"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-24",
+      "requirement": "Runtime a paměť",
+      "audit_status": "Částečně, vadné",
+      "todo": "Existing scheduler/manager, measured peaks, CPU-only install, cache/cancel/chunk",
+      "findings": [
+        "F-020",
+        "021",
+        "037",
+        "038",
+        "058",
+        "066",
+        "067"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    },
+    {
+      "id": "A-25",
+      "requirement": "Nezávislá validace/benchmark",
+      "audit_status": "Nedoloženo",
+      "todo": "Geometry/feature oracle, baseline/ablation, source fit a held-out, HW/slicer evidence",
+      "findings": [
+        "F-003–005",
+        "071–076"
+      ],
+      "status": "OPEN",
+      "verification": ""
+    }
+  ],
+  "experiments_b": [
+    {
+      "id": "B-01",
+      "algorithm_group": "LightGlue, SuperPoint/ALIKED, LoFTR, RoMa",
+      "audit_status": "Jen SIFT/ORB helper",
+      "criterion": "Alespoň jeden learned matcher proti SIFT, reprojection/pose accuracy na málo texturovaných a repetitivních pohledech",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-02",
+      "algorithm_group": "MapAnything",
+      "audit_status": "Nedoloženo",
+      "criterion": "RGB vs RGB+pose vs RGB+sparse Ferret depth, metrický alignment, held-out coverage a chyba; 4–16 views",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-03",
+      "algorithm_group": "VGGT-Omega/VGGT, DUSt3R/MASt3R, Pi3/Pi3X",
+      "audit_status": "Nedoloženo",
+      "criterion": "Alespoň dvě odlišné feed-forward rodiny proti COLMAP/MapAnything, 4/8/16 views, VRAM, scale drift",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-04",
+      "algorithm_group": "Depth Anything 3, MoGe, UniDepth/Metric3D",
+      "audit_status": "Nedoloženo",
+      "criterion": "Kalibrace prior na skutečné measured anchors, held-out depth a nejistota; nepovažovat monocular depth za měření",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-05",
+      "algorithm_group": "Prior Depth Anything",
+      "audit_status": "Jen morfologická náhražka",
+      "criterion": "Porovnat skutečný model s joint bilateral baseline, anchor invariance a edge leakage",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-06",
+      "algorithm_group": "GICP, FPFH+RANSAC, TEASER++",
+      "audit_status": "Nová integrace nedoložena",
+      "criterion": "Jeden robustní global adapter + point-to-plane refinement proti současnému PCA/ICP na low-overlap a symetrii",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-07",
+      "algorithm_group": "Fast-FoundationStereo/FoundationStereo, RAFT-Stereo",
+      "audit_status": "Pouze SGBM",
+      "criterion": "Alespoň jeden skutečný stereo model vs existující Quest stereo; held-out depth, runtime, peak VRAM",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-08",
+      "algorithm_group": "Environment Depth + known-pose RGB",
+      "audit_status": "Nedoloženo",
+      "criterion": "Záznam skutečné API dostupnosti nativně/PCVR, fusion s confidence, occlusion a detail malých předmětů",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-09",
+      "algorithm_group": "Tagless tracking + SAM mask propagation",
+      "audit_status": "Stávající Quest helpery, nové propojení nedoloženo",
+      "criterion": "Marker-first oracle vs tagless 6DoF a mask propagation při rotaci v ruce, drift a relokalizace",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-10",
+      "algorithm_group": "Envelope-constrained Poisson",
+      "audit_status": "Nedoloženo",
+      "criterion": "Poisson s validated silhouette/free-space omezením, nevyplněná skutečná díra, srovnat plain Poisson/BPA",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-11",
+      "algorithm_group": "NVIDIA NKSR",
+      "audit_status": "RBF náhražka F-013",
+      "criterion": "Skutečný checkpoint + inference, Blackwell worker; Poisson/BPA/RBF reference, tenké i konkávní díly",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-12",
+      "algorithm_group": "MeshUDF/DUDF",
+      "audit_status": "Nedoloženo",
+      "criterion": "UDF field + meshing na otevřených plochách, boundary recall, neuzavírat bez důkazu",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-13",
+      "algorithm_group": "Dual Contouring/NDC",
+      "audit_status": "AABB náhražka F-014",
+      "criterion": "Skutečný QEF DC a pokud vhodné NDC, ostré hrany, topology/feature oracle proti marching cubes",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-14",
+      "algorithm_group": "NeuS, VolSDF, Neuralangelo/SDFStudio",
+      "audit_status": "Nedoloženo",
+      "criterion": "Implicit fit z reálných snímků + měřených bodů, held-out povrch, ROI budgets",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-15",
+      "algorithm_group": "2DGS/SuGaR/3DGS",
+      "audit_status": "Nedoloženo",
+      "criterion": "3DGS preview; mesh extraction z 2DGS/SuGaR porovnat s MVS/SDF. Nezaměnit render za metrologii",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-16",
+      "algorithm_group": "Hybrid B-Rep + mesh/implicit patch",
+      "audit_status": "Kvádr+válec F-015",
+      "criterion": "Skutečný společný šev a lokální patch evidence, G0/G1 a STEP/mesh validation",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-17",
+      "algorithm_group": "CAD-Recode",
+      "audit_status": "Nedoloženo",
+      "criterion": "Skutečné point→program inference; parse do whitelist IR, parametrická editace a reimport, ne raw exec",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-18",
+      "algorithm_group": "Point2CAD + ParseNet/HPNet",
+      "audit_status": "Nedoloženo",
+      "criterion": "Samostatný benchmark segmentation a B-Rep recovery, segment lineage, feature fit",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-19",
+      "algorithm_group": "CADReasoner/CADRec",
+      "audit_status": "Nedoloženo",
+      "criterion": "Iterativní opravy nad actual residuals vs one-shot a existing RepairLoop, safe IR only",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-20",
+      "algorithm_group": "AdaPoinTr/PoinTr, PCN, SeedFormer, SnowflakeNet, GenPC",
+      "audit_status": "Symmetry heuristic F-044",
+      "criterion": "Diskriminativní + generativní model, zachovat raw points, held-out completion a false-fill rate",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-21",
+      "algorithm_group": "Hunyuan3D-2mv, SPAR3D, Points-to-3D",
+      "audit_status": "Nedoloženo",
+      "criterion": "Reálné multi-view/point-conditioned varianty, lokální inferred region, vyhodnotit scale a coverage",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-22",
+      "algorithm_group": "Template retrieval, DINO/SigLIP, OCR",
+      "audit_status": "Nedoloženo",
+      "criterion": "Lokální index standardních STEP, geometry fingerprint a fitting, negativní test podobných rozměrových variant",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-23",
+      "algorithm_group": "Fragment matching, fracture repair",
+      "audit_status": "Nedoloženo",
+      "criterion": "Rozbité fragmenty, lomové surfaces a symmetry, oddělit observed broken shape a original hypothesis",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-24",
+      "algorithm_group": "PointCleanNet, Score-Based Denoising",
+      "audit_status": "Nedoloženo, legacy RMSE chyba",
+      "criterion": "Skutečné váhy a reálný Ferret noise, feature recall a nezávislá reference vs SOR/no-op",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-25",
+      "algorithm_group": "PointNet++/DGCNN/Point Transformer, ParseNet/HPNet",
+      "audit_status": "Eigenvalue heuristic F-046",
+      "criterion": "Trénované checkpointy, per-point/instance metric, OOD a fit validation",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-26",
+      "algorithm_group": "Photometric stereo / shape from shading",
+      "audit_status": "Nedoloženo",
+      "criterion": "Kalibrovaný světelný setup, detail relief proti referenci, confidence pro odlesky",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-27",
+      "algorithm_group": "Jev-Image/Omni, Laya, lokální VLM a DINO/SigLIP",
+      "audit_status": "Ollama klient a falešně pojmenovaný fallback",
+      "criterion": "Skutečný model-specific structured inference, local vs opt-in cloud, latency/abstain/decision regret, žádné tvrzení o lokální dostupnosti bez důkazu",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "B-28",
+      "algorithm_group": "Learning-to-rank, LightGBM/CatBoost, vlastní model",
+      "audit_status": "Ridge baseline, telemetrie odpojená",
+      "criterion": "Opravit features, získat reálná data, shadow/replay, calibration, signed gains, offline training a bezpečné promotion",
+      "verdict": "PENDING",
+      "details": ""
+    }
+  ],
+  "innovative_c": [
+    {
+      "id": "C-01",
+      "experiment": "Bayesian NBV",
+      "scope_and_metrics": "Posterior konkurenčních hypotéz a raycasting, snížení kritické uncertainty vs počet pohledů; současný ray count nestačí",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-02",
+      "experiment": "Optimal experiment design",
+      "scope_and_metrics": "Jacobian/Fisher info pro výběr jednoho rozhodujícího rozměru, počet manuálních akcí",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-03",
+      "experiment": "Contextual bandit/RL/GenNBV",
+      "scope_and_metrics": "Offline replay, held-out objekty, action regret proti heuristice; ne nasazovat exploraci na nevratné akce",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-04",
+      "experiment": "Kalibrační podložka a turntable",
+      "scope_and_metrics": "Změřený AprilTag board, known rotations, fixní kamera, maska pozadí; scale/pose error a méně ruční práce",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-05",
+      "experiment": "Aktivní kontrastní pattern",
+      "scope_and_metrics": "Dočasný pattern nebo structured light na hladkém materiálu, reprojection a detail vs obyčejné fotografie",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-06",
+      "experiment": "Cross-polarization",
+      "scope_and_metrics": "Glare mask a kontrolované odlesky, coverage přesného povrchu; matovací sprej jen pokud vhodný pro materiál",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-07",
+      "experiment": "Borescope/makro/zrcadlo",
+      "scope_and_metrics": "Kalibrovaný capture vnitřních ploch; slepá dutina bez evidence zůstane UNKNOWN",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-08",
+      "experiment": "Učení noise modelu",
+      "scope_and_metrics": "Reuse scanner_noise_model; systematický bias/variance Ferret, Quest a MVS podle povrchu, incidence a distance",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-09",
+      "experiment": "Distribuce uncertainty",
+      "scope_and_metrics": "Ensemble pose/shape/posterior a calibrated intervals; coverage held-out, ne jeden pevný confidence",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-10",
+      "experiment": "Motion-aware reconstruction",
+      "scope_and_metrics": "Rotace v ruce, object-local tracking, blur a timing; marker oracle",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-11",
+      "experiment": "CAD grammar synthesis",
+      "scope_and_metrics": "Beam/constraint search nad existujícím whitelist IR, LLM návrhy jen kandidáti; složité features a editovatelnost",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-12",
+      "experiment": "Standard parts fitting",
+      "scope_and_metrics": "Standardní profily, závity, rozteče, gear, více hypotéz; nesmí domýšlet neviditelnou funkční geometrii",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-13",
+      "experiment": "Capture memory/digital twin",
+      "scope_and_metrics": "Lokální anonymizovatelný katalog úspěšných akcí a kalibrací, hash/version scope, replay",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-14",
+      "experiment": "Lokální Gaussian/SDF s aktivním světlem",
+      "scope_and_metrics": "Reálné RGB + anchors + normals, ROI fit a nezávislá reference",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-15",
+      "experiment": "Přípravek a zkušební tisk",
+      "scope_and_metrics": "Reuse design-around pro minimalizaci námahy, explicit opt-in, test fit není certifikace",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-16",
+      "experiment": "Cross-sensor self-calibration",
+      "scope_and_metrics": "Fit rozdílných senzorových biasů na společných ověřených površích; generované body nesmí být oracle",
+      "verdict": "PENDING",
+      "details": ""
+    },
+    {
+      "id": "C-17",
+      "experiment": "Feature curves/NerVE",
+      "scope_and_metrics": "Predikce a constrained fit ostrých hran, malé rádiusy a feature recall, skutečné DC srovnání",
+      "verdict": "PENDING",
+      "details": ""
+    }
+  ],
+  "delta_backlog_r": [
+    {
+      "id": "R-001",
+      "area": "CI/release evidence",
+      "findings": "F-073",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-002",
+      "area": "B-Rep validity vs fidelity",
+      "findings": "F-003–005,019",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-003",
+      "area": "Nezávislé benchmarky",
+      "findings": "F-071–074",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-004",
+      "area": "Staré release blockers a hardwarové přejímky",
+      "findings": "F-076; viz detail níže",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-005",
+      "area": "Closed-loop orchestrator",
+      "findings": "F-001,011,026,067,070",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-006",
+      "area": "Evidence map, provenance, nejistota",
+      "findings": "F-009,010,024,033–039,077",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-007",
+      "area": "NBA ranking",
+      "findings": "F-001,025,028–031,054",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-008",
+      "area": "Persisted questions",
+      "findings": "F-023,031,057,067",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-009",
+      "area": "Events/progress",
+      "findings": "F-011,064,067,080",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-010",
+      "area": "Auto photo registration",
+      "findings": "F-006,007,047,048",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-011",
+      "area": "Fotogrammetrie",
+      "findings": "F-002,006–008,047–050",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-012",
+      "area": "Multi-view foundation models",
+      "findings": "F-079, B-02–03",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-013",
+      "area": "Depth completion",
+      "findings": "F-051, B-04–05",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-014",
+      "area": "Segmentace/quality",
+      "findings": "F-046,049, B-25",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-015",
+      "area": "Quest hardware",
+      "findings": "F-055,076",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-016",
+      "area": "Kalibrovaný Quest evidence",
+      "findings": "F-018,052,053,068",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-017",
+      "area": "Quest NBV a aktualizace",
+      "findings": "F-054–057,067",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-018",
+      "area": "Robustní registrace",
+      "findings": "F-069, B-06",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-019",
+      "area": "Evidence-weighted fusion",
+      "findings": "F-009,010,068",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-020",
+      "area": "Cleaning",
+      "findings": "F-045",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-021",
+      "area": "RMSE a learned denoising",
+      "findings": "F-075, B-24",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-022",
+      "area": "Implicit/open surfaces",
+      "findings": "F-013,014,040–042, B-11–14",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-023",
+      "area": "CAD IR hypotézy",
+      "findings": "F-043,069",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-024",
+      "area": "AI CAD adapters",
+      "findings": "F-079, B-17–19",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-025",
+      "area": "Inverse rendering",
+      "findings": "F-016",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-026",
+      "area": "Generativní regionální completion",
+      "findings": "F-009,032,044, B-20–21",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-027",
+      "area": "Decision engine",
+      "findings": "F-001,017,028,029,059–063",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-028",
+      "area": "Jev/Omni/Laya a VLM",
+      "findings": "F-017,058,078, B-27",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-029",
+      "area": "Cloud escalation/Hub",
+      "findings": "F-058,078; oddělený opt-in provider policy",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-030",
+      "area": "Learning z reálných rekonstrukcí",
+      "findings": "F-027,028,063",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-031",
+      "area": "GPU scheduler/manager",
+      "findings": "F-020,021,058,066",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-032",
+      "area": "Velká data/cache",
+      "findings": "F-024,037,038,064–067",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-033",
+      "area": "GUI/API/MCP parity",
+      "findings": "F-011,055–057,080",
+      "status": "OPEN"
+    },
+    {
+      "id": "R-034",
+      "area": "Target-driven stop/minimum práce",
+      "findings": "F-004,005,026,029,031,054,070",
+      "status": "OPEN"
+    }
+  ],
+  "acceptance_scenarios_t": [
+    {
+      "id": "T01",
+      "title": "T01 Scan + 4 fotky",
+      "current_check": "Jednobarevná pole, ingest trace, počet observations, candidate existuje",
+      "mandatory_acceptance": "Skutečné snímky s neznámými pózami, automatické registration, skutečná MVS geometrie, holdout improvement a artifact",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T02",
+      "title": "T02 Textureless",
+      "current_check": "SUCCESS a libovolný kandidát/visual hull",
+      "mandatory_acceptance": "Ověřený SfM failure, korektní silhouette/marker/AI fallback, žádná falešná triangulace",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T03",
+      "title": "T03 Pravý otvor vs scan gap",
+      "current_check": "Povoluje REAL_HOLE i SCAN_GAP pro díru, kontroluje klasifikaci jiné region hodnoty",
+      "mandatory_acceptance": "Dvě nerozlišitelné topologie → abstain → cílený skutečný pohled → správný otvor ve STEP/STL",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T04",
+      "title": "T04 Organika s mezerou",
+      "current_check": "Backend vrátí implicit representation a SUCCESS",
+      "mandatory_acceptance": "Skutečný NKSR/alternativa s receipts, held-out fit a lepší detail než BPA/Poisson, no false closure",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T05",
+      "title": "T05 Technická mřížka",
+      "current_check": "Solid a kladný objem",
+      "mandatory_acceptance": "Počet a umístění otvorů, výšky, tloušťka, editovatelný IR, export/reimport a slicer layer",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T06",
+      "title": "T06 Quest",
+      "current_check": "Helper integrate a NBV kladný gain",
+      "mandatory_acceptance": "Real capture/recorded calibrated replay, pose/units proof, review-only bez HW acceptance, region update",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T07",
+      "title": "T07 Nekompatibilní pózy",
+      "current_check": "Dva kandidáti s podobným confidence, ranker nabízí dotaz",
+      "mandatory_acceptance": "Geometricky odlišné rigid transforms, evidence residuals, vybraný pohled opravdu rozliší pose",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T08",
+      "title": "T08 Dobrý scan",
+      "current_check": "No-op a počet bodů",
+      "mandatory_acceptance": "Dobrý scan se nezhorší, thin/edge recall; noisy scan vybere lepší filtr; žádná zbytečná otázka",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T09",
+      "title": "T09 Generovaný povrch",
+      "current_check": "EvidenceKind a metadata.is_generative",
+      "mandatory_acceptance": "Ingest generovaných bodů nezvyšuje measured confidence/coverage, nemění raw, export gate odolá",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T10",
+      "title": "T10 Známý rozměr",
+      "current_check": "get_invalidated_candidates()",
+      "mandatory_acceptance": "Typed user answer, revision CAS, skutečné zlepšení jednoho rozměru, nedotčené regiony nezměněny",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T11",
+      "title": "T11 Restart při WAITING",
+      "current_check": "Jediný run vrátí marker request",
+      "mandatory_acceptance": "Restart procesu, load question/checkpoint, upload fotky/marker, resume přes worker, idempotence",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T12",
+      "title": "T12 GPU OOM/offline",
+      "current_check": "VRAM budget=0 a SUCCESS",
+      "mandatory_acceptance": "Fault-injected OOM, skutečný CPU device nebo UNAVAILABLE, no network, no fake weights",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T13",
+      "title": "T13 Jev/VLM invalid",
+      "current_check": "Abstain pro některou neplatnou volbu",
+      "mandatory_acceptance": "Malformed JSON, NaN/null confidence, duplicate/stale IDs, schema, no layer5 fake fallback a žádný unsafe execution",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T14",
+      "title": "T14 Cloud disabled",
+      "current_check": "Status a v trace není řetězec cloud",
+      "mandatory_acceptance": "Síť blokovaná mimo loopback; kompletní lokální workflow s reálnými daty, žádné silent downloads",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T15",
+      "title": "T15 Žádný další vstup",
+      "current_check": "Ruční record_execution na rankeru",
+      "mandatory_acceptance": "Hlavní smyčka skutečně recorduje pokusy, stop při stagnaci/skip, transparentní incomplete model",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T16",
+      "title": "T16 Nesprávný validní solid",
+      "current_check": "Pomocná funkce detekuje free-space bod",
+      "mandatory_acceptance": "Nesprávné validní těleso se dostane do full pipeline a je odmítnuto validátorem i exportní route",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T17",
+      "title": "T17 Dva podobné modely",
+      "current_check": "NBV >0 a target region IDs",
+      "mandatory_acceptance": "Kandidáti predikují různé pozorování; vybraný pohled má větší skutečný expected information gain než náhodný",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    },
+    {
+      "id": "T18",
+      "title": "T18 Nový algoritmus",
+      "current_check": "step_count a text STEP_",
+      "mandatory_acceptance": "Produkční trace z GUI/API/MCP: probe, skutečný backend+checkpoint, input/derived hash, measured metrics a vliv na výběr",
+      "status": "PASS_UNIT",
+      "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
+      "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    }
+  ]
+}

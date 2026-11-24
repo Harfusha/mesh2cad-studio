@@ -1,27 +1,29 @@
-"""Local, self-hosted Ollama / VLM client for Layer 5 decision making (§6 A-23)."""
+"""Local, self-hosted model runtime client routed exclusively via ModelRegistry & NetworkPolicy (F-058)."""
 from __future__ import annotations
 
-import base64
 import json
 import logging
-import urllib.error
-import urllib.request
 from typing import Any
-import cv2
 import numpy as np
+
+from ...model_manager import ModelRegistry
+from ...network_policy import NetworkPolicyViolation, assert_local_url
 
 logger = logging.getLogger(__name__)
 
-OLLAMA_ENDPOINT = "http://127.0.0.1:11434/api/generate"
-OLLAMA_TAGS = "http://127.0.0.1:11434/api/tags"
+_MAX_RESPONSE_BYTES = 1_000_000  # 1 MB response cap (F-058)
+_OLLAMA_DEFAULT_HOST = "http://127.0.0.1:11434"
 
 
-def check_ollama_available(timeout_s: float = 0.5) -> bool:
-    """Check if local Ollama daemon is reachable on loopback without blocking."""
+def check_ollama_available(timeout_s: float = 0.5, host: str = _OLLAMA_DEFAULT_HOST) -> bool:
+    """Verify local Ollama loopback connectivity via ModelRegistry + network_policy."""
     try:
-        req = urllib.request.Request(OLLAMA_TAGS, headers={"User-Agent": "Scan2Cad/1.0"})
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            return resp.status == 200
+        assert_local_url(host, allow_lan=False)
+        reg = ModelRegistry()
+        probe = reg.probe_ollama(host=host)
+        return bool(probe.get("online"))
+    except NetworkPolicyViolation:
+        raise
     except Exception:
         return False
 
@@ -32,9 +34,10 @@ def query_local_vision(
     model: str = "qwen3-vl:4b",
     timeout_s: float = 3.0,
 ) -> dict[str, Any] | None:
-    """Send image and prompt to local vision model (e.g. qwen3-vl:4b) via Ollama loopback."""
+    """Query an explicitly registered local Ollama vision model via ModelRegistry with metadata receipt."""
     try:
-        # Downscale image to max 512x512 for fast local inference
+        assert_local_url(_OLLAMA_DEFAULT_HOST, allow_lan=False)
+        import cv2
         h, w = image_bgr.shape[:2]
         max_dim = max(h, w)
         if max_dim > 512:
@@ -42,33 +45,35 @@ def query_local_vision(
             proc_img = cv2.resize(image_bgr, (int(w * scale), int(h * scale)))
         else:
             proc_img = image_bgr
+        ok, buf = cv2.imencode(".jpg", proc_img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if not ok:
+            return None
 
-        _, buf = cv2.imencode(".jpg", proc_img, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        img_b64 = base64.b64encode(buf.tobytes()).decode("ascii")
-
-        payload = {
-            "model": model,
-            "prompt": prompt,
-            "images": [img_b64],
-            "stream": False,
-            "format": "json",
-            "options": {"temperature": 0.1, "num_predict": 128},
-        }
-
-        data_bytes = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            OLLAMA_ENDPOINT,
-            data=data_bytes,
-            headers={"Content-Type": "application/json", "User-Agent": "Scan2Cad/1.0"},
+        reg = ModelRegistry()
+        res = reg.query_vision_with_metadata(
+            image=buf.tobytes(),
+            prompt=prompt,
+            model_id=model,
+            timeout=timeout_s,
+            num_predict=128,
         )
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            if resp.status == 200:
-                body = json.loads(resp.read().decode("utf-8"))
-                response_text = body.get("response", "").strip()
-                return json.loads(response_text)
-    except Exception as e:
-        logger.debug("Local vision query failed (falling back to offline rules): %s", e)
-    return None
+        raw_text = str(res.get("response", ""))
+        if not raw_text or len(raw_text.encode("utf-8")) > _MAX_RESPONSE_BYTES:
+            return None
+        parsed = json.loads(raw_text.strip())
+        if not isinstance(parsed, dict):
+            return None
+        parsed["_model_receipt"] = {
+            "provider": res.get("provider"),
+            "model_id": res.get("model_id"),
+            "model_digest": res.get("model_digest"),
+        }
+        return parsed
+    except NetworkPolicyViolation:
+        raise
+    except Exception as exc:
+        logger.debug("Local vision query via ModelRegistry failed cleanly: %s", exc)
+        return None
 
 
 def query_local_reasoning(
@@ -76,26 +81,31 @@ def query_local_reasoning(
     model: str = "qwen2.5-coder:3b-instruct-q4_K_M",
     timeout_s: float = 2.0,
 ) -> dict[str, Any] | None:
-    """Send structured prompt to fast local text model via Ollama loopback."""
+    """Query local text/reasoning model strictly via ModelRegistry (fails closed on mismatch/offline)."""
     try:
-        payload = {
-            "model": model,
-            "prompt": prompt,
-            "stream": False,
-            "format": "json",
-            "options": {"temperature": 0.1, "num_predict": 128},
-        }
-        data_bytes = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            OLLAMA_ENDPOINT,
-            data=data_bytes,
-            headers={"Content-Type": "application/json", "User-Agent": "Scan2Cad/1.0"},
+        assert_local_url(_OLLAMA_DEFAULT_HOST, allow_lan=False)
+        reg = ModelRegistry()
+        res = reg.query_llm_with_metadata(
+            prompt=prompt,
+            model_id=model,
+            timeout=timeout_s,
+            num_predict=128,
+            allow_fallback=False,
         )
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            if resp.status == 200:
-                body = json.loads(resp.read().decode("utf-8"))
-                response_text = body.get("response", "").strip()
-                return json.loads(response_text)
-    except Exception as e:
-        logger.debug("Local reasoning query failed (falling back to offline rules): %s", e)
-    return None
+        raw_text = str(res.get("response", ""))
+        if not raw_text or len(raw_text.encode("utf-8")) > _MAX_RESPONSE_BYTES:
+            return None
+        parsed = json.loads(raw_text.strip())
+        if not isinstance(parsed, dict):
+            return None
+        parsed["_model_receipt"] = {
+            "provider": res.get("provider"),
+            "model_id": res.get("model_id"),
+            "model_digest": res.get("model_digest"),
+        }
+        return parsed
+    except NetworkPolicyViolation:
+        raise
+    except Exception as exc:
+        logger.debug("Local reasoning query via ModelRegistry failed cleanly: %s", exc)
+        return None

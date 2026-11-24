@@ -71,9 +71,19 @@ class LearnedDenoiser:
         ).astype(np.float32)
         denoised = self.denoise(noisy)
         assert isinstance(denoised, np.ndarray)
-        count = min(len(clean), len(denoised))
-        rmse_input = float(np.sqrt(np.mean((noisy[:count] - clean[:count]) ** 2)))
-        rmse_output = float(np.sqrt(np.mean((denoised[:count] - clean[:count]) ** 2)))
+        from scipy.spatial import cKDTree  # type: ignore[import-untyped]
+        clean_tree = cKDTree(clean)
+        noisy_to_clean, _ = clean_tree.query(noisy)
+        rmse_input = float(np.sqrt(np.mean(noisy_to_clean ** 2)))
+        if len(denoised) > 0:
+            denoised_to_clean, _ = clean_tree.query(denoised)
+            denoised_tree = cKDTree(denoised)
+            clean_to_denoised, _ = denoised_tree.query(clean)
+            rmse_output = float(
+                np.sqrt(0.5 * (float(np.mean(denoised_to_clean ** 2)) + float(np.mean(clean_to_denoised ** 2))))
+            )
+        else:
+            rmse_output = float("inf")
         return {
             "rmse_input": rmse_input,
             "rmse_output": rmse_output,
