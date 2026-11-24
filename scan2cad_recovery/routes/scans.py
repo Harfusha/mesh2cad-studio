@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -458,12 +459,27 @@ def create_scan_router(context: ApiContext) -> APIRouter:
                 point_count=len(points),
                 unit_metadata=unit_metadata,
             )
+            oct_staging = Path(tmp) / 'octree'
+            oct_meta = None
+            if len(points) > 0:
+                try:
+                    from ..pointcloud_octree import PointCloudOctreeBuilder
+                    builder = PointCloudOctreeBuilder(oct_staging)
+                    oct_meta = builder.build(points)
+                except Exception:
+                    oct_meta = None
             asset_id = ident('asset')
             relative = f'raw/{asset_id}.{kind}'
             with store.transaction() as connection:
                 store.check(connection, pid, expected_revision)
                 digest = store.publish(pid, relative, tmp_path)
+                oct_target = store.root / 'project_files' / pid / 'octree'
                 try:
+                    if oct_staging.exists() and (oct_staging / 'octree.json').is_file():
+                        if oct_target.exists():
+                            shutil.rmtree(oct_target, ignore_errors=True)
+                        oct_target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copytree(oct_staging, oct_target)
                     connection.execute(
                         'INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)',
                         (asset_id, pid, kind, relative, digest, filename, utc()),
@@ -503,6 +519,17 @@ def create_scan_router(context: ApiContext) -> APIRouter:
                             'intake_metadata': intake_metadata,
                         },
                     )
+                    if oct_meta:
+                        store.event(
+                            connection,
+                            pid,
+                            'OCTREE_BUILT',
+                            {
+                                'asset_id': asset_id,
+                                'total_points': oct_meta['total_points'],
+                                'total_nodes': oct_meta['total_nodes'],
+                            },
+                        )
                     if unit_metadata:
                         store.event(
                             connection,
@@ -512,6 +539,8 @@ def create_scan_router(context: ApiContext) -> APIRouter:
                         )
                 except BaseException:
                     store.path(pid, relative).unlink(missing_ok=True)
+                    if oct_staging.exists() and oct_target.exists():
+                        shutil.rmtree(oct_target, ignore_errors=True)
                     raise
         return {
             'asset_id': asset_id,

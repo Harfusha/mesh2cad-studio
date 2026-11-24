@@ -49,3 +49,16 @@ def test_segment_assembly_empty():
     res = segment_assembly_scan(np.empty((0, 3)), cluster_tolerance_mm=2.0)
     assert res["status"] == "INSUFFICIENT_POINTS"
     assert res["body_count"] == 0
+
+
+def test_segment_assembly_disconnected_points_distinguish_unknown_segmentation():
+    # Finding 35: 40 isolated points 10 mm apart with cluster tolerance 1 mm
+    # None of the isolated points meet min_body_points (30).
+    pts = np.zeros((40, 3), dtype=np.float64)
+    pts[:, 0] = np.arange(40) * 10.0  # 0, 10, 20, ... 390 mm
+    res = segment_assembly_scan(pts, cluster_tolerance_mm=1.0, min_body_points=30)
+    assert res["status"] == "SEGMENTATION_UNKNOWN"
+    assert res["body_count"] == 0
+    assert len(res["bodies"]) == 0
+    assert (res["body_labels"] == -1).all()
+

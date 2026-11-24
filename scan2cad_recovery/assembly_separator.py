@@ -45,6 +45,7 @@ class AssemblySeparator:
             }
 
         # 1. Euclidean clustering using KD-tree
+        from collections import deque
         from scipy.spatial import cKDTree  # type: ignore[import-untyped]
         tree = cKDTree(pts)
 
@@ -57,11 +58,11 @@ class AssemblySeparator:
 
             # BFS expansion for cluster
             cluster = []
-            queue = [i]
+            queue = deque([i])
             visited[i] = True
 
             while queue:
-                curr = queue.pop(0)
+                curr = queue.popleft()
                 cluster.append(curr)
                 # Find all neighbors within cluster tolerance
                 neighbors = tree.query_ball_point(pts[curr], r=self.cluster_tolerance_mm)
@@ -77,8 +78,13 @@ class AssemblySeparator:
         clusters.sort(key=len, reverse=True)
 
         if not clusters:
-            # Fallback: Treat as single monolithic body
-            clusters = [list(range(n))]
+            return {
+                "status": "SEGMENTATION_UNKNOWN",
+                "body_count": 0,
+                "bodies": [],
+                "body_labels": np.full(n, -1, dtype=np.int64),
+                "cluster_tolerance_mm": self.cluster_tolerance_mm,
+            }
 
         # 2. Analyze each individual body
         bodies: list[dict[str, Any]] = []

@@ -156,7 +156,11 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
     def auth(request:Request):
         bearer=request.headers.get('authorization','')
         candidate=bearer[7:] if bearer.startswith('Bearer ') else request.cookies.get('scan2cad_session','')
-        if not hmac.compare_digest(candidate,token):
+        try:
+            matched = hmac.compare_digest(candidate, token)
+        except Exception:
+            matched = False
+        if not matched:
             raise HTTPException(status_code=401,detail={'code':'UNAUTHORIZED'})
 
     # Quest Link runs on the same host. Reuse existing bearer auth and Host/Origin guard.
@@ -2602,8 +2606,14 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
         cookie_token=websocket.cookies.get('scan2cad_session','')
         auth_header=websocket.headers.get('authorization','')
         bearer=auth_header[7:] if auth_header.startswith('Bearer ') else ''
-        cookie_valid=hmac.compare_digest(cookie_token,token)
-        bearer_valid=hmac.compare_digest(bearer,token)
+        try:
+            cookie_valid=hmac.compare_digest(cookie_token,token)
+        except Exception:
+            cookie_valid=False
+        try:
+            bearer_valid=hmac.compare_digest(bearer,token)
+        except Exception:
+            bearer_valid=False
         if not cookie_valid and not bearer_valid:
             await websocket.close(code=1008)
             return
@@ -2843,46 +2853,50 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
     @app.post('/api/v1/projects/{pid}/sketch/slice', dependencies=[Depends(auth)])
     def sketch_slice_api(pid: str, body: dict):
         from .cad_sketcher import slice_point_cloud_plane
-        p_pt = np.asarray(body.get('plane_point', [0, 0, 0]), dtype=np.float64)
-        p_norm = np.asarray(body.get('plane_normal', [0, 0, 1]), dtype=np.float64)
-        thickness = float(body.get('thickness_mm', 1.0))
-        pts = body.get('points')
-        if pts is None:
-            pts = np.zeros((0, 3), dtype=np.float64)
-        else:
-            pts = np.asarray(pts, dtype=np.float64)
-        res = slice_point_cloud_plane(pts, p_pt, p_norm, thickness_mm=thickness)
-        return {
-            "point_count": res["point_count"],
-            "points_2d": res["points_2d"].tolist() if isinstance(res["points_2d"], np.ndarray) else res["points_2d"],
-            "plane_point": res["plane_point"],
-            "plane_normal": res["plane_normal"],
-            "u_axis": res["u_axis"],
-            "v_axis": res["v_axis"],
-        }
+        try:
+            p_pt = np.asarray(body.get('plane_point', [0, 0, 0]), dtype=np.float64)
+            p_norm = np.asarray(body.get('plane_normal', [0, 0, 1]), dtype=np.float64)
+            thickness = float(body.get('thickness_mm', 1.0))
+            pts = body.get('points')
+            if pts is None:
+                pts = np.zeros((0, 3), dtype=np.float64)
+            else:
+                pts = np.asarray(pts, dtype=np.float64)
+            res = slice_point_cloud_plane(pts, p_pt, p_norm, thickness_mm=thickness)
+            return {
+                "point_count": res["point_count"],
+                "points_2d": res["points_2d"].tolist() if isinstance(res["points_2d"], np.ndarray) else res["points_2d"],
+                "plane_point": res["plane_point"],
+                "plane_normal": res["plane_normal"],
+                "u_axis": res["u_axis"],
+                "v_axis": res["v_axis"],
+            }
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(422, detail={'code': 'INVALID_INPUT'}) from exc
 
     @app.post('/api/v1/projects/{pid}/sketch/fit', dependencies=[Depends(auth)])
     def sketch_fit_api(pid: str, body: dict):
         from .cad_sketcher import fit_slice_line, fit_slice_circle, fit_slice_arc, SketcherError
-        prim_type = body.get('primitive_type', 'line').lower()
-        pts_2d = np.asarray(body.get('points_2d', []), dtype=np.float64)
         try:
+            prim_type = body.get('primitive_type', 'line').lower()
+            pts_2d = np.asarray(body.get('points_2d', []), dtype=np.float64)
             if prim_type == 'circle':
                 return fit_slice_circle(pts_2d)
             elif prim_type == 'arc':
                 return fit_slice_arc(pts_2d)
             else:
                 return fit_slice_line(pts_2d)
-        except SketcherError as exc:
-            raise HTTPException(422, detail={'code': str(exc)}) from exc
+        except (SketcherError, ValueError, TypeError) as exc:
+            detail_code = str(exc) if isinstance(exc, SketcherError) else 'INVALID_INPUT'
+            raise HTTPException(422, detail={'code': detail_code}) from exc
 
     @app.post('/api/v1/projects/{pid}/sketch/compile', dependencies=[Depends(auth)])
     def sketch_compile_api(pid: str, body: dict):
         from .cad_sketcher import compile_sketch_to_cadquery, SketcherError
-        entities = body.get('entities', [])
-        depth = float(body.get('depth_mm', 10.0))
-        op = body.get('operation', 'extrude')
         try:
+            entities = body.get('entities', [])
+            depth = float(body.get('depth_mm', 10.0))
+            op = body.get('operation', 'extrude')
             res = compile_sketch_to_cadquery(entities, depth_mm=depth, operation=op)
             return {
                 "is_solid": res["is_solid"],
@@ -2891,17 +2905,18 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
                 "python_code": res["python_code"],
                 "step_bytes_len": len(res["step_bytes"]),
             }
-        except SketcherError as exc:
-            raise HTTPException(422, detail={'code': str(exc)}) from exc
+        except (SketcherError, ValueError, TypeError) as exc:
+            detail_code = str(exc) if isinstance(exc, SketcherError) else 'INVALID_INPUT'
+            raise HTTPException(422, detail={'code': detail_code}) from exc
 
     @app.post('/api/v1/projects/{pid}/cad/auto-surface', dependencies=[Depends(auth)])
     def cad_auto_surface_api(pid: str, body: dict):
         from .auto_surfacing import fit_auto_surface_solid, AutoSurfacingError
-        pts = np.asarray(body.get('points', []), dtype=np.float64)
-        target_patches = int(body.get('target_patches', 16))
-        closed_solid = bool(body.get('closed_solid', True))
-        hybrid = bool(body.get('hybrid', True))
         try:
+            pts = np.asarray(body.get('points', []), dtype=np.float64)
+            target_patches = int(body.get('target_patches', 16))
+            closed_solid = bool(body.get('closed_solid', True))
+            hybrid = bool(body.get('hybrid', True))
             res = fit_auto_surface_solid(pts, target_patches=target_patches, closed_solid=closed_solid, hybrid=hybrid)
             return {
                 "is_solid": res["is_solid"],
@@ -2912,14 +2927,15 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
                 "rms_residual_mm": res["rms_residual_mm"],
                 "step_bytes_len": len(res["step_bytes"]),
             }
-        except AutoSurfacingError as exc:
-            raise HTTPException(422, detail={'code': str(exc)}) from exc
+        except (AutoSurfacingError, ValueError, TypeError) as exc:
+            detail_code = str(exc) if isinstance(exc, AutoSurfacingError) else 'INVALID_INPUT'
+            raise HTTPException(422, detail={'code': detail_code}) from exc
 
     @app.post('/api/v1/projects/{pid}/cad/generic-brep', dependencies=[Depends(auth)])
     def cad_generic_brep_api(pid: str, body: dict):
         from .generic_brep_reconstruction import reconstruct_generic_brep, GenericBRepError
-        pts = np.asarray(body.get('points', []), dtype=np.float64)
         try:
+            pts = np.asarray(body.get('points', []), dtype=np.float64)
             res = reconstruct_generic_brep(pts)
             return {
                 "is_solid": res["is_solid"],
@@ -2930,8 +2946,9 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
                 "volume_mm3": res["volume_mm3"],
                 "step_bytes_len": len(res["step_bytes"]),
             }
-        except GenericBRepError as exc:
-            raise HTTPException(422, detail={'code': str(exc)}) from exc
+        except (GenericBRepError, ValueError, TypeError) as exc:
+            detail_code = str(exc) if isinstance(exc, GenericBRepError) else 'INVALID_INPUT'
+            raise HTTPException(422, detail={'code': detail_code}) from exc
 
     @app.post('/api/v1/projects/{pid}/slicer/open', dependencies=[Depends(auth)])
     def slicer_open_api(pid: str, body: dict):
