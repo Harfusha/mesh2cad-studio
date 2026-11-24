@@ -241,7 +241,7 @@
       "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
       "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "W1-pending-commit",
+      "commit": "062eb83",
       "external_blocker": null
     },
     {
@@ -262,7 +262,7 @@
       "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
       "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "W1-pending-commit",
+      "commit": "062eb83",
       "external_blocker": null
     },
     {
@@ -494,7 +494,7 @@
       "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
       "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "W1-pending-commit",
+      "commit": "062eb83",
       "external_blocker": null
     },
     {
@@ -663,7 +663,7 @@
       "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
       "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "W1-pending-commit",
+      "commit": "062eb83",
       "external_blocker": null
     },
     {
@@ -1420,7 +1420,7 @@
       "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
       "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "W1-pending-commit",
+      "commit": "062eb83",
       "external_blocker": null
     },
     {
@@ -1462,7 +1462,7 @@
       "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
       "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "W1-pending-commit",
+      "commit": "062eb83",
       "external_blocker": null
     },
     {
@@ -1483,7 +1483,7 @@
       "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
       "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "W1-pending-commit",
+      "commit": "062eb83",
       "external_blocker": null
     },
     {
@@ -1692,7 +1692,7 @@
       "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
       "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "W1-pending-commit",
+      "commit": "062eb83",
       "external_blocker": null
     }
   ],

@@ -17,8 +17,8 @@
 | F-008 | P0 | Prázdná fotogrammetrie a visual hull jsou vydávány za triangulaci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-009 | P0 | Generativní a analytické priory kontaminují OBSERVED_SURFACE | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-010 | P0 | Free-space carving bez důvěryhodné senzorové provenance | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-011 | P0 | Workflow route pouze zapisuje RUNNING | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | W1-pending-commit |
-| F-012 | P0 | Unified pipeline je trvale nekalibrovaná | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | W1-pending-commit |
+| F-011 | P0 | Workflow route pouze zapisuje RUNNING | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
+| F-012 | P0 | Unified pipeline je trvale nekalibrovaná | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
 | F-013 | P0 | NKSR není skutečný NKSR | `MITIGATED_UNAVAILABLE` | Verified in test_f013 and test_t04/test_t12; W3 evaluates upstream nksr wheel install. | - |
 | F-014 | P0 | Dual Contouring je pouze axis-aligned bounding box | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-015 | P0 | Hybrid CAD/Mesh je kvádr a válec s vymyšleným švem | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
@@ -29,7 +29,7 @@
 | F-020 | P0 | Nové backendy obcházejí rozpočet a existující GPU scheduler | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-021 | P0 | Zaregistrovaný backend může rozbít celý CPU-only start | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-022 | P0 | Kalibrace není invariant na úrovni pipeline kontraktu | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-023 | P0 | Workflow revision a skutečná projektová revize jsou zaměněny | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | W1-pending-commit |
+| F-023 | P0 | Workflow revision a skutečná projektová revize jsou zaměněny | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
 | F-024 | P0 | Identita observation/artifact není kryptografický hash | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-025 | P0 | Registry nezohledňuje skutečnou applicability a vstupní evidenci při provedení | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-026 | P1 | Anti-loop a stagnace nejsou zapojeny | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
@@ -37,7 +37,7 @@
 | F-028 | P1 | Ridge predictor zahazuje candidate_count a is_solid_present při predikci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-029 | P1 | Akce se hodnotí podle neempirických konstant a neúplného loss | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-030 | P1 | Více hypotéz se porovnává jen podle podobných confidence | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-031 | P1 | ActionKind enum obsahuje akce, které nejsou proveditelné | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | W1-pending-commit |
+| F-031 | P1 | ActionKind enum obsahuje akce, které nejsou proveditelné | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
 | F-032 | P1 | Regionální processing je ve skutečnosti globální | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-033 | P1 | Regionální metriky se neaktualizují po doplnění dat | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-034 | P1 | Dirty flag se smaže bez geometrického přepočtu či validace | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
@@ -73,10 +73,10 @@
 | F-064 | P1 | Asset, candidate a action IDs nejsou bezpečné pro restart a dlouhé běhy | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-065 | P1 | No finite/shape validation uvnitř EvidenceMap a přímé pipeline | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-066 | P1 | Registry měří elapsed, ale peak RAM/VRAM je deklarovaná konstanta | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-067 | P1 | Chybí perzistence kandidátů, geometrie a inkrementální resume | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | W1-pending-commit |
+| F-067 | P1 | Chybí perzistence kandidátů, geometrie a inkrementální resume | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
 | F-068 | P1 | Chybí plnohodnotná regionální fúze TSDF/surfel | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-069 | P1 | Nová pipeline nevyužívá stávající multi-scan registraci a CAD kandidáty | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | W1-pending-commit |
-| F-070 | P1 | Model-based optimalizace a rollback nejsou implementovány | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | W1-pending-commit |
+| F-069 | P1 | Nová pipeline nevyužívá stávající multi-scan registraci a CAD kandidáty | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
+| F-070 | P1 | Model-based optimalizace a rollback nejsou implementovány | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
 | F-071 | P1 | Testy deklarují E2E, ale neověřují produkční tok ani geometrii | `OPEN` | - | - |
 | F-072 | P1 | OOM test a evidence-gate test jsou falešně slabé | `OPEN` | - | - |
 | F-073 | P1 | CI není zelené a plná regrese nedoložená | `OPEN` | - | - |
@@ -86,7 +86,7 @@
 | F-077 | P1 | Nezávislá validace zdrojů není odlišena od kalibračního důkazu | `OPEN` | - | - |
 | F-078 | P2 | Jev-Image a další decision experimenty nebyly skutečně provedeny | `OPEN` | - | - |
 | F-079 | P2 | Chybí skutečné pokročilé rekonstrukční experimenty | `OPEN` | - | - |
-| F-080 | P1 | Počet tras a nástrojů neměří feature parity | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | W1-pending-commit |
+| F-080 | P1 | Počet tras a nástrojů neměří feature parity | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
 
 ## Povinné požadavky A-01..A-25
 
