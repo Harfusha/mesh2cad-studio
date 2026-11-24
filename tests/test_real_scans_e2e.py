@@ -225,14 +225,14 @@ def test_e2e_rest_api_full_project_lifecycle(real_scans_dir: Path, fixture_clien
     assert step_resp.status_code == 200
     assert step_resp.json()["stage"] == "inspect_export"
 
-    # Export 3MF
+    # A synthetic auto-surface response is not a registered, confirmed CAD
+    # candidate and therefore cannot be exported as a manufacturing model.
     exp_resp = client.post(
         f"/api/v1/projects/{pid}/export/3mf",
         json={"vertices": sample_pts, "triangles": [[0, 1, 2], [2, 3, 0]], "title": "API Test 3MF"},
     )
-    assert exp_resp.status_code == 200
-    assert exp_resp.headers["content-type"] == "application/vnd.ms-package.3dmanufacturing-3dmodel+xml"
-    assert len(exp_resp.content) > 500
+    assert exp_resp.status_code == 422
+    assert exp_resp.json()["detail"]["code"] == "CANDIDATE_ID_REQUIRED"
 
     # Slicer dry-run
     slic_resp = client.post(

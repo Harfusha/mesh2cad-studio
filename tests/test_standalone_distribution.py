@@ -2,10 +2,12 @@
 from __future__ import annotations
 import hashlib
 import json
+import os
 import subprocess
+import zipfile
 from pathlib import Path
 import pytest
-pytestmark = [pytest.mark.e2e, pytest.mark.slow]
+pytestmark = [pytest.mark.e2e, pytest.mark.slow, pytest.mark.distribution]
 
 
 def test_windows_distribution_artifacts_present():
@@ -16,6 +18,19 @@ def test_windows_distribution_artifacts_present():
     
     exe = dist_dir / "Scan2CAD_Studio" / "Scan2CAD_Studio.exe"
     assert exe.is_file(), "Scan2CAD_Studio.exe must exist in dist/windows/Scan2CAD_Studio/"
+
+
+def test_wheel_contains_studio_assets_and_native_geometry():
+    root = Path(__file__).resolve().parent.parent
+    explicit_wheel = os.environ.get("SCAN2CAD_WHEEL_PATH")
+    wheels = [Path(explicit_wheel)] if explicit_wheel else sorted((root / "dist" / "windows").glob("*.whl"))
+    assert wheels, "Build the release wheel in dist/windows before distribution tests"
+    with zipfile.ZipFile(wheels[-1]) as wheel:
+        entries = set(wheel.namelist())
+    assert any(name.endswith(".data/data/share/scan2cad/web/index.html") for name in entries)
+    assert any(name.endswith(".data/data/share/scan2cad/web/app.js") for name in entries)
+    assert any(name.endswith(".data/data/share/scan2cad/web/app/layout.mjs") for name in entries)
+    assert any(name.endswith("scan2cad_recovery/scan2cad_geometry_core.dll") for name in entries)
 
 
 def test_standalone_executable_execution(tmp_path):

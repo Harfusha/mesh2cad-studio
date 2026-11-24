@@ -442,19 +442,18 @@
 <section id="pro-export-hub" class="pro-export-hub" aria-label="Export a výrobní data modelu">
   <div class="pro-hub-header">
     <h3 class="pro-hub-title">Výrobní centrum dílu & Rychlý export</h3>
-    <span id="metric-dfm-badge" class="metric-badge metric-badge-ok">DFM Ověřeno</span>
+    <span id="metric-dfm-badge" class="metric-badge metric-badge-warn">DFM Nevyhodnoceno</span>
   </div>
   <div class="pro-metrics-grid">
     <div class="metric-card"><span class="metric-label">Rozměry (X × Y × Z)</span><strong id="metric-extents">—</strong></div>
-    <div class="metric-card"><span class="metric-label">Objem tělesa</span><strong id="metric-volume">—</strong></div>
-    <div class="metric-card"><span class="metric-label">Hmotnost (Al / PLA)</span><strong id="metric-mass">—</strong></div>
-    <div class="metric-card"><span class="metric-label">3D tisk převisy</span><strong id="metric-overhangs">Bez podpěr</strong></div>
+    <div class="metric-card"><span class="metric-label">Ověřený objem tělesa</span><strong id="metric-volume">—</strong></div>
+    <div class="metric-card"><span class="metric-label">Hmotnost</span><strong id="metric-mass">Materiál nezvolen</strong></div>
+    <div class="metric-card"><span class="metric-label">3D tisk převisy</span><strong id="metric-overhangs">Nevyhodnoceno</strong></div>
   </div>
   <div class="pro-export-buttons">
     <button type="button" id="hub-export-step" class="hub-btn primary" title="Stáhnout přesný analytický model STEP AP242"><span class="hub-icon">📐</span> STEP AP242</button>
     <button type="button" id="hub-export-stl" class="hub-btn" title="Stáhnout trojúhelníkovou síť pro 3D tisk"><span class="hub-icon">🖨️</span> STL síť</button>
     <button type="button" id="hub-export-dxf" class="hub-btn" title="Stáhnout 2D technický výkres řezů"><span class="hub-icon">📄</span> 2D Výkres DXF</button>
-    <button type="button" id="hub-export-gcode" class="hub-btn" title="Generovat CNC frézovací dráhy a 3D tisk G-kód"><span class="hub-icon">⚙️</span> CNC & 3D G-kód</button>
     <button type="button" id="hub-export-script" class="hub-btn" title="Stáhnout FreeCAD Python parametrický kód"><span class="hub-icon">🐍</span> FreeCAD skript</button>
     <button type="button" id="hub-copy-script" class="hub-btn" title="Kopírovat Python parametrický kód do schránky"><span class="hub-icon">📋</span> Kopírovat kód</button>
     <button type="button" id="hub-gdt-report" class="hub-btn" title="Otevřít formální GD&T protokol geometrických tolerancí (ISO 1101 / ASME Y14.5)"><span class="hub-icon">📐</span> GD&T Protokol</button>

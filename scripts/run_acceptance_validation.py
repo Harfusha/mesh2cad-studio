@@ -20,7 +20,8 @@ def main():
     print(f"Geometry cases passed: {val_report['geometry_pass_count']}/{val_report['total_required']}")
     print(f"Dataset class: {val_report['dataset_class']}")
     print(f"Physical evidence: {val_report['physical_evidence_status']}")
-    return 0 if val_report["all_accepted"] else 1
+    print(f"Independent physical acceptance: {val_report['real_scan_acceptance_count']}/{val_report['total_required']}")
+    return 0 if (val_report["all_accepted"] and val_report["dataset_class"] == "real-measured-independent") else 1
 
 if __name__ == "__main__":
     import sys

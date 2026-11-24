@@ -308,12 +308,12 @@ def compute_point_to_mesh_distance(
 
         n_pts = len(pts)
         if n_pts <= batch_size:
-            return trimesh.proximity.closest_point_naive(target, pts)[1]
+            return trimesh.proximity.closest_point(target, pts)[1]
 
         dists = []
         for i in range(0, n_pts, batch_size):
             batch = pts[i : i + batch_size]
-            _, batch_d, _ = trimesh.proximity.closest_point_naive(target, batch)
+            _, batch_d, _ = trimesh.proximity.closest_point(target, batch)
             dists.append(batch_d)
         return np.concatenate(dists)
 

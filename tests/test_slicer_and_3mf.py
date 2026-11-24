@@ -31,6 +31,49 @@ def test_mesh_to_3dmodel_xml():
     assert "Test Plate" in xml_str
 
 
+@pytest.mark.parametrize(
+    ("vertices", "triangles"),
+    [
+        ([[0, 0, 0], [1, 0, 0]], [[0, 1, 0]]),
+        ([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 3]]),
+        ([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 0, 2]]),
+        ([[0, 0, 0], [1, 0, 0], [0, 1, float("nan")]], [[0, 1, 2]]),
+        ([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 1.5]]),
+        ([[0, 0, 0], [1, 0, 0], [2, 0, 0]], [[0, 1, 2]]),
+    ],
+)
+def test_mesh_to_3dmodel_xml_rejects_invalid_geometry(vertices, triangles):
+    with pytest.raises(ThreeMfExportError):
+        mesh_to_3dmodel_xml(vertices, triangles)
+
+
+def test_mesh_to_3dmodel_xml_rejects_bad_shapes_and_escapes_metadata():
+    with pytest.raises(ThreeMfExportError):
+        mesh_to_3dmodel_xml([[0, 0], [1, 0], [0, 1]], [[0, 1, 2]])
+
+    xml_str = mesh_to_3dmodel_xml(
+        [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+        [[0, 1, 2]],
+        title="Část <A> & B",
+    )
+    assert "Část &lt;A&gt; &amp; B" in xml_str
+
+
+def test_mesh_to_3dmodel_xml_preserves_submillimeter_faces_and_rejects_xml_controls():
+    xml_str = mesh_to_3dmodel_xml(
+        [[0, 0, 0], [1e-5, 0, 0], [0, 1e-5, 0]],
+        [[0, 1, 2]],
+    )
+    assert 'x="1e-05"' in xml_str
+
+    with pytest.raises(ThreeMfExportError, match="XML 1.0"):
+        mesh_to_3dmodel_xml(
+            [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+            [[0, 1, 2]],
+            title="Part\x01Name",
+        )
+
+
 def test_export_3mf_bytes_structure():
     verts = np.array([[0, 0, 0], [10, 0, 0], [0, 10, 0]])
     tris = np.array([[0, 1, 2]])
@@ -110,9 +153,12 @@ def test_open_in_slicer_execution_mocked(tmp_path: Path, monkeypatch: pytest.Mon
     assert "BambuStudio" in str(res["executable_path"])
 
     # Test protocol URI fallback launch
-    import webbrowser
-    opened_urls: list[str] = []
-    monkeypatch.setattr(webbrowser, "open", lambda url: opened_urls.append(url) or True)
+    import os
+    startfile_targets: list[str] = []
+    if hasattr(os, "startfile"):
+        monkeypatch.setattr(os, "startfile", lambda target: startfile_targets.append(str(target)))
+    else:
+        monkeypatch.setattr("scan2cad_recovery.slicer_integration.os.startfile", lambda target: startfile_targets.append(str(target)), raising=False)
     monkeypatch.setattr("scan2cad_recovery.slicer_integration.find_slicer_executable", lambda s: None)
 
     res_uri = open_in_slicer(dummy_model, slicer_name="orca", dry_run=False)
@@ -120,4 +166,7 @@ def test_open_in_slicer_execution_mocked(tmp_path: Path, monkeypatch: pytest.Mon
     assert res_uri["executable_found"] is False
     assert "orcaslicer://" in res_uri["protocol_uri"]
     assert res_uri["protocol_uri"] is not None
+    if os.name == "nt" or hasattr(os, "startfile"):
+        assert len(startfile_targets) == 1
+        assert "orcaslicer://" in startfile_targets[0]
 

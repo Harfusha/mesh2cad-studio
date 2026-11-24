@@ -21,6 +21,7 @@ dependencies = [
     "cryptography>=42,<51",
     "websockets>=17.4",
     "pywinpty==3.1.2; sys_platform == 'win32'",
+    "rtree>=1.4",
 ]
 
 [project.optional-dependencies]
@@ -49,7 +50,17 @@ url = "https://download.pytorch.org/whl/cu130"
 explicit = true
 
 [tool.setuptools]
-packages = ["scan2cad_recovery"]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["scan2cad_recovery*"]
+
+[tool.setuptools.package-data]
+scan2cad_recovery = ["scan2cad_geometry_core.dll"]
+
+[tool.setuptools.data-files]
+"share/scan2cad/web" = ["web/*.html", "web/*.js", "web/*.mjs", "web/*.css", "web/*.ts"]
+"share/scan2cad/web/app" = ["web/app/*.mjs"]
 
 [tool.pytest.ini_options]
 pythonpath = [".", "tests"]
@@ -61,6 +72,7 @@ markers = [
     "browser: tests that drive a Playwright / Chromium browser",
     "e2e: full end-to-end pipeline tests",
     "slow: tests that take more than a few seconds",
+    "distribution: tests that require explicitly built release artifacts",
 ]
 
 [tool.coverage.run]

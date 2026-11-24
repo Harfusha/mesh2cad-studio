@@ -25,6 +25,11 @@ class _PivotRadiusSweep(NamedTuple):
 _MAX_PIVOT_RADIUS_CANDIDATES = 32
 
 
+def _candidate_budget_for_density_regions(region_count: int) -> int:
+    """Bound ball-pivot attempts while retaining two radius anchors per region."""
+    return min(_MAX_PIVOT_RADIUS_CANDIDATES, max(8, 2 * max(0, region_count)))
+
+
 def _coordinate_hash_sample_indices(cloud: np.ndarray, sample_count: int) -> np.ndarray:
     """Select the same geometric sample after any input permutation."""
     origin = cloud.min(axis=0)
@@ -115,8 +120,13 @@ def _candidate_pivot_radii(
     neighbor_distances: np.ndarray,
     local_spacing: dict[str, Any],
     diagonal: float,
+    *,
+    candidate_budget: int = _MAX_PIVOT_RADIUS_CANDIDATES,
 ) -> _PivotRadiusSweep:
     """Build a bounded radius sweep that includes each observed density region."""
+    candidate_budget = min(
+        _MAX_PIVOT_RADIUS_CANDIDATES, max(1, int(candidate_budget))
+    )
     regional_seeds = [
         value
         for region in local_spacing["density_regions"]
@@ -150,7 +160,7 @@ def _candidate_pivot_radii(
         if radius - previous > max(tolerance, abs(previous) * 1e-12):
             unique_radii.append(radius)
     candidate_count_before_budget = len(unique_radii)
-    if candidate_count_before_budget > _MAX_PIVOT_RADIUS_CANDIDATES:
+    if candidate_count_before_budget > candidate_budget:
         log_radii = np.log(np.asarray(unique_radii, dtype=np.float64))
         anchor_indices = set()
         for seed in regional_seeds:
@@ -165,13 +175,13 @@ def _candidate_pivot_radii(
                         anchor_indices.add(candidate_index)
         anchor_indices.update((0, len(unique_radii) - 1))
 
-        if len(anchor_indices) > _MAX_PIVOT_RADIUS_CANDIDATES:
+        if len(anchor_indices) > candidate_budget:
             anchor_values = np.asarray(
                 [unique_radii[index] for index in sorted(anchor_indices)], dtype=np.float64
             )
             anchor_log = np.log(anchor_values)
             targets = np.linspace(
-                anchor_log[0], anchor_log[-1], num=_MAX_PIVOT_RADIUS_CANDIDATES
+                anchor_log[0], anchor_log[-1], num=candidate_budget
             )
             anchor_indices = {
                 sorted(anchor_indices)[int(index)]
@@ -186,10 +196,10 @@ def _candidate_pivot_radii(
         available_indices = [
             index for index in range(len(unique_radii)) if index not in selected_indices
         ]
-        slots = _MAX_PIVOT_RADIUS_CANDIDATES - len(selected_indices)
+        slots = candidate_budget - len(selected_indices)
         if slots > 0 and available_indices:
             available_log = log_radii[available_indices]
-            target_count = max(slots * 4, _MAX_PIVOT_RADIUS_CANDIDATES)
+            target_count = max(slots * 4, candidate_budget)
             targets = np.linspace(log_radii[0], log_radii[-1], num=target_count)
             for target in targets:
                 position = int(np.searchsorted(available_log, target, side="left"))
@@ -200,13 +210,13 @@ def _candidate_pivot_radii(
                 if options:
                     nearest = min(options, key=lambda option: abs(available_log[option] - target))
                     selected_indices.add(available_indices[nearest])
-                if len(selected_indices) >= _MAX_PIVOT_RADIUS_CANDIDATES:
+                if len(selected_indices) >= candidate_budget:
                     break
-        if len(selected_indices) < _MAX_PIVOT_RADIUS_CANDIDATES:
+        if len(selected_indices) < candidate_budget:
             remaining = [
                 index for index in range(len(unique_radii)) if index not in selected_indices
             ]
-            slots = _MAX_PIVOT_RADIUS_CANDIDATES - len(selected_indices)
+            slots = candidate_budget - len(selected_indices)
             fill = np.linspace(0, len(remaining) - 1, num=slots, dtype=np.int64)
             selected_indices.update(remaining[int(index)] for index in fill)
         indices = np.asarray(sorted(selected_indices), dtype=np.int64)
@@ -214,7 +224,7 @@ def _candidate_pivot_radii(
     return _PivotRadiusSweep(
         tuple(unique_radii),
         candidate_count_before_budget,
-        _MAX_PIVOT_RADIUS_CANDIDATES,
+        candidate_budget,
     )
 
 
@@ -302,7 +312,15 @@ def reconstruct_point_cloud_surface(
 
     # Ball pivoting takes one radius per pass. Probe bounded candidates from
     # every observed density region to preserve support for mixed-density scans.
-    radius_sweep = _candidate_pivot_radii(neighbor_distances, local_spacing, diagonal)
+    candidate_budget = _candidate_budget_for_density_regions(
+        len(local_spacing["density_regions"])
+    )
+    radius_sweep = _candidate_pivot_radii(
+        neighbor_distances,
+        local_spacing,
+        diagonal,
+        candidate_budget=candidate_budget,
+    )
     attempted_candidates = radius_sweep.radii
 
     try:
@@ -408,7 +426,7 @@ def reconstruct_point_cloud_surface(
                 "candidate_count_before_budget": radius_sweep.candidate_count_before_budget,
                 "candidate_count_after_budget": len(attempted_candidates),
                 "truncated": radius_sweep.truncated,
-                "selection": "PRESERVE_REGION_ANCHORS_THEN_LOG_SPACED",
+                "selection": "REGION_ANCHORS_THEN_LOG_SPACED",
             },
             "pivot_radius_mm": None,
             "attempted_pivot_radii_mm": attempted_pivot_radii,
@@ -452,7 +470,7 @@ def reconstruct_point_cloud_surface(
             "candidate_count_before_budget": radius_sweep.candidate_count_before_budget,
             "candidate_count_after_budget": len(radius_sweep.radii),
             "truncated": radius_sweep.truncated,
-            "selection": "PRESERVE_REGION_ANCHORS_THEN_LOG_SPACED",
+            "selection": "REGION_ANCHORS_THEN_LOG_SPACED",
         },
         "pivot_radius_mm": pivot_radius,
         "attempted_pivot_radii_mm": attempted_pivot_radii,

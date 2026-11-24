@@ -325,7 +325,7 @@ def optimize_pose_graph(
 
     try:
         poses_np = [rigid_matrix(pose) for pose in initial_poses]
-        normalized_edges = []
+        normalized_edges: list[dict[str, Any]] = []
         for edge in relative_edges:
             source, target = edge["from_idx"], edge["to_idx"]
             weight = float(edge.get("weight", edge.get("confidence", 1.0)))
@@ -348,15 +348,46 @@ def optimize_pose_graph(
     if not n_views:
         raise ValueError("INVALID_POSE_GRAPH_INPUT")
     relative_edges = normalized_edges
+
+    def pose_error_metrics(poses: list[np.ndarray]) -> dict[str, float]:
+        translation_errors = []
+        rotation_errors_degrees = []
+        for edge in relative_edges:
+            source, target = edge["from_idx"], edge["to_idx"]
+            pose_source, pose_target = poses[source], poses[target]
+            model_rotation = pose_source[:3, :3].T @ pose_target[:3, :3]
+            target_rotation = edge["relative_matrix"][:3, :3]
+            rotation_delta = target_rotation.T @ model_rotation
+            rotation_errors_degrees.append(
+                float(np.linalg.norm(Rotation.from_matrix(rotation_delta).as_rotvec()) * 180.0 / math.pi)
+            )
+            model_translation = pose_source[:3, :3].T @ (
+                pose_target[:3, 3] - pose_source[:3, 3]
+            )
+            target_translation = edge["relative_matrix"][:3, 3]
+            translation_errors.append(
+                float(np.linalg.norm(model_translation - target_translation))
+            )
+        return {
+            "translation_rms_coordinate_units": float(
+                np.sqrt(np.mean(np.square(translation_errors)))
+            ) if translation_errors else 0.0,
+            "rotation_rms_degrees": float(
+                np.sqrt(np.mean(np.square(rotation_errors_degrees)))
+            ) if rotation_errors_degrees else 0.0,
+        }
+
     if n_views == 1 or not relative_edges:
         poses_out = [pose.tolist() for pose in poses_np]
         return {
             "status": "UNCHANGED",
             "optimized_poses": poses_out,
             "iterations": 0,
-            "initial_rms_mm": 0.0,
-            "final_rms_mm": 0.0,
-            "drift_reduction_mm": 0.0,
+            "initial_translation_rms_coordinate_units": 0.0,
+            "final_translation_rms_coordinate_units": 0.0,
+            "initial_rotation_rms_degrees": 0.0,
+            "final_rotation_rms_degrees": 0.0,
+            "drift_reduction_coordinate_units": 0.0,
         }
     x0 = []
     for k in range(1, n_views):
@@ -413,8 +444,7 @@ def optimize_pose_graph(
 
         return np.concatenate(res_list) if res_list else np.zeros(1)
 
-    init_res = _residuals(x0_arr)
-    init_rms = float(np.sqrt(np.mean(init_res**2))) if len(init_res) else 0.0
+    initial_metrics = pose_error_metrics(poses_np)
 
     opt = least_squares(
         _residuals,
@@ -424,19 +454,26 @@ def optimize_pose_graph(
         max_nfev=max_nfev,
     )
 
-    final_res = _residuals(opt.x)
-    final_rms = float(np.sqrt(np.mean(final_res**2))) if len(final_res) else 0.0
     final_poses = _state_to_poses(opt.x)
-
-    drift_reduction = max(0.0, init_rms - final_rms)
+    final_metrics = pose_error_metrics(final_poses)
 
     return {
         "status": "OPTIMIZED" if opt.success else "PARTIAL",
         "optimized_poses": [p.tolist() for p in final_poses],
         "iterations": int(opt.nfev),
-        "initial_rms_mm": init_rms,
-        "final_rms_mm": final_rms,
-        "drift_reduction_mm": drift_reduction,
+        "initial_translation_rms_coordinate_units": initial_metrics[
+            "translation_rms_coordinate_units"
+        ],
+        "final_translation_rms_coordinate_units": final_metrics[
+            "translation_rms_coordinate_units"
+        ],
+        "initial_rotation_rms_degrees": initial_metrics["rotation_rms_degrees"],
+        "final_rotation_rms_degrees": final_metrics["rotation_rms_degrees"],
+        "drift_reduction_coordinate_units": max(
+            0.0,
+            initial_metrics["translation_rms_coordinate_units"]
+            - final_metrics["translation_rms_coordinate_units"],
+        ),
         "edge_count": len(relative_edges),
         "acceleration": "CPU",
         "device": "cpu",

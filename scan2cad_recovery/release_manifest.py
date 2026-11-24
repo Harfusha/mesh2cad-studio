@@ -36,15 +36,37 @@ def get_build_sha(repo_root: Path | None = None) -> str | None:
         try:
             content = head_file.read_text(encoding="utf-8").strip()
             if content.startswith("ref: "):
-                ref_path = repo_root / ".git" / content[5:]
+                ref_name = content[5:].strip()
+                ref_path = repo_root / ".git" / ref_name
                 if ref_path.is_file():
                     resolved = ref_path.read_text(encoding="utf-8").strip()
                     if re.fullmatch(r"[0-9a-fA-F]{40}", resolved):
                         return resolved.lower()
+                packed_file = repo_root / ".git" / "packed-refs"
+                if packed_file.is_file():
+                    for line in packed_file.read_text(encoding="utf-8").splitlines():
+                        parts = line.strip().split()
+                        if len(parts) == 2 and parts[1] == ref_name:
+                            if re.fullmatch(r"[0-9a-fA-F]{40}", parts[0]):
+                                return parts[0].lower()
             elif re.fullmatch(r"[0-9a-fA-F]{40}", content):
                 return content.lower()
         except OSError:
             pass
+    try:
+        import subprocess
+        proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        sha = proc.stdout.strip()
+        if re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+            return sha.lower()
+    except Exception:
+        pass
     # Never label an unidentifiable frozen build with an invented commit.
     return None
 
@@ -109,6 +131,46 @@ def determine_product_status(
     return "SOURCE_PREVIEW_NOT_RELEASED"
 
 
+def get_working_tree_identity(repo_root: Path) -> dict[str, Any]:
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--porcelain=v1"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        status_lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+        if not status_lines:
+            return {
+                "clean": True,
+                "status": "VERIFIED_CLEAN_COMMIT",
+                "working_tree_manifest_sha256": None,
+            }
+        h = hashlib.sha256()
+        for line in sorted(status_lines):
+            h.update(line.encode("utf-8"))
+            parts = line.split(maxsplit=1)
+            if len(parts) == 2:
+                file_path = repo_root / parts[1].strip('"')
+                if file_path.is_file():
+                    try:
+                        h.update(hashlib.sha256(file_path.read_bytes()).digest())
+                    except OSError:
+                        pass
+        return {
+            "clean": False,
+            "status": "SOURCE_REF_UNATTESTED",
+            "working_tree_manifest_sha256": h.hexdigest(),
+        }
+    except Exception:
+        return {
+            "clean": False,
+            "status": "UNVERIFIED",
+            "working_tree_manifest_sha256": None,
+        }
+
+
 def get_release_manifest(
     repo_root: Path | None = None,
     channel_override: ReleaseChannel | None = None,
@@ -121,7 +183,11 @@ def get_release_manifest(
     if channel_str in ("alpha", "beta", "stable"):
         channel = channel_str  # type: ignore
 
+    tree_identity = get_working_tree_identity(repo_root)
     build_sha = get_build_sha(repo_root)
+    build_identity = build_sha
+    if not tree_identity["clean"] and tree_identity["working_tree_manifest_sha256"] and build_sha:
+        build_identity = f"{build_sha}+manifest.{tree_identity['working_tree_manifest_sha256'][:16]}"
     installer_sha = get_installer_sha256(repo_root)
     metrology_status = determine_metrology_status(repo_root)
     product_status = determine_product_status(channel, metrology_status, repo_root)
@@ -132,7 +198,9 @@ def get_release_manifest(
         "product_version": PRODUCT_VERSION,
         "engine_version": ENGINE_VERSION,
         "build_sha": build_sha,
-        "build_identity_status": "SOURCE_REF_UNATTESTED" if build_sha else "UNVERIFIED",
+        "build_identity": build_identity,
+        "build_identity_status": tree_identity["status"] if build_sha else "UNVERIFIED",
+        "working_tree_manifest_sha256": tree_identity["working_tree_manifest_sha256"],
         "channel": channel,
         "product_status": product_status,
         "metrology_status": metrology_status,

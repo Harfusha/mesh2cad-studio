@@ -1,0 +1,37 @@
+{
+  "dataset": "Google Scanned Objects",
+  "dataset_url": "https://research.google/blog/scanned-objects-by-google-research-a-dataset-of-3d-scanned-common-household-items/",
+  "provider": "Google Research via Gazebo Fuel",
+  "provider_url": "https://fuel.gazebosim.org/1.0/GoogleResearch/models",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Google Research, Scanned Objects (2022), individual model contributors as listed by Gazebo Fuel.",
+  "citation": "Francis et al., Google Scanned Objects: A High-Quality Dataset of 3D Scanned Household Items, ICRA 2022.",
+  "scan_input_note": "Original source contains scanned reference meshes, not raw sensor frames. The benchmark derives deterministic surface-sampled point clouds from each reference mesh and applies registered synthetic scanner defect tiers; these are not raw captures.",
+  "models": [
+    {
+      "fuel_model": "Weisshai_Great_White_Shark",
+      "version": 1,
+      "source_mesh": "source/gso_white_shark_source.obj",
+      "source_mesh_sha256": "d2c6823767376d90347296a37cd1495ccb402fbc1159353ee67c10216317c28f",
+      "benchmark_reference": "gso_white_shark_mm.obj",
+      "benchmark_reference_sha256": "cd2e3b7447d355d4cb3e8daa4ff0fd0d683dbca2598c2fcb0e2fe51b2af20777",
+      "source_units": "metres",
+      "benchmark_units": "millimetres",
+      "transformation": "OBJ vertex positions multiplied by 1000; topology and face indices preserved",
+      "license": "CC BY 4.0"
+    },
+    {
+      "fuel_model": "Toysmith_Windem_Up_Flippin_Animals_Dog",
+      "version": 1,
+      "source_mesh": "source/gso_scanned_dog_source.obj",
+      "source_mesh_sha256": "92c37b46ebb59800ab3b739381686e6798c2fe8cf74ff5ba63387f5f4860a91a",
+      "benchmark_reference": "gso_scanned_dog_mm.obj",
+      "benchmark_reference_sha256": "8d72c1159e14c2a172a5e2b78897e3be32276c3222037b5dfdd90dab80a2f16d",
+      "source_units": "metres",
+      "benchmark_units": "millimetres",
+      "transformation": "OBJ vertex positions multiplied by 1000; topology and face indices preserved",
+      "license": "CC BY 4.0"
+    }
+  ]
+}

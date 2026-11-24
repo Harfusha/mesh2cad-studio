@@ -309,7 +309,8 @@ def test_upload_rejects_mismatched_mime_compression_and_stream_over_limit(fixtur
     assert archived.status_code==422
     assert archived.json()['detail']['code']=='COMPRESSED_OR_ARCHIVE_INPUT'
 
-    monkeypatch.setattr(api,'MAX_BYTES',4)
+    from scan2cad_recovery.routes import scans as scan_routes
+    monkeypatch.setattr(scan_routes,'MAX_BYTES',4)
     oversized=c.post(base+'/upload?expected_revision=0&filename=scan.ply',content=b'12345',
                      headers={'Content-Type':'application/octet-stream'})
     assert oversized.status_code==413

@@ -100,7 +100,15 @@ def test_metrology_report_html_rendering():
     html_output = gen.generate_report_html(devs)
 
     assert "<!DOCTYPE html>" in html_output
-    assert "Engineering Metrology Inspection Certificate" in html_output
+    assert "Engineering Metrology Inspection Report" in html_output
     assert "Precision Bushing" in html_output
     assert "proj-789" in html_output
-    assert "INSPECTION CERTIFIED [PASS]" in html_output
+    assert "INSPECTION REVIEW [PASS]" in html_output
+
+    # Test insufficient data when deviations are empty
+    empty_html = gen.generate_report_html([])
+    assert "INSUFFICIENT DATA [NO MEASUREMENTS]" in empty_html
+
+    # Test tolerance exceeded
+    fail_html = gen.generate_report_html([0.10, 0.20, -0.15])
+    assert "REVIEW REQUIRED [TOLERANCE EXCEEDED]" in fail_html

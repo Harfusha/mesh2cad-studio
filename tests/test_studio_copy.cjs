@@ -26,6 +26,16 @@ test('reference photo copy does not claim image analysis', () => {
   assert.match(studio, /Zatím samy nemění geometrii modelu/);
 });
 
+test('manufacturing panel does not claim DFM or expose a DXF-as-G-code action', () => {
+  assert.match(studio, /DFM Nevyhodnoceno/);
+  assert.doesNotMatch(studio, /hub-export-gcode|CNC & 3D G-kód/);
+  assert.match(app, /DFM: NEVYHODNOCENO/);
+  assert.doesNotMatch(app, /hub-export-gcode|model\.gcode/);
+  assert.match(app, /validation\?\.status==='VALID'/);
+  assert.match(app, /validation\?\.volume_mm3/);
+  assert.doesNotMatch(app, /dx\*dy\*dz\*0\.45/);
+});
+
 test('manual cut copy explains that thickened geometry does not identify a fixture', () => {
   assert.match(studio, /Aplikace nepozná, zda zesílený konec patří stojanu, nebo dílu/);
   assert.match(studio, /Odhadnout hranici zesíleného konce/);
@@ -67,9 +77,9 @@ test('additional scans reuse a shared confirmed scale only after explicit user c
   assert.match(upload, /\/calibrate/);
   assert.match(upload, /USER_CONFIRMED_SAME_SCALE_AS/);
 
-  const api = readFileSync(join(__dirname, '..', 'scan2cad_recovery', 'api.py'), 'utf8');
-  assert.match(api, /'scale_mm_per_source_unit':float\(r\['scale'\]\)/);
-  assert.match(api, /'scale_reference_id':r\['reference_id'\]/);
+  const projectRoutes = readFileSync(join(__dirname, '..', 'scan2cad_recovery', 'routes', 'projects.py'), 'utf8');
+  assert.match(projectRoutes, /'scale_mm_per_source_unit': float\(row\['scale'\]\)/);
+  assert.match(projectRoutes, /'scale_reference_id': row\['reference_id'\]/);
 });
 
 test('cleaning plane inputs show useful precision without inventing missing values', () => {

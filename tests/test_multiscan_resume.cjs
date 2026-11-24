@@ -7,6 +7,7 @@ const { listPendingMultiscanReviews, resolveConfirmedMultiscanAsset, originalSca
 const studio = readFileSync(join(__dirname, '..', 'web', 'index.html'), 'utf8');
 const app = readFileSync(join(__dirname, '..', 'web', 'app.js'), 'utf8');
 const apiSource = readFileSync(join(__dirname, '..', 'scan2cad_recovery', 'api.py'), 'utf8');
+const scansRouteSource = readFileSync(join(__dirname, '..', 'scan2cad_recovery', 'routes', 'scans.py'), 'utf8');
 const mcpSource = readFileSync(join(__dirname, '..', 'scan2cad_recovery', 'mcp_server.py'), 'utf8');
 
 test('saved project offers only pending multiscan reviews and retains their source identities', () => {
@@ -122,7 +123,7 @@ test('uncertain multiscan review offers rigid adjustments before explicit confir
   assert.match(app, /\/multiscan\/\$\{[^}]+\}\/adjust/);
   assert.match(studio, /Potvrdit zarovnání a vytvořit návrh/);
   assert.match(app, /wizard-multiscan-confirm/);
-  assert.match(apiSource, /multiscan\/\{workflow_id\}\/adjust/);
+  assert.match(scansRouteSource, /multiscan\/\{workflow_id\}\/adjust/);
   assert.match(mcpSource, /def multiscan_adjust\(/);
 });
 

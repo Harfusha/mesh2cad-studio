@@ -9,6 +9,12 @@ from test_manual_fixture_flow import setup_project
 pytestmark = pytest.mark.integration
 
 
+def test_candidate_source_domain_service_is_shared():
+    from scan2cad_recovery.services.candidate_source_service import candidate_to_scan
+
+    assert callable(candidate_to_scan)
+
+
 def build_candidate(project, asset):
     proposal = mcp_server.manual_fixture_cut_propose(project, asset, 3, [0, 0, 0], [0, 0, 1], -1)
     result = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], True,
@@ -96,6 +102,10 @@ def test_derived_source_http_auth_revision_and_reconstruction_guard(tmp_path, mo
         assert response.status_code == 200
         source = response.json()
         assert source['status'] == 'CREATED'
+        repeated = mcp_server.cad_candidate_to_scan(project, candidate['candidate_id'], source['revision'])
+        assert repeated['status'] == 'ALREADY_EXISTS'
+        assert repeated['asset_id'] == source['asset_id']
+        assert repeated['revision'] == source['revision']
         assets = client.get(f'/api/v1/projects/{project}/assets', headers=headers).json()
         assert next(a for a in assets if a['asset_id'] == source['asset_id'])['source_kind'] == 'DERIVED_CAD'
         rejected = mcp_server.scan_to_cad(project_id=project, asset_id=source['asset_id'], expected_revision=source['revision'])

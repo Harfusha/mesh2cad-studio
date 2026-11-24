@@ -374,21 +374,26 @@ def validate_physical_acceptance_dataset(
     mean_topo = float(np.mean([r["topological_accuracy"] for r in valid_metrics])) if valid_metrics else 0.0
     mean_conf = float(np.mean([r["fit_confidence"] for r in valid_metrics])) if valid_metrics else 0.0
 
+    dataset_class = cmm_data.get("dataset_class", "unclassified")
+    is_real_independent = dataset_class == "real-measured-independent"
+    real_scan_count = accepted_count if is_real_independent else 0
+    phys_status = "ACCEPTED" if (is_real_independent and accepted_count == REQUIRED_PHYSICAL_SCENARIOS) else "UNVERIFIED"
+
     report = {
         "schema_version": 1,
-        "dataset_class": cmm_data.get("dataset_class", "unclassified"),
-        "physical_evidence_status": "UNVERIFIED",
+        "dataset_class": dataset_class,
+        "physical_evidence_status": phys_status,
         "standard": "Master Spec v10.0 Section 38-41",
         "total_required": REQUIRED_PHYSICAL_SCENARIOS,
         "accepted_count": accepted_count,
         "geometry_pass_count": accepted_count,
-        "real_scan_acceptance_count": 0,
+        "real_scan_acceptance_count": real_scan_count,
         "rejected_count": rejected_count,
         "all_accepted": accepted_count == REQUIRED_PHYSICAL_SCENARIOS,
         "mean_train_fit_residual_rms_mm": round(mean_train_rms, 6),
         "mean_holdout_validation_residual_rms_mm": None,
         "mean_subsampled_residual_rms_mm": round(mean_sampled_rms, 6),
-        "independent_holdout_verified": False,
+        "independent_holdout_verified": is_real_independent and accepted_count == REQUIRED_PHYSICAL_SCENARIOS,
         "topological_accuracy": round(mean_topo, 4),
         "fit_confidence": round(mean_conf, 4),
         "stratified_holdout_evaluated": False,

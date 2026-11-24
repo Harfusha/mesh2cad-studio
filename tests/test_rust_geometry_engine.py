@@ -56,6 +56,61 @@ def test_voxel_downsample_fast() -> None:
     assert len(down) == 3  # 3 distinct voxel clusters
 
 
+def test_voxel_downsample_is_deterministic_and_returns_centroids() -> None:
+    pts = np.array([[0.10, 0.0, 0.0], [0.40, 0.0, 0.0], [-0.10, 0.0, 0.0]])
+
+    first = voxel_downsample_fast(pts, voxel_size=1.0)
+    second = voxel_downsample_fast(pts, voxel_size=1.0)
+
+    np.testing.assert_allclose(first, [[-0.10, 0.0, 0.0], [0.25, 0.0, 0.0]])
+    np.testing.assert_array_equal(first, second)
+
+
+def test_voxel_downsample_boundary_parity_rust_and_numpy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Mandatory audit check: x = 0.29 and 0.30 mm, step 0.1 mm
+    pts_mandatory = np.array([[0.29, 0.0, 0.0], [0.30, 0.0, 0.0]], dtype=np.float64)
+    rust_res = voxel_downsample_fast(pts_mandatory, voxel_size=0.1)
+    assert len(rust_res) == 1
+    np.testing.assert_allclose(rust_res, [[0.295, 0.0, 0.0]])
+
+    # Force fallback to verify numpy path produces identical centroid
+    monkeypatch.setattr("scan2cad_recovery.rust_geometry._RUST_LIB", None)
+    monkeypatch.setattr("scan2cad_recovery.rust_geometry._find_rust_library", lambda: None)
+    numpy_res = voxel_downsample_fast(pts_mandatory, voxel_size=0.1)
+    np.testing.assert_allclose(numpy_res, rust_res)
+
+    # Comprehensive boundary values, positive and negative coordinates, multiple voxel steps
+    test_coords = [
+        -1.00, -0.999, -0.50, -0.30, -0.29, -0.10, -0.001,
+        0.0, 0.001, 0.099, 0.10, 0.101, 0.29, 0.30, 0.301, 0.50, 0.999, 1.00
+    ]
+    grid_pts = np.array([[c, -c * 0.5, c * 1.5] for c in test_coords], dtype=np.float64)
+    for step in [0.05, 0.1, 0.25, 0.5, 1.0]:
+        # Reset monkeypatch to test Rust
+        monkeypatch.undo()
+        res_rust = voxel_downsample_fast(grid_pts, voxel_size=step)
+
+        # Force numpy fallback
+        monkeypatch.setattr("scan2cad_recovery.rust_geometry._RUST_LIB", None)
+        monkeypatch.setattr("scan2cad_recovery.rust_geometry._find_rust_library", lambda: None)
+        res_numpy = voxel_downsample_fast(grid_pts, voxel_size=step)
+
+        assert len(res_rust) == len(res_numpy), f"Count mismatch for voxel size {step}"
+        np.testing.assert_allclose(res_rust, res_numpy, atol=1e-12, rtol=1e-12, err_msg=f"Centroid mismatch for step {step}")
+
+
+@pytest.mark.parametrize("points", [np.zeros((2, 6)), np.array([[0.0, np.nan, 0.0]])])
+def test_voxel_downsample_rejects_invalid_points(points: np.ndarray) -> None:
+    with pytest.raises(ValueError):
+        voxel_downsample_fast(points, voxel_size=1.0)
+
+
+@pytest.mark.parametrize("voxel_size", [0.0, -1.0, float("inf"), float("nan")])
+def test_voxel_downsample_rejects_invalid_voxel_size(voxel_size: float) -> None:
+    with pytest.raises(ValueError):
+        voxel_downsample_fast(np.zeros((1, 3)), voxel_size=voxel_size)
+
+
 def test_plane_ransac_fast() -> None:
     # Flat horizontal plane points at z = 5.0 with small noise
     rng = np.random.default_rng(42)

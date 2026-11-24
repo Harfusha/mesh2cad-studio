@@ -241,9 +241,34 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 assert "repaired_parameters" not in page.locator("#ai-report").inner_text()
 
                 # 2. Check AI & OpenCode status
+                # Keep this UI contract independent from whether local Ollama is
+                # installed/running on the browser-test host.
+                page.route(
+                    "**/ai/models",
+                    lambda route: route.fulfill(json={
+                        "models": [
+                            {"model_id": "qwen2.5-coder-7b-local", "runtime": "ollama"},
+                            {"model_id": "qwen3.5-9b-smart-local", "runtime": "ollama"},
+                            {"model_id": "deterministic-rule-engine", "runtime": "rule-fallback"},
+                        ],
+                        "active_model": "deterministic-rule-engine",
+                        "ollama_probe": {"online": False},
+                        "vram_budget": None,
+                    }),
+                )
+                page.route(
+                    "**/mcp/status",
+                    lambda route: route.fulfill(json={
+                        "status": "SERVER_TOOLS_AVAILABLE",
+                        "client_connection": "NOT_CHECKED",
+                        "tools_count": 87,
+                        "offline_mode": True,
+                    }),
+                )
                 page.locator("#ai-check-status").click()
                 sync.expect(page.locator("#ai-status-badge")).to_contain_text("Model:")
                 badge_text = page.locator("#ai-status-badge").inner_text()
+                assert "Ollama offline (fallback)" in badge_text
                 assert "Připojení agenta neověřeno" in badge_text
                 assert "MCP nástrojů" in badge_text
                 assert "nelze ověřit" in page.locator("#ai-report").inner_text()

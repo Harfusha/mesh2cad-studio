@@ -150,10 +150,14 @@ pub fn compute_bounding_box(coords: &[f64]) -> Option<BoundingBoxResult> {
 
 /// Spatial voxel grid downsampling. Returns downsampled flat coords [M * 3].
 pub fn voxel_downsample(coords: &[f64], voxel_size: f64) -> Vec<f64> {
-    if coords.len() < 3 || voxel_size <= 0.0 {
-        return coords.to_vec();
+    if coords.len() < 3
+        || !coords.len().is_multiple_of(3)
+        || !voxel_size.is_finite()
+        || voxel_size <= 0.0
+        || coords.iter().any(|value| !value.is_finite())
+    {
+        return Vec::new();
     }
-    let inv = 1.0 / voxel_size;
     let mut grid: HashMap<VoxelKey, VoxelAccum> = HashMap::new();
 
     let (chunks, _) = coords.as_chunks::<3>();
@@ -161,11 +165,17 @@ pub fn voxel_downsample(coords: &[f64], voxel_size: f64) -> Vec<f64> {
         let x = chunk[0];
         let y = chunk[1];
         let z = chunk[2];
-        let key = (
-            (x * inv).floor() as i64,
-            (y * inv).floor() as i64,
-            (z * inv).floor() as i64,
-        );
+        let scaled = [
+            (x / voxel_size).floor(),
+            (y / voxel_size).floor(),
+            (z / voxel_size).floor(),
+        ];
+        if scaled.iter().any(|value| {
+            !value.is_finite() || *value < i64::MIN as f64 || *value >= i64::MAX as f64
+        }) {
+            return Vec::new();
+        }
+        let key = (scaled[0] as i64, scaled[1] as i64, scaled[2] as i64);
         let entry = grid.entry(key).or_insert((0.0, 0.0, 0.0, 0));
         entry.0 += x;
         entry.1 += y;
@@ -173,14 +183,22 @@ pub fn voxel_downsample(coords: &[f64], voxel_size: f64) -> Vec<f64> {
         entry.3 += 1;
     }
 
-    let mut result = Vec::with_capacity(grid.len() * 3);
-    for (_, (sx, sy, sz, count)) in grid {
+    let mut entries: Vec<_> = grid.into_iter().collect();
+    entries.sort_unstable_by_key(|(key, _)| *key);
+    let mut result = Vec::with_capacity(entries.len() * 3);
+    for (_, (sx, sy, sz, count)) in entries {
         let c = count as f64;
         result.push(sx / c);
         result.push(sy / c);
         result.push(sz / c);
     }
     result
+}
+
+/// Reports the voxel representative and output-order contract used by the bridge.
+#[no_mangle]
+pub extern "C" fn s2c_rust_voxel_version() -> c_int {
+    2
 }
 
 /// Fast deterministic RANSAC plane fitting on flat point array.
@@ -882,7 +900,14 @@ pub unsafe extern "C" fn s2c_rust_voxel_downsample(
     out_capacity: c_int,
     out_count: *mut c_int,
 ) -> c_int {
-    if coords.is_null() || out_buffer.is_null() || out_count.is_null() || count < 3 {
+    if coords.is_null()
+        || out_buffer.is_null()
+        || out_count.is_null()
+        || count < 3
+        || count % 3 != 0
+        || !voxel_size.is_finite()
+        || voxel_size <= 0.0
+    {
         return -1;
     }
     let slice = unsafe { std::slice::from_raw_parts(coords, count as usize) };
@@ -1113,6 +1138,22 @@ mod tests {
         let pts = vec![1.0, 1.0, 1.0, 1.1, 1.1, 1.1, 10.0, 10.0, 10.0];
         let down = voxel_downsample(&pts, 2.0);
         assert_eq!(down.len() / 3, 2);
+    }
+
+    #[test]
+    fn voxel_output_is_sorted_and_uses_centroids() {
+        let pts = vec![0.1, 0.0, 0.0, 0.4, 0.0, 0.0, -0.1, 0.0, 0.0];
+        let expected = vec![-0.1, 0.0, 0.0, 0.25, 0.0, 0.0];
+        assert_eq!(voxel_downsample(&pts, 1.0), expected);
+        assert_eq!(voxel_downsample(&pts, 1.0), expected);
+        assert_eq!(s2c_rust_voxel_version(), 2);
+    }
+
+    #[test]
+    fn voxel_downsample_rejects_malformed_input() {
+        assert!(voxel_downsample(&[0.0, 1.0, 2.0, 3.0], 1.0).is_empty());
+        assert!(voxel_downsample(&[0.0, f64::NAN, 2.0], 1.0).is_empty());
+        assert!(voxel_downsample(&[0.0, 1.0, 2.0], f64::INFINITY).is_empty());
     }
 
     #[test]

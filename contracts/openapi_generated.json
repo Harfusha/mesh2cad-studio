@@ -353,6 +353,126 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/assets": {
+      "get": {
+        "summary": "List Assets",
+        "operationId": "list_assets_api_v1_projects__pid__assets_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/proposals": {
+      "get": {
+        "summary": "List Proposals",
+        "operationId": "list_proposals_api_v1_projects__pid__proposals_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "asset_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/cad/candidates": {
+      "get": {
+        "summary": "List Candidates",
+        "operationId": "list_candidates_api_v1_projects__pid__cad_candidates_get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{pid}/frame/register": {
       "post": {
         "summary": "Register Frame",
@@ -468,43 +588,6 @@
             "schema": {
               "type": "string",
               "title": "Asset Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/projects/{pid}/assets": {
-      "get": {
-        "summary": "List Assets",
-        "operationId": "list_assets_api_v1_projects__pid__assets_get",
-        "parameters": [
-          {
-            "name": "pid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Pid"
             }
           }
         ],
@@ -834,10 +917,10 @@
         }
       }
     },
-    "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/derived-source": {
+    "/api/v1/projects/{pid}/calibrate": {
       "post": {
-        "summary": "Derive Candidate Source",
-        "operationId": "derive_candidate_source_api_v1_projects__pid__cad_candidates__candidate_id__derived_source_post",
+        "summary": "Calibrate",
+        "operationId": "calibrate_api_v1_projects__pid__calibrate_post",
         "parameters": [
           {
             "name": "pid",
@@ -847,15 +930,6 @@
               "type": "string",
               "title": "Pid"
             }
-          },
-          {
-            "name": "candidate_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Candidate Id"
-            }
           }
         ],
         "requestBody": {
@@ -863,9 +937,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "additionalProperties": true,
-                "title": "Body"
+                "$ref": "#/components/schemas/Calibrate"
               }
             }
           }
@@ -892,10 +964,10 @@
         }
       }
     },
-    "/api/v1/projects/{pid}/proposals": {
-      "get": {
-        "summary": "List Proposals",
-        "operationId": "list_proposals_api_v1_projects__pid__proposals_get",
+    "/api/v1/projects/{pid}/calibrate/shared": {
+      "post": {
+        "summary": "Calibrate Shared Scale",
+        "operationId": "calibrate_shared_scale_api_v1_projects__pid__calibrate_shared_post",
         "parameters": [
           {
             "name": "pid",
@@ -905,17 +977,18 @@
               "type": "string",
               "title": "Pid"
             }
-          },
-          {
-            "name": "asset_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Asset Id"
-            }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedScaleCalibration"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -938,10 +1011,10 @@
         }
       }
     },
-    "/api/v1/projects/{pid}/cad/candidates": {
-      "get": {
-        "summary": "List Candidates",
-        "operationId": "list_candidates_api_v1_projects__pid__cad_candidates_get",
+    "/api/v1/projects/{pid}/calibrate/references": {
+      "post": {
+        "summary": "Calibrate References",
+        "operationId": "calibrate_references_api_v1_projects__pid__calibrate_references_post",
         "parameters": [
           {
             "name": "pid",
@@ -950,6 +1023,62 @@
             "schema": {
               "type": "string",
               "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MultiCalibrate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/calibration/{asset_id}": {
+      "get": {
+        "summary": "Calibration Detail",
+        "operationId": "calibration_detail_api_v1_projects__pid__calibration__asset_id__get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Asset Id"
             }
           }
         ],
@@ -1534,6 +1663,64 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/derived-source": {
+      "post": {
+        "summary": "Derive Candidate Source",
+        "operationId": "derive_candidate_source_api_v1_projects__pid__cad_candidates__candidate_id__derived_source_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "candidate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Candidate Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{pid}/assets/{aid}/preview": {
       "get": {
         "summary": "Scan Viewer Preview",
@@ -1647,193 +1834,6 @@
               "minimum": 100,
               "default": 3500,
               "title": "Max Points"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/projects/{pid}/calibrate": {
-      "post": {
-        "summary": "Calibrate",
-        "operationId": "calibrate_api_v1_projects__pid__calibrate_post",
-        "parameters": [
-          {
-            "name": "pid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Pid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Calibrate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/projects/{pid}/calibrate/shared": {
-      "post": {
-        "summary": "Calibrate Shared Scale",
-        "operationId": "calibrate_shared_scale_api_v1_projects__pid__calibrate_shared_post",
-        "parameters": [
-          {
-            "name": "pid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Pid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SharedScaleCalibration"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/projects/{pid}/calibrate/references": {
-      "post": {
-        "summary": "Calibrate References",
-        "operationId": "calibrate_references_api_v1_projects__pid__calibrate_references_post",
-        "parameters": [
-          {
-            "name": "pid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Pid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MultiCalibrate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/projects/{pid}/calibration/{asset_id}": {
-      "get": {
-        "summary": "Calibration Detail",
-        "operationId": "calibration_detail_api_v1_projects__pid__calibration__asset_id__get",
-        "parameters": [
-          {
-            "name": "pid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Pid"
-            }
-          },
-          {
-            "name": "asset_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Asset Id"
             }
           }
         ],
@@ -2554,6 +2554,15 @@
             }
           },
           {
+            "name": "candidate_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Candidate Id"
+            }
+          },
+          {
             "name": "tolerance_mm",
             "in": "query",
             "required": false,
@@ -2601,6 +2610,15 @@
             }
           },
           {
+            "name": "candidate_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Candidate Id"
+            }
+          },
+          {
             "name": "tolerance_mm",
             "in": "query",
             "required": false,
@@ -2636,7 +2654,7 @@
     "/api/v1/projects/{pid}/metrology/heatmap": {
       "get": {
         "summary": "Get Candidate Deviation Heatmap",
-        "description": "Returns deviation heatmap metadata and direct download URL for WebGL / VR inspector.",
+        "description": "Returns candidate-bound, calibrated-input geometric distance estimates.",
         "operationId": "get_candidate_deviation_heatmap_api_v1_projects__pid__metrology_heatmap_get",
         "parameters": [
           {
@@ -2646,6 +2664,15 @@
             "schema": {
               "type": "string",
               "title": "Pid"
+            }
+          },
+          {
+            "name": "candidate_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Candidate Id"
             }
           },
           {
@@ -2684,7 +2711,7 @@
     "/api/v1/projects/{pid}/metrology/heatmap.ply": {
       "get": {
         "summary": "Get Candidate Deviation Heatmap Ply",
-        "description": "Streams the deviation heatmap PLY with per-vertex RGB colors for PCVR / WebGL.",
+        "description": "Streams a fresh heatmap tied to the selected candidate and calibrated scan.",
         "operationId": "get_candidate_deviation_heatmap_ply_api_v1_projects__pid__metrology_heatmap_ply_get",
         "parameters": [
           {
@@ -2694,6 +2721,15 @@
             "schema": {
               "type": "string",
               "title": "Pid"
+            }
+          },
+          {
+            "name": "candidate_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Candidate Id"
             }
           },
           {
@@ -3057,8 +3093,8 @@
     },
     "/api/v1/projects/{pid}/events": {
       "get": {
-        "summary": "Project Events",
-        "operationId": "project_events_api_v1_projects__pid__events_get",
+        "summary": "Events",
+        "operationId": "events_api_v1_projects__pid__events_get",
         "parameters": [
           {
             "name": "pid",
@@ -6535,7 +6571,7 @@
           "user_confirmed": {
             "type": "boolean",
             "title": "User Confirmed",
-            "default": true
+            "default": false
           }
         },
         "additionalProperties": false,

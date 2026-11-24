@@ -787,8 +787,19 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
     pose_graph_summary = {
         "status": pose_graph["status"],
         "iterations": pose_graph["iterations"],
-        "initial_rms_mm": pose_graph["initial_rms_mm"],
-        "final_rms_mm": pose_graph["final_rms_mm"],
+        "initial_translation_rms_coordinate_units": pose_graph[
+            "initial_translation_rms_coordinate_units"
+        ],
+        "final_translation_rms_coordinate_units": pose_graph[
+            "final_translation_rms_coordinate_units"
+        ],
+        "initial_rotation_rms_degrees": pose_graph["initial_rotation_rms_degrees"],
+        "final_rotation_rms_degrees": pose_graph["final_rotation_rms_degrees"],
+        "translation_coordinate_unit": (
+            "mm"
+            if all(row["canonical_coordinate_unit"] == "mm" for row in rows)
+            else "source_units"
+        ),
         "applied": False,
     }
     if pose_graph["status"] == "OPTIMIZED":

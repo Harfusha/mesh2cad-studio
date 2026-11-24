@@ -17,6 +17,7 @@ from scan2cad_recovery.metrology import (
     generate_html_certificate,
     CLASS_NAMES,
 )
+from scan2cad_recovery.metrology_report import MetrologyReportGenerator
 from scan2cad_recovery.dxf_exporter import DxfWriter, export_cad_to_dxf
 pytestmark = pytest.mark.integration
 
@@ -29,6 +30,28 @@ def test_iso_tolerance_lookup():
     assert get_iso_tolerance(25.0, "m") == 0.20
     assert get_iso_tolerance(80.0, "m") == 0.30
     assert get_iso_tolerance(200.0, "m") == 0.50
+
+
+def test_iso_evaluation_with_no_measured_dimensions_is_not_a_pass():
+    result = evaluate_iso_compliance({"length": 80.0}, {})
+
+    assert result["status"] == "INSUFFICIENT_DATA"
+    assert result["achieved_class"] == "NOT_EVALUATED"
+    assert result["features_evaluated_count"] == 0
+
+    html = generate_html_certificate("part-123", "PLATE_FOUR_HOLES", result)
+    assert "INSUFFICIENT_DATA" in html
+    assert "ISO 2768-f (Fine / Precision)" not in html
+
+
+def test_surface_report_with_no_deviations_is_not_a_pass():
+    generator = MetrologyReportGenerator("Part", "project-1")
+    report = generator.generate_report_json([])
+
+    assert report["overall_status"] == "INSUFFICIENT_DATA"
+    assert report["surface_statistics"]["point_count"] == 0
+    assert report["surface_statistics"]["pass_rate_percent"] == 0.0
+    assert "INSUFFICIENT DATA [NO MEASUREMENTS]" in generator.generate_report_html([])
 
 
 def test_iso_evaluation_and_html_certificate():

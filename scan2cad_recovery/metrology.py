@@ -94,8 +94,18 @@ def evaluate_iso_compliance(
             feature_eval["passes"][cls] = passes
             if not passes:
                 class_passes[cls] = False
-
         details[key] = feature_eval
+
+    if count == 0:
+        return {
+            "status": "INSUFFICIENT_DATA",
+            "achieved_class": "NOT_EVALUATED",
+            "achieved_class_name": "No measured dimensions",
+            "features_evaluated_count": 0,
+            "max_absolute_deviation_mm": None,
+            "mean_absolute_deviation_mm": None,
+            "features": {},
+        }
 
     # Highest achieved class
     achieved_class = "FAILED"
@@ -133,8 +143,8 @@ def generate_html_certificate(
     instrument_label = escape(instrument) if instrument else "Not recorded"
     status = evaluation.get("status", "UNKNOWN")
     achieved = escape(str(evaluation.get("achieved_class_name", "N/A")))
-    max_dev = evaluation.get("max_absolute_deviation_mm", 0.0)
-    mean_dev = evaluation.get("mean_absolute_deviation_mm", 0.0)
+    max_dev = evaluation.get("max_absolute_deviation_mm")
+    mean_dev = evaluation.get("mean_absolute_deviation_mm")
     features = evaluation.get("features", {})
 
     status_class = "status-conforming" if status == "CONFORMING" else "status-nonconforming"
@@ -161,6 +171,11 @@ def generate_html_certificate(
         """)
 
     table_body = "\n".join(rows)
+    if not table_body:
+        table_body = '<tr><td colspan="6">Žádné porovnané rozměry.</td></tr>'
+
+    def display_mm(value: Any) -> str:
+        return f"{float(value):.4f} mm" if value is not None else "Nehodnoceno"
 
     return f"""<!DOCTYPE html>
 <html lang="cs">
@@ -186,8 +201,8 @@ def generate_html_certificate(
     <div class="meta-item"><span class="meta-label">Typ CAD:</span>{family_label}</div>
     <div class="meta-item"><span class="meta-label">Přístroj:</span>{instrument_label}</div>
     <div class="meta-item"><span class="meta-label">Vypočtená třída tolerance:</span><strong>{achieved}</strong></div>
-    <div class="meta-item"><span class="meta-label">Největší odchylka:</span><strong>{max_dev:.4f} mm</strong></div>
-    <div class="meta-item"><span class="meta-label">Průměrná odchylka:</span><strong>{mean_dev:.4f} mm</strong></div>
+    <div class="meta-item"><span class="meta-label">Největší odchylka:</span><strong>{display_mm(max_dev)}</strong></div>
+    <div class="meta-item"><span class="meta-label">Průměrná odchylka:</span><strong>{display_mm(mean_dev)}</strong></div>
   </div>
 
   <h3 class="certificate-section-title">Porovnání rozměrů</h3>

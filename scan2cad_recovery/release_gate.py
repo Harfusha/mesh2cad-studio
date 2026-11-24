@@ -429,6 +429,8 @@ def evaluate(root:Path)->dict:
     release_blockers = []
     if not manifest.get("build_sha"):
         release_blockers.append("immutable build commit identity missing")
+    elif manifest.get("build_identity_status") != "VERIFIED_CLEAN_COMMIT":
+        release_blockers.append(f"unattested or dirty build identity: {manifest.get('build_identity_status')}")
     if not policy_ok:
         release_blockers.append(f'release channel policy violation: {policy_reason}')
     if not clean_install_verified:

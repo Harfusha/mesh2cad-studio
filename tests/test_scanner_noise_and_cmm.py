@@ -63,8 +63,9 @@ PT3,20.0,0.0,0.0,20.01,0.01,0.0,-0.05,0.05
 """
     records = parse_cmm_protocol_csv(csv_text)
     eval_res = evaluate_cmm_inspection(records, part_id="FLANGE-ISO-01")
-    assert eval_res["status"] == "PASS"
-    assert eval_res["certified"] is True
+    assert eval_res["status"] == "WITHIN_TOLERANCE"
+    assert eval_res["certified"] is False
+    assert eval_res["instrument"] is None
     assert eval_res["pass_rate"] == 1.0
     assert eval_res["max_deviation_mm"] < 0.05
 
@@ -76,7 +77,73 @@ PT2,10.0,0.0,0.0,10.0,0.0,0.0,-0.05,0.05
 """
     records = parse_cmm_protocol_csv(csv_text)
     eval_res = evaluate_cmm_inspection(records, part_id="WARPED-PART")
-    assert eval_res["status"] == "FAIL"
+    assert eval_res["status"] == "OUT_OF_TOLERANCE"
     assert eval_res["certified"] is False
     assert eval_res["pass_rate"] == 0.5
     assert eval_res["max_deviation_mm"] >= 0.50
+
+
+def test_cmm_asymmetric_tolerance_requires_axis_and_checks_signed_deviation():
+    measurement = {
+        "feature_name": "ASYMMETRIC",
+        "nominal": [0.0, 0.0, 0.0],
+        "measured": [0.09, 0.0, 0.0],
+        "measurement_axis": [1.0, 0.0, 0.0],
+        "tolerance_lower_mm": -0.10,
+        "tolerance_upper_mm": 0.03,
+    }
+
+    result = evaluate_cmm_inspection([measurement])
+
+    assert result["status"] == "OUT_OF_TOLERANCE"
+    assert result["point_details"][0]["signed_deviation_mm"] == pytest.approx(0.09)
+    assert result["point_details"][0]["in_tolerance"] is False
+    assert result["certified"] is False
+
+    without_axis = {key: value for key, value in measurement.items() if key != "measurement_axis"}
+    with pytest.raises(ValueError, match="MEASUREMENT_AXIS_REQUIRED"):
+        evaluate_cmm_inspection([without_axis])
+
+
+def test_cmm_evaluation_19_pass_1_fail_and_single_wide_tolerance_point():
+    # Counterexample 1: 19 points in tolerance (+-0.05 mm), 1 point with +0.09 mm deviation (outside +-0.05 mm)
+    # Must report OUT_OF_TOLERANCE despite 95% pass rate and max_dev <= 0.15 mm
+    measurements_19_1 = []
+    for i in range(19):
+        measurements_19_1.append({
+            "feature_name": f"PT_PASS_{i+1:02d}",
+            "nominal": [float(i), 0.0, 0.0],
+            "measured": [float(i) + 0.01, 0.0, 0.0],
+            "tolerance_lower_mm": -0.05,
+            "tolerance_upper_mm": 0.05,
+        })
+    measurements_19_1.append({
+        "feature_name": "PT_FAIL_20",
+        "nominal": [19.0, 0.0, 0.0],
+        "measured": [19.09, 0.0, 0.0],
+        "tolerance_lower_mm": -0.05,
+        "tolerance_upper_mm": 0.05,
+    })
+
+    res_19_1 = evaluate_cmm_inspection(measurements_19_1, part_id="PART-19-1")
+    assert res_19_1["status"] == "OUT_OF_TOLERANCE"
+    assert res_19_1["pass_rate"] == 0.95
+    assert res_19_1["failed_points"] == 1
+    assert res_19_1["out_of_tolerance_features"] == ["PT_FAIL_20"]
+    assert res_19_1["certified"] is False
+
+    # Counterexample 2: Single point with +0.18 mm deviation in individual wide tolerance +-0.20 mm
+    # Must report WITHIN_TOLERANCE (previously erroneously reported OUT_OF_TOLERANCE due to global 0.15 mm threshold)
+    measurement_wide = [{
+        "feature_name": "PT_WIDE_TOL",
+        "nominal": [0.0, 0.0, 0.0],
+        "measured": [0.18, 0.0, 0.0],
+        "tolerance_lower_mm": -0.20,
+        "tolerance_upper_mm": 0.20,
+    }]
+    res_wide = evaluate_cmm_inspection(measurement_wide, part_id="PART-WIDE")
+    assert res_wide["status"] == "WITHIN_TOLERANCE"
+    assert res_wide["pass_rate"] == 1.0
+    assert res_wide["failed_points"] == 0
+    assert res_wide["out_of_tolerance_features"] == []
+    assert res_wide["certified"] is False

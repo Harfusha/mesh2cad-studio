@@ -80,9 +80,18 @@ def test_tauri_configuration():
     assert "Get-FileHash -LiteralPath" in build_script
     assert "-Algorithm SHA256" in build_script
     assert "sidecar-manifest.json" in build_script
-    spec = (ROOT / "scan2cad-server.spec").read_text(encoding="utf-8")
-    assert "web_dir = os.path.join(SPECPATH, 'web')" in spec
+    spec_path = ROOT / "packaging" / "scan2cad-server.spec"
+    assert spec_path.is_file(), "clean checkout must include the versioned PyInstaller recipe"
+    assert 'packaging/scan2cad-server.spec' in build_script
+    spec = spec_path.read_text(encoding="utf-8")
+    assert "repo_root = os.path.abspath(os.path.join(SPECPATH, os.pardir))" in spec
+    assert "os.path.join(repo_root, 'scripts', 'run_cli.py')" in spec
+    assert "pathex=[repo_root]" in spec
+    assert "web_dir = os.path.join(repo_root, 'web')" in spec
     assert "datas = [(web_dir, 'web')]" in spec
+    assert "geometry_core = os.path.join(repo_root, 'scan2cad_recovery', 'scan2cad_geometry_core.dll')" in spec
+    assert "scan2cad_geometry_core.dll" in spec
+    assert '"packaging/scan2cad-server.spec"' in build_script
 
 
 def test_tauri_launcher_uses_server_handshake_and_random_loopback_port():

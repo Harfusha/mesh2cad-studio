@@ -11,6 +11,7 @@ from .path_policy import _is_symlink_or_junction, open_confined
 CAD_ARTIFACT_MAX_BYTES=100_000_000
 STEP_ARTIFACT_MAX_BYTES=256 * 1024 * 1024
 SCHEMA_VERSION=1
+SQLITE_BUSY_TIMEOUT_SECONDS=15
 
 def _artifact_size_ceiling(relative):
     artifact_type=artifact_type_for_path(relative)
@@ -127,9 +128,10 @@ class Store:
 
     @contextmanager
     def connect(self):
-        c=sqlite3.connect(self.db,timeout=5)
+        c=sqlite3.connect(self.db,timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
         c.row_factory=sqlite3.Row
-        c.execute('PRAGMA foreign_keys=ON');c.execute('PRAGMA busy_timeout=5000')
+        c.execute('PRAGMA foreign_keys=ON')
+        c.execute(f'PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_SECONDS * 1000}')
         try:yield c; c.commit()
         except: c.rollback(); raise
         finally:c.close()

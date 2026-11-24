@@ -12,10 +12,12 @@
     },
     {
       "dataset_class": "community/reference",
-      "status": "CATALOGUED_REFERENCE_ONLY",
+      "status": "REFERENCE_CATALOG_WITH_OPTIONAL_LOCAL_ARTIFACTS",
       "dataset_ids": [
         "redwood_3dscan",
-        "3d_ard"
+        "3d_ard",
+        "smithsonian_open_access_3d",
+        "lsu_cloud_forest"
       ]
     },
     {
@@ -46,13 +48,43 @@
     {
       "dataset_id": "3d_ard",
       "dataset_class": "community/reference",
-      "status": "CATALOGUED_REMOTE_NOT_DOWNLOADED",
+      "status": "LOCAL_ARTIFACTS_AVAILABLE_OPTIONAL",
       "source_url": "https://3dard.cnrs.fr/",
       "download_url": "https://www.archeogrid.fr/project/6762",
       "source_page_checked": "2026-11-16",
       "artifact_sha256": null,
-      "provenance": "Research collection documents raw scans from laser scanning, photogrammetry and micro-tomography, cleaned clouds and meshes, expert-modeled versions, and photographs of physical items. The page does not establish CR-Scan Ferret provenance, registered photographs, or independent CMM measurements for Scan2CAD acceptance.",
-      "license_status": "Free for non-commercial use under Creative Commons per project page; item-level terms and remote artifacts not downloaded or hash-verified."
+      "local_artifact_manifest": "tmp_data/3d_ard_e2e/manifest.json",
+      "local_manifest_sha256": "b8c0d8897cdef44adf61c038fe6ffa62c67f546a5f633137559038c6bb3fd6d3",
+      "local_e2e_report": "tmp_data/3d_ard_e2e/e2e_report.json",
+      "local_e2e_report_sha256": "883eaf363f30ba95fbba8d40e366f6818a23c82febc4e72dcf2a72fb84fa77cd",
+      "provenance": "Locally downloaded test subset contains four real research scans with corresponding reference meshes plus deterministic 250,000-point derived inputs. API benchmark covers Bone, Charango, Lady of Elche, and Maitreya Buddha. It does not establish CR-Scan Ferret provenance, calibrated physical scale, registered reference alignment, or independent CMM measurements; it does not count toward physical acceptance.",
+      "license_status": "Creative Commons non-commercial use only per dataset manifest. Local optional artifacts are ignored by Git and must not be redistributed commercially; review item-level terms before any further use."
+    },
+    {
+      "dataset_id": "smithsonian_open_access_3d",
+      "dataset_class": "community/reference",
+      "status": "LOCAL_REFERENCE_MODELS_AND_SYNTHETIC_SCANS",
+      "source_url": "https://3d.si.edu/",
+      "download_url": "https://3d-api.si.edu/api-docs/",
+      "source_page_checked": "2026-11-23",
+      "artifact_sha256": null,
+      "manifest_path": "fixtures/large_scale_benchmark/organic/SCAN_MANIFEST.json",
+      "manifest_sha256": "3e40550b10c7e66ff4273989f56b65b352283378ea8cb31dd8ed8286a6200986",
+      "provenance": "Five Smithsonian natural-history/fossil scanned meshes, scaled reference exports, and fifteen deterministic partial-view synthetic point clouds. Raw point clouds are synthetic derivatives, not sensor captures. The fossil whale is a scanned fossil skeleton/site model.",
+      "license_status": "Smithsonian item pages identify the source media as CC0/public domain; item links and per-file hashes are recorded in the local manifest and attribution file. Three source-unit conversions are inferred and one is inconsistent; not physical metrology ground truth."
+    },
+    {
+      "dataset_id": "lsu_cloud_forest",
+      "dataset_class": "community/reference",
+      "status": "LOCAL_REAL_SCAN_INPUTS_WITHOUT_MATCHED_GROUND_TRUTH",
+      "source_url": "https://xyz.cct.lsu.edu/",
+      "download_url": "https://zenodo.org/records/15617152",
+      "source_page_checked": "2026-11-23",
+      "artifact_sha256": null,
+      "manifest_path": "fixtures/large_scale_benchmark/organic/SCAN_MANIFEST.json",
+      "manifest_sha256": "3e40550b10c7e66ff4273989f56b65b352283378ea8cb31dd8ed8286a6200986",
+      "provenance": "Nine specimen point clouds across botanical forms, including one terrestrial laser scan and eight mobile-image NeRF reconstructions; 9.18 million points total, including one 5.3-million-point stress case. No matched ground-truth CAD/reference model is supplied.",
+      "license_status": "Cloud Forest Library is released under CC0 1.0. The local manifest records item-level capture source, archive checksum, point count, and file hash. Units are not verified from the PLY headers."
     },
     {
       "dataset_id": "acceptance_scans",

@@ -157,11 +157,11 @@ def fill_small_mesh_holes(
             centroid_idx = len(new_verts_list)
             new_verts_list.append(centroid.tolist())
 
-            # Create triangle fan to centroid
+            # Create triangle fan to centroid with manifold-consistent reversed edge winding
             for i in range(len(loop)):
                 v1 = loop[i]
                 v2 = loop[(i + 1) % len(loop)]
-                tris.append([v1, v2, centroid_idx])
+                tris.append([v2, v1, centroid_idx])
                 new_faces_count += 1
 
             holes_closed += 1

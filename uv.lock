@@ -1130,6 +1130,15 @@ wheels = [
 ]
 
 [[package]]
+name = "rtree"
+version = "1.4.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/95/09/7302695875a019514de9a5dd17b8320e7a19d6e7bc8f85dcfb79a4ce2da3/rtree-1.4.1.tar.gz", hash = "sha256:c6b1b3550881e57ebe530cc6cffefc87cd9bf49c30b37b894065a9f810875e46", size = 52425, upload-time = "2025-08-13T19:32:01.413Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/74/25/5282c8270bfcd620d3e73beb35b40ac4ab00f0a898d98ebeb41ef0989ec8/rtree-1.4.1-py3-none-win_amd64.whl", hash = "sha256:efe125f416fd27150197ab8521158662943a40f87acab8028a1aac4ad667a489", size = 389358, upload-time = "2025-08-13T19:31:59.247Z" },
+]
+
+[[package]]
 name = "ruff"
 version = "0.17.5"
 source = { registry = "https://pypi.org/simple" }
@@ -1161,6 +1170,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pymeshlab" },
     { name = "pywinpty" },
+    { name = "rtree" },
     { name = "scipy" },
     { name = "trimesh" },
     { name = "uvicorn" },
@@ -1207,6 +1217,7 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=5" },
     { name = "pytest-testmon", marker = "extra == 'test'", specifier = ">=2" },
     { name = "pywinpty", marker = "sys_platform == 'win32'", specifier = "==3.1.2" },
+    { name = "rtree", specifier = ">=1.4" },
     { name = "ruff", marker = "extra == 'quality'", specifier = "==0.17.5" },
     { name = "scipy", specifier = ">=1.11" },
     { name = "setuptools", marker = "extra == 'release'", specifier = ">=84.1" },

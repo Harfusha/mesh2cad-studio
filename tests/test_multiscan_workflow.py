@@ -964,6 +964,9 @@ def test_multiscan_optimizes_consistent_loop_closure_drift(tmp_path, monkeypatch
 
     assert result["alignment_state"] == "ALIGNED"
     assert result["pose_graph_optimization"]["applied"] is True
+    assert result["pose_graph_optimization"]["translation_coordinate_unit"] == "mm"
+    assert "initial_rms_mm" not in result["pose_graph_optimization"]
+    assert result["pose_graph_optimization"]["initial_translation_rms_coordinate_units"] >= 0.0
     assert abs(transform[0, 3] - 20.0) < 0.3
 
 
@@ -988,7 +991,11 @@ def test_multiscan_rejects_optimized_poses_that_break_pairwise_bounds(tmp_path, 
         optimized[1][0, 3] -= 0.6
         optimized[2][0, 3] += 0.6
         return {"status": "OPTIMIZED", "optimized_poses": [p.tolist() for p in optimized],
-                "iterations": 1, "initial_rms_mm": 1.0, "final_rms_mm": 0.1}
+                "iterations": 1,
+                "initial_translation_rms_coordinate_units": 1.0,
+                "final_translation_rms_coordinate_units": 0.1,
+                "initial_rotation_rms_degrees": 0.0,
+                "final_rotation_rms_degrees": 0.0}
 
     monkeypatch.setattr(multiscan_workflow, "propose_pairwise_alignment", noisy_consistent_pairwise)
     monkeypatch.setattr(multiscan_workflow, "optimize_pose_graph", harmful_optimization)

@@ -814,10 +814,12 @@ def test_api_falls_back_to_reviewable_open_surface_for_invalid_geometry(fixture_
         assert store.read_checked(pid,asset['relative_path'],asset['sha256'])==source
 
 
-def test_version_reports_smart_engine_and_cuda_separately(fixture_client,monkeypatch):
-    client,_=fixture_client
+def test_version_reports_smart_engine_and_cuda_separately(tmp_path,monkeypatch):
+    from fastapi.testclient import TestClient
+
     monkeypatch.setattr(api,'SMART_RECONSTRUCTION_AVAILABLE',True)
     monkeypatch.setattr(api,'SMART_GPU_RECONSTRUCTION_AVAILABLE',False)
+    client=TestClient(api.create_app(tmp_path, token='x'*32),base_url='http://127.0.0.1')
     capabilities=client.get('/version').json()['capabilities']
     assert capabilities['cad_reconstruction'] is True
     assert capabilities['smart_reconstruction'] is True

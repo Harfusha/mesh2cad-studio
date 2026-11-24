@@ -85,7 +85,8 @@ try {
     if ($LASTEXITCODE -ne 0 -or $torchCudaVersion -ne "13.0") { throw "The release environment must contain the CUDA 13.0 PyTorch wheel; found CUDA runtime: '$torchCudaVersion'." }
     & $buildPython -m build --no-isolation --wheel --outdir $outputPath
     if ($LASTEXITCODE -ne 0) { throw "Python wheel build failed." }
-    $specPath = Join-Path $repoRoot "scan2cad-server.spec"
+    $specPath = Join-Path $repoRoot "packaging/scan2cad-server.spec"
+    if (-not (Test-Path -LiteralPath $specPath -PathType Leaf)) { throw "Versioned PyInstaller recipe is missing: $specPath" }
     & $buildPython -m PyInstaller --noconfirm --distpath $outputPath $specPath
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
     $sidecarDir = Join-Path $repoRoot "src-tauri/binaries"

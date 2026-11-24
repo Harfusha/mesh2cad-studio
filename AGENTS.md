@@ -58,6 +58,7 @@ Every test file carries a `pytestmark` module-level variable.
 | `browser` | Playwright + Chromium end-to-end UI | `pytest -m browser` |
 | `e2e` | Full pipeline (upload → reconstruct → download) | `pytest -m e2e` |
 | `slow` | Tests taking > a few seconds | `pytest -m "not slow"` to skip |
+| `distribution` | Tests that require explicitly built release artifacts | `pytest -m distribution` |
 
 Recommended CI matrix:
 
@@ -69,8 +70,9 @@ pytest -m "unit or integration" --tb=short
 pytest -m gpu
 
 # Full suite (nightly)
-pytest -m "not browser" --tb=short          # browser needs Chromium
+pytest -m "not browser and not distribution" --tb=short # browser needs Chromium; distribution needs release artifacts
 pytest -m browser                           # separate Playwright job
+pytest -m distribution --no-testmon         # after building release artifacts
 ```
 
 ### Coverage

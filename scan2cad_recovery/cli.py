@@ -167,7 +167,9 @@ def main(argv=None):
             export_cad_to_dxf(args.family, proposal['parameters'], stage / 'model.dxf')
         if args.report_html:
             from .metrology import evaluate_iso_compliance, generate_html_certificate
-            eval_res = evaluate_iso_compliance(proposal['parameters'], proposal['parameters'])
+            # The CLI has nominal design parameters only. Do not compare a
+            # model against itself and present the result as measured evidence.
+            eval_res = evaluate_iso_compliance(proposal['parameters'], {})
             html_cert = generate_html_certificate(part_id=args.input.name, family=args.family, evaluation=eval_res)
             (stage / 'metrology_certificate.html').write_text(html_cert, encoding='utf-8')
         # Atomic directory publish on the same filesystem. No overwrite.

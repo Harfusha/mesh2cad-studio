@@ -51,3 +51,21 @@ def test_geometric_segmenter_validation_errors():
         seg.segment(np.array([1.0, 2.0]))
     with pytest.raises(ValueError, match="NONFINITE_COORDINATES_IN_POINT_CLOUD"):
         seg.segment(np.array([[1.0, 2.0, np.nan]]))
+
+
+def test_geometric_segmenter_is_repeatable_without_global_rng_state():
+    source_rng = np.random.default_rng(731)
+    x_y = source_rng.uniform(-10.0, 10.0, (500, 2))
+    z = 0.01 * np.sum(x_y**2, axis=1) + source_rng.normal(0.0, 0.01, len(x_y))
+    points = np.column_stack([x_y, z])
+
+    segmenter = GeometricPointSegmenter(distance_threshold_mm=0.03, min_inliers=15)
+    np.random.seed(123)
+    expected_global_random = np.random.random()
+    np.random.seed(123)
+    first = segmenter.segment(points)
+    observed_global_random = np.random.random()
+    second = segmenter.segment(points)
+
+    assert first["primitives"] == second["primitives"]
+    assert observed_global_random == expected_global_random

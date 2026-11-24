@@ -150,6 +150,8 @@ def _get_rust_lib() -> ctypes.CDLL | None:
             POINTER(c_int),
         ]
         lib.s2c_rust_voxel_downsample.restype = c_int
+        if hasattr(lib, "s2c_rust_voxel_version"):
+            lib.s2c_rust_voxel_version.restype = c_int
 
         lib.s2c_rust_plane_ransac.argtypes = [
             POINTER(c_double),
@@ -285,13 +287,31 @@ def compute_bounding_box_fast(points: np.ndarray) -> dict[str, Any]:
 
 
 def voxel_downsample_fast(points: np.ndarray, voxel_size: float) -> np.ndarray:
-    """Downsample point cloud using spatial voxel grid in native Rust."""
-    pts = np.ascontiguousarray(points, dtype=np.float64)
-    if pts.shape[0] == 0 or voxel_size <= 0:
-        return pts
+    """Return deterministically ordered voxel centroids on either backend."""
+    try:
+        pts = np.asarray(points, dtype=np.float64)
+        voxel = float(voxel_size)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Points and voxel size must be numeric") from exc
+    if pts.ndim != 2 or pts.shape[1] != 3:
+        raise ValueError("Points must have shape Nx3")
+    if not np.isfinite(pts).all():
+        raise ValueError("Points must be finite")
+    if not np.isfinite(voxel) or voxel <= 0:
+        raise ValueError("Voxel size must be finite and positive")
+    pts = np.ascontiguousarray(pts)
+    if pts.shape[0] == 0:
+        return pts.copy()
+
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        scaled = np.floor(pts / voxel)
+    i64 = np.iinfo(np.int64)
+    if (not np.isfinite(scaled).all() or np.any(scaled < i64.min) or
+        np.any(scaled >= i64.max)):
+        raise ValueError("Voxel coordinates exceed the supported integer range")
 
     lib = _get_rust_lib()
-    if lib:
+    if lib and getattr(lib, "s2c_rust_voxel_version", lambda: 0)() >= 2:
         out_cap = pts.size
         out_buf = (c_double * out_cap)()
         out_count = c_int(0)
@@ -310,11 +330,16 @@ def voxel_downsample_fast(points: np.ndarray, voxel_size: float) -> np.ndarray:
             res_arr: np.ndarray = np.array(raw.reshape((count, 3)), copy=True)
             return res_arr
 
-    # Python / NumPy hash fallback
-    inv = 1.0 / voxel_size
-    keys = np.floor(pts * inv).astype(np.int64)
-    unique_keys, indices = np.unique(keys, axis=0, return_index=True)
-    fallback_arr: np.ndarray = np.asarray(pts[indices], dtype=np.float64)
+    # Sort keys once, then reduce contiguous groups. This matches the native
+    # centroid and lexicographic ordering without per-point Python objects.
+    keys = scaled.astype(np.int64)
+    order = np.lexsort((keys[:, 2], keys[:, 1], keys[:, 0]))
+    sorted_keys = keys[order]
+    sorted_points = pts[order]
+    starts = np.r_[0, np.flatnonzero(np.any(sorted_keys[1:] != sorted_keys[:-1], axis=1)) + 1]
+    sums = np.add.reduceat(sorted_points, starts, axis=0)
+    counts = np.diff(np.r_[starts, len(pts)])[:, None]
+    fallback_arr: np.ndarray = np.asarray(sums / counts, dtype=np.float64)
     return fallback_arr
 
 

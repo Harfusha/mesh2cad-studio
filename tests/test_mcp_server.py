@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import json
 import os
+import sys
 import pytest
 from conftest import ROOT, PLY
 from scan2cad_recovery.store import Store, ident
@@ -49,7 +50,7 @@ def test_photo_region_projection_is_registered_and_callable_over_mcp_stdio(tmp_p
 
     async def exercise_server():
         params = StdioServerParameters(
-            command=str(ROOT / ".venv" / "Scripts" / "python.exe"),
+            command=sys.executable,
             args=["-m", "scan2cad_recovery.mcp_server", "--data-dir", str(tmp_path / "mcp-data")],
             cwd=ROOT,
         )
@@ -1071,15 +1072,22 @@ def test_mcp_compile_ir_persists_downloadable_candidate(mcp_env):
     assert ms.cad_validate(pid, result["candidate_id"])["status"] == "VALID"
 
 
-def test_mcp_compile_script_persists_candidate(mcp_env):
+def test_mcp_raw_script_execution_is_disabled(mcp_env, monkeypatch):
     pid, _, _ = mcp_env
-    script = """import cadquery as cq
-model = cq.Workplane('XY').box(60.0, 30.0, 10.0).faces('>Z').hole(8.0)
-"""
+    from scan2cad_recovery import cad_worker
+
+    def worker_must_not_run(*args, **kwargs):
+        raise AssertionError("MCP must never execute arbitrary Python source")
+
+    monkeypatch.setattr(cad_worker, "build_from_script", worker_must_not_run)
+    script = "import pathlib; pathlib.Path('mcp-script-ran').write_text('bad')"
     result = ms.cad_compile_script(pid, script)
-    assert result["status"] == "COMPILED"
-    assert Path(result["artifacts"]["model.step"]["path"]).is_file()
-    assert ms.cad_validate(pid, result["candidate_id"])["status"] == "VALID"
+    assert result == {
+        "status": "RAW_SCRIPT_EXECUTION_DISABLED",
+        "project_id": pid,
+        "replacement": "cad_compile_ir",
+    }
+    assert not (mcp_env[2] / "mcp-script-ran").exists()
 
 
 def test_mcp_workflow_and_questions(mcp_env):

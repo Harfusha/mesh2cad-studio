@@ -7,6 +7,7 @@ from pathlib import Path
 
 from scan2cad_recovery import general_reconstruction as reconstruction
 from scan2cad_recovery import gpu_implicit
+from scan2cad_recovery.reconstruction import mesh_conditioning
 pytestmark = pytest.mark.unit
 
 
@@ -22,7 +23,7 @@ def test_dense_mesh_reducer_uses_mesh_decimator_and_rejects_topology_loss(monkey
         calls.append(max_faces)
         return expected.vertices.copy(), expected.faces.copy()
 
-    monkeypatch.setattr(reconstruction, "_simplify_mesh_pymeshlab", simplify)
+    monkeypatch.setattr(mesh_conditioning, "_simplify_mesh_pymeshlab", simplify)
     vertices, faces = reducer(source.vertices, source.faces, max_faces=len(expected.faces))
 
     assert calls == [len(expected.faces)]
@@ -44,7 +45,7 @@ def test_dense_mesh_reducer_fails_closed_if_decimator_breaks_closed_shell(monkey
     def simplify(vertices, faces, max_faces):
         return opened.vertices.copy(), opened.faces.copy()
 
-    monkeypatch.setattr(reconstruction, "_simplify_mesh_pymeshlab", simplify)
+    monkeypatch.setattr(mesh_conditioning, "_simplify_mesh_pymeshlab", simplify)
     try:
         reducer(source.vertices, source.faces, max_faces=len(opened.faces))
     except reconstruction.GeneralReconstructionError as exc:
@@ -69,7 +70,7 @@ def test_dense_mesh_reducer_rejects_erasing_a_small_through_hole(monkeypatch):
     def erase_hole(_vertices, _faces, _max_faces, **_kwargs):
         return filled.vertices.copy(), filled.faces.copy()
 
-    monkeypatch.setattr(reconstruction, "_simplify_mesh_pymeshlab", erase_hole)
+    monkeypatch.setattr(mesh_conditioning, "_simplify_mesh_pymeshlab", erase_hole)
     with pytest.raises(reconstruction.GeneralReconstructionError, match="changed topology"):
         reconstruction.reduce_triangle_mesh(
             source.vertices, source.faces, max_faces=len(filled.faces),
@@ -130,7 +131,7 @@ def test_dense_mesh_reducer_refuses_stride_fallback_when_backend_is_missing(monk
     def unavailable(vertices, faces, max_faces):
         raise ModuleNotFoundError("pymeshlab")
 
-    monkeypatch.setattr(reconstruction, "_simplify_mesh_pymeshlab", unavailable)
+    monkeypatch.setattr(mesh_conditioning, "_simplify_mesh_pymeshlab", unavailable)
     try:
         reducer(source.vertices, source.faces, max_faces=100)
     except reconstruction.GeneralReconstructionError as exc:
@@ -290,11 +291,11 @@ def test_dense_mesh_reducer_preserves_boundary_holes_when_euler_matches(monkeypa
     torus_faces = np.asarray(torus_faces, dtype=np.int64)
     assert len(source_faces) > len(torus_faces)
     monkeypatch.setattr(
-        reconstruction, "_mesh_vertex_feature_weights",
+        mesh_conditioning, "_mesh_vertex_feature_weights",
         lambda mesh: np.zeros(len(mesh.vertices), dtype=np.float64),
     )
     monkeypatch.setattr(
-        reconstruction, "_simplify_mesh_pymeshlab",
+        mesh_conditioning, "_simplify_mesh_pymeshlab",
         lambda vertices, faces, max_faces: (torus_vertices, torus_faces),
     )
 

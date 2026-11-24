@@ -383,4 +383,4 @@ class CadCompileRequest(Strict):
 class CadScriptCompileRequest(Strict):
     expected_revision: int = Field(ge=0)
     script_code: str = Field(min_length=1, max_length=500_000)
-    user_confirmed: bool = True
+    user_confirmed: bool = False

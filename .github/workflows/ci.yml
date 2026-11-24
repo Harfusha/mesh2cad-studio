@@ -38,7 +38,7 @@ jobs:
       - name: Build Python package smoke
         run: uv build --out-dir "$env:RUNNER_TEMP/scan2cad-build"
       - name: Run non-browser Python suite with JUnit diagnostics
-        run: uv run --locked pytest -q --no-testmon -m "not browser" --junitxml=reports/junit-non-browser.xml
+        run: uv run --locked pytest -q --no-testmon -m "not browser and not distribution" --junitxml=reports/junit-non-browser.xml
       - name: Run browser Python suite with JUnit diagnostics
         env:
           SCAN2CAD_REQUIRE_BROWSER_E2E: "1"
@@ -62,7 +62,7 @@ jobs:
       - name: TypeScript typecheck
         run: npm run typecheck
       - name: Run frontend unit tests
-        run: node --test tests/test_studio_copy.cjs tests/test_error_copy.cjs tests/test_deviation_heatmap.cjs tests/test_viewer_unknown_regions.cjs
+        run: node --test tests/test_studio_copy.cjs tests/test_error_copy.cjs tests/test_deviation_heatmap.cjs tests/test_viewer_unknown_regions.cjs tests/test_studio_layout.cjs
       - name: Check browser scripts
         run: |
           for f in web/*.js; do

@@ -872,3 +872,52 @@ model = cq.Workplane('XY').box(40.0, 20.0, 8.0)
     assert "model.step" in data["artifacts"]
     assert "model.py" in data["artifacts"]
 
+
+def test_api_cad_compile_script_requires_explicit_consent_before_worker(tmp_path, monkeypatch):
+    from scan2cad_recovery import api
+
+    token = "consent-test-token-0123456789abcdef"
+    client = TestClient(create_app(tmp_path / "workspace", token=token), base_url="http://127.0.0.1",
+                        headers={"Authorization": f"Bearer {token}"})
+    pid = client.post("/api/v1/projects", json={"name": "Consent test"}).json()["id"]
+    calls = []
+
+    def worker_must_not_start(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError("raw script worker started without explicit user confirmation")
+
+    monkeypatch.setattr(api.subprocess, "run", worker_must_not_start)
+    response = client.post(f"/api/v1/projects/{pid}/cad/compile-script", json={
+        "expected_revision": 0,
+        "script_code": "model = 1",
+    })
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "CAD_CONFIRMATION_REQUIRED"
+    assert calls == []
+
+
+def test_api_cad_compile_script_checks_project_revision_before_worker(tmp_path, monkeypatch):
+    from scan2cad_recovery import api
+
+    token = "revision-test-token-0123456789abcdef"
+    client = TestClient(create_app(tmp_path / "workspace", token=token), base_url="http://127.0.0.1",
+                        headers={"Authorization": f"Bearer {token}"})
+    pid = client.post("/api/v1/projects", json={"name": "Revision test"}).json()["id"]
+    calls = []
+
+    def worker_must_not_start(*args, **kwargs):
+        calls.append((args, kwargs))
+        return subprocess.CompletedProcess(args=args[0], returncode=1, stdout="", stderr="unexpected worker")
+
+    monkeypatch.setattr(api.subprocess, "run", worker_must_not_start)
+    response = client.post(f"/api/v1/projects/{pid}/cad/compile-script", json={
+        "expected_revision": 99,
+        "script_code": "model = 1",
+        "user_confirmed": True,
+    })
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "PROJECT_REVISION_CONFLICT"
+    assert calls == []
+

@@ -1,6 +1,9 @@
 """Atomic same-filesystem publish with no overwrite and bounded reads."""
 from __future__ import annotations
 import os
+import sqlite3
+import threading
+import time
 from pathlib import Path
 import pytest
 from scan2cad_recovery.store import Store,Corrupt,sha,ident
@@ -116,3 +119,35 @@ def test_store_and_create_app_accept_string_path(tmp_path):
     app = create_app(str_path, 'T' * 48)
     assert app is not None
     assert app.state.project_store.root == store.root
+
+
+def test_transaction_waits_for_a_contended_sqlite_writer(tmp_path):
+    store = Store(tmp_path / 'workspace')
+    blocker = sqlite3.connect(store.db, timeout=1)
+    blocker.execute('BEGIN IMMEDIATE')
+    errors = []
+    wait_seconds = []
+    attempting_write = threading.Event()
+
+    def write_after_lock_release():
+        try:
+            started = time.monotonic()
+            attempting_write.set()
+            with store.transaction() as connection:
+                wait_seconds.append(time.monotonic() - started)
+                connection.execute("INSERT INTO projects VALUES('project-test','test',0,'now')")
+        except Exception as exc:
+            errors.append(exc)
+
+    writer = threading.Thread(target=write_after_lock_release)
+    writer.start()
+    assert attempting_write.wait(timeout=2)
+    time.sleep(0.25)
+    time.sleep(6.5)
+    blocker.commit()
+    blocker.close()
+    writer.join(timeout=10)
+
+    assert not writer.is_alive()
+    assert errors == []
+    assert wait_seconds and wait_seconds[0] >= 6.0

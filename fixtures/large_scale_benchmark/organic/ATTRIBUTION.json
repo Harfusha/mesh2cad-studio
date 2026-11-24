@@ -1,0 +1,504 @@
+{
+  "source": "Smithsonian 3D API",
+  "api": "https://3d-api.si.edu/api-docs/",
+  "assets": [
+    {
+      "name": "panulirus_longipes",
+      "archive_sha256": "1ebbefd399c97eb9676bb7c84d829b7322d6e243856aa92c26d12693fcb35d3d",
+      "archive_bytes": 4730488,
+      "source_page": "https://3d.si.edu/object/3d/panulirus-longipes:baa516b6-ecff-480d-b93e-591dd7ce49c2",
+      "license": "CC0 / public-domain media according to Smithsonian item page",
+      "archive_entries": [
+        {
+          "name": "usnm_105728-100k-2048-diffuse.jpg",
+          "bytes": 748113
+        },
+        {
+          "name": "usnm_105728-100k-2048-normals.jpg",
+          "bytes": 1256895
+        },
+        {
+          "name": "usnm_105728-100k-2048-occlusion.jpg",
+          "bytes": 483967
+        },
+        {
+          "name": "usnm_105728-100k-2048.mtl",
+          "bytes": 50
+        },
+        {
+          "name": "usnm_105728-150k.obj",
+          "bytes": 10529639
+        }
+      ],
+      "meshes": [
+        {
+          "path": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-smithsonian-cc0-stage-20261123-r1\\extracted\\panulirus_longipes\\usnm_105728-150k.obj",
+          "vertices": 64379,
+          "faces": 99989,
+          "extents": [
+            0.502041,
+            0.195457,
+            0.5119549999999999
+          ],
+          "watertight": false,
+          "sha256": "058ab137ac35bb82d9760d11614c79f1797728ff1708837a0258641b3bbac21a"
+        }
+      ]
+    },
+    {
+      "name": "stylaster_sanguineus",
+      "archive_sha256": "930ef9638d4b9518e22be166e8ef2ab6fa47fdaf94c8c9ef1927184b6029636b",
+      "archive_bytes": 5285749,
+      "source_page": "https://3d.si.edu/object/3d/stylaster-sanguineus-valenciennes:6e2f027e-f89b-484b-b6c8-4a8df886ba8b",
+      "license": "CC0 / public-domain media according to Smithsonian item page",
+      "archive_entries": [
+        {
+          "name": "usnm_76600-100k-2048-diffuse.jpg",
+          "bytes": 694742
+        },
+        {
+          "name": "usnm_76600-100k-2048-normals.jpg",
+          "bytes": 1607940
+        },
+        {
+          "name": "usnm_76600-100k-2048-occlusion.jpg",
+          "bytes": 600669
+        },
+        {
+          "name": "usnm_76600-100k-2048.mtl",
+          "bytes": 49
+        },
+        {
+          "name": "usnm_76600-150k.obj",
+          "bytes": 10585119
+        }
+      ],
+      "meshes": [
+        {
+          "path": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-smithsonian-cc0-stage-20261123-r1\\extracted\\stylaster_sanguineus\\usnm_76600-150k.obj",
+          "vertices": 69522,
+          "faces": 100000,
+          "extents": [
+            0.094938,
+            0.170248,
+            0.038098
+          ],
+          "watertight": false,
+          "sha256": "210a7d315887ade96ae4d59cebd8a81b262c1eb9331357f00521c0fa2441fdad"
+        }
+      ]
+    },
+    {
+      "name": "mimachlamys_senatoria_crassicostata",
+      "archive_sha256": "516b9a73a9a97fe2487f97cf0171880aaeb4d5eccc72139c1cebd78dbf0b9ea3",
+      "archive_bytes": 6205593,
+      "source_page": "https://3d.si.edu/object/3d/mimachlamys-senatoria-crassicostata:7f894585-c9b3-4be8-8610-caf3563a8516",
+      "license": "CC0 / public-domain media according to Smithsonian item page",
+      "archive_entries": [
+        {
+          "name": "Mimachlamys_senatoria_crassicostata-150k-4096-diffuse.jpg",
+          "bytes": 1158320
+        },
+        {
+          "name": "Mimachlamys_senatoria_crassicostata-150k-4096-normals.jpg",
+          "bytes": 1532138
+        },
+        {
+          "name": "Mimachlamys_senatoria_crassicostata-150k-4096-occlusion.jpg",
+          "bytes": 603932
+        },
+        {
+          "name": "Mimachlamys_senatoria_crassicostata-150k-4096.mtl",
+          "bytes": 74
+        },
+        {
+          "name": "Mimachlamys_senatoria_crassicostata-150k.obj",
+          "bytes": 15384589
+        }
+      ],
+      "meshes": [
+        {
+          "path": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-smithsonian-cc0-stage-20261123-r1\\extracted\\mimachlamys_senatoria_crassicostata\\Mimachlamys_senatoria_crassicostata-150k.obj",
+          "vertices": 81956,
+          "faces": 149999,
+          "extents": [
+            0.102675,
+            0.106366,
+            0.016412000000000003
+          ],
+          "watertight": false,
+          "sha256": "f0993b5140578a317d06a682c8a50a80f202584b23fb940bd0d115dfe8819d8c"
+        }
+      ]
+    },
+    {
+      "name": "limulus_polyphemus",
+      "archive_sha256": "4622fd6a547cc07e95e277e1dce04e4792a39e960bd1ec63096f74fc760e7240",
+      "archive_bytes": 7005273,
+      "source_page": "https://3d.si.edu/object/3d/limulus-polyphemus:cfbeb2ed-a216-4980-8e86-8c02f92cfef6",
+      "license": "CC0 / public-domain media according to Smithsonian item page",
+      "archive_entries": [
+        {
+          "name": "Limulus_polyphemus-150k-4096-diffuse.jpg",
+          "bytes": 1754533
+        },
+        {
+          "name": "Limulus_polyphemus-150k-4096-normals.jpg",
+          "bytes": 1437355
+        },
+        {
+          "name": "Limulus_polyphemus-150k-4096-occlusion.jpg",
+          "bytes": 814933
+        },
+        {
+          "name": "Limulus_polyphemus-150k-4096.mtl",
+          "bytes": 57
+        },
+        {
+          "name": "Limulus_polyphemus-150k.obj",
+          "bytes": 15473284
+        }
+      ],
+      "meshes": [
+        {
+          "path": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-smithsonian-cc0-stage-20261123-r1\\extracted\\limulus_polyphemus\\Limulus_polyphemus-150k.obj",
+          "vertices": 86604,
+          "faces": 150000,
+          "extents": [
+            0.09545000000000001,
+            0.037799,
+            0.15964899999999999
+          ],
+          "watertight": false,
+          "sha256": "c53e4d8fbbdc8e3ed21e7db150368f05ea3633ee5e5a2626d6d5f4e398f0c406"
+        }
+      ]
+    },
+    {
+      "name": "fossil_whale_mpc675",
+      "archive_sha256": "134bc2f13663bfe253035a10d7586e03c5d6adaddc0ec9df65779dd3f35dcdf8",
+      "archive_bytes": 11407432,
+      "source_page": "https://www.si.edu/object/dpo_3d_200020",
+      "license": "CC0 / public-domain media according to Smithsonian item page",
+      "archive_entries": [
+        {
+          "name": "whale-mpc-675-150k-4096-diffuse.jpg",
+          "bytes": 2418463
+        },
+        {
+          "name": "whale-mpc-675-150k-4096-normals.jpg",
+          "bytes": 4099893
+        },
+        {
+          "name": "whale-mpc-675-150k-4096-occlusion.jpg",
+          "bytes": 1359881
+        },
+        {
+          "name": "whale-mpc-675-150k-4096.mtl",
+          "bytes": 57
+        },
+        {
+          "name": "whale-mpc-675-150k.obj",
+          "bytes": 15365038
+        }
+      ],
+      "meshes": [
+        {
+          "path": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-smithsonian-cc0-stage-20261123-r1\\extracted\\fossil_whale_mpc675\\whale-mpc-675-150k.obj",
+          "vertices": 89915,
+          "faces": 149999,
+          "extents": [
+            8977.716,
+            1871.7085000000002,
+            5576.237
+          ],
+          "watertight": false,
+          "sha256": "dafaa1dcb0cdab91a1e390d6e7d896fbd32655cb5931ccc353a2dcc6035494b5"
+        }
+      ]
+    }
+  ],
+  "additional_downloads": [
+    {
+      "name": "panulirus_longipes_watertight_stl_mm.zip",
+      "sha256": "21b037a3987db9cf73ccc6dd0406ad5ea7fa112e780852870cc7780d294496cd",
+      "bytes": 24800631,
+      "mesh_observation": {
+        "faces": 1000000,
+        "extents_source_units": [
+          0.50205,
+          0.19755,
+          0.51203
+        ],
+        "watertight": false
+      },
+      "disposition": "excluded as reference; scale contradicts advertised millimeter conversion and mesh is open"
+    },
+    {
+      "name": "stylaster_sanguineus_watertight_stl_mm.zip",
+      "sha256": "19287062165f8241ef49200cbdfcfa63c658ad49ec3c71e77cf5b8a48810d80b",
+      "bytes": 23410061,
+      "mesh_observation": {
+        "faces": 999970,
+        "extents_mm": [
+          95.2,
+          38.57,
+          170.5
+        ],
+        "watertight": false
+      },
+      "disposition": "not used; despite API quality label, mesh is not watertight"
+    }
+  ],
+  "benchmark_notes": {
+    "scope": "Five Smithsonian organic/fossil photogrammetry or 3D reference meshes paired with generated point-cloud scans; generated scans are not raw sensor captures.",
+    "unit_caveat": "Only Stylaster (meters) and fossil whale (millimeters) have verified item-page unit evidence in the current source notes. Other scale conversions are inferred and must be confirmed before metrology claims. Panulirus scaled extents are about 512 mm while the cited species length is about 300 mm; scale is unresolved.",
+    "geometry_caveat": "All five source surfaces are open/non-watertight. This is intentional input coverage, not a claim that these reference meshes are printable solids.",
+    "scan_caveat": "Synthetic scans use mesh surface sampling, directional field-of-view crops, dropout, Gaussian coordinate noise, and uniform bounding-box outliers; they do not simulate depth-camera occlusion, calibration, texture, or sensor-specific noise.",
+    "license": "Smithsonian item pages identify these media as CC0/public domain. Preserve source-page URLs and hashes when redistributing."
+  },
+  "additional_source_dataset": {
+    "name": "LSU XYZ Cloud Forest Library",
+    "record": "https://zenodo.org/records/15617152",
+    "doi": "10.5281/zenodo.15617152",
+    "license": "CC0 1.0 Public Domain Dedication",
+    "source_archive": "cloud-forest.zip",
+    "source_archive_bytes": 3042166422,
+    "source_archive_md5": "65e4ff397fa0dd1fe1eeb705e888bfb3",
+    "download_method": "HTTPS byte-range extraction from official Zenodo record",
+    "items": [
+      {
+        "bytes": 12185155,
+        "sha256": "ef4ee3dbbd36a6e805bf330cfa1a0ecbed0d62a1092ef18dea7a0dc1bff9174f",
+        "points": 812323,
+        "properties": [
+          "x",
+          "y",
+          "z",
+          "red",
+          "green",
+          "blue"
+        ],
+        "capture_method": "Terrestrial laser scan",
+        "equipment": "Faro Focus",
+        "date": "2023-03-04",
+        "common_name": "Saucer magnolia",
+        "species": "Magnolia soulangeana",
+        "source_page": "https://xyz.cct.lsu.edu/magnolia-soulangeana-01/",
+        "unit": "unknown_not_verified",
+        "ground_truth_reference_available": false,
+        "path": "real_scans/magnolia_soulangeana_tls.ply",
+        "unit_evidence": "not_specified_in_source_PLY",
+        "reference_model_available": false
+      },
+      {
+        "bytes": 6873233,
+        "sha256": "73bb6e4e3d93144ef6aab641460123d8265eb1a09e68b48f1d372021f0a6858b",
+        "points": 458198,
+        "properties": [
+          "x",
+          "y",
+          "z",
+          "red",
+          "green",
+          "blue"
+        ],
+        "capture_method": "Neural Radiance Field reconstruction",
+        "equipment": "Google Pixel 8",
+        "date": "2024-07-22",
+        "common_name": "Autumn fern",
+        "species": "Dryopteris erythrosora",
+        "source_page": "https://xyz.cct.lsu.edu/dryopteris-erythrosora-01/",
+        "unit": "unknown_not_verified",
+        "ground_truth_reference_available": false,
+        "path": "real_scans/dryopteris_erythrosora_neural_reconstruction.ply",
+        "unit_evidence": "not_specified_in_source_PLY",
+        "reference_model_available": false
+      },
+      {
+        "bytes": 6073458,
+        "sha256": "0bbb1771ed9c829519bea0b727d94de8384a222cfd8a005b442654029649c8a7",
+        "points": 224932,
+        "properties": [
+          "x",
+          "y",
+          "z",
+          "nx",
+          "ny",
+          "nz",
+          "red",
+          "green",
+          "blue"
+        ],
+        "capture_method": "Neural Radiance Field reconstruction",
+        "equipment": "Google Pixel 8",
+        "date": "2025-05-30",
+        "common_name": "Bearded iris",
+        "species": "Iris x germanica",
+        "source_page": "https://xyz.cct.lsu.edu/iris-germanica-02/",
+        "unit": "unknown_not_verified",
+        "ground_truth_reference_available": false,
+        "path": "real_scans/iris_germanica_neural_reconstruction.ply",
+        "unit_evidence": "not_specified_in_source_PLY",
+        "reference_model_available": false
+      },
+      {
+        "bytes": 7201887,
+        "sha256": "06ab5ee2576f713be1d3bb93fe52f8998ec5989de040df89e0d6e019dad0f628",
+        "points": 480110,
+        "properties": [
+          "x",
+          "y",
+          "z",
+          "red",
+          "green",
+          "blue"
+        ],
+        "capture_method": "Neural Radiance Field reconstruction",
+        "equipment": "Google Pixel 8",
+        "date": "2024-07-26",
+        "common_name": "Japanese maple",
+        "species": "Acer palmatum",
+        "source_page": "https://xyz.cct.lsu.edu/acer-palmatum-01/",
+        "unit": "unknown_not_verified",
+        "ground_truth_reference_available": false,
+        "path": "real_scans/acer_palmatum_neural_reconstruction.ply",
+        "unit_evidence": "not_specified_in_source_PLY",
+        "reference_model_available": false
+      },
+      {
+        "bytes": 4440683,
+        "sha256": "7e85e3888112b0c92cb13f281ef7d8cbd1a87623a12202f073e7b0dfa7aff9d8",
+        "points": 296028,
+        "properties": [
+          "x",
+          "y",
+          "z",
+          "red",
+          "green",
+          "blue"
+        ],
+        "capture_method": "Neural Radiance Field reconstruction",
+        "equipment": "Google Pixel 8",
+        "date": "2024-07-26",
+        "common_name": "Desert rose",
+        "species": "Adenium obesum",
+        "source_page": "https://xyz.cct.lsu.edu/adenium-obesum-01/",
+        "unit": "unknown_not_verified",
+        "ground_truth_reference_available": false,
+        "path": "real_scans/adenium_obesum_neural_reconstruction.ply",
+        "unit_evidence": "not_specified_in_source_PLY",
+        "reference_model_available": false
+      },
+      {
+        "bytes": 13399746,
+        "sha256": "86a50fc680127d8df167d6f5091dc97b230aa405a4a0812b676bac6e05cf4956",
+        "points": 496276,
+        "properties": [
+          "x",
+          "y",
+          "z",
+          "nx",
+          "ny",
+          "nz",
+          "red",
+          "green",
+          "blue"
+        ],
+        "capture_method": "Neural Radiance Field reconstruction",
+        "equipment": "Google Pixel 8",
+        "date": "2025-04-20",
+        "common_name": "Blanketflower",
+        "species": "Gaillardia aristata",
+        "source_page": "https://xyz.cct.lsu.edu/gaillardia-aristata-01/",
+        "unit": "unknown_not_verified",
+        "ground_truth_reference_available": false,
+        "path": "real_scans/gaillardia_aristata_neural_reconstruction.ply",
+        "unit_evidence": "not_specified_in_source_PLY",
+        "reference_model_available": false
+      },
+      {
+        "bytes": 16563120,
+        "sha256": "4d0a9303cb4d203656843aa92ac533ae5013c466b80d4da62d5d76e0585c8460",
+        "points": 613438,
+        "properties": [
+          "x",
+          "y",
+          "z",
+          "nx",
+          "ny",
+          "nz",
+          "red",
+          "green",
+          "blue"
+        ],
+        "capture_method": "Neural Radiance Field reconstruction",
+        "equipment": "Google Pixel 8",
+        "date": "2025-04-20",
+        "common_name": "Walking iris",
+        "species": "Neomarica caerulea",
+        "source_page": "https://xyz.cct.lsu.edu/neomarica-caerulea-01/",
+        "unit": "unknown_not_verified",
+        "ground_truth_reference_available": false,
+        "path": "real_scans/neomarica_caerulea_neural_reconstruction.ply",
+        "unit_evidence": "not_specified_in_source_PLY",
+        "reference_model_available": false
+      },
+      {
+        "bytes": 7339947,
+        "sha256": "d300b1aa47d2e1a700adfc85804e2c98188fae664c66373942ad87d095ef21d1",
+        "points": 489314,
+        "properties": [
+          "x",
+          "y",
+          "z",
+          "red",
+          "green",
+          "blue"
+        ],
+        "capture_method": "Neural Radiance Field reconstruction",
+        "equipment": "Google Pixel 8",
+        "date": "2024-12-31",
+        "common_name": "Christmas cactus",
+        "species": "Schlumbergera bridgesii",
+        "source_page": "https://xyz.cct.lsu.edu/schlumbergera-bridgesil-02/",
+        "unit": "unknown_not_verified",
+        "ground_truth_reference_available": false,
+        "path": "real_scans/schlumbergera_bridgesii_neural_reconstruction.ply",
+        "unit_evidence": "not_specified_in_source_PLY",
+        "reference_model_available": false
+      },
+      {
+        "bytes": 206966373,
+        "sha256": "b44f365bbba63d4e71169d38eedb76f48d7bcd9ff431923553fdde11b03b5786",
+        "points": 5306820,
+        "properties": [
+          "x",
+          "y",
+          "z",
+          "red",
+          "green",
+          "blue",
+          "nx",
+          "ny",
+          "nz",
+          "scalar_Nx",
+          "scalar_Ny",
+          "scalar_Nz"
+        ],
+        "capture_method": "Neural Radiance Field reconstruction",
+        "equipment": "DJI Phantom 4",
+        "date": "2024-11-02",
+        "common_name": "American sycamore",
+        "species": "Platanus occidentalis",
+        "source_page": "https://xyz.cct.lsu.edu/platanus-occidentalis-01/",
+        "unit": "unknown_not_verified",
+        "ground_truth_reference_available": false,
+        "path": "real_scans/platanus_occidentalis_large_stress.ply",
+        "unit_evidence": "not_specified_in_source_PLY",
+        "reference_model_available": false
+      }
+    ],
+    "caveat": "Genuine specimen point clouds. Most are NeRF-derived from real mobile-image captures; Magnolia is terrestrial laser scan. No matched ground-truth CAD/reference mesh supplied. Coordinate units are not encoded in the PLY headers and remain unverified."
+  }
+}

@@ -1,6 +1,6 @@
 """Token-protected loopback FastAPI review workflow and orchestrator conforming to Master Spec v10.0."""
 from __future__ import annotations
-import asyncio,hashlib,hmac,json,os,secrets,shutil,subprocess,sys,tempfile,time,threading
+import asyncio,hashlib,hmac,json,os,shutil,subprocess,sys,tempfile,time,threading
 import numpy as np
 from contextvars import ContextVar
 from contextlib import asynccontextmanager,nullcontext
@@ -10,34 +10,36 @@ from .runtime_identity import runtime_identity
 from .studio_security import STUDIO_CSP
 _API_RUNTIME_IDENTITY = runtime_identity(Path(__file__))
 from fastapi import FastAPI,HTTPException,Request,Depends,Query,WebSocket,WebSocketDisconnect
-from fastapi.responses import Response,JSONResponse,FileResponse,StreamingResponse
+from fastapi.responses import Response,JSONResponse,FileResponse
 from starlette.background import BackgroundTask
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
-from .contracts import ProjectCreate,Calibrate,SharedScaleCalibration,Analyze,ApprovedPlate,ApprovedSleeve,ApprovedBracket,ApprovedGeneralArbitrary,SmartGpuReconstructRequest,RebuildPlate,PLATE_PARAMETER_NAMES,SLEEVE_PARAMETER_NAMES,BRACKET_PARAMETER_NAMES,GENERAL_PARAMETER_NAMES,validate_sleeve_dimensions,validate_bracket_dimensions,MultiCalibrate,BackupExport,ConfirmFrame,ConfirmCandidate,AiInterpretRequest,AiHypothesesRequest,AiRepairRequest,AiCopilotRequest,WorkflowCreateRequest,QuestionResolveRequest,ConstraintCreateRequest,ConstraintSolveRequest,CadCompileRequest,CadScriptCompileRequest
-from .geometry import plate_proposal,GeometryError
+from .package_resources import resolve_studio_web_root
+from .routes.context import ApiContext
+from .routes.projects import create_project_router
+from .routes.photos import create_photo_router
+from .routes.scans import create_scan_router
+from .routes.system import create_system_router
+from .routes.ai import create_ai_router
+from .routes.events import create_events_router
+from .routes.workflows import create_workflow_router
+from .contracts import Calibrate,SharedScaleCalibration,Analyze,ApprovedPlate,ApprovedSleeve,ApprovedBracket,ApprovedGeneralArbitrary,SmartGpuReconstructRequest,RebuildPlate,PLATE_PARAMETER_NAMES,SLEEVE_PARAMETER_NAMES,BRACKET_PARAMETER_NAMES,GENERAL_PARAMETER_NAMES,validate_sleeve_dimensions,validate_bracket_dimensions,MultiCalibrate,BackupExport,ConfirmCandidate,AiInterpretRequest,AiHypothesesRequest,AiRepairRequest,AiCopilotRequest,QuestionResolveRequest,ConstraintCreateRequest,ConstraintSolveRequest,CadCompileRequest,CadScriptCompileRequest
+from .geometry import GeometryError
 from .calibration import multi_reference_scale,ReferenceConflict
-from .importers import file_sha256,load_scan,ScanError,MAX_BYTES,sampling_provenance,scan_intake_metadata
+from .importers import file_sha256,load_scan,ScanError
 from .reference_photos import ReferencePhotoError, inspect_reference_photo
-from .candidate_comparison import annotate_candidate_geometry
-from .store import Store,Conflict,Corrupt,utc,sha,ident
+from .store import Store,Conflict,Corrupt,utc,ident
 from .services.project_service import ProjectService
-from .scale_metadata import detect_declared_units_file, reference_is_estimated
+from .scale_metadata import reference_is_estimated
 from .scale_transfer import SCAN_KINDS, confirmed_scan_scale_source
-from .frame_registration import rigid_matrix,registered_document,transform_points,RegistrationError,propose_automatic_frame
-from .orchestrator import WorkflowContext, choose_next_action, WorkflowInstance, ALLOWED_TRANSITIONS
+from .frame_registration import registered_document
 from .constraint_engine import Constraint, ConstraintSolver, ConstraintConflictError
-from .cad_compiler import CadCompiler, CompilerError
-from .multiscan_workflow import (
-    propose_multiscan, multiscan_status, multiscan_preview, multiscan_adjust, confirm_multiscan,
-)
 from .general_reconstruction import HAS_OCP as CAD_RECONSTRUCTION_AVAILABLE
 from .result_quality import (
     build_reconstruction_assessment_from_validation,
     source_validation_summary,
 )
 from .worker_environment import sanitized_worker_environment
-from .upload_guard import UploadRejected, validate_scan_media_type, validate_scan_signature
 from .gpu_runtime import cuda_is_usable
 
 SMART_RECONSTRUCTION_AVAILABLE = False
@@ -114,6 +116,12 @@ def _parse_terminal_resize_message(message: str) -> tuple[bool, tuple[int, int] 
 def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = False) -> FastAPI:
     if len(token)<32:raise ValueError('SESSION_TOKEN_TOO_SHORT')
     data_dir = Path(data_dir)
+    studio_web_root = resolve_studio_web_root(
+        ROOT,
+        Path(__file__).resolve().parent,
+        Path(sys.prefix),
+        Path(sys._MEIPASS) if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS") else None,
+    )
     store=Store(data_dir)
     project_service=ProjectService(store)
     app=FastAPI(title='Scan2CAD Studio API',version='0.6.0',lifespan=_api_lifespan)
@@ -157,6 +165,22 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
     from .quest_live import register_quest_live_routes
     register_quest_live_routes(app, store, token)
 
+    api_context = ApiContext(
+        store=store,
+        project_service=project_service,
+        auth=auth,
+        reconstruction_threads=reconstruction_threads,
+        runtime_identity=_API_RUNTIME_IDENTITY,
+        cad_reconstruction_available=CAD_RECONSTRUCTION_AVAILABLE,
+        smart_reconstruction_available=SMART_RECONSTRUCTION_AVAILABLE,
+        smart_gpu_reconstruction_available=SMART_GPU_RECONSTRUCTION_AVAILABLE,
+    )
+    app.include_router(create_system_router(api_context))
+    app.include_router(create_ai_router(api_context))
+    app.include_router(create_events_router(api_context))
+    app.include_router(create_workflow_router(api_context))
+    app.include_router(create_project_router(api_context))
+
     @app.exception_handler(RequestValidationError)
     async def request_invalid(_,exc):
         # Never echo arbitrary raw payload values: NaN/Inf cannot be encoded
@@ -185,441 +209,24 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
     @app.exception_handler(KeyError)
     async def not_found(_,exc):return JSONResponse(status_code=404,content={'error':{'code':str(exc).strip(chr(39))}})
 
-    @app.get('/health')
-    def health():return {'status':'ok'}
-    @app.get('/api/v1/manifest',dependencies=[Depends(auth)])
-    @app.get('/manifest')
-    def manifest_endpoint():
-        from .release_manifest import get_release_manifest
-        return get_release_manifest()
-    @app.get('/api/v1/about',dependencies=[Depends(auth)])
-    @app.get('/about')
-    def about_endpoint():
-        from .release_manifest import get_release_manifest, format_about_summary
-        m = get_release_manifest()
-        return {'manifest': m, 'summary': format_about_summary(m)}
-    @app.get('/api/v1/version',dependencies=[Depends(auth)])
-    @app.get('/version')
-    def version():
-        from .release_manifest import get_release_manifest
-        m = get_release_manifest()
-        return {
-            'name':'scan2cad-recovery',
-            'product_name':m['product_name'],
-            'product_version':m['product_version'],
-            'engine_version':m['engine_version'],
-            'version':m['engine_version'],
-            'schema_version':m['schema_version'],
-            'build_sha':m['build_sha'],
-            'channel':m['channel'],
-            'product_status':m['product_status'],
-            'metrology_status':m['metrology_status'],
-            'release_manifest':m,
-            'runtime':_API_RUNTIME_IDENTITY,
-            'capabilities':{'multiscan_registration':True,'cad_reconstruction':CAD_RECONSTRUCTION_AVAILABLE,
-                            'smart_reconstruction':SMART_RECONSTRUCTION_AVAILABLE,
-                            'smart_gpu_reconstruction':SMART_GPU_RECONSTRUCTION_AVAILABLE}
-        }
-    @app.get('/api/v1/projects',dependencies=[Depends(auth)])
-    def list_projects():
-        return project_service.list_projects()
-    @app.post('/api/v1/projects',status_code=201,dependencies=[Depends(auth)])
-    def create_project(body:ProjectCreate):
-        if not body.name.strip():
-            raise HTTPException(422,detail={'code':'EMPTY_PROJECT_NAME'})
-        return project_service.create_project(body.name)
-    @app.get('/api/v1/projects/{pid}',dependencies=[Depends(auth)])
-    def project(pid:str):
-        return project_service.get_project(pid)
+    app.include_router(create_scan_router(api_context))
+    app.include_router(create_photo_router(api_context))
 
-    @app.post('/api/v1/projects/{pid}/frame/register',status_code=201,dependencies=[Depends(auth)])
-    def register_frame(pid:str,body:ConfirmFrame):
-        """Review-only human confirmation of SCAN_CALIBRATED -> PART_LOCAL.
 
-        A frame is immutable per imported asset and has no side effects on RAW.
-        Reimport the source if you need a changed registration.
-        """
-        if body.user_confirmed is not True:
-            raise Conflict('FRAME_USER_CONFIRMATION_REQUIRED')
-        try: matrix=rigid_matrix(body.rotation_deg,body.translation_mm)
-        except RegistrationError as exc:
-            raise HTTPException(422,detail={'code':str(exc)}) from exc
-        with store.transaction() as c:
-            store.check(c,pid,body.expected_revision)
-            asset=store.row(c,'assets',body.asset_id,pid)
-            cal=c.execute('SELECT * FROM calibrations WHERE asset_id=? AND project_id=?',(body.asset_id,pid)).fetchone()
-            if cal is None:raise Conflict('CALIBRATION_REQUIRED')
-            # Confirmation must never bind a frame to a modified RAW asset.
-            store.read_checked(pid,asset['relative_path'],asset['sha256'])
-            if c.execute('SELECT 1 FROM registrations WHERE asset_id=?',(body.asset_id,)).fetchone():
-                raise Conflict('FRAME_IMMUTABLE_REIMPORT_REQUIRED')
-            rid=ident('reg')
-            doc={'registration_id':rid,'source_asset_id':body.asset_id,
-                 'source_sha256':asset['sha256'],'source_frame_id':'SCAN_CALIBRATED',
-                 'target_frame_id':'PART_LOCAL','scale_mm_per_source_unit':float(cal['scale']),
-                 'method':'USER_SPECIFIED_XYZ_EULER_V1','rotation_deg':list(body.rotation_deg),
-                 'translation_mm':list(body.translation_mm),'matrix':matrix,
-                 'reference_id':body.reference_id,'status':'USER_CONFIRMED',
-                 'revision':body.expected_revision+1,'source':'USER_DEFINED',
-                 'uncertainty':{'status':'UNKNOWN','reason':'NO_INDEPENDENT_REGISTRATION'},
-                 'warnings':['NOT_INDEPENDENTLY_REGISTERED','NO_OBSERVABILITY_MAP']}
-            content=(json.dumps(doc,sort_keys=True,allow_nan=False)+'\n').encode('utf-8')
-            rel=f'registrations/{rid}.json'
-            digest=store.publish(pid,rel,content)
-            try:
-                c.execute('INSERT INTO registrations(asset_id,id,project_id,relative_path,sha256,source_sha256,scale,reference_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
-                          (body.asset_id,rid,pid,rel,digest,asset['sha256'],float(cal['scale']),body.reference_id,utc()))
-                revision=store.bump(c,pid,body.expected_revision)
-                store.event(c,pid,'PART_LOCAL_FRAME_USER_CONFIRMED',{'registration_id':rid,'asset_id':body.asset_id,
-                            'sha256':digest,'reference_id':body.reference_id,'revision':revision})
-            except BaseException:
-                store.path(pid,rel).unlink(missing_ok=True)
-                raise
-        return {**doc,'sha256':digest,'revision':revision}
 
-    @app.get('/api/v1/projects/{pid}/frame/{asset_id}',dependencies=[Depends(auth)])
-    def registration_detail(pid:str,asset_id:str):
-        with store.connect() as c:
-            asset=store.row(c,'assets',asset_id,pid)
-            cal=c.execute('SELECT scale FROM calibrations WHERE asset_id=? AND project_id=?',(asset_id,pid)).fetchone()
-            if cal is None:raise Conflict('CALIBRATION_REQUIRED')
-            doc,digest=registered_document(store,c,pid,asset_id,asset['sha256'],float(cal['scale']))
-        return {'status':'NOT_REGISTERED','asset_id':asset_id} if doc is None else {**doc,'sha256':digest}
 
-    @app.post('/api/v1/projects/{pid}/frame/{asset_id}/propose',dependencies=[Depends(auth)])
-    def propose_frame(pid:str,asset_id:str):
-        with store.connect() as c:
-            asset=store.row(c,'assets',asset_id,pid)
-            cal=c.execute('SELECT scale FROM calibrations WHERE asset_id=? AND project_id=?',(asset_id,pid)).fetchone()
-            if cal is None:raise Conflict('CALIBRATION_REQUIRED')
-            asset_path=store.path(pid,asset['relative_path'])
-            scale=float(cal['scale'])
-            kind=asset['kind']
-        pts=load_scan(asset_path,kind)
-        proposal=propose_automatic_frame(pts*scale)
-        return {'asset_id':asset_id,'scale':scale,**proposal}
 
-    @app.get('/api/v1/projects/{pid}/assets',dependencies=[Depends(auth)])
-    def list_assets(pid:str):
-        with store.connect() as c:
-            store.project(c,pid)
-            return [{'asset_id':r['id'],'original_name':r['original_name'],
-                     'sha256':r['sha256'],'kind':r['kind'],
-                     'calibrated':r['calibrated'] is not None,
-                     'scale_mm_per_source_unit':float(r['scale']) if r['calibrated'] is not None else None,
-                     'scale_reference_id':r['reference_id'],
-                     'source_kind':'DERIVED_CAD' if r['reference_id']=='CAD_EXPORT_MM' else 'SCAN'} for r in
-                 c.execute('SELECT a.*,cal.asset_id AS calibrated,cal.scale,cal.reference_id FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at,a.id',(pid,))]
 
-    @app.post('/api/v1/projects/{pid}/multiscan/propose',dependencies=[Depends(auth)])
-    def multiscan_propose(pid:str,body:dict):
-        try:
-            return propose_multiscan(store,pid,int(body.get('expected_revision',-1)),body.get('asset_ids',[]))
-        except ValueError as exc:
-            raise HTTPException(status_code=422,detail={'code':str(exc)}) from exc
 
-    @app.get('/api/v1/projects/{pid}/multiscan',dependencies=[Depends(auth)])
-    def list_confirmed_multiscan(pid:str):
-        with store.connect() as c:
-            store.project(c,pid)
-            rows=c.execute("SELECT id,payload FROM workflows WHERE project_id=? AND type='MULTISCAN_REGISTRATION' AND status='CONFIRMED' ORDER BY updated_at DESC,id",(pid,)).fetchall()
-        registrations=[]
-        for row in rows:
-            try:payload=json.loads(row['payload'])
-            except (TypeError,ValueError):continue
-            asset_ids=payload.get('source_asset_ids',[])
-            if not isinstance(asset_ids,list) or len(asset_ids)<2 or not all(isinstance(item,str) and item for item in asset_ids):continue
-            registrations.append({'workflow_id':row['id'],'status':'CONFIRMED','source_asset_ids':asset_ids})
-        return {'registrations':registrations}
 
-    @app.get('/api/v1/projects/{pid}/multiscan/{workflow_id}',dependencies=[Depends(auth)])
-    def multiscan_get(pid:str,workflow_id:str):
-        return multiscan_status(store,pid,workflow_id)
 
-    @app.get('/api/v1/projects/{pid}/multiscan/{workflow_id}/preview',dependencies=[Depends(auth)])
-    def multiscan_preview_get(pid:str,workflow_id:str,mode:str=Query('current')):
-        try:
-            return multiscan_preview(store,pid,workflow_id,mode=mode)
-        except ValueError as exc:
-            raise HTTPException(status_code=409,detail={'code':str(exc)}) from exc
-
-    @app.post('/api/v1/projects/{pid}/multiscan/{workflow_id}/adjust',dependencies=[Depends(auth)])
-    def multiscan_adjust_post(pid:str,workflow_id:str,body:dict):
-        result=multiscan_adjust(store,pid,workflow_id,int(body.get('expected_revision',-1)),
-                                body.get('asset_id'),body.get('rotation_delta_deg'),
-                                body.get('translation_delta'),
-                                reset_to_proposal=body.get('reset_to_proposal',False))
-        if result.get('preview'):
-            result['preview_url']=f"/api/v1/projects/{pid}/multiscan/{workflow_id}/preview"
-        return result
-
-    @app.post('/api/v1/projects/{pid}/multiscan/{workflow_id}/confirm',dependencies=[Depends(auth)])
-    def multiscan_confirm(pid:str,workflow_id:str,body:dict):
-        result=confirm_multiscan(store,pid,workflow_id,int(body.get('expected_revision',-1)),
-                                 body.get('confirmed') is True)
-        if result.get('derived_asset_id'):
-            result['preview_url']=f"/api/v1/projects/{pid}/assets/{result['derived_asset_id']}/preview?max_points=5000"
-        return result
 
     @app.post('/api/v1/projects/{pid}/cad/candidates/{candidate_id}/derived-source',dependencies=[Depends(auth)])
     def derive_candidate_source(pid:str,candidate_id:str,body:dict):
-        from .mcp_server import _cad_candidate_to_scan_impl
-        return _cad_candidate_to_scan_impl(store,pid,candidate_id,body.get('expected_revision',-1))
+        from .services.candidate_source_service import candidate_to_scan
+        return candidate_to_scan(store,pid,candidate_id,body.get('expected_revision',-1))
 
-    @app.get('/api/v1/projects/{pid}/proposals',dependencies=[Depends(auth)])
-    def list_proposals(pid:str,asset_id:str):
-        with store.connect() as c:
-            store.project(c,pid)
-            store.row(c,'assets',asset_id,pid)
-            proposals=c.execute('SELECT * FROM proposals WHERE project_id=? AND asset_id=? ORDER BY created_at,id DESC LIMIT 15',(pid,asset_id)).fetchall()
-            return [{**json.loads(store.read_checked(pid,p['relative_path'],p['sha256'])),
-                     'sha256':p['sha256']} for p in proposals]
 
-    @app.get('/api/v1/projects/{pid}/cad/candidates',dependencies=[Depends(auth)])
-    def list_candidates(pid:str):
-        with store.connect() as c:
-            store.project(c,pid)
-            rows=c.execute("SELECT * FROM artifacts WHERE project_id=? AND candidate_id LIKE 'cad-%' ORDER BY created_at,id",(pid,)).fetchall()
-            items={}
-            for r in rows:
-                cand=items.setdefault(r['candidate_id'],{
-                    'candidate_id':r['candidate_id'],'created_at':r['created_at'],'artifacts':{}})
-                cand['artifacts'][r['kind']]={'id':r['id'],'sha256':r['sha256'],
-                    'url':f'/api/v1/projects/{pid}/artifacts/{r["id"]}'}
-            return annotate_candidate_geometry(list(items.values()))
-
-    @app.post('/api/v1/projects/{pid}/upload',status_code=201,dependencies=[Depends(auth)])
-    async def upload(pid:str,request:Request,expected_revision:int=Query(ge=0),filename:str='scan.ply'):
-        import re
-        if not re.fullmatch(r'[\w. -]{1,100}',filename) or filename in ('.','..'):
-            raise HTTPException(422,detail={'code':'UNSAFE_FILENAME'})
-        kind=filename.rsplit('.',1)[-1].lower()
-        if kind not in ('ply','obj','stl'):raise HTTPException(422,detail={'code':'UNSUPPORTED_SCAN_TYPE'})
-        try:
-            validate_scan_media_type(kind,request.headers.get('content-type'),
-                                     content_encoding=request.headers.get('content-encoding'))
-        except UploadRejected as exc:
-            raise HTTPException(415,detail={'code':str(exc)}) from exc
-        content_length=request.headers.get('content-length')
-        if content_length is not None:
-            try:
-                declared_length=int(content_length,10)
-            except ValueError as exc:
-                raise HTTPException(400,detail={'code':'INVALID_CONTENT_LENGTH'}) from exc
-            if declared_length<0:
-                raise HTTPException(400,detail={'code':'INVALID_CONTENT_LENGTH'})
-            if declared_length>MAX_BYTES:
-                raise HTTPException(413,detail={'code':'FILE_SIZE_LIMIT'})
-        with tempfile.TemporaryDirectory(prefix='scan2cad-import-') as tmp:
-            tmp_path=Path(tmp)/('input.'+kind)
-            size=0
-            with tmp_path.open('wb') as output:
-                async for chunk in request.stream():
-                    size+=len(chunk)
-                    if size>MAX_BYTES:raise HTTPException(413,detail={'code':'FILE_SIZE_LIMIT'})
-                    output.write(chunk)
-            if not size:raise HTTPException(422,detail={'code':'EMPTY_SCAN'})
-            # Validate before publication without ever accepting a user-chosen path.
-            try:
-                validate_scan_signature(tmp_path,kind,max_bytes=MAX_BYTES)
-            except UploadRejected as exc:
-                raise HTTPException(422,detail={'code':str(exc)}) from exc
-            pts=load_scan(tmp_path,kind)
-            unit_metadata=detect_declared_units_file(tmp_path,kind)
-            intake_metadata=scan_intake_metadata(tmp_path,kind,point_count=len(pts),unit_metadata=unit_metadata)
-            asset_id=ident('asset');relative=f'raw/{asset_id}.{kind}'
-            with store.transaction() as c:
-                store.check(c,pid,expected_revision)
-                digest=store.publish(pid,relative,tmp_path)
-                try:
-                    c.execute('INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)',
-                              (asset_id,pid,kind,relative,digest,filename,utc()))
-                    if unit_metadata:
-                        reference=f"{unit_metadata['source']}: {unit_metadata['declaration']}"
-                        evidence={'status':'FILE_METADATA','method':'EXPLICIT_HEADER_UNITS',
-                                  'scale_mm_per_source_unit':unit_metadata['scale_mm_per_source_unit'],
-                                  'source_coordinate_unit':unit_metadata['unit'],
-                                  'calibration_reference':reference,'metadata_source':unit_metadata['source'],
-                                  'uncertainty':{'status':'UNKNOWN'},
-                                  'warnings':['FILE_UNIT_DECLARATION_NOT_INDEPENDENTLY_MEASURED']}
-                        c.execute('INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)',
-                            (asset_id,pid,unit_metadata['scale_mm_per_source_unit'],reference,utc(),
-                             json.dumps(evidence,sort_keys=True,allow_nan=False)))
-                    revision=store.bump(c,pid,expected_revision)
-                    store.event(c,pid,'SCAN_IMPORTED',{'asset_id':asset_id,'sha256':digest,'point_count':len(pts),
-                        'intake_metadata':intake_metadata})
-                    if unit_metadata:
-                        store.event(c,pid,'SCALE_FROM_FILE_METADATA',{'asset_id':asset_id,'unit':unit_metadata['unit']})
-                except BaseException:
-                    store.path(pid,relative).unlink(missing_ok=True);raise
-        return {'asset_id':asset_id,'original_name':filename,'sha256':digest,'point_count':len(pts),'revision':revision,
-                'unit_metadata':unit_metadata,'intake_metadata':intake_metadata,'calibrated':bool(unit_metadata),
-                'scale_mm_per_source_unit':unit_metadata['scale_mm_per_source_unit'] if unit_metadata else None}
-
-    @app.post('/api/v1/projects/{pid}/reference-photos',status_code=201,dependencies=[Depends(auth)])
-    async def add_reference_photo(pid:str,request:Request,expected_revision:int=Query(ge=0),filename:str='reference.jpg'):
-        import re
-        if not re.fullmatch(r'[\w. -]{1,120}',filename) or filename in ('.','..'):
-            raise HTTPException(422,detail={'code':'UNSAFE_FILENAME'})
-        if Path(filename).suffix.lower() not in ('.jpg','.jpeg','.png','.webp'):
-            raise HTTPException(422,detail={'code':'UNSUPPORTED_PHOTO_TYPE'})
-        with tempfile.TemporaryDirectory(prefix='scan2cad-reference-photo-') as tmp:
-            source=Path(tmp)/Path(filename).name
-            size=0
-            with source.open('wb') as output:
-                async for chunk in request.stream():
-                    size+=len(chunk)
-                    if size>10*1024*1024:
-                        raise HTTPException(413,detail={'code':'PHOTO_SIZE_LIMIT'})
-                    output.write(chunk)
-            try:
-                metadata=inspect_reference_photo(source)
-            except ReferencePhotoError as exc:
-                raise HTTPException(422,detail={'code':str(exc)}) from exc
-            digest=file_sha256(source).hex()
-            with store.connect() as c:
-                project=store.project(c,pid)
-                existing=c.execute('SELECT id FROM reference_photos WHERE project_id=? AND sha256=?',(pid,digest)).fetchone()
-            if existing:
-                return {'photo_id':existing['id'],'revision':project['revision'],'already_attached':True,'scale_calibrated':False}
-            photo_id=ident('photo');extension=source.suffix.lower().lstrip('.')
-            relative=f'reference_photos/{photo_id}.{extension}'
-            with store.transaction() as c:
-                store.check(c,pid,expected_revision)
-                digest=store.publish(pid,relative,source)
-                try:
-                    c.execute('INSERT INTO reference_photos(id,project_id,relative_path,sha256,original_name,media_type,width,height,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
-                        (photo_id,pid,relative,digest,metadata['original_name'],metadata['media_type'],metadata['width'],metadata['height'],utc()))
-                    revision=store.bump(c,pid,expected_revision)
-                    store.event(c,pid,'REFERENCE_PHOTO_ADDED',{'photo_id':photo_id,'media_type':metadata['media_type'],
-                        'width':metadata['width'],'height':metadata['height']})
-                except BaseException:
-                    store.path(pid,relative).unlink(missing_ok=True);raise
-        return {'photo_id':photo_id,'original_name':metadata['original_name'],'media_type':metadata['media_type'],
-                'width':metadata['width'],'height':metadata['height'],'revision':revision,'scale_calibrated':False}
-
-    @app.get('/api/v1/projects/{pid}/reference-photos',dependencies=[Depends(auth)])
-    def list_reference_photos(pid:str):
-        with store.connect() as c:
-            store.project(c,pid)
-            rows=c.execute('SELECT id,original_name,media_type,width,height,created_at FROM reference_photos WHERE project_id=? ORDER BY created_at,id',(pid,)).fetchall()
-        return {'reference_photo_count':len(rows),'photos':[{'photo_id':r['id'],'original_name':r['original_name'],
-            'media_type':r['media_type'],'width':r['width'],'height':r['height'],'created_at':r['created_at'],
-            'url':f'/api/v1/projects/{pid}/reference-photos/{r["id"]}'} for r in rows]}
-
-    @app.get('/api/v1/projects/{pid}/reference-photos/{photo_id}',dependencies=[Depends(auth)])
-    def get_reference_photo(pid:str,photo_id:str):
-        with store.connect() as c:
-            row=c.execute('SELECT * FROM reference_photos WHERE project_id=? AND id=?',(pid,photo_id)).fetchone()
-            if row is None:raise HTTPException(404,detail={'code':'REFERENCE_PHOTO_NOT_FOUND'})
-            item=dict(row)
-        raw=store.read_checked(pid,item['relative_path'],item['sha256'])
-        return Response(content=raw,media_type=item['media_type'],headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
-
-    @app.get('/api/v1/projects/{pid}/reference-photos/{photo_id}/annotations',dependencies=[Depends(auth)])
-    def list_reference_photo_annotations(pid:str,photo_id:str):
-        from .photo_annotations import list_photo_annotations
-        try:
-            annotations=list_photo_annotations(store,pid,photo_id)
-        except KeyError as exc:
-            raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
-        return {'photo_id':photo_id,'annotations':annotations,
-                'projection_status':'NOT_REGISTERED','geometry_changed':False}
-
-    @app.post('/api/v1/projects/{pid}/reference-photos/{photo_id}/annotations',status_code=201,dependencies=[Depends(auth)])
-    def add_reference_photo_annotation(pid:str,photo_id:str,body:dict):
-        from .photo_annotations import create_photo_annotation
-        required={'expected_revision','region_type','polygon'}
-        if not required.issubset(body):
-            raise HTTPException(422,detail={'code':'PHOTO_ANNOTATION_FIELDS_REQUIRED'})
-        try:
-            return create_photo_annotation(
-                store,pid,photo_id,body['expected_revision'],body['region_type'],body['polygon'],body.get('note',''),
-                scan_correspondences=body.get('scan_correspondences'),asset_id=body.get('asset_id')
-            )
-        except Conflict:
-            raise
-        except KeyError as exc:
-            raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
-        except ValueError as exc:
-            raise HTTPException(422,detail={'code':str(exc)}) from exc
-
-    @app.post('/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose',dependencies=[Depends(auth)])
-    def estimate_reference_photo_camera_pose(pid:str,photo_id:str,body:dict):
-        from .photo_pose_review import estimate_photo_pose_for_review
-        if 'expected_revision' not in body:
-            raise HTTPException(422,detail={'code':'PROJECT_REVISION_REQUIRED'})
-        try:
-            return estimate_photo_pose_for_review(
-                store,pid,photo_id,expected_revision=body['expected_revision'],
-                asset_id=body.get('asset_id'),
-                registration_workflow_id=body.get('registration_workflow_id'),
-            )
-        except KeyError as exc:
-            raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
-        except ValueError as exc:
-            raise HTTPException(422,detail={'code':str(exc)}) from exc
-
-    @app.get('/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirmed',dependencies=[Depends(auth)])
-    def get_confirmed_reference_photo_camera_pose(
-        pid:str,photo_id:str,expected_revision:int=Query(ge=0),
-        asset_id:str|None=None,registration_workflow_id:str|None=None,
-    ):
-        from .photo_pose_review import active_photo_pose_confirmation
-        try:
-            return active_photo_pose_confirmation(
-                store,pid,photo_id,expected_revision=expected_revision,
-                asset_id=asset_id,registration_workflow_id=registration_workflow_id,
-            )
-        except Conflict:
-            raise
-        except KeyError as exc:
-            raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
-        except ValueError as exc:
-            raise HTTPException(422,detail={'code':str(exc)}) from exc
-
-    @app.post('/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirm',dependencies=[Depends(auth)])
-    def confirm_reference_photo_camera_pose(pid:str,photo_id:str,body:dict):
-        from .photo_pose_review import confirm_photo_pose
-        required={'expected_revision','pose_review_sha256','user_confirmed'}
-        if not required.issubset(body):
-            raise HTTPException(422,detail={'code':'PHOTO_POSE_CONFIRMATION_FIELDS_REQUIRED'})
-        try:
-            return confirm_photo_pose(
-                store,pid,photo_id,
-                expected_revision=body['expected_revision'],
-                pose_review_sha256=body['pose_review_sha256'],
-                user_confirmed=body['user_confirmed'],
-                asset_id=body.get('asset_id'),
-                registration_workflow_id=body.get('registration_workflow_id'),
-            )
-        except Conflict:
-            raise
-        except KeyError as exc:
-            raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
-        except ValueError as exc:
-            raise HTTPException(422,detail={'code':str(exc)}) from exc
-
-    @app.post('/api/v1/projects/{pid}/reference-photos/{photo_id}/region-projection',dependencies=[Depends(auth)])
-    def project_reference_photo_regions(pid:str,photo_id:str,body:dict):
-        from .photo_projection import propose_project_photo_regions
-        if 'expected_revision' not in body:
-            raise HTTPException(422,detail={'code':'PROJECT_REVISION_REQUIRED'})
-        try:
-            return propose_project_photo_regions(
-                store,pid,photo_id,expected_revision=body['expected_revision'],
-                asset_id=body.get('asset_id'),
-                registration_workflow_id=body.get('registration_workflow_id'),
-                confirmed_pose_workflow_id=body.get('confirmed_pose_workflow_id'),
-            )
-        except Conflict:
-            raise
-        except Corrupt:
-            raise
-        except KeyError as exc:
-            raise HTTPException(404,detail={'code':str(exc).strip(chr(39))}) from exc
-        except ValueError as exc:
-            raise HTTPException(422,detail={'code':str(exc)}) from exc
 
     @app.get('/api/v1/projects/{pid}/assets/{aid}/preview',dependencies=[Depends(auth)])
     def scan_viewer_preview(pid:str,aid:str,max_points:int=Query(default=2500,ge=100,le=5000),scan_frame:bool=False,mesh_faces:int=0):
@@ -693,112 +300,9 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
                 'open_boundary_status':'POSSIBLE_MESH_OPEN_EDGES_NOT_CONFIRMED_HOLES',
                 'metrology_certified':False}
 
-    @app.post('/api/v1/projects/{pid}/calibrate',dependencies=[Depends(auth)])
-    def calibrate(pid:str,body:Calibrate):
-        if not body.user_confirmed:raise Conflict('CALIBRATION_CONFIRMATION_REQUIRED')
-        if reference_is_estimated(body.reference_id):
-            raise Conflict('APPROXIMATE_REFERENCE_IS_NOT_CALIBRATION')
-        with store.transaction() as c:
-            store.check(c,pid,body.expected_revision)
-            store.row(c,'assets',body.asset_id,pid)
-            existing=c.execute('SELECT 1 FROM calibrations WHERE asset_id=?',(body.asset_id,)).fetchone()
-            if existing:raise Conflict('CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED')
-            evidence={'status':'USER_CONFIRMED','method':'USER_DIRECT_SCALE',
-                      'scale_mm_per_source_unit':body.scale_mm_per_source_unit,
-                      'calibration_reference':body.reference_id,
-                      'source_coordinate_unit':body.source_coordinate_unit,
-                      'calibration_uncertainty_mm':body.calibration_uncertainty_mm,
-                      'uncertainty':({'status':'KNOWN','absolute_mm':body.calibration_uncertainty_mm}
-                                     if body.calibration_uncertainty_mm is not None else {'status':'UNKNOWN'}),
-                      'warnings':['SINGLE_SCALE_NO_INDEPENDENT_CONSISTENCY_CHECK']}
-            c.execute('INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)',
-                (body.asset_id,pid,body.scale_mm_per_source_unit,body.reference_id,utc(),
-                 json.dumps(evidence,sort_keys=True,allow_nan=False)))
-            revision=store.bump(c,pid,body.expected_revision)
-            store.event(c,pid,'SCALE_CONFIRMED',{'asset_id':body.asset_id,'reference_id':body.reference_id,'scale':body.scale_mm_per_source_unit})
-        return {'status':'USER_CONFIRMED','revision':revision}
 
-    @app.post('/api/v1/projects/{pid}/calibrate/shared',dependencies=[Depends(auth)])
-    def calibrate_shared_scale(pid:str,body:SharedScaleCalibration):
-        if not body.user_confirmed:raise Conflict('SHARED_SCALE_CONFIRMATION_REQUIRED')
-        if body.source_asset_id in body.target_asset_ids:
-            raise Conflict('SHARED_SCALE_SOURCE_MUST_BE_DIFFERENT_ASSET')
-        with store.transaction() as c:
-            store.check(c,pid,body.expected_revision)
-            source=c.execute(
-                'SELECT a.id,a.kind,cal.scale,cal.reference_id,cal.evidence_json FROM assets a '
-                'JOIN calibrations cal ON cal.asset_id=a.id AND cal.project_id=a.project_id '
-                'WHERE a.id=? AND a.project_id=?',
-                (body.source_asset_id,pid)).fetchone()
-            source_scale=confirmed_scan_scale_source(source)
-            if source_scale is None:
-                raise Conflict('SHARED_SCALE_SOURCE_NOT_CONFIRMED_SCAN')
-            targets=[]
-            for asset_id in body.target_asset_ids:
-                target=store.row(c,'assets',asset_id,pid)
-                if str(target['kind']).lower() not in SCAN_KINDS:
-                    raise Conflict('SHARED_SCALE_TARGET_NOT_SCAN')
-                if c.execute('SELECT 1 FROM calibrations WHERE asset_id=? AND project_id=?',(asset_id,pid)).fetchone():
-                    raise Conflict('CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED')
-                targets.append(asset_id)
-            scale,reference=source_scale
-            evidence={'status':'USER_CONFIRMED','method':body.confirmation_method,
-                      'scale_mm_per_source_unit':scale,'calibration_reference':reference,
-                      'same_scale_as_asset_id':body.source_asset_id,'source_coordinate_unit':'unknown',
-                      'calibration_uncertainty_mm':None,'uncertainty':{'status':'UNKNOWN'},
-                      'warnings':['SINGLE_SCALE_NO_INDEPENDENT_CONSISTENCY_CHECK',
-                                  'SAME_SCALE_USER_CONFIRMED_NO_INDEPENDENT_CONSISTENCY_CHECK']}
-            for asset_id in targets:
-                c.execute('INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)',
-                    (asset_id,pid,scale,reference,utc(),json.dumps(evidence,sort_keys=True,allow_nan=False)))
-                store.event(c,pid,'SCALE_CONFIRMED',{'asset_id':asset_id,'reference_id':reference,'scale':scale,
-                    'method':body.confirmation_method,'same_scale_as_asset_id':body.source_asset_id})
-            revision=store.bump(c,pid,body.expected_revision)
-        return {'status':'USER_CONFIRMED','revision':revision,'scale_mm_per_source_unit':scale,
-                'reference_id':reference,'method':body.confirmation_method,'source_asset_id':body.source_asset_id,
-                'target_asset_ids':targets}
 
-    @app.post('/api/v1/projects/{pid}/calibrate/references',dependencies=[Depends(auth)])
-    def calibrate_references(pid:str,body:MultiCalibrate):
-        if not body.user_confirmed:raise Conflict('CALIBRATION_CONFIRMATION_REQUIRED')
-        # Diagnose conflicting references before any permanent data mutation.
-        try: report=multi_reference_scale(body.references)
-        except ValueError as exc:
-            if isinstance(exc,ReferenceConflict):raise
-            raise HTTPException(422,detail={'code':str(exc)}) from exc
-        report['calibration_reference']=body.reference_id
-        report['source_coordinate_unit']=body.source_coordinate_unit
-        with store.transaction() as c:
-            store.check(c,pid,body.expected_revision)
-            store.row(c,'assets',body.asset_id,pid)
-            if c.execute('SELECT 1 FROM calibrations WHERE asset_id=?',(body.asset_id,)).fetchone():
-                raise Conflict('CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED')
-            c.execute('INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)',
-                (body.asset_id,pid,report['scale_mm_per_source_unit'],body.reference_id,utc(),
-                 json.dumps(report,sort_keys=True,allow_nan=False)))
-            revision=store.bump(c,pid,body.expected_revision)
-            store.event(c,pid,'SCALE_CONFIRMED',{'asset_id':body.asset_id,
-                'reference_id':body.reference_id,'scale':report['scale_mm_per_source_unit'],
-                'method':'WEIGHTED_MULTI_DISTANCE_V1','reference_measurement_ids':report['reference_measurement_ids']})
-        return {**report,'revision':revision}
 
-    @app.get('/api/v1/projects/{pid}/calibration/{asset_id}',dependencies=[Depends(auth)])
-    def calibration_detail(pid:str,asset_id:str):
-        with store.connect() as c:
-            store.row(c,'assets',asset_id,pid)
-            row=c.execute('SELECT * FROM calibrations WHERE asset_id=? AND project_id=?',(asset_id,pid)).fetchone()
-            if row is None:raise KeyError('CALIBRATION_NOT_FOUND')
-            try: report=json.loads(row['evidence_json'])
-            except (ValueError,TypeError) as exc:raise Corrupt('CALIBRATION_EVIDENCE_CORRUPT') from exc
-            if not isinstance(report,dict):raise Corrupt('CALIBRATION_EVIDENCE_CORRUPT')
-            if report.get('method')=='USER_DIRECT_SCALE' and 'scale_mm_per_source_unit' not in report:
-                report['scale_mm_per_source_unit']=row['scale']
-            if (not isinstance(report.get('scale_mm_per_source_unit'),(float,int)) or
-                not __import__('math').isfinite(report['scale_mm_per_source_unit'])):
-                raise Corrupt('CALIBRATION_EVIDENCE_CORRUPT')
-            if abs(report['scale_mm_per_source_unit']-row['scale'])>1e-10:
-                raise Corrupt('CALIBRATION_SCALE_MISMATCH')
-            return report
 
     def measured(pid,asset_id,expected_revision,family):
         # Never hold an SQLite writer lock during mesh import, geometry fitting
@@ -1755,7 +1259,6 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
         content=store.read_checked(pid,row['relative_path'],row['sha256'])
         # Serve exactly the checked snapshot, never reopen a mutable path after
         # the hash check (TOCTOU). Sizes are bounded by the worker protocol.
-        from urllib.parse import quote
         mime='application/octet-stream'
         if row['kind'].endswith('.json'):mime='application/json'
         elif row['kind'].endswith('.py'):mime='text/x-python'
@@ -1870,45 +1373,53 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
         }
 
     @app.get('/api/v1/projects/{pid}/metrology/report', dependencies=[Depends(auth)])
-    def get_candidate_metrology_report(pid: str, tolerance_mm: float = 0.05):
+    def get_candidate_metrology_report(pid: str, candidate_id: str, tolerance_mm: float = 0.05):
+        if not np.isfinite(tolerance_mm) or tolerance_mm <= 0 or tolerance_mm > 100:
+            raise HTTPException(422, detail={'code': 'INVALID_METROLOGY_TOLERANCE'})
         with store.connect() as c:
             store.project(c, pid)
-            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
-            if not row:
-                raise HTTPException(404, detail={'code': 'NO_CAD_MODEL_FOUND'})
-            val_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='validation.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
-            deviations = []
-            if val_row:
-                try:
-                    val_data = json.loads(store.read_checked(pid, val_row['relative_path'], val_row['sha256']).decode('utf-8'))
-                    deviations = val_data.get('surface_deviations_mm', [])
-                except Exception:
-                    pass
+            kinds, docs = candidate_documents(c, pid, candidate_id, verify_payloads=True)
+        validation = docs['validation.json']
+        lineage = docs['lineage.json']
+        ready = (lineage.get('status') == 'USER_CONFIRMED' and
+                 validation.get('status') == 'VALID' and
+                 validation.get('is_valid') is True and
+                 validation.get('step_roundtrip_valid') is True)
+        deviations = validation.get('surface_deviations_mm', []) if ready else []
+        if not isinstance(deviations, list):
+            raise Corrupt('CANDIDATE_METROLOGY_DATA_INVALID')
 
         from .metrology_report import MetrologyReportGenerator
-        part_name = f"Part {pid}"
-        gen = MetrologyReportGenerator(part_name=part_name, project_id=pid, tolerance_mm=tolerance_mm, candidate_sha256=row['sha256'])
+        gen = MetrologyReportGenerator(
+            part_name=f"Part {pid}", project_id=pid, tolerance_mm=tolerance_mm,
+            candidate_sha256=kinds['model.step']['sha256'],
+            source_sha256=lineage.get('source_sha256', ''),
+        )
         return gen.generate_report_json(deviations)
 
     @app.get('/api/v1/projects/{pid}/metrology/report.html', dependencies=[Depends(auth)])
-    def get_candidate_metrology_report_html(pid: str, tolerance_mm: float = 0.05):
+    def get_candidate_metrology_report_html(pid: str, candidate_id: str, tolerance_mm: float = 0.05):
+        if not np.isfinite(tolerance_mm) or tolerance_mm <= 0 or tolerance_mm > 100:
+            raise HTTPException(422, detail={'code': 'INVALID_METROLOGY_TOLERANCE'})
         with store.connect() as c:
             store.project(c, pid)
-            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
-            if not row:
-                raise HTTPException(404, detail={'code': 'NO_CAD_MODEL_FOUND'})
-            val_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='validation.json' ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
-            deviations = []
-            if val_row:
-                try:
-                    val_data = json.loads(store.read_checked(pid, val_row['relative_path'], val_row['sha256']).decode('utf-8'))
-                    deviations = val_data.get('surface_deviations_mm', [])
-                except Exception:
-                    pass
+            kinds, docs = candidate_documents(c, pid, candidate_id, verify_payloads=True)
+        validation = docs['validation.json']
+        lineage = docs['lineage.json']
+        ready = (lineage.get('status') == 'USER_CONFIRMED' and
+                 validation.get('status') == 'VALID' and
+                 validation.get('is_valid') is True and
+                 validation.get('step_roundtrip_valid') is True)
+        deviations = validation.get('surface_deviations_mm', []) if ready else []
+        if not isinstance(deviations, list):
+            raise Corrupt('CANDIDATE_METROLOGY_DATA_INVALID')
 
         from .metrology_report import MetrologyReportGenerator
-        part_name = f"Part {pid}"
-        gen = MetrologyReportGenerator(part_name=part_name, project_id=pid, tolerance_mm=tolerance_mm, candidate_sha256=row['sha256'])
+        gen = MetrologyReportGenerator(
+            part_name=f"Part {pid}", project_id=pid, tolerance_mm=tolerance_mm,
+            candidate_sha256=kinds['model.step']['sha256'],
+            source_sha256=lineage.get('source_sha256', ''),
+        )
         html_content = gen.generate_report_html(deviations)
         return Response(
             content=html_content.encode('utf-8'),
@@ -1919,100 +1430,85 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
             }
         )
 
-    @app.get('/api/v1/projects/{pid}/metrology/heatmap', dependencies=[Depends(auth)])
-    def get_candidate_deviation_heatmap(pid: str, tolerance_mm: float = 0.05):
-        """Returns deviation heatmap metadata and direct download URL for WebGL / VR inspector."""
+    def candidate_heatmap_snapshot(pid: str, candidate_id: str, tolerance_mm: float):
+        import io
+        import trimesh
+        from .frame_registration import transform_points
+        from .heatmap_generator import HeatmapGenerator
+
+        if not np.isfinite(tolerance_mm) or tolerance_mm <= 0 or tolerance_mm > 100:
+            raise HTTPException(422, detail={'code': 'INVALID_METROLOGY_TOLERANCE'})
         with store.connect() as c:
             store.project(c, pid)
-            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND (kind='deviation_heatmap.ply' OR relative_path LIKE '%deviation_heatmap.ply') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
-            if row:
-                return {
-                    "status": "HEATMAP_AVAILABLE",
-                    "project_id": pid,
-                    "tolerance_band_mm": tolerance_mm,
-                    "artifact_id": row["id"],
-                    "sha256": row["sha256"],
-                    "download_url": f"/api/v1/projects/{pid}/artifacts/{row['id']}",
-                    "ply_url": f"/api/v1/projects/{pid}/metrology/heatmap.ply",
-                    "webgl_ready": True,
-                    "pcvr_ready": True,
-                }
+            kinds, docs = candidate_documents(c, pid, candidate_id, verify_payloads=True)
+            lineage = docs['lineage.json']
+            asset_id = lineage.get('source_asset_id')
+            asset = c.execute('SELECT * FROM assets WHERE id=? AND project_id=?', (asset_id, pid)).fetchone()
+            if not asset or asset['sha256'] != lineage.get('source_sha256'):
+                raise HTTPException(409, detail={'code': 'CANDIDATE_SOURCE_UNAVAILABLE'})
+            calibration = c.execute(
+                'SELECT * FROM calibrations WHERE asset_id=? AND project_id=?', (asset_id, pid)
+            ).fetchone()
+            if not calibration or calibration['reference_id'] == 'CAD_EXPORT_MM':
+                raise HTTPException(409, detail={'code': 'CONFIRMED_SCAN_SCALE_REQUIRED'})
+            registration, registration_sha = registered_document(
+                store, c, pid, asset_id, asset['sha256'], float(calibration['scale'])
+            )
+            if lineage.get('registration_sha256') != registration_sha:
+                raise HTTPException(409, detail={'code': 'CANDIDATE_FRAME_STALE'})
+            scan_raw = store.read_checked(pid, asset['relative_path'], asset['sha256'])
+            cad_raw = store.read_checked(
+                pid, kinds['model.stl']['relative_path'], kinds['model.stl']['sha256']
+            )
 
-            scan_asset = c.execute("SELECT * FROM assets WHERE project_id=? AND (kind='ply' OR kind='stl' OR kind='obj') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
-            cad_art = c.execute("SELECT * FROM artifacts WHERE project_id=? AND (kind='model.stl' OR kind='model.obj') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
-            if not scan_asset or not cad_art:
-                raise HTTPException(404, detail={'code': 'SCAN_OR_CAD_MODEL_NOT_FOUND'})
-
-            scan_bytes = store.read_checked(pid, scan_asset['relative_path'], scan_asset['sha256'])
-            cad_bytes = store.read_checked(pid, cad_art['relative_path'], cad_art['sha256'])
-
-        import trimesh
-        import io
-        from .heatmap_generator import HeatmapGenerator
-        scan_mesh = trimesh.load(io.BytesIO(scan_bytes), file_type=scan_asset['kind'])
-        cad_mesh = trimesh.load(io.BytesIO(cad_bytes), file_type=cad_art['kind'].split('.')[-1])
-
-        scan_pts = scan_mesh.vertices if hasattr(scan_mesh, 'vertices') else np.asarray(scan_mesh)
+        scan_mesh = trimesh.load(io.BytesIO(scan_raw), file_type=asset['kind'], force='mesh', process=True)
+        cad_mesh = trimesh.load(io.BytesIO(cad_raw), file_type='stl', force='mesh', process=True)
+        scan_pts = np.asarray(getattr(scan_mesh, 'vertices', []), dtype=np.float64)
+        if scan_pts.ndim != 2 or scan_pts.shape[1] != 3 or not 0 < len(scan_pts) <= 500_000:
+            raise HTTPException(422, detail={'code': 'HEATMAP_SCAN_POINT_LIMIT_OR_FORMAT'})
+        scan_pts = transform_points(scan_pts * float(calibration['scale']), registration)
+        if len(cad_mesh.faces) == 0 or len(cad_mesh.faces) > 2_000_000:
+            raise HTTPException(422, detail={'code': 'HEATMAP_CAD_FACE_LIMIT_OR_FORMAT'})
         gen = HeatmapGenerator(tolerance_band_mm=tolerance_mm)
-        tmp_ply = Path(tempfile.gettempdir()) / f"heatmap_{pid}.ply"
-        res = gen.generate_heatmap(scan_pts, cad_mesh, output_ply_path=tmp_ply)
+        with tempfile.TemporaryDirectory(prefix='scan2cad-heatmap-') as temp_dir:
+            ply_path = Path(temp_dir) / 'deviation_heatmap.ply'
+            result = gen.generate_heatmap(scan_pts, cad_mesh, output_ply_path=ply_path)
+            ply_bytes = ply_path.read_bytes()
+        return result, ply_bytes, kinds['model.step']['sha256']
 
+    @app.get('/api/v1/projects/{pid}/metrology/heatmap', dependencies=[Depends(auth)])
+    def get_candidate_deviation_heatmap(pid: str, candidate_id: str, tolerance_mm: float = 0.05):
+        """Returns candidate-bound, calibrated-input geometric distance estimates."""
+        result, _, candidate_sha256 = candidate_heatmap_snapshot(pid, candidate_id, tolerance_mm)
         return {
-            "status": "HEATMAP_COMPUTED",
-            "project_id": pid,
-            "tolerance_band_mm": tolerance_mm,
-            "point_count": res["point_count"],
-            "min_deviation_mm": res["min_deviation_mm"],
-            "max_deviation_mm": res["max_deviation_mm"],
-            "rms_deviation_mm": res["rms_deviation_mm"],
-            "in_tolerance_percentage": res["in_tolerance_percentage"],
-            "ply_url": f"/api/v1/projects/{pid}/metrology/heatmap.ply",
-            "webgl_ready": True,
-            "pcvr_ready": True,
+            'status': result['status'],
+            'result_kind': result['result_kind'],
+            'calibrated': result['calibrated'],
+            'certified': result['certified'],
+            'distance_kind': result['distance_kind'],
+            'project_id': pid,
+            'candidate_id': candidate_id,
+            'candidate_sha256': candidate_sha256,
+            'tolerance_band_mm': result['tolerance_band_mm'],
+            'point_count': result['point_count'],
+            'min_deviation_mm': result['min_deviation_mm'],
+            'max_deviation_mm': result['max_deviation_mm'],
+            'rms_deviation_mm': result['rms_deviation_mm'],
+            'in_tolerance_percentage': result['in_tolerance_percentage'],
+            'ply_url': f'/api/v1/projects/{pid}/metrology/heatmap.ply?candidate_id={candidate_id}&tolerance_mm={tolerance_mm}',
+            'webgl_ready': True,
+            'pcvr_ready': True,
         }
 
     @app.get('/api/v1/projects/{pid}/metrology/heatmap.ply', dependencies=[Depends(auth)])
-    def get_candidate_deviation_heatmap_ply(pid: str, tolerance_mm: float = 0.05):
-        """Streams the deviation heatmap PLY with per-vertex RGB colors for PCVR / WebGL."""
-        with store.connect() as c:
-            store.project(c, pid)
-            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND (kind='deviation_heatmap.ply' OR relative_path LIKE '%deviation_heatmap.ply') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
-            if row:
-                content = store.read_checked(pid, row['relative_path'], row['sha256'])
-                return Response(
-                    content=content,
-                    media_type='application/octet-stream',
-                    headers={
-                        'Content-Disposition': f'inline; filename="deviation_heatmap_{pid}.ply"',
-                        'Cache-Control': 'no-store',
-                    }
-                )
-
-            scan_asset = c.execute("SELECT * FROM assets WHERE project_id=? AND (kind='ply' OR kind='stl' OR kind='obj') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
-            cad_art = c.execute("SELECT * FROM artifacts WHERE project_id=? AND (kind='model.stl' OR kind='model.obj') ORDER BY created_at DESC LIMIT 1", (pid,)).fetchone()
-            if not scan_asset or not cad_art:
-                raise HTTPException(404, detail={'code': 'SCAN_OR_CAD_MODEL_NOT_FOUND'})
-
-            scan_bytes = store.read_checked(pid, scan_asset['relative_path'], scan_asset['sha256'])
-            cad_bytes = store.read_checked(pid, cad_art['relative_path'], cad_art['sha256'])
-
-        import trimesh
-        import io
-        from .heatmap_generator import HeatmapGenerator
-        scan_mesh = trimesh.load(io.BytesIO(scan_bytes), file_type=scan_asset['kind'])
-        cad_mesh = trimesh.load(io.BytesIO(cad_bytes), file_type=cad_art['kind'].split('.')[-1])
-
-        scan_pts = scan_mesh.vertices if hasattr(scan_mesh, 'vertices') else np.asarray(scan_mesh)
-        gen = HeatmapGenerator(tolerance_band_mm=tolerance_mm)
-        tmp_ply = Path(tempfile.gettempdir()) / f"heatmap_{pid}.ply"
-        gen.generate_heatmap(scan_pts, cad_mesh, output_ply_path=tmp_ply)
-        content = tmp_ply.read_bytes()
-
+    def get_candidate_deviation_heatmap_ply(pid: str, candidate_id: str, tolerance_mm: float = 0.05):
+        """Streams a fresh heatmap tied to the selected candidate and calibrated scan."""
+        _, content, _ = candidate_heatmap_snapshot(pid, candidate_id, tolerance_mm)
         return Response(
             content=content,
             media_type='application/octet-stream',
             headers={
-                'Content-Disposition': f'inline; filename="deviation_heatmap_{pid}.ply"',
+                'Content-Disposition': f'inline; filename="heatmap-{candidate_id}.ply"',
                 'Cache-Control': 'no-store',
             }
         )
@@ -2272,12 +1768,6 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
             "svg_data": svg_doc,
             "plane": {"normal": normal, "offset_d": offset_d},
         }
-    @app.get('/api/v1/projects/{pid}/events',dependencies=[Depends(auth)])
-    def events(pid:str):
-        with store.connect() as c:
-            store.project(c,pid)
-            return [{'sequence':r['sequence'],'type':r['type'],'detail':json.loads(r['payload'])} for r in
-                    c.execute('SELECT * FROM events WHERE project_id=? ORDER BY sequence',(pid,))]
     from .design_api import install_routes
     install_routes(app,store,auth)
     @app.post('/api/v1/workspace/backup',dependencies=[Depends(auth)])
@@ -2417,48 +1907,6 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
             (legacy_proposal_sha is not None and legacy_proposal_sha != proposal_sha)):
             raise HTTPException(422, detail={'code':'CANDIDATE_CHANGE_REJECTION_INVALID'})
         return CandidateChangeService(store).reject_change(pid, proposal_id, proposal_sha, expected_revision)
-
-    @app.get('/api/v1/ai/models', dependencies=[Depends(auth)])
-    def ai_models():
-        from .model_manager import ModelRegistry, VramBudget
-        reg = ModelRegistry()
-        budget = VramBudget.query_hardware()
-        models_list = [
-            {
-                'model_id': m.model_id,
-                'runtime': m.runtime,
-                'model_path': m.model_path,
-                'capabilities': m.capabilities,
-                'verified': m.verified,
-                'vram_mb': m.vram_mb,
-            }
-            for m in reg.models.values()
-        ]
-        active = reg.get_verified_model()
-        probe = reg.probe_ollama()
-        return {
-            'models': models_list,
-            'active_model': active.model_id,
-            'ollama_probe': probe,
-            'vram_budget': {
-                'device_name': budget.device_name,
-                'total_vram_mb': budget.total_vram_mb,
-                'gui_reserve_mb': budget.gui_reserve_mb,
-                'usable_budget_mb': budget.usable_budget_mb,
-            },
-        }
-
-    @app.get('/api/v1/mcp/status', dependencies=[Depends(auth)])
-    async def mcp_status():
-        from .mcp_server import mcp
-        tools = await mcp.list_tools()
-        return {
-            'status': 'SERVER_TOOLS_AVAILABLE',
-            'client_connection': 'NOT_CHECKED',
-            'mcp_server': 'scan2cad',
-            'tools_count': len(tools),
-            'offline_mode': True,
-        }
 
     @app.get('/api/v1/projects/{pid}/cad/candidates/{candidate_id}/preview', dependencies=[Depends(auth)])
     def candidate_preview(pid: str, candidate_id: str, max_points: int = 2000):
@@ -2724,54 +2172,6 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
             if json.loads(row['payload']).get('workflow_id')==wid
             and row['type'].startswith('RECONSTRUCTION_')
         ]
-
-    @app.get('/api/v1/projects/{pid}/events', dependencies=[Depends(auth)])
-    def project_events(pid: str):
-        with store.connect() as c:
-            store.project(c, pid)
-            rows = c.execute('SELECT sequence, type, payload, created_at FROM events WHERE project_id=? ORDER BY sequence ASC', (pid,)).fetchall()
-            return [{'sequence': r['sequence'], 'type': r['type'], 'payload': json.loads(r['payload']), 'created_at': r['created_at']} for r in rows]
-
-    @app.get('/api/v1/projects/{pid}/events/stream', dependencies=[Depends(auth)])
-    def stream_project_events(pid: str):
-        with store.connect() as c:
-            store.project(c, pid)
-            rows = c.execute('SELECT sequence, type, payload, created_at FROM events WHERE project_id=? ORDER BY sequence ASC', (pid,)).fetchall()
-
-        def event_stream():
-            for r in rows:
-                data = json.dumps({'sequence': r['sequence'], 'type': r['type'], 'payload': json.loads(r['payload']), 'created_at': r['created_at']})
-                yield f"event: {r['type']}\ndata: {data}\n\n"
-
-        return StreamingResponse(event_stream(), media_type="text/event-stream")
-
-    @app.get('/api/v1/projects/{pid}/workflows', dependencies=[Depends(auth)])
-    def list_workflows(pid: str):
-        with store.connect() as c:
-            store.project(c, pid)
-            rows = c.execute('SELECT id, project_id, type, status, current_step, payload, created_at, updated_at FROM workflows WHERE project_id=? ORDER BY created_at DESC', (pid,)).fetchall()
-            return [{'id': r['id'], 'project_id': r['project_id'], 'type': r['type'], 'status': r['status'], 'current_step': r['current_step'], 'payload': json.loads(r['payload']), 'created_at': r['created_at'], 'updated_at': r['updated_at']} for r in rows]
-
-    @app.post('/api/v1/projects/{pid}/workflows', status_code=201, dependencies=[Depends(auth)])
-    def create_workflow(pid: str, body: WorkflowCreateRequest):
-        with store.transaction() as c:
-            store.project(c, pid)
-            wid = ident('wf')
-            cal = c.execute('SELECT 1 FROM calibrations WHERE project_id=?', (pid,)).fetchone()
-            hypos = c.execute('SELECT 1 FROM proposals WHERE project_id=?', (pid,)).fetchall()
-            arts = c.execute('SELECT 1 FROM artifacts WHERE project_id=?', (pid,)).fetchall()
-            ctx = WorkflowContext(
-                project_id=pid,
-                scale_verified=cal is not None,
-                hypotheses=[dict(h) for h in hypos],
-                cad_candidates=[dict(a) for a in arts],
-            )
-            action = choose_next_action(ctx)
-            status = 'RUNNING' if action != 'ASK_USER' else 'WAITING_FOR_INPUT'
-            c.execute('INSERT INTO workflows(id, project_id, type, status, current_step, payload, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)',
-                      (wid, pid, body.workflow_type, status, action, json.dumps({'parameters': body.parameters, 'next_action': action}), utc(), utc()))
-            store.event(c, pid, 'WORKFLOW_CREATED', {'workflow_id': wid, 'type': body.workflow_type, 'initial_step': action, 'status': status})
-            return {'id': wid, 'project_id': pid, 'type': body.workflow_type, 'status': status, 'current_step': action, 'next_action': action}
 
     @app.post('/api/v1/workflows/{wid}/pause', dependencies=[Depends(auth)])
     def pause_workflow(wid: str):
@@ -3086,19 +2486,38 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
         if not body.user_confirmed: raise Conflict('CAD_CONFIRMATION_REQUIRED')
         if not body.script_code or not body.script_code.strip():
             raise HTTPException(422, detail={'code': 'EMPTY_SCRIPT_CODE'})
+        with store.connect() as c:
+            store.check(c, pid, body.expected_revision)
+        from .worker_protocol import ActiveJob, JobLimits, JobManifest
+
         candidate_id = ident('cad')
+        script_sha256 = hashlib.sha256(body.script_code.encode('utf-8')).hexdigest()
         with tempfile.TemporaryDirectory(prefix='scan2cad-script-compile-') as tmp:
             stage = Path(tmp)
             script_path = stage / 'input_script.py'
             out_dir = stage / 'output'
             script_path.write_text(body.script_code, encoding='utf-8')
             cmd = [sys.executable, '-m', 'scan2cad_recovery.cad_worker', '--script', str(script_path), '--output', str(out_dir)]
-            env = {k: v for k, v in os.environ.items() if k.lower() in ('path', 'home', 'userprofile', 'systemroot', 'windir', 'tmp', 'temp', 'ld_library_path', 'virtual_env')}
-            env['PYTHONPATH'] = '.'
-            run = subprocess.run(cmd, env=env, capture_output=True, text=True,
-                                 encoding='utf-8', errors='replace', timeout=75)
-            if run.returncode != 0:
-                raise HTTPException(422, detail={'code': 'CAD_SCRIPT_REFUSED', 'message': run.stdout[-500:] or run.stderr[-500:]})
+            env = sanitized_worker_environment()
+            env['PYTHONPATH'] = str(ROOT)
+            worker = ActiveJob(
+                JobManifest(
+                    job_id=ident('job'), project_id=pid,
+                    project_revision=body.expected_revision,
+                    tool='cad_script_compile',
+                    parameters={'script_sha256': script_sha256},
+                    limits=JobLimits(timeout_seconds=75, memory_budget_mb=4096),
+                ),
+                cmd, cwd=stage, env=env,
+            )
+            try:
+                worker.start()
+                worker.wait(timeout=75)
+            except Exception as exc:
+                raise HTTPException(422, detail={
+                    'code': 'CAD_SCRIPT_REFUSED',
+                    'message': (getattr(exc, 'logs', '') or str(exc))[-500:],
+                }) from exc
             val_path = out_dir / 'validation.json'
             if not val_path.is_file():
                 raise HTTPException(502, detail={'code': 'CAD_WORKER_OUTPUT_MISSING'})
@@ -3149,7 +2568,11 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
                               (artifact_id, pid, candidate_id, name, rel, digest, utc()))
                     data[name] = {'id': artifact_id, 'sha256': digest, 'url': f'/api/v1/projects/{pid}/artifacts/{artifact_id}'}
                 revision = store.bump(c, pid, body.expected_revision)
-                store.event(c, pid, 'CAD_SCRIPT_COMPILED', {'candidate_id': candidate_id, 'validation_status': val['status']})
+                store.event(c, pid, 'CAD_SCRIPT_COMPILED', {
+                    'candidate_id': candidate_id,
+                    'validation_status': val['status'],
+                    'script_sha256': script_sha256,
+                })
             except BaseException:
                 for p_rel in written: store.path(pid, p_rel).unlink(missing_ok=True)
                 raise
@@ -3525,18 +2948,55 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
 
     @app.post('/api/v1/projects/{pid}/export/3mf', dependencies=[Depends(auth)])
     def export_3mf_api(pid: str, body: dict):
+        import io
+        from urllib.parse import quote
+        import trimesh
         from .threemf_export import export_3mf_bytes, ThreeMfExportError
-        verts = np.asarray(body.get('vertices', []), dtype=np.float64)
-        tris = np.asarray(body.get('triangles', []), dtype=np.int64)
-        title = str(body.get('title', 'Scan2CAD Model'))
+
+        candidate_id = body.get('candidate_id')
+        if not isinstance(candidate_id, str) or not candidate_id:
+            raise HTTPException(422, detail={'code': 'CANDIDATE_ID_REQUIRED'})
+        title = body.get('title', 'Scan2CAD Model')
+        if not isinstance(title, str) or len(title) > 255 or '\x00' in title:
+            raise HTTPException(422, detail={'code': 'INVALID_3MF_TITLE'})
+
+        with store.connect() as c:
+            store.project(c, pid)
+            kinds, docs = candidate_documents(c, pid, candidate_id, verify_payloads=True)
+        lineage = docs['lineage.json']
+        validation = docs['validation.json']
+        if (lineage.get('status') != 'USER_CONFIRMED' or
+            validation.get('status') != 'VALID' or
+            validation.get('is_valid') is not True or
+            validation.get('step_roundtrip_valid') is not True or
+            type(validation.get('solid_count')) is not int or validation['solid_count'] < 1):
+            raise HTTPException(409, detail={'code': 'CANDIDATE_NOT_MANUFACTURING_READY'})
+
         try:
-            pkg_bytes = export_3mf_bytes(verts, tris, title=title)
+            mesh_raw = store.read_checked(pid, kinds['model.stl']['relative_path'], kinds['model.stl']['sha256'])
+            mesh = trimesh.load(io.BytesIO(mesh_raw), file_type='stl', force='mesh', process=True)
+            if (not isinstance(mesh, trimesh.Trimesh) or mesh.is_empty or
+                not mesh.is_watertight or not mesh.is_winding_consistent):
+                raise ThreeMfExportError('Candidate STL must be a closed, consistently wound mesh')
+            pkg_bytes = export_3mf_bytes(
+                np.asarray(mesh.vertices, dtype=np.float64),
+                np.asarray(mesh.faces, dtype=np.int64),
+                title=title,
+            )
             return Response(
                 content=pkg_bytes,
                 media_type='application/vnd.ms-package.3dmanufacturing-3dmodel+xml',
-                headers={'Content-Disposition': f'attachment; filename="{title}.3mf"'},
+                headers={
+                    'Content-Disposition': (
+                        'attachment; filename="scan2cad-model.3mf"; '
+                        f"filename*=UTF-8''{quote(title, safe='')}.3mf"
+                    ),
+                    'X-Scan2CAD-Candidate-ID': candidate_id,
+                    'X-Scan2CAD-Candidate-SHA256': kinds['model.stl']['sha256'],
+                    'Cache-Control': 'no-store',
+                },
             )
-        except ThreeMfExportError as exc:
+        except (ThreeMfExportError, ValueError, TypeError, OSError) as exc:
             raise HTTPException(422, detail={'code': str(exc)}) from exc
 
     @app.get('/api/v1/projects/{pid}/octree/meta', dependencies=[Depends(auth)])
@@ -3563,7 +3023,7 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
     register_quest_workspace_routes(app, store, auth, scan_viewer_preview, candidate_preview)
 
     def studio_entry(request:Request):
-        response=FileResponse(ROOT/'web'/'index.html',media_type='text/html')
+        response=FileResponse(studio_web_root/'index.html',media_type='text/html')
         response.headers['Cache-Control']='no-store'
         response.set_cookie(
             key='scan2cad_session', value=token, httponly=True,
@@ -3573,5 +3033,5 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
 
     app.add_api_route('/studio',studio_entry,methods=['GET'],include_in_schema=False)
     app.add_api_route('/studio/',studio_entry,methods=['GET'],include_in_schema=False)
-    app.mount('/studio',StaticFiles(directory=ROOT/'web',html=True),name='studio')
+    app.mount('/studio',StaticFiles(directory=studio_web_root,html=True),name='studio')
     return app

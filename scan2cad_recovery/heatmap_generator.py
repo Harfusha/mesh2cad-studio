@@ -1,11 +1,4 @@
-"""Interactive 3D Color Deviation Heatmap Generator (Pillar 28).
-
-Generates color-mapped point clouds and meshes for metrological inspection:
-  - Signed deviation: d_i = dist(v_i, CAD) * sign (+red for excess, -blue for undercut)
-  - Green zone for tolerance band [-T, +T] (e.g. ±0.05 mm)
-  - Exports color-mapped ASCII/binary PLY readable by MeshLab, CloudCompare, and Three.js
-  - Returns deviation histogram and quantile statistics for quality reports
-"""
+"""Bounded unsigned point-to-surface deviation estimates and PLY heatmaps."""
 from __future__ import annotations
 
 import math
@@ -17,7 +10,7 @@ import trimesh
 
 
 # ---------------------------------------------------------------------------
-# Colormap: Blue -> Cyan -> Green -> Yellow -> Red
+# Colormap: in tolerance green; increasing unsigned distance yellow to red.
 # ---------------------------------------------------------------------------
 def _scalar_to_rgb(
     val: float,
@@ -25,39 +18,21 @@ def _scalar_to_rgb(
     v_max: float,
     tol: float = 0.05,
 ) -> tuple[int, int, int]:
-    """Map signed deviation scalar to (R, G, B) in [0, 255].
-
-    - Zero / within [-tol, +tol]: Pure Green (0, 220, 0)
-    - Positive excess (+tol to v_max): Green -> Yellow -> Red (255, 0, 0)
-    - Negative undercut (-tol to v_min): Green -> Cyan -> Blue (0, 0, 255)
-    """
-    if abs(val) <= tol:
-        # Inside tolerance band: Green
+    """Map an unsigned distance estimate to RGB; it carries no material sign."""
+    if val <= tol:
         return (30, 220, 30)
-
-    if val > tol:
-        # Excess material: Yellow to Red
-        span = max(v_max - tol, 1e-6)
-        t = min(1.0, max(0.0, (val - tol) / span))
-        r = 255
-        g = int(220 * (1.0 - t))
-        b = 0
-        return (r, g, b)
-    else:
-        # Undercut: Cyan to Blue
-        span = max(abs(v_min) - tol, 1e-6)
-        t = min(1.0, max(0.0, (abs(val) - tol) / span))
-        r = 0
-        g = int(220 * (1.0 - t))
-        b = 255
-        return (r, g, b)
+    span = max(v_max - tol, 1e-6)
+    t = min(1.0, max(0.0, (val - tol) / span))
+    return (255, int(220 * (1.0 - t)), 0)
 
 
 class HeatmapGenerator:
-    """Computes signed deviations and generates 3D color-mapped inspection meshes."""
+    """Computes unsigned geometric distance estimates and color-mapped PLY."""
 
     def __init__(self, tolerance_band_mm: float = 0.05) -> None:
-        self.tolerance_band_mm = tolerance_band_mm
+        if not math.isfinite(float(tolerance_band_mm)) or tolerance_band_mm <= 0:
+            raise ValueError("TOLERANCE_BAND_MUST_BE_FINITE_AND_POSITIVE")
+        self.tolerance_band_mm = float(tolerance_band_mm)
 
     def generate_heatmap(
         self,
@@ -65,7 +40,7 @@ class HeatmapGenerator:
         reference_mesh_or_points: trimesh.Trimesh | np.ndarray,
         output_ply_path: Path | str | None = None,
     ) -> dict[str, Any]:
-        """Compute signed deviations and generate color-mapped PLY.
+        """Compute nearest-surface distances and generate color-mapped PLY.
 
         Args:
             scan_points: (N, 3) scan point coordinates.
@@ -77,35 +52,45 @@ class HeatmapGenerator:
         """
         pts = np.asarray(scan_points, dtype=np.float64)
         n = len(pts)
-        if n == 0:
-            raise ValueError("EMPTY_POINT_CLOUD")
+        if pts.ndim != 2 or pts.shape[1] != 3 or n == 0 or not np.isfinite(pts).all():
+            raise ValueError("SCAN_POINTS_MUST_BE_NONEMPTY_FINITE_NX3")
+        if n > 500_000:
+            raise ValueError("HEATMAP_POINT_LIMIT_EXCEEDED")
 
-        # 1. Compute deviations using SciPy cKDTree (zero rtree dependency)
-        from scipy.spatial import cKDTree  # type: ignore[import-untyped]
-        if isinstance(reference_mesh_or_points, trimesh.Trimesh):
-            ref_pts = np.asarray(reference_mesh_or_points.vertices, dtype=np.float64)
-            center = np.asarray(reference_mesh_or_points.centroid, dtype=np.float64)
+        if isinstance(reference_mesh_or_points, trimesh.Trimesh) and len(reference_mesh_or_points.faces):
+            ref_mesh = reference_mesh_or_points
+            if (not np.isfinite(ref_mesh.vertices).all() or len(ref_mesh.faces) > 2_000_000 or
+                np.any(ref_mesh.faces < 0) or np.any(ref_mesh.faces >= len(ref_mesh.vertices))):
+                raise ValueError("REFERENCE_MESH_INVALID_OR_OVER_LIMIT")
+            try:
+                from .metrology_benchmark import compute_point_to_mesh_distance
+                distances = compute_point_to_mesh_distance(pts, ref_mesh, batch_size=8192)
+            except (ImportError, ModuleNotFoundError) as exc:
+                raise ValueError("EXACT_MESH_DISTANCE_UNAVAILABLE") from exc
+            distance_kind = "EXACT_POINT_TO_TRIANGLE_UNSIGNED"
         else:
-            ref_pts = np.asarray(reference_mesh_or_points, dtype=np.float64)
-            center = np.asarray(ref_pts.mean(axis=0), dtype=np.float64)
-
-        tree = cKDTree(ref_pts)
-        distances, idxs = tree.query(pts)
-        is_outside = np.linalg.norm(pts - center, axis=1) > np.linalg.norm(ref_pts[idxs] - center, axis=1)
-        signs = np.where(is_outside, 1.0, -1.0)
-        signed_deviations = distances * signs
+            from scipy.spatial import cKDTree
+            ref_pts = (np.asarray(reference_mesh_or_points.vertices, dtype=np.float64)
+                       if isinstance(reference_mesh_or_points, trimesh.Trimesh)
+                       else np.asarray(reference_mesh_or_points, dtype=np.float64))
+            if ref_pts.ndim != 2 or ref_pts.shape[1] != 3 or not len(ref_pts) or not np.isfinite(ref_pts).all():
+                raise ValueError("REFERENCE_POINTS_MUST_BE_NONEMPTY_FINITE_NX3")
+            distances = cKDTree(ref_pts).query(pts, k=1)[0]
+            distance_kind = "NEAREST_REFERENCE_POINT_UNSIGNED"
+        if not np.isfinite(distances).all():
+            raise ValueError("HEATMAP_DISTANCE_NONFINITE")
 
         # 2. Statistics
-        v_min = float(np.min(signed_deviations))
-        v_max = float(np.max(signed_deviations))
-        rms_dev = float(np.sqrt(np.mean(signed_deviations**2)))
-        in_tol_count = int(np.sum(np.abs(signed_deviations) <= self.tolerance_band_mm))
+        v_min = float(np.min(distances))
+        v_max = float(np.max(distances))
+        rms_dev = float(np.sqrt(np.mean(distances**2)))
+        in_tol_count = int(np.sum(distances <= self.tolerance_band_mm))
         in_tol_pct = float(in_tol_count / n * 100.0)
 
         # 3. Compute vertex colors
         colors = np.empty((n, 4), dtype=np.uint8)
         colors[:, 3] = 255  # alpha
-        for i, val in enumerate(signed_deviations):
+        for i, val in enumerate(distances):
             r, g, b = _scalar_to_rgb(float(val), v_min, v_max, tol=self.tolerance_band_mm)
             colors[i, 0] = r
             colors[i, 1] = g
@@ -140,13 +125,17 @@ class HeatmapGenerator:
 
         return {
             "status": "HEATMAP_GENERATED",
+            "result_kind": "GEOMETRIC_DISTANCE_ESTIMATE",
+            "calibrated": False,
+            "certified": False,
+            "distance_kind": distance_kind,
             "point_count": n,
             "min_deviation_mm": round(v_min, 4),
             "max_deviation_mm": round(v_max, 4),
             "rms_deviation_mm": round(rms_dev, 4),
             "tolerance_band_mm": self.tolerance_band_mm,
             "in_tolerance_percentage": round(in_tol_pct, 2),
-            "signed_deviations": signed_deviations,
+            "distances_mm_assumed": distances,
             "vertex_colors_rgb": colors[:, :3],
             "output_ply": str(output_ply_path) if output_ply_path else None,
         }

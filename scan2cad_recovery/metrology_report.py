@@ -40,8 +40,8 @@ class MetrologyReportGenerator:
                 "mean_mm": 0.0,
                 "max_excess_mm": 0.0,
                 "max_undercut_mm": 0.0,
-                "in_tolerance_ratio": 1.0,
-                "pass_rate_percent": 100.0,
+                "in_tolerance_ratio": 0.0,
+                "pass_rate_percent": 0.0,
                 "excess_points_ratio": 0.0,
                 "undercut_points_ratio": 0.0,
             }
@@ -189,7 +189,11 @@ class MetrologyReportGenerator:
         gdt = self.evaluate_gdt_features(planes, cylinders)
 
         gdt_all_pass = all(item["status"] == "PASS" for item in gdt) if gdt else True
-        overall_status = "PASS" if (stats["pass_rate_percent"] >= 95.0 and gdt_all_pass) else "REVIEW_REQUIRED"
+        overall_status = (
+            "INSUFFICIENT_DATA" if stats["point_count"] == 0
+            else "PASS" if stats["pass_rate_percent"] >= 95.0 and gdt_all_pass
+            else "REVIEW_REQUIRED"
+        )
 
         return {
             "schema_version": "scan2cad.metrology.report.v1",
@@ -223,7 +227,12 @@ class MetrologyReportGenerator:
         is_pass = data["overall_status"] == "PASS"
 
         status_badge_color = "#10b981" if is_pass else "#f59e0b"
-        status_text = "INSPECTION CERTIFIED [PASS]" if is_pass else "REVIEW REQUIRED [TOLERANCE EXCEEDED]"
+        status_text = (
+            "INSPECTION REVIEW [PASS]" if is_pass
+            else "INSUFFICIENT DATA [NO MEASUREMENTS]"
+            if data["overall_status"] == "INSUFFICIENT_DATA"
+            else "REVIEW REQUIRED [TOLERANCE EXCEEDED]"
+        )
 
         gdt_rows = ""
         for item in gdt:
@@ -248,7 +257,7 @@ class MetrologyReportGenerator:
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Metrology Inspection Certificate &mdash; {html.escape(self.part_name)}</title>
+    <title>Engineering Metrology Inspection Report &mdash; {html.escape(self.part_name)}</title>
     <style>
         body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 30px; background-color: #f9fafb; color: #111827; }}
         .certificate-card {{ max-width: 900px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); padding: 40px; }}
@@ -270,9 +279,9 @@ class MetrologyReportGenerator:
     <div class="certificate-card">
         <div class="header">
             <div>
-                <h1>Engineering Metrology Inspection Certificate</h1>
+                <h1>Engineering Metrology Inspection Report</h1>
                 <p>Part: <strong>{html.escape(self.part_name)}</strong> | Project ID: {html.escape(self.project_id)}</p>
-                <p>Certificate ID: {data['report_id']} | Date: {data['generated_at'][:10]}</p>
+                <p>Report ID: {data['report_id']} | Date: {data['generated_at'][:10]}</p>
             </div>
             <div class="badge">{status_text}</div>
         </div>

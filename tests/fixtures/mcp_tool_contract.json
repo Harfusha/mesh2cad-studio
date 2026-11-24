@@ -1,0 +1,3197 @@
+[
+  {
+    "name": "scan2cad_server_status",
+    "inputSchema": {
+      "properties": {},
+      "title": "scan2cad_server_statusArguments",
+      "type": "object"
+    },
+    "description": "Report MCP build identity and release manifest so clients can detect stale server processes."
+  },
+  {
+    "name": "scan_import",
+    "inputSchema": {
+      "properties": {
+        "input_path": {
+          "title": "Input Path",
+          "type": "string"
+        },
+        "project_name": {
+          "default": "",
+          "title": "Project Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "input_path"
+      ],
+      "title": "scan_importArguments",
+      "type": "object"
+    },
+    "description": "Import a local PLY, OBJ or STL scan into a new project and report detected scan bounds."
+  },
+  {
+    "name": "project_add_scan",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "input_path": {
+          "title": "Input Path",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "input_path",
+        "expected_revision"
+      ],
+      "title": "project_add_scanArguments",
+      "type": "object"
+    },
+    "description": "Add another local scan to an existing project using revision-checked storage."
+  },
+  {
+    "name": "multiscan_propose",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Asset Ids",
+          "type": "array"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "asset_ids",
+        "expected_revision"
+      ],
+      "title": "multiscan_proposeArguments",
+      "type": "object"
+    },
+    "description": "Align several independent scans and persist a reviewable proposal only."
+  },
+  {
+    "name": "multiscan_status",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "workflow_id": {
+          "title": "Workflow Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "workflow_id"
+      ],
+      "title": "multiscan_statusArguments",
+      "type": "object"
+    },
+    "description": "Inspect a project-bound proposal with a bounded preview for review."
+  },
+  {
+    "name": "multiscan_preview",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "workflow_id": {
+          "title": "Workflow Id",
+          "type": "string"
+        },
+        "mode": {
+          "default": "current",
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "workflow_id"
+      ],
+      "title": "multiscan_previewArguments",
+      "type": "object"
+    },
+    "description": "Return the current, source-verified bounded point preview for a pending alignment."
+  },
+  {
+    "name": "multiscan_adjust",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "workflow_id": {
+          "title": "Workflow Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "asset_id": {
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "rotation_delta_deg": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rotation Delta Deg"
+        },
+        "translation_delta": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Translation Delta"
+        },
+        "reset_to_proposal": {
+          "default": false,
+          "title": "Reset To Proposal",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project_id",
+        "workflow_id",
+        "expected_revision",
+        "asset_id"
+      ],
+      "title": "multiscan_adjustArguments",
+      "type": "object"
+    },
+    "description": "Apply a user-directed rigid correction to one scan in a pending multi-scan alignment."
+  },
+  {
+    "name": "multiscan_confirm",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "workflow_id": {
+          "title": "Workflow Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "confirmed": {
+          "title": "Confirmed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project_id",
+        "workflow_id",
+        "expected_revision",
+        "confirmed"
+      ],
+      "title": "multiscan_confirmArguments",
+      "type": "object"
+    },
+    "description": "Create a new observed-points scan only after explicit confirmation."
+  },
+  {
+    "name": "project_add_reference_photo",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "input_path": {
+          "title": "Input Path",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "input_path",
+        "expected_revision"
+      ],
+      "title": "project_add_reference_photoArguments",
+      "type": "object"
+    },
+    "description": "Attach a bounded JPEG, PNG, or WebP as visual reference; it never calibrates scale."
+  },
+  {
+    "name": "project_list_reference_photos",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "project_list_reference_photosArguments",
+      "type": "object"
+    },
+    "description": "List attached visual references and their project-scoped preview URLs."
+  },
+  {
+    "name": "project_read_reference_photo",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "photo_id": {
+          "title": "Photo Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "photo_id"
+      ],
+      "title": "project_read_reference_photoArguments",
+      "type": "object"
+    },
+    "description": "Read one verified image from this project as MCP image content for visual review."
+  },
+  {
+    "name": "project_inspect_reference_photo_markings",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "photo_id": {
+          "title": "Photo Id",
+          "type": "string"
+        },
+        "model_id": {
+          "default": "minicpm-v-8b-vision-local",
+          "title": "Model Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "photo_id"
+      ],
+      "title": "project_inspect_reference_photo_markingsArguments",
+      "type": "object"
+    },
+    "description": "Read visible markings from a hash-verified reference photo; output is review-only."
+  },
+  {
+    "name": "project_annotate_reference_photo",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "photo_id": {
+          "title": "Photo Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "region_type": {
+          "title": "Region Type",
+          "type": "string"
+        },
+        "polygon": {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "title": "Polygon",
+          "type": "array"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "scan_correspondences": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scan Correspondences"
+        },
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Id"
+        }
+      },
+      "required": [
+        "project_id",
+        "photo_id",
+        "expected_revision",
+        "region_type",
+        "polygon"
+      ],
+      "title": "project_annotate_reference_photoArguments",
+      "type": "object"
+    },
+    "description": "Save an image-only polygon and optional explicit 2D-to-scan ties; no pose is inferred."
+  },
+  {
+    "name": "project_list_photo_annotations",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "photo_id": {
+          "title": "Photo Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "photo_id"
+      ],
+      "title": "project_list_photo_annotationsArguments",
+      "type": "object"
+    },
+    "description": "List immutable image-space regions with explicit no-projection status."
+  },
+  {
+    "name": "project_estimate_photo_camera_pose",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "photo_id": {
+          "title": "Photo Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Id"
+        },
+        "registration_workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Registration Workflow Id"
+        }
+      },
+      "required": [
+        "project_id",
+        "photo_id",
+        "expected_revision"
+      ],
+      "title": "project_estimate_photo_camera_poseArguments",
+      "type": "object"
+    },
+    "description": "Propose a review-only camera pose from checked ties and an optional confirmed multi-scan registration."
+  },
+  {
+    "name": "project_get_confirmed_photo_camera_pose",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "photo_id": {
+          "title": "Photo Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Id"
+        },
+        "registration_workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Registration Workflow Id"
+        }
+      },
+      "required": [
+        "project_id",
+        "photo_id",
+        "expected_revision"
+      ],
+      "title": "project_get_confirmed_photo_camera_poseArguments",
+      "type": "object"
+    },
+    "description": "Return a confirmed photo pose for the current revision; never trust cached IDs."
+  },
+  {
+    "name": "project_confirm_photo_camera_pose",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "photo_id": {
+          "title": "Photo Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "pose_review_sha256": {
+          "title": "Pose Review Sha256",
+          "type": "string"
+        },
+        "user_confirmed": {
+          "title": "User Confirmed",
+          "type": "boolean"
+        },
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Id"
+        },
+        "registration_workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Registration Workflow Id"
+        }
+      },
+      "required": [
+        "project_id",
+        "photo_id",
+        "expected_revision",
+        "pose_review_sha256",
+        "user_confirmed"
+      ],
+      "title": "project_confirm_photo_camera_poseArguments",
+      "type": "object"
+    },
+    "description": "Confirm a specific hash/revision-bound photo camera pose before face projection."
+  },
+  {
+    "name": "project_photo_region_projection",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "photo_id": {
+          "title": "Photo Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Id"
+        },
+        "registration_workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Registration Workflow Id"
+        },
+        "confirmed_pose_workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confirmed Pose Workflow Id"
+        }
+      },
+      "required": [
+        "project_id",
+        "photo_id",
+        "expected_revision"
+      ],
+      "title": "project_photo_region_projectionArguments",
+      "type": "object"
+    },
+    "description": "Project annotated photo regions onto verified scan faces for review; never edits geometry."
+  },
+  {
+    "name": "scan_assess",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "scan_assessArguments",
+      "type": "object"
+    },
+    "description": "Inspect a scan; an unclassified calibrated mesh can still produce a reviewable draft.\n\n    When ``draft_available`` is true, ``recommended_action`` names the safe next\n    tool. Unknown geometry family is informational for that mesh draft, not a\n    reason to stop or ask for dimensions. Missing scale remains a blocker.\n    "
+  },
+  {
+    "name": "scan_boundary_preview",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "scan_boundary_previewArguments",
+      "type": "object"
+    },
+    "description": "Inspect sampled open mesh edges without changing the scan or project."
+  },
+  {
+    "name": "scan_set_scale",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "scale_mm_per_source_unit": {
+          "title": "Scale Mm Per Source Unit",
+          "type": "number"
+        },
+        "reference_id": {
+          "title": "Reference Id",
+          "type": "string"
+        },
+        "source_coordinate_unit": {
+          "default": "unknown",
+          "title": "Source Coordinate Unit",
+          "type": "string"
+        },
+        "calibration_uncertainty_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Calibration Uncertainty Mm"
+        }
+      },
+      "required": [
+        "project_id",
+        "asset_id",
+        "expected_revision",
+        "scale_mm_per_source_unit",
+        "reference_id"
+      ],
+      "title": "scan_set_scaleArguments",
+      "type": "object"
+    },
+    "description": "Record a measured physical scale reference; estimates are not calibration."
+  },
+  {
+    "name": "scan_share_scale",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "source_asset_id": {
+          "title": "Source Asset Id",
+          "type": "string"
+        },
+        "target_asset_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Target Asset Ids",
+          "type": "array"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "confirmed": {
+          "title": "Confirmed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project_id",
+        "source_asset_id",
+        "target_asset_ids",
+        "expected_revision",
+        "confirmed"
+      ],
+      "title": "scan_share_scaleArguments",
+      "type": "object"
+    },
+    "description": "Copy a confirmed scan scale to new scans only after explicit user confirmation."
+  },
+  {
+    "name": "frame_propose_alignment",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "frame_propose_alignmentArguments",
+      "type": "object"
+    },
+    "description": "Suggest PCA alignment for a calibrated scan; proposal never changes the project."
+  },
+  {
+    "name": "frame_register",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "rotation_deg": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Rotation Deg",
+          "type": "array"
+        },
+        "translation_mm": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Translation Mm",
+          "type": "array"
+        },
+        "reference_id": {
+          "title": "Reference Id",
+          "type": "string"
+        },
+        "user_confirmed": {
+          "default": false,
+          "title": "User Confirmed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project_id",
+        "asset_id",
+        "expected_revision",
+        "rotation_deg",
+        "translation_mm",
+        "reference_id"
+      ],
+      "title": "frame_registerArguments",
+      "type": "object"
+    },
+    "description": "Persist one immutable scan-to-part frame after explicit user confirmation."
+  },
+  {
+    "name": "frame_get",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "title": "Asset Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "asset_id"
+      ],
+      "title": "frame_getArguments",
+      "type": "object"
+    },
+    "description": "Read and verify the immutable registered part-local frame for one asset."
+  },
+  {
+    "name": "project_list",
+    "inputSchema": {
+      "properties": {
+        "limit": {
+          "default": 20,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "title": "project_listArguments",
+      "type": "object"
+    },
+    "description": "List recent projects so an agent can resume work without already knowing a project ID."
+  },
+  {
+    "name": "project_get_events",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "limit": {
+          "default": 100,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "title": "Offset",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "project_get_eventsArguments",
+      "type": "object"
+    },
+    "description": "Read recent project events, newest first, so an agent can recover its recent context."
+  },
+  {
+    "name": "project_get_context",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "project_get_contextArguments",
+      "type": "object"
+    },
+    "description": "Return comprehensive project state: revision, assets, calibration, registration, proposals, artifacts."
+  },
+  {
+    "name": "project_list_observations",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "project_list_observationsArguments",
+      "type": "object"
+    },
+    "description": "Analyze point cloud and list detected primitive observations (extents, planes, cylinders, holes)."
+  },
+  {
+    "name": "project_list_constraints",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "project_list_constraintsArguments",
+      "type": "object"
+    },
+    "description": "List only constraints stored for this project."
+  },
+  {
+    "name": "project_add_constraint",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "type": {
+          "title": "Type",
+          "type": "string"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "operator": {
+          "default": "==",
+          "title": "Operator",
+          "type": "string"
+        },
+        "value": {
+          "default": null,
+          "title": "Value"
+        },
+        "source": {
+          "default": "USER_CONFIRMED",
+          "title": "Source",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "type",
+        "target"
+      ],
+      "title": "project_add_constraintArguments",
+      "type": "object"
+    },
+    "description": "Add an explicit project constraint, matching the Studio/API constraint contract."
+  },
+  {
+    "name": "geometry_inspect_region",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "x_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X Min"
+        },
+        "x_max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X Max"
+        },
+        "y_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y Min"
+        },
+        "y_max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y Max"
+        },
+        "z_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Z Min"
+        },
+        "z_max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Z Max"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "geometry_inspect_regionArguments",
+      "type": "object"
+    },
+    "description": "Inspect spatial properties of points inside a coordinate box: count, centroid, covariance, PCA eigenvalues."
+  },
+  {
+    "name": "geometry_fit_plane",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "distance_threshold_mm": {
+          "default": 0.2,
+          "title": "Distance Threshold Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "geometry_fit_planeArguments",
+      "type": "object"
+    },
+    "description": "Fit a dominant planar primitive to points using SVD: normal, d, inlier ratio, and RMS error."
+  },
+  {
+    "name": "geometry_fit_cylinder",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "radius_hint_mm": {
+          "default": 15.0,
+          "title": "Radius Hint Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "geometry_fit_cylinderArguments",
+      "type": "object"
+    },
+    "description": "Fit a cylinder primitive (axis and radius) to the scan geometry."
+  },
+  {
+    "name": "geometry_fit_sphere",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "distance_threshold_mm": {
+          "default": 0.2,
+          "title": "Distance Threshold Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "geometry_fit_sphereArguments",
+      "type": "object"
+    },
+    "description": "Fit a sphere primitive (center and radius) to the scan geometry using native Rust RANSAC."
+  },
+  {
+    "name": "geometry_compare_pointcloud_deviation",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "tolerance_mm": {
+          "default": 0.1,
+          "title": "Tolerance Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "geometry_compare_pointcloud_deviationArguments",
+      "type": "object"
+    },
+    "description": "Compare scan point cloud against latest compiled CAD candidate mesh and compute metrology deviation stats."
+  },
+  {
+    "name": "metrology_evaluate_gdt",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "position_tolerance_mm": {
+          "default": 0.15,
+          "title": "Position Tolerance Mm",
+          "type": "number"
+        },
+        "flatness_tolerance_mm": {
+          "default": 0.05,
+          "title": "Flatness Tolerance Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "metrology_evaluate_gdtArguments",
+      "type": "object"
+    },
+    "description": "Evaluate comprehensive ISO 1101 / ASME Y14.5 GD&T compliance (Flatness, Perpendicularity, True Position with MMC)."
+  },
+  {
+    "name": "cad_autotune_parameters",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "grid_step_mm": {
+          "default": 0.5,
+          "title": "Grid Step Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "cad_autotune_parametersArguments",
+      "type": "object"
+    },
+    "description": "Autonomously tune parametric CAD dimensions against scan point cloud to minimize deviation while snapping to manufacturing grid."
+  },
+  {
+    "name": "cad_detect_symmetry_and_patterns",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "tolerance_mm": {
+          "default": 0.5,
+          "title": "Tolerance Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "cad_detect_symmetry_and_patternsArguments",
+      "type": "object"
+    },
+    "description": "Detect planar reflection symmetry and circular repetition patterns (bolt circles), synthesizing occluded ghost features and CadQuery arrays."
+  },
+  {
+    "name": "cad_extract_section_sketch",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "normal": {
+          "default": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "items": {
+            "type": "number"
+          },
+          "title": "Normal",
+          "type": "array"
+        },
+        "offset_d": {
+          "default": 0.0,
+          "title": "Offset D",
+          "type": "number"
+        },
+        "tolerance_mm": {
+          "default": 0.05,
+          "title": "Tolerance Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "cad_extract_section_sketchArguments",
+      "type": "object"
+    },
+    "description": "Slice 3D mesh with an arbitrary plane and vectorize 2D contour into lines, circular arcs, SVG, and CadQuery sketch code."
+  },
+  {
+    "name": "geometry_measure_distance",
+    "inputSchema": {
+      "properties": {
+        "point1": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Point1",
+          "type": "array"
+        },
+        "point2": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Point2",
+          "type": "array"
+        }
+      },
+      "required": [
+        "point1",
+        "point2"
+      ],
+      "title": "geometry_measure_distanceArguments",
+      "type": "object"
+    },
+    "description": "Compute Euclidean 3D distance and vector components between two coordinates."
+  },
+  {
+    "name": "cad_list_candidates",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "cad_list_candidatesArguments",
+      "type": "object"
+    },
+    "description": "List generated CAD candidates, parameter revisions, and built artifacts for a project."
+  },
+  {
+    "name": "cad_export_dxf",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "candidate_id": {
+          "title": "Candidate Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "candidate_id"
+      ],
+      "title": "cad_export_dxfArguments",
+      "type": "object"
+    },
+    "description": "Create a checked DXF artifact for one validated CAD candidate."
+  },
+  {
+    "name": "cad_generate_2d_drawing",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "candidate_id": {
+          "title": "Candidate Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "candidate_id"
+      ],
+      "title": "cad_generate_2d_drawingArguments",
+      "type": "object"
+    },
+    "description": "Generate engineering 2D technical drawing (ISO 128 multi-view) with SVG/DXF for one candidate."
+  },
+  {
+    "name": "cad_export_bundle",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "candidate_id": {
+          "title": "Candidate Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "candidate_id"
+      ],
+      "title": "cad_export_bundleArguments",
+      "type": "object"
+    },
+    "description": "Package the checked candidate deliverables and DXF into a local ZIP artifact."
+  },
+  {
+    "name": "cad_export_metrology_report",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "candidate_id": {
+          "title": "Candidate Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "candidate_id"
+      ],
+      "title": "cad_export_metrology_reportArguments",
+      "type": "object"
+    },
+    "description": "Export a plain-language deviation report only when scan measurements are stored."
+  },
+  {
+    "name": "cad_get_artifact",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "artifact_id": {
+          "title": "Artifact Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "artifact_id"
+      ],
+      "title": "cad_get_artifactArguments",
+      "type": "object"
+    },
+    "description": "Return the verified local path and checksum for a generated CAD deliverable."
+  },
+  {
+    "name": "cad_get_parameters",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "candidate_id": {
+          "default": "",
+          "title": "Candidate Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "cad_get_parametersArguments",
+      "type": "object"
+    },
+    "description": "Get editable parameter dictionary for the specified CAD candidate or latest proposal."
+  },
+  {
+    "name": "cad_copilot_propose",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "candidate_id": {
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Revision"
+        }
+      },
+      "required": [
+        "project_id",
+        "candidate_id",
+        "message"
+      ],
+      "title": "cad_copilot_proposeArguments",
+      "type": "object"
+    },
+    "description": "Consult or propose candidate-bound parameter changes; never builds or mutates a candidate."
+  },
+  {
+    "name": "cad_change_preview",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "proposal_id": {
+          "title": "Proposal Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "proposal_id",
+        "expected_revision"
+      ],
+      "title": "cad_change_previewArguments",
+      "type": "object"
+    },
+    "description": "Preview a persisted candidate change at the exact current project revision."
+  },
+  {
+    "name": "cad_change_confirm",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "candidate_id": {
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "proposal_id": {
+          "title": "Proposal Id",
+          "type": "string"
+        },
+        "expected_proposal_sha": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Proposal Sha"
+        },
+        "confirmed": {
+          "default": false,
+          "title": "Confirmed",
+          "type": "boolean"
+        },
+        "proposal_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Proposal Sha256"
+        }
+      },
+      "required": [
+        "project_id",
+        "candidate_id",
+        "expected_revision",
+        "proposal_id"
+      ],
+      "title": "cad_change_confirmArguments",
+      "type": "object"
+    },
+    "description": "Build a new immutable candidate only after explicit hash-bound confirmation."
+  },
+  {
+    "name": "cad_change_reject",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "proposal_id": {
+          "title": "Proposal Id",
+          "type": "string"
+        },
+        "expected_proposal_sha": {
+          "title": "Expected Proposal Sha",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "proposal_id",
+        "expected_proposal_sha",
+        "expected_revision"
+      ],
+      "title": "cad_change_rejectArguments",
+      "type": "object"
+    },
+    "description": "Persist dismissal of an exact candidate change proposal."
+  },
+  {
+    "name": "cad_repair_propose",
+    "inputSchema": {
+      "properties": {
+        "family": {
+          "title": "Family",
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": true,
+          "title": "Parameters",
+          "type": "object"
+        }
+      },
+      "required": [
+        "family",
+        "parameters"
+      ],
+      "title": "cad_repair_proposeArguments",
+      "type": "object"
+    },
+    "description": "Propose safe corrections to explicit dimensions; never builds or mutates a candidate."
+  },
+  {
+    "name": "cad_set_parameter",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "candidate_id": {
+          "default": "",
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Revision"
+        }
+      },
+      "required": [
+        "project_id",
+        "name",
+        "value"
+      ],
+      "title": "cad_set_parameterArguments",
+      "type": "object"
+    },
+    "description": "Deprecated mutation adapter; now persists a candidate-bound proposal only."
+  },
+  {
+    "name": "cad_rebuild",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "family": {
+          "default": "FOUR_HOLE_PLATE",
+          "title": "Family",
+          "type": "string"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Revision"
+        },
+        "candidate_change_lineage": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidate Change Lineage"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "cad_rebuildArguments",
+      "type": "object"
+    },
+    "description": "Build and persist a CAD candidate from explicit dimensions; never guesses missing values."
+  },
+  {
+    "name": "cad_confirm",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "candidate_id": {
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "candidate_sha256": {
+          "title": "Candidate Sha256",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "candidate_id",
+        "candidate_sha256",
+        "expected_revision"
+      ],
+      "title": "cad_confirmArguments",
+      "type": "object"
+    },
+    "description": "Explicitly confirm one freshly validated B-Rep candidate by its exact STEP hash."
+  },
+  {
+    "name": "cad_validate",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "candidate_id": {
+          "default": "",
+          "title": "Candidate Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "cad_validateArguments",
+      "type": "object"
+    },
+    "description": "Read a stored STEP candidate and report actual OCCT validity and solid count."
+  },
+  {
+    "name": "question_get_pending",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "question_get_pendingArguments",
+      "type": "object"
+    },
+    "description": "Return persisted clarification questions; create a scale question when an asset is uncalibrated."
+  },
+  {
+    "name": "question_resolve",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "question_id": {
+          "title": "Question Id",
+          "type": "string"
+        },
+        "answer": {
+          "title": "Answer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "question_id",
+        "answer"
+      ],
+      "title": "question_resolveArguments",
+      "type": "object"
+    },
+    "description": "Persist the answer; scale questions require a confirmed scale and physical reference."
+  },
+  {
+    "name": "workflow_create",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "workflow_type": {
+          "default": "REVERSE_ENGINEERING",
+          "title": "Workflow Type",
+          "type": "string"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "workflow_createArguments",
+      "type": "object"
+    },
+    "description": "Create a project-bound workflow and persist the orchestrator's next action."
+  },
+  {
+    "name": "workflow_get_status",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "workflow_get_statusArguments",
+      "type": "object"
+    },
+    "description": "Return persisted workflow records; never invent completion state."
+  },
+  {
+    "name": "workflow_pause",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "workflow_pauseArguments",
+      "type": "object"
+    },
+    "description": "Pause persisted running workflows for the project."
+  },
+  {
+    "name": "workflow_resume",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "workflow_resumeArguments",
+      "type": "object"
+    },
+    "description": "Resume persisted paused workflows for the project."
+  },
+  {
+    "name": "workflow_cancel",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "workflow_cancelArguments",
+      "type": "object"
+    },
+    "description": "Cancel persisted non-terminal workflows for the project."
+  },
+  {
+    "name": "cad_compile_ir",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "cad_ir": {
+          "additionalProperties": true,
+          "title": "Cad Ir",
+          "type": "object"
+        }
+      },
+      "required": [
+        "project_id",
+        "cad_ir"
+      ],
+      "title": "cad_compile_irArguments",
+      "type": "object"
+    },
+    "description": "Compile arbitrary CAD IR, persist its STEP/STL candidate, and return verified local artifact paths."
+  },
+  {
+    "name": "cad_compile_script",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "script_code": {
+          "title": "Script Code",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "script_code"
+      ],
+      "title": "cad_compile_scriptArguments",
+      "type": "object"
+    },
+    "description": "Disabled: agentic calls must use validated CAD IR via cad_compile_ir."
+  },
+  {
+    "name": "constraint_solve",
+    "inputSchema": {
+      "properties": {
+        "parameters": {
+          "additionalProperties": true,
+          "title": "Parameters",
+          "type": "object"
+        },
+        "constraints": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Constraints",
+          "type": "array"
+        },
+        "cad_ir": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cad Ir"
+        }
+      },
+      "required": [
+        "parameters",
+        "constraints"
+      ],
+      "title": "constraint_solveArguments",
+      "type": "object"
+    },
+    "description": "Solve HARD, SOFT, RELATIONAL, and TOPOLOGICAL constraints (§21)."
+  },
+  {
+    "name": "reconstruct_arbitrary_object",
+    "inputSchema": {
+      "properties": {
+        "input_path": {
+          "title": "Input Path",
+          "type": "string"
+        },
+        "output_dir": {
+          "title": "Output Dir",
+          "type": "string"
+        },
+        "scale_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scale Mm"
+        }
+      },
+      "required": [
+        "input_path",
+        "output_dir"
+      ],
+      "title": "reconstruct_arbitrary_objectArguments",
+      "type": "object"
+    },
+    "description": "Reconstruct a scan when its scale is known; otherwise ask for units or a physical reference first."
+  },
+  {
+    "name": "smart_gpu_reconstruct_scan",
+    "inputSchema": {
+      "properties": {
+        "input_path": {
+          "title": "Input Path",
+          "type": "string"
+        },
+        "output_dir": {
+          "title": "Output Dir",
+          "type": "string"
+        },
+        "scale_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scale Mm"
+        },
+        "enable_design_intent": {
+          "default": true,
+          "title": "Enable Design Intent",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "input_path",
+        "output_dir"
+      ],
+      "title": "smart_gpu_reconstruct_scanArguments",
+      "type": "object"
+    },
+    "description": "Run smart scan reconstruction only with a user-confirmed scale in mm per source unit."
+  },
+  {
+    "name": "scan_to_cad",
+    "inputSchema": {
+      "properties": {
+        "input_path": {
+          "default": "",
+          "title": "Input Path",
+          "type": "string"
+        },
+        "project_id": {
+          "default": "",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "default": "",
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Revision"
+        },
+        "scale_mm_per_source_unit": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scale Mm Per Source Unit"
+        },
+        "reference_id": {
+          "default": "",
+          "title": "Reference Id",
+          "type": "string"
+        },
+        "confirm_reconstruction": {
+          "default": true,
+          "title": "Confirm Reconstruction",
+          "type": "boolean"
+        },
+        "enable_design_intent": {
+          "default": true,
+          "title": "Enable Design Intent",
+          "type": "boolean"
+        },
+        "reference_photo_paths": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Photo Paths"
+        },
+        "workflow_id": {
+          "default": "",
+          "title": "Workflow Id",
+          "type": "string"
+        }
+      },
+      "title": "scan_to_cadArguments",
+      "type": "object"
+    },
+    "description": "Build a reviewable first CAD draft from a scan; ask only for missing physical scale or other blocking input."
+  },
+  {
+    "name": "cad_candidate_to_scan",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "candidate_id": {
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "candidate_id",
+        "expected_revision"
+      ],
+      "title": "cad_candidate_to_scanArguments",
+      "type": "object"
+    },
+    "description": "Use a validated CAD candidate as a provenance-bound source for further editing."
+  },
+  {
+    "name": "manual_fixture_cut_suggest",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "asset_id",
+        "expected_revision"
+      ],
+      "title": "manual_fixture_cut_suggestArguments",
+      "type": "object"
+    },
+    "description": "Suggest a geometric thick-end boundary; it does not identify fixture and may include part."
+  },
+  {
+    "name": "manual_fixture_cut_propose",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "point": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Point",
+          "type": "array"
+        },
+        "normal": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Normal",
+          "type": "array"
+        },
+        "removed_side": {
+          "title": "Removed Side",
+          "type": "integer"
+        },
+        "margin": {
+          "default": 0.0,
+          "title": "Margin",
+          "type": "number"
+        },
+        "excluded_regions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Excluded Regions"
+        }
+      },
+      "required": [
+        "project_id",
+        "asset_id",
+        "expected_revision",
+        "point",
+        "normal",
+        "removed_side"
+      ],
+      "title": "manual_fixture_cut_proposeArguments",
+      "type": "object"
+    },
+    "description": "Preview a user-defined cut; removed geometry may contain part and remains unknown."
+  },
+  {
+    "name": "manual_fixture_region_propose",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "remove_strokes": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Remove Strokes",
+          "type": "array"
+        },
+        "keep_strokes": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Keep Strokes"
+        }
+      },
+      "required": [
+        "project_id",
+        "asset_id",
+        "expected_revision",
+        "remove_strokes"
+      ],
+      "title": "manual_fixture_region_proposeArguments",
+      "type": "object"
+    },
+    "description": "Preview user-painted removal and protected regions; preserves unknown occluded surfaces."
+  },
+  {
+    "name": "crop_box_cleaning_propose",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "bounds": {
+          "additionalProperties": true,
+          "title": "Bounds",
+          "type": "object"
+        }
+      },
+      "required": [
+        "project_id",
+        "asset_id",
+        "expected_revision",
+        "bounds"
+      ],
+      "title": "crop_box_cleaning_proposeArguments",
+      "type": "object"
+    },
+    "description": "Propose 3D spatial bounding box crop to isolate parts from table or background noise."
+  },
+  {
+    "name": "generate_metrology_report",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "tolerance_mm": {
+          "default": 0.05,
+          "title": "Tolerance Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "generate_metrology_reportArguments",
+      "type": "object"
+    },
+    "description": "Generate engineering metrology inspection certificate with GD&T statistics against CAD ground truth."
+  },
+  {
+    "name": "extract_cad_feature_edges",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "threshold_deg": {
+          "default": 35.0,
+          "title": "Threshold Deg",
+          "type": "number"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "extract_cad_feature_edgesArguments",
+      "type": "object"
+    },
+    "description": "Extract sharp crease polylines and boundary loops from reconstructed mesh or scan."
+  },
+  {
+    "name": "fixture_removal_propose",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "part_asset_id": {
+          "title": "Part Asset Id",
+          "type": "string"
+        },
+        "fixture_asset_id": {
+          "title": "Fixture Asset Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "excluded_regions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Excluded Regions"
+        }
+      },
+      "required": [
+        "project_id",
+        "part_asset_id",
+        "fixture_asset_id",
+        "expected_revision"
+      ],
+      "title": "fixture_removal_proposeArguments",
+      "type": "object"
+    },
+    "description": "Align fixture-only and combined-part scans and return a removal preview."
+  },
+  {
+    "name": "symmetry_repair_propose",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "mode": {
+          "title": "Mode",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "gizmo": {
+          "default": "cross",
+          "title": "Gizmo",
+          "type": "string"
+        },
+        "plane_point": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plane Point"
+        },
+        "plane_normal": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plane Normal"
+        },
+        "axis_origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis Origin"
+        },
+        "axis_direction": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis Direction"
+        },
+        "excluded_regions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Excluded Regions"
+        },
+        "cross_origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cross Origin"
+        },
+        "normal_u": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Normal U"
+        },
+        "normal_v": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Normal V"
+        }
+      },
+      "required": [
+        "project_id",
+        "asset_id",
+        "mode",
+        "expected_revision"
+      ],
+      "title": "symmetry_repair_proposeArguments",
+      "type": "object"
+    },
+    "description": "Propose a mirror plane, two perpendicular mirror planes, or rotational axis.\n\n    MIRROR_CROSS compares four quadrants by reflections, distinct from rotational\n    sectors. A sufficiently supported mesh proposal requires explicit review.\n    "
+  },
+  {
+    "name": "scan_cleaning_outliers_preview",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "asset_id": {
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "nb_neighbors": {
+          "default": 20,
+          "title": "Nb Neighbors",
+          "type": "integer"
+        },
+        "std_ratio": {
+          "default": 2.0,
+          "title": "Std Ratio",
+          "type": "number"
+        },
+        "protected_indices": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Protected Indices"
+        },
+        "protected_regions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Protected Regions"
+        }
+      },
+      "required": [
+        "project_id",
+        "asset_id",
+        "expected_revision"
+      ],
+      "title": "scan_cleaning_outliers_previewArguments",
+      "type": "object"
+    },
+    "description": "Preview statistical point outliers without mutating the source scan."
+  },
+  {
+    "name": "scan_cleaning_status",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "workflow_id": {
+          "title": "Workflow Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "workflow_id"
+      ],
+      "title": "scan_cleaning_statusArguments",
+      "type": "object"
+    },
+    "description": "Return proposal state, candidate validation and exact artifact paths."
+  },
+  {
+    "name": "scan_cleaning_resume",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "workflow_id": {
+          "title": "Workflow Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "plane_point": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plane Point"
+        },
+        "plane_normal": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plane Normal"
+        },
+        "axis_origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis Origin"
+        },
+        "axis_direction": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis Direction"
+        },
+        "excluded_regions": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Excluded Regions"
+        },
+        "cross_origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cross Origin"
+        },
+        "normal_u": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Normal U"
+        },
+        "normal_v": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Normal V"
+        },
+        "clarification_answer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clarification Answer"
+        },
+        "remove_strokes": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remove Strokes"
+        },
+        "keep_strokes": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Keep Strokes"
+        }
+      },
+      "required": [
+        "project_id",
+        "workflow_id",
+        "expected_revision"
+      ],
+      "title": "scan_cleaning_resumeArguments",
+      "type": "object"
+    },
+    "description": "Resume the same cleaning proposal after an answer or axis adjustment."
+  },
+  {
+    "name": "scan_cleaning_confirm",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "workflow_id": {
+          "title": "Workflow Id",
+          "type": "string"
+        },
+        "expected_revision": {
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "confirmed": {
+          "title": "Confirmed",
+          "type": "boolean"
+        },
+        "proposal_sha256": {
+          "title": "Proposal Sha256",
+          "type": "string"
+        },
+        "retained_indices": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retained Indices"
+        },
+        "axis_origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis Origin"
+        },
+        "axis_direction": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis Direction"
+        },
+        "mesh_mask_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mesh Mask Sha256"
+        }
+      },
+      "required": [
+        "project_id",
+        "workflow_id",
+        "expected_revision",
+        "confirmed",
+        "proposal_sha256"
+      ],
+      "title": "scan_cleaning_confirmArguments",
+      "type": "object"
+    },
+    "description": "Confirm the exact reviewed proposal and revision before building a candidate."
+  },
+  {
+    "name": "confirm_feature_graph_parameters",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "feature_id": {
+          "title": "Feature Id",
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": true,
+          "title": "Parameters",
+          "type": "object"
+        },
+        "lock_parameters": {
+          "default": true,
+          "title": "Lock Parameters",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project_id",
+        "feature_id",
+        "parameters"
+      ],
+      "title": "confirm_feature_graph_parametersArguments",
+      "type": "object"
+    },
+    "description": "Confirm, update, and lock feature graph parameters for an observed geometry feature (§24, S2C-051/053)."
+  },
+  {
+    "name": "s2c_local_ai_status",
+    "inputSchema": {
+      "properties": {},
+      "title": "s2c_local_ai_statusArguments",
+      "type": "object"
+    },
+    "description": "Query offline local AI and GPU hardware readiness (Ollama models, VRAM, CUDA)."
+  },
+  {
+    "name": "s2c_classify_scan_neural",
+    "inputSchema": {
+      "properties": {
+        "file_path": {
+          "title": "File Path",
+          "type": "string"
+        },
+        "confidence_threshold": {
+          "default": 0.6,
+          "title": "Confidence Threshold",
+          "type": "number"
+        }
+      },
+      "required": [
+        "file_path"
+      ],
+      "title": "s2c_classify_scan_neuralArguments",
+      "type": "object"
+    },
+    "description": "Classify a scan with deterministic geometry evidence; no trained weights are installed."
+  },
+  {
+    "name": "s2c_suggest_pmi",
+    "inputSchema": {
+      "properties": {
+        "family": {
+          "title": "Family",
+          "type": "string"
+        },
+        "parameters_json": {
+          "title": "Parameters Json",
+          "type": "string"
+        },
+        "model_id": {
+          "default": "qwen2.5-coder:3b",
+          "title": "Model Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "family",
+        "parameters_json"
+      ],
+      "title": "s2c_suggest_pmiArguments",
+      "type": "object"
+    },
+    "description": "Suggest ISO 286 / ISO 1101 semantic GD&T PMI annotations via local LLM or rule engine."
+  }
+]

@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import io
+import json
+import zipfile
 from pathlib import Path
 import numpy as np
 import pytest
+import trimesh
+from scan2cad_recovery.store import Store, ident
 
 pytestmark = pytest.mark.integration
 
@@ -80,7 +85,7 @@ def test_cad_auto_surface_and_generic_brep_api(fixture_client):
     assert gb_data["is_solid"] is True
 
 
-def test_export_3mf_and_slicer_api(fixture_client, tmp_path):
+def test_3mf_export_requires_project_candidate_and_slicer_api(fixture_client, tmp_path):
     client, _ = fixture_client
     project = client.post("/api/v1/projects", json={"name": "3MF Slicer Project"}).json()
     pid = project["id"]
@@ -88,14 +93,25 @@ def test_export_3mf_and_slicer_api(fixture_client, tmp_path):
     verts = [[0, 0, 0], [10, 0, 0], [0, 10, 0]]
     tris = [[0, 1, 2]]
 
-    # 3MF Export
+    # Arbitrary client geometry is not a manufacturing candidate.
     resp = client.post(
         f"/api/v1/projects/{pid}/export/3mf",
         json={"vertices": verts, "triangles": tris, "title": "BracketPart"},
     )
-    assert resp.status_code == 200, resp.text
-    assert len(resp.content) > 0
-    assert resp.headers["content-type"] == "application/vnd.ms-package.3dmanufacturing-3dmodel+xml"
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["code"] == "CANDIDATE_ID_REQUIRED"
+
+    missing_candidate = client.post(
+        f"/api/v1/projects/{pid}/export/3mf",
+        json={"candidate_id": "cad-000000000000000000000000", "title": "BracketPart"},
+    )
+    assert missing_candidate.status_code == 404
+
+    missing_project = client.post(
+        "/api/v1/projects/project-000000000000000000000000/export/3mf",
+        json={"candidate_id": "cad-000000000000000000000000"},
+    )
+    assert missing_project.status_code == 404
 
     # Slicer dispatch (dry run)
     dummy_step = tmp_path / "test.step"
@@ -106,6 +122,109 @@ def test_export_3mf_and_slicer_api(fixture_client, tmp_path):
     )
     assert slicer_resp.status_code == 200, slicer_resp.text
     assert slicer_resp.json()["status"] == "DRY_RUN"
+
+
+def test_3mf_export_uses_confirmed_hash_checked_candidate(fixture_client):
+    client, store_root = fixture_client
+    project = client.post("/api/v1/projects", json={"name": "Manufacturing Export"}).json()
+    pid = project["id"]
+    candidate_id = "cad-" + "a" * 24
+    mesh = trimesh.creation.box(extents=[10.0, 10.0, 10.0])
+    stl_bytes = mesh.export(file_type="stl")
+    source_asset_id = ident("asset")
+    source_stl_bytes = mesh.export(file_type="stl")
+    from hashlib import sha256
+    source_sha256 = sha256(source_stl_bytes).hexdigest()
+    artifacts = {
+        "model.step": b"ISO-10303-21;",
+        "model.stl": stl_bytes,
+        "model.cad.json": json.dumps({"schema_version": 1, "family": "PLATE_FOUR_HOLES"}).encode(),
+        "model.py": b"# reviewed CAD source\n",
+        "validation.json": json.dumps({
+            "status": "VALID", "is_valid": True,
+            "step_roundtrip_valid": True, "solid_count": 1,
+        }).encode(),
+        "lineage.json": json.dumps({
+            "schema_version": 1, "candidate_id": candidate_id,
+            "status": "USER_CONFIRMED", "family": "PLATE_FOUR_HOLES",
+            "source_asset_id": source_asset_id, "source_sha256": source_sha256,
+        }).encode(),
+    }
+    store = Store(store_root)
+    with store.transaction() as connection:
+        source_relative = f"raw/{source_asset_id}.stl"
+        store.publish(pid, source_relative, source_stl_bytes)
+        connection.execute(
+            "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (source_asset_id, pid, "stl", source_relative, source_sha256, "confirmed-source.stl", "2026-11-24T00:00:00+00:00"),
+        )
+        connection.execute(
+            "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
+            (source_asset_id, pid, 1.0, "USER_CONFIRMED_TEST_SCALE", "2026-11-24T00:00:00+00:00"),
+        )
+        for kind, payload in artifacts.items():
+            relative = f"cad/{candidate_id}/{kind}"
+            digest = store.publish(pid, relative, payload)
+            connection.execute(
+                "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (ident("artifact"), pid, candidate_id, kind, relative, digest, "2026-11-24T00:00:00+00:00"),
+            )
+
+    response = client.post(
+        f"/api/v1/projects/{pid}/export/3mf",
+        json={"candidate_id": candidate_id, "title": "Část\r\nBad"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/vnd.ms-package.3dmanufacturing-3dmodel+xml"
+    assert response.headers["x-scan2cad-candidate-id"] == candidate_id
+    assert response.headers["x-scan2cad-candidate-sha256"]
+    assert "\r" not in response.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        model_xml = archive.read("3D/3dmodel.model").decode("utf-8")
+    assert "Část" in model_xml and "Bad" in model_xml
+
+    report = client.get(
+        f"/api/v1/projects/{pid}/metrology/report",
+        params={"candidate_id": candidate_id},
+    )
+    assert report.status_code == 200, report.text
+    assert report.json()["overall_status"] == "INSUFFICIENT_DATA"
+    assert report.json()["provenance"]["candidate_sha256"]
+
+    heatmap = client.get(
+        f"/api/v1/projects/{pid}/metrology/heatmap",
+        params={"candidate_id": candidate_id},
+    )
+    assert heatmap.status_code == 200, heatmap.text
+    assert heatmap.json()["candidate_id"] == candidate_id
+    assert heatmap.json()["distance_kind"] == "EXACT_POINT_TO_TRIANGLE_UNSIGNED"
+    assert heatmap.json()["rms_deviation_mm"] == pytest.approx(0.0, abs=1e-9)
+    assert heatmap.json()["calibrated"] is False
+
+    heatmap_ply = client.get(
+        f"/api/v1/projects/{pid}/metrology/heatmap.ply",
+        params={"candidate_id": candidate_id},
+    )
+    assert heatmap_ply.status_code == 200, heatmap_ply.text
+    assert b"element vertex" in heatmap_ply.content
+
+
+def test_metrology_report_requires_an_exact_candidate(fixture_client):
+    client, _ = fixture_client
+    project = client.post("/api/v1/projects", json={"name": "Metrology Binding"}).json()
+    pid = project["id"]
+
+    missing = client.get(f"/api/v1/projects/{pid}/metrology/report")
+    assert missing.status_code == 422
+
+    unknown = client.get(
+        f"/api/v1/projects/{pid}/metrology/report",
+        params={"candidate_id": "cad-" + "a" * 24},
+    )
+    assert unknown.status_code == 404
 
 
 def test_octree_streaming_api(fixture_client, tmp_path):
@@ -170,19 +289,18 @@ def test_deviation_heatmap_and_clean_api(fixture_client, tmp_path):
             ("art-heat-1", pid, cid, "deviation_heatmap.ply", rel_path, digest, "2026-11-22T00:00:00Z"),
         )
 
-    # Query heatmap metadata
-    heat_meta = client.get(f"/api/v1/projects/{pid}/metrology/heatmap")
-    assert heat_meta.status_code == 200, heat_meta.text
-    meta_json = heat_meta.json()
-    assert meta_json["status"] == "HEATMAP_AVAILABLE"
-    assert meta_json["webgl_ready"] is True
-    assert meta_json["pcvr_ready"] is True
-    assert meta_json["sha256"] == digest
+    # A stale project-level heatmap cannot stand in for a bound, calibrated source.
+    heat_meta = client.get(
+        f"/api/v1/projects/{pid}/metrology/heatmap",
+        params={"candidate_id": cid},
+    )
+    assert heat_meta.status_code == 409
+    assert heat_meta.json()["error"]["code"] == "CANDIDATE_ARTIFACTS_INCOMPLETE"
 
-    # Stream heatmap PLY
-    heat_ply = client.get(f"/api/v1/projects/{pid}/metrology/heatmap.ply")
-    assert heat_ply.status_code == 200, heat_ply.text
-    assert heat_ply.content == ply_content
-    assert "deviation_heatmap" in heat_ply.headers["content-disposition"]
+    heat_ply = client.get(
+        f"/api/v1/projects/{pid}/metrology/heatmap.ply",
+        params={"candidate_id": cid},
+    )
+    assert heat_ply.status_code == 409
 
 

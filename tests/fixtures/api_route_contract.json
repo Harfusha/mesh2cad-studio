@@ -1,0 +1,946 @@
+{
+  "http_routes": [
+    {
+      "path": "/about",
+      "methods": [
+        "GET"
+      ],
+      "name": "about_endpoint"
+    },
+    {
+      "path": "/api/v1/about",
+      "methods": [
+        "GET"
+      ],
+      "name": "about_endpoint"
+    },
+    {
+      "path": "/api/v1/ai/interpret",
+      "methods": [
+        "POST"
+      ],
+      "name": "ai_interpret"
+    },
+    {
+      "path": "/api/v1/ai/models",
+      "methods": [
+        "GET"
+      ],
+      "name": "ai_models"
+    },
+    {
+      "path": "/api/v1/ai/repair",
+      "methods": [
+        "POST"
+      ],
+      "name": "ai_repair"
+    },
+    {
+      "path": "/api/v1/manifest",
+      "methods": [
+        "GET"
+      ],
+      "name": "manifest_endpoint"
+    },
+    {
+      "path": "/api/v1/mcp/status",
+      "methods": [
+        "GET"
+      ],
+      "name": "mcp_status"
+    },
+    {
+      "path": "/api/v1/projects",
+      "methods": [
+        "GET"
+      ],
+      "name": "list_projects"
+    },
+    {
+      "path": "/api/v1/projects",
+      "methods": [
+        "POST"
+      ],
+      "name": "create_project"
+    },
+    {
+      "path": "/api/v1/projects/{pid}",
+      "methods": [
+        "GET"
+      ],
+      "name": "project"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/ai/copilot-tune",
+      "methods": [
+        "POST"
+      ],
+      "name": "ai_copilot_tune"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/ai/hypotheses",
+      "methods": [
+        "POST"
+      ],
+      "name": "ai_hypotheses"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/analyze",
+      "methods": [
+        "POST"
+      ],
+      "name": "analyze"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/artifacts/{aid}",
+      "methods": [
+        "GET"
+      ],
+      "name": "artifact"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/assets",
+      "methods": [
+        "GET"
+      ],
+      "name": "list_assets"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/assets/{aid}/preview",
+      "methods": [
+        "GET"
+      ],
+      "name": "scan_viewer_preview"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/auto-surface",
+      "methods": [
+        "POST"
+      ],
+      "name": "cad_auto_surface_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/autotune",
+      "methods": [
+        "POST"
+      ],
+      "name": "autotune_cad_parameters"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/build",
+      "methods": [
+        "POST"
+      ],
+      "name": "build"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/build/bracket",
+      "methods": [
+        "POST"
+      ],
+      "name": "build_bracket_candidate"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/build/general",
+      "methods": [
+        "POST"
+      ],
+      "name": "build_general_candidate"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/build/sleeve",
+      "methods": [
+        "POST"
+      ],
+      "name": "build_sleeve_cad"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/candidates",
+      "methods": [
+        "GET"
+      ],
+      "name": "list_candidates"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{candidate_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "candidate_detail"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/confirm",
+      "methods": [
+        "POST"
+      ],
+      "name": "candidate_confirm"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/derived-source",
+      "methods": [
+        "POST"
+      ],
+      "name": "derive_candidate_source"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/preview",
+      "methods": [
+        "GET"
+      ],
+      "name": "candidate_preview"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/rebuild",
+      "methods": [
+        "POST"
+      ],
+      "name": "rebuild"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/validate",
+      "methods": [
+        "GET"
+      ],
+      "name": "candidate_validate"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{cid}/bundle.zip",
+      "methods": [
+        "GET"
+      ],
+      "name": "export_candidate_zip"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/compile",
+      "methods": [
+        "POST"
+      ],
+      "name": "compile_cad_ir"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/compile-script",
+      "methods": [
+        "POST"
+      ],
+      "name": "compile_cad_script"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/drawing",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_candidate_technical_drawing"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/drawing.svg",
+      "methods": [
+        "GET"
+      ],
+      "name": "export_candidate_drawing_svg"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/dxf",
+      "methods": [
+        "GET"
+      ],
+      "name": "export_candidate_dxf"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/freecad-script",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_candidate_freecad_script"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/generic-brep",
+      "methods": [
+        "POST"
+      ],
+      "name": "cad_generic_brep_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/section-slice",
+      "methods": [
+        "POST"
+      ],
+      "name": "section_slice_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/symmetry-detect",
+      "methods": [
+        "POST"
+      ],
+      "name": "detect_symmetry_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/calibrate",
+      "methods": [
+        "POST"
+      ],
+      "name": "calibrate"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/calibrate/references",
+      "methods": [
+        "POST"
+      ],
+      "name": "calibrate_references"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/calibrate/shared",
+      "methods": [
+        "POST"
+      ],
+      "name": "calibrate_shared_scale"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/calibration/{asset_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "calibration_detail"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/candidate-changes/{proposal_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "preview_candidate_change"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/candidate-changes/{proposal_id}/confirm",
+      "methods": [
+        "POST"
+      ],
+      "name": "confirm_candidate_change"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/candidate-changes/{proposal_id}/reject",
+      "methods": [
+        "POST"
+      ],
+      "name": "reject_candidate_change"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/clean",
+      "methods": [
+        "POST"
+      ],
+      "name": "clean_scan_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/constraints",
+      "methods": [
+        "GET"
+      ],
+      "name": "list_constraints"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/constraints",
+      "methods": [
+        "POST"
+      ],
+      "name": "add_constraint"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/constraints/solve",
+      "methods": [
+        "POST"
+      ],
+      "name": "solve_constraints"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/design-around/build",
+      "methods": [
+        "POST"
+      ],
+      "name": "design_build"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/design-around/candidates",
+      "methods": [
+        "GET"
+      ],
+      "name": "list_design_candidates"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/design-around/proposals",
+      "methods": [
+        "GET"
+      ],
+      "name": "list_design_proposals"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/design-around/propose",
+      "methods": [
+        "POST"
+      ],
+      "name": "design_propose"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/events",
+      "methods": [
+        "GET"
+      ],
+      "name": "events"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/events/stream",
+      "methods": [
+        "GET"
+      ],
+      "name": "stream_project_events"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/export/3mf",
+      "methods": [
+        "POST"
+      ],
+      "name": "export_3mf_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/features/edges",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_candidate_feature_edges"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/frame/register",
+      "methods": [
+        "POST"
+      ],
+      "name": "register_frame"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/frame/{asset_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "registration_detail"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/frame/{asset_id}/propose",
+      "methods": [
+        "POST"
+      ],
+      "name": "propose_frame"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/metrology/certificate",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_metrology_certificate"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/metrology/gdt-report",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_gdt_report"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/metrology/heatmap",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_candidate_deviation_heatmap"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/metrology/heatmap.ply",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_candidate_deviation_heatmap_ply"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/metrology/report",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_candidate_metrology_report"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/metrology/report.html",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_candidate_metrology_report_html"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/multiscan",
+      "methods": [
+        "GET"
+      ],
+      "name": "list_confirmed_multiscan"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/multiscan/propose",
+      "methods": [
+        "POST"
+      ],
+      "name": "multiscan_propose"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/multiscan/{workflow_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "multiscan_get"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/multiscan/{workflow_id}/adjust",
+      "methods": [
+        "POST"
+      ],
+      "name": "multiscan_adjust_post"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/multiscan/{workflow_id}/confirm",
+      "methods": [
+        "POST"
+      ],
+      "name": "multiscan_confirm"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/multiscan/{workflow_id}/preview",
+      "methods": [
+        "GET"
+      ],
+      "name": "multiscan_preview_get"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/octree/meta",
+      "methods": [
+        "GET"
+      ],
+      "name": "octree_meta_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/octree/node/{node_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "octree_node_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/proposals",
+      "methods": [
+        "GET"
+      ],
+      "name": "list_proposals"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/captures",
+      "methods": [
+        "POST"
+      ],
+      "name": "upload_quest_capture"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/captures/{workflow_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "retrieve_quest_capture"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/captures/{workflow_id}/observations/accept",
+      "methods": [
+        "POST"
+      ],
+      "name": "accept_quest_observed_scan"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/source-preview",
+      "methods": [
+        "GET"
+      ],
+      "name": "quest_source_preview"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/workspace/auto-snap",
+      "methods": [
+        "POST"
+      ],
+      "name": "workspace_auto_snap"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/workspace/calibration/environment",
+      "methods": [
+        "GET"
+      ],
+      "name": "workspace_get_environment_filter"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/workspace/calibration/environment",
+      "methods": [
+        "POST"
+      ],
+      "name": "workspace_set_environment_filter"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/workspace/calibration/optical",
+      "methods": [
+        "GET"
+      ],
+      "name": "workspace_get_optical_calibration"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/workspace/calibration/optical",
+      "methods": [
+        "POST"
+      ],
+      "name": "workspace_set_optical_calibration"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/workspace/catalog",
+      "methods": [
+        "GET"
+      ],
+      "name": "workspace_catalog"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/workspace/models/cad/{candidate_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "workspace_cad"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/workspace/models/quest/{workflow_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "workspace_quest_observations"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/quest/workspace/models/source/{asset_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "workspace_source"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/questions",
+      "methods": [
+        "GET"
+      ],
+      "name": "project_questions"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/reference-photos",
+      "methods": [
+        "GET"
+      ],
+      "name": "list_reference_photos"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/reference-photos",
+      "methods": [
+        "POST"
+      ],
+      "name": "add_reference_photo"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/reference-photos/{photo_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_reference_photo"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/reference-photos/{photo_id}/annotations",
+      "methods": [
+        "GET"
+      ],
+      "name": "list_reference_photo_annotations"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/reference-photos/{photo_id}/annotations",
+      "methods": [
+        "POST"
+      ],
+      "name": "add_reference_photo_annotation"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose",
+      "methods": [
+        "POST"
+      ],
+      "name": "estimate_reference_photo_camera_pose"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirm",
+      "methods": [
+        "POST"
+      ],
+      "name": "confirm_reference_photo_camera_pose"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/reference-photos/{photo_id}/camera-pose/confirmed",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_confirmed_reference_photo_camera_pose"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/reference-photos/{photo_id}/region-projection",
+      "methods": [
+        "POST"
+      ],
+      "name": "project_reference_photo_regions"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/scan-cleaning/crop/propose",
+      "methods": [
+        "POST"
+      ],
+      "name": "propose_crop_box_cleaning"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/scan-cleaning/fixture/propose",
+      "methods": [
+        "POST"
+      ],
+      "name": "propose_fixture_cleaning"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/scan-cleaning/manual-cut/propose",
+      "methods": [
+        "POST"
+      ],
+      "name": "propose_manual_cut"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/scan-cleaning/manual-cut/suggest",
+      "methods": [
+        "POST"
+      ],
+      "name": "suggest_manual_cut"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/scan-cleaning/manual-region/propose",
+      "methods": [
+        "POST"
+      ],
+      "name": "propose_manual_region"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/scan-cleaning/outliers/preview",
+      "methods": [
+        "POST"
+      ],
+      "name": "preview_statistical_outlier_cleaning"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/scan-cleaning/symmetry/propose",
+      "methods": [
+        "POST"
+      ],
+      "name": "propose_symmetry_cleaning"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/scan-cleaning/{workflow_id}",
+      "methods": [
+        "GET"
+      ],
+      "name": "scan_cleaning_status_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/scan-cleaning/{workflow_id}/confirm",
+      "methods": [
+        "POST"
+      ],
+      "name": "scan_cleaning_confirm_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/scan-cleaning/{workflow_id}/resume",
+      "methods": [
+        "POST"
+      ],
+      "name": "scan_cleaning_resume_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/sketch/compile",
+      "methods": [
+        "POST"
+      ],
+      "name": "sketch_compile_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/sketch/fit",
+      "methods": [
+        "POST"
+      ],
+      "name": "sketch_fit_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/sketch/slice",
+      "methods": [
+        "POST"
+      ],
+      "name": "sketch_slice_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/slicer/open",
+      "methods": [
+        "POST"
+      ],
+      "name": "slicer_open_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/smart-gpu/reconstruct",
+      "methods": [
+        "POST"
+      ],
+      "name": "smart_gpu_reconstruct"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs",
+      "methods": [
+        "POST"
+      ],
+      "name": "create_reconstruction_job"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs/{wid}",
+      "methods": [
+        "GET"
+      ],
+      "name": "reconstruction_job_status"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/smart-gpu/reconstruction-jobs/{wid}/events",
+      "methods": [
+        "GET"
+      ],
+      "name": "reconstruction_job_events"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/studio/stage",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_studio_stage"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/studio/stage",
+      "methods": [
+        "POST"
+      ],
+      "name": "set_studio_stage"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/upload",
+      "methods": [
+        "POST"
+      ],
+      "name": "upload"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/workflows",
+      "methods": [
+        "GET"
+      ],
+      "name": "list_workflows"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/workflows",
+      "methods": [
+        "POST"
+      ],
+      "name": "create_workflow"
+    },
+    {
+      "path": "/api/v1/quest/projects",
+      "methods": [
+        "GET"
+      ],
+      "name": "vr_projects"
+    },
+    {
+      "path": "/api/v1/questions/{qid}/resolve",
+      "methods": [
+        "POST"
+      ],
+      "name": "resolve_question"
+    },
+    {
+      "path": "/api/v1/version",
+      "methods": [
+        "GET"
+      ],
+      "name": "version"
+    },
+    {
+      "path": "/api/v1/workflows/{wid}/cancel",
+      "methods": [
+        "POST"
+      ],
+      "name": "cancel_workflow"
+    },
+    {
+      "path": "/api/v1/workflows/{wid}/pause",
+      "methods": [
+        "POST"
+      ],
+      "name": "pause_workflow"
+    },
+    {
+      "path": "/api/v1/workflows/{wid}/resume",
+      "methods": [
+        "POST"
+      ],
+      "name": "resume_workflow"
+    },
+    {
+      "path": "/api/v1/workspace/backup",
+      "methods": [
+        "POST"
+      ],
+      "name": "workspace_backup_export"
+    },
+    {
+      "path": "/health",
+      "methods": [
+        "GET"
+      ],
+      "name": "health"
+    },
+    {
+      "path": "/manifest",
+      "methods": [
+        "GET"
+      ],
+      "name": "manifest_endpoint"
+    },
+    {
+      "path": "/studio",
+      "methods": [
+        "GET"
+      ],
+      "name": "studio_entry"
+    },
+    {
+      "path": "/studio/",
+      "methods": [
+        "GET"
+      ],
+      "name": "studio_entry"
+    },
+    {
+      "path": "/version",
+      "methods": [
+        "GET"
+      ],
+      "name": "version"
+    }
+  ],
+  "websocket_paths": [
+    "/api/v1/projects/{pid}/quest/live",
+    "/api/v1/terminal/ws"
+  ]
+}

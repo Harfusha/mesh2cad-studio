@@ -26,6 +26,20 @@ def test_heatmap_perfect_fit():
     assert res["vertex_colors_rgb"].shape == (len(pts), 3)
 
 
+def test_heatmap_uses_triangle_surface_instead_of_mesh_vertices():
+    square = trimesh.Trimesh(
+        vertices=[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
+        faces=[[0, 1, 2], [0, 2, 3]],
+        process=False,
+    )
+
+    result = HeatmapGenerator().generate_heatmap(np.array([[0.5, 0.5, 0.0]]), square)
+
+    assert result["rms_deviation_mm"] == pytest.approx(0.0, abs=1e-9)
+    assert result["distance_kind"] == "EXACT_POINT_TO_TRIANGLE_UNSIGNED"
+    assert result["calibrated"] is False
+
+
 def test_heatmap_with_offset_and_ply_export(tmp_path: Path):
     # Reference cylinder
     cyl = trimesh.creation.cylinder(radius=10.0, height=30.0)

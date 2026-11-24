@@ -17,6 +17,32 @@ from scan2cad_recovery.metrology_benchmark import (
 pytestmark = pytest.mark.unit
 
 
+def test_point_to_mesh_distance_indexed_matches_naive_in_batches(monkeypatch):
+    import trimesh
+
+    from scan2cad_recovery.metrology_benchmark import compute_point_to_mesh_distance
+
+    mesh = trimesh.creation.box(extents=[10.0, 8.0, 6.0])
+    points = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [5.2, 0.0, 0.0],
+            [-5.1, 4.2, 3.1],
+            [1.0, -2.0, 3.05],
+            [3.0, 2.0, -3.2],
+        ]
+    )
+    expected = trimesh.proximity.closest_point_naive(mesh, points)[1]
+
+    def fail_if_naive(*_args, **_kwargs):
+        raise AssertionError("production mesh scoring must use the indexed query")
+
+    monkeypatch.setattr(trimesh.proximity, "closest_point_naive", fail_if_naive)
+    actual = compute_point_to_mesh_distance(points, mesh, batch_size=2)
+
+    np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12)
+
+
 def test_deviation_metrics_identical_points():
     pts = np.array([
         [0.0, 0.0, 0.0],

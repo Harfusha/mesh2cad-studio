@@ -33,13 +33,16 @@ class GeometricPointSegmenter:
         distance_threshold_mm: float = 0.5,
         min_inliers: int = 20,
         max_iterations: int = 200,
+        random_seed: int | None = 42,
     ) -> None:
         self.distance_threshold = distance_threshold_mm
         self.min_inliers = min_inliers
         self.max_iterations = max_iterations
+        self.random_seed = random_seed
 
     def segment(self, points: np.ndarray) -> dict[str, Any]:
         """Perform geometric segmentation into CAD surface primitives."""
+        rng = np.random.default_rng(self.random_seed)
         pts = np.asarray(points, dtype=np.float64)
         if pts.ndim != 2 or pts.shape[1] != 3:
             raise ValueError("POINTS_MUST_HAVE_SHAPE_N_BY_3")
@@ -68,7 +71,7 @@ class GeometricPointSegmenter:
         for _ in range(5):
             if len(remaining_indices) < self.min_inliers:
                 break
-            best_inliers, plane_params = self._fit_plane_ransac(pts[remaining_indices])
+            best_inliers, plane_params = self._fit_plane_ransac(pts[remaining_indices], rng)
             if len(best_inliers) < self.min_inliers:
                 break
 
@@ -94,7 +97,7 @@ class GeometricPointSegmenter:
         for _ in range(3):
             if len(remaining_indices) < self.min_inliers:
                 break
-            best_inliers, cyl_params = self._fit_cylinder_ransac(pts[remaining_indices])
+            best_inliers, cyl_params = self._fit_cylinder_ransac(pts[remaining_indices], rng)
             if len(best_inliers) < self.min_inliers:
                 break
 
@@ -126,7 +129,9 @@ class GeometricPointSegmenter:
             labels[remaining_indices] = 4  # FREEFORM_EDGE
 
         # Map to class names
-        segment_point_indices = {name: [] for name in SEGMENT_CLASSES}
+        segment_point_indices: dict[str, list[int]] = {
+            name: [] for name in SEGMENT_CLASSES
+        }
         for name, idx in [
             ("PLANAR_SURFACE", 0),
             ("CYLINDRICAL_SURFACE", 1),
@@ -151,7 +156,9 @@ class GeometricPointSegmenter:
             "confidence": confidence,
         }
 
-    def _fit_plane_ransac(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def _fit_plane_ransac(
+        self, points: np.ndarray, rng: np.random.Generator
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Fit best plane to points using 3-point RANSAC."""
         n = len(points)
         if n < 3:
@@ -161,7 +168,7 @@ class GeometricPointSegmenter:
         best_plane = np.zeros(4)
 
         for _ in range(min(self.max_iterations, 80)):
-            sample_idx = np.random.choice(n, 3, replace=False)
+            sample_idx = rng.choice(n, 3, replace=False)
             p1, p2, p3 = points[sample_idx]
 
             v1 = p2 - p1
@@ -181,7 +188,9 @@ class GeometricPointSegmenter:
 
         return best_inliers, best_plane
 
-    def _fit_cylinder_ransac(self, points: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+    def _fit_cylinder_ransac(
+        self, points: np.ndarray, rng: np.random.Generator
+    ) -> tuple[np.ndarray, dict[str, Any]]:
         """Fit vertical/orthogonal cylinder to points using projected circle fitting."""
         n = len(points)
         if n < 4:
@@ -200,7 +209,7 @@ class GeometricPointSegmenter:
             v = points[:, v_idx]
 
             for _ in range(25):
-                sample_idx = np.random.choice(n, 3, replace=False)
+                sample_idx = rng.choice(n, 3, replace=False)
                 u_s = u[sample_idx]
                 v_s = v[sample_idx]
 

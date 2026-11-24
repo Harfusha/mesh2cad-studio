@@ -56,6 +56,22 @@ def test_pgo_rejects_edges_outside_the_pose_graph():
         }])
 
 
+def test_pgo_reports_translation_and_rotation_errors_in_separate_units():
+    p0 = np.eye(4)
+    initial_p1 = _make_pose([0, 0, 10], [3, 4, 0])
+    result = optimize_pose_graph(
+        [p0, initial_p1],
+        [{"from_idx": 0, "to_idx": 1, "relative_matrix": np.eye(4)}],
+    )
+
+    assert result["initial_translation_rms_coordinate_units"] == pytest.approx(5.0)
+    assert result["initial_rotation_rms_degrees"] == pytest.approx(10.0)
+    assert result["final_translation_rms_coordinate_units"] < 1e-4
+    assert result["final_rotation_rms_degrees"] < 1e-4
+    assert result["drift_reduction_coordinate_units"] == pytest.approx(5.0, abs=1e-4)
+    assert "initial_rms_mm" not in result
+
+
 def test_pgo_reports_cpu_when_cuda_is_available_but_solver_is_cpu(monkeypatch):
     import scan2cad_recovery.multiscan_registration as registration
 
@@ -84,7 +100,8 @@ def test_pgo_exact_triangle_consistency():
 
     res = optimize_pose_graph([p0, p1, p2], edges)
     assert res["status"] == "OPTIMIZED"
-    assert res["final_rms_mm"] < 1e-4
+    assert res["final_translation_rms_coordinate_units"] < 1e-4
+    assert res["final_rotation_rms_degrees"] < 1e-4
     opt_p2 = np.asarray(res["optimized_poses"][2])
     np.testing.assert_allclose(opt_p2, p2, atol=1e-3)
 
@@ -123,8 +140,11 @@ def test_pgo_loop_closure_drift_relaxation():
 
     res = optimize_pose_graph(initial_poses, edges)
     assert res["status"] == "OPTIMIZED"
-    assert res["final_rms_mm"] < res["initial_rms_mm"]
-    assert res["drift_reduction_mm"] > 0.5
+    assert (
+        res["final_translation_rms_coordinate_units"]
+        < res["initial_translation_rms_coordinate_units"]
+    )
+    assert res["drift_reduction_coordinate_units"] > 0.5
 
     # Check that pose 3 is pulled much closer to ground truth
     opt_p3 = np.asarray(res["optimized_poses"][3])

@@ -1,11 +1,22 @@
 import numpy as np
 
 from scan2cad_recovery.pointcloud_surface import (
+    _candidate_budget_for_density_regions,
     _candidate_pivot_radii,
     _local_spacing_profile,
 )
 import pytest
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize(
+    ("region_count", "expected_budget"),
+    [(1, 8), (4, 8), (8, 16), (9, 18), (16, 32), (40, 32)],
+)
+def test_large_scan_pivot_budget_scales_with_density_regions(
+    region_count, expected_budget
+):
+    assert _candidate_budget_for_density_regions(region_count) == expected_budget
 
 
 def test_mixed_density_scan_keeps_local_spacing_regions_in_radius_sweep():

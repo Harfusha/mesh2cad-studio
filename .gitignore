@@ -29,7 +29,35 @@ src-tauri/binaries/
 release_gate*.json
 release-gate*.json
 *.spec
+!packaging/scan2cad-server.spec
 reports/
+# Non-commercial 3D-ARD benchmark assets and generated derivatives stay local.
+/tmp_data/3d_ard_e2e/
+# Benchmark meshes with unverified provenance/licensing, plus derived scans.
+/fixtures/large_scale_benchmark/planetary_large_ring.stl
+/fixtures/large_scale_benchmark/planetary_large_ring_severe_scan.ply
+/fixtures/large_scale_benchmark/planetary_sun_gear.stl
+/fixtures/large_scale_benchmark/planetary_sun_gear_severe_scan.ply
+/fixtures/large_scale_benchmark/planetary_small_ring.stl
+/fixtures/large_scale_benchmark/planetary_small_ring_severe_scan.ply
+/fixtures/large_scale_benchmark/stealthburner_main_body.stl
+/fixtures/large_scale_benchmark/stealthburner_main_body_severe_scan.ply
+/fixtures/large_scale_benchmark/stealthburner_motor_plate.stl
+/fixtures/large_scale_benchmark/stealthburner_motor_plate_severe_scan.ply
+/fixtures/large_scale_benchmark/stealthburner_guidler.stl
+/fixtures/large_scale_benchmark/stealthburner_guidler_severe_scan.ply
+/fixtures/large_scale_benchmark/fertility.off
+/fixtures/large_scale_benchmark/fertility_severe_scan.ply
+/fixtures/large_scale_benchmark/decimated_knight.off
+/fixtures/large_scale_benchmark/decimated_knight_severe_scan.ply
+/fixtures/large_scale_benchmark/truck_assembly.obj
+/fixtures/large_scale_benchmark/truck_assembly_severe_scan.ply
+/fixtures/large_scale_benchmark/triple_holes.off
+/fixtures/large_scale_benchmark/triple_holes_severe_scan.ply
+/fixtures/large_scale_benchmark/bumpy_cube.obj
+/fixtures/large_scale_benchmark/bumpy_cube_severe_scan.ply
+/fixtures/large_scale_benchmark/elephant_sculpture.obj
+/fixtures/large_scale_benchmark/elephant_sculpture_severe_scan.ply
 *.log
 target/
 

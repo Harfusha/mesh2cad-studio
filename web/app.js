@@ -1,64 +1,11 @@
 'use strict';
 import { appendCopilotMessage } from './safe-render.js';
 import { mergeCleaningResumeResult } from './cleaning-resume.js';
+import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation } from './app/layout.mjs';
 const $=id=>document.getElementById(id);
-function setupStudioNavigation(){
- const nav=$('studio-primary-nav');
- if(!nav)return;
- const advanced=$('advanced-tools-section');
- const modeToggle=$('studio-mode-toggle');
- const syncMode=()=>{
-  if(!advanced||!modeToggle)return;
-  modeToggle.setAttribute('aria-pressed',String(advanced.open));
-  modeToggle.setAttribute('aria-expanded',String(advanced.open));
-  modeToggle.setAttribute('aria-label',advanced.open?'Přepnout základní režim':'Přepnout pokročilý režim');
- };
- const revealTarget=()=>{
-  const id=window.location.hash.slice(1);
-  const target=id?$(id):null;
-  target?.closest('details')?.setAttribute('open','');
-  syncMode();
- };
- nav.addEventListener('click',event=>{
-  const link=event.target.closest('a[href^="#"]');
-  if(!link)return;
-  const target=$(link.hash.slice(1));
-  target?.closest('details')?.setAttribute('open','');
-  syncMode();
- });
- modeToggle?.addEventListener('click',()=>{
-  if(!advanced)return;
-  advanced.open=!advanced.open;
-  syncMode();
- });
- advanced?.addEventListener('toggle',syncMode);
- window.addEventListener('hashchange',revealTarget);
- revealTarget();
-}
-function setupEditorWorkspace(){
- const sidebar=$('editor-sidebar');
- const inspector=$('editor-inspector');
- if(!sidebar||!inspector)return;
- const projects=$('projects-panel');
- const history=document.querySelector('.candidate-history-section');
- const analysis=$('analysis-family')?.closest('section');
- const confirmation=$('params')?.closest('section');
- if(projects)sidebar.append(projects);
- if(history)sidebar.append(history);
- if(analysis)inspector.append(analysis);
- if(confirmation)inspector.append(confirmation);
-}
-setupEditorWorkspace();
-setupStudioNavigation();
-function setupDiagnosticsDrawer(){
- const drawer=$('jobs-diagnostics-drawer');
- if(!drawer)return;
- const mql=window.matchMedia('(max-width: 750px)');
- const updateDrawer=e=>{if(e.matches)drawer.open=false;else drawer.open=true;};
- mql.addEventListener('change',updateDrawer);
- if(mql.matches)drawer.open=false;
-}
-setupDiagnosticsDrawer();
+setupEditorWorkspace(document);
+setupStudioNavigation(document,window);
+setupDiagnosticsDrawer(document,window);
 const isOriginalRawCleaningAsset=asset=>window.Scan2CadCleaningSource?.isOriginalRawAsset(asset)===true;
 function isOpenSurfaceCandidate(candidate) {
  const validation=candidate?.validation||{};
@@ -2514,28 +2461,29 @@ function updateProExportHub(recDoc){
  hub.hidden=false;
  const pid=state.project?.id;
  const arts=recDoc.artifacts||{};
- let ext='—',volStr='—',massStr='—';
+ let ext='—',volStr='—';
  const bounds=recDoc.validation?.bounds||recDoc.cad_ir?.bounds;
  if(bounds&&Array.isArray(bounds.min)&&Array.isArray(bounds.max)){
   const dx=Math.abs(bounds.max[0]-bounds.min[0]);
   const dy=Math.abs(bounds.max[1]-bounds.min[1]);
   const dz=Math.abs(bounds.max[2]-bounds.min[2]);
   ext=`${dx.toFixed(1)} × ${dy.toFixed(1)} × ${dz.toFixed(1)} mm`;
-  const volCm3=Math.max(0.1,(dx*dy*dz*0.45)/1000);
-  volStr=`${volCm3.toFixed(1)} cm³`;
-  massStr=`Al: ${(volCm3*2.7).toFixed(1)}g · PLA: ${(volCm3*1.24).toFixed(1)}g`;
+ }
+ const measuredVolumeMm3=Number(recDoc.validation?.volume_mm3);
+ if(recDoc.validation?.status==='VALID'&&Number.isFinite(measuredVolumeMm3)&&measuredVolumeMm3>0){
+  volStr=`${(measuredVolumeMm3/1000).toFixed(2)} cm³`;
  }
  if($('metric-extents'))$('metric-extents').textContent=ext;
  if($('metric-volume'))$('metric-volume').textContent=volStr;
- if($('metric-mass'))$('metric-mass').textContent=massStr;
+ if($('metric-mass'))$('metric-mass').textContent='Materiál nezvolen';
  const dfmBadge=$('metric-dfm-badge');
  const overhangEl=$('metric-overhangs');
  if(isOpenSurfaceCandidate(recDoc)){
   if(dfmBadge){dfmBadge.textContent='POVRCH: OTEVŘENÝ';dfmBadge.className='metric-badge metric-badge-warn';}
   if(overhangEl)overhangEl.textContent='Vyžaduje kontrolu';
  }else{
-  if(dfmBadge){dfmBadge.textContent='DFM: OVĚŘENO';dfmBadge.className='metric-badge metric-badge-ok';}
-  if(overhangEl)overhangEl.textContent='Bez podpěr';
+  if(dfmBadge){dfmBadge.textContent='DFM: NEVYHODNOCENO';dfmBadge.className='metric-badge metric-badge-warn';}
+  if(overhangEl)overhangEl.textContent='Nevyhodnoceno';
  }
  if($('hub-export-step')){
   const stepArt=arts['model.step'];
@@ -2555,12 +2503,6 @@ function updateProExportHub(recDoc){
   $('hub-export-dxf').disabled=isOpenSurfaceCandidate(recDoc);
   $('hub-export-dxf').onclick=()=>{
    if(pid)downloadFileFromUrl(`/api/v1/projects/${pid}/cad/dxf`,'model.dxf');
-  };
- }
- if($('hub-export-gcode')){
-  $('hub-export-gcode').disabled=isOpenSurfaceCandidate(recDoc);
-  $('hub-export-gcode').onclick=()=>{
-   if(pid)downloadFileFromUrl(`/api/v1/projects/${pid}/cad/dxf`,'model.gcode');
   };
  }
  if($('hub-export-script')){

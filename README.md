@@ -97,12 +97,14 @@ U podporovaného uloženého kandidáta lze ve vieweru vybrat jednoznačně nav�
 Pokyny pro přispěvatele a AI agenty (Antigravity, Claude Code, Codex, Cursor) jsou v souboru
 [AGENTS.md](AGENTS.md). Zahrnují:
 
-- jak spouštět testy cíleně pomocí pytest markerů (`unit`, `integration`, `gpu`, `browser`, `e2e`, `slow`)
+- jak spouštět testy cíleně pomocí pytest markerů (`unit`, `integration`, `gpu`, `browser`, `e2e`, `slow`, `distribution`)
 - jak psát nové testy a správně je označovat
 - přehled GPU akcelerace a CPU fallbacků
 - konvence projektu (uv, ruff, Python 3.11+)
 
 Lokální testy 16. listopadu 2026: poslední plná ne-browser sada dala 1 607 passed a 6 skipped; plná browser sada po konečné změně GUI dala 85 passed a 1 skipped. Pozdější cílené browser testy: 2 passed; `node --check web/app.js`, Python `py_compile` změněných modulů a `git diff --check` prošly. Dřívější samostatný GPU běh (236 passed) nebyl po změnách rekonstrukce zopakován. Jde o kontroly lokálního zdrojového prostředí; clean-VM instalaci ani fyzickou metrologii neprokazují. Aktuální baseline: [SCAN2CAD_AUDIT_BASELINE_2026-11-16.md](docs/SCAN2CAD_AUDIT_BASELINE_2026-11-16.md).
+
+Vydané Python wheel balíky obsahují Studio soubory pod `share/scan2cad/web` a nativní geometrii vedle Python modulu. Distribuční testy (`pytest -m distribution --no-testmon`) spouštějte až po sestavení release artefaktů do `dist/windows`; běžné CI je záměrně nespouští bez těchto výstupů. Verzi PyInstaller recipe spravuje `packaging/scan2cad-server.spec`.
 
 ---
 

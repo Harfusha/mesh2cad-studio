@@ -104,9 +104,8 @@ def test_primitive_detector_default_uses_automatic_scan_fit_tolerance(monkeypatc
         tolerances.append(kwargs["tolerance"])
         return []
 
-    monkeypatch.setattr(
-        general_reconstruction, "group_coplanar_triangle_patches", capture_tolerance
-    )
+    from scan2cad_recovery.reconstruction import geometric_evidence
+    monkeypatch.setattr(geometric_evidence, "group_coplanar_triangle_patches", capture_tolerance)
     detect_geometric_primitives(vertices, faces)
 
     assert tolerances == [pytest.approx(_automatic_planar_patch_tolerance(vertices, faces))]
@@ -344,16 +343,15 @@ def test_open_surface_candidate_reuses_its_planar_patch_fit(tmp_path, monkeypatc
     source = tmp_path / "open_box.stl"
     source.write_bytes(mesh.export(file_type="stl"))
 
-    original_grouping = general_reconstruction.group_coplanar_triangle_patches
+    from scan2cad_recovery.reconstruction import geometric_evidence
+    original_grouping = geometric_evidence.group_coplanar_triangle_patches
     grouping_calls = []
 
     def count_grouping_calls(*args, **kwargs):
         grouping_calls.append(kwargs.copy())
         return original_grouping(*args, **kwargs)
 
-    monkeypatch.setattr(
-        general_reconstruction, "group_coplanar_triangle_patches", count_grouping_calls
-    )
+    monkeypatch.setattr(geometric_evidence, "group_coplanar_triangle_patches", count_grouping_calls)
     result = reconstruct_arbitrary_scan(
         source,
         tmp_path / "candidate",
@@ -411,6 +409,35 @@ def test_primitive_detection_finds_plane_independent_of_world_orientation():
     assert result["planar_faces"][0]["fit_residual_rms_mm"] == pytest.approx(0.0, abs=1e-12)
     assert result["planar_faces"][0]["confidence"] == 1.0
     assert result["planar_faces"][0]["confidence_basis"] == "ONE_MINUS_RMS_RESIDUAL_OVER_FIT_TOLERANCE"
+
+
+def test_primitive_detection_does_not_evaluate_volume_for_open_planar_mesh():
+    import warnings
+
+    vertices = np.asarray(
+        [[float(x), float(y), 0.0] for y in range(4) for x in range(4)],
+        dtype=float,
+    )
+    faces = []
+    for y in range(3):
+        for x in range(3):
+            lower_left = y * 4 + x
+            lower_right = lower_left + 1
+            upper_left = lower_left + 4
+            upper_right = upper_left + 1
+            faces.extend(
+                ([lower_left, lower_right, upper_right], [lower_left, upper_right, upper_left])
+            )
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "error",
+            message="invalid value encountered in divide",
+            category=RuntimeWarning,
+        )
+        result = detect_geometric_primitives(vertices, np.asarray(faces, dtype=np.int64))
+
+    assert len(result["planar_faces"]) == 1
 
 
 def test_primitive_detection_keeps_disconnected_parallel_planes_separate():
