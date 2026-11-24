@@ -63,8 +63,31 @@ def create_workflow_router(context: ApiContext) -> APIRouter:
                 hypotheses=[dict(row) for row in hypotheses],
                 cad_candidates=[dict(row) for row in artifacts],
             )
-            action = choose_next_action(workflow_context)
-            status = "RUNNING" if action != "ASK_USER" else "WAITING_FOR_INPUT"
+            is_adaptive = body.parameters.get("adaptive", False) or body.parameters.get("mode") == "ADAPTIVE_RECONSTRUCTION"
+            if is_adaptive:
+                scan_row = connection.execute(
+                    "SELECT asset_id FROM scans WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (pid,)
+                ).fetchone()
+                if scan_row:
+                    action = "EXECUTE_ADAPTIVE_PIPELINE"
+                    status = "RUNNING"
+                else:
+                    action = "REQUEST_SCAN"
+                    status = "WAITING_FOR_INPUT"
+                    qid = ident("q")
+                    q_options = json.dumps({
+                        "accepted_input_kind": "FERRET_SCAN",
+                        "why": "Nahrajte počáteční 3D sken objektu pro zahájení adaptivní rekonstrukce.",
+                        "can_skip": False,
+                    })
+                    connection.execute(
+                        "INSERT INTO questions(id, project_id, workflow_id, prompt, status, options, created_at) "
+                        "VALUES(?,?,?,?,?,?,?)",
+                        (qid, pid, workflow_id, "Nahrajte počáteční 3D sken objektu.", "PENDING", q_options, utc()),
+                    )
+            else:
+                action = choose_next_action(workflow_context)
+                status = "RUNNING" if action != "ASK_USER" else "WAITING_FOR_INPUT"
             now = utc()
             connection.execute(
                 "INSERT INTO workflows(id, project_id, type, status, current_step, payload, created_at, updated_at) "

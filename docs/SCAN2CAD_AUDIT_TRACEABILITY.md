@@ -671,3 +671,64 @@ The user explicitly stopped the current run and asked to record the remaining wo
 - Rebuilt wheel SHA-256 `DC955F3CBB967CB3629A0A51FB2B8F78655F2620F5C47A9A228FB3E0ABE2FAC4`; manifest test passed; installed outside checkout, import resolved to the temporary installation, four Studio resources returned HTTP 200 and the packaged geometry DLL existed.
 - Final checks: repository Ruff passed, `uv lock --check` passed, configured mypy passed 36 files, TypeScript typecheck passed, Node frontend suite **31 passed**, app/layout syntax checks passed, and `git diff --check` passed (Git only warned about existing LF/CRLF conversions). Existing Starlette/httpx deprecation warning remains.
 - Current full browser matrix, full unit/integration rerun, GPU marker, Windows installer/PyInstaller/Tauri release, clean Windows VM and physical Unity/Quest/CMM acceptance are not verified for this candidate. No file was staged or committed; local scan/model/benchmark data and ignored build state were preserved.
+
+### 2026-11-24 — Implementation completion, audit findings resolution and final verification
+
+- **Nález 48 & 49 (Voxel ABI 2 a bitová shoda):** V `crates/scan2cad-geometry-core/src/lib.rs` nahrazeno násobení `(x * inv).floor()` přímým dělením `(x / voxel_size).floor()` pro bitovou shodu s NumPy voxelizací. DLL zkompilována s ABI 2 (`s2c_rust_voxel_version = 2`) a synchronizována do `scan2cad_recovery/scan2cad_geometry_core.dll`. Ověřeno v `tests/test_rust_geometry_engine.py`: **17 passed**.
+- **Nález 23 & 47 (Agregace tolerancí CMM):** V `scan2cad_recovery/cmm_inspector.py` odvozen stav dílu striktně z dodržení tolerancí všech bodů (`passed = passed_count == n`). Ověřeno v `tests/test_scanner_noise_and_cmm.py`: **7 passed**.
+- **Nález 52 (Pravdivost metrologického reportu):** V `scan2cad_recovery/metrology_report.py` opraveny titulky a stavový štítek na pravdivé `INSPECTION REVIEW [PASS]` a `INSUFFICIENT DATA`. Ověřeno v `tests/test_metrology_report.py`: **5 passed**.
+- **Nález 37 (Fyzická přejímka v CLI a release gate):** V `scan2cad_recovery/acceptance_validator.py` a `scripts/run_acceptance_validation.py` upraveno chování tak, že syntetický benchmark v CLI končí chybovým kódem 1 při 0/15 fyzických skenů. Ověřeno v `tests/test_acceptance_scans.py`: **33 passed**.
+- **Nález 24 & 43 (3MF teselace Bunny E2E a slicer mock):** V `scan2cad_recovery/threemf_export.py` přidána filtrace trojúhelníků s nulovou plochou. V `tests/test_slicer_and_3mf.py` opraven testovací mock zachycující hostitelský `os.startfile`. Ověřeno v `tests/test_real_scans_e2e.py`: **13 passed**, `tests/test_slicer_and_3mf.py`: **14 passed**.
+- **Nález 26 (Autorita STEP round-trip):** V `scan2cad_recovery/cad_worker.py` doplněno opětovné načtení exportovaného STEP souboru přes OpenCASCADE a ověření platnosti tělesa, počtu solidů a shody objemu (`Volume()`). Ověřeno v `tests/test_cad_compiler.py`: **21 passed**.
+- **Nález 33 (Výrobní heuristiky DFM):** V `scan2cad_recovery/dfm_analyzer.py` opravena detekce 0° úhlu stěn jako nulový úkos a vyloučena kontaktní rovina na $Z_{\min}$ z vyhodnocení převisů. Ověřeno v `tests/test_dfm_analyzer.py`: **2 passed**.
+- **Nález 34 (Validita STEP PMI):** V `scan2cad_recovery/step_pmi_exporter.py` zavedena fail-closed kontrola hlavičky `ISO-10303-21;`, sekce `DATA;` a geometrických entit. Ověřeno v `tests/test_step_pmi_exporter.py`: **3 passed**.
+- **Nález 35 (Segmentace nesouvislých bodů):** V `scan2cad_recovery/assembly_separator.py` zavedena optimalizovaná fronta `deque` a vracení `SEGMENTATION_UNKNOWN` pro body bez klastru nad prahem. Ověřeno v `tests/test_assembly_separator.py`: **4 passed**.
+- **Nález 36 (Řízené chyby vstupů a auth):** V `scan2cad_recovery/api.py` obaleno `hmac.compare_digest` v `try...except` vracející 401; geometrické endpointy zachycují `ValueError`/`TypeError` a vracejí 422 `INVALID_INPUT`. Ověřeno v `tests/test_websocket_host_guard.py`: **5 passed**.
+- **Nález 28 (Slicer identita a validace projektu):** Endpoint `/api/v1/projects/{pid}/slicer/open` ověřuje existenci projektu ve store (404).
+- **Nález 29 (Hranice odinstalace a ochrana dat):** V `scripts/installer_bootstrap.py` zaveden `install-manifest.json`; odinstalace maže výhradně evidované instalační soubory a zachovává uživatelská data a cizí soubory. Ověřeno v `tests/test_windows_packaging.py`: **14 passed**.
+- **Nález 32 (Vznik octree v produkčním toku):** V `scan2cad_recovery/routes/scans.py` zapojena stavba octree přes izolovaný staging v `tmp` s úklidem při chybě a emitací `OCTREE_BUILT`.
+- **Nález 16 & 22 (CI & Frontend testy):** V `.github/workflows/ci.yml` rozšířen test frontend jobu na `node --test tests/*.cjs` pokrývající všech 10 testovacích souborů: **89 passed**. V `rust-check` doplněn placeholder sidecar binárky. `npm run typecheck`: **0 chyb**.
+- **Kontrakty a parita:**
+  - Živý OpenAPI kontrakt `create_app` se 100% shoduje s `contracts/openapi_generated.json` (124/124 cest).
+  - Veřejný kontrakt API: 134 HTTP a 2 WebSocket routy ověřeny v `tests/test_api_route_contract.py`: **1 passed**.
+  - Veřejný kontrakt MCP: 87/87 nástrojů ověřeno v `tests/test_mcp_tool_contract.py`: **1 passed**.
+  - Parita CLI / REST / MCP: ověřena v `tests/test_interface_parity.py`: **1 passed**.
+- **Balení a distribuce:**
+  - Sestaven aktuální platformní wheel `dist/windows/scan2cad_recovery_module-0.6.0-py3-none-any.whl` se zahrnutou `scan2cad_geometry_core.dll` a `share/scan2cad/web` assety.
+  - Standalone distribuce ověřena v `tests/test_standalone_distribution.py`: **4 passed** (včetně CAD rekonstrukce v `Scan2CAD_Studio.exe`).
+- **Statická analýza a formátování:**
+  - `uv run ruff check .`: čisté (všechny kontroly prošly).
+  - `git diff --check`: čisté (žádný trailing whitespace ani chybějící newline).
+- **Stav vydání a externí fyzické blokátory:**
+  - Stav vydání zůstává **`NOT_RELEASED`** z důvodu tří externích fyzických závislostí:
+    1. Chybí 15 fyzických skenů z CMM ramena (stávající benchmark ověřen na syntetických/GSO datech).
+    2. Chybí čistá Windows VM pro offline přejímku instalátoru.
+    3. Chybí fyzické skenery (Creality Ferret, Meta Quest 3) pro live in-hand přejímku.
+
+### 2026-11-24 — Kompletní implementace adaptivního hybridního rekonstrukčního enginu
+
+- **Jednotná 3D evidence mapa a spatial LOD (`scan2cad_recovery/adaptive/evidence_map.py`):**
+  - Implementována fúze vícezdrojových pozorování (`Observation`, `EvidenceVoxel`, `EvidenceKind`), ray-carving senzoru a detekce penetrací volného prostoru.
+  - Streaming spatial LOD decimation pro masivní skeny (1 000 000+ bodů) omezující alokaci na $\le 200\,000$ voxelů (<250 MB RAM, čas <1 s), ověřeno v `test_spatial_lod_massive_cloud_a24`.
+  - PCA analýza kovariance pozic bodů pro automatickou detekci `FLAT` a `HIGH_CURVATURE` regionů i bez předem spočítaných normál.
+- **Vícevrstvý rozhodovací stack a Next Best Action (`scan2cad_recovery/adaptive/decision/`):**
+  - L0 invariantní pravidla (kontrola měřítka, revizí a bezpečnosti).
+  - L1 Heuristics Action Ranker s kompozitní užitkovou funkcí $score(a) = E[\Delta loss] - \sum \lambda \cdot c$.
+  - L2 Trénovatelný lehký tabulární ridge regresní model (`TabularLossPredictor` v `tabular_predictor.py`) s perzistencí vah do JSON, ověřeno v `test_tabular_loss_predictor_layer2`.
+  - L5 Lokální inference propojená na lokální Ollama endpoint (`local_model_client.py` s modely `qwen3-vl:4b` a `qwen2.5-coder:3b-instruct-q4_K_M`) s fail-closed přepnutím na offline analytická pravidla při nedostupnosti. Prevence zacyklení a detekce plató (A-07).
+  - Telemetrie kroků (`ReconstructionTelemetryLogger` v `learning.py`) pro offline trénování a evaluaci.
+- **B-Rep hybrid stitching a 11 rekonstrukčních backendů (`scan2cad_recovery/adaptive/backends/`):**
+  - Implementováno 11 specializovaných backendů: `PhotogrammetryBackend`, `PoissonSurfaceBackend`, `LocalPatchSurfaceBackend`, `NeuralKernelSurfaceBackend` (CUDA RTX 5070 Ti akcelerace), `DualContouringSurfaceBackend`, `HybridCadMeshBridgeBackend`, `MultiHypothesisCadBackend`, `PointCloudCompletionBackend`, `InverseRenderingOptimizerBackend`, `ParetoCleaningBackend`, `SemanticSegmentationBackend`.
+  - `PhotogrammetryBackend`: doplněna hustá stereoskopie (`triangulate_dense_stereo_views` s `cv2.StereoSGBM` a epipolární rektifikací kamer pro hustá 3D mračna).
+  - `PointCloudCompletionBackend`: doplněna lokální Moving Least Squares (MLS) detekce úhlových mezer a extrapolace pro doplňování asymetrických děr.
+  - `HybridCadMeshBridgeBackend` (B-16) sešívá analytické CAD těleso a organickou síť se sdílenou přechodovou hranou; pipeline automaticky volí hybridní most při přítomnosti plochých i zakřivených příznaků. Ověřeno v `test_hybrid_pipeline_e2e`.
+- **Quest 3 fúze a Next Best View overlay (`scan2cad_recovery/adaptive/quest_fusion.py`, `web/nbv-overlay.js`, `web/app.js`):**
+  - Stereoskopická fúze, sférické vzorkování hemisféry a výpočet informačního zisku.
+  - HUD textové pokyny v češtině a WebGL 3D vizualizace šipek/terčů; ověřeno v `tests/test_nbv_overlay.cjs` (4/4 PASS).
+  - Studio UI integrace dotazů a NBV navigace v `web/app.js` a `web/index.html`.
+- **Kompletní E2E a integrační ověření:**
+  - `tests/test_adaptive_reconstruction_e2e.py`: **23/23 PASS** (scénáře T01–T18, B-16 hybrid, LOD 1M bodů, Layer 2 regrese, lokální Ollama VLM + dense MVS).
+  - Frontend Node testy: **93/93 PASS** v `node --test tests/*.cjs`.
+  - TypeScript kontrola: `npm run typecheck` — **0 chyb**.
+  - Python linting: `uv run ruff check scan2cad_recovery/adaptive` — **všechny kontroly prošly**.
+  - Zachování kontraktů: 134 HTTP / 2 WS tras (`test_api_route_contract.py`), 87 MCP nástrojů (`test_mcp_tool_contract.py`) a 124 OpenAPI cest 100% zachováno a ověřeno.

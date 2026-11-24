@@ -10,10 +10,13 @@
   "rejected_count": 0,
   "all_accepted": true,
   "mean_train_fit_residual_rms_mm": 0.622445,
-  "mean_holdout_validation_residual_rms_mm": 0.587915,
+  "mean_holdout_validation_residual_rms_mm": null,
+  "mean_subsampled_residual_rms_mm": 0.587915,
+  "independent_holdout_verified": false,
   "topological_accuracy": 1.0,
   "fit_confidence": 0.9,
-  "stratified_holdout_evaluated": true,
+  "stratified_holdout_evaluated": false,
+  "validation_methodology_note": "Models were fitted to the full source scan. Post-fit subsampling is in-sample evaluation, not independent holdout.",
   "results": [
     {
       "scenario_id": 1,
@@ -41,7 +44,7 @@
         },
         "hole_diameter": {
           "measured_cmm": 5.0,
-          "reconstructed": 5.000000244966883,
+          "reconstructed": 5.000000244966904,
           "diff_mm": 0.0,
           "pass": true
         },
@@ -53,14 +56,23 @@
         },
         "pitch_y": {
           "measured_cmm": 24.0,
-          "reconstructed": 24.00000000000058,
+          "reconstructed": 24.000000000000583,
           "diff_mm": 0.0,
           "pass": true
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -90,26 +102,35 @@
         },
         "hole_diameter": {
           "measured_cmm": 4.0,
-          "reconstructed": 4.000000190597956,
+          "reconstructed": 4.000000190597951,
           "diff_mm": 0.0,
           "pass": true
         },
         "pitch_x": {
           "measured_cmm": 38.0,
-          "reconstructed": 37.99999999999821,
+          "reconstructed": 37.999999999998195,
           "diff_mm": 0.0,
           "pass": true
         },
         "pitch_y": {
           "measured_cmm": 18.0,
-          "reconstructed": 18.000000079768203,
+          "reconstructed": 18.00000007976821,
           "diff_mm": 0.0,
           "pass": true
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -139,26 +160,35 @@
         },
         "hole_diameter": {
           "measured_cmm": 6.0,
-          "reconstructed": 5.999999919171161,
+          "reconstructed": 5.999999919171121,
           "diff_mm": 0.0,
           "pass": true
         },
         "pitch_x": {
           "measured_cmm": 65.0,
-          "reconstructed": 64.99999996723402,
+          "reconstructed": 64.999999967234,
           "diff_mm": 0.0,
           "pass": true
         },
         "pitch_y": {
           "measured_cmm": 30.0,
-          "reconstructed": 30.000000038118543,
+          "reconstructed": 30.000000038118547,
           "diff_mm": 0.0,
           "pass": true
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -188,7 +218,7 @@
         },
         "hole_diameter": {
           "measured_cmm": 4.5,
-          "reconstructed": 4.500000536120659,
+          "reconstructed": 4.500000536120602,
           "diff_mm": 0.0,
           "pass": true
         },
@@ -206,8 +236,17 @@
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -237,26 +276,35 @@
         },
         "hole_diameter": {
           "measured_cmm": 5.0,
-          "reconstructed": 5.000000244967604,
+          "reconstructed": 5.000000244967669,
           "diff_mm": 0.0,
           "pass": true
         },
         "pitch_x": {
           "measured_cmm": 58.0,
-          "reconstructed": 57.99999999999998,
+          "reconstructed": 57.99999999999997,
           "diff_mm": 0.0,
           "pass": true
         },
         "pitch_y": {
           "measured_cmm": 22.0,
-          "reconstructed": 22.00000000000033,
+          "reconstructed": 22.000000000000338,
           "diff_mm": 0.0,
           "pass": true
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -286,13 +334,13 @@
         },
         "hole_diameter": {
           "measured_cmm": 5.5,
-          "reconstructed": 5.49999994478174,
+          "reconstructed": 5.499999944781771,
           "diff_mm": 0.0,
           "pass": true
         },
         "pitch_x": {
           "measured_cmm": 52.0,
-          "reconstructed": 51.99999999999996,
+          "reconstructed": 51.999999999999964,
           "diff_mm": 0.0,
           "pass": true
         },
@@ -304,8 +352,17 @@
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -335,7 +392,7 @@
         },
         "hole_diameter": {
           "measured_cmm": 4.0,
-          "reconstructed": 4.000000249638844,
+          "reconstructed": 4.000000249638858,
           "diff_mm": 0.0,
           "pass": true
         },
@@ -353,8 +410,17 @@
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -366,7 +432,7 @@
       "deviations": {
         "outer_radius": {
           "measured_cmm": 15.0,
-          "reconstructed": 14.999999855712954,
+          "reconstructed": 14.99999985571295,
           "diff_mm": 0.0,
           "pass": true
         },
@@ -384,8 +450,17 @@
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -415,8 +490,17 @@
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -446,8 +530,17 @@
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -477,8 +570,17 @@
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -508,8 +610,17 @@
         }
       },
       "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": 0.0,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 0.0,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 0.0,
+      "p99_residual_mm": 0.0,
+      "worst_region_residual_mm": 0.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 1.0,
       "accepted": true
     },
@@ -551,8 +662,17 @@
         }
       },
       "train_fit_residual_rms_mm": 3.126634,
-      "holdout_validation_residual_rms_mm": 2.970571,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 2.970571,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 5.0,
+      "p99_residual_mm": 5.0,
+      "worst_region_residual_mm": 5.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 0.5,
       "accepted": true
     },
@@ -594,8 +714,17 @@
         }
       },
       "train_fit_residual_rms_mm": 3.660369,
-      "holdout_validation_residual_rms_mm": 3.471697,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 3.471697,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 6.0,
+      "p99_residual_mm": 6.0,
+      "worst_region_residual_mm": 6.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 0.5,
       "accepted": true
     },
@@ -637,8 +766,17 @@
         }
       },
       "train_fit_residual_rms_mm": 2.549669,
-      "holdout_validation_residual_rms_mm": 2.376457,
+      "holdout_validation_residual_rms_mm": null,
+      "subsampled_residual_rms_mm": 2.376457,
+      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
+      "independent_holdout_verified": false,
+      "p95_residual_mm": 4.0,
+      "p99_residual_mm": 4.0,
+      "worst_region_residual_mm": 4.0,
+      "holes_preserved": true,
       "topological_accuracy": 1.0,
+      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
+      "topology_verified_on_exported_brep": false,
       "fit_confidence": 0.5,
       "accepted": true
     }

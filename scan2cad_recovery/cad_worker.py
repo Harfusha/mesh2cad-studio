@@ -329,6 +329,20 @@ def build_from_script(script_path: Path, directory: Path) -> dict:
     canonicalize_step(step_file)
     cq.exporters.export(model, str(stl_file))
 
+    # Re-import published canonical STEP bytes and verify topology, shape validity and volume match
+    step_roundtrip_ok = False
+    try:
+        reimported = cq.importers.importStep(str(step_file)).val()
+        if (reimported is not None and reimported.isValid()
+                and len(reimported.Solids()) == len(shape.Solids())
+                and math.isclose(float(reimported.Volume()), vol, rel_tol=1e-3)):
+            step_roundtrip_ok = True
+    except Exception:
+        step_roundtrip_ok = False
+
+    if not step_roundtrip_ok:
+        raise BuildError("STEP_ROUNDTRIP_FAILED: Published STEP failed geometric re-import verification")
+
     (directory / "model.py").write_text(code, encoding="utf-8")
     ir = {
         "version": "1.0",
@@ -344,7 +358,7 @@ def build_from_script(script_path: Path, directory: Path) -> dict:
         "status": "PASS",
         "brep_valid": True,
         "solids": len(shape.Solids()),
-        "step_roundtrip": True,
+        "step_roundtrip": step_roundtrip_ok,
         "volume_mm3": vol,
         "expected_analytic_volume_mm3": vol,
         "critical_feature_count": 1,

@@ -34,9 +34,9 @@
 **Interfaces:**
 - Canonical tool contract: ordered `(name, inputSchema, description)` records produced by the current FastMCP registry.
 
-- [ ] **Step 1:** Query current tool registry in-process and serialize sorted tool contract fixtures; assert 87 unique names and schemas.
-- [ ] **Step 2:** Run against current server and confirm fixture matches.
-- [ ] **Step 3:** Add representative invocation contract checks for `scan_import`, `cad_validate`, and `scan_to_cad`.
+- [x] **Step 1:** Query current tool registry in-process and serialize sorted tool contract fixtures; assert 87 unique names and schemas.
+- [x] **Step 2:** Run against current server and confirm fixture matches.
+- [x] **Step 3:** Add representative invocation contract checks for `scan_import`, `cad_validate`, and `scan_to_cad`.
 
 ### Task 2: Extract shared candidate source service
 
@@ -49,10 +49,10 @@
 **Interfaces:**
 - `candidate_to_scan(store: Store, project_id: str, candidate_id: str, expected_revision: int) -> dict[str, Any]`.
 
-- [ ] **Step 1:** Add parity tests for source asset bytes, lineage, hash, and project revision from API and MCP calls.
-- [ ] **Step 2:** Run the tests and confirm they fail because API imports the implementation from `mcp_server`.
-- [ ] **Step 3:** Move logic to the service module; preserve errors and transactions; keep a narrow re-export only if repository callers require it.
-- [ ] **Step 4:** Re-run API/MCP parity tests and the MCP contract snapshot.
+- [x] **Step 1:** Add parity tests for source asset bytes, lineage, hash, and project revision from API and MCP calls.
+- [x] **Step 2:** Run the tests and confirm they fail because API imports the implementation from `mcp_server`.
+- [x] **Step 3:** Move logic to the service module; preserve errors and transactions; keep a narrow re-export only if repository callers require it.
+- [x] **Step 4:** Re-run API/MCP parity tests and the MCP contract snapshot.
 
 ### Task 3: Split tool registration by capability
 

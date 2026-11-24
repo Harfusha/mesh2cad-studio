@@ -106,10 +106,12 @@ def install(target_dir: Path, silent: bool = False, bundle_dir: Path | None = No
     if target_dir.is_symlink():
         raise ValueError("INSTALL_TARGET_SYMLINK")
 
+    manifest_items = []
     for source, rel in validated:
         destination = target_dir / rel
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
+        manifest_items.append(rel.as_posix())
 
     # Create uninstaller marker and script
     uninstaller_path = target_dir / "uninstall.bat"
@@ -121,6 +123,8 @@ def install(target_dir: Path, silent: bool = False, bundle_dir: Path | None = No
         "exit /b 0\r\n",
         encoding="utf-8",
     )
+    manifest_items.append("uninstall.bat")
+    (target_dir / "install-manifest.json").write_text(json.dumps(manifest_items, indent=2), encoding="utf-8")
 
     if os.name == "nt":
         appdata = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
@@ -137,8 +141,42 @@ def install(target_dir: Path, silent: bool = False, bundle_dir: Path | None = No
 
 def uninstall(target_dir: Path) -> int:
     print(f"Uninstalling Scan2CAD Studio from: {target_dir}")
-    if target_dir.exists():
-        shutil.rmtree(target_dir, ignore_errors=True)
+    if not target_dir.exists():
+        print("Target directory does not exist.")
+        return 0
+
+    manifest_file = target_dir / "install-manifest.json"
+    if manifest_file.is_file():
+        try:
+            files_to_remove = json.loads(manifest_file.read_text(encoding="utf-8"))
+        except Exception:
+            files_to_remove = []
+        for rel_name in files_to_remove:
+            item = target_dir / rel_name
+            if item.is_file():
+                item.unlink(missing_ok=True)
+        manifest_file.unlink(missing_ok=True)
+    else:
+        # Fallback for manual or legacy installs: remove only verified app runtime files
+        for name in ("Scan2CAD_Studio.exe", "uninstall.bat"):
+            (target_dir / name).unlink(missing_ok=True)
+        web_dir = target_dir / "web"
+        if web_dir.is_dir():
+            shutil.rmtree(web_dir, ignore_errors=True)
+
+    # Clean empty subdirectories bottom-up
+    for root, dirs, _ in os.walk(str(target_dir), topdown=False):
+        for d in dirs:
+            dp = Path(root) / d
+            try:
+                dp.rmdir()
+            except OSError:
+                pass
+    try:
+        target_dir.rmdir()
+    except OSError:
+        pass  # If user files exist, preserve directory safely
+
     print("Uninstallation complete.")
     return 0
 

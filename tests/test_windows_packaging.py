@@ -260,6 +260,39 @@ def test_legacy_uninstall_leaves_external_user_data_untouched(tmp_path):
     assert marker.read_bytes() == b"user data"
 
 
+def test_uninstall_preserves_foreign_user_files_in_target_dir(tmp_path):
+    # Finding 29: Uninstallation must only remove manifest-tracked files and leave foreign files untouched
+    from scripts.installer_bootstrap import install, uninstall
+    from scripts.package_windows import write_payload_manifest
+
+    bundle = tmp_path / "bundle"
+    runtime = bundle / "dist" / "windows" / "Scan2CAD_Studio"
+    runtime.mkdir(parents=True)
+    (runtime / "Scan2CAD_Studio.exe").write_bytes(b"runtime")
+    web = bundle / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<main>test</main>", encoding="utf-8")
+    manifest = bundle / "installer_manifest.json"
+    write_payload_manifest(bundle, manifest)
+
+    target = tmp_path / "installed_app"
+    assert install(target, silent=True, bundle_dir=bundle) == 0
+
+    # User accidentally placed their scan/project inside installed_app directory
+    user_scan = target / "my_custom_project" / "part.ply"
+    user_scan.parent.mkdir(parents=True)
+    user_scan.write_bytes(b"user scan data")
+
+    assert uninstall(target) == 0
+    # App runtime removed, but target directory and user scan preserved!
+    assert not (target / "Scan2CAD_Studio.exe").exists()
+    assert not (target / "web").exists()
+    assert target.exists()
+    assert user_scan.is_file()
+    assert user_scan.read_bytes() == b"user scan data"
+
+
+
 def test_bootstrap_installer_embeds_runtime_and_web_assets(tmp_path):
     from scripts.package_windows import _installer_pyinstaller_command
     command = _installer_pyinstaller_command(tmp_path, tmp_path / "setup")

@@ -68,18 +68,24 @@ class DFMAnalyzer:
             critical_mask = face_normals[downward_mask, 2] <= threshold_nz
             if np.any(critical_mask):
                 crit_faces = np.where(downward_mask)[0][critical_mask]
-                overhang_area = float(mesh.area_faces[crit_faces].sum())
-                warnings.append(
-                    f"Overhang area of {overhang_area:.2f} mm² exceeds {self.max_overhang_angle_deg}° threshold; requires support."
-                )
-                recommendations.append("Consider re-orienting part or adding 45° chamfers to eliminate supports.")
+                # Exclude build plate contact plane (faces whose all vertices lie on min z)
+                z_min = float(mesh.bounds[0, 2])
+                face_vertices = mesh.vertices[mesh.faces[crit_faces]]
+                is_contact_plane = np.all(np.isclose(face_vertices[:, :, 2], z_min, atol=1e-3), axis=1)
+                crit_overhang_faces = crit_faces[~is_contact_plane]
+                if len(crit_overhang_faces) > 0:
+                    overhang_area = float(mesh.area_faces[crit_overhang_faces].sum())
+                    warnings.append(
+                        f"Overhang area of {overhang_area:.2f} mm² exceeds {self.max_overhang_angle_deg}° threshold; requires support."
+                    )
+                    recommendations.append("Consider re-orienting part or adding 45° chamfers to eliminate supports.")
 
         # 2. Injection Molding / Casting Draft Angle Analysis
         # Near-vertical faces must have >= min_draft_angle_deg
         dot_pull = np.abs(np.einsum("ij,j->i", face_normals, self.parting_direction))
         # Faces almost parallel to pull direction have dot_pull ≈ 0 (angle with parting plane ≈ 0)
         draft_angles_deg = np.degrees(np.arcsin(np.clip(dot_pull, 0.0, 1.0)))
-        zero_draft_mask = (draft_angles_deg < self.min_draft_angle_deg) & (draft_angles_deg > 0.001)
+        zero_draft_mask = draft_angles_deg < self.min_draft_angle_deg
         if np.any(zero_draft_mask):
             zero_draft_area = float(mesh.area_faces[zero_draft_mask].sum())
             warnings.append(

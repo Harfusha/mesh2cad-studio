@@ -39,6 +39,18 @@ def export_step_with_pmi(
 
     text = in_path.read_text(encoding="latin-1", errors="replace")
 
+    # Validate that base file is a genuine STEP file with header and data sections
+    if "ISO-10303-21;" not in text or "DATA;" not in text or "ENDSEC;" not in text:
+        raise ValueError("INVALID_STEP_FILE: File lacks ISO-10303-21 header or DATA section")
+
+    # Find existing entity IDs (#123) in file to verify geometry and avoid collisions
+    existing_ids = [int(m.group(1)) for m in re.finditer(r"#(\d+)\s*=", text)]
+    if not existing_ids:
+        raise ValueError("INVALID_STEP_FILE: No geometric entities found in STEP file")
+
+    next_id = max(existing_ids) + 1
+    base_geom_entity_id = existing_ids[0]
+
     # 1. Upgrade schema in header
     # Replace AP203 / AP214 / DEFAULT schema declaration with AP242
     if "FILE_SCHEMA" in text:
@@ -54,10 +66,6 @@ def export_step_with_pmi(
         if header_end != -1:
             schema_decl = f"\nFILE_SCHEMA(('{AP242_SCHEMA}'));\n"
             text = text[:header_end] + schema_decl + text[header_end:]
-
-    # 2. Find max entity ID (#123) in existing file to generate unique IDs
-    existing_ids = [int(m.group(1)) for m in re.finditer(r"#(\d+)\s*=", text)]
-    next_id = (max(existing_ids) + 1) if existing_ids else 1000
 
     # 3. Format PMI entities in DATA section
     pmi_lines = []

@@ -685,9 +685,40 @@ async function refreshCandidates(){
 function renderSavedSurfaceQuestions(questions,assets,projectId){
  const section=$('wizard-saved-questions'),host=$('wizard-saved-questions-list');
  host.replaceChildren();
- const pending=questions.filter(question=>question.status==='PENDING'&&question.options?.field==='surface_topology');
+ const pending=questions.filter(question=>question.status==='PENDING'&&(question.options?.field==='surface_topology'||Boolean(question.options?.accepted_input_kind)));
  section.hidden=!pending.length;
  for(const question of pending){
+  if(question.options?.accepted_input_kind){
+   const form=document.createElement('form');form.className='wizard-card';
+   const prompt=document.createElement('p');prompt.className='warning';prompt.textContent=question.prompt;form.append(prompt);
+   if(question.options?.why){
+    const why=document.createElement('p');why.className='muted';why.textContent=question.options.why;form.append(why);
+   }
+   if(question.options?.capture_pose_hint&&window.Scan2CADNbvOverlay?.formatNbvGuidance){
+    const nbvInfo=document.createElement('p');nbvInfo.className='muted';
+    nbvInfo.textContent=window.Scan2CADNbvOverlay.formatNbvGuidance(question.options.capture_pose_hint);
+    form.append(nbvInfo);
+   }
+   const status=document.createElement('p');status.className='muted';status.setAttribute('role','status');form.append(status);
+   if(question.options?.can_skip){
+    const skipBtn=document.createElement('button');skipBtn.type='button';skipBtn.textContent='Přeskočit a pokračovat';
+    skipBtn.addEventListener('click',()=>{
+     skipBtn.disabled=true;status.textContent='Přeskakuji dotaz…';
+     run(async()=>{
+      try{
+       await api(`/questions/${encodeURIComponent(question.id)}/resolve`,'POST',{answer:JSON.stringify({action:'SKIP'})});
+       status.textContent='Dotaz přeskočen.';
+       const selector=$('wizard-project-select');if(selector.value===projectId)selector.dispatchEvent(new Event('change'));
+      }catch(err){
+       status.textContent='Chyba při přeskočení dotazu.';skipBtn.disabled=false;
+      }
+     });
+    });
+    form.append(skipBtn);
+   }
+   host.append(form);
+   continue;
+  }
   const form=document.createElement('form');form.className='wizard-card';
   const prompt=document.createElement('p');prompt.className='warning';prompt.textContent=question.prompt;form.append(prompt);
   const intent=document.createElement('select');intent.setAttribute('aria-label','Jak odpovědět na otázku k povrchu');

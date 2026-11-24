@@ -2953,6 +2953,8 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
     @app.post('/api/v1/projects/{pid}/slicer/open', dependencies=[Depends(auth)])
     def slicer_open_api(pid: str, body: dict):
         from .slicer_integration import open_in_slicer, SlicerIntegrationError
+        with store.connect() as c:
+            store.project(c, pid)
         slicer = body.get('slicer', 'bambu')
         model_path = body.get('model_path')
         dry_run = bool(body.get('dry_run', False))

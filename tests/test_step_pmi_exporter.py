@@ -74,3 +74,11 @@ def test_step_pmi_export_and_opencascade_reimport(tmp_path: Path):
 def test_step_pmi_export_missing_file_raises(tmp_path: Path):
     with pytest.raises(FileNotFoundError):
         export_step_with_pmi(tmp_path / "missing.step", tmp_path / "out.step", [])
+
+
+def test_step_pmi_export_invalid_step_file_raises(tmp_path: Path):
+    # Finding 34: Non-STEP diagnostic text must be rejected fail-closed
+    fake_step = tmp_path / "diagnostic.txt"
+    fake_step.write_text("DIAGNOSTIC LOG: Not a STEP file\nSome text with callout", encoding="utf-8")
+    with pytest.raises(ValueError, match="INVALID_STEP_FILE"):
+        export_step_with_pmi(fake_step, tmp_path / "out.step", [{"type": "SURFACE_FINISH", "feature": "face"}])

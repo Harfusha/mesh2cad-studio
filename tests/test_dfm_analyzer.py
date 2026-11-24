@@ -16,7 +16,8 @@ def test_dfm_cube():
     assert res["status"] == "DFM_ASSESSED"
     assert "printable_fdm" in res
     assert "machinable_cnc" in res
-    assert "moldable_injection" in res
+    assert res["moldable_injection"] is False, "Cube with vertical 0-deg walls must not be moldable without draft"
+    assert res["overhang_area_mm2"] == 0.0, "Cube resting on build plate contact plane must not report overhang"
     assert isinstance(res["warnings"], list)
     assert isinstance(res["recommendations"], list)
 

@@ -11,8 +11,9 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 SCHEMA_VERSION = 1
 PRODUCT_NAME = "Scan2CAD Studio"

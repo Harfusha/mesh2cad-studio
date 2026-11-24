@@ -34,9 +34,9 @@
 **Interfaces:**
 - Contract tuple: `(path: str, sorted_methods: tuple[str, ...], name: str)`, excluding automatically-added HEAD/OPTIONS.
 
-- [ ] **Step 1: Add a temp-data-dir app fixture** and snapshot all route tuples plus websocket path from `create_app`.
-- [ ] **Step 2: Run the new test on current implementation; record expected route count and pass.** This is a behavior baseline, not a hard-coded guess. Current complete contract: 135 HTTP routes and two websocket routes.
-- [ ] **Step 3:** Assert duplicate routes are absent and all auth-protected project paths include auth dependencies.
+- [x] **Step 1: Add a temp-data-dir app fixture** and snapshot all route tuples plus websocket path from `create_app`.
+- [x] **Step 2: Run the new test on current implementation; record expected route count and pass.** This is a behavior baseline, not a hard-coded guess. Current complete contract: 135 HTTP routes and two websocket routes.
+- [x] **Step 3:** Assert duplicate routes are absent and all auth-protected project paths include auth dependencies.
 
 ### Task 2: Extract stable dependencies and first route groups
 
