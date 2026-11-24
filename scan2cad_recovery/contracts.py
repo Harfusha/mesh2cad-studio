@@ -352,12 +352,13 @@ class AiRepairRequest(Strict):
 
 
 class WorkflowCreateRequest(Strict):
-    workflow_type: Literal['REVERSE_ENGINEERING', 'DESIGN_AROUND', 'BATCH_REBUILD'] = 'REVERSE_ENGINEERING'
+    workflow_type: Literal['REVERSE_ENGINEERING', 'DESIGN_AROUND', 'BATCH_REBUILD', 'ADAPTIVE_RECONSTRUCTION'] = 'REVERSE_ENGINEERING'
     parameters: dict[str, Any] = Field(default_factory=dict)
 
 
 class QuestionResolveRequest(Strict):
     answer: str = Field(min_length=1, max_length=1000)
+    expected_revision: int | None = Field(default=None, ge=0)
 
 
 class ConstraintCreateRequest(Strict):

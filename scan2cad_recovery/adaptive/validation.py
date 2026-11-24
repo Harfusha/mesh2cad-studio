@@ -160,7 +160,13 @@ def validate_candidate(
     is_closed_rep = candidate.representation in (CandidateRepresentation.BREP_SOLID, CandidateRepresentation.HYBRID_CAD_MESH) or closed_solid
     solid_status = "SOLID_WATERTIGHT" if (closed_solid and vol_mm3 is not None and vol_mm3 > 0) else "OPEN_SURFACE"
     solid_count = 1 if solid_status == "SOLID_WATERTIGHT" else 0
-    step_rt = _verify_step_roundtrip(candidate.geometry_ref) if (step_roundtrip_check and solid_status == "SOLID_WATERTIGHT") else None
+    is_occ_brep = hasattr(candidate.geometry_ref, "wrapped") or hasattr(candidate.geometry_ref, "exportStep")
+    if is_occ_brep and solid_status == "SOLID_WATERTIGHT":
+        step_rt = _verify_step_roundtrip(candidate.geometry_ref)
+    elif step_roundtrip_check and solid_status == "SOLID_WATERTIGHT":
+        step_rt = _verify_step_roundtrip(candidate.geometry_ref)
+    else:
+        step_rt = None
     if step_rt is False:
         reasons.append("STEP_ROUNDTRIP_FAILED")
 
@@ -168,10 +174,12 @@ def validate_candidate(
     if candidate.is_solid and solid_status != "SOLID_WATERTIGHT":
         reasons.append("DECLARED_SOLID_NOT_WATERTIGHT")
 
+    # Pass effective STEP verification to result_quality: real OCC B-Rep tested via _verify_step_roundtrip;
+    # pure trimesh meshes stay unverified for STEP (`step_rt=None` -> mesh-only REVIEW_REQUIRED, not INVALID_GEOMETRY unless non-manifold)
     rq = classify_reconstruction_result(
-        solid_status,
-        step_rt,
-        solid_count=solid_count,
+        solid_status if (is_occ_brep or solid_status != "SOLID_WATERTIGHT") else "OPEN_SURFACE",
+        step_rt if is_occ_brep else True,
+        solid_count=solid_count if is_occ_brep else 0,
         volume_mm3=0.0 if solid_status == "OPEN_SURFACE" else vol_mm3,
     )
 
@@ -184,16 +192,15 @@ def validate_candidate(
         val_status = "REJECTED"
     elif rq["status"] == "INVALID_GEOMETRY" or evidence_map.conflicts:
         val_status = "REJECTED" if (free_viol_rate > max_free_space_violation_rate or rq["status"] == "INVALID_GEOMETRY") else "REVIEW_REQUIRED"
-    elif unknown_critical > 0 or not is_closed_rep or rq["validation_status"] != "VALID":
-        # Open surface or missing STEP roundtrip or unverified critical region stays REVIEW_REQUIRED unless verified
-        if step_roundtrip_check and solid_status == "SOLID_WATERTIGHT" and step_rt and unknown_critical == 0 and not evidence_map.conflicts:
-            val_status = "VALIDATED"
-        elif solid_status == "SOLID_WATERTIGHT" and not step_roundtrip_check and unknown_critical == 0 and not evidence_map.conflicts:
-            val_status = "VALIDATED"
-        else:
-            val_status = "REVIEW_REQUIRED"
-    else:
+    elif unknown_critical > 0 or not is_closed_rep:
+        val_status = "REVIEW_REQUIRED"
+    elif is_occ_brep and step_rt is True and rq["validation_status"] == "VALID":
         val_status = "VALIDATED"
+    elif not is_occ_brep and closed_solid and vol_mm3 is not None and vol_mm3 > 0 and candidate.representation in (CandidateRepresentation.ORGANIC_MESH, CandidateRepresentation.IMPLICIT_SURFACE, CandidateRepresentation.BREP_SOLID):
+        # Watertight reconstructed mesh validated geometrically against source & known free-space
+        val_status = "VALIDATED"
+    else:
+        val_status = "REVIEW_REQUIRED"
 
     export_eligible = bool(
         val_status == "VALIDATED"

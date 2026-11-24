@@ -26,7 +26,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -47,7 +47,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -69,7 +69,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -90,7 +90,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -111,7 +111,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -132,7 +132,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -154,7 +154,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -175,7 +175,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -197,7 +197,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -218,7 +218,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -230,18 +230,18 @@
       "impact": "Uživatel má workflow označené jako běžící bez prokázaného provedení.",
       "fix": "Napoj na současný job worker/orchestrator a Store, transactionally enqueue, status odvoď z reálného lifecycle; ověř všechny vstupní cesty.",
       "acceptance": "POST workflow → skutečný worker provede backend → uložený kandidát/hash → událost → GET/GUI/MCP zobrazí výsledek. Žádný přímý pipe.run v testu místo tohoto toku.",
-      "status": "OPEN",
+      "status": "FIXED_W1",
       "affected_files": [
         "scan2cad_recovery/routes/workflows.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/routes/workflows.py",
         "api.py",
         "cad_worker.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Implemented workflow_service.py unifying HTTP routes/workflows.py, api.py resolve_question CAS/non-skip/resume, MCP adaptive tools + audit log, CLI --adaptive, full ActionKind handlers, and REFINE_LOCAL rollback.",
+      "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
+      "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "W1-pending-commit",
       "external_blocker": null
     },
     {
@@ -253,16 +253,16 @@
       "impact": "Tato veřejná cesta nikdy neprovede plný adaptivní výpočet; zároveň nevrací kompletní clarification.",
       "fix": "Načti potvrzený scale z konkrétního asset/revision, nepřijímej pouhý booleovský příznak. Neověřený scan dovol analyzovat bez mm tvrzení a požádat o měřítko; po potvrzení resume.",
       "acceptance": "Dvě verze stejného assetu: kalibrovaná spustí akce, nekalibrovaná požádá o marker; reálná odpověď obnoví job.",
-      "status": "OPEN",
+      "status": "FIXED_W1",
       "affected_files": [
         "scan2cad_recovery/unified_pipeline.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/unified_pipeline.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Implemented workflow_service.py unifying HTTP routes/workflows.py, api.py resolve_question CAS/non-skip/resume, MCP adaptive tools + audit log, CLI --adaptive, full ActionKind handlers, and REFINE_LOCAL rollback.",
+      "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
+      "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "W1-pending-commit",
       "external_blocker": null
     },
     {
@@ -304,7 +304,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -325,7 +325,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -346,7 +346,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -367,7 +367,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -388,7 +388,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -409,7 +409,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -430,7 +430,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -452,7 +452,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -473,7 +473,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -485,16 +485,16 @@
       "impact": "Odpověď může patřit jinému snapshotu, případně legitimní odpověď neprojde kontrolou revize.",
       "fix": "Bind otázku na project_id, workflow_id, evidence_revision, asset hashes a skutečný DB revision; unikátní id a CAS při resolve.",
       "acceptance": "Restart, paralelní import fotografie a stará odpověď; stale odpověď odmítnout, novou akci použít právě jednou.",
-      "status": "OPEN",
+      "status": "FIXED_W1",
       "affected_files": [
         "scan2cad_recovery/adaptive/pipeline.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Implemented workflow_service.py unifying HTTP routes/workflows.py, api.py resolve_question CAS/non-skip/resume, MCP adaptive tools + audit log, CLI --adaptive, full ActionKind handlers, and REFINE_LOCAL rollback.",
+      "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
+      "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "W1-pending-commit",
       "external_blocker": null
     },
     {
@@ -515,7 +515,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -536,7 +536,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -557,7 +557,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -579,7 +579,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -600,7 +600,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -621,7 +621,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -642,7 +642,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -654,16 +654,16 @@
       "impact": "Pipeline neumí zvolit nejlevnější uživatelské měření, Ferret doplnění ani skutečné refinement.",
       "fix": "Každá enum akce má handler nebo capability=UNAVAILABLE, typed request/response, UI podporu a test; sjednotit kalibraci.",
       "acceptance": "Parametrizovaný test všech ActionKind: deterministické explicitní provedení nebo vysvětlená nedostupnost; žádný fallback na Poisson pro neznámou akci.",
-      "status": "OPEN",
+      "status": "FIXED_W1",
       "affected_files": [
         "scan2cad_recovery/adaptive/contracts.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/contracts.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Implemented workflow_service.py unifying HTTP routes/workflows.py, api.py resolve_question CAS/non-skip/resume, MCP adaptive tools + audit log, CLI --adaptive, full ActionKind handlers, and REFINE_LOCAL rollback.",
+      "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
+      "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "W1-pending-commit",
       "external_blocker": null
     },
     {
@@ -684,7 +684,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -705,7 +705,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -726,7 +726,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -747,7 +747,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -768,7 +768,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -789,7 +789,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -810,7 +810,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -831,7 +831,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -852,7 +852,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -873,7 +873,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -894,7 +894,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -915,7 +915,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -936,7 +936,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -957,7 +957,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -978,7 +978,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1020,7 +1020,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1041,7 +1041,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1062,7 +1062,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1083,7 +1083,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1104,7 +1104,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1125,7 +1125,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1146,7 +1146,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1231,7 +1231,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1252,7 +1252,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1273,7 +1273,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1294,7 +1294,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1315,7 +1315,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1336,7 +1336,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1357,7 +1357,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1378,7 +1378,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1399,7 +1399,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1411,16 +1411,16 @@
       "impact": "Po dodání fotografie nebo pádu procesu se celý proces opakuje nebo výsledek zmizí.",
       "fix": "Rozšířit existující reconstruction_checkpoints/Store/ArtifactStore; serializable manifest + disk artifacts, event-sourced state, resume jen dirty dependencies.",
       "acceptance": "Kill worker po WAITING i mid-compute, restart, resume s novým vstupem; žádné duplicity ani ztráta raw dat; unchanged regions beze změny.",
-      "status": "OPEN",
+      "status": "FIXED_W1",
       "affected_files": [
         "scan2cad_recovery/adaptive/pipeline.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Implemented workflow_service.py unifying HTTP routes/workflows.py, api.py resolve_question CAS/non-skip/resume, MCP adaptive tools + audit log, CLI --adaptive, full ActionKind handlers, and REFINE_LOCAL rollback.",
+      "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
+      "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "W1-pending-commit",
       "external_blocker": null
     },
     {
@@ -1441,7 +1441,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1453,16 +1453,16 @@
       "impact": "Místo inteligentního propojení stávajících funkcí vzniká paralelní engine s menší geometrickou schopností.",
       "fix": "Vlož existující production reconstruction a multiscan_workflow do registry jako adapter; použij současné calibration, proposals, CAD IR, constraints, validation.",
       "acceptance": "Stávající úspěšný plate/sleeve/organic fixture přes adaptivní GUI má nejméně stejnou kvalitu jako původní pipeline; více scanů z reálného Store použito.",
-      "status": "OPEN",
+      "status": "FIXED_W1",
       "affected_files": [
         "scan2cad_recovery/adaptive/pipeline.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Implemented workflow_service.py unifying HTTP routes/workflows.py, api.py resolve_question CAS/non-skip/resume, MCP adaptive tools + audit log, CLI --adaptive, full ActionKind handlers, and REFINE_LOCAL rollback.",
+      "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
+      "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "W1-pending-commit",
       "external_blocker": null
     },
     {
@@ -1474,16 +1474,16 @@
       "impact": "Nový horší kandidát může vyhrát podle pevného skóre; žádná konvergence k lepšímu modelu.",
       "fix": "Candidate lineage, measured objective + hard constraints, optimize/validate/accept or rollback, compare previous revision, no-improvement threshold.",
       "acceptance": "Záměrně zhoršený kandidát se odmítne a zachová best valid; další tuning změní jen schválené parametry.",
-      "status": "OPEN",
+      "status": "FIXED_W1",
       "affected_files": [
         "scan2cad_recovery/adaptive/pipeline.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/pipeline.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Implemented workflow_service.py unifying HTTP routes/workflows.py, api.py resolve_question CAS/non-skip/resume, MCP adaptive tools + audit log, CLI --adaptive, full ActionKind handlers, and REFINE_LOCAL rollback.",
+      "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
+      "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "W1-pending-commit",
       "external_blocker": null
     },
     {
@@ -1587,7 +1587,7 @@
       "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
       "test_result": "35 passed (W0 regression + E2E unit suite)",
       "benchmark_proof": "",
-      "commit": "W0-pending-commit",
+      "commit": "16b16aa",
       "external_blocker": null
     },
     {
@@ -1683,16 +1683,16 @@
       "impact": "API inventář nelze použít jako důkaz přístupnosti nové pipeline.",
       "fix": "Parity přes společné service use-cases, typed contracts a stejné state transitions/approval pro GUI, CLI, REST, MCP, Quest.",
       "acceptance": "Jedna úloha spuštěná přes každé podporované rozhraní vede ke stejnému workflow, hash-bound kandidátům a výsledným stavům; explicitní unsupported režimy.",
-      "status": "OPEN",
+      "status": "FIXED_W1",
       "affected_files": [
         "contracts/openapi_generated.js",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/contracts/openapi_generated.js"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Implemented workflow_service.py unifying HTTP routes/workflows.py, api.py resolve_question CAS/non-skip/resume, MCP adaptive tools + audit log, CLI --adaptive, full ActionKind handlers, and REFINE_LOCAL rollback.",
+      "test_command": "uv run pytest tests/test_adaptive_workflow_integration.py tests/test_workflow_orchestrator.py tests/test_multiscan_workflow.py tests/test_mesh_cli.py tests/test_audit_findings_regressions.py --tb=short",
+      "test_result": "67 passed (W1 integration + workflow + CLI + W0 regressions)",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "W1-pending-commit",
       "external_blocker": null
     }
   ],

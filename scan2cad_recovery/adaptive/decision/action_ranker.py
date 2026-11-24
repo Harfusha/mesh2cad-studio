@@ -352,6 +352,51 @@ class ActionRanker:
                 expected_gain=1.2,
             ))
 
+        # Registration retry across multiple raw observations (F-031)
+        measured_obs = [
+            o for o in observations
+            if o.evidence_kind in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED)
+            and len(o.samples) >= 10
+        ]
+        if len(measured_obs) >= 2:
+            actions.append(Action(
+                id="act_retry_register",
+                backend_id="icp_registrar",
+                operation=ActionKind.RETRY_REGISTER,
+                target_regions=all_region_ids,
+                expected_gain=2.8,
+            ))
+
+        # Parameter-tuned local refinement with rollback guard (F-031, F-070)
+        high_res_rids = [r.id for r in regions if math.isfinite(r.residuals_rms_mm) and r.residuals_rms_mm > 0.25]
+        if candidates and high_res_rids and _is_avail("dual_contouring"):
+            actions.append(Action(
+                id="act_refine_local",
+                backend_id="dual_contouring",
+                operation=ActionKind.REFINE_LOCAL,
+                target_regions=high_res_rids,
+                expected_gain=2.2,
+            ))
+
+        # Complete clarification action space for severe blind / physical ambiguity (F-031)
+        weak_rids = [r.id for r in regions if r.observability < 0.45]
+        if weak_rids:
+            for op_kind, suffix, gain_mult in [
+                (ActionKind.REQUEST_PHOTO_PAIR, "photo_pair", 1.8),
+                (ActionKind.REQUEST_FERRET_PATCH, "ferret_patch", 1.7),
+                (ActionKind.REQUEST_FLIP, "flip", 1.6),
+                (ActionKind.REQUEST_DIMENSION, "dimension", 1.4),
+                (ActionKind.REQUEST_INTENT, "intent", 1.1),
+                (ActionKind.REQUEST_DISASSEMBLY, "disassembly", 0.9),
+            ]:
+                actions.append(Action(
+                    id=f"act_{suffix}",
+                    backend_id="question_engine",
+                    operation=op_kind,
+                    target_regions=weak_rids,
+                    expected_gain=gain_mult,
+                ))
+
         actions.append(Action(
             id="act_stop",
             backend_id="system",
@@ -405,19 +450,37 @@ class ActionRanker:
         return loss
 
     def _estimate_user_seconds(self, action: Action) -> float:
-        if action.operation == ActionKind.REQUEST_PHOTO:
-            return 30.0
-        if action.operation == ActionKind.REQUEST_QUEST_VIEW:
-            return 25.0
-        if action.operation == ActionKind.REQUEST_DIMENSION:
-            return 45.0
-        if action.operation == ActionKind.REQUEST_FLIP:
-            return 20.0
-        return 0.0
+        user_costs = {
+            ActionKind.REQUEST_PHOTO: 30.0,
+            ActionKind.REQUEST_PHOTO_PAIR: 45.0,
+            ActionKind.REQUEST_QUEST_VIEW: 25.0,
+            ActionKind.REQUEST_FERRET_PATCH: 40.0,
+            ActionKind.REQUEST_DIMENSION: 45.0,
+            ActionKind.REQUEST_FLIP: 35.0,
+            ActionKind.REQUEST_INTENT: 20.0,
+            ActionKind.REQUEST_DISASSEMBLY: 60.0,
+            ActionKind.REQUEST_CALIBRATION: 40.0,
+            ActionKind.REQUEST_MARKER: 40.0,
+        }
+        return user_costs.get(action.operation, 0.0)
 
     def _estimate_compute_seconds(self, action: Action, profile: TargetProfile) -> float:
-        if action.operation in (ActionKind.REQUEST_PHOTO, ActionKind.REQUEST_QUEST_VIEW, ActionKind.STOP):
+        if action.operation in (
+            ActionKind.REQUEST_PHOTO,
+            ActionKind.REQUEST_PHOTO_PAIR,
+            ActionKind.REQUEST_QUEST_VIEW,
+            ActionKind.REQUEST_FERRET_PATCH,
+            ActionKind.REQUEST_DIMENSION,
+            ActionKind.REQUEST_FLIP,
+            ActionKind.REQUEST_INTENT,
+            ActionKind.REQUEST_DISASSEMBLY,
+            ActionKind.REQUEST_CALIBRATION,
+            ActionKind.REQUEST_MARKER,
+            ActionKind.STOP,
+        ):
             return 0.05
+        if action.operation in (ActionKind.RETRY_REGISTER, ActionKind.REFINE_LOCAL):
+            return 0.6
         if action.backend_id in ("neural_kernel_surface", "photogrammetry_mvs"):
             return 1.2
         if action.backend_id in ("poisson_surface", "hybrid_cad_mesh_bridge"):

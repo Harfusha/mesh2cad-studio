@@ -72,7 +72,7 @@ async def _api_lifespan(app):
     store=app.state.project_store
     with store.transaction() as c:
         rows=c.execute(
-            "SELECT id,project_id,payload FROM workflows WHERE type='SMART_GPU_RECONSTRUCTION' AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"
+            "SELECT id,project_id,payload FROM workflows WHERE type IN ('SMART_GPU_RECONSTRUCTION','ADAPTIVE_RECONSTRUCTION','REVERSE_ENGINEERING') AND status IN ('RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED')"
         ).fetchall()
         for row in rows:
             payload=json.loads(row['payload'])
@@ -495,8 +495,18 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
                             docs['validation.json'].get('step_roundtrip_valid') is True) or
                            (docs['validation.json'].get('status')=='OPEN_SURFACE' and
                             docs['validation.json'].get('step_roundtrip_valid') is True)))))
+        adaptive_hybrid_review=(
+            lineage.get('engine')=='ADAPTIVE_HYBRID_ENGINE_V1' and
+            ir_family in {'GENERAL_ARBITRARY','GENERAL_ARBITRARY_BREP','GENERAL_ARBITRARY_TESSELLATED_SURFACE'} and
+            isinstance(lineage.get('source_asset_id'),str) and bool(lineage.get('source_asset_id')) and
+            isinstance(lineage.get('source_sha256'),str) and
+            re.fullmatch(r'[a-f0-9]{64}',lineage.get('source_sha256','')) is not None and
+            smart_gpu_source_row is not None and
+            lineage.get('source_sha256')==smart_gpu_source_row['sha256'] and
+            docs['validation.json'].get('step_roundtrip_valid') is True
+        )
         if (lineage.get('candidate_id')!=candidate_id or
-            (lineage.get('status')!='USER_CONFIRMED' and not reviewed_draft and not reviewed_mesh) or
+            (lineage.get('status')!='USER_CONFIRMED' and not reviewed_draft and not reviewed_mesh and not adaptive_hybrid_review) or
             lineage.get('schema_version')!=1):
             raise Corrupt('CANDIDATE_PROVENANCE_MISMATCH')
         return kinds,docs
@@ -2271,6 +2281,32 @@ def create_app(data_dir: Path | str, token: str, *, enable_terminal: bool = Fals
 
     @app.post('/api/v1/questions/{qid}/resolve', dependencies=[Depends(auth)])
     def resolve_question(qid: str, body: QuestionResolveRequest):
+        with store.connect() as c_read:
+            q_pre = c_read.execute('SELECT status, options FROM questions WHERE id=?', (qid,)).fetchone()
+            if not q_pre:
+                raise HTTPException(404, detail={'code': 'QUESTION_NOT_FOUND'})
+            if q_pre['status'] != 'PENDING':
+                raise HTTPException(409, detail={'code': 'QUESTION_ALREADY_RESOLVED'})
+            try:
+                pre_opts = json.loads(q_pre['options']) if q_pre['options'] else {}
+            except (TypeError, ValueError):
+                pre_opts = {}
+        if isinstance(pre_opts, dict) and 'accepted_input_kind' in pre_opts:
+            from .adaptive.workflow_service import resolve_adaptive_question
+            try:
+                return resolve_adaptive_question(
+                    store,
+                    qid,
+                    body.answer,
+                    expected_revision=body.expected_revision,
+                    reconstruction_threads=reconstruction_threads,
+                    run_async=True,
+                )
+            except ValueError as exc:
+                if isinstance(exc, Conflict):
+                    raise
+                raise HTTPException(422, detail={'code': str(exc)}) from exc
+
         with store.transaction() as c:
             r = c.execute('SELECT * FROM questions WHERE id=?', (qid,)).fetchone()
             if not r: raise HTTPException(404, detail={'code': 'QUESTION_NOT_FOUND'})

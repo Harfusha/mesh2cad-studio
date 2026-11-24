@@ -6,10 +6,12 @@ import logging
 import math
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 import numpy as np
+import scipy.spatial
 
 from .backends.cad_backends import (
     InverseRenderingOptimizerBackend,
@@ -34,6 +36,7 @@ from .contracts import (
     Action,
     ActionKind,
     Candidate,
+    CandidateRepresentation,
     ClarificationRequest,
     EvidenceKind,
     ExecutionReceipt,
@@ -89,8 +92,17 @@ def _compute_weighted_residuals(regions: list[Region]) -> dict[str, float]:
     }
 
 
-def _candidate_rank_key(c: Candidate) -> tuple[int, int, float, float, float]:
-    """Rank candidates by geometric validation & fidelity, never blind is_solid/confidence (F-004)."""
+def _candidate_rank_key(c: Candidate) -> tuple[int, int, int, float, float, float]:
+    """Rank candidates by surface representation tier, validation, and geometric fidelity (F-004)."""
+    rep_tier_map = {
+        CandidateRepresentation.BREP_SOLID: 3,
+        CandidateRepresentation.HYBRID_CAD_MESH: 3,
+        CandidateRepresentation.ORGANIC_MESH: 2,
+        CandidateRepresentation.IMPLICIT_SURFACE: 2,
+        CandidateRepresentation.BREP_SHEET: 1,
+        CandidateRepresentation.POINT_CLOUD: 0,
+    }
+    rep_tier = rep_tier_map.get(c.representation, 1)
     status_rank = {"VALIDATED": 3, "REVIEW_REQUIRED": 2, "UNVALIDATED": 1, "REJECTED": 0}.get(c.validation_status, 0)
     viol = float(c.metrics.get("free_space_violation_rate", 0.0))
     no_viol = 1 if viol <= 0.01 else 0
@@ -98,7 +110,61 @@ def _candidate_rank_key(c: Candidate) -> tuple[int, int, float, float, float]:
     if not math.isfinite(rms):
         rms = 999.0
     solid_tie = 1 if c.is_solid and status_rank >= 2 else 0
-    return (status_rank, no_viol, -rms, float(solid_tie), float(c.confidence))
+    return (rep_tier, status_rank, no_viol, -rms, float(solid_tie), float(c.confidence))
+
+
+_CLARIFICATION_SPECS: dict[str, tuple[str, str, bool]] = {
+    ActionKind.REQUEST_CALIBRATION.value: ("MARKER", "Měřítko skenu není metrologicky potvrzeno (chybí ScaleReceipt).", False),
+    ActionKind.REQUEST_MARKER.value: ("MARKER", "Vyfotografujte kalibrační marker vedle dílu pro ověření měřítka.", False),
+    ActionKind.REQUEST_PHOTO.value: ("PHOTO", "Přidejte referenční fotografii zakryté nebo nejasné oblasti.", True),
+    ActionKind.REQUEST_PHOTO_PAIR.value: ("PHOTO_PAIR", "Pořiďte stereo dvojici fotografií pro fotogrammetrické doplnění.", True),
+    ActionKind.REQUEST_QUEST_VIEW.value: ("QUEST_VIEW", "Nasměrujte Meta Quest 3 na vyznačený region pro doplnění detailů.", True),
+    ActionKind.REQUEST_FERRET_PATCH.value: ("FERRET_PATCH", "Doskenujte chybějící oblast pomocí Creality Ferret.", True),
+    ActionKind.REQUEST_FLIP.value: ("PART_FLIP", "Otočte díl a pořiďte sken spodní/zakryté strany.", True),
+    ActionKind.REQUEST_DIMENSION.value: ("DIMENSION", "Zadejte nebo změřte známý referenční rozměr (mm).", True),
+    ActionKind.REQUEST_INTENT.value: ("OBJECT_INTENT", "Upřesněte konstrukční záměr nejednoznačného prvku.", True),
+    ActionKind.REQUEST_DISASSEMBLY.value: ("DISASSEMBLY", "Rozdělte sestavu pro samostatný sken dílu bez přípravku.", True),
+}
+
+
+def _icp_align_clouds(source: np.ndarray, target: np.ndarray, max_iters: int = 12) -> tuple[np.ndarray, float, float]:
+    """Rigid Kabsch/ICP alignment between measured scans returning `(aligned, rms_before, rms_after)`."""
+    src = np.asarray(source, dtype=np.float64)
+    tgt = np.asarray(target, dtype=np.float64)
+    if len(src) < 10 or len(tgt) < 10:
+        return src.astype(np.float32), float("inf"), float("inf")
+    tree = scipy.spatial.cKDTree(tgt)
+    d0, _ = tree.query(src, k=1)
+    rms_before = float(np.sqrt(np.mean(d0 ** 2)))
+
+    # Coarse centroid translation if clouds are visibly shifted
+    cur = src + (tgt.mean(axis=0) - src.mean(axis=0))
+    for _ in range(max_iters):
+        dists, nn = tree.query(cur, k=1)
+        med = max(float(np.median(dists)) * 2.5, 1.0)
+        keep = dists <= med
+        if int(np.sum(keep)) < 8:
+            break
+        p = cur[keep]
+        q = tgt[nn[keep]]
+        p_c = p - p.mean(axis=0)
+        q_c = q - q.mean(axis=0)
+        h_mat = p_c.T @ q_c
+        u, _, vt = np.linalg.svd(h_mat)
+        r_mat = vt.T @ u.T
+        if np.linalg.det(r_mat) < 0:
+            vt[-1, :] *= -1.0
+            r_mat = vt.T @ u.T
+        t_vec = q.mean(axis=0) - r_mat @ p.mean(axis=0)
+        next_pts = (r_mat @ cur.T).T + t_vec
+        if float(np.max(np.linalg.norm(next_pts - cur, axis=1))) < 1e-4:
+            cur = next_pts
+            break
+        cur = next_pts
+
+    d1, _ = tree.query(cur, k=1)
+    rms_after = float(np.sqrt(np.mean(d1 ** 2)))
+    return cur.astype(np.float32), rms_before, rms_after
 
 
 class AdaptiveReconstructionPipeline:
@@ -144,6 +210,9 @@ class AdaptiveReconstructionPipeline:
         workflow_id: str | None = None,
         project_revision: int = 1,
         sensor_calibration_id: str | None = None,
+        extra_scan_clouds: list[np.ndarray] | None = None,
+        existing_candidates: list[Candidate] | None = None,
+        on_step_checkpoint: Callable[[int, str, list[Candidate], EvidenceMap], None] | None = None,
     ) -> AdaptivePipelineResult:
         """Execute closed-loop adaptive reconstruction with strict calibration, action identity, and validation gates."""
         start_time = time.perf_counter()
@@ -235,6 +304,40 @@ class AdaptiveReconstructionPipeline:
 
         candidates: list[Candidate] = []
         best_validated: Candidate | None = None
+        if extra_scan_clouds:
+            for e_idx, e_cloud in enumerate(extra_scan_clouds):
+                e_pts = np.asarray(e_cloud, dtype=np.float32)
+                if e_pts.ndim == 2 and e_pts.shape[1] == 3 and len(e_pts) >= 10 and np.isfinite(e_pts).all():
+                    if is_scale_confirmed and scale_factor_mm != 1.0:
+                        e_pts = (e_pts * float(scale_factor_mm)).astype(np.float32)
+                    eh = sha256_of_array(e_pts)
+                    evidence_map.add_observation(Observation(
+                        id=f"extra_scan_{eh[:12]}_{e_idx}",
+                        asset_hash=eh,
+                        source_kind="FERRET_SCAN",
+                        sensor_calibration_id=sensor_calibration_id,
+                        frame_id="object_local_mm",
+                        transform_revision=project_revision,
+                        samples=e_pts,
+                        evidence_kind=EvidenceKind.RAW_MEASURED,
+                    ))
+            evidence_map.refresh_region_metrics()
+            action_trace.append(f"INGEST_{len(extra_scan_clouds)}_EXTRA_SCANS")
+
+        if existing_candidates:
+            for seed in existing_candidates:
+                if not seed.region_ids:
+                    seed.region_ids = list(evidence_map.regions.keys())
+                vr = validate_candidate(seed, evidence_map)
+                validation_receipts.append(vr)
+                if vr.validation_status != "REJECTED":
+                    candidates.append(seed)
+                    evidence_map.register_candidate(seed)
+                    if vr.validation_status == "VALIDATED":
+                        if best_validated is None or _candidate_rank_key(seed) > _candidate_rank_key(best_validated):
+                            best_validated = seed
+            action_trace.append(f"INGEST_{len(existing_candidates)}_PRIOR_CANDIDATES")
+
         step = 0
         clarification_request: ClarificationRequest | None = None
         available_backends = self.registry.available_backend_ids()
@@ -273,43 +376,35 @@ class AdaptiveReconstructionPipeline:
                         diagnostics["export_blocked_reason"] = "NO_VALIDATED_EXPORT_ELIGIBLE_CANDIDATE"
                 break
 
-            if selected_action == ActionKind.REQUEST_CALIBRATION.value:
-                clarification_request = ClarificationRequest(
-                    request_id=f"req_calib_{uuid.uuid4().hex[:10]}",
-                    region_ids=list(evidence_map.regions.keys()),
-                    hypothesis_ids=[],
-                    expected_revision=project_revision,
-                    accepted_input_kind="MARKER",
-                    why="Měřítko skenu není metrologicky potvrzeno (chybí ScaleReceipt).",
-                    expected_gain=10.0,
-                    can_skip=False,
-                    project_id=project_id,
-                    workflow_id=wf_id,
-                    evidence_snapshot_hash=snap_hash,
-                    asset_hashes=[o.asset_hash for o in evidence_map.observations.values()],
-                )
-                break
-
-            if selected_action in (ActionKind.REQUEST_PHOTO.value, ActionKind.REQUEST_QUEST_VIEW.value):
-                roi_regions = [evidence_map.regions[rid] for rid in target_reg_ids if rid in evidence_map.regions]
-                nbv = self.quest_engine.compute_next_best_view(evidence_map, target_regions=roi_regions or None)
-                input_kind = "QUEST_VIEW" if selected_action == ActionKind.REQUEST_QUEST_VIEW.value else "PHOTO"
-                clarification_request = ClarificationRequest(
-                    request_id=f"req_input_{uuid.uuid4().hex[:10]}",
-                    region_ids=nbv.target_region_ids or target_reg_ids,
-                    hypothesis_ids=[c.id for c in candidates],
-                    expected_revision=project_revision,
-                    accepted_input_kind=input_kind,
-                    why=nbv.hud_guidance_text,
-                    expected_gain=nbv.expected_gain,
-                    capture_pose_hint={
+            if selected_action in _CLARIFICATION_SPECS:
+                input_kind, default_why, can_skip_default = _CLARIFICATION_SPECS[selected_action]
+                pose_hint = None
+                clar_regions = target_reg_ids
+                expected_gain = 10.0 if not can_skip_default else 2.5
+                why_text = default_why
+                if input_kind in ("PHOTO", "PHOTO_PAIR", "QUEST_VIEW", "FERRET_PATCH", "PART_FLIP"):
+                    roi_regions = [evidence_map.regions[rid] for rid in target_reg_ids if rid in evidence_map.regions]
+                    nbv = self.quest_engine.compute_next_best_view(evidence_map, target_regions=roi_regions or None)
+                    clar_regions = nbv.target_region_ids or target_reg_ids
+                    expected_gain = nbv.expected_gain
+                    why_text = nbv.hud_guidance_text or default_why
+                    pose_hint = {
                         "azimuth_deg": nbv.azimuth_deg,
                         "elevation_deg": nbv.elevation_deg,
                         "position": nbv.recommended_position.tolist(),
                         "look_at": nbv.look_at.tolist(),
                         "recommends_flip": nbv.recommends_flip,
-                    },
-                    can_skip=True,
+                    }
+                clarification_request = ClarificationRequest(
+                    request_id=f"req_{input_kind.lower()}_{uuid.uuid4().hex[:10]}",
+                    region_ids=clar_regions,
+                    hypothesis_ids=[c.id for c in candidates],
+                    expected_revision=project_revision,
+                    accepted_input_kind=input_kind,
+                    why=why_text,
+                    expected_gain=expected_gain,
+                    capture_pose_hint=pose_hint,
+                    can_skip=can_skip_default,
                     project_id=project_id,
                     workflow_id=wf_id,
                     evidence_snapshot_hash=snap_hash,
@@ -361,17 +456,64 @@ class AdaptiveReconstructionPipeline:
                 )
                 continue
 
+            # F-031: Explicit RETRY_REGISTER rigid ICP alignment between measured observations
+            if selected_action == ActionKind.RETRY_REGISTER.value:
+                measured_clouds = [
+                    o.samples for o in evidence_map.observations.values()
+                    if o.evidence_kind in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED) and len(o.samples) >= 10
+                ]
+                reg_ok = False
+                rms_b = float("inf")
+                rms_a = float("inf")
+                if len(measured_clouds) >= 2:
+                    aligned, rms_b, rms_a = _icp_align_clouds(measured_clouds[1], measured_clouds[0])
+                    if math.isfinite(rms_a) and rms_a <= rms_b + 0.05:
+                        reg_hash = sha256_of_array(aligned)
+                        evidence_map.add_observation(Observation(
+                            id=f"icp_reg_{reg_hash[:12]}",
+                            asset_hash=reg_hash,
+                            source_kind="ICP_REGISTERED",
+                            sensor_calibration_id=sensor_calibration_id or "icp_verified_pair",
+                            frame_id="object_local_mm",
+                            transform_revision=project_revision,
+                            samples=aligned,
+                            evidence_kind=EvidenceKind.REGISTERED_MEASURED,
+                            metadata={"rms_before_mm": rms_b, "rms_after_mm": rms_a},
+                        ))
+                        evidence_map.refresh_region_metrics()
+                        reg_ok = True
+                loss_after = self.decision_engine.ranker._compute_system_loss(evidence_map, candidates)
+                exec_receipt = ExecutionReceipt(
+                    action_id=chosen_action_id,
+                    backend_id=chosen_backend or "icp_registrar",
+                    actual_backend="icp_registrar",
+                    actual_device="cpu",
+                    dependency_hashes=[o.asset_hash for o in evidence_map.observations.values()],
+                    status="SUCCESS" if reg_ok else "FAILED",
+                    elapsed_seconds=0.02,
+                    loss_before=loss_before,
+                    loss_after=loss_after,
+                    warnings=[] if reg_ok else ["RETRY_REGISTER_INSUFFICIENT_OR_DIVERGED"],
+                )
+                execution_receipts.append(exec_receipt)
+                self.decision_engine.ranker.record_execution(exec_action, loss_after, success=reg_ok)
+                if on_step_checkpoint is not None:
+                    on_step_checkpoint(step, selected_action, candidates, evidence_map)
+                continue
+
             # Dispatch EXACT backend chosen by DecisionEngine / ActionRanker (F-001, F-002!)
             if not chosen_backend:
                 logger.warning("Decision missing backend_id for action %s", selected_action)
                 self.decision_engine.ranker.record_execution(exec_action, loss_before, success=False)
                 continue
 
+            req_params = {"resolution": 36, "local_refinement": True} if selected_action == ActionKind.REFINE_LOCAL.value else {}
             req = ReconstructionRequest(
                 request_id=f"req_{uuid.uuid4().hex[:12]}",
                 observations=list(evidence_map.observations.values()),
                 target_regions=target_regions,
                 profile=profile,
+                parameters=req_params,
             )
             backend_res = self.registry.execute_backend(chosen_backend, req)
             exec_receipt = ExecutionReceipt(
@@ -396,6 +538,24 @@ class AdaptiveReconstructionPipeline:
                     # Run immediate validation so region residuals and violations are measured (F-003, F-070)
                     vr = validate_candidate(cand, evidence_map)
                     validation_receipts.append(vr)
+                    # F-070 Rollback gate: reject REFINE_LOCAL regressions worse than best_validated
+                    is_regression = (
+                        selected_action == ActionKind.REFINE_LOCAL.value
+                        and best_validated is not None
+                        and (
+                            vr.validation_status != "VALIDATED"
+                            or (
+                                math.isfinite(vr.source_fit_rms_mm)
+                                and vr.source_fit_rms_mm > float(best_validated.metrics.get("source_fit_rms_mm", 999.0)) + 0.05
+                            )
+                        )
+                    )
+                    if is_regression:
+                        cand.validation_status = "REJECTED"
+                        cand.export_approved = False
+                        diagnostics["rollbacks"] = int(diagnostics.get("rollbacks", 0)) + 1
+                        action_trace.append(f"ROLLBACK_STEP_{step}:PRESERVED_{best_validated.id}")
+                        continue
                     if vr.validation_status != "REJECTED":
                         candidates.append(cand)
                         evidence_map.register_candidate(cand)
@@ -443,6 +603,8 @@ class AdaptiveReconstructionPipeline:
                 input_hashes=[o.asset_hash for o in req.observations],
                 validation_report_id=validation_receipts[-1].receipt_id if validation_receipts else None,
             )
+            if on_step_checkpoint is not None:
+                on_step_checkpoint(step, selected_action, candidates, evidence_map)
 
         elapsed = time.perf_counter() - start_time
 

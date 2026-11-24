@@ -133,6 +133,12 @@ _MCP_CAPABILITY_TOOLSETS = {
         "workflow_create", "workflow_get_status", "workflow_resume",
         "workflow_pause", "workflow_cancel",
     ),
+    "adaptive_reconstruction": (
+        "adaptive_workflow_start",
+        "adaptive_workflow_status",
+        "adaptive_workflow_resolve",
+        "adaptive_workflow_resume",
+    ),
 }
 
 
@@ -2909,11 +2915,41 @@ def workflow_create(project_id: str, workflow_type: str = "REVERSE_ENGINEERING",
         errors = [{"field": ".".join(str(part) for part in item["loc"]), "code": item["type"]}
                   for item in exc.errors()]
         return {"status": "INVALID_REQUEST", "errors": errors,
-                "allowed_workflow_types": ["REVERSE_ENGINEERING", "DESIGN_AROUND", "BATCH_REBUILD"]}
+                "allowed_workflow_types": ["REVERSE_ENGINEERING", "DESIGN_AROUND", "BATCH_REBUILD", "ADAPTIVE_RECONSTRUCTION"]}
     except (TypeError, ValueError):
         return {"status": "INVALID_REQUEST", "message": "Parameters must contain finite JSON values."}
 
     store = get_store()
+    is_adaptive = (
+        request.workflow_type == "ADAPTIVE_RECONSTRUCTION"
+        or bool(request.parameters.get("adaptive", False))
+        or request.parameters.get("mode") == "ADAPTIVE_RECONSTRUCTION"
+    )
+    if is_adaptive:
+        from scan2cad_recovery.adaptive.workflow_service import record_mcp_access, start_adaptive_workflow
+        record_mcp_access(store, "workflow_create", project_id, scope="adaptive_workflow_start")
+        try:
+            res = start_adaptive_workflow(
+                store,
+                project_id,
+                request.parameters,
+                workflow_type=request.workflow_type,
+                run_async=False,
+            )
+            return {
+                "status": "CREATED",
+                "workflow_id": res["id"],
+                "project_id": project_id,
+                "type": request.workflow_type,
+                "workflow_status": res["status"],
+                "current_step": res["current_step"],
+                "next_action": res["next_action"],
+                "candidate_id": res.get("candidate_id"),
+                "question_id": res.get("question_id"),
+                "quality_metrics": res.get("quality_metrics", {}),
+            }
+        except KeyError:
+            return {"status": "NOT_FOUND", "project_id": project_id}
     with store.transaction() as connection:
         try:
             store.project(connection, project_id)
@@ -6244,6 +6280,84 @@ def s2c_suggest_pmi(
         "annotation_count": len(annotations),
         "annotations": annotations,
     }
+
+
+@mcp.tool()
+def adaptive_workflow_start(
+    project_id: str,
+    profile: str = "BALANCED",
+    max_steps: int = 6,
+    asset_id: str | None = None,
+) -> dict[str, Any]:
+    """Start project-bound adaptive hybrid reconstruction returning structured status, hashes, and questions (§0.2, F-080)."""
+    from scan2cad_recovery.adaptive.workflow_service import record_mcp_access, start_adaptive_workflow
+    store = get_store()
+    record_mcp_access(
+        store,
+        "adaptive_workflow_start",
+        project_id,
+        scope="structured_metadata",
+        details={"profile": profile, "max_steps": max_steps},
+    )
+    params: dict[str, Any] = {"adaptive": True, "profile": profile, "max_steps": max_steps}
+    if asset_id:
+        params["asset_id"] = asset_id
+    try:
+        return start_adaptive_workflow(
+            store,
+            project_id,
+            params,
+            workflow_type="ADAPTIVE_RECONSTRUCTION",
+            run_async=False,
+        )
+    except KeyError:
+        return {"status": "NOT_FOUND", "project_id": project_id}
+
+
+@mcp.tool()
+def adaptive_workflow_status(project_id: str, workflow_id: str) -> dict[str, Any]:
+    """Read bounded structured status, validation metrics, and pending questions for an adaptive workflow."""
+    from scan2cad_recovery.adaptive.workflow_service import get_adaptive_workflow_status, record_mcp_access
+    store = get_store()
+    record_mcp_access(store, "adaptive_workflow_status", project_id, details={"workflow_id": workflow_id})
+    try:
+        return get_adaptive_workflow_status(store, project_id, workflow_id)
+    except KeyError as exc:
+        return {"status": "NOT_FOUND", "error": str(exc)}
+
+
+@mcp.tool()
+def adaptive_workflow_resolve(
+    question_id: str,
+    answer_json: str,
+    expected_revision: int | None = None,
+) -> dict[str, Any]:
+    """Resolve a pending adaptive workflow clarification question with CAS revision check and resume."""
+    from scan2cad_recovery.adaptive.workflow_service import record_mcp_access, resolve_adaptive_question
+    store = get_store()
+    record_mcp_access(store, "adaptive_workflow_resolve", details={"question_id": question_id})
+    try:
+        return resolve_adaptive_question(
+            store,
+            question_id,
+            answer_json,
+            expected_revision=expected_revision,
+            run_async=False,
+        )
+    except (Conflict, ValueError, KeyError) as exc:
+        return {"status": "ERROR", "code": str(exc)}
+
+
+@mcp.tool()
+def adaptive_workflow_resume(project_id: str, workflow_id: str) -> dict[str, Any]:
+    """Resume an interrupted adaptive reconstruction workflow without losing prior artifacts."""
+    from scan2cad_recovery.adaptive.workflow_service import record_mcp_access, resume_adaptive_workflow
+    store = get_store()
+    record_mcp_access(store, "adaptive_workflow_resume", project_id, details={"workflow_id": workflow_id})
+    try:
+        return resume_adaptive_workflow(store, project_id, workflow_id, run_async=False)
+    except (Conflict, KeyError) as exc:
+        return {"status": "ERROR", "code": str(exc)}
 
 
 def _prime_scan_runtime():

@@ -4,6 +4,11 @@ import json
 
 from fastapi import APIRouter, Depends
 
+from ..adaptive.workflow_service import (
+    get_adaptive_workflow_status,
+    resume_adaptive_workflow,
+    start_adaptive_workflow,
+)
 from ..contracts import WorkflowCreateRequest
 from ..orchestrator import WorkflowContext, choose_next_action
 from ..store import ident, utc
@@ -39,12 +44,45 @@ def create_workflow_router(context: ApiContext) -> APIRouter:
                 for row in rows
             ]
 
+    @router.get(
+        "/api/v1/projects/{pid}/workflows/{wid}", dependencies=[Depends(context.auth)]
+    )
+    def get_workflow_status(pid: str, wid: str):
+        return get_adaptive_workflow_status(store, pid, wid)
+
+    @router.post(
+        "/api/v1/projects/{pid}/workflows/{wid}/resume", dependencies=[Depends(context.auth)]
+    )
+    def resume_workflow_route(pid: str, wid: str):
+        return resume_adaptive_workflow(
+            store,
+            pid,
+            wid,
+            reconstruction_threads=context.reconstruction_threads,
+            run_async=True,
+        )
+
     @router.post(
         "/api/v1/projects/{pid}/workflows",
         status_code=201,
         dependencies=[Depends(context.auth)],
     )
     def create_workflow(pid: str, body: WorkflowCreateRequest):
+        is_adaptive = (
+            body.workflow_type == "ADAPTIVE_RECONSTRUCTION"
+            or bool(body.parameters.get("adaptive", False))
+            or body.parameters.get("mode") == "ADAPTIVE_RECONSTRUCTION"
+        )
+        if is_adaptive:
+            return start_adaptive_workflow(
+                store,
+                pid,
+                body.parameters,
+                workflow_type=body.workflow_type,
+                reconstruction_threads=context.reconstruction_threads,
+                run_async=True,
+            )
+
         with store.transaction() as connection:
             store.project(connection, pid)
             workflow_id = ident("wf")
@@ -63,31 +101,8 @@ def create_workflow_router(context: ApiContext) -> APIRouter:
                 hypotheses=[dict(row) for row in hypotheses],
                 cad_candidates=[dict(row) for row in artifacts],
             )
-            is_adaptive = body.parameters.get("adaptive", False) or body.parameters.get("mode") == "ADAPTIVE_RECONSTRUCTION"
-            if is_adaptive:
-                scan_row = connection.execute(
-                    "SELECT asset_id FROM scans WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (pid,)
-                ).fetchone()
-                if scan_row:
-                    action = "EXECUTE_ADAPTIVE_PIPELINE"
-                    status = "RUNNING"
-                else:
-                    action = "REQUEST_SCAN"
-                    status = "WAITING_FOR_INPUT"
-                    qid = ident("q")
-                    q_options = json.dumps({
-                        "accepted_input_kind": "FERRET_SCAN",
-                        "why": "Nahrajte počáteční 3D sken objektu pro zahájení adaptivní rekonstrukce.",
-                        "can_skip": False,
-                    })
-                    connection.execute(
-                        "INSERT INTO questions(id, project_id, workflow_id, prompt, status, options, created_at) "
-                        "VALUES(?,?,?,?,?,?,?)",
-                        (qid, pid, workflow_id, "Nahrajte počáteční 3D sken objektu.", "PENDING", q_options, utc()),
-                    )
-            else:
-                action = choose_next_action(workflow_context)
-                status = "RUNNING" if action != "ASK_USER" else "WAITING_FOR_INPUT"
+            action = choose_next_action(workflow_context)
+            status = "RUNNING" if action != "ASK_USER" else "WAITING_FOR_INPUT"
             now = utc()
             connection.execute(
                 "INSERT INTO workflows(id, project_id, type, status, current_step, payload, created_at, updated_at) "

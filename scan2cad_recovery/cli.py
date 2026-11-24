@@ -30,6 +30,7 @@ def main(argv=None):
     parser.add_argument('--dxf',action='store_true',help='Export 2D manufacturing DXF drawing (model.dxf)')
     parser.add_argument('--report-html',action='store_true',help='Export ISO 2768 metrology inspection certificate')
     parser.add_argument('--smart-gpu',action='store_true',help='Use GPU-accelerated RANSAC, design intent, and CMM metrology')
+    parser.add_argument('--adaptive',action='store_true',help='Run unified closed-loop adaptive hybrid reconstruction workflow')
     parser.add_argument('--confirm-scale',action='store_true')
     parser.add_argument('--confirm-cad',action='store_true')
     args=parser.parse_args(argv)
@@ -46,6 +47,60 @@ def main(argv=None):
         parser.error('Invalid scale')
     if not 3<=len(args.reference_id.strip())<=160:parser.error('Invalid reference ID')
     source_sha=hashlib.sha256(args.input.read_bytes()).hexdigest()
+    if args.adaptive:
+        from .adaptive.workflow_service import start_adaptive_workflow
+        from .store import Store, ident, utc
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix='.scan2cad-cli-adaptive-', dir=args.output.parent))
+        try:
+            cli_store = Store(stage / 'store')
+            pid = ident('project')
+            aid = ident('asset')
+            kind = args.input.suffix[1:].lower()
+            rel = f'raw/{aid}.{kind}'
+            with cli_store.transaction() as c:
+                c.execute('INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)', (pid, args.input.stem, 1, utc()))
+                dig = cli_store.publish(pid, rel, args.input)
+                c.execute(
+                    'INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)',
+                    (aid, pid, kind, rel, dig, args.input.name, utc()),
+                )
+                c.execute(
+                    'INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)',
+                    (aid, pid, args.scale_mm_per_source_unit, args.reference_id, utc(), json.dumps({'status': 'USER_CONFIRMED'})),
+                )
+            wf_res = start_adaptive_workflow(
+                cli_store,
+                pid,
+                {'adaptive': True, 'asset_id': aid, 'profile': 'BALANCED'},
+                workflow_type='ADAPTIVE_RECONSTRUCTION',
+                run_async=False,
+            )
+            out_stage = stage / 'output'
+            out_stage.mkdir(parents=True, exist_ok=True)
+            cid = wf_res.get('candidate_id')
+            if cid:
+                with cli_store.connect() as c:
+                    arts = c.execute('SELECT kind,relative_path,sha256 FROM artifacts WHERE project_id=? AND candidate_id=?', (pid, cid)).fetchall()
+                    for a in arts:
+                        (out_stage / a['kind']).write_bytes(cli_store.read_checked(pid, a['relative_path'], a['sha256']))
+            shutil.rmtree(stage / 'store', ignore_errors=True)
+            os.replace(out_stage, args.output)
+            shutil.rmtree(stage, ignore_errors=True)
+            stage = None
+            step_file = args.output / 'model.step'
+            step_sha = hashlib.sha256(step_file.read_bytes()).hexdigest() if step_file.is_file() else None
+            print(json.dumps({
+                'status': wf_res.get('status'),
+                'workflow_id': wf_res.get('workflow_id') or wf_res.get('id'),
+                'candidate_id': cid,
+                'step_sha256': step_sha,
+                'quality_metrics': wf_res.get('quality_metrics', {}),
+            }))
+            return 0
+        finally:
+            if stage is not None and stage.exists():
+                shutil.rmtree(stage, ignore_errors=True)
     if args.input.suffix.lower() == '.json':
         # Direct CAD IR compilation pipeline (§24)
         stage=Path(tempfile.mkdtemp(prefix='.scan2cad-cli-ir-',dir=args.output.parent))
