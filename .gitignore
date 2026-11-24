@@ -16,7 +16,6 @@ venv/
 ENV/
 .env
 .local-ai/
-.local-ai-hub/
 .serena/
 .local-workspace/
 .gemini/
