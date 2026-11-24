@@ -538,15 +538,21 @@ class AdaptiveReconstructionPipeline:
                     # Run immediate validation so region residuals and violations are measured (F-003, F-070)
                     vr = validate_candidate(cand, evidence_map)
                     validation_receipts.append(vr)
-                    # F-070 Rollback gate: reject REFINE_LOCAL regressions worse than best_validated
+                    # F-070 Rollback gate: reject REFINE_LOCAL regressions relative to best prior valid/reviewable candidate
+                    best_prior = best_validated or (
+                        sorted([c for c in candidates if c.validation_status != "REJECTED"], key=_candidate_rank_key, reverse=True)[0]
+                        if any(c.validation_status != "REJECTED" for c in candidates)
+                        else None
+                    )
                     is_regression = (
                         selected_action == ActionKind.REFINE_LOCAL.value
-                        and best_validated is not None
+                        and best_prior is not None
                         and (
-                            vr.validation_status != "VALIDATED"
+                            vr.validation_status == "REJECTED"
+                            or (best_validated is not None and vr.validation_status != "VALIDATED")
                             or (
                                 math.isfinite(vr.source_fit_rms_mm)
-                                and vr.source_fit_rms_mm > float(best_validated.metrics.get("source_fit_rms_mm", 999.0)) + 0.05
+                                and vr.source_fit_rms_mm > float(best_prior.metrics.get("source_fit_rms_mm", 999.0)) + 0.05
                             )
                         )
                     )
@@ -554,7 +560,7 @@ class AdaptiveReconstructionPipeline:
                         cand.validation_status = "REJECTED"
                         cand.export_approved = False
                         diagnostics["rollbacks"] = int(diagnostics.get("rollbacks", 0)) + 1
-                        action_trace.append(f"ROLLBACK_STEP_{step}:PRESERVED_{best_validated.id}")
+                        action_trace.append(f"ROLLBACK_STEP_{step}:PRESERVED_{best_prior.id}")
                         continue
                     if vr.validation_status != "REJECTED":
                         candidates.append(cand)
