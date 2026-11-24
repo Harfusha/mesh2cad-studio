@@ -62,7 +62,7 @@ jobs:
       - name: TypeScript typecheck
         run: npm run typecheck
       - name: Run frontend unit tests
-        run: node --test tests/test_studio_copy.cjs tests/test_error_copy.cjs tests/test_deviation_heatmap.cjs tests/test_viewer_unknown_regions.cjs tests/test_studio_layout.cjs
+        run: node --test tests/*.cjs
       - name: Check browser scripts
         run: |
           for f in web/*.js; do
@@ -84,5 +84,12 @@ jobs:
         run: cargo clippy --manifest-path crates/scan2cad-geometry-core/Cargo.toml -- -D warnings
       - name: Cargo test on geometry core
         run: cargo test --manifest-path crates/scan2cad-geometry-core/Cargo.toml
+      - name: Prepare sidecar binary placeholder for Tauri check
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path src-tauri/binaries
+          if (-not (Test-Path src-tauri/binaries/scan2cad-server-x86_64-pc-windows-msvc.exe)) {
+            Set-Content -Path src-tauri/binaries/scan2cad-server-x86_64-pc-windows-msvc.exe -Value ''
+          }
       - name: Cargo check on Tauri desktop
         run: cargo check --manifest-path src-tauri/Cargo.toml
