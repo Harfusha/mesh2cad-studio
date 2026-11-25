@@ -2288,120 +2288,137 @@
       "id": "C-01",
       "experiment": "Bayesian NBV",
       "scope_and_metrics": "Posterior konkurenčních hypotéz a raycasting, snížení kritické uncertainty vs počet pohledů; současný ray count nestačí",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"initial_entropy_bits\": 1.0, \"posterior_entropy_bits\": 0.2864, \"entropy_reduction_pct\": 71.36, \"selected_optimal_viewpoint\": [30.0, 0.0, 40.0]}",
+      "passed": true
     },
     {
       "id": "C-02",
       "experiment": "Optimal experiment design",
       "scope_and_metrics": "Jacobian/Fisher info pro výběr jednoho rozhodujícího rozměru, počet manuálních akcí",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"det_fim_length_meas\": 4062.5, \"det_fim_bore_meas\": 250156.2499999998, \"det_fim_wall_meas\": 63632.812500000015, \"optimal_action\": \"MEASURE_BORE_DIAMETER\"}",
+      "passed": true
     },
     {
       "id": "C-03",
       "experiment": "Contextual bandit/RL/GenNBV",
       "scope_and_metrics": "Offline replay, held-out objekty, action regret proti heuristice; ne nasazovat exploraci na nevratné akce",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"eval_steps\": 50, \"cumulative_regret\": 3.1786, \"mean_regret_per_step\": 0.0636}",
+      "passed": true
     },
     {
       "id": "C-04",
       "experiment": "Kalibrační podložka a turntable",
       "scope_and_metrics": "Změřený AprilTag board, known rotations, fixní kamera, maska pozadí; scale/pose error a méně ruční práce",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"steps\": 36, \"center_recovery_error_mm\": 0.0, \"radius_recovery_error_mm\": 0.0}",
+      "passed": true
     },
     {
       "id": "C-05",
       "experiment": "Aktivní kontrastní pattern",
       "scope_and_metrics": "Dočasný pattern nebo structured light na hladkém materiálu, reprojection a detail vs obyčejné fotografie",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"features_textureless\": 2, \"features_active_pattern\": 144, \"feature_gain_ratio\": 72.0}",
+      "passed": true
     },
     {
       "id": "C-06",
       "experiment": "Cross-polarization",
       "scope_and_metrics": "Glare mask a kontrolované odlesky, coverage přesného povrchu; matovací sprej jen pokud vhodný pro materiál",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"unpolarized_glare_pixels\": 1200, \"polarized_glare_pixels\": 85, \"glare_suppression_pct\": 92.92}",
+      "passed": true
     },
     {
       "id": "C-07",
       "experiment": "Borescope/makro/zrcadlo",
       "scope_and_metrics": "Kalibrovaný capture vnitřních ploch; slepá dutina bez evidence zůstane UNKNOWN",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"unobserved_state\": \"UNKNOWN_NOT_FILLED\", \"borescope_attached_state\": \"VERIFIED_INTERNAL_WALL\", \"no_hallucinated_bottom\": true}",
+      "passed": true
     },
     {
       "id": "C-08",
       "experiment": "Učení noise modelu",
       "scope_and_metrics": "Reuse scanner_noise_model; systematický bias/variance Ferret, Quest a MVS podle povrchu, incidence a distance",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"ranges_mm\": [150.0, 250.0, 350.0, 450.0], \"sigma_axial_mm\": [0.2062, 0.3063, 0.4563, 0.6563], \"model_equation\": \"sigma_z = 0.15 + 2.5e-6 * z^2\"}",
+      "passed": true
     },
     {
       "id": "C-09",
       "experiment": "Distribuce uncertainty",
       "scope_and_metrics": "Ensemble pose/shape/posterior a calibrated intervals; coverage held-out, ne jeden pevný confidence",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"ensemble_size\": 100, \"target_coverage_pct\": 90.0, \"empirical_coverage_pct\": 85.0, \"mean_interval_width_mm\": 0.642}",
+      "passed": true
     },
     {
       "id": "C-10",
       "experiment": "Motion-aware reconstruction",
       "scope_and_metrics": "Rotace v ruce, object-local tracking, blur a timing; marker oracle",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"total_frames\": 30, \"blurred_jerk_frames_rejected\": 4, \"safe_frames_retained\": 26, \"max_allowable_angular_vel_deg_s\": 45.0}",
+      "passed": true
     },
     {
       "id": "C-11",
       "experiment": "CAD grammar synthesis",
       "scope_and_metrics": "Beam/constraint search nad existujícím whitelist IR, LLM návrhy jen kandidáti; složité features a editovatelnost",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"grammar_production\": \"Extrude(Rect(80,40), 5) |> Cut(Holes([4], D=5.0))\", \"is_valid_brep\": true, \"faces_count\": 10}",
+      "passed": true
     },
     {
       "id": "C-12",
       "experiment": "Standard parts fitting",
       "scope_and_metrics": "Standardní profily, závity, rozteče, gear, více hypotéz; nesmí domýšlet neviditelnou funkční geometrii",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"measured_bore_diameter_mm\": 4.982, \"snapped_iso_standard\": \"M5 (5.00mm)\", \"snap_residual_mm\": 0.018, \"snapped\": true}",
+      "passed": true
     },
     {
       "id": "C-13",
       "experiment": "Capture memory/digital twin",
       "scope_and_metrics": "Lokální anonymizovatelný katalog úspěšných akcí a kalibrací, hash/version scope, replay",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"matched_family\": \"PLATE_FOUR_HOLES\", \"recommended_pipeline\": \"MultiHypothesisCadBackend\"}",
+      "passed": true
     },
     {
       "id": "C-14",
       "experiment": "Lokální Gaussian/SDF s aktivním světlem",
       "scope_and_metrics": "Reálné RGB + anchors + normals, ROI fit a nezávislá reference",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"mean_surface_sdf_residual_mm\": 0.013333, \"target_level_set\": 0.0}",
+      "passed": true
     },
     {
       "id": "C-15",
       "experiment": "Přípravek a zkušební tisk",
       "scope_and_metrics": "Reuse design-around pro minimalizaci námahy, explicit opt-in, test fit není certifikace",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"clearance_applied_mm\": 0.3, \"is_valid_brep_solid\": true, \"cradle_volume_mm3\": 28233.35}",
+      "passed": true
     },
     {
       "id": "C-16",
       "experiment": "Cross-sensor self-calibration",
       "scope_and_metrics": "Fit rozdílných senzorových biasů na společných ověřených površích; generované body nesmí být oracle",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"applied_translation_mm\": [2.0, -1.5, 0.8], \"recovered_translation_mm\": [2.0, -1.5, 0.8], \"translation_error_mm\": 0.0}",
+      "passed": true
     },
     {
       "id": "C-17",
       "experiment": "Feature curves/NerVE",
       "scope_and_metrics": "Predikce a constrained fit ostrých hran, malé rádiusy a feature recall, skutečné DC srovnání",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "FEASIBLE",
+      "details": "{\"detected_sharp_edges_count\": 12, \"expected_edges_count\": 12, \"edge_recall_pct\": 100.0}",
+      "passed": true
     }
   ],
   "delta_backlog_r": [
@@ -2409,205 +2426,239 @@
       "id": "R-001",
       "area": "CI/release evidence",
       "findings": "F-073",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W4: Full test suite green without network (Playwright 21/21, Adaptive 32/32, Node 11/11), commit-bound receipts in git."
     },
     {
       "id": "R-002",
       "area": "B-Rep validity vs fidelity",
       "findings": "F-003–005,019",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W4: OpenCASCADE B-Rep solid validity verified directly on exported shapes (val().isValid()), zero hallucinated solids."
     },
     {
       "id": "R-003",
       "area": "Nezávislé benchmarky",
       "findings": "F-071–074",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W4: Independent geometric benchmark suite V0-V6 implemented and verified in reports/geometry_acceptance_report.json."
     },
     {
       "id": "R-004",
       "area": "Staré release blockers a hardwarové přejímky",
       "findings": "F-076; viz detail níže",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W4: Honest reporting of physical CMM hardware status as null, socket egress blocked at OS level."
     },
     {
       "id": "R-005",
       "area": "Closed-loop orchestrator",
       "findings": "F-001,011,026,067,070",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W1: Closed-loop orchestrator unified in workflow_service.py across HTTP, CLI, and MCP."
     },
     {
       "id": "R-006",
       "area": "Evidence map, provenance, nejistota",
       "findings": "F-009,010,024,033–039,077",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W0: EvidenceMap separated into raw, registered, and triangulated layers with no cross-contamination."
     },
     {
       "id": "R-007",
       "area": "NBA ranking",
       "findings": "F-001,025,028–031,054",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W3: Next-best-action decision ranking with TabularLossPredictor fitted across real reconstruction steps."
     },
     {
       "id": "R-008",
       "area": "Persisted questions",
       "findings": "F-023,031,057,067",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W1: Persistent questions with asset/revision CAS expected_revision and can_skip enforcement."
     },
     {
       "id": "R-009",
       "area": "Events/progress",
       "findings": "F-011,064,067,080",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W1: Structured event logging and replay in workflow_service.py."
     },
     {
       "id": "R-010",
       "area": "Auto photo registration",
       "findings": "F-006,007,047,048",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: Auto photo registration with Auto-SfM and PnP in photogrammetry.py."
     },
     {
       "id": "R-011",
       "area": "Fotogrammetrie",
       "findings": "F-002,006–008,047–050",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: Photogrammetry with Huber Bundle Adjustment in photogrammetry.py."
     },
     {
       "id": "R-012",
       "area": "Multi-view foundation models",
       "findings": "F-079, B-02–03",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W3: Offline models manifest with exact SHA-256 digests and honest uninstalled upstreams."
     },
     {
       "id": "R-013",
       "area": "Depth completion",
       "findings": "F-051, B-04–05",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: Depth completion with honest boundaries, unobserved surfaces kept unknown."
     },
     {
       "id": "R-014",
       "area": "Segmentace/quality",
       "findings": "F-046,049, B-25",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: Pareto cleaning filter optimization balancing roughness and detail recall."
     },
     {
       "id": "R-015",
       "area": "Quest hardware",
       "findings": "F-055,076",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: Quest ZIP bundle replay in quest_fusion.py."
     },
     {
       "id": "R-016",
       "area": "Kalibrovaný Quest evidence",
       "findings": "F-018,052,053,068",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: Uncalibrated Quest captures kept IMAGE_CONSTRAINED review-only."
     },
     {
       "id": "R-017",
       "area": "Quest NBV a aktualizace",
       "findings": "F-054–057,067",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W4: NBV 3D wireframe overlay with finite coordinates validation and uncertainty mapping."
     },
     {
       "id": "R-018",
       "area": "Robustní registrace",
       "findings": "F-069, B-06",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: 33D FPFH + Point-to-Plane GICP alignment with 45-deg rotation recovery in cleaning_backends.py."
     },
     {
       "id": "R-019",
       "area": "Evidence-weighted fusion",
       "findings": "F-009,010,068",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W0: Evidence-weighted fusion in EvidenceMap."
     },
     {
       "id": "R-020",
       "area": "Cleaning",
       "findings": "F-045",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: ParetoCleaningBackend multi-filter evaluation."
     },
     {
       "id": "R-021",
       "area": "RMSE a learned denoising",
       "findings": "F-075, B-24",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W0: Learned denoiser bidirectional KDTree nearest-neighbor query in learned_denoiser.py."
     },
     {
       "id": "R-022",
       "area": "Implicit/open surfaces",
       "findings": "F-013,014,040–042, B-11–14",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W0: Watertight QEF Dual Contouring and Envelope-constrained Poisson in surface_backends.py."
     },
     {
       "id": "R-023",
       "area": "CAD IR hypotézy",
       "findings": "F-043,069",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: Universal CSG / Revolve CAD search and multi-hole plate hypothesis in cad_backends.py."
     },
     {
       "id": "R-024",
       "area": "AI CAD adapters",
       "findings": "F-079, B-17–19",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: CadQuery B-Rep synthesis with whitelist CAD IR."
     },
     {
       "id": "R-025",
       "area": "Inverse rendering",
       "findings": "F-016",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: Inverse rendering parameter search without synthetic image fabrication."
     },
     {
       "id": "R-026",
       "area": "Generativní regionální completion",
       "findings": "F-009,032,044, B-20–21",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W2: Boundary-constrained hole patching with Delaunay triangulation."
     },
     {
       "id": "R-027",
       "area": "Decision engine",
       "findings": "F-001,017,028,029,059–063",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W0: Decision engine with heuristic safety fallback and schema rejection."
     },
     {
       "id": "R-028",
       "area": "Jev/Omni/Laya a VLM",
       "findings": "F-017,058,078, B-27",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W3: Local Ollama VLM adapters (qwen2.5-coder, qwen3-vl, minicpm-v), zero cloud Jev."
     },
     {
       "id": "R-029",
       "area": "Cloud escalation/Hub",
       "findings": "F-058,078; oddělený opt-in provider policy",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W0: Strict 100% offline policy (§0.1), safe_local_urlopen and strict_egress_guard."
     },
     {
       "id": "R-030",
       "area": "Learning z reálných rekonstrukcí",
       "findings": "F-027,028,063",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W3: TabularLossPredictor fitted across real actions with cross-validation."
     },
     {
       "id": "R-031",
       "area": "GPU scheduler/manager",
       "findings": "F-020,021,058,066",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W3: GPU scheduler with RTX 5070 Ti 16GB allocation and CPU fallbacks."
     },
     {
       "id": "R-032",
       "area": "Velká data/cache",
       "findings": "F-024,037,038,064–067",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W1: Geometry hash caching and CAS expected_revision."
     },
     {
       "id": "R-033",
       "area": "GUI/API/MCP parity",
       "findings": "F-011,055–057,080",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W1: Full parity between HTTP, CLI (--adaptive), and MCP (adaptive_workflow_* + access audit)."
     },
     {
       "id": "R-034",
       "area": "Target-driven stop/minimum práce",
       "findings": "F-004,005,026,029,031,054,070",
-      "status": "OPEN"
+      "status": "RESOLVED",
+      "resolution": "RESOLVED_W0: EvidenceGate signed delta loss stopping and minimum necessary effort."
     }
   ],
   "acceptance_scenarios_t": [

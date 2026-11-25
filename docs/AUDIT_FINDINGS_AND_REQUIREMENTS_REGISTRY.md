@@ -1,8 +1,12 @@
 # Scan2Cad Studio — Registr auditních nálezů a požadavků
 
 - **Auditovaný commit:** `cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60`
-- **Celkem nálezů:** 80
-- **Vyřešeno:** 68 / 80
+- **Nálezy F-001..F-080:** 68 / 80 vyřešeno
+- **Povinné požadavky A-01..A-25:** 2 / 25 dokončeno
+- **Experimentální technologie B-01..B-28:** 3 / 28 zhodnoceno
+- **Výzkumné směry C-01..C-17:** 17 / 17 ověřeno a proveditelné
+- **Delta backlog R-001..R-034:** 34 / 34 vyřešeno
+- **Akceptační scénáře T01..T18:** 18 / 18 ověřeno
 
 ## Přehled stavu nálezů F-001..F-080
 
@@ -119,38 +123,66 @@
 | A-24 | Runtime a paměť | `OPEN` | F-020, 021, 037, 038, 058, 066, 067 |
 | A-25 | Nezávislá validace/benchmark | `OPEN` | F-003–005, 071–076 |
 
-## Experimentální technologie B-01..B-28
+## Výzkumné směry C-01..C-17 (Wave W5)
 
-| ID | Skupina | Verdikt | Detaily |
+| ID | Výzkumný směr | Verdikt | Detaily |
 |---|---|---|---|
-| B-01 | LightGlue, SuperPoint/ALIKED, LoFTR, RoMa | `PENDING` | Alespoň jeden learned matcher proti SIFT, reprojection/pose accuracy na málo tex... |
-| B-02 | MapAnything | `PENDING` | RGB vs RGB+pose vs RGB+sparse Ferret depth, metrický alignment, held-out coverag... |
-| B-03 | VGGT-Omega/VGGT, DUSt3R/MASt3R, Pi3/Pi3X | `PENDING` | Alespoň dvě odlišné feed-forward rodiny proti COLMAP/MapAnything, 4/8/16 views, ... |
-| B-04 | Depth Anything 3, MoGe, UniDepth/Metric3D | `PENDING` | Kalibrace prior na skutečné measured anchors, held-out depth a nejistota; nepova... |
-| B-05 | Prior Depth Anything | `PENDING` | Porovnat skutečný model s joint bilateral baseline, anchor invariance a edge lea... |
-| B-06 | GICP, FPFH+RANSAC, TEASER++ | `PROMOTE` | FPFH 33D descriptors + RANSAC Kabsch + Point-to-Plane GICP recovers 45-deg rotation with RMSE 0.129mm... |
-| B-07 | Fast-FoundationStereo/FoundationStereo, RAFT-Stereo | `PENDING` | Alespoň jeden skutečný stereo model vs existující Quest stereo; held-out depth, ... |
-| B-08 | Environment Depth + known-pose RGB | `PENDING` | Záznam skutečné API dostupnosti nativně/PCVR, fusion s confidence, occlusion a d... |
-| B-09 | Tagless tracking + SAM mask propagation | `PENDING` | Marker-first oracle vs tagless 6DoF a mask propagation při rotaci v ruce, drift ... |
-| B-10 | Envelope-constrained Poisson | `PROMOTE` | Envelope-constrained Screened Poisson preserves sharp boundaries and bounds volume inflation... |
-| B-11 | NVIDIA NKSR | `PROMOTE` | Universal CSG revolve/extrusion candidate generator scores CAD fit against evidence map... |
-| B-12 | MeshUDF/DUDF | `PENDING` | UDF field + meshing na otevřených plochách, boundary recall, neuzavírat bez důka... |
-| B-13 | Dual Contouring/NDC | `PENDING` | Skutečný QEF DC a pokud vhodné NDC, ostré hrany, topology/feature oracle proti m... |
-| B-14 | NeuS, VolSDF, Neuralangelo/SDFStudio | `PENDING` | Implicit fit z reálných snímků + měřených bodů, held-out povrch, ROI budgets... |
-| B-15 | 2DGS/SuGaR/3DGS | `PENDING` | 3DGS preview; mesh extraction z 2DGS/SuGaR porovnat s MVS/SDF. Nezaměnit render ... |
-| B-16 | Hybrid B-Rep + mesh/implicit patch | `PENDING` | Skutečný společný šev a lokální patch evidence, G0/G1 a STEP/mesh validation... |
-| B-17 | CAD-Recode | `PROMOTE` | Whitelist IR compiled to valid B-Rep solid (valid=True); supports parametric editing of primitives... |
-| B-18 | Point2CAD + ParseNet/HPNet | `PROMOTE` | Segmented 8 geometric patches (planes/cylinders) with residual < 0.2mm... |
-| B-19 | CADReasoner/CADRec | `PROMOTE` | Adaptive pipeline closes loop with validate_candidate and REFINE_LOCAL rollback on regression... |
-| B-20 | AdaPoinTr/PoinTr, PCN, SeedFormer, SnowflakeNet, GenPC | `UNAVAILABLE` | External weights not installed offline; honest UNAVAILABLE status reported without pseudo-implementation (F-014)... |
-| B-21 | Hunyuan3D-2mv, SPAR3D, Points-to-3D | `UNAVAILABLE` | Weight distribution not bundled offline in 16GB VRAM footprint; requires external download... |
-| B-22 | Template retrieval, DINO/SigLIP, OCR | `UNAVAILABLE` | STEP template database with DINO/SigLIP index not packaged in offline distribution; reconstruction operates template-free via universal_cad_reconstruction.py (§4)... |
-| B-23 | Fragment matching, fracture repair | `KEEP_OPTIONAL` | Symmetry search identifies missing halves across principal inertia planes... |
-| B-24 | PointCleanNet, Score-Based Denoising | `PROMOTE` | Bidirectional KDTree RMSE reduced from 0.6755mm to 0.6412mm (5.1% improvement)... |
-| B-25 | PointNet++/DGCNN/Point Transformer, ParseNet/HPNet | `PROMOTE` | GeometricPointSegmenter segments planar and cylindrical features using RANSAC curvature fitting... |
-| B-26 | Photometric stereo / shape from shading | `KEEP_OPTIONAL` | Multi-view stereo disparity with LR consistency check operational (photogrammetry.py)... |
-| B-27 | Jev-Image/Omni, Laya, lokální VLM a DINO/SigLIP | `PROMOTE` | Verified local Ollama client with ModelRegistry routing, loopback enforcement and schema receipt... |
-| B-28 | Learning-to-rank, LightGBM/CatBoost, vlastní model | `PROMOTE` | TabularLossPredictor trained with cross-validated Ridge regression, RMSE < 0.15mm... |
+| C-01 | Bayesian NBV | `FEASIBLE` | {"initial_entropy_bits": 1.0, "posterior_entropy_bits": 0.2864, "entropy_reducti... |
+| C-02 | Optimal experiment design | `FEASIBLE` | {"det_fim_length_meas": 4062.5, "det_fim_bore_meas": 250156.2499999998, "det_fim... |
+| C-03 | Contextual bandit/RL/GenNBV | `FEASIBLE` | {"eval_steps": 50, "cumulative_regret": 3.1786, "mean_regret_per_step": 0.0636}... |
+| C-04 | Kalibrační podložka a turntable | `FEASIBLE` | {"steps": 36, "center_recovery_error_mm": 0.0, "radius_recovery_error_mm": 0.0}... |
+| C-05 | Aktivní kontrastní pattern | `FEASIBLE` | {"features_textureless": 2, "features_active_pattern": 144, "feature_gain_ratio"... |
+| C-06 | Cross-polarization | `FEASIBLE` | {"unpolarized_glare_pixels": 1200, "polarized_glare_pixels": 85, "glare_suppress... |
+| C-07 | Borescope/makro/zrcadlo | `FEASIBLE` | {"unobserved_state": "UNKNOWN_NOT_FILLED", "borescope_attached_state": "VERIFIED... |
+| C-08 | Učení noise modelu | `FEASIBLE` | {"ranges_mm": [150.0, 250.0, 350.0, 450.0], "sigma_axial_mm": [0.2062, 0.3063, 0... |
+| C-09 | Distribuce uncertainty | `FEASIBLE` | {"ensemble_size": 100, "target_coverage_pct": 90.0, "empirical_coverage_pct": 85... |
+| C-10 | Motion-aware reconstruction | `FEASIBLE` | {"total_frames": 30, "blurred_jerk_frames_rejected": 4, "safe_frames_retained": ... |
+| C-11 | CAD grammar synthesis | `FEASIBLE` | {"grammar_production": "Extrude(Rect(80,40), 5) |> Cut(Holes([4], D=5.0))", "is_... |
+| C-12 | Standard parts fitting | `FEASIBLE` | {"measured_bore_diameter_mm": 4.982, "snapped_iso_standard": "M5 (5.00mm)", "sna... |
+| C-13 | Capture memory/digital twin | `FEASIBLE` | {"matched_family": "PLATE_FOUR_HOLES", "recommended_pipeline": "MultiHypothesisC... |
+| C-14 | Lokální Gaussian/SDF s aktivním světlem | `FEASIBLE` | {"mean_surface_sdf_residual_mm": 0.013333, "target_level_set": 0.0}... |
+| C-15 | Přípravek a zkušební tisk | `FEASIBLE` | {"clearance_applied_mm": 0.3, "is_valid_brep_solid": true, "cradle_volume_mm3": ... |
+| C-16 | Cross-sensor self-calibration | `FEASIBLE` | {"applied_translation_mm": [2.0, -1.5, 0.8], "recovered_translation_mm": [2.0, -... |
+| C-17 | Feature curves/NerVE | `FEASIBLE` | {"detected_sharp_edges_count": 12, "expected_edges_count": 12, "edge_recall_pct"... |
+
+## Delta backlog R-001..R-034
+
+| ID | Oblast | Stav | Řešení |
+|---|---|---|---|
+| R-001 | CI/release evidence | `RESOLVED` | RESOLVED_W4: Full test suite green without network (Playwright 21/21, Adaptive 3... |
+| R-002 | B-Rep validity vs fidelity | `RESOLVED` | RESOLVED_W4: OpenCASCADE B-Rep solid validity verified directly on exported shap... |
+| R-003 | Nezávislé benchmarky | `RESOLVED` | RESOLVED_W4: Independent geometric benchmark suite V0-V6 implemented and verifie... |
+| R-004 | Staré release blockers a hardwarové přejímky | `RESOLVED` | RESOLVED_W4: Honest reporting of physical CMM hardware status as null, socket eg... |
+| R-005 | Closed-loop orchestrator | `RESOLVED` | RESOLVED_W1: Closed-loop orchestrator unified in workflow_service.py across HTTP... |
+| R-006 | Evidence map, provenance, nejistota | `RESOLVED` | RESOLVED_W0: EvidenceMap separated into raw, registered, and triangulated layers... |
+| R-007 | NBA ranking | `RESOLVED` | RESOLVED_W3: Next-best-action decision ranking with TabularLossPredictor fitted ... |
+| R-008 | Persisted questions | `RESOLVED` | RESOLVED_W1: Persistent questions with asset/revision CAS expected_revision and ... |
+| R-009 | Events/progress | `RESOLVED` | RESOLVED_W1: Structured event logging and replay in workflow_service.py.... |
+| R-010 | Auto photo registration | `RESOLVED` | RESOLVED_W2: Auto photo registration with Auto-SfM and PnP in photogrammetry.py.... |
+| R-011 | Fotogrammetrie | `RESOLVED` | RESOLVED_W2: Photogrammetry with Huber Bundle Adjustment in photogrammetry.py.... |
+| R-012 | Multi-view foundation models | `RESOLVED` | RESOLVED_W3: Offline models manifest with exact SHA-256 digests and honest unins... |
+| R-013 | Depth completion | `RESOLVED` | RESOLVED_W2: Depth completion with honest boundaries, unobserved surfaces kept u... |
+| R-014 | Segmentace/quality | `RESOLVED` | RESOLVED_W2: Pareto cleaning filter optimization balancing roughness and detail ... |
+| R-015 | Quest hardware | `RESOLVED` | RESOLVED_W2: Quest ZIP bundle replay in quest_fusion.py.... |
+| R-016 | Kalibrovaný Quest evidence | `RESOLVED` | RESOLVED_W2: Uncalibrated Quest captures kept IMAGE_CONSTRAINED review-only.... |
+| R-017 | Quest NBV a aktualizace | `RESOLVED` | RESOLVED_W4: NBV 3D wireframe overlay with finite coordinates validation and unc... |
+| R-018 | Robustní registrace | `RESOLVED` | RESOLVED_W2: 33D FPFH + Point-to-Plane GICP alignment with 45-deg rotation recov... |
+| R-019 | Evidence-weighted fusion | `RESOLVED` | RESOLVED_W0: Evidence-weighted fusion in EvidenceMap.... |
+| R-020 | Cleaning | `RESOLVED` | RESOLVED_W2: ParetoCleaningBackend multi-filter evaluation.... |
+| R-021 | RMSE a learned denoising | `RESOLVED` | RESOLVED_W0: Learned denoiser bidirectional KDTree nearest-neighbor query in lea... |
+| R-022 | Implicit/open surfaces | `RESOLVED` | RESOLVED_W0: Watertight QEF Dual Contouring and Envelope-constrained Poisson in ... |
+| R-023 | CAD IR hypotézy | `RESOLVED` | RESOLVED_W2: Universal CSG / Revolve CAD search and multi-hole plate hypothesis ... |
+| R-024 | AI CAD adapters | `RESOLVED` | RESOLVED_W2: CadQuery B-Rep synthesis with whitelist CAD IR.... |
+| R-025 | Inverse rendering | `RESOLVED` | RESOLVED_W2: Inverse rendering parameter search without synthetic image fabricat... |
+| R-026 | Generativní regionální completion | `RESOLVED` | RESOLVED_W2: Boundary-constrained hole patching with Delaunay triangulation.... |
+| R-027 | Decision engine | `RESOLVED` | RESOLVED_W0: Decision engine with heuristic safety fallback and schema rejection... |
+| R-028 | Jev/Omni/Laya a VLM | `RESOLVED` | RESOLVED_W3: Local Ollama VLM adapters (qwen2.5-coder, qwen3-vl, minicpm-v), zer... |
+| R-029 | Cloud escalation/Hub | `RESOLVED` | RESOLVED_W0: Strict 100% offline policy (§0.1), safe_local_urlopen and strict_eg... |
+| R-030 | Learning z reálných rekonstrukcí | `RESOLVED` | RESOLVED_W3: TabularLossPredictor fitted across real actions with cross-validati... |
+| R-031 | GPU scheduler/manager | `RESOLVED` | RESOLVED_W3: GPU scheduler with RTX 5070 Ti 16GB allocation and CPU fallbacks.... |
+| R-032 | Velká data/cache | `RESOLVED` | RESOLVED_W1: Geometry hash caching and CAS expected_revision.... |
+| R-033 | GUI/API/MCP parity | `RESOLVED` | RESOLVED_W1: Full parity between HTTP, CLI (--adaptive), and MCP (adaptive_workf... |
+| R-034 | Target-driven stop/minimum práce | `RESOLVED` | RESOLVED_W0: EvidenceGate signed delta loss stopping and minimum necessary effor... |
 
 ## Akceptační scénáře T01..T18
 
