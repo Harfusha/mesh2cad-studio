@@ -687,27 +687,109 @@ function renderSavedSurfaceQuestions(questions,assets,projectId){
  host.replaceChildren();
  const pending=questions.filter(question=>question.status==='PENDING'&&(question.options?.field==='surface_topology'||Boolean(question.options?.accepted_input_kind)));
  section.hidden=!pending.length;
+ if(!pending.length){window.scan2cadViewer?.clearNbvOverlay?.();}
  for(const question of pending){
   if(question.options?.accepted_input_kind){
    const form=document.createElement('form');form.className='wizard-card';
+   const kind=question.options.accepted_input_kind;
    const prompt=document.createElement('p');prompt.className='warning';prompt.textContent=question.prompt;form.append(prompt);
    if(question.options?.why){
-    const why=document.createElement('p');why.className='muted';why.textContent=question.options.why;form.append(why);
+    const why=document.createElement('p');why.className='muted';why.textContent=`Důvod: ${question.options.why}`;form.append(why);
    }
-   if(question.options?.capture_pose_hint&&window.Scan2CADNbvOverlay?.formatNbvGuidance){
-    const nbvInfo=document.createElement('p');nbvInfo.className='muted';
-    nbvInfo.textContent=window.Scan2CADNbvOverlay.formatNbvGuidance(question.options.capture_pose_hint);
-    form.append(nbvInfo);
+   if(question.options?.expected_gain||question.options?.expected_reduction){
+    const gainVal=question.options.expected_gain||question.options.expected_reduction;
+    const gainP=document.createElement('p');gainP.className='muted';
+    gainP.textContent=`Očekávaný přínos informace: ${Number(gainVal).toFixed(2)}`;
+    form.append(gainP);
    }
+   if(question.options?.capture_pose_hint){
+    if(window.Scan2CADNbvOverlay?.formatNbvGuidance){
+     const nbvInfo=document.createElement('p');nbvInfo.className='muted';
+     nbvInfo.textContent=window.Scan2CADNbvOverlay.formatNbvGuidance(question.options.capture_pose_hint);
+     form.append(nbvInfo);
+    }
+    window.scan2cadViewer?.setNbvOverlay?.(question.options.capture_pose_hint);
+   }
+   const inputContainer=document.createElement('div');inputContainer.className='wizard-typed-input';
+   let getAnswer=null;
+
+   if(kind==='PHOTO'||kind==='PHOTO_PAIR'){
+    const fileIn=document.createElement('input');fileIn.type='file';fileIn.accept='image/*';fileIn.required=true;
+    fileIn.setAttribute('aria-label','Nahrát referenční fotografii');
+    const lbl=document.createElement('label');lbl.textContent='Vyberte fotografii: ';lbl.append(fileIn);
+    inputContainer.append(lbl);
+    getAnswer=async()=>{
+     if(!fileIn.files?.length)throw new Error('Vyberte soubor fotografie');
+     const file=fileIn.files[0];
+     const curRev=state.project?.revision;
+     const resp=await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/photos?expected_revision=${encodeURIComponent(curRev||0)}&name=${encodeURIComponent(file.name)}`,{
+      method:'POST',headers:{'Content-Type':file.type||'image/jpeg'},body:file
+     });
+     if(!resp.ok)throw new Error('Nahrání fotografie selhalo');
+     const photoDoc=await resp.json();
+     return {photo_id:photoDoc.id||photoDoc.photo_id};
+    };
+   }else if(kind==='DIMENSION'){
+    const dimIn=document.createElement('input');dimIn.type='number';dimIn.step='any';dimIn.min='0.001';dimIn.required=true;
+    dimIn.placeholder='Rozměr v mm';dimIn.setAttribute('aria-label','Kritický rozměr v mm');
+    const targetIn=document.createElement('input');targetIn.type='text';targetIn.value='extent_mm';
+    targetIn.placeholder='Cíl rozměru';targetIn.setAttribute('aria-label','Název rozměru');
+    const lbl=document.createElement('label');lbl.textContent='Rozměr v mm: ';lbl.append(dimIn,targetIn);
+    inputContainer.append(lbl);
+    getAnswer=()=>({mm:Number(dimIn.value),target:targetIn.value.trim()||'extent_mm'});
+   }else if(kind==='MARKER'||kind==='KNOWN_SCALE'||kind==='CALIBRATION'){
+    const scaleIn=document.createElement('input');scaleIn.type='number';scaleIn.step='any';scaleIn.min='0.0001';scaleIn.required=true;
+    scaleIn.value='1.0';scaleIn.placeholder='Měřítko (mm/jednotka)';scaleIn.setAttribute('aria-label','Měřítko');
+    const refIn=document.createElement('input');refIn.type='text';refIn.required=true;refIn.value='cmm_bar_01';
+    refIn.placeholder='ID reference / kalibru';refIn.setAttribute('aria-label','ID reference');
+    const lbl=document.createElement('label');lbl.textContent='Měřítko: ';lbl.append(scaleIn,refIn);
+    inputContainer.append(lbl);
+    getAnswer=()=>({scale:Number(scaleIn.value),reference_id:refIn.value.trim(),units:'mm'});
+   }else if(kind==='FERRET_SCAN'||kind==='FERRET_PATCH'||kind==='QUEST_VIEW'){
+    const aSelect=document.createElement('select');aSelect.setAttribute('aria-label','Doplňující sken');
+    for(const asset of (assets||[]).filter(item=>item.source_kind==='SCAN'))aSelect.add(new Option(asset.original_name||asset.asset_id,asset.asset_id));
+    inputContainer.append(aSelect);
+    getAnswer=()=>({asset_id:aSelect.value});
+   }
+
+   form.append(inputContainer);
    const status=document.createElement('p');status.className='muted';status.setAttribute('role','status');form.append(status);
+   const submitBtn=document.createElement('button');submitBtn.type='submit';submitBtn.textContent='Odeslat odpověď a pokračovat';
+   form.append(submitBtn);
+
+   form.addEventListener('submit',event=>{
+    event.preventDefault();
+    submitBtn.disabled=true;status.textContent='Zpracovávám odpověď…';
+    run(async()=>{
+     try{
+      const ans=await (typeof getAnswer==='function'?getAnswer():{action:'CONFIRM'});
+      const curRev=state.project?.revision;
+      await api(`/questions/${encodeURIComponent(question.id)}/resolve`,'POST',{
+       answer:JSON.stringify(ans),
+       expected_revision:curRev!==undefined?Number(curRev):null
+      });
+      status.textContent='Odpověď odeslána. Workflow pokračuje.';
+      window.scan2cadViewer?.clearNbvOverlay?.();
+      const selector=$('wizard-project-select');if(selector.value===projectId)selector.dispatchEvent(new Event('change'));
+     }catch(err){
+      status.textContent=`Chyba: ${err.message||err}`;submitBtn.disabled=false;
+     }
+    });
+   });
+
    if(question.options?.can_skip){
     const skipBtn=document.createElement('button');skipBtn.type='button';skipBtn.textContent='Přeskočit a pokračovat';
     skipBtn.addEventListener('click',()=>{
      skipBtn.disabled=true;status.textContent='Přeskakuji dotaz…';
      run(async()=>{
       try{
-       await api(`/questions/${encodeURIComponent(question.id)}/resolve`,'POST',{answer:JSON.stringify({action:'SKIP'})});
+       const curRev=state.project?.revision;
+       await api(`/questions/${encodeURIComponent(question.id)}/resolve`,'POST',{
+        answer:JSON.stringify({action:'SKIP'}),
+        expected_revision:curRev!==undefined?Number(curRev):null
+       });
        status.textContent='Dotaz přeskočen.';
+       window.scan2cadViewer?.clearNbvOverlay?.();
        const selector=$('wizard-project-select');if(selector.value===projectId)selector.dispatchEvent(new Event('change'));
       }catch(err){
        status.textContent='Chyba při přeskočení dotazu.';skipBtn.disabled=false;
@@ -787,6 +869,7 @@ if(savedProjects)savedProjects.addEventListener('toggle',()=>{
  });
 });
 if($('wizard-project-select'))$('wizard-project-select').onchange=()=>run(async()=>{
+ window.scan2cadViewer?.clearNbvOverlay?.();
  const generation=++savedProjectGeneration,id=$('wizard-project-select').value;
  $('wizard-saved-models').hidden=true;$('wizard-saved-scans').hidden=true;$('wizard-saved-cleaning').hidden=true;$('wizard-saved-multiscan').hidden=true;$('wizard-saved-questions').hidden=true;
  $('wizard-open-model').disabled=true;$('wizard-open-scan').disabled=true;$('wizard-open-cleaning').disabled=true;$('wizard-open-multiscan').disabled=true;
@@ -1253,6 +1336,7 @@ $('refresh-candidates').onclick=()=>run(async()=>{
  const list=await refreshCandidates();report('Načteno '+list.length+' neměnných CAD kandidátů.');
 });
 $('candidate-list').onchange=()=>{
+ window.scan2cadViewer?.clearNbvOverlay?.();
  state.candidate=null;$('rebuild-params').replaceChildren();
  if(pendingCopilotChange?.stale&&pendingCopilotChange.rebaseReady){
   pendingCopilotChange.rebaseCandidateId=$('candidate-list').value;

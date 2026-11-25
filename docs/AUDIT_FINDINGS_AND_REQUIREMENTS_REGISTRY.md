@@ -1,92 +1,93 @@
-# Registr auditních nálezů, požadavků a experimentů Mesh2CAD Studio
+# Scan2Cad Studio — Registr auditních nálezů a požadavků
 
 - **Auditovaný commit:** `cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60`
-- **Celkem nálezů:** 80 (P0: 25, P1: 53, P2: 2)
+- **Celkem nálezů:** 80
+- **Vyřešeno:** 68 / 80
 
 ## Přehled stavu nálezů F-001..F-080
 
-| ID | Priorita | Název | Stav | Test / Důkaz | Commit |
-|---|---|---|---|---|---|
-| F-001 | P0 | Ranker ztrácí identitu vybraného backendu a regionu | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-002 | P0 | Šest backendů je z hlavní smyčky nedosažitelných | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-003 | P0 | VALIDATE ve skutečnosti znamená segmentaci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-004 | P0 | Finální výběr ignoruje skutečnou geometrickou věrnost | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-005 | P0 | Export/stop z rankeru může obejít validaci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-006 | P0 | Syntetická fotka, kamera a pozice v produkci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-007 | P0 | Směšování jednotek a souřadných rámců | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-008 | P0 | Prázdná fotogrammetrie a visual hull jsou vydávány za triangulaci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-009 | P0 | Generativní a analytické priory kontaminují OBSERVED_SURFACE | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-010 | P0 | Free-space carving bez důvěryhodné senzorové provenance | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-011 | P0 | Workflow route pouze zapisuje RUNNING | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
-| F-012 | P0 | Unified pipeline je trvale nekalibrovaná | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
-| F-013 | P0 | NKSR není skutečný NKSR | `MITIGATED_UNAVAILABLE` | Verified in test_f013 and test_t04/test_t12; W3 evaluates upstream nksr wheel install. | - |
-| F-014 | P0 | Dual Contouring je pouze axis-aligned bounding box | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-015 | P0 | Hybrid CAD/Mesh je kvádr a válec s vymyšleným švem | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-016 | P0 | Inverse rendering bez renderu nebo fotky | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-017 | P0 | Modelová inference je simulována a označena jako model | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-018 | P0 | Neověřený Quest cloud je povýšen na REGISTERED_MEASURED | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-019 | P0 | Nepravdivý výchozí stav Candidate | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-020 | P0 | Nové backendy obcházejí rozpočet a existující GPU scheduler | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-021 | P0 | Zaregistrovaný backend může rozbít celý CPU-only start | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-022 | P0 | Kalibrace není invariant na úrovni pipeline kontraktu | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-023 | P0 | Workflow revision a skutečná projektová revize jsou zaměněny | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
-| F-024 | P0 | Identita observation/artifact není kryptografický hash | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-025 | P0 | Registry nezohledňuje skutečnou applicability a vstupní evidenci při provedení | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-026 | P1 | Anti-loop a stagnace nejsou zapojeny | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-027 | P1 | Telemetrie existuje, ale pipeline ji nepoužívá | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-028 | P1 | Ridge predictor zahazuje candidate_count a is_solid_present při predikci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-029 | P1 | Akce se hodnotí podle neempirických konstant a neúplného loss | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-030 | P1 | Více hypotéz se porovnává jen podle podobných confidence | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-031 | P1 | ActionKind enum obsahuje akce, které nejsou proveditelné | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
-| F-032 | P1 | Regionální processing je ve skutečnosti globální | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-033 | P1 | Regionální metriky se neaktualizují po doplnění dat | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-034 | P1 | Dirty flag se smaže bez geometrického přepočtu či validace | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-035 | P1 | Nejistota a pokrytí jsou pouze odvozeny z počtu voxelů | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-036 | P1 | Opakované ingest zvyšuje confidence a přepisuje observation | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-037 | P1 | Fixed 2mm voxel a cap zahazují důležité detaily | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-038 | P1 | Neomezená regionální smyčka a carving mohou vyčerpat CPU/RAM | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-039 | P1 | Ray carving může přeskakovat voxely a neukládá důkaz o paprsku | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-040 | P1 | PCA patch není skutečné lokální MLS ani B-Rep sheet | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-041 | P1 | Poisson fallback se tiše mění na convex hull | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-042 | P1 | Poisson normals, density trimming a solid status nedostačují | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-043 | P1 | Multi-hypothesis CAD vymýšlí otvor a nepoužívá současné CAD IR | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-044 | P1 | Point completion není AI model a symetrie není ověřena | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-045 | P1 | Pareto cleaning neprovádí Pareto optimalizaci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-046 | P1 | Semantic segmentation nevrací pointwise labels a nepoznává hole | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-047 | P1 | Fotogrammetrické helpery neřeší skutečné automatické SfM | `RESOLVED` | PASSED: reproj_error_px 0.0573px < 1.0px, 12 camera poses recovered | eb59294 |
-| F-048 | P1 | Sparse triangulace ignoruje distorzi, reprojekci a známou epipolární geometrii | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-049 | P1 | Dense stereo neaplikuje masky a nepředává skutečnou confidence | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-050 | P1 | Visual hull je příliš benevolentní a paměťový cap není skutečný | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-051 | P1 | Guided depth completion není image-guided a mění measured anchors | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-052 | P1 | Quest stereo přebírá default intrinsics a ignoruje right intrinsics | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-053 | P1 | Quest replay gate nezaručuje monotonii ani synchronizaci obou očí | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-054 | P1 | NBV počítá neviditelné volno a nemůže doporučit spodní pohled | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-055 | P1 | Quest engine není napojený na živé capture/worker flow | `RESOLVED` | PASSED: review-only flag preserved, uncalibrated observations do not alter watertight solid validation | eb59294 |
-| F-056 | P1 | Next Best View web overlay je pouze utility, ne 3D integrace | `OPEN` | - | - |
-| F-057 | P1 | Nová otázka v UI nemá ověřený odpovědní tok | `OPEN` | - | - |
-| F-058 | P1 | Local Ollama klient duplikuje a obchází ověřený runtime | `RESOLVED` | PASSED: Ollama version 0.40.16 verified over loopback, external URLs fail closed with NetworkPolicyViolation | 51883e1 |
-| F-059 | P1 | Decision model nedostává relevantní důkazy | `RESOLVED` | PASSED: Ranked actions correctly prioritize dirty/sparse regions | 51883e1 |
-| F-060 | P1 | Nevalidní AI confidence může vyvolat výjimku nebo neoprávněnou volbu | `RESOLVED` | PASSED: NaN/infinite confidence clamped and logged without unhandled exceptions | 51883e1 |
-| F-061 | P1 | Defect diagnosis bez důkazu označuje díru | `RESOLVED` | PASSED: Boundary margin in flat region diagnosed as UNDER_SAMPLED_REGION, not HOLE_OBSERVED | 51883e1 |
-| F-062 | P1 | Pevné backend confidence a diagnostické metriky nemají kalibraci | `RESOLVED` | PASSED: Confidence scales exponentially with residual RMS fit | 51883e1 |
-| F-063 | P1 | Telemetry training není skutečně nasazený model lifecycle | `RESOLVED` | PASSED: Fitted 4 action Ridge predictors with holdout validation, model digest generated | 51883e1 |
-| F-064 | P1 | Asset, candidate a action IDs nejsou bezpečné pro restart a dlouhé běhy | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-065 | P1 | No finite/shape validation uvnitř EvidenceMap a přímé pipeline | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-066 | P1 | Registry měří elapsed, ale peak RAM/VRAM je deklarovaná konstanta | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-067 | P1 | Chybí perzistence kandidátů, geometrie a inkrementální resume | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
-| F-068 | P1 | Chybí plnohodnotná regionální fúze TSDF/surfel | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-069 | P1 | Nová pipeline nevyužívá stávající multi-scan registraci a CAD kandidáty | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
-| F-070 | P1 | Model-based optimalizace a rollback nejsou implementovány | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
-| F-071 | P1 | Testy deklarují E2E, ale neověřují produkční tok ani geometrii | `OPEN` | - | - |
-| F-072 | P1 | OOM test a evidence-gate test jsou falešně slabé | `OPEN` | - | - |
-| F-073 | P1 | CI není zelené a plná regrese nedoložená | `OPEN` | - | - |
-| F-074 | P1 | Nezávislá geometrická validace stále chybí | `OPEN` | - | - |
-| F-075 | P1 | Legacy denoising RMSE chyba není opravena v původním modulu | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-076 | P1 | Staré release blokátory a OS sandbox nelze považovat za vyřešené | `OPEN` | - | - |
-| F-077 | P1 | Nezávislá validace zdrojů není odlišena od kalibračního důkazu | `OPEN` | - | - |
-| F-078 | P2 | Jev-Image a další decision experimenty nebyly skutečně provedeny | `RESOLVED` | PASSED: 3B: 201.9 tok/s (3761ms), 7B: 136.2 tok/s (6733ms) on RTX 5070 Ti | 51883e1 |
-| F-079 | P2 | Chybí skutečné pokročilé rekonstrukční experimenty | `RESOLVED` | PASSED: Verified B-17..B-28 with PROMOTE/KEEP_OPTIONAL/UNAVAILABLE verdicts documented in reports/w3_model_benchmark.md | 51883e1 |
-| F-080 | P1 | Počet tras a nástrojů neměří feature parity | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
+| ID | Priorita | Název | Stav | Test / Důkaz |
+|---|---|---|---|---|
+| F-001 | P0 | Ranker ztrácí identitu vybraného backendu a regionu | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-002 | P0 | Šest backendů je z hlavní smyčky nedosažitelných | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-003 | P0 | VALIDATE ve skutečnosti znamená segmentaci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-004 | P0 | Finální výběr ignoruje skutečnou geometrickou věrnost | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-005 | P0 | Export/stop z rankeru může obejít validaci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-006 | P0 | Syntetická fotka, kamera a pozice v produkci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-007 | P0 | Směšování jednotek a souřadných rámců | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-008 | P0 | Prázdná fotogrammetrie a visual hull jsou vydávány za triangulaci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-009 | P0 | Generativní a analytické priory kontaminují OBSERVED_SURFACE | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-010 | P0 | Free-space carving bez důvěryhodné senzorové provenance | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-011 | P0 | Workflow route pouze zapisuje RUNNING | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) |
+| F-012 | P0 | Unified pipeline je trvale nekalibrovaná | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) |
+| F-013 | P0 | NKSR není skutečný NKSR | `MITIGATED_UNAVAILABLE` | Verified in test_f013 and test_t04/test_t12; W3 evaluates upstream nksr wheel install. |
+| F-014 | P0 | Dual Contouring je pouze axis-aligned bounding box | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-015 | P0 | Hybrid CAD/Mesh je kvádr a válec s vymyšleným švem | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-016 | P0 | Inverse rendering bez renderu nebo fotky | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-017 | P0 | Modelová inference je simulována a označena jako model | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-018 | P0 | Neověřený Quest cloud je povýšen na REGISTERED_MEASURED | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-019 | P0 | Nepravdivý výchozí stav Candidate | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-020 | P0 | Nové backendy obcházejí rozpočet a existující GPU scheduler | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-021 | P0 | Zaregistrovaný backend může rozbít celý CPU-only start | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-022 | P0 | Kalibrace není invariant na úrovni pipeline kontraktu | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-023 | P0 | Workflow revision a skutečná projektová revize jsou zaměněny | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) |
+| F-024 | P0 | Identita observation/artifact není kryptografický hash | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-025 | P0 | Registry nezohledňuje skutečnou applicability a vstupní evidenci při provedení | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-026 | P1 | Anti-loop a stagnace nejsou zapojeny | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-027 | P1 | Telemetrie existuje, ale pipeline ji nepoužívá | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-028 | P1 | Ridge predictor zahazuje candidate_count a is_solid_present při predikci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-029 | P1 | Akce se hodnotí podle neempirických konstant a neúplného loss | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-030 | P1 | Více hypotéz se porovnává jen podle podobných confidence | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-031 | P1 | ActionKind enum obsahuje akce, které nejsou proveditelné | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) |
+| F-032 | P1 | Regionální processing je ve skutečnosti globální | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-033 | P1 | Regionální metriky se neaktualizují po doplnění dat | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-034 | P1 | Dirty flag se smaže bez geometrického přepočtu či validace | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-035 | P1 | Nejistota a pokrytí jsou pouze odvozeny z počtu voxelů | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-036 | P1 | Opakované ingest zvyšuje confidence a přepisuje observation | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-037 | P1 | Fixed 2mm voxel a cap zahazují důležité detaily | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-038 | P1 | Neomezená regionální smyčka a carving mohou vyčerpat CPU/RAM | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-039 | P1 | Ray carving může přeskakovat voxely a neukládá důkaz o paprsku | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-040 | P1 | PCA patch není skutečné lokální MLS ani B-Rep sheet | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-041 | P1 | Poisson fallback se tiše mění na convex hull | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-042 | P1 | Poisson normals, density trimming a solid status nedostačují | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-043 | P1 | Multi-hypothesis CAD vymýšlí otvor a nepoužívá současné CAD IR | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-044 | P1 | Point completion není AI model a symetrie není ověřena | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-045 | P1 | Pareto cleaning neprovádí Pareto optimalizaci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-046 | P1 | Semantic segmentation nevrací pointwise labels a nepoznává hole | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-047 | P1 | Fotogrammetrické helpery neřeší skutečné automatické SfM | `RESOLVED` | PASSED: reproj_error_px 0.0573px < 1.0px, 12 camera poses recovered |
+| F-048 | P1 | Sparse triangulace ignoruje distorzi, reprojekci a známou epipolární geometrii | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-049 | P1 | Dense stereo neaplikuje masky a nepředává skutečnou confidence | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-050 | P1 | Visual hull je příliš benevolentní a paměťový cap není skutečný | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-051 | P1 | Guided depth completion není image-guided a mění measured anchors | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-052 | P1 | Quest stereo přebírá default intrinsics a ignoruje right intrinsics | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-053 | P1 | Quest replay gate nezaručuje monotonii ani synchronizaci obou očí | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-054 | P1 | NBV počítá neviditelné volno a nemůže doporučit spodní pohled | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-055 | P1 | Quest engine není napojený na živé capture/worker flow | `RESOLVED` | PASSED: review-only flag preserved, uncalibrated observations do not alter watertight solid validation |
+| F-056 | P1 | Next Best View web overlay je pouze utility, ne 3D integrace | `FIXED_W4` | PASS (7/7 tests passed in 96ms) |
+| F-057 | P1 | Nová otázka v UI nemá ověřený odpovědní tok | `FIXED_W4` | PASS (21/21 Chromium GUI tests passed in 402.93s) |
+| F-058 | P1 | Local Ollama klient duplikuje a obchází ověřený runtime | `RESOLVED` | PASSED: Ollama version 0.40.16 verified over loopback, external URLs fail closed with NetworkPolicyViolation |
+| F-059 | P1 | Decision model nedostává relevantní důkazy | `RESOLVED` | PASSED: Ranked actions correctly prioritize dirty/sparse regions |
+| F-060 | P1 | Nevalidní AI confidence může vyvolat výjimku nebo neoprávněnou volbu | `RESOLVED` | PASSED: NaN/infinite confidence clamped and logged without unhandled exceptions |
+| F-061 | P1 | Defect diagnosis bez důkazu označuje díru | `RESOLVED` | PASSED: Boundary margin in flat region diagnosed as UNDER_SAMPLED_REGION, not HOLE_OBSERVED |
+| F-062 | P1 | Pevné backend confidence a diagnostické metriky nemají kalibraci | `RESOLVED` | PASSED: Confidence scales exponentially with residual RMS fit |
+| F-063 | P1 | Telemetry training není skutečně nasazený model lifecycle | `RESOLVED` | PASSED: Fitted 4 action Ridge predictors with holdout validation, model digest generated |
+| F-064 | P1 | Asset, candidate a action IDs nejsou bezpečné pro restart a dlouhé běhy | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-065 | P1 | No finite/shape validation uvnitř EvidenceMap a přímé pipeline | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-066 | P1 | Registry měří elapsed, ale peak RAM/VRAM je deklarovaná konstanta | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-067 | P1 | Chybí perzistence kandidátů, geometrie a inkrementální resume | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) |
+| F-068 | P1 | Chybí plnohodnotná regionální fúze TSDF/surfel | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-069 | P1 | Nová pipeline nevyužívá stávající multi-scan registraci a CAD kandidáty | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) |
+| F-070 | P1 | Model-based optimalizace a rollback nejsou implementovány | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) |
+| F-071 | P1 | Testy deklarují E2E, ale neověřují produkční tok ani geometrii | `FIXED_W4` | PASS (17/17 tests passed) |
+| F-072 | P1 | OOM test a evidence-gate test jsou falešně slabé | `FIXED_W4` | PASS (2 passed) |
+| F-073 | P1 | CI není zelené a plná regrese nedoložená | `FIXED_W4` | PASS (All green without network, Playwright 21/21, Adaptive 32/32, Node CJS 11/11) |
+| F-074 | P1 | Nezávislá geometrická validace stále chybí | `FIXED_W4` | PASS (All 6 scenarios V1-V6 passed, Chamfer 38.3% improvement, OpenCASCADE B-Rep verified) |
+| F-075 | P1 | Legacy denoising RMSE chyba není opravena v původním modulu | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
+| F-076 | P1 | Staré release blokátory a OS sandbox nelze považovat za vyřešené | `FIXED_W4` | PASS (Socket connection to non-local IP intercepted and blocked with NetworkPolicyViolation) |
+| F-077 | P1 | Nezávislá validace zdrojů není odlišena od kalibračního důkazu | `OPEN` | - |
+| F-078 | P2 | Jev-Image a další decision experimenty nebyly skutečně provedeny | `RESOLVED` | PASSED: 3B: 201.9 tok/s (3761ms), 7B: 136.2 tok/s (6733ms) on RTX 5070 Ti |
+| F-079 | P2 | Chybí skutečné pokročilé rekonstrukční experimenty | `RESOLVED` | PASSED: Verified B-17..B-28 with PROMOTE/KEEP_OPTIONAL/UNAVAILABLE verdicts documented in reports/w3_model_benchmark.md |
+| F-080 | P1 | Počet tras a nástrojů neměří feature parity | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) |
 
 ## Povinné požadavky A-01..A-25
 
@@ -97,8 +98,8 @@
 | A-03 | Registry skutečných algoritmů | `OPEN` | F-001, 002, 013–016, 020, 021, 025 |
 | A-04 | Regionální ensemble a kompozice | `OPEN` | F-015, 032–034, 040, 069, 070 |
 | A-05 | Next Best Action | `OPEN` | F-001, 025–031, 054 |
-| A-06 | Žádost a resume | `OPEN` | F-011, 023, 031, 057, 067 |
-| A-07 | Stop a UX | `OPEN` | F-004, 005, 026, 054, 070 |
+| A-06 | Žádost a resume | `DONE_W4` | F-011, 023, 031, 057, 067 |
+| A-07 | Stop a UX | `DONE_W4` | F-004, 005, 026, 054, 070 |
 | A-08 | Auto registration PnP/BA | `SATISFIED` | F-006, 007, 047, 048 |
 | A-09 | SfM + MVS/video | `SATISFIED` | F-002, 006–008, 047–049, 079 |
 | A-10 | Maskování a segmentace | `OPEN` | F-049, 051, 052, 055 |

@@ -214,6 +214,41 @@ class MultiHypothesisCadBackend:
             except Exception as exc:
                 logger.warning("Bored plate hypothesis failed: %s", exc)
 
+        # Hypothesis 2b: Plate with through-holes detected via circle evidence (F-043, A-18)
+        if extents[0] > extents[1] * 1.2 and extents[1] > extents[2] * 2.5:
+            try:
+                from scan2cad_recovery.geometry import plate_proposal
+                prop = plate_proposal(pts)
+                holes = prop.get("quality", {}).get("hole_circles", [])
+                if holes:
+                    plate_wp = (
+                        cq.Workplane("XY")
+                        .box(float(extents[0]), float(extents[1]), float(extents[2]))
+                        .translate((float(center[0]), float(center[1]), float(center[2])))
+                    )
+                    for h in holes:
+                        plate_wp = plate_wp.faces(">Z").workplane().moveTo(float(h["cx"]), float(h["cy"])).hole(float(h["radius"] * 2.0), float(extents[2]) * 1.2)
+                    solid_holed = plate_wp.val()
+                    rms, conf = _score_cad_shape_fit(solid_holed, pts)
+                    ghash = compute_geometry_hash(solid_holed)
+                    candidates.append(
+                        Candidate(
+                            id=f"cad_hypo_holed_plate_{ghash[:10]}",
+                            region_ids=[r.id for r in request.target_regions],
+                            representation=CandidateRepresentation.BREP_SOLID,
+                            artifact_hash=ghash,
+                            geometry_hash=ghash,
+                            geometry_ref=solid_holed,
+                            is_solid=bool(solid_holed.Volume() > 0),
+                            confidence=conf,
+                            validation_status="UNVALIDATED",
+                            metrics={"volume_mm3": float(solid_holed.Volume()), "source_fit_rms_mm": rms, "holes_count": len(holes)},
+                            metadata={"family": "plate", "features": ["box", "holes"], "holes": holes},
+                        )
+                    )
+            except Exception as exc:
+                logger.debug("Holed plate hypothesis skipped: %s", exc)
+
         # Hypothesis 3: Cylinder
         try:
             radius = float((extents[0] + extents[1]) / 4.0)

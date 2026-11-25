@@ -105,7 +105,7 @@ def test_no_safe_pivot_candidate_returns_partial_open_surface_report(monkeypatch
     monkeypatch.setattr(
         surface,
         "_candidate_pivot_radii",
-        lambda *_: surface._PivotRadiusSweep((0.2,), 1, 32),
+        lambda *args, **kwargs: surface._PivotRadiusSweep((0.2,), 1, 32),
     )
     axis = np.linspace(0.0, 1.0, 10)
     cloud = np.asarray([(x, y, 0.0) for x in axis for y in axis])

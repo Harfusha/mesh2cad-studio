@@ -1,12 +1,17 @@
 'use strict';
 
 /**
- * 3D Next Best View (NBV) visualization and uncertainty heatmap utilities (§4.2 A-14).
+ * 3D Next Best View (NBV) visualization and uncertainty heatmap utilities (§4.2 A-14, F-056).
  */
 
 function computeNbvArrowGeometry(nbvData) {
   if (!nbvData || !Array.isArray(nbvData.position) || !Array.isArray(nbvData.look_at)) {
     throw new Error('Neplatná data pro Next Best View');
+  }
+
+  if (nbvData.position.length !== 3 || !nbvData.position.every(Number.isFinite) ||
+      nbvData.look_at.length !== 3 || !nbvData.look_at.every(Number.isFinite)) {
+    throw new Error('Neplatná data pro Next Best View: souřadnice musí být konečná 3D čísla');
   }
 
   const [px, py, pz] = nbvData.position;
@@ -62,6 +67,16 @@ function computeNbvArrowGeometry(nbvData) {
   };
 }
 
+function buildNbvLineSegments(nbvData) {
+  const geom = computeNbvArrowGeometry(nbvData);
+  const segments = [];
+  segments.push(...geom.shaft[0], ...geom.shaft[1]);
+  for (const [p1, p2] of geom.head) {
+    segments.push(...p1, ...p2);
+  }
+  return segments;
+}
+
 function formatNbvGuidance(nbvData) {
   if (!nbvData) return 'Žádné doporučení nového pohledu.';
   const az = Math.round(nbvData.azimuth_deg || 0);
@@ -71,7 +86,11 @@ function formatNbvGuidance(nbvData) {
 }
 
 function uncertaintyToRgb(uncertainty) {
-  const u = Math.max(0.0, Math.min(1.0, Number(uncertainty) || 0.0));
+  const num = Number(uncertainty);
+  if (uncertainty === null || uncertainty === undefined || !Number.isFinite(num)) {
+    return [128, 128, 128]; // neutral gray for unknown/invalid (F-056)
+  }
+  const u = Math.max(0.0, Math.min(1.0, num));
   // Green (low uncertainty) to Yellow to Red (high uncertainty)
   let r, g, b = 0;
   if (u < 0.5) {
@@ -84,10 +103,44 @@ function uncertaintyToRgb(uncertainty) {
   return [r, g, b];
 }
 
+function renderNbvInViewer(viewer, nbvData) {
+  if (!viewer) return false;
+  try {
+    if (typeof viewer.setNbvOverlay === 'function') {
+      viewer.setNbvOverlay(nbvData);
+      return true;
+    }
+    if (typeof viewer.setGhostWireframe === 'function') {
+      const segs = buildNbvLineSegments(nbvData);
+      viewer.setGhostWireframe({ type: 'lines', params: { segments: segs } });
+      return true;
+    }
+  } catch (e) {
+    return false;
+  }
+  return false;
+}
+
+function clearNbvInViewer(viewer) {
+  if (!viewer) return false;
+  if (typeof viewer.clearNbvOverlay === 'function') {
+    viewer.clearNbvOverlay();
+    return true;
+  }
+  if (typeof viewer.clearGhostWireframe === 'function') {
+    viewer.clearGhostWireframe();
+    return true;
+  }
+  return false;
+}
+
 const nbvOverlayApi = {
   computeNbvArrowGeometry,
+  buildNbvLineSegments,
   formatNbvGuidance,
   uncertaintyToRgb,
+  renderNbvInViewer,
+  clearNbvInViewer,
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = nbvOverlayApi;

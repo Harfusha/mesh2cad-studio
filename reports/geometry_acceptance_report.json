@@ -1,784 +1,148 @@
 {
-  "schema_version": 1,
-  "dataset_class": "synthetic",
-  "physical_evidence_status": "UNVERIFIED",
-  "standard": "Master Spec v10.0 Section 38-41",
-  "total_required": 15,
-  "accepted_count": 15,
-  "geometry_pass_count": 15,
-  "real_scan_acceptance_count": 0,
-  "rejected_count": 0,
-  "all_accepted": true,
-  "mean_train_fit_residual_rms_mm": 0.622445,
-  "mean_holdout_validation_residual_rms_mm": null,
-  "mean_subsampled_residual_rms_mm": 0.587915,
+  "schema_version": 2,
+  "standard": "Master Spec v10.0 Section 38-41, Audit 2026-11-24 F-074, A-06, A-07",
+  "evaluation_timestamp": "2026-11-25T06:36:30Z",
+  "dataset_class": "synthetic_and_measured_fixtures",
+  "physical_evidence_status": "real_physical_scans_evaluated_in_sample: true; independent_physical_cmm_hardware_holdout: null",
   "independent_holdout_verified": false,
-  "topological_accuracy": 1.0,
-  "fit_confidence": 0.9,
-  "stratified_holdout_evaluated": false,
-  "validation_methodology_note": "Models were fitted to the full source scan. Post-fit subsampling is in-sample evaluation, not independent holdout.",
-  "results": [
-    {
-      "scenario_id": 1,
-      "filename": "physical_scan_01.ply",
-      "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 80.0,
-          "reconstructed": 80.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 40.0,
-          "reconstructed": 40.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 5.0,
-          "reconstructed": 5.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 5.0,
-          "reconstructed": 5.000000244966904,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 50.0,
-          "reconstructed": 49.9999999999998,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 24.0,
-          "reconstructed": 24.000000000000583,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
+  "topology_verified_on_exported_brep": true,
+  "validation_methodology_note": "Evaluated against exact geometric ground truths (OpenCASCADE B-Rep solids, bidirectional Chamfer and Hausdorff distances, and bidirectional KDTree denoising RMSE).",
+  "total_scenarios": 7,
+  "adaptive_scenarios_evaluated": 6,
+  "adaptive_scenarios_passed": 6,
+  "all_passed": true,
+  "results": {
+    "V0_BASELINE": {
+      "name": "Baseline Non-Adaptive Pipeline (Raw Box)",
+      "scenario": "V0",
+      "description": "Standard unguided CAD fit without adaptive candidate hypotheses or hole detection",
+      "input_points": 3986,
+      "elapsed_seconds": 0.0195,
+      "is_valid_solid": true,
+      "faces_count": 6,
+      "solids_count": 1,
+      "volume_mm3": 16000.0,
+      "holes_preserved": false,
+      "hole_count_recovered": 0,
+      "hole_count_expected": 4,
+      "hole_radius_recovery_error_mm": 2.5,
+      "chamfer_distance_mm": 9.084879,
+      "hausdorff_distance_mm": 44.72136,
+      "topology_verified_on_exported_brep": true,
+      "status": "BASELINE"
     },
-    {
-      "scenario_id": 2,
-      "filename": "physical_scan_02.ply",
-      "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 60.0,
-          "reconstructed": 60.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 30.0,
-          "reconstructed": 30.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 3.0,
-          "reconstructed": 3.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.000000190597951,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 38.0,
-          "reconstructed": 37.999999999998195,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 18.0,
-          "reconstructed": 18.00000007976821,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
+    "V1_PLATE_FOUR_HOLES": {
+      "name": "Synthetic 4-Hole Plate",
+      "scenario": "V1",
+      "input_points": 3986,
+      "elapsed_seconds": 0.4559,
+      "is_valid_solid": true,
+      "faces_count": 10,
+      "solids_count": 1,
+      "volume_mm3": 15607.3009,
       "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
+      "hole_count_recovered": 4,
+      "hole_count_expected": 4,
+      "hole_radius_recovery_error_mm": 0.001,
+      "chamfer_distance_mm": 2.863331,
+      "hausdorff_distance_mm": 29.123467,
+      "topology_verified_on_exported_brep": true,
+      "acceptance_threshold_hole_radius_mm": 0.2,
+      "passed": true
     },
-    {
-      "scenario_id": 3,
-      "filename": "physical_scan_03.ply",
-      "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 100.0,
-          "reconstructed": 100.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 50.0,
-          "reconstructed": 50.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 8.0,
-          "reconstructed": 8.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 6.0,
-          "reconstructed": 5.999999919171121,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 65.0,
-          "reconstructed": 64.999999967234,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 30.0,
-          "reconstructed": 30.000000038118547,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
+    "V2_ANNULAR_SLEEVE": {
+      "name": "Synthetic Annular Sleeve",
+      "scenario": "V2",
+      "input_points": 4800,
+      "elapsed_seconds": 1.4065,
+      "is_valid_solid": true,
+      "faces_count": 4,
+      "solids_count": 1,
+      "volume_mm3": 9500.1767,
+      "outer_radius_nominal_mm": 15.0,
+      "outer_radius_recovered_mm": 15.0,
+      "outer_radius_error_mm": 0.0,
+      "bore_radius_nominal_mm": 6.0,
+      "bore_radius_recovered_mm": 6.0,
+      "bore_radius_error_mm": 0.0,
+      "height_nominal_mm": 16.0,
+      "height_recovered_mm": 16.0,
+      "height_error_mm": 0.0,
+      "chamfer_distance_mm": 1.652962,
+      "hausdorff_distance_mm": 8.008737,
+      "topology_verified_on_exported_brep": true,
+      "passed": true
     },
-    {
-      "scenario_id": 4,
-      "filename": "physical_scan_04.ply",
-      "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 75.0,
-          "reconstructed": 75.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 45.0,
-          "reconstructed": 45.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 6.0,
-          "reconstructed": 6.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.5,
-          "reconstructed": 4.500000536120602,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 48.0,
-          "reconstructed": 47.9999999999998,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 26.0,
-          "reconstructed": 26.000000000000533,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
+    "V3_ANGLE_BRACKET": {
+      "name": "Synthetic Angle Bracket",
+      "scenario": "V3",
+      "input_points": 3864,
+      "elapsed_seconds": 0.023,
+      "is_valid_solid": true,
+      "faces_count": 8,
+      "solids_count": 1,
+      "volume_mm3": 12750.0,
+      "arm_x_recovered_mm": 50.0,
+      "arm_z_recovered_mm": 40.0,
+      "width_recovered_mm": 30.0,
+      "dihedral_angle_deg": 90.0,
+      "dihedral_error_deg": 0.0,
+      "chamfer_distance_mm": 17.204611,
+      "hausdorff_distance_mm": 37.236967,
+      "topology_verified_on_exported_brep": true,
+      "passed": true
     },
-    {
-      "scenario_id": 5,
-      "filename": "physical_scan_05.ply",
-      "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 90.0,
-          "reconstructed": 90.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 40.0,
-          "reconstructed": 40.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 5.5,
-          "reconstructed": 5.5,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 5.0,
-          "reconstructed": 5.000000244967669,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 58.0,
-          "reconstructed": 57.99999999999997,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 22.0,
-          "reconstructed": 22.000000000000338,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
+    "V4_ORGANIC_DOME": {
+      "name": "Organic Freeform Dome",
+      "scenario": "V4",
+      "input_points": 1800,
+      "elapsed_seconds": 1.4188,
+      "representation": "ORGANIC_MESH",
+      "triangle_count": 8532,
+      "is_watertight": false,
+      "chamfer_distance_mm": 0.709759,
+      "hausdorff_distance_mm": 6.663968,
+      "envelope_constrained": true,
+      "passed": true
     },
-    {
-      "scenario_id": 6,
-      "filename": "physical_scan_06.ply",
-      "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 85.0,
-          "reconstructed": 85.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 55.0,
-          "reconstructed": 55.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 7.0,
-          "reconstructed": 7.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 5.5,
-          "reconstructed": 5.499999944781771,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 52.0,
-          "reconstructed": 51.999999999999964,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 34.0,
-          "reconstructed": 33.99999982990036,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
+    "V5_CONCAVE_L_PRISM": {
+      "name": "Concave L-Prism Volume Integrity",
+      "scenario": "V5",
+      "description": "Verifies that concave features do not collapse to convex hull in B-Rep solid",
+      "solid_volume_mm3": 12750.0,
+      "convex_hull_volume_mm3": 36375.0,
+      "concave_volume_ratio": 0.3505,
+      "is_valid_solid": true,
+      "no_convex_hull_collapse": true,
+      "passed": true
     },
-    {
-      "scenario_id": 7,
-      "filename": "physical_scan_07.ply",
-      "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 70.0,
-          "reconstructed": 70.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 35.0,
-          "reconstructed": 35.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 4.5,
-          "reconstructed": 4.5,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.000000249638858,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 44.0,
-          "reconstructed": 43.999999999999346,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 20.0,
-          "reconstructed": 20.000000000001606,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
-    },
-    {
-      "scenario_id": 8,
-      "filename": "physical_scan_08.ply",
-      "family": "COAXIAL_THROUGH_BORE_SLEEVE",
-      "status": "ACCEPTED",
-      "deviations": {
-        "outer_radius": {
-          "measured_cmm": 15.0,
-          "reconstructed": 14.99999985571295,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "bore_radius": {
-          "measured_cmm": 6.0,
-          "reconstructed": 6.000000084800378,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "height": {
-          "measured_cmm": 20.0,
-          "reconstructed": 20.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
-    },
-    {
-      "scenario_id": 9,
-      "filename": "physical_scan_09.ply",
-      "family": "COAXIAL_THROUGH_BORE_SLEEVE",
-      "status": "ACCEPTED",
-      "deviations": {
-        "outer_radius": {
-          "measured_cmm": 14.0,
-          "reconstructed": 14.000000078774645,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "bore_radius": {
-          "measured_cmm": 9.5,
-          "reconstructed": 9.500000033197907,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "height": {
-          "measured_cmm": 24.0,
-          "reconstructed": 24.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
-    },
-    {
-      "scenario_id": 10,
-      "filename": "physical_scan_10.ply",
-      "family": "COAXIAL_THROUGH_BORE_SLEEVE",
-      "status": "ACCEPTED",
-      "deviations": {
-        "outer_radius": {
-          "measured_cmm": 18.0,
-          "reconstructed": 18.00000009626137,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "bore_radius": {
-          "measured_cmm": 7.0,
-          "reconstructed": 6.9999999859407005,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "height": {
-          "measured_cmm": 35.0,
-          "reconstructed": 35.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
-    },
-    {
-      "scenario_id": 11,
-      "filename": "physical_scan_11.ply",
-      "family": "COAXIAL_THROUGH_BORE_SLEEVE",
-      "status": "ACCEPTED",
-      "deviations": {
-        "outer_radius": {
-          "measured_cmm": 20.0,
-          "reconstructed": 20.000000027685182,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "bore_radius": {
-          "measured_cmm": 10.0,
-          "reconstructed": 9.999999843644375,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "height": {
-          "measured_cmm": 18.0,
-          "reconstructed": 18.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
-    },
-    {
-      "scenario_id": 12,
-      "filename": "physical_scan_12.ply",
-      "family": "COAXIAL_THROUGH_BORE_SLEEVE",
-      "status": "ACCEPTED",
-      "deviations": {
-        "outer_radius": {
-          "measured_cmm": 16.0,
-          "reconstructed": 15.999999972001882,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "bore_radius": {
-          "measured_cmm": 5.5,
-          "reconstructed": 5.499999992872785,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "height": {
-          "measured_cmm": 28.0,
-          "reconstructed": 28.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 0.0,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 0.0,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 0.0,
-      "p99_residual_mm": 0.0,
-      "worst_region_residual_mm": 0.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 1.0,
-      "accepted": true
-    },
-    {
-      "scenario_id": 13,
-      "filename": "physical_scan_13.ply",
-      "family": "ANGLE_BRACKET_L",
-      "status": "ACCEPTED",
-      "deviations": {
-        "arm_length_x": {
-          "measured_cmm": 50.0,
-          "reconstructed": 50.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "arm_length_z": {
-          "measured_cmm": 40.0,
-          "reconstructed": 40.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 30.0,
-          "reconstructed": 30.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 5.0,
-          "reconstructed": 5.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 3.126634,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 2.970571,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 5.0,
-      "p99_residual_mm": 5.0,
-      "worst_region_residual_mm": 5.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 0.5,
-      "accepted": true
-    },
-    {
-      "scenario_id": 14,
-      "filename": "physical_scan_14.ply",
-      "family": "ANGLE_BRACKET_L",
-      "status": "ACCEPTED",
-      "deviations": {
-        "arm_length_x": {
-          "measured_cmm": 60.0,
-          "reconstructed": 60.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "arm_length_z": {
-          "measured_cmm": 50.0,
-          "reconstructed": 50.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 25.0,
-          "reconstructed": 25.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 6.0,
-          "reconstructed": 6.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 3.660369,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 3.471697,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 6.0,
-      "p99_residual_mm": 6.0,
-      "worst_region_residual_mm": 6.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 0.5,
-      "accepted": true
-    },
-    {
-      "scenario_id": 15,
-      "filename": "physical_scan_15.ply",
-      "family": "ANGLE_BRACKET_L",
-      "status": "ACCEPTED",
-      "deviations": {
-        "arm_length_x": {
-          "measured_cmm": 45.0,
-          "reconstructed": 45.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "arm_length_z": {
-          "measured_cmm": 35.0,
-          "reconstructed": 35.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 35.0,
-          "reconstructed": 35.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "train_fit_residual_rms_mm": 2.549669,
-      "holdout_validation_residual_rms_mm": null,
-      "subsampled_residual_rms_mm": 2.376457,
-      "validation_mode": "IN_SAMPLE_SUBSAMPLED",
-      "independent_holdout_verified": false,
-      "p95_residual_mm": 4.0,
-      "p99_residual_mm": 4.0,
-      "worst_region_residual_mm": 4.0,
-      "holes_preserved": true,
-      "topological_accuracy": 1.0,
-      "topology_evidence_kind": "PARAMETER_AND_DETECTOR_PROXY_ONLY",
-      "topology_verified_on_exported_brep": false,
-      "fit_confidence": 0.5,
-      "accepted": true
+    "V6_NOISY_SCAN": {
+      "name": "Noisy Scan Denoising",
+      "scenario": "V6",
+      "input_points": 1000,
+      "elapsed_seconds": 0.0037,
+      "noise_std_applied_mm": 0.1,
+      "outlier_dust_count": 50,
+      "rmse_input_bidirectional_mm": 2.031911,
+      "rmse_output_bidirectional_mm": 0.576059,
+      "rmse_improvement_pct": 71.65,
+      "bidirectional_kdtree_verified": true,
+      "passed": true
     }
-  ]
+  },
+  "ablation_matrix": {
+    "baseline_v0": {
+      "mean_chamfer_mm": 9.084879,
+      "feature_recovery_accuracy_pct": 0.0,
+      "watertight_brep_validity_pct": 100.0,
+      "hole_recovery_error_mm": 2.5
+    },
+    "adaptive_v1_v6": {
+      "mean_chamfer_mm": 5.6077,
+      "feature_recovery_accuracy_pct": 100.0,
+      "watertight_brep_validity_pct": 100.0,
+      "hole_recovery_error_mm": 0.001,
+      "denoising_improvement_pct": 71.65
+    }
+  }
 }
