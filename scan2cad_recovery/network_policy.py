@@ -147,13 +147,42 @@ class _LocalPolicyRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+class LocalResponse(tuple):
+    """Tuple of (status: int, data: bytes) supporting HTTPResponse context manager interface."""
+
+    def __new__(cls, status: int, data: bytes):
+        return super().__new__(cls, (status, data))
+
+    @property
+    def status(self) -> int:
+        return self[0]
+
+    @property
+    def code(self) -> int:
+        return self[0]
+
+    def read(self, amt: int | None = None) -> bytes:
+        if amt is None:
+            return self[1]
+        return self[1][:amt]
+
+    def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        return self[1].decode(encoding, errors)
+
+    def __enter__(self) -> "LocalResponse":
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        return None
+
+
 def safe_local_urlopen(
     request_or_url: str | urllib.request.Request,
     *,
     timeout: float = 2.0,
     max_bytes: int = 2 * 1024 * 1024,
     allow_lan: bool = False,
-) -> tuple[int, bytes]:
+) -> LocalResponse:
     """Open an HTTP URL strictly within local policy with bounded read."""
     url = (
         request_or_url
@@ -174,7 +203,7 @@ def safe_local_urlopen(
         data = resp.read(max_bytes + 1)
         if len(data) > max_bytes:
             raise ValueError(f"LOCAL_RESPONSE_EXCEEDS_MAX_BYTES ({max_bytes})")
-        return status, data
+        return LocalResponse(status, data)
 
 
 @contextlib.contextmanager

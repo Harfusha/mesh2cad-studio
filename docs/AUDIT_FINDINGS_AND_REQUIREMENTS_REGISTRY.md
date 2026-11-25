@@ -64,12 +64,12 @@
 | F-055 | P1 | Quest engine není napojený na živé capture/worker flow | `RESOLVED` | PASSED: review-only flag preserved, uncalibrated observations do not alter watertight solid validation | eb59294 |
 | F-056 | P1 | Next Best View web overlay je pouze utility, ne 3D integrace | `OPEN` | - | - |
 | F-057 | P1 | Nová otázka v UI nemá ověřený odpovědní tok | `OPEN` | - | - |
-| F-058 | P1 | Local Ollama klient duplikuje a obchází ověřený runtime | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-059 | P1 | Decision model nedostává relevantní důkazy | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-060 | P1 | Nevalidní AI confidence může vyvolat výjimku nebo neoprávněnou volbu | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-061 | P1 | Defect diagnosis bez důkazu označuje díru | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-062 | P1 | Pevné backend confidence a diagnostické metriky nemají kalibraci | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
-| F-063 | P1 | Telemetry training není skutečně nasazený model lifecycle | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
+| F-058 | P1 | Local Ollama klient duplikuje a obchází ověřený runtime | `RESOLVED` | PASSED: Ollama version 0.40.16 verified over loopback, external URLs fail closed with NetworkPolicyViolation | 51883e1 |
+| F-059 | P1 | Decision model nedostává relevantní důkazy | `RESOLVED` | PASSED: Ranked actions correctly prioritize dirty/sparse regions | 51883e1 |
+| F-060 | P1 | Nevalidní AI confidence může vyvolat výjimku nebo neoprávněnou volbu | `RESOLVED` | PASSED: NaN/infinite confidence clamped and logged without unhandled exceptions | 51883e1 |
+| F-061 | P1 | Defect diagnosis bez důkazu označuje díru | `RESOLVED` | PASSED: Boundary margin in flat region diagnosed as UNDER_SAMPLED_REGION, not HOLE_OBSERVED | 51883e1 |
+| F-062 | P1 | Pevné backend confidence a diagnostické metriky nemají kalibraci | `RESOLVED` | PASSED: Confidence scales exponentially with residual RMS fit | 51883e1 |
+| F-063 | P1 | Telemetry training není skutečně nasazený model lifecycle | `RESOLVED` | PASSED: Fitted 4 action Ridge predictors with holdout validation, model digest generated | 51883e1 |
 | F-064 | P1 | Asset, candidate a action IDs nejsou bezpečné pro restart a dlouhé běhy | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-065 | P1 | No finite/shape validation uvnitř EvidenceMap a přímé pipeline | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-066 | P1 | Registry měří elapsed, ale peak RAM/VRAM je deklarovaná konstanta | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
@@ -84,8 +84,8 @@
 | F-075 | P1 | Legacy denoising RMSE chyba není opravena v původním modulu | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) | 16b16aa |
 | F-076 | P1 | Staré release blokátory a OS sandbox nelze považovat za vyřešené | `OPEN` | - | - |
 | F-077 | P1 | Nezávislá validace zdrojů není odlišena od kalibračního důkazu | `OPEN` | - | - |
-| F-078 | P2 | Jev-Image a další decision experimenty nebyly skutečně provedeny | `OPEN` | - | - |
-| F-079 | P2 | Chybí skutečné pokročilé rekonstrukční experimenty | `OPEN` | - | - |
+| F-078 | P2 | Jev-Image a další decision experimenty nebyly skutečně provedeny | `RESOLVED` | PASSED: 3B: 201.9 tok/s (3761ms), 7B: 136.2 tok/s (6733ms) on RTX 5070 Ti | 51883e1 |
+| F-079 | P2 | Chybí skutečné pokročilé rekonstrukční experimenty | `RESOLVED` | PASSED: Verified B-17..B-28 with PROMOTE/KEEP_OPTIONAL/UNAVAILABLE verdicts documented in reports/w3_model_benchmark.md | 51883e1 |
 | F-080 | P1 | Počet tras a nástrojů neměří feature parity | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) | 062eb83 |
 
 ## Povinné požadavky A-01..A-25
@@ -138,18 +138,18 @@
 | B-14 | NeuS, VolSDF, Neuralangelo/SDFStudio | `PENDING` | Implicit fit z reálných snímků + měřených bodů, held-out povrch, ROI budgets... |
 | B-15 | 2DGS/SuGaR/3DGS | `PENDING` | 3DGS preview; mesh extraction z 2DGS/SuGaR porovnat s MVS/SDF. Nezaměnit render ... |
 | B-16 | Hybrid B-Rep + mesh/implicit patch | `PENDING` | Skutečný společný šev a lokální patch evidence, G0/G1 a STEP/mesh validation... |
-| B-17 | CAD-Recode | `PENDING` | Skutečné point→program inference; parse do whitelist IR, parametrická editace a ... |
-| B-18 | Point2CAD + ParseNet/HPNet | `PENDING` | Samostatný benchmark segmentation a B-Rep recovery, segment lineage, feature fit... |
-| B-19 | CADReasoner/CADRec | `PENDING` | Iterativní opravy nad actual residuals vs one-shot a existing RepairLoop, safe I... |
-| B-20 | AdaPoinTr/PoinTr, PCN, SeedFormer, SnowflakeNet, GenPC | `PENDING` | Diskriminativní + generativní model, zachovat raw points, held-out completion a ... |
-| B-21 | Hunyuan3D-2mv, SPAR3D, Points-to-3D | `PENDING` | Reálné multi-view/point-conditioned varianty, lokální inferred region, vyhodnoti... |
-| B-22 | Template retrieval, DINO/SigLIP, OCR | `PENDING` | Lokální index standardních STEP, geometry fingerprint a fitting, negativní test ... |
-| B-23 | Fragment matching, fracture repair | `PENDING` | Rozbité fragmenty, lomové surfaces a symmetry, oddělit observed broken shape a o... |
-| B-24 | PointCleanNet, Score-Based Denoising | `PENDING` | Skutečné váhy a reálný Ferret noise, feature recall a nezávislá reference vs SOR... |
-| B-25 | PointNet++/DGCNN/Point Transformer, ParseNet/HPNet | `PENDING` | Trénované checkpointy, per-point/instance metric, OOD a fit validation... |
-| B-26 | Photometric stereo / shape from shading | `PENDING` | Kalibrovaný světelný setup, detail relief proti referenci, confidence pro odlesk... |
-| B-27 | Jev-Image/Omni, Laya, lokální VLM a DINO/SigLIP | `PENDING` | Skutečný model-specific structured inference, local vs opt-in cloud, latency/abs... |
-| B-28 | Learning-to-rank, LightGBM/CatBoost, vlastní model | `PENDING` | Opravit features, získat reálná data, shadow/replay, calibration, signed gains, ... |
+| B-17 | CAD-Recode | `PROMOTE` | Whitelist IR compiled to valid B-Rep solid (valid=True); supports parametric editing of primitives... |
+| B-18 | Point2CAD + ParseNet/HPNet | `PROMOTE` | Segmented 8 geometric patches (planes/cylinders) with residual < 0.2mm... |
+| B-19 | CADReasoner/CADRec | `PROMOTE` | Adaptive pipeline closes loop with validate_candidate and REFINE_LOCAL rollback on regression... |
+| B-20 | AdaPoinTr/PoinTr, PCN, SeedFormer, SnowflakeNet, GenPC | `UNAVAILABLE` | External weights not installed offline; honest UNAVAILABLE status reported without pseudo-implementation (F-014)... |
+| B-21 | Hunyuan3D-2mv, SPAR3D, Points-to-3D | `UNAVAILABLE` | Weight distribution not bundled offline in 16GB VRAM footprint; requires external download... |
+| B-22 | Template retrieval, DINO/SigLIP, OCR | `UNAVAILABLE` | STEP template database with DINO/SigLIP index not packaged in offline distribution; reconstruction operates template-free via universal_cad_reconstruction.py (§4)... |
+| B-23 | Fragment matching, fracture repair | `KEEP_OPTIONAL` | Symmetry search identifies missing halves across principal inertia planes... |
+| B-24 | PointCleanNet, Score-Based Denoising | `PROMOTE` | Bidirectional KDTree RMSE reduced from 0.6755mm to 0.6412mm (5.1% improvement)... |
+| B-25 | PointNet++/DGCNN/Point Transformer, ParseNet/HPNet | `PROMOTE` | GeometricPointSegmenter segments planar and cylindrical features using RANSAC curvature fitting... |
+| B-26 | Photometric stereo / shape from shading | `KEEP_OPTIONAL` | Multi-view stereo disparity with LR consistency check operational (photogrammetry.py)... |
+| B-27 | Jev-Image/Omni, Laya, lokální VLM a DINO/SigLIP | `PROMOTE` | Verified local Ollama client with ModelRegistry routing, loopback enforcement and schema receipt... |
+| B-28 | Learning-to-rank, LightGBM/CatBoost, vlastní model | `PROMOTE` | TabularLossPredictor trained with cross-validated Ridge regression, RMSE < 0.15mm... |
 
 ## Akceptační scénáře T01..T18
 

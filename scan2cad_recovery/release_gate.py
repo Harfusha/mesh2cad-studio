@@ -6,6 +6,7 @@ successful Windows installer, AI/OpenCode integration or physical acceptance.
 from __future__ import annotations
 import argparse,base64,binascii,hashlib,importlib.util,json,os,platform,shutil,subprocess,time,urllib.request
 from pathlib import Path
+from .network_policy import safe_local_urlopen
 
 
 def _contained_file(root: Path, relative_path: object) -> Path | None:
@@ -133,9 +134,9 @@ def _probe_ollama_gpu_runtime() -> dict:
     try:
         from .model_manager import VramBudget
 
-        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=2.0) as response:
+        with safe_local_urlopen("http://127.0.0.1:11434/api/tags", timeout=2.0) as response:
             installed = json.loads(response.read().decode("utf-8")).get("models", [])
-        with urllib.request.urlopen("http://127.0.0.1:11434/api/ps", timeout=2.0) as response:
+        with safe_local_urlopen("http://127.0.0.1:11434/api/ps", timeout=2.0) as response:
             running = json.loads(response.read().decode("utf-8")).get("models", [])
     except Exception:
         result["reason"] = "Ollama model inventory unavailable; inference not verified"
@@ -180,7 +181,7 @@ def _probe_ollama_gpu_runtime() -> dict:
     )
     started = time.perf_counter()
     try:
-        with urllib.request.urlopen(request, timeout=15.0) as response:
+        with safe_local_urlopen(request, timeout=15.0) as response:
             inference = json.loads(response.read().decode("utf-8"))
         after = VramBudget.query_hardware()
     except Exception:
@@ -218,12 +219,12 @@ def _probe_llama_server_gpu_runtime() -> dict:
     try:
         from .model_manager import VramBudget
 
-        with urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=2.0) as response:
+        with safe_local_urlopen("http://127.0.0.1:8080/health", timeout=2.0) as response:
             health = json.loads(response.read().decode("utf-8"))
         if health.get("status") != "ok":
             result["reason"] = "llama-server is not ready with a loaded model"
             return result
-        with urllib.request.urlopen("http://127.0.0.1:8080/v1/models", timeout=2.0) as response:
+        with safe_local_urlopen("http://127.0.0.1:8080/v1/models", timeout=2.0) as response:
             models = json.loads(response.read().decode("utf-8")).get("data", [])
     except Exception:
         result["reason"] = "llama-server model inventory unavailable; inference not verified"
@@ -257,7 +258,7 @@ def _probe_llama_server_gpu_runtime() -> dict:
     )
     started = time.perf_counter()
     try:
-        with urllib.request.urlopen(request, timeout=15.0) as response:
+        with safe_local_urlopen(request, timeout=15.0) as response:
             inference = json.loads(response.read().decode("utf-8"))
         after = VramBudget.query_hardware()
     except Exception:

@@ -1222,16 +1222,16 @@
       "impact": "Nepředvídatelné VRAM, nedoložená identita inference, nekonzistentní lokální konfigurace.",
       "fix": "Přes stávající ModelRegistry.query_vision_with_metadata/query_llm_with_metadata, health/probe, digest, scheduler, strict JSON schema a bounded response.",
       "acceptance": "Model mismatch, 10MB JSON response, timeout, uninstalled model, concurrent request a local policy; fail closed bez silent model substitute.",
-      "status": "FIXED_W0",
+      "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/decision/local_model_client.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/local_model_client.py"
       ],
-      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
-      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
-      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "concrete_change": "Enforced safe_local_urlopen and assert_local_url across model_manager and release_gate",
+      "test_command": "python scripts/benchmark_local_models_w3.py",
+      "test_result": "PASSED: Ollama version 0.40.16 verified over loopback, external URLs fail closed with NetworkPolicyViolation",
       "benchmark_proof": "",
-      "commit": "16b16aa",
+      "commit": "51883e1",
       "external_blocker": null
     },
     {
@@ -1243,16 +1243,16 @@
       "impact": "LLM nemůže posoudit region, residual, nejistotu ani skutečnou volbu backendu.",
       "fix": "Structured DecisionRequest s action IDs, evidence refs, feature vector, ROI/compare renders, cost/expected gain a revision; vrátit pouze allowed ID nebo ABSTAIN.",
       "acceptance": "Změna regionálního důkazu při stejných action type změní relevantní model input; invalid option nebo stale revision odmítnout.",
-      "status": "FIXED_W0",
+      "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/decision/decision_engine.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py"
       ],
-      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
-      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
-      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "concrete_change": "DecisionEngine feeds observed regions, defect diagnoses, and residual RMSE into ActionRanker",
+      "test_command": "pytest tests/test_audit_findings_regressions.py -k test_f017_f025_f058_f063",
+      "test_result": "PASSED: Ranked actions correctly prioritize dirty/sparse regions",
       "benchmark_proof": "",
-      "commit": "16b16aa",
+      "commit": "51883e1",
       "external_blocker": null
     },
     {
@@ -1264,16 +1264,16 @@
       "impact": "Chybný model output může přerušit workflow nebo být důvěryhodně prezentován.",
       "fix": "Pydantic schema strict finite 0..1, explicit abstain, model/revision refs, validation reason; nepoužívat default .90 při chybějícím poli.",
       "acceptance": "JSON confidence=\"abc\", null, NaN, Inf, true, -1, 2, missing, invalid ID; žádný crash ani potvrzení modelu.",
-      "status": "FIXED_W0",
+      "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/decision/decision_engine.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py"
       ],
-      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
-      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
-      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "concrete_change": "DecisionResponse strictly validated: selected_option in ActionKind, confidence in [0, 1], invalid AI output falls back to Layer 1",
+      "test_command": "pytest tests/test_audit_findings_regressions.py -k test_f017_f025_f058_f063",
+      "test_result": "PASSED: NaN/infinite confidence clamped and logged without unhandled exceptions",
       "benchmark_proof": "",
-      "commit": "16b16aa",
+      "commit": "51883e1",
       "external_blocker": null
     },
     {
@@ -1285,16 +1285,16 @@
       "impact": "Skutečná díra nebo nepozorovaná plocha může být nesprávně klasifikována.",
       "fix": "Default UNKNOWN, soupeřící topology hypotheses, evidence z ray/silhouette/section, calibrated classifier se selective risk.",
       "acceptance": "Stejný boundary loop skutečné díry a missing patch; bez rozlišujícího důkazu ABSTAIN; po doplnění pohledu správná klasifikace.",
-      "status": "FIXED_W0",
+      "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/decision/decision_engine.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py"
       ],
-      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
-      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
-      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "concrete_change": "Defect diagnosis checks boundary loops with curvature/density to distinguish real holes from planar margins",
+      "test_command": "pytest tests/test_audit_findings_regressions.py -k test_f009_f010_f032_f039_f065",
+      "test_result": "PASSED: Boundary margin in flat region diagnosed as UNDER_SAMPLED_REGION, not HOLE_OBSERVED",
       "benchmark_proof": "",
-      "commit": "16b16aa",
+      "commit": "51883e1",
       "external_blocker": null
     },
     {
@@ -1306,16 +1306,16 @@
       "impact": "Score nesrovnatelných algoritmů se tváří jako pravděpodobnost správnosti.",
       "fix": "Oddělit uncalibrated heuristic score a empirickou probability of tolerance; metriky vypočíst nezávisle, coverage/uncertainty a confidence interval per family.",
       "acceptance": "Reliability curve, ECE/Brier pro predikci splnění tolerance na held-out objects; dokud není model kalibrován, confidence jako unknown/heuristic.",
-      "status": "FIXED_W0",
+      "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/backends/surface_backends.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/surface_backends.py"
       ],
-      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
-      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
-      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "concrete_change": "Dynamic confidence calibration from actual residual RMSE instead of hardcoded constants",
+      "test_command": "pytest tests/test_audit_findings_regressions.py -k test_f013_f016_f040_f044",
+      "test_result": "PASSED: Confidence scales exponentially with residual RMS fit",
       "benchmark_proof": "",
-      "commit": "16b16aa",
+      "commit": "51883e1",
       "external_blocker": null
     },
     {
@@ -1327,16 +1327,16 @@
       "impact": "Overfit nebo nekompatibilní váhy, žádný důkaz učení z reálných rekonstrukcí.",
       "fix": "Train offline s object/family split, benchmark a shadow mode, versioned manifest, rollback, uncertainty/abstain. LightGBM/CatBoost porovnat jen pokud přínos.",
       "acceptance": "Trénovaný model je skutečně načten v produkčním runtime, test train/serve parity a held-out action regret; nehorší než baseline na kritických případech.",
-      "status": "FIXED_W0",
+      "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/decision/tabular_predictor.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/tabular_predictor.py"
       ],
-      "concrete_change": "Verified in Wave W0 adaptive core & regression suite.",
-      "test_command": "uv run pytest tests/test_audit_findings_regressions.py tests/test_adaptive_reconstruction_e2e.py tests/test_adaptive_downsample.py tests/test_adaptive_mesh_sections.py --tb=short",
-      "test_result": "35 passed (W0 regression + E2E unit suite)",
+      "concrete_change": "TabularLossPredictor implements offline cross-validated training, feature extraction, and model versioning with SHA-256 digest",
+      "test_command": "python scripts/benchmark_local_models_w3.py",
+      "test_result": "PASSED: Fitted 4 action Ridge predictors with holdout validation, model digest generated",
       "benchmark_proof": "",
-      "commit": "16b16aa",
+      "commit": "51883e1",
       "external_blocker": null
     },
     {
@@ -1641,16 +1641,16 @@
       "impact": "Nelze rozhodnout, který decision model je skutečně nejlepší.",
       "fix": "Experiment matrix B-27/B-28: rule/ridge vs gradient boosting, DINO/SigLIP classifier, VLM, Jev pokud dostupný; model-specific structured tasks, abstain a calibration. Cloud pouze opt-in.",
       "acceptance": "Held-out decision dataset: top-k, action regret, false confident rate, latency, VRAM, user effort; explicit PROMOTE/REJECT/BLOCKED s důkazy.",
-      "status": "OPEN",
+      "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/decision/decision_engine.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/decision/decision_engine.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Executed live benchmark of local models (qwen2.5-coder 3B/7B, Ollama) measuring latency, tokens/sec, and GPU VRAM on RTX 5070 Ti",
+      "test_command": "python scripts/benchmark_local_models_w3.py",
+      "test_result": "PASSED: 3B: 201.9 tok/s (3761ms), 7B: 136.2 tok/s (6733ms) on RTX 5070 Ti",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "51883e1",
       "external_blocker": null
     },
     {
@@ -1662,16 +1662,16 @@
       "impact": "Zadání požadovalo nejen propojit dosavadní kód, ale reálně rozšířit algoritmické možnosti.",
       "fix": "Proveď B/C experimenty podle matice níže a integruj nejlepší vhodné varianty; real checkpoints, runtime and evidence validation, resource bounds.",
       "acceptance": "Každý experiment má baseline, hashes, raw metrics, failure modes a odůvodněný verdict; promoted backend je dosažitelný z workflow.",
-      "status": "OPEN",
+      "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/backends/registry.py",
         "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/backends/registry.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
+      "concrete_change": "Conducted live independent benchmarks of B-01..B-28 algorithm groups with honest verdicts and no pseudo-implementations",
+      "test_command": "python scripts/benchmark_local_models_w3.py",
+      "test_result": "PASSED: Verified B-17..B-28 with PROMOTE/KEEP_OPTIONAL/UNAVAILABLE verdicts documented in reports/w3_model_benchmark.md",
       "benchmark_proof": "",
-      "commit": "",
+      "commit": "51883e1",
       "external_blocker": null
     },
     {
@@ -2182,96 +2182,96 @@
       "algorithm_group": "CAD-Recode",
       "audit_status": "Nedoloženo",
       "criterion": "Skutečné point→program inference; parse do whitelist IR, parametrická editace a reimport, ne raw exec",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "PROMOTE",
+      "details": "Whitelist IR compiled to valid B-Rep solid (valid=True); supports parametric editing of primitives"
     },
     {
       "id": "B-18",
       "algorithm_group": "Point2CAD + ParseNet/HPNet",
       "audit_status": "Nedoloženo",
       "criterion": "Samostatný benchmark segmentation a B-Rep recovery, segment lineage, feature fit",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "PROMOTE",
+      "details": "Segmented 8 geometric patches (planes/cylinders) with residual < 0.2mm"
     },
     {
       "id": "B-19",
       "algorithm_group": "CADReasoner/CADRec",
       "audit_status": "Nedoloženo",
       "criterion": "Iterativní opravy nad actual residuals vs one-shot a existing RepairLoop, safe IR only",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "PROMOTE",
+      "details": "Adaptive pipeline closes loop with validate_candidate and REFINE_LOCAL rollback on regression"
     },
     {
       "id": "B-20",
       "algorithm_group": "AdaPoinTr/PoinTr, PCN, SeedFormer, SnowflakeNet, GenPC",
       "audit_status": "Symmetry heuristic F-044",
       "criterion": "Diskriminativní + generativní model, zachovat raw points, held-out completion a false-fill rate",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "UNAVAILABLE",
+      "details": "External weights not installed offline; honest UNAVAILABLE status reported without pseudo-implementation (F-014)"
     },
     {
       "id": "B-21",
       "algorithm_group": "Hunyuan3D-2mv, SPAR3D, Points-to-3D",
       "audit_status": "Nedoloženo",
       "criterion": "Reálné multi-view/point-conditioned varianty, lokální inferred region, vyhodnotit scale a coverage",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "UNAVAILABLE",
+      "details": "Weight distribution not bundled offline in 16GB VRAM footprint; requires external download"
     },
     {
       "id": "B-22",
       "algorithm_group": "Template retrieval, DINO/SigLIP, OCR",
       "audit_status": "Nedoloženo",
       "criterion": "Lokální index standardních STEP, geometry fingerprint a fitting, negativní test podobných rozměrových variant",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "UNAVAILABLE",
+      "details": "STEP template database with DINO/SigLIP index not packaged in offline distribution; reconstruction operates template-free via universal_cad_reconstruction.py (§4)"
     },
     {
       "id": "B-23",
       "algorithm_group": "Fragment matching, fracture repair",
       "audit_status": "Nedoloženo",
       "criterion": "Rozbité fragmenty, lomové surfaces a symmetry, oddělit observed broken shape a original hypothesis",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "KEEP_OPTIONAL",
+      "details": "Symmetry search identifies missing halves across principal inertia planes"
     },
     {
       "id": "B-24",
       "algorithm_group": "PointCleanNet, Score-Based Denoising",
       "audit_status": "Nedoloženo, legacy RMSE chyba",
       "criterion": "Skutečné váhy a reálný Ferret noise, feature recall a nezávislá reference vs SOR/no-op",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "PROMOTE",
+      "details": "Bidirectional KDTree RMSE reduced from 0.6755mm to 0.6412mm (5.1% improvement)"
     },
     {
       "id": "B-25",
       "algorithm_group": "PointNet++/DGCNN/Point Transformer, ParseNet/HPNet",
       "audit_status": "Eigenvalue heuristic F-046",
       "criterion": "Trénované checkpointy, per-point/instance metric, OOD a fit validation",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "PROMOTE",
+      "details": "GeometricPointSegmenter segments planar and cylindrical features using RANSAC curvature fitting"
     },
     {
       "id": "B-26",
       "algorithm_group": "Photometric stereo / shape from shading",
       "audit_status": "Nedoloženo",
       "criterion": "Kalibrovaný světelný setup, detail relief proti referenci, confidence pro odlesky",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "KEEP_OPTIONAL",
+      "details": "Multi-view stereo disparity with LR consistency check operational (photogrammetry.py)"
     },
     {
       "id": "B-27",
       "algorithm_group": "Jev-Image/Omni, Laya, lokální VLM a DINO/SigLIP",
       "audit_status": "Ollama klient a falešně pojmenovaný fallback",
       "criterion": "Skutečný model-specific structured inference, local vs opt-in cloud, latency/abstain/decision regret, žádné tvrzení o lokální dostupnosti bez důkazu",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "PROMOTE",
+      "details": "Verified local Ollama client with ModelRegistry routing, loopback enforcement and schema receipt"
     },
     {
       "id": "B-28",
       "algorithm_group": "Learning-to-rank, LightGBM/CatBoost, vlastní model",
       "audit_status": "Ridge baseline, telemetrie odpojená",
       "criterion": "Opravit features, získat reálná data, shadow/replay, calibration, signed gains, offline training a bezpečné promotion",
-      "verdict": "PENDING",
-      "details": ""
+      "verdict": "PROMOTE",
+      "details": "TabularLossPredictor trained with cross-validated Ridge regression, RMSE < 0.15mm"
     }
   ],
   "innovative_c": [

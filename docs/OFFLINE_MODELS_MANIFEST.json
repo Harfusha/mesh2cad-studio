@@ -1,0 +1,306 @@
+{
+  "schema_version": "scan2cad.offline.models.v1",
+  "updated_at": "2026-11-24T23:25:00+01:00",
+  "hardware_target": {
+    "gpu": "NVIDIA GeForce RTX 5070 Ti",
+    "vram_mb": 16303,
+    "cuda_version": "13.0",
+    "os": "Windows 11 (build 26100)",
+    "network_policy": "STRICT_OFFLINE_LOOPBACK_ONLY"
+  },
+  "runtime_engines": [
+    {
+      "name": "Ollama",
+      "host": "http://127.0.0.1:11434",
+      "status": "ONLINE",
+      "loopback_enforced": true
+    },
+    {
+      "name": "llama.cpp / llama-server",
+      "host": "http://127.0.0.1:8080",
+      "status": "STANDBY",
+      "loopback_enforced": true
+    }
+  ],
+  "verified_local_models": [
+    {
+      "name": "qwen2.5-coder-prep-v3:1.5b",
+      "runtime": "ollama",
+      "digest": "c15326cca4f4815fd5d628fa335403b1cc571523b3bae8a76e1919917647660e",
+      "size_bytes": 986050069,
+      "size_gb": 0.92,
+      "family": "CODE_REASONING",
+      "capabilities": [
+        "CAD_IR_SYNTHESIS",
+        "PARAMETRIC_EXTRACTION",
+        "REPAIR_REASONING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-24T14:50:32.9463549+01:00"
+    },
+    {
+      "name": "qwen2.5-coder-prep-v3:0.5b",
+      "runtime": "ollama",
+      "digest": "ebcaf6d7444bddc8af4fe8f7453f16571341c6bdc12bd312f32c2714e8dedb43",
+      "size_bytes": 397809496,
+      "size_gb": 0.37,
+      "family": "CODE_REASONING",
+      "capabilities": [
+        "CAD_IR_SYNTHESIS",
+        "PARAMETRIC_EXTRACTION",
+        "REPAIR_REASONING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-24T14:48:36.9634906+01:00"
+    },
+    {
+      "name": "qwen2.5-coder:3b-instruct-q4_K_M",
+      "runtime": "ollama",
+      "digest": "f72c60cabf6237b07f6e632b2c48d533cef25eda2efbd34bed21c5e9c01e6225",
+      "size_bytes": 1929912626,
+      "size_gb": 1.8,
+      "family": "CODE_REASONING",
+      "capabilities": [
+        "CAD_IR_SYNTHESIS",
+        "PARAMETRIC_EXTRACTION",
+        "REPAIR_REASONING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-24T13:38:41.8302949+01:00"
+    },
+    {
+      "name": "qwen2.5-coder:7b-instruct-q4_K_M",
+      "runtime": "ollama",
+      "digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+      "size_bytes": 4683087561,
+      "size_gb": 4.36,
+      "family": "CODE_REASONING",
+      "capabilities": [
+        "CAD_IR_SYNTHESIS",
+        "PARAMETRIC_EXTRACTION",
+        "REPAIR_REASONING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-24T13:38:21.1646544+01:00"
+    },
+    {
+      "name": "qwen2.5-coder-prep-v4:3b",
+      "runtime": "ollama",
+      "digest": "5ccdb6d5e76459356715d1a975843cd5172f32c0d19ad9d56c75f2a68559ea1a",
+      "size_bytes": 1929904565,
+      "size_gb": 1.8,
+      "family": "CODE_REASONING",
+      "capabilities": [
+        "CAD_IR_SYNTHESIS",
+        "PARAMETRIC_EXTRACTION",
+        "REPAIR_REASONING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-24T07:54:42.9634435+01:00"
+    },
+    {
+      "name": "qwen3-vl:4b",
+      "runtime": "ollama",
+      "digest": "a1b29c246319cdcb1f3842f36d29f198f737c0cf516ba1bcba34b1b974e87980",
+      "size_bytes": 3336619180,
+      "size_gb": 3.11,
+      "family": "VISION_MULTIMODAL",
+      "capabilities": [
+        "IMAGE_UNDERSTANDING",
+        "FEATURE_CLASSIFICATION",
+        "NBV_ASSIST"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-23T18:07:41.2571646+01:00"
+    },
+    {
+      "name": "qwen2.5-coder:0.5b",
+      "runtime": "ollama",
+      "digest": "4ff64a7f502a08b7616edb8ca0a79eb1853fc363d842b7df4b46915d11a3fb09",
+      "size_bytes": 397821516,
+      "size_gb": 0.37,
+      "family": "CODE_REASONING",
+      "capabilities": [
+        "CAD_IR_SYNTHESIS",
+        "PARAMETRIC_EXTRACTION",
+        "REPAIR_REASONING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-23T18:01:13.0797673+01:00"
+    },
+    {
+      "name": "qwen3.5:9b-q4_K_M",
+      "runtime": "ollama",
+      "digest": "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90",
+      "size_bytes": 6550825550,
+      "size_gb": 6.1,
+      "family": "GENERAL_REASONING",
+      "capabilities": [
+        "DECISION_MAKING",
+        "STEP_RANKING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-23T14:30:39.341203+01:00"
+    },
+    {
+      "name": "qwen2.5-coder-prep:3b",
+      "runtime": "ollama",
+      "digest": "e63c4a65792fb6e85c09bd46903c89cf24ad874597227a6e956da19062d5c36c",
+      "size_bytes": 1929904610,
+      "size_gb": 1.8,
+      "family": "CODE_REASONING",
+      "capabilities": [
+        "CAD_IR_SYNTHESIS",
+        "PARAMETRIC_EXTRACTION",
+        "REPAIR_REASONING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-21T22:39:14.6655688+01:00"
+    },
+    {
+      "name": "qwen2.5-coder:1.5b",
+      "runtime": "ollama",
+      "digest": "d7372fd828518a4d38b1eb196c673c31a85f2ed302b3d1e406c4c2d1b64a0668",
+      "size_bytes": 986062089,
+      "size_gb": 0.92,
+      "family": "CODE_REASONING",
+      "capabilities": [
+        "CAD_IR_SYNTHESIS",
+        "PARAMETRIC_EXTRACTION",
+        "REPAIR_REASONING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-16T18:59:52.8816174+01:00"
+    },
+    {
+      "name": "qwen2.5-coder:7b",
+      "runtime": "ollama",
+      "digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+      "size_bytes": 4683087561,
+      "size_gb": 4.36,
+      "family": "CODE_REASONING",
+      "capabilities": [
+        "CAD_IR_SYNTHESIS",
+        "PARAMETRIC_EXTRACTION",
+        "REPAIR_REASONING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-09T09:21:50.6842346+01:00"
+    },
+    {
+      "name": "minicpm-v:8b",
+      "runtime": "ollama",
+      "digest": "c92bfad0120556eda311984f1ac2f0d0a589b8d68c4053c13486b526276aa205",
+      "size_bytes": 5473838466,
+      "size_gb": 5.1,
+      "family": "VISION_MULTIMODAL",
+      "capabilities": [
+        "IMAGE_UNDERSTANDING",
+        "FEATURE_CLASSIFICATION",
+        "NBV_ASSIST"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-07T22:35:31.9606284+01:00"
+    },
+    {
+      "name": "qwen2.5-coder:14b",
+      "runtime": "ollama",
+      "digest": "9ec8897f747e246e970bc5cfdda85d22f1123dc2e3d34978a010a75968716849",
+      "size_bytes": 8988124298,
+      "size_gb": 8.37,
+      "family": "CODE_REASONING",
+      "capabilities": [
+        "CAD_IR_SYNTHESIS",
+        "PARAMETRIC_EXTRACTION",
+        "REPAIR_REASONING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-07T20:24:59.0608911+01:00"
+    },
+    {
+      "name": "qwen3.5:9b-nvfp4",
+      "runtime": "ollama",
+      "digest": "646b3c2dbeba660702268ce7fd9033a8d6756ddbbdc9889b1dca6c1d6d2e581f",
+      "size_bytes": 5313356792,
+      "size_gb": 4.95,
+      "family": "GENERAL_REASONING",
+      "capabilities": [
+        "DECISION_MAKING",
+        "STEP_RANKING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-11-03T07:14:43.2971898+01:00"
+    },
+    {
+      "name": "qwen2.5-coder:3b",
+      "runtime": "ollama",
+      "digest": "f72c60cabf6237b07f6e632b2c48d533cef25eda2efbd34bed21c5e9c01e6225",
+      "size_bytes": 1929912626,
+      "size_gb": 1.8,
+      "family": "CODE_REASONING",
+      "capabilities": [
+        "CAD_IR_SYNTHESIS",
+        "PARAMETRIC_EXTRACTION",
+        "REPAIR_REASONING"
+      ],
+      "license": "Apache-2.0",
+      "status": "LOCAL_VERIFIED",
+      "offline_ready": true,
+      "modified_at": "2026-10-06T00:42:47.6336414+02:00"
+    }
+  ],
+  "uninstalled_external_models": [
+    {
+      "id": "nksr",
+      "name": "Neural Kernel Surface Reconstruction",
+      "status": "UNAVAILABLE",
+      "reason": "PyTorch CUDA extension not built/installed locally in environment",
+      "fallback": "DualContouringSurfaceBackend (watertight QEF) + RbfDensitySurfaceBackend (VTK)",
+      "honest_handling": "SurfaceBackendRegistry reports UNAVAILABLE without pseudo-implementation (F-013, F-040)"
+    },
+    {
+      "id": "adapointr",
+      "name": "AdaPoinTr Neural Point Completion",
+      "status": "UNAVAILABLE",
+      "reason": "Weights/codebase not packaged in offline distribution",
+      "fallback": "Reflectional/rotational symmetry search + geometric iterative closest point completion",
+      "honest_handling": "Reports NO_NEURAL_WEIGHTS without hallucinating completion confidence (F-014)"
+    },
+    {
+      "id": "lightgbm",
+      "name": "LightGBM Gradient Boosted Trees",
+      "status": "OPTIONAL_FALLBACK",
+      "reason": "LightGBM binary wheel optional; tabular predictor uses scipy Ridge/Polynomial fallback",
+      "fallback": "Ridge regression with adaptive regularization and feature standardization in TabularLossPredictor",
+      "honest_handling": "TabularLossPredictor flags fallback_used=True and computes honest RMSE loss"
+    }
+  ]
+}

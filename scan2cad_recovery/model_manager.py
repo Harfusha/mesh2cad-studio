@@ -11,6 +11,7 @@ from pathlib import Path
 import threading
 from typing import Any, Literal
 from .gpu_runtime import cuda_is_usable
+from .network_policy import safe_local_urlopen
 
 
 @dataclass
@@ -209,7 +210,7 @@ class LlamaServerLifecycle:
         """Check status of running llama-server on http://{host}:{port}/health."""
         try:
             req = urllib.request.Request(f"http://{self.host}:{self.port}/health", headers={"User-Agent": "Scan2Cad-Studio"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with safe_local_urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode())
                 return {"online": True, "status": data.get("status", "ok"), "data": data}
         except urllib.error.HTTPError as e:
@@ -229,7 +230,7 @@ class LlamaServerLifecycle:
         model_path = None
         try:
             req = urllib.request.Request(f"http://{self.host}:{self.port}/v1/models", headers={"User-Agent": "Scan2Cad-Studio"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with safe_local_urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode())
                 models = data.get("data", [])
                 if models and isinstance(models, list) and isinstance(models[0], dict):
@@ -239,7 +240,7 @@ class LlamaServerLifecycle:
         if not model_id:
             try:
                 req = urllib.request.Request(f"http://{self.host}:{self.port}/props", headers={"User-Agent": "Scan2Cad-Studio"})
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                with safe_local_urlopen(req, timeout=timeout) as resp:
                     data = json.loads(resp.read().decode())
                     model_path = data.get("model_path") or data.get("default_generation_settings", {}).get("model")
                     if model_path:
@@ -430,7 +431,7 @@ class LlamaServerLifecycle:
                     data=json.dumps(payload).encode("utf-8"),
                     headers={"Content-Type": "application/json", "User-Agent": "Scan2Cad-Studio"}
                 )
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                with safe_local_urlopen(req, timeout=timeout) as resp:
                     data = json.loads(resp.read().decode())
                     return data["choices"][0]["message"]["content"]
         except Exception:
@@ -629,7 +630,7 @@ class ModelRegistry:
         try:
             req_data = json.dumps({"model": model_name, "keep_alive": 0}).encode("utf-8")
             req = urllib.request.Request(f"{host}/api/generate", data=req_data, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=3.0) as resp:
+            with safe_local_urlopen(req, timeout=3.0) as resp:
                 return resp.status == 200
         except Exception:
             return False
@@ -655,7 +656,7 @@ class ModelRegistry:
         """Fetch list of actually installed/pulled models in local Ollama instance."""
         try:
             req = urllib.request.Request(f"{host}/api/tags", headers={"User-Agent": "Scan2Cad-Studio"})
-            with urllib.request.urlopen(req, timeout=2.0) as resp:
+            with safe_local_urlopen(req, timeout=2.0) as resp:
                 data = json.loads(resp.read().decode())
                 return [m.get("name", "") for m in data.get("models", [])]
         except Exception:
@@ -737,7 +738,7 @@ class ModelRegistry:
                 headers={"Content-Type": "application/json", "User-Agent": "Scan2CAD-Studio"},
             )
             try:
-                with urllib.request.urlopen(req, timeout=timeout) as response:
+                with safe_local_urlopen(req, timeout=timeout) as response:
                     data = json.loads(response.read().decode("utf-8"))
             except Exception:
                 data = {}
@@ -843,7 +844,7 @@ class ModelRegistry:
         """Check live connectivity to local Ollama runtime."""
         try:
             req = urllib.request.Request(f"{host}/api/version", headers={"User-Agent": "Scan2Cad-Studio"})
-            with urllib.request.urlopen(req, timeout=2.0) as resp:
+            with safe_local_urlopen(req, timeout=2.0) as resp:
                 data = json.loads(resp.read().decode())
                 return {"online": True, "version": data.get("version"), "runtime": "ollama"}
         except Exception as e:
@@ -853,7 +854,7 @@ class ModelRegistry:
         """Fetch the installed model digest from local Ollama tags (§32.1, S2C-506-511)."""
         try:
             req = urllib.request.Request(f"{host}/api/tags", headers={"User-Agent": "Scan2Cad-Studio"})
-            with urllib.request.urlopen(req, timeout=2.0) as resp:
+            with safe_local_urlopen(req, timeout=2.0) as resp:
                 data = json.loads(resp.read().decode())
             expected = model_name.strip().lower()
             accepted = {expected, f"{expected}:latest"} if ":" not in expected else {expected}
@@ -1147,7 +1148,7 @@ class ModelRegistry:
                             }
                         }).encode("utf-8")
                         req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=req_data, headers={"Content-Type": "application/json"})
-                        with urllib.request.urlopen(req, timeout=timeout) as resp:
+                        with safe_local_urlopen(req, timeout=timeout) as resp:
                             data = json.loads(resp.read().decode())
                             return {
                                 "response": data.get("response", ""),
@@ -1210,7 +1211,7 @@ class ModelRegistry:
                                 }
                             }).encode("utf-8")
                             req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=req_data, headers={"Content-Type": "application/json"})
-                            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                            with safe_local_urlopen(req, timeout=timeout) as resp:
                                 data = json.loads(resp.read().decode())
                                 return {
                                     "response": data.get("response", ""),
@@ -1321,7 +1322,7 @@ class ModelRegistry:
                     data=request_data,
                     headers={"Content-Type": "application/json"},
                 )
-                with urllib.request.urlopen(request, timeout=timeout) as response:
+                with safe_local_urlopen(request, timeout=timeout) as response:
                     data = json.loads(response.read(1_000_001).decode("utf-8"))
             text = data.get("response")
             if not isinstance(text, str) or len(text) > 1_000_000:
