@@ -7,6 +7,9 @@ namespace Scan2CAD.PCVR
 {
     public sealed class QuestCaptureHud : MonoBehaviour
     {
+        private const string PassthroughLinkAdvice =
+            "Zapněte Beta -> Passthrough over Link v Meta Quest Link PC aplikaci.";
+
         [SerializeField] private QuestRealtimeStreamer realtime;
         [SerializeField] private QuestVrWorkspace workspace;
         [SerializeField] private Text workspaceLabel;
@@ -16,6 +19,8 @@ namespace Scan2CAD.PCVR
         [SerializeField] private QuestSourceScanOverlay sourceOverlay;
         [SerializeField] private QuestSessionBootstrap session;
         [SerializeField] private QuestStudioOrchestrator orchestrator;
+        [SerializeField] private QuestCalibrationSettings calibrationSettings;
+        [SerializeField] private QuestJigCalibrationGuide jigGuide;
         [SerializeField] private Text stageLabel;
         [SerializeField] private Text title;
         [SerializeField] private Text status;
@@ -69,58 +74,75 @@ namespace Scan2CAD.PCVR
             if (title != null) title.text = "SCAN2CAD STUDIO | PCVR";
             if (stageLabel != null && orchestrator != null)
             {
-                stageLabel.text = "STAGE " + ((int)orchestrator.CurrentStage + 1) + "/4: " +
-                    orchestrator.CurrentStage.ToString().ToUpperInvariant();
+                string stageName;
+                switch (orchestrator.CurrentStage)
+                {
+                    case QuestStudioOrchestrator.StudioStage.Scan: stageName = "SNÍMÁNÍ"; break;
+                    case QuestStudioOrchestrator.StudioStage.Clean: stageName = "ČIŠTĚNÍ"; break;
+                    case QuestStudioOrchestrator.StudioStage.Cad: stageName = "MODELOVÁNÍ CAD"; break;
+                    default: stageName = "KONTROLA A EXPORT"; break;
+                }
+                string lodInfo = workspace != null ? "  ·  LOD " + workspace.LodLabel : "";
+                string presetInfo = calibrationSettings != null ? "  ·  " + calibrationSettings.CurrentPresetName : "";
+                stageLabel.text = "KROK " + ((int)orchestrator.CurrentStage + 1) + "/4  ·  " +
+                    stageName + lodInfo + presetInfo;
             }
             if (compactStatus != null)
             {
                 string mode = workspace != null && workspace.IsInspectionMode
-                    ? "INSPECT" : "CAPTURE";
+                    ? "PROHLÍDKA" : "SNÍMÁNÍ";
                 string subject = workspace != null
-                    ? workspace.SelectedModelLabel : "No model";
+                    ? workspace.SelectedModelLabel : "Bez vybraného modelu";
                 string state = realtime != null && realtime.IsConnected
-                    ? "LIVE " + realtime.LivePoints.ToString("N0") + " points"
+                    ? "ŽIVĚ  ·  " + realtime.LivePoints.ToString("N0") + " bodů"
                     : capture != null && capture.IsOfflineUploading
-                        ? "Uploading offline stereo photos..."
+                        ? "Nahrávají se offline snímky…"
                         : capture != null && capture.FrameCount > 0
-                            ? "Offline " + (capture.FrameCount / 2) + " pairs | B: Upload"
-                            : "Ready";
-                compactStatus.text = "Scan2CAD | " + mode +
+                            ? "Offline: " + (capture.FrameCount / 2) + " párů  ·  B = nahrát"
+                            : "Připraveno";
+                string presetInfo = calibrationSettings != null ? " [" + (calibrationSettings.CurrentPresetName == "Large Object" ? "LRG" : "DSK") + "]" : "";
+                compactStatus.text = "SCAN2CAD  ·  " + mode + "  ·  LOD " + (workspace != null ? workspace.LodLabel : "50k") + presetInfo +
                     "\n" + subject + " | " + state;
             }
             if (workspaceLabel != null && workspace != null)
-                workspaceLabel.text = (workspace.IsInspectionMode ? "INSPECT | " : "CAPTURE | ") +
+                workspaceLabel.text = (workspace.IsInspectionMode ? "PROHLÍDKA  ·  " : "SNÍMÁNÍ  ·  ") +
                     workspace.ProjectLabel + "\n" + workspace.Status;
             if (modelLabel != null && workspace != null)
-                modelLabel.text = "Model: " + workspace.SelectedModelLabel +
+                modelLabel.text = "MODEL  ·  " + workspace.SelectedModelLabel +
                     "\n" + workspace.SelectedModelStatus;
             if (workflowLabel != null && workspace != null)
-                workflowLabel.text = "Workflow: " + workspace.SelectedWorkflowLabel +
-                    " | Proposals: " + workspace.AnalysisProposalCount +
-                    " | Questions: " + workspace.PendingQuestions;
+                workflowLabel.text = "POSTUP  ·  " + workspace.SelectedWorkflowLabel +
+                    "  ·  Návrhy: " + workspace.AnalysisProposalCount +
+                    "  ·  Dotazy: " + workspace.PendingQuestions;
             if (status != null)
             {
                 status.text = realtime != null
-                    ? (realtime.IsConnected ? "LIVE  " : "READY  ") + realtime.LastStatus +
-                      "\nStereo points: " + realtime.LivePoints.ToString("N0") +
+                    ? (realtime.IsConnected ? "ŽIVĚ  ·  " : "PŘIPRAVENO  ·  ") + realtime.LastStatus +
+                      "\nStereo body: " + realtime.LivePoints.ToString("N0") +
                       (capture != null && capture.FrameCount > 0
-                          ? "\nOffline pairs queued: " + (capture.FrameCount / 2) : "") +
+                          ? "\nOffline páry ve frontě: " + (capture.FrameCount / 2) : "") +
                       (capture != null && (workspace == null || !workspace.IsInspectionMode)
                           ? "\n" + capture.CameraStatus : "")
-                    : "Capture service not connected";
+                    : "Služba snímání není připojena";
             }
             if (advice != null)
             {
                 advice.text = workspace != null && workspace.IsInspectionMode
-                    ? "X/Y: previous/next model | Right stick: rotate | Left: move\n" +
-                      "Grip: move/two-hand scale | Triggers: zoom | Click stick: reset\n" +
-                      "Right-stick click: capture mode | Menu: hide interface"
-                    : "A: Capture stereo pair | B: Upload offline photos\n" +
-                      "X: Start live | Y: Finish | Right-stick click: inspect\n" +
-                      "Stereo observations are NOT verified CAD geometry.";
+                    ? "X/Y: předchozí/další model  ·  Pravá páčka: otočit  ·  Levá: posun\n" +
+                      "Grip: posun/měřítko  ·  Spouště: přiblížení  ·  Klik páčky: reset\n" +
+                      "Klik pravé páčky: snímání  ·  Menu: skrýt rozhraní"
+                    : "A: snímat stereo pár  ·  B: nahrát offline snímky\n" +
+                      "X: živé snímání  ·  Y: dokončit  ·  Klik pravé páčky: prohlídka\n" +
+                      "Stereo pozorování nejsou ověřená CAD geometrie.";
                 if (capture != null && !string.IsNullOrEmpty(capture.LastStatus) &&
                     !capture.LastStatus.StartsWith("Captured"))
                     advice.text += "\n" + capture.LastStatus;
+                if (capture != null && capture.LastStatus != null &&
+                    (capture.LastStatus.Contains("PASSTHROUGH_LEFT_FRAME_EMPTY") ||
+                     capture.LastStatus.Contains("PASSTHROUGH_RIGHT_FRAME_EMPTY") ||
+                     capture.LastStatus.Contains("PASSTHROUGH_LEFT_FRAME_BLACK") ||
+                     capture.LastStatus.Contains("PASSTHROUGH_RIGHT_FRAME_BLACK")))
+                    advice.text = PassthroughLinkAdvice + "\n" + advice.text;
             }
         }
 
@@ -153,6 +175,12 @@ namespace Scan2CAD.PCVR
         public void SetStageClean() => orchestrator?.SetStage(QuestStudioOrchestrator.StudioStage.Clean);
         public void SetStageCad() => orchestrator?.SetStage(QuestStudioOrchestrator.StudioStage.Cad);
         public void SetStageInspect() => orchestrator?.SetStage(QuestStudioOrchestrator.StudioStage.InspectExport);
+
+        public void CycleLod() => workspace?.CycleLod();
+        public void ToggleCalibrationPreset() => calibrationSettings?.TogglePreset();
+        public void StartJigCalibration() => jigGuide?.StartCalibration();
+        public void ExportStep() => capture?.TriggerExport("STEP");
+        public void ExportStl() => capture?.TriggerExport("STL");
         public void NextStage() => orchestrator?.NextStage();
         public void PrevStage() => orchestrator?.PrevStage();
 

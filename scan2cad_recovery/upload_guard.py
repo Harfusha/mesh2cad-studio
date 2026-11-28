@@ -1,4 +1,5 @@
 """Cheap upload-boundary checks that run before mesh parsers or decoders."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,26 +25,39 @@ _MEDIA_TYPE_KINDS = {
     "application/sla": "stl",
 }
 _COMPRESSED_SIGNATURES = (
-    b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08", b"\x1f\x8b", b"BZh",
-    b"\xfd7zXZ\x00", b"\x28\xb5\x2f\xfd", b"7z\xbc\xaf'\x1c", b"Rar!\x1a\x07",
+    b"PK\x03\x04",
+    b"PK\x05\x06",
+    b"PK\x07\x08",
+    b"\x1f\x8b",
+    b"BZh",
+    b"\xfd7zXZ\x00",
+    b"\x28\xb5\x2f\xfd",
+    b"7z\xbc\xaf'\x1c",
+    b"Rar!\x1a\x07",
 )
 
 
-def validate_scan_media_type(kind: str, content_type: str | None, *, content_encoding: str | None = None) -> None:
+def validate_scan_media_type(
+    kind: str, content_type: str | None, *, content_encoding: str | None = None
+) -> None:
     kind = kind.lower().lstrip(".")
     if kind not in {"ply", "obj", "stl"}:
         raise UploadRejected("UNSUPPORTED_SCAN_TYPE")
     encoding = (content_encoding or "identity").strip().lower()
     if encoding not in {"", "identity"}:
         raise UploadRejected("UNSUPPORTED_CONTENT_ENCODING")
-    media_type = (content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+    media_type = (
+        (content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+    )
     if media_type in _NEUTRAL_MEDIA_TYPES or media_type == "text/plain":
         return
     if _MEDIA_TYPE_KINDS.get(media_type) != kind:
         raise UploadRejected("MIME_EXTENSION_MISMATCH")
 
 
-def validate_scan_signature(path: str | Path, kind: str, *, max_bytes: int = MAX_SCAN_UPLOAD_BYTES) -> None:
+def validate_scan_signature(
+    path: str | Path, kind: str, *, max_bytes: int = MAX_SCAN_UPLOAD_BYTES
+) -> None:
     kind = kind.lower().lstrip(".")
     source = Path(path)
     try:

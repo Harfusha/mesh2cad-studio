@@ -1,4 +1,5 @@
 """Independent geometric, topological, and evidence-consistency validation gate (F-003, F-004, F-005, F-019)."""
+
 from __future__ import annotations
 
 import hashlib
@@ -21,7 +22,9 @@ from .contracts import (
 from .evidence_map import EvidenceMap, VoxelState
 
 
-def _sample_candidate_surface(cand: Candidate, n_samples: int = 2000) -> tuple[np.ndarray, np.ndarray | None, float | None, bool]:
+def _sample_candidate_surface(
+    cand: Candidate, n_samples: int = 2000
+) -> tuple[np.ndarray, np.ndarray | None, float | None, bool]:
     """Extract surface samples (and interior check points for solids), volume_mm3, watertight flag."""
     g = cand.geometry_ref
     if g is None:
@@ -39,10 +42,18 @@ def _sample_candidate_surface(cand: Candidate, n_samples: int = 2000) -> tuple[n
             v_arr = np.array([(v.x, v.y, v.z) for v in verts_raw], dtype=np.float64)
             f_arr = np.asarray(tris_raw, dtype=np.int64)
             tmesh = trimesh.Trimesh(vertices=v_arr, faces=f_arr, process=True)
-            surf_pts, _ = trimesh.sample.sample_surface(tmesh, min(n_samples, max(200, len(f_arr) * 4)))
+            surf_pts, _ = trimesh.sample.sample_surface(
+                tmesh, min(n_samples, max(200, len(f_arr) * 4))
+            )
             surf_arr = np.asarray(surf_pts, dtype=np.float64)
-            closed = bool(tmesh.is_watertight) or (hasattr(g, "ShapeType") and str(g.ShapeType()) == "Solid")
-            vol = float(abs(g.Volume())) if hasattr(g, "Volume") else (float(abs(tmesh.volume)) if tmesh.is_watertight else 0.0)
+            closed = bool(tmesh.is_watertight) or (
+                hasattr(g, "ShapeType") and str(g.ShapeType()) == "Solid"
+            )
+            vol = (
+                float(abs(g.Volume()))
+                if hasattr(g, "Volume")
+                else (float(abs(tmesh.volume)) if tmesh.is_watertight else 0.0)
+            )
             interior_pts = None
             if closed and vol > 0 and len(surf_arr) > 0:
                 lo, hi = surf_arr.min(axis=0), surf_arr.max(axis=0)
@@ -61,9 +72,16 @@ def _sample_candidate_surface(cand: Candidate, n_samples: int = 2000) -> tuple[n
 
     v_attr = getattr(g, "vertices", None)
     f_attr = getattr(g, "faces", None)
-    if v_attr is not None and f_attr is not None and not callable(v_attr) and not callable(f_attr):
+    if (
+        v_attr is not None
+        and f_attr is not None
+        and not callable(v_attr)
+        and not callable(f_attr)
+    ):
         mesh = g
-        surf_pts, _ = trimesh.sample.sample_surface(mesh, min(n_samples, max(200, len(mesh.faces) * 4)))
+        surf_pts, _ = trimesh.sample.sample_surface(
+            mesh, min(n_samples, max(200, len(mesh.faces) * 4))
+        )
         surf_arr = np.asarray(surf_pts, dtype=np.float64)
         closed = bool(getattr(mesh, "is_watertight", False))
         vol = float(abs(mesh.volume)) if closed else 0.0
@@ -89,6 +107,7 @@ def _verify_step_roundtrip(geom: Any) -> bool | None:
         return None
     try:
         import cadquery as cq
+
         with tempfile.TemporaryDirectory(prefix="s2c_step_rt_") as td:
             step_path = Path(td) / "candidate.step"
             cq.exporters.export(geom, str(step_path))
@@ -112,7 +131,9 @@ def validate_candidate(
     """Validate geometry contract, measured surface fidelity, free-space conflicts, and topology (F-003..005)."""
     reasons: list[str] = []
     obs_pts = evidence_map.get_surface_cloud()
-    snap_hash = hashlib.sha256(str(sorted(evidence_map.observations.keys())).encode("ascii")).hexdigest()
+    snap_hash = hashlib.sha256(
+        str(sorted(evidence_map.observations.keys())).encode("ascii")
+    ).hexdigest()
 
     if not candidate.artifact_hash:
         candidate.artifact_hash = compute_geometry_hash(candidate.geometry_ref)
@@ -131,13 +152,13 @@ def validate_candidate(
     if len(obs_pts) > 0 and len(cand_pts) > 0 and np.isfinite(cand_pts).all():
         cand_tree = scipy.spatial.KDTree(cand_pts)
         src_dists, _ = cand_tree.query(obs_pts.astype(np.float64))
-        src_rms = float(np.sqrt(np.mean(src_dists ** 2)))
+        src_rms = float(np.sqrt(np.mean(src_dists**2)))
         src_p95 = float(np.percentile(src_dists, 95))
         src_max = float(np.max(src_dists))
 
         obs_tree = scipy.spatial.KDTree(obs_pts.astype(np.float64))
         mod_dists, _ = obs_tree.query(cand_pts)
-        mod_rms = float(np.sqrt(np.mean(mod_dists ** 2)))
+        mod_rms = float(np.sqrt(np.mean(mod_dists**2)))
     else:
         src_rms = float("inf")
         src_p95 = float("inf")
@@ -149,7 +170,15 @@ def validate_candidate(
     free_check_pts = cand_pts
     if interior_pts is not None and len(interior_pts) > 0:
         free_check_pts = np.vstack([cand_pts, interior_pts])
-    free_viol_rate = float(evidence_map.evaluate_free_space_violations(free_check_pts.astype(np.float32))) if len(free_check_pts) > 0 else 0.0
+    free_viol_rate = (
+        float(
+            evidence_map.evaluate_free_space_violations(
+                free_check_pts.astype(np.float32)
+            )
+        )
+        if len(free_check_pts) > 0
+        else 0.0
+    )
     if free_viol_rate > max_free_space_violation_rate:
         reasons.append(f"KNOWN_FREE_SPACE_VIOLATION ({free_viol_rate:.3f})")
 
@@ -157,10 +186,20 @@ def validate_candidate(
         reasons.append(f"SOURCE_FIT_RMS_TOO_HIGH ({src_rms:.3f} mm)")
 
     # 3. Topology & STEP assessment reusing core result_quality.classify_reconstruction_result
-    is_closed_rep = candidate.representation in (CandidateRepresentation.BREP_SOLID, CandidateRepresentation.HYBRID_CAD_MESH) or closed_solid
-    solid_status = "SOLID_WATERTIGHT" if (closed_solid and vol_mm3 is not None and vol_mm3 > 0) else "OPEN_SURFACE"
+    is_closed_rep = (
+        candidate.representation
+        in (CandidateRepresentation.BREP_SOLID, CandidateRepresentation.HYBRID_CAD_MESH)
+        or closed_solid
+    )
+    solid_status = (
+        "SOLID_WATERTIGHT"
+        if (closed_solid and vol_mm3 is not None and vol_mm3 > 0)
+        else "OPEN_SURFACE"
+    )
     solid_count = 1 if solid_status == "SOLID_WATERTIGHT" else 0
-    is_occ_brep = hasattr(candidate.geometry_ref, "wrapped") or hasattr(candidate.geometry_ref, "exportStep")
+    is_occ_brep = hasattr(candidate.geometry_ref, "wrapped") or hasattr(
+        candidate.geometry_ref, "exportStep"
+    )
     if is_occ_brep and solid_status == "SOLID_WATERTIGHT":
         step_rt = _verify_step_roundtrip(candidate.geometry_ref)
     elif step_roundtrip_check and solid_status == "SOLID_WATERTIGHT":
@@ -177,33 +216,103 @@ def validate_candidate(
     # Pass effective STEP verification to result_quality: real OCC B-Rep tested via _verify_step_roundtrip;
     # pure trimesh meshes stay unverified for STEP (`step_rt=None` -> mesh-only REVIEW_REQUIRED, not INVALID_GEOMETRY unless non-manifold)
     rq = classify_reconstruction_result(
-        solid_status if (is_occ_brep or solid_status != "SOLID_WATERTIGHT") else "OPEN_SURFACE",
+        solid_status
+        if (is_occ_brep or solid_status != "SOLID_WATERTIGHT")
+        else "OPEN_SURFACE",
         step_rt if is_occ_brep else True,
         solid_count=solid_count if is_occ_brep else 0,
         volume_mm3=0.0 if solid_status == "OPEN_SURFACE" else vol_mm3,
     )
 
     unknown_critical = sum(
-        1 for r in evidence_map.regions.values()
+        1
+        for r in evidence_map.regions.values()
         if (r.observability < 0.35 and r.criticality >= 0.6)
     ) + len(evidence_map.dirty_regions)
 
-    if any(r.startswith(("CONTRACT_INVALID", "EMPTY_", "KNOWN_FREE_SPACE", "STEP_ROUNDTRIP_FAILED", "DECLARED_SOLID", "SOURCE_FIT_RMS")) for r in reasons):
+    if any(
+        r.startswith(
+            (
+                "CONTRACT_INVALID",
+                "EMPTY_",
+                "KNOWN_FREE_SPACE",
+                "STEP_ROUNDTRIP_FAILED",
+                "DECLARED_SOLID",
+                "SOURCE_FIT_RMS",
+            )
+        )
+        for r in reasons
+    ):
         val_status = "REJECTED"
     elif rq["status"] == "INVALID_GEOMETRY" or evidence_map.conflicts:
-        val_status = "REJECTED" if (free_viol_rate > max_free_space_violation_rate or rq["status"] == "INVALID_GEOMETRY") else "REVIEW_REQUIRED"
+        val_status = (
+            "REJECTED"
+            if (
+                free_viol_rate > max_free_space_violation_rate
+                or rq["status"] == "INVALID_GEOMETRY"
+            )
+            else "REVIEW_REQUIRED"
+        )
     elif unknown_critical > 0 or not is_closed_rep:
         val_status = "REVIEW_REQUIRED"
     elif is_occ_brep and step_rt is True and rq["validation_status"] == "VALID":
         val_status = "VALIDATED"
-    elif not is_occ_brep and closed_solid and vol_mm3 is not None and vol_mm3 > 0 and candidate.representation in (CandidateRepresentation.ORGANIC_MESH, CandidateRepresentation.IMPLICIT_SURFACE, CandidateRepresentation.BREP_SOLID):
+    elif (
+        not is_occ_brep
+        and closed_solid
+        and vol_mm3 is not None
+        and vol_mm3 > 0
+        and candidate.representation
+        in (
+            CandidateRepresentation.ORGANIC_MESH,
+            CandidateRepresentation.IMPLICIT_SURFACE,
+            CandidateRepresentation.BREP_SOLID,
+        )
+    ):
         # Watertight reconstructed mesh validated geometrically against source & known free-space
         val_status = "VALIDATED"
     else:
         val_status = "REVIEW_REQUIRED"
 
+    # Collect contributing observations for lineage, calibration, and correlation verification (F-077)
+    contributing_obs_ids = set(candidate.evidence_ids)
+    if not contributing_obs_ids:
+        for r_id in candidate.region_ids:
+            reg = evidence_map.regions.get(r_id)
+            if reg:
+                contributing_obs_ids.update(reg.evidence_ids)
+    if not contributing_obs_ids:
+        contributing_obs_ids.update(evidence_map.observations.keys())
+
+    lineage: dict[str, int] = {}
+    calib_ids: list[str] = []
+    corr_groups: set[str] = set()
+    lineage_mismatch = False
+
+    for obs_id in sorted(contributing_obs_ids):
+        obs = evidence_map.observations.get(obs_id)
+        if obs is not None:
+            lineage[obs_id] = obs.transform_revision
+            if obs.sensor_calibration_id:
+                calib_ids.append(obs.sensor_calibration_id)
+            corr_groups.add(obs.correlation_group or obs.asset_hash or obs.id)
+            if (
+                obs_id in candidate.source_lineage
+                and candidate.source_lineage[obs_id] != obs.transform_revision
+            ):
+                lineage_mismatch = True
+
+    if lineage_mismatch:
+        reasons.append("LINEAGE_TRANSFORM_REVISION_MISMATCH")
+        val_status = "REVIEW_REQUIRED"
+
+    candidate.sensor_calibration_ids = sorted(list(set(calib_ids)))
+    candidate.source_lineage = lineage
+    candidate.correlation_groups = corr_groups
+
     export_eligible = bool(
         val_status == "VALIDATED"
+        and not lineage_mismatch
         and free_viol_rate <= max_free_space_violation_rate
         and unknown_critical == 0
         and bool(candidate.artifact_hash)
@@ -215,7 +324,9 @@ def validate_candidate(
         candidate_id=candidate.id,
         candidate_hash=candidate.artifact_hash,
         evidence_snapshot_hash=snap_hash,
-        topology_status=solid_status if val_status != "REJECTED" else "INVALID_GEOMETRY",
+        topology_status=solid_status
+        if val_status != "REJECTED"
+        else "INVALID_GEOMETRY",
         source_fit_rms_mm=src_rms,
         source_fit_p95_mm=src_p95,
         source_fit_max_mm=src_max,
@@ -230,6 +341,9 @@ def validate_candidate(
             "result_quality": dict(rq),
             "measured_surface_points": int(len(obs_pts)),
             "candidate_sample_points": int(len(cand_pts)),
+            "sensor_calibration_ids": candidate.sensor_calibration_ids,
+            "source_lineage": candidate.source_lineage,
+            "correlation_groups": sorted(list(candidate.correlation_groups)),
         },
     )
 

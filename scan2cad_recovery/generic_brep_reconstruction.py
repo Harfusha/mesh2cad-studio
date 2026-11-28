@@ -6,6 +6,7 @@ pre-defined parametric family templates (such as PLATE_FOUR_HOLES or COAXIAL_SLE
 2. Calculates 3D intersection curves, boundary wires, and trimmed surface patches.
 3. Sews trimmed faces into a manifold TopoDS_Solid B-Rep and exports production STEP.
 """
+
 from __future__ import annotations
 
 import math
@@ -31,6 +32,7 @@ from .geometric_segmenter import GeometricPointSegmenter
 
 class GenericBRepError(ValueError):
     """Raised when generic B-Rep boundary reconstruction fails."""
+
     pass
 
 
@@ -78,12 +80,14 @@ def make_planar_face_from_boundary(
         if max_uv[1] - min_uv[1] < 1e-4:
             max_uv[1] += 1.0
             min_uv[1] -= 1.0
-        uv_ordered = np.array([
-            [min_uv[0], min_uv[1]],
-            [max_uv[0], min_uv[1]],
-            [max_uv[0], max_uv[1]],
-            [min_uv[0], max_uv[1]],
-        ])
+        uv_ordered = np.array(
+            [
+                [min_uv[0], min_uv[1]],
+                [max_uv[0], min_uv[1]],
+                [max_uv[0], max_uv[1]],
+                [min_uv[0], max_uv[1]],
+            ]
+        )
     else:
         uv_ordered = uv_pts[hull_idx]
 
@@ -94,9 +98,15 @@ def make_planar_face_from_boundary(
     wire_builder = BRepBuilderAPI_MakeWire()
     num_pts = len(pts_3d_loop)
     for i in range(num_pts):
-        pt1 = gp_Pnt(float(pts_3d_loop[i][0]), float(pts_3d_loop[i][1]), float(pts_3d_loop[i][2]))
+        pt1 = gp_Pnt(
+            float(pts_3d_loop[i][0]), float(pts_3d_loop[i][1]), float(pts_3d_loop[i][2])
+        )
         nxt = (i + 1) % num_pts
-        pt2 = gp_Pnt(float(pts_3d_loop[nxt][0]), float(pts_3d_loop[nxt][1]), float(pts_3d_loop[nxt][2]))
+        pt2 = gp_Pnt(
+            float(pts_3d_loop[nxt][0]),
+            float(pts_3d_loop[nxt][1]),
+            float(pts_3d_loop[nxt][2]),
+        )
         edge = BRepBuilderAPI_MakeEdge(pt1, pt2).Edge()
         wire_builder.Add(edge)
 
@@ -147,12 +157,16 @@ def reconstruct_generic_brep(
     primitives = seg_result.get("primitives", [])
 
     planes = [
-        p for p in primitives
-        if p.get("type") in ("PLANAR_SURFACE", "PLANE") or p.get("primitive_type") == "PLANAR_SURFACE"
+        p
+        for p in primitives
+        if p.get("type") in ("PLANAR_SURFACE", "PLANE")
+        or p.get("primitive_type") == "PLANAR_SURFACE"
     ]
     cylinders = [
-        p for p in primitives
-        if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER") or p.get("primitive_type") == "CYLINDRICAL_SURFACE"
+        p
+        for p in primitives
+        if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER")
+        or p.get("primitive_type") == "CYLINDRICAL_SURFACE"
     ]
 
     sewing = BRepBuilderAPI_Sewing(sewing_tolerance_mm)
@@ -203,9 +217,15 @@ def reconstruct_generic_brep(
             centered = pts - center
             if len(planes) > 0:
                 best_plane = max(planes, key=lambda p: len(p.get("inliers", [])))
-                w = np.asarray(best_plane.get("plane_normal", [0, 0, 1]), dtype=np.float64)
+                w = np.asarray(
+                    best_plane.get("plane_normal", [0, 0, 1]), dtype=np.float64
+                )
                 w /= np.linalg.norm(w) + 1e-12
-                helper = np.array([0.0, 0.0, 1.0]) if abs(w[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+                helper = (
+                    np.array([0.0, 0.0, 1.0])
+                    if abs(w[2]) < 0.9
+                    else np.array([1.0, 0.0, 0.0])
+                )
                 u = np.cross(helper, w)
                 u /= np.linalg.norm(u) + 1e-12
                 v = np.cross(w, u)
@@ -214,7 +234,11 @@ def reconstruct_generic_brep(
                 cov = centered.T @ centered / len(pts)
                 evals, evecs = np.linalg.eigh(cov)
                 idx_sort = np.argsort(evals)[::-1]
-                u, v, w = evecs[:, idx_sort[0]], evecs[:, idx_sort[1]], evecs[:, idx_sort[2]]
+                u, v, w = (
+                    evecs[:, idx_sort[0]],
+                    evecs[:, idx_sort[1]],
+                    evecs[:, idx_sort[2]],
+                )
 
             pts_2d = np.column_stack([centered @ u, centered @ v])
             z_vals = centered @ w
@@ -224,8 +248,15 @@ def reconstruct_generic_brep(
             hull = ConvexHull(pts_2d)
             loop_2d = pts_2d[hull.vertices]
             if len(loop_2d) >= 3:
-                wp_plane = cq.Plane(origin=tuple(center + w * z_min), xDir=tuple(u), normal=tuple(w))
-                extruded = cq.Workplane(wp_plane).polyline(loop_2d.tolist()).close().extrude(height)
+                wp_plane = cq.Plane(
+                    origin=tuple(center + w * z_min), xDir=tuple(u), normal=tuple(w)
+                )
+                extruded = (
+                    cq.Workplane(wp_plane)
+                    .polyline(loop_2d.tolist())
+                    .close()
+                    .extrude(height)
+                )
                 if extruded.val().isValid() and extruded.val().Volume() > 0:
                     cq_result = extruded
                     is_solid = True
@@ -236,7 +267,13 @@ def reconstruct_generic_brep(
     if cq_result is None or not is_solid:
         try:
             from .auto_surfacing import fit_auto_surface_solid
-            surf_res = fit_auto_surface_solid(pts, tolerance_mm=distance_threshold_mm, hybrid=True, primitives=primitives)
+
+            surf_res = fit_auto_surface_solid(
+                pts,
+                tolerance_mm=distance_threshold_mm,
+                hybrid=True,
+                primitives=primitives,
+            )
             if surf_res.get("is_solid") and surf_res.get("cadquery_shape"):
                 cq_result = surf_res["cadquery_shape"]
                 is_solid = True
@@ -260,10 +297,16 @@ def reconstruct_generic_brep(
     # Subtract / cut cylindrical holes
     cylinders_cut = 0
     if cq_result is not None and len(cylinders) > 0:
+        from .machining_standards import snap_to_machining_standard
+
         for cyl in cylinders:
             try:
                 axis_pt = cyl.get("axis_origin", [0, 0, 0])
-                radius = float(cyl.get("radius_mm", 5.0))
+                raw_radius = float(cyl.get("radius_mm", 5.0))
+                snapped_dia = snap_to_machining_standard(
+                    raw_radius * 2.0, "HOLE", max_snap_delta_mm=0.25
+                )
+                radius = snapped_dia * 0.5
                 length = float(np.max(pts.max(axis=0) - pts.min(axis=0)) * 1.5)
 
                 cutter = (

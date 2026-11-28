@@ -3,6 +3,7 @@
 Manages 10 discrete workflow lifecycle states, validated state transitions,
 and context-driven decision logic (choose_next_action).
 """
+
 from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -22,7 +23,14 @@ WorkflowState = Literal[
 
 ALLOWED_TRANSITIONS: dict[WorkflowState, set[WorkflowState]] = {
     "CREATED": {"RUNNING"},
-    "RUNNING": {"WAITING_FOR_INPUT", "PAUSING", "COMPLETED", "FAILED_RECOVERABLE", "FAILED_TERMINAL", "CANCELLED"},
+    "RUNNING": {
+        "WAITING_FOR_INPUT",
+        "PAUSING",
+        "COMPLETED",
+        "FAILED_RECOVERABLE",
+        "FAILED_TERMINAL",
+        "CANCELLED",
+    },
     "PAUSING": {"PAUSED"},
     "PAUSED": {"RESUMING", "CANCELLED"},
     "RESUMING": {"RUNNING"},
@@ -83,7 +91,12 @@ def choose_next_action(ctx: WorkflowContext) -> str:
 class WorkflowInstance:
     """A managed stateful workflow execution."""
 
-    def __init__(self, workflow_id: str, project_id: str, initial_state: WorkflowState = "CREATED"):
+    def __init__(
+        self,
+        workflow_id: str,
+        project_id: str,
+        initial_state: WorkflowState = "CREATED",
+    ):
         self.workflow_id = workflow_id
         self.project_id = project_id
         self.state: WorkflowState = initial_state
@@ -91,8 +104,11 @@ class WorkflowInstance:
 
     def transition_to(self, new_state: WorkflowState):
         import time
+
         allowed = ALLOWED_TRANSITIONS.get(self.state, set())
         if new_state not in allowed:
-            raise ValueError(f"ILLEGAL_WORKFLOW_TRANSITION: Cannot transition from {self.state} to {new_state}")
+            raise ValueError(
+                f"ILLEGAL_WORKFLOW_TRANSITION: Cannot transition from {self.state} to {new_state}"
+            )
         self.history.append((self.state, time.time()))
         self.state = new_state

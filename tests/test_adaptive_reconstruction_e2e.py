@@ -600,6 +600,22 @@ def test_spatial_lod_massive_cloud_a24():
     assert elapsed < 3.0
 
 
+def test_spatial_lod_keeps_first_original_point_and_normal_per_voxel():
+    pts = np.array(
+        [[1.1, 0, 0], [0, 0, 0], [1.2, 0, 0], [-1, 0, 0], [0, 1, 0]],
+        dtype=np.float32,
+    )
+    normals = np.arange(15, dtype=np.float32).reshape(5, 3)
+    em = EvidenceMap(voxel_size_mm=1.0)
+
+    sampled_pts, sampled_normals = em._decimate_cloud_adaptive_lod(
+        pts, normals, max_points=2
+    )
+
+    np.testing.assert_array_equal(sampled_pts, pts[[3, 4]])
+    np.testing.assert_array_equal(sampled_normals, normals[[3, 4]])
+
+
 def test_tabular_loss_predictor_layer2_parity(tmp_path: Path):
     from scan2cad_recovery.adaptive.decision.learning import ReconstructionStepRecord
     from scan2cad_recovery.adaptive.decision.tabular_predictor import TabularLossPredictor

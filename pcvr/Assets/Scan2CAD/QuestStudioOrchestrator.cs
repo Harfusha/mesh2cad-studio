@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.Networking;
+using Scan2CAD.PCVR;
 
 namespace Scan2CAD
 {

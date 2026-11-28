@@ -1,4 +1,5 @@
 """Massively parallel GPU RANSAC and primitive surface fitting (planes, cylinders, spheres, cones)."""
+
 from __future__ import annotations
 import hashlib
 import math
@@ -31,12 +32,16 @@ def _count_plane_candidate_inliers(
         normals_batch = candidate_normals[candidate_start:candidate_stop]
         offsets_batch = candidate_offsets[candidate_start:candidate_stop]
         batch_counts = torch.zeros(
-            candidate_stop - candidate_start, dtype=torch.int64, device=local_points.device
+            candidate_stop - candidate_start,
+            dtype=torch.int64,
+            device=local_points.device,
         )
         for point_start in range(0, len(local_points), point_batch):
             point_stop = min(point_start + point_batch, len(local_points))
             point_block = local_points[point_start:point_stop]
-            distances = torch.matmul(point_block, normals_batch.T) + offsets_batch.unsqueeze(0)
+            distances = torch.matmul(
+                point_block, normals_batch.T
+            ) + offsets_batch.unsqueeze(0)
             inliers = distances.abs() <= dist_thresh
             if normals is not None:
                 point_normals = normals[point_start:point_stop]
@@ -79,7 +84,9 @@ class GPUMultiPrimitiveRANSAC:
         local_points = points - world_origin
         # Sample 3 random points per candidate
         generator, seed = _input_generator(points, "plane-v2", seed)
-        idx = torch.randint(0, n, (num_candidates, 3), device=self.device, generator=generator)
+        idx = torch.randint(
+            0, n, (num_candidates, 3), device=self.device, generator=generator
+        )
         p0 = local_points[idx[:, 0]]
         p1 = local_points[idx[:, 1]]
         p2 = local_points[idx[:, 2]]
@@ -108,11 +115,15 @@ class GPUMultiPrimitiveRANSAC:
         if best_count < 10:
             return None
 
-        inliers = (torch.matmul(local_points, cand_normals[best_cand_idx])
-                   + cand_d[best_cand_idx]).abs() <= dist_thresh
+        inliers = (
+            torch.matmul(local_points, cand_normals[best_cand_idx])
+            + cand_d[best_cand_idx]
+        ).abs() <= dist_thresh
         if normals is not None:
-            inliers &= (torch.matmul(normals, cand_normals[best_cand_idx]).abs()
-                        >= normal_thresh)
+            inliers &= (
+                torch.matmul(normals, cand_normals[best_cand_idx]).abs()
+                >= normal_thresh
+            )
         inlier_pts = local_points[inliers]
 
         # Refine plane via PCA on inlier points
@@ -127,7 +138,9 @@ class GPUMultiPrimitiveRANSAC:
         residuals = torch.matmul(local_points, refined_normal) + refined_d_local
         refined_inliers = residuals.abs() <= dist_thresh
         if normals is not None:
-            refined_inliers &= (torch.matmul(normals, refined_normal).abs() >= normal_thresh)
+            refined_inliers &= (
+                torch.matmul(normals, refined_normal).abs() >= normal_thresh
+            )
         if int(refined_inliers.sum().item()) < 10:
             return None
         refined_points = points[refined_inliers]
@@ -167,14 +180,16 @@ class GPUMultiPrimitiveRANSAC:
         local_points = points - world_origin
         # Sample 2 random points with their normals
         generator, seed = _input_generator(points, "cylinder-v2", seed)
-        idx = torch.randint(0, n, (num_candidates, 2), device=self.device, generator=generator)
+        idx = torch.randint(
+            0, n, (num_candidates, 2), device=self.device, generator=generator
+        )
         n0 = normals[idx[:, 0]]
         n1 = normals[idx[:, 1]]
 
         # Candidate axis is perpendicular to both surface normals
         cand_axis = torch.cross(n0, n1, dim=1)
         axis_len = torch.norm(cand_axis, dim=1, keepdim=True)
-        valid_axis = (axis_len.squeeze(1) > 0.1)
+        valid_axis = axis_len.squeeze(1) > 0.1
         cand_axis = cand_axis / axis_len.clamp(min=1e-8)
 
         # Use point 0 as reference point on axis
@@ -220,8 +235,13 @@ class GPUMultiPrimitiveRANSAC:
         radii = radii[valid]
         na_proj = na_proj[valid]
         pa_proj = pa_proj[valid]
-        origins = torch.stack((pa_proj - radii.unsqueeze(1) * na_proj,
-                               pa_proj + radii.unsqueeze(1) * na_proj), dim=0)
+        origins = torch.stack(
+            (
+                pa_proj - radii.unsqueeze(1) * na_proj,
+                pa_proj + radii.unsqueeze(1) * na_proj,
+            ),
+            dim=0,
+        )
 
         # Bound score memory even if this fitter's limits change later.
         point_sq = (sub_pts * sub_pts).sum(dim=1, keepdim=True)
@@ -235,11 +255,20 @@ class GPUMultiPrimitiveRANSAC:
             origin_batch = origins[:, start:stop]
             for sign_index in range(2):
                 origin_batch_sign = origin_batch[sign_index]
-                radial_sq = (point_sq + (origin_batch_sign * origin_batch_sign).sum(dim=1).unsqueeze(0)
-                             - 2.0 * torch.matmul(sub_pts, origin_batch_sign.T)).clamp(min=0.0)
-                axial = torch.matmul(sub_pts, axis_batch.T) - (origin_batch_sign * axis_batch).sum(dim=1).unsqueeze(0)
-                radius_distance = torch.sqrt((radial_sq - axial.square()).clamp(min=0.0))
-                counts = ((radius_distance - radius_batch.unsqueeze(0)).abs() <= dist_thresh).sum(dim=0)
+                radial_sq = (
+                    point_sq
+                    + (origin_batch_sign * origin_batch_sign).sum(dim=1).unsqueeze(0)
+                    - 2.0 * torch.matmul(sub_pts, origin_batch_sign.T)
+                ).clamp(min=0.0)
+                axial = torch.matmul(sub_pts, axis_batch.T) - (
+                    origin_batch_sign * axis_batch
+                ).sum(dim=1).unsqueeze(0)
+                radius_distance = torch.sqrt(
+                    (radial_sq - axial.square()).clamp(min=0.0)
+                )
+                counts = (
+                    (radius_distance - radius_batch.unsqueeze(0)).abs() <= dist_thresh
+                ).sum(dim=0)
                 local_best = int(counts.argmax().item())
                 local_count = int(counts[local_best].item())
                 if local_count > best_count:
@@ -302,7 +331,9 @@ class GPUMultiPrimitiveRANSAC:
         world_origin = points.mean(dim=0)
         local_points = points - world_origin
         generator, seed = _input_generator(points, "sphere-v2", seed)
-        idx = torch.randint(0, n, (num_candidates, 4), device=self.device, generator=generator)
+        idx = torch.randint(
+            0, n, (num_candidates, 4), device=self.device, generator=generator
+        )
         p0 = local_points[idx[:, 0]]
         delta = local_points[idx[:, 1:]] - p0.unsqueeze(1)
         matrix = 2.0 * delta
@@ -325,7 +356,9 @@ class GPUMultiPrimitiveRANSAC:
             return None
         cand_center = p0[candidate_indices] + centers_local
         cand_radius = torch.norm(centers_local, dim=1)
-        valid_radius = torch.isfinite(cand_radius) & (cand_radius >= 1.0) & (cand_radius <= 5000.0)
+        valid_radius = (
+            torch.isfinite(cand_radius) & (cand_radius >= 1.0) & (cand_radius <= 5000.0)
+        )
         candidate_indices = candidate_indices[valid_radius]
         cand_center = cand_center[valid_radius]
         cand_radius = cand_radius[valid_radius]
@@ -352,7 +385,9 @@ class GPUMultiPrimitiveRANSAC:
             return None
 
         # Robust least-squares refit in local coordinates, followed by final reclassification.
-        initial_mask = (torch.norm(local_points - best_center, dim=1) - best_r).abs() <= dist_thresh
+        initial_mask = (
+            torch.norm(local_points - best_center, dim=1) - best_r
+        ).abs() <= dist_thresh
         if int(initial_mask.sum().item()) < 20:
             return None
         # Keep the seeded hypothesis in the source dtype, but refit in float64:
@@ -362,15 +397,25 @@ class GPUMultiPrimitiveRANSAC:
             return None
         origin = fit_points.mean(dim=0)
         local = fit_points - origin
-        design = torch.cat((2.0 * local, torch.ones((len(local), 1), dtype=local.dtype, device=local.device)), dim=1)
+        design = torch.cat(
+            (
+                2.0 * local,
+                torch.ones((len(local), 1), dtype=local.dtype, device=local.device),
+            ),
+            dim=1,
+        )
         target = (local * local).sum(dim=1)
         try:
             solution = torch.linalg.lstsq(design, target.unsqueeze(1)).solution[:, 0]
         except RuntimeError:
             return None
         refined_center = origin + solution[:3]
-        refined_radius = torch.sqrt(torch.clamp(solution[3] + (solution[:3] * solution[:3]).sum(), min=0.0))
-        if not torch.isfinite(refined_center).all() or not torch.isfinite(refined_radius):
+        refined_radius = torch.sqrt(
+            torch.clamp(solution[3] + (solution[:3] * solution[:3]).sum(), min=0.0)
+        )
+        if not torch.isfinite(refined_center).all() or not torch.isfinite(
+            refined_radius
+        ):
             return None
         best_center = refined_center
         best_r = float(refined_radius.item())
@@ -393,7 +438,9 @@ class GPUMultiPrimitiveRANSAC:
                 "min": points[inlier_mask].min(dim=0).values.cpu().numpy().tolist(),
                 "max": points[inlier_mask].max(dim=0).values.cpu().numpy().tolist(),
             },
-            "rms_error": float((all_dists[inlier_mask] - best_r).pow(2).mean().sqrt().item()),
+            "rms_error": float(
+                (all_dists[inlier_mask] - best_r).pow(2).mean().sqrt().item()
+            ),
             "algorithm_version": "sphere-v2",
             "seed": seed,
         }
@@ -425,15 +472,23 @@ class GPUMultiPrimitiveRANSAC:
 
             # Test Plane
             plane = self.fit_plane_batch(
-                current_pts, current_norms, num_candidates=candidate_count, dist_thresh=dist_thresh
+                current_pts,
+                current_norms,
+                num_candidates=candidate_count,
+                dist_thresh=dist_thresh,
             )
             # Test Cylinder
             cylinder = self.fit_cylinder_batch(
-                current_pts, current_norms, num_candidates=candidate_count, dist_thresh=dist_thresh
+                current_pts,
+                current_norms,
+                num_candidates=candidate_count,
+                dist_thresh=dist_thresh,
             )
             # Test Sphere
             sphere = self.fit_sphere_batch(
-                current_pts, num_candidates=max(1, candidate_count // 2), dist_thresh=dist_thresh
+                current_pts,
+                num_candidates=max(1, candidate_count // 2),
+                dist_thresh=dist_thresh,
             )
 
             candidates = [c for c in (plane, cylinder, sphere) if c is not None]

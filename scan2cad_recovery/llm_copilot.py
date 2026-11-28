@@ -6,6 +6,7 @@ Augments cad_copilot.CadCopilot with:
 - Graceful rule-based fallback when Ollama is unavailable.
 - MRO-aware multi-turn conversation state.
 """
+
 from __future__ import annotations
 
 import json
@@ -112,7 +113,9 @@ def llm_refine_parameters(
         "Respond with the JSON object as instructed."
     )
 
-    raw = ask_local_llm(prompt, system=_SYSTEM_PROMPT, model_id=model_id, timeout=timeout)
+    raw = ask_local_llm(
+        prompt, system=_SYSTEM_PROMPT, model_id=model_id, timeout=timeout
+    )
 
     if raw:
         parsed = _extract_json(raw)
@@ -135,7 +138,13 @@ def _rule_fallback_refine(
     updated: dict[str, float] = {}
 
     # Scale keywords
-    for kw, factor in [("bigger", 1.1), ("larger", 1.1), ("smaller", 0.9), ("wider", 1.1), ("tighter", 0.9)]:
+    for kw, factor in [
+        ("bigger", 1.1),
+        ("larger", 1.1),
+        ("smaller", 0.9),
+        ("wider", 1.1),
+        ("tighter", 0.9),
+    ]:
         if kw in low:
             updated = {k: round(v * factor, 4) for k, v in flat_params.items()}
             return {

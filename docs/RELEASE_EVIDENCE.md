@@ -412,3 +412,28 @@ Worker lifecycle, environment, diagnostics, and analysis isolation suite → **4
    - Automated hobby scan Statistical Outlier Removal (SOR) and mesh hole filling in `scan2cad_recovery/auto_cleaning.py`.
    - Direct slicer dispatch (Bambu Studio, PrusaSlicer, OrcaSlicer, Cura) and standard `.3mf` package export in `scan2cad_recovery/slicer_integration.py` and `scan2cad_recovery/threemf_export.py`.
    - Verified via 86 passed tests in `tests/test_auto_surfacing.py`, `tests/test_cad_sketcher.py`, `tests/test_pointcloud_octree.py`, `tests/test_generic_brep_reconstruction.py`, `tests/test_auto_cleaning.py`, `tests/test_slicer_and_3mf.py`, `tests/test_new_features_api.py`, `ruff check .` (0 errors), and `cargo check --locked` (0 errors).
+
+16. **Full Audit Resolution, F-077 Lineage Invalidation, GPU & Distribution Verification (2026-11-26)**:
+   - Implemented Finding F-077: `Observation` and `Candidate` contracts extended with `sensor_calibration_ids`, `source_lineage`, and `correlation_groups`; `is_independent_holdout` prevents same-raw/correlated validation leakage; `update_observation_pose_or_calibration` invalidates candidates with `export_approved = False`; `validate_candidate` fails closed on revision mismatch.
+   - Fixed OpenCASCADE STEP non-determinism across CLI, REST, and MCP in `scan2cad_recovery/step_canonicalizer.py`: normalized incremental product translator counter across header and DATA sections, achieving bit-for-bit identical byte output and matching SHA-256 hashes.
+   - Synchronized MCP public tool contract (91 tools) and OpenAPI schema snapshot in `contracts/openapi_generated.json`.
+   - Verified via:
+     - Targeted audit fix suite: 41 passed across `tests/test_api_flow.py`, `tests/test_api_route_contract.py`, `tests/test_interface_parity.py`, `tests/test_mcp_tool_contract.py`, `tests/test_sleeve_reconstruction.py`, `tests/test_unified_pipeline.py`, `tests/test_audit_findings_regressions.py`.
+     - Standalone distribution & packaging: 18 passed (4 in `tests/test_standalone_distribution.py`, 14 in `tests/test_windows_packaging.py`). Standalone `Scan2CAD_Studio.exe` successfully executed and generated STEP/STL models from PLY.
+     - Physical GPU acceleration (RTX 5070 Ti): 92 passed across `tests/test_gpu_knn.py`, `tests/test_smart_gpu_engine.py`, `tests/test_world_transform.py`, `tests/test_torch_cuda_release.py`.
+     - End-to-End & Real Scans: 46 passed (13 in `tests/test_real_scans_e2e.py`, 33 in `tests/test_acceptance_scans.py`).
+     - Static checks: `ruff check scan2cad_recovery tests` (0 errors), `ruff format --check` on modified files (clean).
+   - Release Gate remains `NOT_RELEASED` pending physical CMM 15-part acceptance (0/15) and clean Windows 11 offline install attestation.
+
+17. **Standard Machining Tolerances, Progressive ShapeFix Sewing & 2D Sketch Constraint Regularization (2026-11-26)**:
+   - Created `scan2cad_recovery/machining_standards.py` implementing ISO 261 (Metric Coarse tap drills & pitches), ISO 273 (Clearance holes: fine, medium, coarse), and ISO 286 (Nominal shaft & dowel pin fits). Added `classify_hole_standard`, `classify_shaft_standard`, and `snap_to_machining_standard`.
+   - Integrated automatic standard hole diameter snapping into `scan2cad_recovery/generic_brep_reconstruction.py`.
+   - Implemented Adaptive Progressive Sewing with `OCP.ShapeFix` (`ShapeFix_Shape`, `ShapeFix_Solid`) in `scan2cad_recovery/auto_surfacing.py`, escalating tolerance `[tol, tol*2, tol*5, tol*10, 0.5]` to heal boundary gaps without falling back to open shells or raw compounds.
+   - Implemented `regularize_sketch_entities` and `slice_and_reconstruct_sketch` in `scan2cad_recovery/cad_sketcher.py`, projecting near-cardinal lines to exact horizontal/vertical orientations and snapping coincident endpoints within 0.35 mm.
+   - Verified via:
+     - 30 passed tests in `tests/test_machining_standards.py`, `tests/test_sketch_constraints.py`, `tests/test_cad_sketcher.py`, `tests/test_auto_surfacing.py`, and `tests/test_generic_brep_reconstruction.py`.
+     - 96 passed regression tests across `tests/test_api_flow.py`, `tests/test_api_route_contract.py`, `tests/test_interface_parity.py`, `tests/test_mcp_tool_contract.py`, `tests/test_sleeve_reconstruction.py`, `tests/test_unified_pipeline.py`, `tests/test_audit_findings_regressions.py`, `tests/test_machining_standards.py`, `tests/test_sketch_constraints.py`, `tests/test_acceptance_scans.py`, and `tests/test_real_scans_e2e.py` (0 failed).
+     - Static formatting & linting: `ruff check` and `ruff format` clean across all modified files.
+   - Release Gate status remains `NOT_RELEASED` exclusively due to external physical lab CMM certification (0/15).
+
+

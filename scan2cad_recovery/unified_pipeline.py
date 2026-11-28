@@ -1,4 +1,5 @@
 """Unified adaptive scan analysis and multi-algorithmic pipeline conforming to Master Spec v10.0 §32."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -21,6 +22,7 @@ def run_unified_scan_to_cad(
     reference_photos: list[dict[str, Any]] | None = None,
     profile: TargetProfile | str = TargetProfile.BALANCED,
     scale_receipt: dict[str, Any] | None = None,
+    checkpoint_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Execute unified adaptive reconstruction pipeline across available sensors and representations.
 
@@ -40,7 +42,7 @@ def run_unified_scan_to_cad(
         except Exception:
             profile = TargetProfile.BALANCED
 
-    adaptive_pipe = AdaptiveReconstructionPipeline(checkpoint_dir=Path(output_dir) / "checkpoints")
+    adaptive_pipe = AdaptiveReconstructionPipeline(checkpoint_dir=checkpoint_dir)
     adaptive_result = adaptive_pipe.run(
         scan_points=points.astype(np.float32),
         reference_photos=reference_photos,
@@ -48,8 +50,12 @@ def run_unified_scan_to_cad(
         profile=profile,
     )
 
-    cleaned = denoise_point_cloud(points.astype(np.float32), noise_scale=0.2, n_passes=1)
-    assembly = segment_assembly_scan(np.asarray(cleaned, dtype=np.float64), cluster_tolerance_mm=5.0)
+    cleaned = denoise_point_cloud(
+        points.astype(np.float32), noise_scale=0.2, n_passes=1
+    )
+    assembly = segment_assembly_scan(
+        np.asarray(cleaned, dtype=np.float64), cluster_tolerance_mm=5.0
+    )
 
     if target_family is None:
         classification = classify_family_neural(cleaned, fallback_to_heuristic=True)
@@ -73,15 +79,24 @@ def run_unified_scan_to_cad(
         for c in adaptive_result.candidates
     ]
 
-    top_status = adaptive_result.status if adaptive_result.status == "COMPLETED" else (
-        "WAITING_FOR_INPUT" if adaptive_result.clarification_request is not None else "REVIEW_REQUIRED"
+    top_status = (
+        adaptive_result.status
+        if adaptive_result.status == "COMPLETED"
+        else (
+            "WAITING_FOR_INPUT"
+            if adaptive_result.clarification_request is not None
+            else "REVIEW_REQUIRED"
+        )
     )
     export_allowed = bool(
-        adaptive_result.active_candidate is not None and adaptive_result.active_candidate.is_exportable
+        adaptive_result.active_candidate is not None
+        and adaptive_result.active_candidate.is_exportable
     )
     return {
         "status": top_status,
-        "review_reason": None if top_status == "COMPLETED" else "CONFIRMED_SCALE_AND_VALIDATED_MESH_REQUIRED",
+        "review_reason": None
+        if top_status == "COMPLETED"
+        else "CONFIRMED_SCALE_AND_VALIDATED_MESH_REQUIRED",
         "clarification_request": adaptive_result.clarification_request,
         "raw_point_count": len(points),
         "clean_point_count": len(cleaned),

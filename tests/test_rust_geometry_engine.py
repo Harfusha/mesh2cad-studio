@@ -13,6 +13,7 @@ from scan2cad_recovery.rust_geometry import (
     is_rust_available,
     plane_ransac_fast,
     rust_version,
+    unique_voxel_first_indices,
     voxel_downsample_fast,
 )
 
@@ -54,6 +55,69 @@ def test_voxel_downsample_fast() -> None:
 
     down = voxel_downsample_fast(pts, voxel_size=2.0)
     assert len(down) == 3  # 3 distinct voxel clusters
+
+
+def test_unique_voxel_first_indices_match_numpy_lexicographic_order() -> None:
+    import scan2cad_recovery.rust_geometry as rust_geometry
+
+    voxel_coords = np.array(
+        [[1, 0, 0], [-1, 0, 0], [1, 0, 0], [0, -2, 1], [0, -2, 1]],
+        dtype=np.int32,
+    )
+
+    assert hasattr(rust_geometry._get_rust_lib(), "s2c_rust_voxel_first_indices")
+    indices = unique_voxel_first_indices(voxel_coords)
+
+    np.testing.assert_array_equal(indices, [1, 3, 0])
+
+
+def test_unique_voxel_first_indices_numpy_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    import scan2cad_recovery.rust_geometry as rust_geometry
+
+    monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
+    monkeypatch.setattr(rust_geometry, "_find_rust_library", lambda: None)
+    coords = np.array([[0, 1, 0], [0, 1, 0], [-1, 0, 0]], dtype=np.int32)
+
+    np.testing.assert_array_equal(unique_voxel_first_indices(coords), [2, 0])
+    np.testing.assert_array_equal(
+        unique_voxel_first_indices(np.empty((0, 3), dtype=np.int32)), []
+    )
+
+
+def test_packaged_rust_library_exposes_lod_kernel(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    import scan2cad_recovery.rust_geometry as rust_geometry
+
+    packaged_library = (
+        Path(__file__).parents[1] / "scan2cad_recovery" / "scan2cad_geometry_core.dll"
+    )
+    monkeypatch.setattr(rust_geometry, "_RUST_LIB", None)
+    monkeypatch.setattr(rust_geometry, "_find_rust_library", lambda: packaged_library)
+
+    library = rust_geometry._get_rust_lib()
+
+    assert library is not None
+    assert hasattr(library, "s2c_rust_voxel_first_indices")
+    np.testing.assert_array_equal(
+        rust_geometry.unique_voxel_first_indices(
+            np.array([[1, 0, 0], [-1, 0, 0]], dtype=np.int32)
+        ),
+        [1, 0],
+    )
+
+
+@pytest.mark.parametrize(
+    "coords",
+    [
+        np.zeros((2, 2), dtype=np.int32),
+        np.zeros((1, 3), dtype=np.float64),
+        np.array([[np.iinfo(np.int32).max + 1, 0, 0]], dtype=np.int64),
+    ],
+)
+def test_unique_voxel_first_indices_reject_invalid_input(coords: np.ndarray) -> None:
+    with pytest.raises(ValueError):
+        unique_voxel_first_indices(coords)
 
 
 def test_voxel_downsample_is_deterministic_and_returns_centroids() -> None:

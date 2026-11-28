@@ -6,6 +6,7 @@ Conforms to modern 3D web streaming standards (Potree/CloudCompare-style hierarc
 - Blazing-fast adaptive voxel grid decimation preserving geometric features and sharp edges
   before feeding millions of raw scan points into CAD/RANSAC solvers.
 """
+
 from __future__ import annotations
 
 import json
@@ -19,6 +20,7 @@ import numpy as np
 
 class OctreeError(ValueError):
     """Raised when octree building or retrieval fails."""
+
     pass
 
 
@@ -66,9 +68,7 @@ def adaptive_voxel_grid_filter(
     # Use prime multipliers to avoid hash collisions
     p1, p2, p3 = 73856093, 19349663, 83492791
     voxel_keys = (
-        voxel_indices[:, 0] * p1
-        ^ voxel_indices[:, 1] * p2
-        ^ voxel_indices[:, 2] * p3
+        voxel_indices[:, 0] * p1 ^ voxel_indices[:, 1] * p2 ^ voxel_indices[:, 2] * p3
     )
 
     # Fast lexicographical grouping
@@ -184,7 +184,11 @@ class PointCloudOctreeBuilder:
             node_file = self.output_dir / f"{node_id}.bin"
             with open(node_file, "wb") as f:
                 # Write header: uint32 point_count, uint8 has_color
-                f.write(struct.pack("<IB", len(stored_pts), 1 if stored_cols is not None else 0))
+                f.write(
+                    struct.pack(
+                        "<IB", len(stored_pts), 1 if stored_cols is not None else 0
+                    )
+                )
                 # Write coordinates
                 f.write(stored_pts.tobytes())
                 if stored_cols is not None:
@@ -204,7 +208,7 @@ class PointCloudOctreeBuilder:
                     in_oct = octant_indices == octant
                     if not in_oct.any():
                         continue
-                    children_mask |= (1 << octant)
+                    children_mask |= 1 << octant
                     sub_bmin = b_min.copy()
                     sub_bmax = b_max.copy()
                     for dim in range(3):
@@ -214,7 +218,9 @@ class PointCloudOctreeBuilder:
                             sub_bmax[dim] = mid[dim]
 
                     child_sub_pts = child_pts[in_oct]
-                    child_sub_cols = child_cols[in_oct] if child_cols is not None else None
+                    child_sub_cols = (
+                        child_cols[in_oct] if child_cols is not None else None
+                    )
                     process_node(
                         f"{node_id}{octant}",
                         child_sub_pts,

@@ -12,6 +12,7 @@ Uses SciPy non-linear least squares (Levenberg-Marquardt / Truncated Newton)
 to find the exact configuration that satisfies all topological constraints
 while minimizing deformation from raw scan observations.
 """
+
 from __future__ import annotations
 
 import math

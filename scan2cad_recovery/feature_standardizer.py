@@ -6,6 +6,7 @@ Implements standard mechanical tooling tables:
 - ISO 286: Precision nominal journal/bore sizes (h6, h7, H7, H8)
 - ISO 10303 / EN 10051: Standard stock sheet & plate thicknesses
 """
+
 from __future__ import annotations
 import math
 from typing import Any
@@ -49,15 +50,71 @@ ISO_261_TAP_DRILLS: dict[str, float] = {
 
 # Standard stock plate/sheet metal thicknesses (EN 10051 / ISO)
 STANDARD_STOCK_THICKNESSES: list[float] = [
-    0.5, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0,
-    12.0, 15.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 50.0, 60.0, 80.0, 100.0,
+    0.5,
+    0.8,
+    1.0,
+    1.2,
+    1.5,
+    2.0,
+    2.5,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    8.0,
+    10.0,
+    12.0,
+    15.0,
+    16.0,
+    20.0,
+    25.0,
+    30.0,
+    35.0,
+    40.0,
+    50.0,
+    60.0,
+    80.0,
+    100.0,
 ]
 
 # Standard nominal pin/shaft/bearing diameters (ISO 286 nominal series)
 STANDARD_NOMINAL_DIAMETERS: list[float] = [
-    2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 15.0, 16.0, 17.0, 18.0,
-    20.0, 22.0, 25.0, 28.0, 30.0, 32.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0,
-    65.0, 70.0, 75.0, 80.0, 90.0, 100.0, 110.0, 120.0, 125.0, 140.0, 150.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    8.0,
+    10.0,
+    12.0,
+    14.0,
+    15.0,
+    16.0,
+    17.0,
+    18.0,
+    20.0,
+    22.0,
+    25.0,
+    28.0,
+    30.0,
+    32.0,
+    35.0,
+    40.0,
+    45.0,
+    50.0,
+    55.0,
+    60.0,
+    65.0,
+    70.0,
+    75.0,
+    80.0,
+    90.0,
+    100.0,
+    110.0,
+    120.0,
+    125.0,
+    140.0,
+    150.0,
 ]
 
 
@@ -119,7 +176,9 @@ def standardize_hole_diameter(
         delta = abs(measured_d - d_tap)
         if delta <= max_search_delta_mm:
             conf = max(0.0, 0.95 - (delta / max_search_delta_mm))
-            rationale = f"ISO 261 {bolt} vrtání pod závit (závitník): nominál {d_tap} mm"
+            rationale = (
+                f"ISO 261 {bolt} vrtání pod závit (závitník): nominál {d_tap} mm"
+            )
             candidates.append(
                 StandardizationCandidate(
                     standard_id=f"ISO_261_{bolt}_TAP_DRILL",
@@ -280,32 +339,38 @@ def standardize_cad_parameters(
                 rec = res["recommended"]
                 std_val = float(rec["standard_value_mm"])
                 standardized[hole_key] = std_val
-                applied_rules.append({
-                    "parameter": hole_key,
-                    "original_value": orig,
-                    "standardized_value": std_val,
-                    "standard_id": rec["standard_id"],
-                    "confidence": rec["confidence"],
-                    "rationale": rec["rationale"],
-                })
+                applied_rules.append(
+                    {
+                        "parameter": hole_key,
+                        "original_value": orig,
+                        "standardized_value": std_val,
+                        "standard_id": rec["standard_id"],
+                        "confidence": rec["confidence"],
+                        "rationale": rec["rationale"],
+                    }
+                )
 
     # 2. Thickness standardization
     for thick_key in ("thickness", "flange_thickness"):
         if thick_key in parameters:
             orig = _val(parameters[thick_key])
-            res = standardize_plate_thickness(orig, max_search_delta_mm=max_deviation_mm)
+            res = standardize_plate_thickness(
+                orig, max_search_delta_mm=max_deviation_mm
+            )
             if res.get("status") == "STANDARDIZED" and res.get("recommended"):
                 rec = res["recommended"]
                 std_val = float(rec["standard_value_mm"])
                 standardized[thick_key] = std_val
-                applied_rules.append({
-                    "parameter": thick_key,
-                    "original_value": orig,
-                    "standardized_value": std_val,
-                    "standard_id": rec["standard_id"],
-                    "confidence": rec["confidence"],
-                    "rationale": rec["rationale"],
-                })
+                applied_rules.append(
+                    {
+                        "parameter": thick_key,
+                        "original_value": orig,
+                        "standardized_value": std_val,
+                        "standard_id": rec["standard_id"],
+                        "confidence": rec["confidence"],
+                        "rationale": rec["rationale"],
+                    }
+                )
 
     # 3. Shaft steps standardization
     if family == "STEPPED_ROTARY_SHAFT" and "steps" in parameters:
@@ -315,21 +380,27 @@ def standardize_cad_parameters(
             for s_idx, s in enumerate(raw_steps):
                 if isinstance(s, dict) and "diameter" in s:
                     orig_d = _val(s["diameter"])
-                    res_d = standardize_shaft_diameter(orig_d, max_search_delta_mm=max_deviation_mm)
-                    if res_d.get("status") == "STANDARDIZED" and res_d.get("recommended"):
+                    res_d = standardize_shaft_diameter(
+                        orig_d, max_search_delta_mm=max_deviation_mm
+                    )
+                    if res_d.get("status") == "STANDARDIZED" and res_d.get(
+                        "recommended"
+                    ):
                         rec = res_d["recommended"]
                         std_d = float(rec["standard_value_mm"])
                         new_s = dict(s)
                         new_s["diameter"] = std_d
                         new_steps.append(new_s)
-                        applied_rules.append({
-                            "parameter": f"steps[{s_idx}].diameter",
-                            "original_value": orig_d,
-                            "standardized_value": std_d,
-                            "standard_id": rec["standard_id"],
-                            "confidence": rec["confidence"],
-                            "rationale": rec["rationale"],
-                        })
+                        applied_rules.append(
+                            {
+                                "parameter": f"steps[{s_idx}].diameter",
+                                "original_value": orig_d,
+                                "standardized_value": std_d,
+                                "standard_id": rec["standard_id"],
+                                "confidence": rec["confidence"],
+                                "rationale": rec["rationale"],
+                            }
+                        )
                     else:
                         new_steps.append(s)
                 else:

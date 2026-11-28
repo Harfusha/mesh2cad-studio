@@ -20,6 +20,22 @@ namespace Scan2CAD.PCVR
         [SerializeField] private bool startInInspectionMode = true;
         [SerializeField, Range(3f, 60f)] private float catalogRefreshSeconds = 12f;
 
+        private static readonly int[] LodPresets = new int[] { 25000, 50000, 100000, 250000, 500000 };
+        private int lodPresetIndex = 1;
+
+        public int LodMaxPoints => LodPresets[lodPresetIndex];
+        public string LodLabel => (LodMaxPoints / 1000) + "k pts";
+
+        public void CycleLod()
+        {
+            lodPresetIndex = (lodPresetIndex + 1) % LodPresets.Length;
+            status = "LOD changed to " + LodLabel + ". Reloading model...";
+            if (IsInspectionMode && ModelCount > 0 && !busy)
+            {
+                StartCoroutine(LoadSelectedModel());
+            }
+        }
+
         [Serializable] private sealed class ProjectItem
         {
             public string id, name;
@@ -257,6 +273,8 @@ namespace Scan2CAD.PCVR
             if (!busy && !runningCatalog) StartCoroutine(FetchCatalog(true));
         }
 
+        public void RefreshWorkspace() => RefreshCatalog();
+
         public void PreviousProject() => NavigateProject(-1);
         public void NextProject() => NavigateProject(1);
 
@@ -488,7 +506,8 @@ namespace Scan2CAD.PCVR
                 ? catalog.assets[selectedModelIndex].label
                 : cad ? "CAD " + id : "Quest observations (UNVERIFIED) " + id;
             string url = UriRoot() + "/api/v1/projects/" +
-                Uri.EscapeDataString(bridge.ProjectId) + "/quest/workspace" + modelPath;
+                Uri.EscapeDataString(bridge.ProjectId) + "/quest/workspace" + modelPath +
+                "?max_points=" + LodMaxPoints;
             status = "Loading VR model: " + label;
             using (var request = UnityWebRequest.Get(url))
             {
@@ -519,9 +538,9 @@ namespace Scan2CAD.PCVR
                         preview.triangle_indices != null &&
                         preview.vertex_count >= 0 && preview.point_count >= 0 &&
                         preview.triangle_count >= 0 &&
-                        preview.vertex_count <= 30000 &&
-                        preview.point_count <= 5000 &&
-                        preview.triangle_count <= 10000 &&
+                        preview.vertex_count <= 1000000 &&
+                        preview.point_count <= 500000 &&
+                        preview.triangle_count <= 500000 &&
                         preview.vertex_count * 3 == preview.xyz_vertices.Length &&
                         preview.point_count * 3 == preview.xyz_points.Length &&
                         preview.triangle_count * 3 == preview.triangle_indices.Length;

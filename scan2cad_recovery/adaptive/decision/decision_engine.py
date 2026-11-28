@@ -1,4 +1,5 @@
 """Unified local-first multi-layer decision architecture (F-001, F-017, F-059..061, §6 A-23)."""
+
 from __future__ import annotations
 
 import json
@@ -37,6 +38,7 @@ def _parse_strict_confidence(raw: Any) -> tuple[bool, float]:
 @dataclass
 class DecisionRequest:
     """Standardized decision query conforming to §6.2."""
+
     action_space: list[str]
     evidence_revision: int
     task_type: str  # "DIAGNOSE_DEFECT", "CANDIDATE_PREFERENCE", "SELECT_ACTION"
@@ -50,6 +52,7 @@ class DecisionRequest:
 @dataclass
 class DecisionResponse:
     """Structured, verified decision response carrying full action identity (F-001, F-017)."""
+
     selected_option: str  # ActionKind name, Candidate ID, or FailureCause
     action_id: str = ""
     backend_id: str = ""
@@ -145,7 +148,10 @@ class DecisionEngine:
         top_ranked = ranked_actions[0]
 
         # When top two feasible actions are nearly tied, consult local reasoning model with FULL evidence context (F-059)
-        if len(ranked_actions) > 1 and abs(top_ranked.score - ranked_actions[1].score) < 0.2:
+        if (
+            len(ranked_actions) > 1
+            and abs(top_ranked.score - ranked_actions[1].score) < 0.2
+        ):
             top_slice = ranked_actions[:3]
             local_resp = self._consult_local_decision_model(
                 task_type="SELECT_ACTION",
@@ -192,7 +198,9 @@ class DecisionEngine:
             target_region_ids=list(act.target_regions),
             expected_revision=evidence_map.revision,
             is_abstain=False,
-            confidence_score=float(np.clip(0.5 + top_ranked.expected_loss_reduction * 0.08, 0.1, 0.95)),
+            confidence_score=float(
+                np.clip(0.5 + top_ranked.expected_loss_reduction * 0.08, 0.1, 0.95)
+            ),
             layer_used=1,
             model_used=False,
             reason_codes=[top_ranked.reason],
@@ -206,7 +214,11 @@ class DecisionEngine:
         depth_roi: np.ndarray | None = None,
     ) -> DecisionResponse:
         """Diagnose root cause of surface discrepancy; defaults to UNKNOWN/abstain when ambiguous (F-061)."""
-        if "FLAT" in region.flags and region.observability > 0.8 and region.residuals_rms_mm < 0.1:
+        if (
+            "FLAT" in region.flags
+            and region.observability > 0.8
+            and region.residuals_rms_mm < 0.1
+        ):
             return DecisionResponse(
                 selected_option=FailureCause.SCAN_GAP.value,
                 is_abstain=False,
@@ -228,7 +240,12 @@ class DecisionEngine:
         candidates: list[Candidate] | None = None,
     ) -> DecisionResponse:
         """Query local Ollama model with full ROI evidence; fail-closed to honest rule fallback (F-017, F-059, F-060)."""
-        if not options or task_type not in ("SELECT_ACTION", "CANDIDATE_PREFERENCE", "DIAGNOSE_DEFECT") or top_ranked not in options:
+        if (
+            not options
+            or task_type
+            not in ("SELECT_ACTION", "CANDIDATE_PREFERENCE", "DIAGNOSE_DEFECT")
+            or top_ranked not in options
+        ):
             fallback_opt = options[0] if options else ActionKind.STOP.value
             return DecisionResponse(
                 selected_option=fallback_opt,
@@ -251,7 +268,12 @@ class DecisionEngine:
             for r in list(evidence_map.regions.values())[:8]
         ]
         cand_summary = [
-            {"id": c.id, "rep": c.representation.value, "status": c.validation_status, "rms": c.metrics.get("source_fit_rms_mm")}
+            {
+                "id": c.id,
+                "rep": c.representation.value,
+                "status": c.validation_status,
+                "rms": c.metrics.get("source_fit_rms_mm"),
+            }
             for c in (candidates or [])[:6]
         ]
         evidence_context = {
@@ -264,7 +286,7 @@ class DecisionEngine:
         prompt = (
             f"3D scan reconstruction decision task={task_type}. "
             f"Evidence={json.dumps(evidence_context)}. "
-            f"Select ONE allowed id from {options}. Return strict JSON: {{\"selected\": \"<id>\", \"confidence\": 0.85}}"
+            f'Select ONE allowed id from {options}. Return strict JSON: {{"selected": "<id>", "confidence": 0.85}}'
         )
 
         t0 = time.perf_counter()
@@ -274,7 +296,11 @@ class DecisionEngine:
         if llm_res and isinstance(llm_res, dict):
             chosen = str(llm_res.get("selected", "")).strip()
             conf_ok, conf_val = _parse_strict_confidence(llm_res.get("confidence"))
-            receipt = llm_res.get("_model_receipt") if isinstance(llm_res.get("_model_receipt"), dict) else {}
+            receipt = (
+                llm_res.get("_model_receipt")
+                if isinstance(llm_res.get("_model_receipt"), dict)
+                else {}
+            )
             if chosen in options and conf_ok and conf_val >= 0.5:
                 return DecisionResponse(
                     selected_option=chosen,
@@ -331,7 +357,7 @@ class DecisionEngine:
             v_prompt = (
                 "Inspect this 3D scan surface discrepancy ROI. Classify as ONE of: "
                 "OCCLUSION, SCAN_GAP, REAL_HOLE, REGISTRATION_ERROR, THIN_WALL, REFLECTION, UNKNOWN. "
-                "Return strict JSON: {\"cause\": \"<ENUM>\", \"confidence\": 0.0_to_1.0}"
+                'Return strict JSON: {"cause": "<ENUM>", "confidence": 0.0_to_1.0}'
             )
             t0 = time.perf_counter()
             v_res = query_local_vision(image_roi, v_prompt, timeout_s=2.0)
@@ -339,8 +365,16 @@ class DecisionEngine:
             if v_res and isinstance(v_res, dict):
                 cand_cause = str(v_res.get("cause", "")).strip().upper()
                 conf_ok, conf_val = _parse_strict_confidence(v_res.get("confidence"))
-                receipt = v_res.get("_model_receipt") if isinstance(v_res.get("_model_receipt"), dict) else {}
-                if cand_cause in {e.value for e in FailureCause} and conf_ok and conf_val >= 0.5:
+                receipt = (
+                    v_res.get("_model_receipt")
+                    if isinstance(v_res.get("_model_receipt"), dict)
+                    else {}
+                )
+                if (
+                    cand_cause in {e.value for e in FailureCause}
+                    and conf_ok
+                    and conf_val >= 0.5
+                ):
                     return DecisionResponse(
                         selected_option=cand_cause,
                         is_abstain=(cand_cause == FailureCause.UNKNOWN.value),

@@ -4,6 +4,7 @@ Evaluates Datum Reference Frames (DRF), Flatness (⏥), Perpendicularity (⟂),
 True Position (⌖) with MMC bonus tolerances, and Cylindricity (⌭) on scan geometries.
 Generates structured JSON inspection reports and standalone HTML compliance protocols.
 """
+
 from __future__ import annotations
 
 import math
@@ -101,30 +102,36 @@ def evaluate_true_position(
         pos_dia = float(2.0 * dist_radial)
 
         bonus_mm = 0.0
-        act_dia = float(actual_diameters[i]) if actual_diameters and i < len(actual_diameters) else nominal_diameter
+        act_dia = (
+            float(actual_diameters[i])
+            if actual_diameters and i < len(actual_diameters)
+            else nominal_diameter
+        )
         if mmc_enabled and act_dia > nominal_diameter:
             bonus_mm = float(act_dia - nominal_diameter)
 
         total_allowed_tol = position_tolerance_mm + bonus_mm
         passed = pos_dia <= total_allowed_tol
 
-        results.append({
-            "feature_index": i + 1,
-            "feature_name": f"Hole #{i + 1}",
-            "symbol": "⌖",
-            "characteristic": "TRUE_POSITION",
-            "nominal_center_xy": [round(float(x), 4) for x in nom_c],
-            "actual_center_xy": [round(float(x), 4) for x in act_c],
-            "delta_xy": [round(float(x), 4) for x in delta],
-            "measured_position_diameter_mm": round(pos_dia, 4),
-            "base_tolerance_mm": round(position_tolerance_mm, 4),
-            "mmc_bonus_mm": round(bonus_mm, 4),
-            "total_allowed_tolerance_mm": round(total_allowed_tol, 4),
-            "nominal_diameter_mm": round(nominal_diameter, 4),
-            "actual_diameter_mm": round(act_dia, 4),
-            "conforming": bool(passed),
-            "status": "PASS" if passed else "EXCEEDED",
-        })
+        results.append(
+            {
+                "feature_index": i + 1,
+                "feature_name": f"Hole #{i + 1}",
+                "symbol": "⌖",
+                "characteristic": "TRUE_POSITION",
+                "nominal_center_xy": [round(float(x), 4) for x in nom_c],
+                "actual_center_xy": [round(float(x), 4) for x in act_c],
+                "delta_xy": [round(float(x), 4) for x in delta],
+                "measured_position_diameter_mm": round(pos_dia, 4),
+                "base_tolerance_mm": round(position_tolerance_mm, 4),
+                "mmc_bonus_mm": round(bonus_mm, 4),
+                "total_allowed_tolerance_mm": round(total_allowed_tol, 4),
+                "nominal_diameter_mm": round(nominal_diameter, 4),
+                "actual_diameter_mm": round(act_dia, 4),
+                "conforming": bool(passed),
+                "status": "PASS" if passed else "EXCEEDED",
+            }
+        )
 
     return results
 
@@ -177,7 +184,9 @@ def evaluate_full_gdt(
 
     # 1. Flatness of Datum A (Primary base plane)
     if scan_points is not None and len(scan_points) >= 10:
-        base_points = scan_points[scan_points[:, 2] <= np.percentile(scan_points[:, 2], 25.0)]
+        base_points = scan_points[
+            scan_points[:, 2] <= np.percentile(scan_points[:, 2], 25.0)
+        ]
         if len(base_points) >= 10:
             flatness_res = evaluate_flatness(
                 base_points,
@@ -191,7 +200,9 @@ def evaluate_full_gdt(
     perp_res = evaluate_perpendicularity(
         feature_axis=np.array([0.0, 0.0, 1.0]),
         datum_normal=np.array([0.0, 0.0, 1.0]),
-        feature_length_mm=float(nominal_parameters.get("thickness", nominal_parameters.get("height", 25.0))),
+        feature_length_mm=float(
+            nominal_parameters.get("thickness", nominal_parameters.get("height", 25.0))
+        ),
         tolerance_mm=0.08,
     )
     checks.append(perp_res)
@@ -207,9 +218,18 @@ def evaluate_full_gdt(
         act_x_key, act_y_key = f"hole_{i}_x", f"hole_{i}_y"
         r_key = f"hole_{i}_r"
         if nom_x_key in nominal_parameters and nom_y_key in nominal_parameters:
-            nom_centers.append([float(nominal_parameters[nom_x_key]), float(nominal_parameters[nom_y_key])])
-            ax = float(measured_parameters.get(act_x_key, nominal_parameters[nom_x_key]))
-            ay = float(measured_parameters.get(act_y_key, nominal_parameters[nom_y_key]))
+            nom_centers.append(
+                [
+                    float(nominal_parameters[nom_x_key]),
+                    float(nominal_parameters[nom_y_key]),
+                ]
+            )
+            ax = float(
+                measured_parameters.get(act_x_key, nominal_parameters[nom_x_key])
+            )
+            ay = float(
+                measured_parameters.get(act_y_key, nominal_parameters[nom_y_key])
+            )
             act_centers.append([ax, ay])
             if r_key in nominal_parameters:
                 nom_dia = float(nominal_parameters[r_key]) * 2.0
@@ -253,7 +273,9 @@ def generate_gdt_html_report(
     from html import escape
 
     status = gdt_result.get("status", "UNKNOWN")
-    status_class = "status-conforming" if status == "CONFORMING" else "status-nonconforming"
+    status_class = (
+        "status-conforming" if status == "CONFORMING" else "status-nonconforming"
+    )
     status_label = "CONFORMING" if status == "CONFORMING" else "OUT OF TOLERANCE"
     compliance_pct = gdt_result.get("compliance_percent", 0.0)
 
@@ -261,7 +283,10 @@ def generate_gdt_html_report(
     for c in gdt_result.get("checks", []):
         sym = escape(c.get("symbol", ""))
         char = escape(c.get("characteristic", ""))
-        meas = c.get("measured_zone_mm", c.get("measured_position_diameter_mm", c.get("measured_deviation_mm", 0.0)))
+        meas = c.get(
+            "measured_zone_mm",
+            c.get("measured_position_diameter_mm", c.get("measured_deviation_mm", 0.0)),
+        )
         tol = c.get("total_allowed_tolerance_mm", c.get("tolerance_zone_mm", 0.0))
         bonus = c.get("mmc_bonus_mm", 0.0)
         bonus_str = f" (+{bonus:.3f} MMC)" if bonus > 0 else ""
@@ -340,7 +365,7 @@ td{{padding:10px;border-bottom:1px solid #1a2636}}
     </div>
     <div class="stat-card">
       <div class="stat-label">Vyhovující prvky</div>
-      <div class="stat-value">{gdt_result.get('conforming_checks', 0)} / {gdt_result.get('total_checks', 0)}</div>
+      <div class="stat-value">{gdt_result.get("conforming_checks", 0)} / {gdt_result.get("total_checks", 0)}</div>
     </div>
     <div class="stat-card">
       <div class="stat-label">Výrobní stav</div>

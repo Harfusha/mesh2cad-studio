@@ -1,4 +1,5 @@
 """Metrology inspection, ISO 2768 tolerances, and CMM evaluation service (S2C-424)."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -22,8 +23,12 @@ class MetrologyService:
 
     @staticmethod
     def evaluate_residuals(residuals_mm: np.ndarray, tolerance_mm: float = 0.2) -> dict:
-        if (isinstance(tolerance_mm, bool) or not isinstance(tolerance_mm, (int, float))
-                or not np.isfinite(tolerance_mm) or tolerance_mm <= 0):
+        if (
+            isinstance(tolerance_mm, bool)
+            or not isinstance(tolerance_mm, (int, float))
+            or not np.isfinite(tolerance_mm)
+            or tolerance_mm <= 0
+        ):
             raise ValueError("INVALID_METROLOGY_TOLERANCE")
         try:
             r = np.asarray(residuals_mm, dtype=np.float64)
@@ -33,7 +38,7 @@ class MetrologyService:
             raise ValueError("INVALID_METROLOGY_RESIDUALS")
         abs_r = np.abs(r)
         mean_val = float(np.mean(abs_r))
-        rms_val = float(np.sqrt(np.mean(r ** 2)))
+        rms_val = float(np.sqrt(np.mean(r**2)))
         p95_val = float(np.percentile(abs_r, 95))
         max_val = float(np.max(abs_r))
         passes = max_val <= tolerance_mm

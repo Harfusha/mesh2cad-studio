@@ -504,6 +504,98 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/workflows/{wid}": {
+      "get": {
+        "summary": "Get Workflow Status",
+        "operationId": "get_workflow_status_api_v1_projects__pid__workflows__wid__get",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Wid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/workflows/{wid}/resume": {
+      "post": {
+        "summary": "Resume Workflow Route",
+        "operationId": "resume_workflow_route_api_v1_projects__pid__workflows__wid__resume_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "wid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Wid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects": {
       "get": {
         "summary": "List Projects",
@@ -1989,7 +2081,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 5000,
+              "maximum": 500000,
               "minimum": 100,
               "default": 2500,
               "title": "Max Points"
@@ -2068,7 +2160,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 5000,
+              "maximum": 500000,
               "minimum": 100,
               "default": 3500,
               "title": "Max Points"
@@ -5665,9 +5757,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 5000,
+              "maximum": 500000,
               "minimum": 100,
-              "default": 3500,
+              "default": 50000,
               "title": "Max Points"
             }
           }
@@ -5727,9 +5819,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 5000,
+              "maximum": 500000,
               "minimum": 100,
-              "default": 3500,
+              "default": 50000,
               "title": "Max Points"
             }
           }
@@ -5790,9 +5882,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 5000,
+              "maximum": 500000,
               "minimum": 100,
-              "default": 3500,
+              "default": 50000,
               "title": "Max Points"
             }
           }
@@ -6044,6 +6136,59 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Workspace Set Environment Filter Api V1 Projects  Pid  Quest Workspace Calibration Environment Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/quest/workspace/calibration/jig": {
+      "post": {
+        "summary": "Workspace Solve Jig Calibration",
+        "operationId": "workspace_solve_jig_calibration_api_v1_projects__pid__quest_workspace_calibration_jig_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Workspace Solve Jig Calibration Api V1 Projects  Pid  Quest Workspace Calibration Jig Post"
                 }
               }
             }
@@ -7261,6 +7406,18 @@
             "maxLength": 1000,
             "minLength": 1,
             "title": "Answer"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           }
         },
         "additionalProperties": false,
@@ -7450,7 +7607,8 @@
             "enum": [
               "REVERSE_ENGINEERING",
               "DESIGN_AROUND",
-              "BATCH_REBUILD"
+              "BATCH_REBUILD",
+              "ADAPTIVE_RECONSTRUCTION"
             ],
             "title": "Workflow Type",
             "default": "REVERSE_ENGINEERING"

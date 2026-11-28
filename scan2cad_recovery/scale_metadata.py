@@ -32,7 +32,9 @@ _DECLARATION = re.compile(
     r"^(?:length[ _-]*)?units?\s*(?::|=|\s)\s*([a-z]+)\s*$",
     re.IGNORECASE,
 )
-_ESTIMATE_WORDS = re.compile(r"\b(?:approx\w*|estimate\w*|odhad\w*|pribliz\w*|cca)\b", re.IGNORECASE)
+_ESTIMATE_WORDS = re.compile(
+    r"\b(?:approx\w*|estimate\w*|odhad\w*|pribliz\w*|cca)\b", re.IGNORECASE
+)
 
 
 def reference_is_estimated(reference: str) -> bool:
@@ -60,7 +62,7 @@ def detect_declared_units(data: bytes, kind: str) -> dict[str, str | float] | No
                 break
             if not stripped.lower().startswith("comment "):
                 continue
-            statement = stripped[len("comment "):].strip()
+            statement = stripped[len("comment ") :].strip()
             source = "PLY header"
         else:
             if not stripped:
@@ -82,9 +84,9 @@ def detect_declared_units(data: bytes, kind: str) -> dict[str, str | float] | No
         return None
 
     unit, declaration = declarations[0]
-    _, scale = _UNIT_ALIASES[next(
-        alias for alias, resolved in _UNIT_ALIASES.items() if resolved[0] == unit
-    )]
+    _, scale = _UNIT_ALIASES[
+        next(alias for alias, resolved in _UNIT_ALIASES.items() if resolved[0] == unit)
+    ]
     return {
         "unit": unit,
         "scale_mm_per_source_unit": scale,

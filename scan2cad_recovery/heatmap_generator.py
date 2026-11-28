@@ -1,4 +1,5 @@
 """Bounded unsigned point-to-surface deviation estimates and PLY heatmaps."""
+
 from __future__ import annotations
 
 import math
@@ -57,23 +58,40 @@ class HeatmapGenerator:
         if n > 500_000:
             raise ValueError("HEATMAP_POINT_LIMIT_EXCEEDED")
 
-        if isinstance(reference_mesh_or_points, trimesh.Trimesh) and len(reference_mesh_or_points.faces):
+        if isinstance(reference_mesh_or_points, trimesh.Trimesh) and len(
+            reference_mesh_or_points.faces
+        ):
             ref_mesh = reference_mesh_or_points
-            if (not np.isfinite(ref_mesh.vertices).all() or len(ref_mesh.faces) > 2_000_000 or
-                np.any(ref_mesh.faces < 0) or np.any(ref_mesh.faces >= len(ref_mesh.vertices))):
+            if (
+                not np.isfinite(ref_mesh.vertices).all()
+                or len(ref_mesh.faces) > 2_000_000
+                or np.any(ref_mesh.faces < 0)
+                or np.any(ref_mesh.faces >= len(ref_mesh.vertices))
+            ):
                 raise ValueError("REFERENCE_MESH_INVALID_OR_OVER_LIMIT")
             try:
                 from .metrology_benchmark import compute_point_to_mesh_distance
-                distances = compute_point_to_mesh_distance(pts, ref_mesh, batch_size=8192)
+
+                distances = compute_point_to_mesh_distance(
+                    pts, ref_mesh, batch_size=8192
+                )
             except (ImportError, ModuleNotFoundError) as exc:
                 raise ValueError("EXACT_MESH_DISTANCE_UNAVAILABLE") from exc
             distance_kind = "EXACT_POINT_TO_TRIANGLE_UNSIGNED"
         else:
             from scipy.spatial import cKDTree
-            ref_pts = (np.asarray(reference_mesh_or_points.vertices, dtype=np.float64)
-                       if isinstance(reference_mesh_or_points, trimesh.Trimesh)
-                       else np.asarray(reference_mesh_or_points, dtype=np.float64))
-            if ref_pts.ndim != 2 or ref_pts.shape[1] != 3 or not len(ref_pts) or not np.isfinite(ref_pts).all():
+
+            ref_pts = (
+                np.asarray(reference_mesh_or_points.vertices, dtype=np.float64)
+                if isinstance(reference_mesh_or_points, trimesh.Trimesh)
+                else np.asarray(reference_mesh_or_points, dtype=np.float64)
+            )
+            if (
+                ref_pts.ndim != 2
+                or ref_pts.shape[1] != 3
+                or not len(ref_pts)
+                or not np.isfinite(ref_pts).all()
+            ):
                 raise ValueError("REFERENCE_POINTS_MUST_BE_NONEMPTY_FINITE_NX3")
             distances = cKDTree(ref_pts).query(pts, k=1)[0]
             distance_kind = "NEAREST_REFERENCE_POINT_UNSIGNED"
@@ -91,7 +109,9 @@ class HeatmapGenerator:
         colors = np.empty((n, 4), dtype=np.uint8)
         colors[:, 3] = 255  # alpha
         for i, val in enumerate(distances):
-            r, g, b = _scalar_to_rgb(float(val), v_min, v_max, tol=self.tolerance_band_mm)
+            r, g, b = _scalar_to_rgb(
+                float(val), v_min, v_max, tol=self.tolerance_band_mm
+            )
             colors[i, 0] = r
             colors[i, 1] = g
             colors[i, 2] = b

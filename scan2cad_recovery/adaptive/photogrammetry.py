@@ -1,4 +1,5 @@
 """Multi-view photogrammetry, visual hull, pose estimation, and depth completion (§4.1)."""
+
 from __future__ import annotations
 
 import logging
@@ -15,6 +16,7 @@ _UNIT_TO_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
 def _require_cv2():
     try:
         import cv2
+
         return cv2
     except ImportError as exc:
         raise RuntimeError("OPENCV_NOT_INSTALLED") from exc
@@ -69,10 +71,15 @@ def compute_stereo_disparity_with_lr_check(
 @dataclass
 class CameraParameters:
     """Intrinsic and extrinsic camera parameters in object-local mm coordinates (F-007)."""
+
     k_matrix: np.ndarray  # 3x3
     dist_coeffs: np.ndarray  # 4, 5, or 8
-    r_mat: np.ndarray = field(default_factory=lambda: np.eye(3, dtype=np.float64))  # World to Camera
-    t_vec: np.ndarray = field(default_factory=lambda: np.zeros((3, 1), dtype=np.float64))  # World to Camera
+    r_mat: np.ndarray = field(
+        default_factory=lambda: np.eye(3, dtype=np.float64)
+    )  # World to Camera
+    t_vec: np.ndarray = field(
+        default_factory=lambda: np.zeros((3, 1), dtype=np.float64)
+    )  # World to Camera
     image_size: tuple[int, int] = (1920, 1080)  # (width, height)
     units: str = "mm"  # Explicit metric units ("mm", "cm", "m")
     frame_id: str = "object_local_mm"
@@ -114,6 +121,7 @@ class CameraParameters:
 @dataclass
 class PhotogrammetryResult:
     """Output of photogrammetry and triangulation processing."""
+
     points_3d: np.ndarray  # (N, 3) in mm
     colors: np.ndarray | None = None  # (N, 3) uint8
     confidence: np.ndarray | None = None  # (N,) float [0, 1]
@@ -124,18 +132,23 @@ class PhotogrammetryResult:
     diagnostics: dict[str, Any] = field(default_factory=dict)
 
 
-def _fundamental_from_cameras(cam1: CameraParameters, cam2: CameraParameters) -> np.ndarray | None:
+def _fundamental_from_cameras(
+    cam1: CameraParameters, cam2: CameraParameters
+) -> np.ndarray | None:
     """Compute ground-truth Fundamental matrix F from calibrated camera poses."""
     r_rel = cam2.r_mat @ cam1.r_mat.T
-    t_rel = (cam2.t_vec.reshape(3) - r_rel @ cam1.t_vec.reshape(3))
+    t_rel = cam2.t_vec.reshape(3) - r_rel @ cam1.t_vec.reshape(3)
     t_norm = float(np.linalg.norm(t_rel))
     if t_norm < 1e-6:
         return None
-    tx = np.array([
-        [0.0, -t_rel[2], t_rel[1]],
-        [t_rel[2], 0.0, -t_rel[0]],
-        [-t_rel[1], t_rel[0], 0.0],
-    ], dtype=np.float64)
+    tx = np.array(
+        [
+            [0.0, -t_rel[2], t_rel[1]],
+            [t_rel[2], 0.0, -t_rel[0]],
+            [-t_rel[1], t_rel[0], 0.0],
+        ],
+        dtype=np.float64,
+    )
     essential = tx @ r_rel
     k1_inv = np.linalg.inv(cam1.k_matrix)
     k2_inv_t = np.linalg.inv(cam2.k_matrix).T
@@ -162,7 +175,11 @@ class PhotogrammetryEngine:
         """Extract keypoints and descriptors from an image."""
         cv2 = _require_cv2()
         self._ensure_detectors()
-        gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY) if image_bgr.ndim == 3 else image_bgr
+        gray = (
+            cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+            if image_bgr.ndim == 3
+            else image_bgr
+        )
         if self._sift is not None:
             kp, desc = self._sift.detectAndCompute(gray, None)
             if desc is not None and len(desc) > 0:
@@ -170,7 +187,9 @@ class PhotogrammetryEngine:
         assert self._orb is not None
         return self._orb.detectAndCompute(gray, None)
 
-    def match_features(self, desc1: np.ndarray, desc2: np.ndarray, ratio_thresh: float = 0.75) -> list[Any]:
+    def match_features(
+        self, desc1: np.ndarray, desc2: np.ndarray, ratio_thresh: float = 0.75
+    ) -> list[Any]:
         """Match feature descriptors using bidirectional ratio test (B-01)."""
         cv2 = _require_cv2()
         if desc1 is None or desc2 is None or len(desc1) == 0 or len(desc2) == 0:
@@ -217,7 +236,11 @@ class PhotogrammetryEngine:
         pts_2d = np.ascontiguousarray(points_2d, dtype=np.float64)
         k_mat = np.ascontiguousarray(k_matrix, dtype=np.float64)
         dist = np.ascontiguousarray(dist_coeffs, dtype=np.float64)
-        if not (np.isfinite(pts_3d).all() and np.isfinite(pts_2d).all() and np.isfinite(k_mat).all()):
+        if not (
+            np.isfinite(pts_3d).all()
+            and np.isfinite(pts_2d).all()
+            and np.isfinite(k_mat).all()
+        ):
             return False, np.eye(3), np.zeros((3, 1)), float("inf")
 
         success, rvec, tvec, inliers = cv2.solvePnPRansac(
@@ -235,8 +258,12 @@ class PhotogrammetryEngine:
             return False, np.eye(3), np.zeros((3, 1)), float("inf")
 
         r_mat, _ = cv2.Rodrigues(rvec)
-        proj_2d, _ = cv2.projectPoints(pts_3d[inliers.flatten()], rvec, tvec, k_mat, dist)
-        errors = np.linalg.norm(pts_2d[inliers.flatten()] - proj_2d.reshape(-1, 2), axis=1)
+        proj_2d, _ = cv2.projectPoints(
+            pts_3d[inliers.flatten()], rvec, tvec, k_mat, dist
+        )
+        errors = np.linalg.norm(
+            pts_2d[inliers.flatten()] - proj_2d.reshape(-1, 2), axis=1
+        )
         mean_error = float(np.mean(errors))
 
         return True, r_mat, tvec, mean_error
@@ -259,9 +286,22 @@ class PhotogrammetryEngine:
                 diagnostics={"reason": "AT_LEAST_TWO_IMAGES_REQUIRED"},
             )
         k_mat = np.asarray(k_matrix, dtype=np.float64)
-        dist = np.zeros(5, dtype=np.float64) if dist_coeffs is None else np.asarray(dist_coeffs, dtype=np.float64)
-        if not (k_mat.shape == (3, 3) and np.isfinite(k_mat).all() and k_mat[0, 0] > 0 and k_mat[1, 1] > 0):
-            return PhotogrammetryResult(points_3d=np.zeros((0, 3), dtype=np.float32), status="FAILED", diagnostics={"reason": "INVALID_K_MATRIX"})
+        dist = (
+            np.zeros(5, dtype=np.float64)
+            if dist_coeffs is None
+            else np.asarray(dist_coeffs, dtype=np.float64)
+        )
+        if not (
+            k_mat.shape == (3, 3)
+            and np.isfinite(k_mat).all()
+            and k_mat[0, 0] > 0
+            and k_mat[1, 1] > 0
+        ):
+            return PhotogrammetryResult(
+                points_3d=np.zeros((0, 3), dtype=np.float32),
+                status="FAILED",
+                diagnostics={"reason": "INVALID_K_MATRIX"},
+            )
 
         # 1. Extract keypoints & descriptors for all views
         feats = [self.extract_features(img) for img in images_bgr]
@@ -270,24 +310,48 @@ class PhotogrammetryEngine:
         # 2. Find best initial view pair with sufficient Essential matrix inliers
         best_pair: tuple[int, int] | None = None
         best_score = -1
-        best_init: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[Any]] | None = None
+        best_init: (
+            tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[Any]] | None
+        ) = None
         for i in range(n_views):
             for j in range(i + 1, n_views):
                 matches = self.match_features(feats[i][1], feats[j][1])
                 if len(matches) < max(8, min_inliers):
                     continue
-                pts1 = np.array([feats[i][0][m.queryIdx].pt for m in matches], dtype=np.float64)
-                pts2 = np.array([feats[j][0][m.trainIdx].pt for m in matches], dtype=np.float64)
-                u1 = cv2.undistortPoints(pts1.reshape(-1, 1, 2), k_mat, dist, P=k_mat).reshape(-1, 2)
-                u2 = cv2.undistortPoints(pts2.reshape(-1, 1, 2), k_mat, dist, P=k_mat).reshape(-1, 2)
-                e_mat, mask_e = cv2.findEssentialMat(u1, u2, k_mat, method=cv2.RANSAC, prob=0.999, threshold=2.0)
+                pts1 = np.array(
+                    [feats[i][0][m.queryIdx].pt for m in matches], dtype=np.float64
+                )
+                pts2 = np.array(
+                    [feats[j][0][m.trainIdx].pt for m in matches], dtype=np.float64
+                )
+                u1 = cv2.undistortPoints(
+                    pts1.reshape(-1, 1, 2), k_mat, dist, P=k_mat
+                ).reshape(-1, 2)
+                u2 = cv2.undistortPoints(
+                    pts2.reshape(-1, 1, 2), k_mat, dist, P=k_mat
+                ).reshape(-1, 2)
+                e_mat, mask_e = cv2.findEssentialMat(
+                    u1, u2, k_mat, method=cv2.RANSAC, prob=0.999, threshold=2.0
+                )
                 if e_mat is None or mask_e is None:
                     continue
-                n_in, r_rel, t_rel, pose_mask = cv2.recoverPose(e_mat, u1, u2, k_mat, mask=mask_e)
+                n_in, r_rel, t_rel, pose_mask = cv2.recoverPose(
+                    e_mat, u1, u2, k_mat, mask=mask_e
+                )
                 if int(n_in) >= min_inliers and int(n_in) > best_score:
                     best_score = int(n_in)
                     best_pair = (i, j)
-                    best_init = (r_rel, t_rel, u1, u2, [m for k, m in enumerate(matches) if int(pose_mask.ravel()[k]) > 0])
+                    best_init = (
+                        r_rel,
+                        t_rel,
+                        u1,
+                        u2,
+                        [
+                            m
+                            for k, m in enumerate(matches)
+                            if int(pose_mask.ravel()[k]) > 0
+                        ],
+                    )
 
         if best_pair is None or best_init is None:
             return PhotogrammetryResult(
@@ -301,21 +365,34 @@ class PhotogrammetryEngine:
         # Set camera i0 as reference world gauge (R=I, t=0), camera i1 at recovered pose
         cam_poses: dict[int, tuple[np.ndarray, np.ndarray]] = {
             i0: (np.eye(3, dtype=np.float64), np.zeros((3, 1), dtype=np.float64)),
-            i1: (np.asarray(r_rel, dtype=np.float64), np.asarray(t_rel, dtype=np.float64).reshape(3, 1)),
+            i1: (
+                np.asarray(r_rel, dtype=np.float64),
+                np.asarray(t_rel, dtype=np.float64).reshape(3, 1),
+            ),
         }
 
         # Triangulate initial landmarks & track keypoint -> landmark_id map: {(view_idx, kp_idx): pt_id}
         p0 = k_mat @ np.hstack(cam_poses[i0])
         p1 = k_mat @ np.hstack(cam_poses[i1])
-        pts_i0 = np.array([feats[i0][0][m.queryIdx].pt for m in inlier_matches], dtype=np.float64)
-        pts_i1 = np.array([feats[i1][0][m.trainIdx].pt for m in inlier_matches], dtype=np.float64)
-        ui0 = cv2.undistortPoints(pts_i0.reshape(-1, 1, 2), k_mat, dist, P=k_mat).reshape(-1, 2)
-        ui1 = cv2.undistortPoints(pts_i1.reshape(-1, 1, 2), k_mat, dist, P=k_mat).reshape(-1, 2)
+        pts_i0 = np.array(
+            [feats[i0][0][m.queryIdx].pt for m in inlier_matches], dtype=np.float64
+        )
+        pts_i1 = np.array(
+            [feats[i1][0][m.trainIdx].pt for m in inlier_matches], dtype=np.float64
+        )
+        ui0 = cv2.undistortPoints(
+            pts_i0.reshape(-1, 1, 2), k_mat, dist, P=k_mat
+        ).reshape(-1, 2)
+        ui1 = cv2.undistortPoints(
+            pts_i1.reshape(-1, 1, 2), k_mat, dist, P=k_mat
+        ).reshape(-1, 2)
         hom4 = cv2.triangulatePoints(p0, p1, ui0.T, ui1.T)
         valid_h = np.isfinite(hom4[3]) & (np.abs(hom4[3]) > 1e-6)
         landmarks: list[np.ndarray] = []
         kp_to_lm: dict[tuple[int, int], int] = {}
-        observations_ba: list[tuple[int, int, np.ndarray]] = []  # (view_idx, lm_id, uv_px)
+        observations_ba: list[
+            tuple[int, int, np.ndarray]
+        ] = []  # (view_idx, lm_id, uv_px)
 
         for idx_m, m in enumerate(inlier_matches):
             if not valid_h[idx_m]:
@@ -333,7 +410,11 @@ class PhotogrammetryEngine:
             observations_ba.append((i1, lm_id, ui1[idx_m]))
 
         if len(landmarks) < 8:
-            return PhotogrammetryResult(points_3d=np.zeros((0, 3), dtype=np.float32), status="FAILED", diagnostics={"reason": "SFM_INSUFFICIENT_LANDMARKS"})
+            return PhotogrammetryResult(
+                points_3d=np.zeros((0, 3), dtype=np.float32),
+                status="FAILED",
+                diagnostics={"reason": "SFM_INSUFFICIENT_LANDMARKS"},
+            )
 
         # 3. Incremental PnP + triangulation for all remaining views
         unregistered = [v for v in range(n_views) if v not in cam_poses]
@@ -347,8 +428,12 @@ class PhotogrammetryEngine:
                 for m in ms:
                     lm_id = kp_to_lm.get((reg_v, m.queryIdx))
                     if lm_id is not None and lm_id not in seen_lm_for_v:
-                        uv_raw = np.array([feats[v][0][m.trainIdx].pt], dtype=np.float64)
-                        uv_u = cv2.undistortPoints(uv_raw.reshape(-1, 1, 2), k_mat, dist, P=k_mat).reshape(2)
+                        uv_raw = np.array(
+                            [feats[v][0][m.trainIdx].pt], dtype=np.float64
+                        )
+                        uv_u = cv2.undistortPoints(
+                            uv_raw.reshape(-1, 1, 2), k_mat, dist, P=k_mat
+                        ).reshape(2)
                         pts3d_pnp.append(landmarks[lm_id])
                         pts2d_pnp.append(uv_u)
                         kp_indices_v.append(m.trainIdx)
@@ -399,11 +484,14 @@ class PhotogrammetryEngine:
             k_vec = np.divide(rvecs, np.where(theta < 1e-12, 1.0, theta))
             kx, ky, kz = k_vec[:, 0], k_vec[:, 1], k_vec[:, 2]
             zero = np.zeros_like(kx)
-            K = np.stack([
-                np.stack([zero, -kz, ky], axis=1),
-                np.stack([kz, zero, -kx], axis=1),
-                np.stack([-ky, kx, zero], axis=1),
-            ], axis=1)
+            K = np.stack(
+                [
+                    np.stack([zero, -kz, ky], axis=1),
+                    np.stack([kz, zero, -kx], axis=1),
+                    np.stack([-ky, kx, zero], axis=1),
+                ],
+                axis=1,
+            )
             cos_t = np.cos(theta)[:, :, None]
             sin_t = np.sin(theta)[:, :, None]
             eye = np.broadcast_to(np.eye(3, dtype=np.float64), (len(rvecs), 3, 3))
@@ -413,7 +501,9 @@ class PhotogrammetryEngine:
             return R
 
         def _ba_residuals(vec: np.ndarray) -> np.ndarray:
-            cp = vec[: n_free * 6].reshape(n_free, 6) if n_free > 0 else np.zeros((0, 6))
+            cp = (
+                vec[: n_free * 6].reshape(n_free, 6) if n_free > 0 else np.zeros((0, 6))
+            )
             p3 = vec[n_free * 6 :].reshape(n_pts, 3)
             r_all = {i0: r_anchor}
             t_all = {i0: t_anchor}
@@ -437,10 +527,14 @@ class PhotogrammetryEngine:
             return res.ravel()
 
         err_before = float(np.sqrt(np.mean(_ba_residuals(x0) ** 2)))
-        opt = scipy.optimize.least_squares(_ba_residuals, x0, method="trf", loss="huber", f_scale=2.0, max_nfev=60)
-        err_after = float(np.sqrt(np.mean(opt.fun ** 2)))
+        opt = scipy.optimize.least_squares(
+            _ba_residuals, x0, method="trf", loss="huber", f_scale=2.0, max_nfev=60
+        )
+        err_after = float(np.sqrt(np.mean(opt.fun**2)))
 
-        cp_opt = opt.x[: n_free * 6].reshape(n_free, 6) if n_free > 0 else np.zeros((0, 6))
+        cp_opt = (
+            opt.x[: n_free * 6].reshape(n_free, 6) if n_free > 0 else np.zeros((0, 6))
+        )
         pts_opt = opt.x[n_free * 6 :].reshape(n_pts, 3).astype(np.float32)
 
         recovered_cams: list[CameraParameters] = []
@@ -466,7 +560,11 @@ class PhotogrammetryEngine:
 
         return PhotogrammetryResult(
             points_3d=pts_opt,
-            confidence=np.full(len(pts_opt), float(np.clip(1.0 - err_after / 5.0, 0.2, 0.95)), dtype=np.float32),
+            confidence=np.full(
+                len(pts_opt),
+                float(np.clip(1.0 - err_after / 5.0, 0.2, 0.95)),
+                dtype=np.float32,
+            ),
             camera_poses=recovered_cams,
             status="SUCCESS" if err_after < 5.0 else "PARTIAL",
             diagnostics={
@@ -501,7 +599,10 @@ class PhotogrammetryEngine:
             return PhotogrammetryResult(
                 points_3d=np.zeros((0, 3), dtype=np.float32),
                 status="FAILED",
-                diagnostics={"reason": "ZERO_OR_DEGENERATE_BASELINE", "baseline_mm": baseline_mm},
+                diagnostics={
+                    "reason": "ZERO_OR_DEGENERATE_BASELINE",
+                    "baseline_mm": baseline_mm,
+                },
             )
 
         kp1, desc1 = self.extract_features(img1)
@@ -512,7 +613,10 @@ class PhotogrammetryEngine:
             return PhotogrammetryResult(
                 points_3d=np.zeros((0, 3), dtype=np.float32),
                 status="FAILED",
-                diagnostics={"reason": "INSUFFICIENT_CORRESPONDENCES", "matches_found": len(matches)},
+                diagnostics={
+                    "reason": "INSUFFICIENT_CORRESPONDENCES",
+                    "matches_found": len(matches),
+                },
             )
 
         raw_pts1 = np.float64([kp1[m.queryIdx].pt for m in matches])
@@ -598,9 +702,13 @@ class PhotogrammetryEngine:
         raw_pts1 = raw_pts1[valid_w]
 
         # Cheirality & minimum depth check (in mm)
-        c1_cam = (c1.r_mat @ pts3d.T + c1.t_vec.reshape(3, 1))
-        c2_cam = (c2.r_mat @ pts3d.T + c2.t_vec.reshape(3, 1))
-        valid_depth = (c1_cam[2, :] > 10.0) & (c2_cam[2, :] > 10.0) & np.isfinite(pts3d).all(axis=1)
+        c1_cam = c1.r_mat @ pts3d.T + c1.t_vec.reshape(3, 1)
+        c2_cam = c2.r_mat @ pts3d.T + c2.t_vec.reshape(3, 1)
+        valid_depth = (
+            (c1_cam[2, :] > 10.0)
+            & (c2_cam[2, :] > 10.0)
+            & np.isfinite(pts3d).all(axis=1)
+        )
 
         # Parallax angle check
         center1 = c1.camera_center
@@ -622,7 +730,9 @@ class PhotogrammetryEngine:
         err1 = np.linalg.norm(und1 - proj1.reshape(-1, 2), axis=1)
         err2 = np.linalg.norm(und2 - proj2.reshape(-1, 2), axis=1)
         mean_err_pt = 0.5 * (err1 + err2)
-        valid_final = valid_par & (err1 <= max_reprojection_px) & (err2 <= max_reprojection_px)
+        valid_final = (
+            valid_par & (err1 <= max_reprojection_px) & (err2 <= max_reprojection_px)
+        )
 
         pts3d_ok = pts3d[valid_final].astype(np.float32)
         raw1_ok = raw_pts1[valid_final]
@@ -712,25 +822,43 @@ class PhotogrammetryEngine:
                 alpha=0.0,
             )
 
-            map1x, map1y = cv2.initUndistortRectifyMap(c1.k_matrix, c1.dist_coeffs, r1, p1, img_size, cv2.CV_32FC1)
-            map2x, map2y = cv2.initUndistortRectifyMap(c2.k_matrix, c2.dist_coeffs, r2, p2, img_size, cv2.CV_32FC1)
+            map1x, map1y = cv2.initUndistortRectifyMap(
+                c1.k_matrix, c1.dist_coeffs, r1, p1, img_size, cv2.CV_32FC1
+            )
+            map2x, map2y = cv2.initUndistortRectifyMap(
+                c2.k_matrix, c2.dist_coeffs, r2, p2, img_size, cv2.CV_32FC1
+            )
 
             rect1 = cv2.remap(img1, map1x, map1y, cv2.INTER_LINEAR)
             rect2 = cv2.remap(img2, map2x, map2y, cv2.INTER_LINEAR)
 
-            gray1 = cv2.cvtColor(rect1, cv2.COLOR_BGR2GRAY) if rect1.ndim == 3 else rect1
-            gray2 = cv2.cvtColor(rect2, cv2.COLOR_BGR2GRAY) if rect2.ndim == 3 else rect2
+            gray1 = (
+                cv2.cvtColor(rect1, cv2.COLOR_BGR2GRAY) if rect1.ndim == 3 else rect1
+            )
+            gray2 = (
+                cv2.cvtColor(rect2, cv2.COLOR_BGR2GRAY) if rect2.ndim == 3 else rect2
+            )
 
-            rect_mask1 = cv2.remap(mask1, map1x, map1y, cv2.INTER_NEAREST) > 127 if mask1 is not None else None
-            rect_mask2 = cv2.remap(mask2, map2x, map2y, cv2.INTER_NEAREST) > 127 if mask2 is not None else None
+            rect_mask1 = (
+                cv2.remap(mask1, map1x, map1y, cv2.INTER_NEAREST) > 127
+                if mask1 is not None
+                else None
+            )
+            rect_mask2 = (
+                cv2.remap(mask2, map2x, map2y, cv2.INTER_NEAREST) > 127
+                if mask2 is not None
+                else None
+            )
 
-            disp_l, valid_disp_mask, lr_err, yy, xr_clamped = compute_stereo_disparity_with_lr_check(
-                gray1,
-                gray2,
-                num_disparities=num_disparities,
-                block_size=block_size,
-                lr_tolerance=2.0,
-                min_disp=1.0,
+            disp_l, valid_disp_mask, lr_err, yy, xr_clamped = (
+                compute_stereo_disparity_with_lr_check(
+                    gray1,
+                    gray2,
+                    num_disparities=num_disparities,
+                    block_size=block_size,
+                    lr_tolerance=2.0,
+                    min_disp=1.0,
+                )
             )
             if rect_mask1 is not None:
                 valid_disp_mask &= rect_mask1
@@ -738,7 +866,9 @@ class PhotogrammetryEngine:
                 valid_disp_mask &= rect_mask2[yy, xr_clamped]
 
             if not valid_disp_mask.any():
-                return self.triangulate_stereo_views(img1, img2, c1, c2, mask1=mask1, mask2=mask2)
+                return self.triangulate_stereo_views(
+                    img1, img2, c1, c2, mask1=mask1, mask2=mask2
+                )
 
             pts_3d_cam = cv2.reprojectImageTo3D(disp_l, q_mat)
             z_cam = pts_3d_cam[:, :, 2]
@@ -751,7 +881,9 @@ class PhotogrammetryEngine:
 
             valid_cam_pts = pts_3d_cam[valid_mask]
             if len(valid_cam_pts) == 0:
-                return self.triangulate_stereo_views(img1, img2, c1, c2, mask1=mask1, mask2=mask2)
+                return self.triangulate_stereo_views(
+                    img1, img2, c1, c2, mask1=mask1, mask2=mask2
+                )
 
             # Strict ceil cap so point count never exceeds max_points (F-049)
             cap = max(1, int(max_points))
@@ -764,7 +896,9 @@ class PhotogrammetryEngine:
                 sampled_mask_indices = valid_flat
 
             pts_cam1 = (r1.T @ valid_cam_pts.T).T
-            pts_world = (c1.r_mat.T @ (pts_cam1.T - c1.t_vec.reshape(3, 1))).T.astype(np.float32)
+            pts_world = (c1.r_mat.T @ (pts_cam1.T - c1.t_vec.reshape(3, 1))).T.astype(
+                np.float32
+            )
 
             if rect1.ndim == 3:
                 colors = rect1.reshape(-1, 3)[sampled_mask_indices][:, ::-1]
@@ -773,7 +907,9 @@ class PhotogrammetryEngine:
                 colors = np.column_stack([g, g, g])
 
             # Per-point confidence from LR consistency & disparity SNR
-            grad_x = np.abs(cv2.Sobel(gray1, cv2.CV_32F, 1, 0, ksize=3)).ravel()[sampled_mask_indices]
+            grad_x = np.abs(cv2.Sobel(gray1, cv2.CV_32F, 1, 0, ksize=3)).ravel()[
+                sampled_mask_indices
+            ]
             lr_sampled = lr_err.ravel()[sampled_mask_indices]
             tex_conf = np.clip(grad_x / 40.0, 0.15, 1.0)
             lr_conf = np.clip(1.0 - lr_sampled / 2.5, 0.1, 1.0)
@@ -793,10 +929,16 @@ class PhotogrammetryEngine:
                 },
             )
         except Exception as e:
-            logger.warning("Dense stereoscopy failed (%s), trying sparse triangulation", e)
-            return self.triangulate_stereo_views(img1, img2, c1, c2, mask1=mask1, mask2=mask2)
+            logger.warning(
+                "Dense stereoscopy failed (%s), trying sparse triangulation", e
+            )
+            return self.triangulate_stereo_views(
+                img1, img2, c1, c2, mask1=mask1, mask2=mask2
+            )
 
-    def extract_foreground_mask(self, image_bgr: np.ndarray, rect: tuple[int, int, int, int] | None = None) -> np.ndarray:
+    def extract_foreground_mask(
+        self, image_bgr: np.ndarray, rect: tuple[int, int, int, int] | None = None
+    ) -> np.ndarray:
         """Segment foreground object mask using GrabCut and contour analysis (A-10)."""
         cv2 = _require_cv2()
         h, w = image_bgr.shape[:2]
@@ -805,7 +947,12 @@ class PhotogrammetryEngine:
         if rect is None:
             margin_x = max(1, int(w * 0.05))
             margin_y = max(1, int(h * 0.05))
-            rect = (margin_x, margin_y, max(2, w - 2 * margin_x), max(2, h - 2 * margin_y))
+            rect = (
+                margin_x,
+                margin_y,
+                max(2, w - 2 * margin_x),
+                max(2, h - 2 * margin_y),
+            )
 
         bgd_model = np.zeros((1, 65), dtype=np.float64)
         fgd_model = np.zeros((1, 65), dtype=np.float64)
@@ -815,11 +962,21 @@ class PhotogrammetryEngine:
                 img_use = cv2.cvtColor(image_bgr, cv2.COLOR_GRAY2BGR)
             else:
                 img_use = image_bgr
-            cv2.grabCut(img_use, mask, rect, bgd_model, fgd_model, 3, cv2.GC_INIT_WITH_RECT)
-            binary_mask = np.where((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
+            cv2.grabCut(
+                img_use, mask, rect, bgd_model, fgd_model, 3, cv2.GC_INIT_WITH_RECT
+            )
+            binary_mask = np.where(
+                (mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD), 255, 0
+            ).astype(np.uint8)
         except Exception:
-            gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY) if image_bgr.ndim == 3 else image_bgr
-            _, binary_mask = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+            gray = (
+                cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+                if image_bgr.ndim == 3
+                else image_bgr
+            )
+            _, binary_mask = cv2.threshold(
+                gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU
+            )
 
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
         binary_mask = cv2.morphologyEx(binary_mask, cv2.MORPH_OPEN, kernel)
@@ -873,15 +1030,23 @@ class PhotogrammetryEngine:
                 continue
 
             rvec, _ = cv2.Rodrigues(cam.r_mat)
-            proj, _ = cv2.projectPoints(grid_pts.astype(np.float64), rvec, cam.t_vec, cam.k_matrix, cam.dist_coeffs)
+            proj, _ = cv2.projectPoints(
+                grid_pts.astype(np.float64),
+                rvec,
+                cam.t_vec,
+                cam.k_matrix,
+                cam.dist_coeffs,
+            )
             proj_2d = proj.reshape(-1, 2)
 
             h, w = mask.shape[:2]
             in_view = (
                 in_front
                 & np.isfinite(proj_2d).all(axis=1)
-                & (proj_2d[:, 0] >= 0) & (proj_2d[:, 0] < w - 0.5)
-                & (proj_2d[:, 1] >= 0) & (proj_2d[:, 1] < h - 0.5)
+                & (proj_2d[:, 0] >= 0)
+                & (proj_2d[:, 0] < w - 0.5)
+                & (proj_2d[:, 1] >= 0)
+                & (proj_2d[:, 1] < h - 0.5)
             )
             if not in_view.any():
                 continue
@@ -924,7 +1089,11 @@ class PhotogrammetryEngine:
         rvec, _ = cv2.Rodrigues(cam_mm.r_mat)
         pts_world_valid = sparse_points_3d[valid_z]
         proj, _ = cv2.projectPoints(
-            pts_world_valid.astype(np.float64), rvec, cam_mm.t_vec, cam_mm.k_matrix, cam_mm.dist_coeffs
+            pts_world_valid.astype(np.float64),
+            rvec,
+            cam_mm.t_vec,
+            cam_mm.k_matrix,
+            cam_mm.dist_coeffs,
         )
         uv = np.round(proj.reshape(-1, 2)).astype(np.int32)
         u, v = uv[:, 0], uv[:, 1]
@@ -941,13 +1110,17 @@ class PhotogrammetryEngine:
         if not anchor_mask.any():
             return depth_map, confidence_map
 
-        gray = cv2.cvtColor(image_rgb, cv2.COLOR_BGR2GRAY) if image_rgb.ndim == 3 else image_rgb
+        gray = (
+            cv2.cvtColor(image_rgb, cv2.COLOR_BGR2GRAY)
+            if image_rgb.ndim == 3
+            else image_rgb
+        )
         gray_f = gray.astype(np.float32)
 
         # True RGB-guided joint bilateral inpainting within local window
         radius = 6
-        sigma_s2 = 2.0 * (4.0 ** 2)
-        sigma_i2 = 2.0 * (12.0 ** 2)
+        sigma_s2 = 2.0 * (4.0**2)
+        sigma_i2 = 2.0 * (12.0**2)
         num = np.zeros((h, w), dtype=np.float32)
         den = np.zeros((h, w), dtype=np.float32)
 
@@ -975,15 +1148,23 @@ class PhotogrammetryEngine:
                 num += w_total * shifted_d
                 den += w_total
 
-        completed_depth = np.where(den > 1e-6, num / np.maximum(den, 1e-6), 0.0).astype(np.float32)
+        completed_depth = np.where(den > 1e-6, num / np.maximum(den, 1e-6), 0.0).astype(
+            np.float32
+        )
         # Strictly restore exact measured anchor depths (F-051 anchor invariance!)
         completed_depth[anchor_mask] = depth_map[anchor_mask]
 
         # Confidence strictly 0 wherever completed depth is missing/invalid
-        dist_transform = cv2.distanceTransform((~anchor_mask).astype(np.uint8), cv2.DIST_L2, 5)
+        dist_transform = cv2.distanceTransform(
+            (~anchor_mask).astype(np.uint8), cv2.DIST_L2, 5
+        )
         max_valid_dist = float(radius * 2)
-        raw_conf = np.clip(1.0 - (dist_transform / max_valid_dist), 0.0, 1.0).astype(np.float32)
-        confidence_map = np.where(completed_depth > 0.0, raw_conf, 0.0).astype(np.float32)
+        raw_conf = np.clip(1.0 - (dist_transform / max_valid_dist), 0.0, 1.0).astype(
+            np.float32
+        )
+        confidence_map = np.where(completed_depth > 0.0, raw_conf, 0.0).astype(
+            np.float32
+        )
         confidence_map[anchor_mask] = 1.0
 
         return completed_depth, confidence_map

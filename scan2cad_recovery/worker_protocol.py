@@ -3,6 +3,7 @@
 Provides manifest validation, JSONL streaming events (STARTED, PROGRESS,
 HEARTBEAT, SUCCEEDED, FAILED, CANCELLED), execution limits, and cancellation.
 """
+
 from __future__ import annotations
 import json, os, subprocess, sys, time, signal, threading, queue, ctypes
 from collections import deque
@@ -39,10 +40,14 @@ class WorkerCapabilityProfile:
     affinity_enforced: bool = False
     hard_memory_limit: bool = False
     job_tree_guard: bool = False
-    cpu_thread_limit_mode: Literal["HARD_ENFORCED", "SOFT_HINT_ONLY", "UNSUPPORTED"] = "SOFT_HINT_ONLY"
+    cpu_thread_limit_mode: Literal["HARD_ENFORCED", "SOFT_HINT_ONLY", "UNSUPPORTED"] = (
+        "SOFT_HINT_ONLY"
+    )
 
 
-def worker_capability_profile(platform_name: str | None = None) -> WorkerCapabilityProfile:
+def worker_capability_profile(
+    platform_name: str | None = None,
+) -> WorkerCapabilityProfile:
     """Report guarantees provided by the worker runner on this platform (§29, S2C-310)."""
     platform_name = platform_name or sys.platform
     if platform_name == "win32":
@@ -100,7 +105,9 @@ def _job_resource_policy(job_class: JobClass) -> JobResourcePolicy:
     if job_class is JobClass.CPU:
         return JobResourcePolicy(120, 4096, _default_cpu_threads(), False, 2)
     if job_class is JobClass.GPU:
-        return JobResourcePolicy(120, 4096, min(2, max(1, os.cpu_count() or 1)), True, 1)
+        return JobResourcePolicy(
+            120, 4096, min(2, max(1, os.cpu_count() or 1)), True, 1
+        )
     raise ValueError("JOB_CLASS_INVALID")
 
 
@@ -129,7 +136,9 @@ class _JobClassAdmission:
                 return cls(handle)
             except OSError:
                 handle.close()
-        raise JobExecutionError("JOB_RESOURCE_CLASS_CONCURRENCY_EXCEEDED", exit_code=125)
+        raise JobExecutionError(
+            "JOB_RESOURCE_CLASS_CONCURRENCY_EXCEEDED", exit_code=125
+        )
 
     def release(self) -> None:
         if self._released:
@@ -157,9 +166,14 @@ class JobLimits:
         self.validate()
 
     def validate(self) -> None:
-        if type(self.timeout_seconds) is not int or not 1 <= self.timeout_seconds <= threading.TIMEOUT_MAX:
+        if (
+            type(self.timeout_seconds) is not int
+            or not 1 <= self.timeout_seconds <= threading.TIMEOUT_MAX
+        ):
             raise ValueError("JOB_TIMEOUT_LIMIT_INVALID")
-        if type(self.memory_budget_mb) is not int or not 0 <= self.memory_budget_mb <= sys.maxsize // (1024 * 1024):
+        if type(
+            self.memory_budget_mb
+        ) is not int or not 0 <= self.memory_budget_mb <= sys.maxsize // (1024 * 1024):
             raise ValueError("JOB_MEMORY_LIMIT_INVALID")
         cpu_limit = max(1, os.cpu_count() or 1)
         if type(self.cpu_threads) is not int or not 1 <= self.cpu_threads <= cpu_limit:
@@ -242,7 +256,9 @@ class JobManifest:
             output_directory=data.get("output_directory", ""),
             job_class=data.get(
                 "job_class",
-                JobClass.SAFE.value if lim_data.get("memory_budget_mb", 4096) == 0 else JobClass.CPU.value,
+                JobClass.SAFE.value
+                if lim_data.get("memory_budget_mb", 4096) == 0
+                else JobClass.CPU.value,
             ),
         )
         manifest.validate_resource_policy()
@@ -319,7 +335,13 @@ def _resume_suspended_process(process: subprocess.Popen) -> None:
 class ActiveJob:
     """Manages execution and cancellation of a bounded worker subprocess."""
 
-    def __init__(self, manifest: JobManifest, cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None):
+    def __init__(
+        self,
+        manifest: JobManifest,
+        cmd: list[str],
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ):
         self.manifest = manifest
         self.cmd = cmd
         self.cwd = cwd or Path.cwd()
@@ -347,7 +369,7 @@ class ActiveJob:
         with self._event_lock:
             self.events.append(event)
             if len(self.events) > self._max_event_history:
-                del self.events[:len(self.events) - self._max_event_history]
+                del self.events[: len(self.events) - self._max_event_history]
         if not enqueue:
             return
         try:
@@ -368,7 +390,7 @@ class ActiveJob:
             if truncated and not line.endswith("\n"):
                 while line and not line.endswith("\n"):
                     line = stream.readline(self._max_line_chars + 1)
-            bounded = line[:self._max_line_chars].strip()
+            bounded = line[: self._max_line_chars].strip()
             if not bounded:
                 continue
             try:
@@ -378,10 +400,14 @@ class ActiveJob:
                     continue
             except json.JSONDecodeError:
                 pass
-            self._record_event({
-                "type": "WORKER_LOG", "stream": "stdout",
-                "message": bounded[:4096], "truncated": truncated,
-            })
+            self._record_event(
+                {
+                    "type": "WORKER_LOG",
+                    "stream": "stdout",
+                    "message": bounded[:4096],
+                    "truncated": truncated,
+                }
+            )
 
     def _read_stderr(self) -> None:
         stream = self.process.stderr if self.process else None
@@ -394,11 +420,13 @@ class ActiveJob:
             if len(line) > self._max_line_chars and not line.endswith("\n"):
                 while line and not line.endswith("\n"):
                     line = stream.readline(self._max_line_chars + 1)
-                line = line[:self._max_line_chars] + " [line truncated]"
+                line = line[: self._max_line_chars] + " [line truncated]"
             with self._stderr_lock:
                 self._stderr_chunks.append(line)
                 self._stderr_chars += len(line)
-                while self._stderr_chars > self._max_stderr_chars and self._stderr_chunks:
+                while (
+                    self._stderr_chars > self._max_stderr_chars and self._stderr_chunks
+                ):
                     excess = self._stderr_chars - self._max_stderr_chars
                     first = self._stderr_chunks[0]
                     if len(first) <= excess:
@@ -414,8 +442,16 @@ class ActiveJob:
 
     def _start_readers(self) -> None:
         self._reader_threads = [
-            threading.Thread(target=self._read_stdout, name=f"{self.manifest.job_id}-stdout", daemon=True),
-            threading.Thread(target=self._read_stderr, name=f"{self.manifest.job_id}-stderr", daemon=True),
+            threading.Thread(
+                target=self._read_stdout,
+                name=f"{self.manifest.job_id}-stdout",
+                daemon=True,
+            ),
+            threading.Thread(
+                target=self._read_stderr,
+                name=f"{self.manifest.job_id}-stderr",
+                daemon=True,
+            ),
         ]
         for thread in self._reader_threads:
             thread.start()
@@ -479,13 +515,18 @@ class ActiveJob:
         """Start subprocess without blocking."""
         self.manifest.validate_resource_policy()
         capabilities = worker_capability_profile()
-        if not capabilities.process_tree_isolated or not (capabilities.cpu_thread_limit_enforced or capabilities.library_thread_hint):
+        if not capabilities.process_tree_isolated or not (
+            capabilities.cpu_thread_limit_enforced or capabilities.library_thread_hint
+        ):
             raise JobExecutionError(
                 "JOB_PROCESS_TREE_GUARD_UNAVAILABLE",
                 exit_code=125,
                 logs=f"{capabilities.name} lacks required worker isolation",
             )
-        if self.manifest.limits.memory_budget_mb > 0 and not capabilities.memory_limit_enforced:
+        if (
+            self.manifest.limits.memory_budget_mb > 0
+            and not capabilities.memory_limit_enforced
+        ):
             raise JobExecutionError(
                 "UNSUPPORTED_PLATFORM_GUARD: JOB_MEMORY_GUARD_UNAVAILABLE",
                 exit_code=125,
@@ -493,20 +534,35 @@ class ActiveJob:
             )
         self._admission_lease = _JobClassAdmission.acquire(self.manifest.job_class)
         safe_env = {
-            k: v for k, v in os.environ.items()
-            if k.lower() in ("path", "systemroot", "windir", "tmp", "temp", "home", "userprofile", "pythonpath")
+            k: v
+            for k, v in os.environ.items()
+            if k.lower()
+            in (
+                "path",
+                "systemroot",
+                "windir",
+                "tmp",
+                "temp",
+                "home",
+                "userprofile",
+                "pythonpath",
+            )
         }
         safe_env.update(self.env)
         popen_options = {}
         if os.name != "nt":
             popen_options["start_new_session"] = True
         else:
-            popen_options["creationflags"] = (
-                getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                | getattr(subprocess, "CREATE_SUSPENDED", 0x00000004)
-            )
+            popen_options["creationflags"] = getattr(
+                subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+            ) | getattr(subprocess, "CREATE_SUSPENDED", 0x00000004)
         thread_count = str(max(1, int(self.manifest.limits.cpu_threads)))
-        for key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        for key in (
+            "OMP_NUM_THREADS",
+            "MKL_NUM_THREADS",
+            "OPENBLAS_NUM_THREADS",
+            "NUMEXPR_NUM_THREADS",
+        ):
             safe_env[key] = thread_count
         try:
             self.process = subprocess.Popen(
@@ -529,6 +585,7 @@ class ActiveJob:
             memory_budget_mb = int(getattr(self.manifest.limits, "memory_budget_mb", 0))
             try:
                 from scan2cad_recovery.job_objects import JobObjectGuard
+
                 guard = JobObjectGuard(memory_budget_mb=memory_budget_mb)
                 assigned = bool(guard.assign_process(self.process))
             except Exception as exc:
@@ -545,7 +602,9 @@ class ActiveJob:
                     if memory_budget_mb > 0
                     else "JOB_PROCESS_TREE_GUARD_UNAVAILABLE"
                 )
-                raise JobExecutionError(error_kind, exit_code=125, logs=self.error_message)
+                raise JobExecutionError(
+                    error_kind, exit_code=125, logs=self.error_message
+                )
             self.job_guard = guard
             try:
                 _resume_suspended_process(self.process)
@@ -556,9 +615,18 @@ class ActiveJob:
                 self._terminate_tree(force=True)
                 self.process = None
                 self._release_admission()
-                raise JobExecutionError("JOB_WORKER_RESUME_FAILED", exit_code=125, logs=self.error_message) from exc
+                raise JobExecutionError(
+                    "JOB_WORKER_RESUME_FAILED", exit_code=125, logs=self.error_message
+                ) from exc
         self.status = "RUNNING"
-        self._record_event({"type": "STARTED", "job_id": self.manifest.job_id, "timestamp": time.time()}, enqueue=False)
+        self._record_event(
+            {
+                "type": "STARTED",
+                "job_id": self.manifest.job_id,
+                "timestamp": time.time(),
+            },
+            enqueue=False,
+        )
         self._start_readers()
 
     def poll_events(self) -> list[dict]:
@@ -585,13 +653,24 @@ class ActiveJob:
         self._close_guard()
         self._join_readers()
         self._release_admission()
-        self._record_event({"type": "CANCELLED", "job_id": self.manifest.job_id, "timestamp": time.time()}, enqueue=False)
+        self._record_event(
+            {
+                "type": "CANCELLED",
+                "job_id": self.manifest.job_id,
+                "timestamp": time.time(),
+            },
+            enqueue=False,
+        )
 
     def wait(self, timeout: float | None = None) -> int:
         """Wait for completion with timeout."""
         if not self.process:
             raise RuntimeError("JOB_NOT_STARTED")
-        to = timeout if timeout is not None else float(self.manifest.limits.timeout_seconds)
+        to = (
+            timeout
+            if timeout is not None
+            else float(self.manifest.limits.timeout_seconds)
+        )
         try:
             try:
                 self.process.wait(timeout=to)
@@ -600,7 +679,9 @@ class ActiveJob:
                 self._terminate_tree(force=True)
                 self.status = "FAILED_TERMINAL"
                 self.error_message = f"JOB_TIMEOUT_EXCEEDED ({to}s)"
-                raise JobExecutionError(self.error_message, exit_code=124, logs=self._stderr_text())
+                raise JobExecutionError(
+                    self.error_message, exit_code=124, logs=self._stderr_text()
+                )
 
             if self._cancelled:
                 self.status = "CANCELLED"
@@ -609,12 +690,24 @@ class ActiveJob:
             if self.exit_code != 0:
                 self.status = "FAILED_TERMINAL"
                 stderr_data = self._stderr_text()
-                self.error_message = f"Process exited with {self.exit_code}: {stderr_data[-300:]}"
-                raise JobExecutionError(self.error_message, exit_code=self.exit_code, logs=stderr_data)
+                self.error_message = (
+                    f"Process exited with {self.exit_code}: {stderr_data[-300:]}"
+                )
+                raise JobExecutionError(
+                    self.error_message, exit_code=self.exit_code, logs=stderr_data
+                )
 
             stats = self.job_guard.query_stats() if self.job_guard else {}
             self.status = "COMPLETED"
-            self._record_event({"type": "COMPLETED", "job_id": self.manifest.job_id, "memory_stats": stats, "timestamp": time.time()}, enqueue=False)
+            self._record_event(
+                {
+                    "type": "COMPLETED",
+                    "job_id": self.manifest.job_id,
+                    "memory_stats": stats,
+                    "timestamp": time.time(),
+                },
+                enqueue=False,
+            )
             return self.exit_code
         finally:
             # The worker owns its descendants; do not leave helpers behind after

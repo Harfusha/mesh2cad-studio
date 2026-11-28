@@ -4,6 +4,7 @@ Extracts CAD-grade feature lines, crease edges (dihedral angle thresholding),
 and boundary contours from 3D surface meshes for parametric sketch reconstruction
 and high-contrast wireframe visualization in VR and CAD viewports.
 """
+
 from __future__ import annotations
 
 import math
@@ -45,7 +46,7 @@ class FeatureEdgeExtractor:
         face_normals = np.cross(v1 - v0, v2 - v0)
         norm_lens = np.linalg.norm(face_normals, axis=1, keepdims=True)
         # Avoid division by zero on degenerate faces
-        valid_faces = (norm_lens.ravel() > 1e-12)
+        valid_faces = norm_lens.ravel() > 1e-12
         norm_lens[~valid_faces] = 1.0
         face_normals /= norm_lens
 
@@ -164,7 +165,11 @@ class FeatureEdgeExtractor:
 
                 curr = neighbor
                 while len(chain) < max_chain_len:
-                    next_nodes = [n for n in adj[curr] if (min(curr, n), max(curr, n)) not in visited_edges]
+                    next_nodes = [
+                        n
+                        for n in adj[curr]
+                        if (min(curr, n), max(curr, n)) not in visited_edges
+                    ]
                     if not next_nodes:
                         break
                     nxt = next_nodes[0]
@@ -177,7 +182,9 @@ class FeatureEdgeExtractor:
                 if len(chain) >= 2:
                     poly_coords = vertices[chain].round(4).tolist()
                     if simplify and len(poly_coords) > 2:
-                        poly_coords = self.simplify_polyline(poly_coords, tol=simplify_tol)
+                        poly_coords = self.simplify_polyline(
+                            poly_coords, tol=simplify_tol
+                        )
                     polylines.append(poly_coords)
 
         return polylines

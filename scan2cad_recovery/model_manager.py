@@ -3,6 +3,7 @@
 Supports model registration, offline GGUF/llama.cpp and Ollama verification,
 mechanical intent interpretation, hypothesis generation, and CAD IR synthesis.
 """
+
 from __future__ import annotations
 import atexit, base64, hashlib, json, math, os, re, shutil, subprocess, time, urllib.request, urllib.error
 from datetime import datetime, timezone
@@ -17,22 +18,26 @@ from .network_policy import safe_local_urlopen
 @dataclass
 class ModelEntry:
     model_id: str
-    runtime: Literal['llama.cpp', 'ollama', 'local-ai', 'rule-fallback']
+    runtime: Literal["llama.cpp", "ollama", "local-ai", "rule-fallback"]
     model_path: str = ""
     sha256: str = ""
     context_size: int = 8192
-    capabilities: list[str] = field(default_factory=lambda: ["TEXT", "STRUCTURED_OUTPUT"])
+    capabilities: list[str] = field(
+        default_factory=lambda: ["TEXT", "STRUCTURED_OUTPUT"]
+    )
     verified: bool = False
     vram_mb: int = 0
 
 
 @dataclass
 class ModelEndpointRef:
-    provider: Literal['llama.cpp', 'ollama', 'local-ai', 'rule-fallback']
+    provider: Literal["llama.cpp", "ollama", "local-ai", "rule-fallback"]
     endpoint: str
     model_id: str
     model_digest: str | None = None
-    capabilities: list[str] = field(default_factory=lambda: ["TEXT", "STRUCTURED_OUTPUT"])
+    capabilities: list[str] = field(
+        default_factory=lambda: ["TEXT", "STRUCTURED_OUTPUT"]
+    )
     health_status: str = "UNKNOWN"
     identity_verified_at: str | None = None
     context_size: int = 8192
@@ -40,7 +45,9 @@ class ModelEndpointRef:
 
 
 def _identity_matches_requested_model(
-    requested_id: str, entry: "ModelEntry | None", identity: dict[str, Any],
+    requested_id: str,
+    entry: "ModelEntry | None",
+    identity: dict[str, Any],
 ) -> bool:
     """Accept only verified exact registered names or exact GGUF filenames.
 
@@ -63,6 +70,7 @@ def _identity_matches_requested_model(
 @dataclass
 class VramBudget:
     """NVIDIA CUDA VRAM Allocation and Hardware Budget (§32.3)."""
+
     total_vram_mb: int = 0
     gui_reserve_mb: int = 0
     usable_budget_mb: int = 0
@@ -75,25 +83,38 @@ class VramBudget:
         """Query real GPU VRAM via nvidia-smi with safe fallback (§32.3)."""
         try:
             res = subprocess.run(
-                ["nvidia-smi", "--query-gpu=memory.total,memory.used,name", "--format=csv,noheader,nounits"],
+                [
+                    "nvidia-smi",
+                    "--query-gpu=memory.total,memory.used,name",
+                    "--format=csv,noheader,nounits",
+                ],
                 capture_output=True,
                 text=True,
                 timeout=2.0,
-                check=False
+                check=False,
             )
             if res.returncode == 0 and res.stdout.strip():
-                parts = [p.strip() for p in res.stdout.strip().split("\n")[0].split(",")]
+                parts = [
+                    p.strip() for p in res.stdout.strip().split("\n")[0].split(",")
+                ]
                 if len(parts) >= 2:
                     total = int(parts[0])
                     used = int(parts[1])
                     name = parts[2] if len(parts) > 2 else "UNKNOWN"
                     reserve = 2560
                     usable = max(0, total - reserve)
-                    return cls(total_vram_mb=total, gui_reserve_mb=reserve, usable_budget_mb=usable, current_used_mb=used, device_name=name)
+                    return cls(
+                        total_vram_mb=total,
+                        gui_reserve_mb=reserve,
+                        usable_budget_mb=usable,
+                        current_used_mb=used,
+                        device_name=name,
+                    )
         except Exception:
             pass
         try:
             import torch
+
             if cuda_is_usable(torch):
                 index = torch.cuda.current_device()
                 props = torch.cuda.get_device_properties(index)
@@ -117,7 +138,12 @@ class VramBudget:
         if required_vram_mb < 0:
             return False
         if self.total_vram_mb > 0:
-            available = self.total_vram_mb - self.current_used_mb - self.gui_reserve_mb - self.reserved_worker_mb
+            available = (
+                self.total_vram_mb
+                - self.current_used_mb
+                - self.gui_reserve_mb
+                - self.reserved_worker_mb
+            )
         else:
             available = self.usable_budget_mb - self.reserved_worker_mb
         return required_vram_mb <= max(0, min(self.usable_budget_mb, available))
@@ -129,12 +155,16 @@ class LlamaServerLifecycle:
     MAX_LOG_BYTES = 1_048_576
     LOG_BACKUPS = 2
 
-    def __init__(self, root: Path | None = None, port: int = 8080, host: str = "127.0.0.1"):
+    def __init__(
+        self, root: Path | None = None, port: int = 8080, host: str = "127.0.0.1"
+    ):
         self.root = root or Path.cwd()
         self.port = port
         self.host = host
         self.process: subprocess.Popen | None = None
-        log_dir = Path(os.environ.get("SCAN2CAD_LLAMA_LOG_DIR") or (self.root / "state" / "logs"))
+        log_dir = Path(
+            os.environ.get("SCAN2CAD_LLAMA_LOG_DIR") or (self.root / "state" / "logs")
+        )
         self.log_path = log_dir / "llama-server.log"
         self._log_lock = threading.Lock()
         self._output_thread: threading.Thread | None = None
@@ -157,15 +187,23 @@ class LlamaServerLifecycle:
                         self.log_path.parent.mkdir(parents=True, exist_ok=True)
                         if self.log_path.is_symlink():
                             continue
-                        if self.log_path.exists() and self.log_path.stat().st_size + len(chunk) > self.MAX_LOG_BYTES:
-                            oldest = self.log_path.with_suffix(self.log_path.suffix + ".2")
-                            previous = self.log_path.with_suffix(self.log_path.suffix + ".1")
+                        if (
+                            self.log_path.exists()
+                            and self.log_path.stat().st_size + len(chunk)
+                            > self.MAX_LOG_BYTES
+                        ):
+                            oldest = self.log_path.with_suffix(
+                                self.log_path.suffix + ".2"
+                            )
+                            previous = self.log_path.with_suffix(
+                                self.log_path.suffix + ".1"
+                            )
                             oldest.unlink(missing_ok=True)
                             if previous.exists():
                                 previous.replace(oldest)
                             self.log_path.replace(previous)
                         if len(chunk) > self.MAX_LOG_BYTES:
-                            chunk = chunk[-self.MAX_LOG_BYTES:]
+                            chunk = chunk[-self.MAX_LOG_BYTES :]
                         with self.log_path.open("ab") as log:
                             log.write(chunk)
                     except OSError:
@@ -175,14 +213,23 @@ class LlamaServerLifecycle:
             pass
 
     def _find_server_binary(self) -> Path | None:
-        hub_home = Path(os.environ.get("LOCAL_AI_HUB_HOME") or (Path.home() / ".local-ai-hub"))
-        local_app_data = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        hub_home = Path(
+            os.environ.get("LOCAL_AI_HUB_HOME") or (Path.home() / ".local-ai-hub")
+        )
+        local_app_data = Path(
+            os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")
+        )
         runtime_dir = hub_home / "state" / "runtime"
         candidates = [
             self.root / "bin" / "llama-server" / "llama-server.exe",
             Path(shutil.which("llama-server") or ""),
             *sorted(runtime_dir.glob("llama.cpp-*/bin/llama-server.exe"), reverse=True),
-            local_app_data / "Programs" / "Ollama" / "lib" / "ollama" / "llama-server.exe",
+            local_app_data
+            / "Programs"
+            / "Ollama"
+            / "lib"
+            / "ollama"
+            / "llama-server.exe",
         ]
         for c in candidates:
             if c and c.is_file():
@@ -190,14 +237,20 @@ class LlamaServerLifecycle:
         return None
 
     def _find_default_model(self) -> Path | None:
-        hub_home = Path(os.environ.get("LOCAL_AI_HUB_HOME") or (Path.home() / ".local-ai-hub"))
-        ollama_models = Path(os.environ.get("OLLAMA_MODELS") or (Path.home() / ".ollama" / "models"))
+        hub_home = Path(
+            os.environ.get("LOCAL_AI_HUB_HOME") or (Path.home() / ".local-ai-hub")
+        )
+        ollama_models = Path(
+            os.environ.get("OLLAMA_MODELS") or (Path.home() / ".ollama" / "models")
+        )
         repo_root = Path(__file__).resolve().parent.parent
         candidates = [
             self.root / "models" / "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
             self.root / "models" / "planner-q4_k_m.gguf",
             hub_home / "state" / "models" / "llama.cpp" / "nvfp4.gguf",
-            ollama_models / "blobs" / "sha256-60e05f2100071479f596b964f89f510f057ce397ea22f2833a0cfe029bfc2463",
+            ollama_models
+            / "blobs"
+            / "sha256-60e05f2100071479f596b964f89f510f057ce397ea22f2833a0cfe029bfc2463",
             repo_root / "models" / "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
             repo_root / "models" / "planner-q4_k_m.gguf",
         ]
@@ -209,10 +262,17 @@ class LlamaServerLifecycle:
     def probe_health(self, timeout: float = 1.0) -> dict[str, Any]:
         """Check status of running llama-server on http://{host}:{port}/health."""
         try:
-            req = urllib.request.Request(f"http://{self.host}:{self.port}/health", headers={"User-Agent": "Scan2Cad-Studio"})
+            req = urllib.request.Request(
+                f"http://{self.host}:{self.port}/health",
+                headers={"User-Agent": "Scan2Cad-Studio"},
+            )
             with safe_local_urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode())
-                return {"online": True, "status": data.get("status", "ok"), "data": data}
+                return {
+                    "online": True,
+                    "status": data.get("status", "ok"),
+                    "data": data,
+                }
         except urllib.error.HTTPError as e:
             if e.code == 503:
                 # 503 means server process is up but still loading model
@@ -225,11 +285,19 @@ class LlamaServerLifecycle:
         """Query runtime model identity from /props or /v1/models (§32.1, S2C-308)."""
         health = self.probe_health(timeout=timeout)
         if not health.get("online") or health.get("status") != "ok":
-            return {"online": False, "verified": False, "model_id": None, "error": health.get("error", "OFFLINE")}
+            return {
+                "online": False,
+                "verified": False,
+                "model_id": None,
+                "error": health.get("error", "OFFLINE"),
+            }
         model_id = None
         model_path = None
         try:
-            req = urllib.request.Request(f"http://{self.host}:{self.port}/v1/models", headers={"User-Agent": "Scan2Cad-Studio"})
+            req = urllib.request.Request(
+                f"http://{self.host}:{self.port}/v1/models",
+                headers={"User-Agent": "Scan2Cad-Studio"},
+            )
             with safe_local_urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode())
                 models = data.get("data", [])
@@ -239,10 +307,15 @@ class LlamaServerLifecycle:
             pass
         if not model_id:
             try:
-                req = urllib.request.Request(f"http://{self.host}:{self.port}/props", headers={"User-Agent": "Scan2Cad-Studio"})
+                req = urllib.request.Request(
+                    f"http://{self.host}:{self.port}/props",
+                    headers={"User-Agent": "Scan2Cad-Studio"},
+                )
                 with safe_local_urlopen(req, timeout=timeout) as resp:
                     data = json.loads(resp.read().decode())
-                    model_path = data.get("model_path") or data.get("default_generation_settings", {}).get("model")
+                    model_path = data.get("model_path") or data.get(
+                        "default_generation_settings", {}
+                    ).get("model")
                     if model_path:
                         model_id = Path(model_path).stem
             except Exception:
@@ -277,8 +350,14 @@ class LlamaServerLifecycle:
             return False
         health = self.probe_health(timeout=1.0)
         if health.get("online") and health.get("status") == "ok":
-            self.owns_process = bool(self.process is not None and self.process.poll() is None)
-            self.last_start_status = "OWN_PROCESS_HEALTHY" if self.owns_process else "REMOTE_HEALTHY_NOT_OWNED"
+            self.owns_process = bool(
+                self.process is not None and self.process.poll() is None
+            )
+            self.last_start_status = (
+                "OWN_PROCESS_HEALTHY"
+                if self.owns_process
+                else "REMOTE_HEALTHY_NOT_OWNED"
+            )
             self.last_start_error = None
             return True
         if self.process is not None and self.process.poll() is None:
@@ -298,13 +377,20 @@ class LlamaServerLifecycle:
 
         cmd = [
             str(self.server_bin),
-            "-m", str(self.model_path),
-            "--host", self.host,
-            "--port", str(self.port),
-            "-ngl", str(ngl),
-            "-c", str(ctx_size),
-            "--cache-type-k", cache_type_k,
-            "--cache-type-v", cache_type_v,
+            "-m",
+            str(self.model_path),
+            "--host",
+            self.host,
+            "--port",
+            str(self.port),
+            "-ngl",
+            str(ngl),
+            "-c",
+            str(ctx_size),
+            "--cache-type-k",
+            cache_type_k,
+            "--cache-type-v",
+            cache_type_v,
         ]
         if flash_attn:
             cmd.append("--flash-attn")
@@ -404,32 +490,46 @@ class LlamaServerLifecycle:
         self.process = None
         self._output_thread = None
         self.owns_process = False
-        if self.last_start_status in {"STARTING", "OWN_PROCESS_LOADING", "OWN_PROCESS_HEALTHY"}:
+        if self.last_start_status in {
+            "STARTING",
+            "OWN_PROCESS_LOADING",
+            "OWN_PROCESS_HEALTHY",
+        }:
             self.last_start_status = "STOPPED"
             self.last_start_error = None
 
-    def query_completion(self, prompt: str, system: str = "", timeout: float = 60.0, max_tokens: int = -1) -> str:
+    def query_completion(
+        self, prompt: str, system: str = "", timeout: float = 60.0, max_tokens: int = -1
+    ) -> str:
         """Query llama-server with strict JSON schema format and unbounded output budget (§32.1, §32.3)."""
         url = f"http://{self.host}:{self.port}/v1/chat/completions"
         effective_max = max_tokens if max_tokens > 0 else 16384
         payload = {
             "messages": [
-                {"role": "system", "content": system or "You are a CAD parameter extraction assistant. Output strictly valid JSON."},
-                {"role": "user", "content": prompt}
+                {
+                    "role": "system",
+                    "content": system
+                    or "You are a CAD parameter extraction assistant. Output strictly valid JSON.",
+                },
+                {"role": "user", "content": prompt},
             ],
             "temperature": 0.1,
             "max_tokens": effective_max,
-            "response_format": {"type": "json_object"}
+            "response_format": {"type": "json_object"},
         }
         try:
             from .gpu_scheduler import GPUScheduler
+
             with GPUScheduler.lease_vram() as backend:
                 if cuda_is_usable() and backend != "cuda":
                     return ""
                 req = urllib.request.Request(
                     url,
                     data=json.dumps(payload).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "User-Agent": "Scan2Cad-Studio"}
+                    headers={
+                        "Content-Type": "application/json",
+                        "User-Agent": "Scan2Cad-Studio",
+                    },
                 )
                 with safe_local_urlopen(req, timeout=timeout) as resp:
                     data = json.loads(resp.read().decode())
@@ -445,7 +545,10 @@ _LLAMA_SERVER_INSTANCE: LlamaServerLifecycle | None = None
 def get_llama_server(root: Path | None = None) -> LlamaServerLifecycle:
     global _LLAMA_SERVER_INSTANCE
     resolved_root = (root or Path.cwd()).resolve()
-    if _LLAMA_SERVER_INSTANCE is None or _LLAMA_SERVER_INSTANCE.root.resolve() != resolved_root:
+    if (
+        _LLAMA_SERVER_INSTANCE is None
+        or _LLAMA_SERVER_INSTANCE.root.resolve() != resolved_root
+    ):
         _LLAMA_SERVER_INSTANCE = LlamaServerLifecycle(root=resolved_root)
     return _LLAMA_SERVER_INSTANCE
 
@@ -453,7 +556,9 @@ def get_llama_server(root: Path | None = None) -> LlamaServerLifecycle:
 class ModelRegistry:
     """Offline model registry managing local models and provider connectivity."""
 
-    def __init__(self, root: Path | None = None, manifest_path: Path | str | None = None):
+    def __init__(
+        self, root: Path | None = None, manifest_path: Path | str | None = None
+    ):
         self.root = root or Path.cwd()
         self.models: dict[str, ModelEntry] = {}
         self.manifest: dict[str, str] = {}
@@ -464,92 +569,151 @@ class ModelRegistry:
 
     def _register_defaults(self):
         # Register standard offline profiles per spec §32.1 & §32.3 (16GB VRAM RTX 5070 Ti Profile)
-        self.register(ModelEntry(
-            model_id="qwen2.5-coder-14b-local",
-            runtime="ollama",
-            model_path="qwen2.5-coder:14b",
-            context_size=16384,
-            capabilities=["TEXT", "STRUCTURED_OUTPUT", "CAD_IR_GENERATION", "PARAMETRIC_OPTIMIZATION", "INTENT_INTERPRETER"],
-            verified=True,
-            vram_mb=9500,
-        ))
-        self.register(ModelEntry(
-            model_id="qwen3.5-9b-smart-local",
-            runtime="ollama",
-            model_path="qwen3.5:9b",
-            context_size=32768,
-            capabilities=["TEXT", "STRUCTURED_OUTPUT", "INTENT_INTERPRETER", "EXTREME_REASONING", "VISION"],
-            verified=True,
-            vram_mb=6800,
-        ))
-        self.register(ModelEntry(
-            model_id="minicpm-v-8b-vision-local",
-            runtime="ollama",
-            model_path="minicpm-v:8b",
-            context_size=8192,
-            capabilities=["TEXT", "VISION"],
-            verified=True,
-            vram_mb=8000,
-        ))
-        self.register(ModelEntry(
-            model_id="qwen3.5-9b-nvfp4-local",
-            runtime="ollama",
-            model_path="qwen3.5:9b-nvfp4",
-            context_size=32768,
-            capabilities=["TEXT", "STRUCTURED_OUTPUT", "INTENT_INTERPRETER", "NVFP4_ACCELERATED", "EXTREME_REASONING"],
-            verified=True,
-            vram_mb=5500,
-        ))
-        self.register(ModelEntry(
-            model_id="qwen3.5-4b-nvfp4-local",
-            runtime="ollama",
-            model_path="qwen3.5:4b-nvfp4",
-            context_size=32768,
-            capabilities=["TEXT", "STRUCTURED_OUTPUT", "INTENT_INTERPRETER", "NVFP4_ACCELERATED", "FAST_INTENT"],
-            verified=True,
-            vram_mb=3000,
-        ))
-        self.register(ModelEntry(
-            model_id="qwen2.5-coder-7b-gguf-cuda",
-            runtime="llama.cpp",
-            model_path="models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
-            context_size=4096,
-            capabilities=["TEXT", "STRUCTURED_OUTPUT", "INTENT_INTERPRETER", "CAD_IR_GENERATION"],
-            verified=True,
-            vram_mb=5500,
-        ))
-        self.register(ModelEntry(
-            model_id="qwen2.5-coder-7b-local",
-            runtime="ollama",
-            model_path="qwen2.5-coder:7b",
-            context_size=8192,
-            capabilities=["TEXT", "STRUCTURED_OUTPUT", "CAD_IR_GENERATION"],
-            verified=True,
-            vram_mb=5500,
-        ))
-        self.register(ModelEntry(
-            model_id="planner-gguf-local",
-            runtime="llama.cpp",
-            model_path="models/planner-q4_k_m.gguf",
-            context_size=8192,
-            capabilities=["TEXT", "STRUCTURED_OUTPUT", "GEOMETRY_PLANNER"],
-            verified=False,
-            vram_mb=4200,
-        ))
-        self.register(ModelEntry(
-            model_id="deterministic-rule-engine",
-            runtime="rule-fallback",
-            model_path="builtin",
-            context_size=32768,
-            capabilities=["TEXT", "STRUCTURED_OUTPUT", "INTENT_INTERPRETER", "HYPOTHESIS_GENERATOR", "CAD_IR_GENERATION"],
-            verified=True,
-            vram_mb=0,
-        ))
+        self.register(
+            ModelEntry(
+                model_id="qwen2.5-coder-14b-local",
+                runtime="ollama",
+                model_path="qwen2.5-coder:14b",
+                context_size=16384,
+                capabilities=[
+                    "TEXT",
+                    "STRUCTURED_OUTPUT",
+                    "CAD_IR_GENERATION",
+                    "PARAMETRIC_OPTIMIZATION",
+                    "INTENT_INTERPRETER",
+                ],
+                verified=True,
+                vram_mb=9500,
+            )
+        )
+        self.register(
+            ModelEntry(
+                model_id="qwen3.5-9b-smart-local",
+                runtime="ollama",
+                model_path="qwen3.5:9b",
+                context_size=32768,
+                capabilities=[
+                    "TEXT",
+                    "STRUCTURED_OUTPUT",
+                    "INTENT_INTERPRETER",
+                    "EXTREME_REASONING",
+                    "VISION",
+                ],
+                verified=True,
+                vram_mb=6800,
+            )
+        )
+        self.register(
+            ModelEntry(
+                model_id="minicpm-v-8b-vision-local",
+                runtime="ollama",
+                model_path="minicpm-v:8b",
+                context_size=8192,
+                capabilities=["TEXT", "VISION"],
+                verified=True,
+                vram_mb=8000,
+            )
+        )
+        self.register(
+            ModelEntry(
+                model_id="qwen3.5-9b-nvfp4-local",
+                runtime="ollama",
+                model_path="qwen3.5:9b-nvfp4",
+                context_size=32768,
+                capabilities=[
+                    "TEXT",
+                    "STRUCTURED_OUTPUT",
+                    "INTENT_INTERPRETER",
+                    "NVFP4_ACCELERATED",
+                    "EXTREME_REASONING",
+                ],
+                verified=True,
+                vram_mb=5500,
+            )
+        )
+        self.register(
+            ModelEntry(
+                model_id="qwen3.5-4b-nvfp4-local",
+                runtime="ollama",
+                model_path="qwen3.5:4b-nvfp4",
+                context_size=32768,
+                capabilities=[
+                    "TEXT",
+                    "STRUCTURED_OUTPUT",
+                    "INTENT_INTERPRETER",
+                    "NVFP4_ACCELERATED",
+                    "FAST_INTENT",
+                ],
+                verified=True,
+                vram_mb=3000,
+            )
+        )
+        self.register(
+            ModelEntry(
+                model_id="qwen2.5-coder-7b-gguf-cuda",
+                runtime="llama.cpp",
+                model_path="models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+                context_size=4096,
+                capabilities=[
+                    "TEXT",
+                    "STRUCTURED_OUTPUT",
+                    "INTENT_INTERPRETER",
+                    "CAD_IR_GENERATION",
+                ],
+                verified=True,
+                vram_mb=5500,
+            )
+        )
+        self.register(
+            ModelEntry(
+                model_id="qwen2.5-coder-7b-local",
+                runtime="ollama",
+                model_path="qwen2.5-coder:7b",
+                context_size=8192,
+                capabilities=["TEXT", "STRUCTURED_OUTPUT", "CAD_IR_GENERATION"],
+                verified=True,
+                vram_mb=5500,
+            )
+        )
+        self.register(
+            ModelEntry(
+                model_id="planner-gguf-local",
+                runtime="llama.cpp",
+                model_path="models/planner-q4_k_m.gguf",
+                context_size=8192,
+                capabilities=["TEXT", "STRUCTURED_OUTPUT", "GEOMETRY_PLANNER"],
+                verified=False,
+                vram_mb=4200,
+            )
+        )
+        self.register(
+            ModelEntry(
+                model_id="deterministic-rule-engine",
+                runtime="rule-fallback",
+                model_path="builtin",
+                context_size=32768,
+                capabilities=[
+                    "TEXT",
+                    "STRUCTURED_OUTPUT",
+                    "INTENT_INTERPRETER",
+                    "HYPOTHESIS_GENERATOR",
+                    "CAD_IR_GENERATION",
+                ],
+                verified=True,
+                vram_mb=0,
+            )
+        )
 
     def register(self, entry: ModelEntry):
         self.models[entry.model_id] = entry
 
-    def import_gguf(self, path: Path | str, model_id: str | None = None, expected_sha256: str | None = None, vram_mb: int = 4000) -> ModelEntry:
+    def import_gguf(
+        self,
+        path: Path | str,
+        model_id: str | None = None,
+        expected_sha256: str | None = None,
+        vram_mb: int = 4000,
+    ) -> ModelEntry:
         """Import, register and verify a local GGUF model file (§37.4)."""
         p = Path(path)
         if not p.is_file():
@@ -560,7 +724,9 @@ class ModelRegistry:
                 h.update(chunk)
         digest = h.hexdigest()
         if expected_sha256 and digest.lower() != expected_sha256.lower():
-            raise ValueError(f"SHA-256 mismatch for {p}: expected {expected_sha256}, got {digest}")
+            raise ValueError(
+                f"SHA-256 mismatch for {p}: expected {expected_sha256}, got {digest}"
+            )
         mid = model_id or p.stem
         entry = ModelEntry(
             model_id=mid,
@@ -570,7 +736,7 @@ class ModelRegistry:
             context_size=8192,
             capabilities=["TEXT", "STRUCTURED_OUTPUT", "CAD_IR_GENERATION"],
             verified=True,
-            vram_mb=vram_mb
+            vram_mb=vram_mb,
         )
         self.register(entry)
         return entry
@@ -600,7 +766,11 @@ class ModelRegistry:
         dump_data = {
             "schema_version": 1,
             "models": {
-                mid: {"sha256": entry.sha256, "runtime": entry.runtime, "model_path": entry.model_path}
+                mid: {
+                    "sha256": entry.sha256,
+                    "runtime": entry.runtime,
+                    "model_path": entry.model_path,
+                }
                 for mid, entry in self.models.items()
                 if entry.sha256
             },
@@ -625,11 +795,19 @@ class ModelRegistry:
                 h.update(chunk)
         return h.hexdigest().lower() == expected_sha256.lower().removeprefix("sha256:")
 
-    def unload_model(self, model_name: str, host: str = "http://127.0.0.1:11434") -> bool:
+    def unload_model(
+        self, model_name: str, host: str = "http://127.0.0.1:11434"
+    ) -> bool:
         """Unload model from GPU VRAM via Ollama keep_alive=0 to prevent VRAM overflow (§32.3)."""
         try:
-            req_data = json.dumps({"model": model_name, "keep_alive": 0}).encode("utf-8")
-            req = urllib.request.Request(f"{host}/api/generate", data=req_data, headers={"Content-Type": "application/json"})
+            req_data = json.dumps({"model": model_name, "keep_alive": 0}).encode(
+                "utf-8"
+            )
+            req = urllib.request.Request(
+                f"{host}/api/generate",
+                data=req_data,
+                headers={"Content-Type": "application/json"},
+            )
             with safe_local_urlopen(req, timeout=3.0) as resp:
                 return resp.status == 200
         except Exception:
@@ -643,7 +821,9 @@ class ModelRegistry:
                 return self.unload_model(entry.model_path)
         return True
 
-    def switch_active_model(self, model_id: str, unload_previous: bool = True) -> ModelEntry:
+    def switch_active_model(
+        self, model_id: str, unload_previous: bool = True
+    ) -> ModelEntry:
         """Switch active reasoning model in registry, sequentially unloading previous to avoid OOM (§32.3, §37.4)."""
         if model_id not in self.models:
             raise KeyError(f"Unknown model_id: {model_id}")
@@ -652,10 +832,14 @@ class ModelRegistry:
         self.active_model_id = model_id
         return self.models[model_id]
 
-    def list_installed_ollama_models(self, host: str = "http://127.0.0.1:11434") -> list[str]:
+    def list_installed_ollama_models(
+        self, host: str = "http://127.0.0.1:11434"
+    ) -> list[str]:
         """Fetch list of actually installed/pulled models in local Ollama instance."""
         try:
-            req = urllib.request.Request(f"{host}/api/tags", headers={"User-Agent": "Scan2Cad-Studio"})
+            req = urllib.request.Request(
+                f"{host}/api/tags", headers={"User-Agent": "Scan2Cad-Studio"}
+            )
             with safe_local_urlopen(req, timeout=2.0) as resp:
                 data = json.loads(resp.read().decode())
                 return [m.get("name", "") for m in data.get("models", [])]
@@ -664,28 +848,46 @@ class ModelRegistry:
 
     def get_optimal_model(
         self,
-        task_type: Literal["REASONING", "CAD_GENERATION", "FAST_INTENT", "GEOMETRY_PLANNING"] = "CAD_GENERATION",
-        vram_budget: VramBudget | None = None
+        task_type: Literal[
+            "REASONING", "CAD_GENERATION", "FAST_INTENT", "GEOMETRY_PLANNING"
+        ] = "CAD_GENERATION",
+        vram_budget: VramBudget | None = None,
     ) -> ModelEntry:
         """Select the highest-performing model that safely fits the 16 GB VRAM budget (§32.3)."""
         budget = vram_budget or VramBudget.query_hardware()
         installed_ollama = self.list_installed_ollama_models()
 
         if task_type == "FAST_INTENT":
-            for mid in ("qwen3.5-4b-nvfp4-local", "qwen3.5-9b-nvfp4-local", "qwen3.5-9b-smart-local"):
+            for mid in (
+                "qwen3.5-4b-nvfp4-local",
+                "qwen3.5-9b-nvfp4-local",
+                "qwen3.5-9b-smart-local",
+            ):
                 if mid in self.models:
                     entry = self.models[mid]
-                    tag = entry.model_path if ":" in entry.model_path else f"{entry.model_path}:latest"
+                    tag = (
+                        entry.model_path
+                        if ":" in entry.model_path
+                        else f"{entry.model_path}:latest"
+                    )
                     if any(tag in m or entry.model_path in m for m in installed_ollama):
                         if budget.can_fit_model(entry.vram_mb):
                             return entry
 
         if task_type in ("REASONING", "FAST_INTENT"):
             # Check smart reasoning tier: qwen3.5:9b-nvfp4 (NVFP4 accelerated) or qwen3.5:9b
-            for mid in ("qwen3.5-9b-nvfp4-local", "qwen3.5-9b-smart-local", "qwen3.5-4b-nvfp4-local"):
+            for mid in (
+                "qwen3.5-9b-nvfp4-local",
+                "qwen3.5-9b-smart-local",
+                "qwen3.5-4b-nvfp4-local",
+            ):
                 if mid in self.models:
                     entry = self.models[mid]
-                    tag = entry.model_path if ":" in entry.model_path else f"{entry.model_path}:latest"
+                    tag = (
+                        entry.model_path
+                        if ":" in entry.model_path
+                        else f"{entry.model_path}:latest"
+                    )
                     if any(tag in m or entry.model_path in m for m in installed_ollama):
                         if budget.can_fit_model(entry.vram_mb):
                             return entry
@@ -706,7 +908,12 @@ class ModelRegistry:
         # Fallback to verified local model (llama-server CUDA or rule engine)
         return self.get_verified_model()
 
-    def benchmark_model(self, model_id: str, prompt: str = "Reconstruct sleeve 15mm 6mm 16mm", timeout: float = 5.0) -> dict[str, Any]:
+    def benchmark_model(
+        self,
+        model_id: str,
+        prompt: str = "Reconstruct sleeve 15mm 6mm 16mm",
+        timeout: float = 5.0,
+    ) -> dict[str, Any]:
         """Run benchmark query against model measuring latency and response status (§37.4)."""
         if model_id not in self.models:
             raise KeyError(f"Unknown model_id: {model_id}")
@@ -714,28 +921,49 @@ class ModelRegistry:
         t0 = time.perf_counter()
         if entry.runtime == "ollama":
             probe = self.probe_ollama()
-            installed = self.list_installed_ollama_models() if probe.get("online") else []
+            installed = (
+                self.list_installed_ollama_models() if probe.get("online") else []
+            )
             expected = entry.model_path.strip().lower()
             expected_alias = expected if ":" in expected else f"{expected}:latest"
             installed_names = {name.strip().lower() for name in installed}
-            if expected not in installed_names and expected_alias not in installed_names:
+            if (
+                expected not in installed_names
+                and expected_alias not in installed_names
+            ):
                 return {
-                    "model_id": model_id, "runtime": "ollama", "latency_ms": None,
-                    "response_length": 0, "success": False, "availability": False,
-                    "measured": False, "tokens_in": None, "tokens_out": None,
-                    "time_to_first_token_ms": None, "tokens_per_second": None,
-                    "peak_vram_mb": None, "result_valid": False,
-                    "error_kind": "MODEL_NOT_INSTALLED" if probe.get("online") else "RUNTIME_UNAVAILABLE",
+                    "model_id": model_id,
+                    "runtime": "ollama",
+                    "latency_ms": None,
+                    "response_length": 0,
+                    "success": False,
+                    "availability": False,
+                    "measured": False,
+                    "tokens_in": None,
+                    "tokens_out": None,
+                    "time_to_first_token_ms": None,
+                    "tokens_per_second": None,
+                    "peak_vram_mb": None,
+                    "result_valid": False,
+                    "error_kind": "MODEL_NOT_INSTALLED"
+                    if probe.get("online")
+                    else "RUNTIME_UNAVAILABLE",
                 }
-            req_data = json.dumps({
-                "model": entry.model_path,
-                "prompt": prompt,
-                "stream": False,
-                "options": {"temperature": 0.1, "num_predict": 128},
-            }).encode("utf-8")
+            req_data = json.dumps(
+                {
+                    "model": entry.model_path,
+                    "prompt": prompt,
+                    "stream": False,
+                    "options": {"temperature": 0.1, "num_predict": 128},
+                }
+            ).encode("utf-8")
             req = urllib.request.Request(
-                "http://127.0.0.1:11434/api/generate", data=req_data,
-                headers={"Content-Type": "application/json", "User-Agent": "Scan2CAD-Studio"},
+                "http://127.0.0.1:11434/api/generate",
+                data=req_data,
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "Scan2CAD-Studio",
+                },
             )
             try:
                 with safe_local_urlopen(req, timeout=timeout) as response:
@@ -746,10 +974,14 @@ class ModelRegistry:
             raw_response = data.get("response") if isinstance(data, dict) else None
             resp = raw_response.strip() if isinstance(raw_response, str) else ""
             eval_count = data.get("eval_count") if isinstance(data, dict) else None
-            eval_duration = data.get("eval_duration") if isinstance(data, dict) else None
+            eval_duration = (
+                data.get("eval_duration") if isinstance(data, dict) else None
+            )
             tokens_per_second = (
                 float(eval_count) / (float(eval_duration) / 1_000_000_000.0)
-                if isinstance(eval_count, (int, float)) and isinstance(eval_duration, (int, float)) and eval_duration > 0
+                if isinstance(eval_count, (int, float))
+                and isinstance(eval_duration, (int, float))
+                and eval_duration > 0
                 else None
             )
             return {
@@ -760,7 +992,9 @@ class ModelRegistry:
                 "success": bool(resp),
                 "availability": True,
                 "measured": bool(resp),
-                "tokens_in": data.get("prompt_eval_count") if isinstance(data, dict) else None,
+                "tokens_in": data.get("prompt_eval_count")
+                if isinstance(data, dict)
+                else None,
                 "tokens_out": eval_count,
                 "time_to_first_token_ms": None,
                 "tokens_per_second": tokens_per_second,
@@ -777,7 +1011,11 @@ class ModelRegistry:
                 resp = srv.query_completion(prompt, timeout=timeout, max_tokens=128)
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
                 tokens_out = len(resp.split()) if resp else 0
-                tokens_per_second = round(tokens_out / max(0.001, elapsed_ms / 1000.0), 2) if resp else None
+                tokens_per_second = (
+                    round(tokens_out / max(0.001, elapsed_ms / 1000.0), 2)
+                    if resp
+                    else None
+                )
                 return {
                     "model_id": model_id,
                     "runtime": "llama.cpp",
@@ -827,13 +1065,17 @@ class ModelRegistry:
             "peak_vram_mb": None,
             "result_valid": False,
             "error_kind": (
-                "NON_LLM_RUNTIME" if entry.runtime == "rule-fallback"
-                else "RUNTIME_BENCHMARK_UNAVAILABLE" if availability
+                "NON_LLM_RUNTIME"
+                if entry.runtime == "rule-fallback"
+                else "RUNTIME_BENCHMARK_UNAVAILABLE"
+                if availability
                 else "RUNTIME_UNAVAILABLE"
             ),
         }
 
-    def probe_llama_server(self, host: str = "127.0.0.1", port: int = 8080) -> dict[str, Any]:
+    def probe_llama_server(
+        self, host: str = "127.0.0.1", port: int = 8080
+    ) -> dict[str, Any]:
         """Check status of running llama-server process (§32.1)."""
         srv = get_llama_server(self.root)
         srv.host = host
@@ -843,31 +1085,54 @@ class ModelRegistry:
     def probe_ollama(self, host: str = "http://127.0.0.1:11434") -> dict[str, Any]:
         """Check live connectivity to local Ollama runtime."""
         try:
-            req = urllib.request.Request(f"{host}/api/version", headers={"User-Agent": "Scan2Cad-Studio"})
+            req = urllib.request.Request(
+                f"{host}/api/version", headers={"User-Agent": "Scan2Cad-Studio"}
+            )
             with safe_local_urlopen(req, timeout=2.0) as resp:
                 data = json.loads(resp.read().decode())
-                return {"online": True, "version": data.get("version"), "runtime": "ollama"}
+                return {
+                    "online": True,
+                    "version": data.get("version"),
+                    "runtime": "ollama",
+                }
         except Exception as e:
             return {"online": False, "error": str(e), "runtime": "ollama"}
 
-    def get_ollama_model_digest(self, model_name: str, host: str = "http://127.0.0.1:11434") -> str | None:
+    def get_ollama_model_digest(
+        self, model_name: str, host: str = "http://127.0.0.1:11434"
+    ) -> str | None:
         """Fetch the installed model digest from local Ollama tags (§32.1, S2C-506-511)."""
         try:
-            req = urllib.request.Request(f"{host}/api/tags", headers={"User-Agent": "Scan2Cad-Studio"})
+            req = urllib.request.Request(
+                f"{host}/api/tags", headers={"User-Agent": "Scan2Cad-Studio"}
+            )
             with safe_local_urlopen(req, timeout=2.0) as resp:
                 data = json.loads(resp.read().decode())
             expected = model_name.strip().lower()
-            accepted = {expected, f"{expected}:latest"} if ":" not in expected else {expected}
+            accepted = (
+                {expected, f"{expected}:latest"} if ":" not in expected else {expected}
+            )
             for model in data.get("models", []):
-                if str(model.get("name", "")).strip().lower() in accepted and model.get("digest"):
+                if str(model.get("name", "")).strip().lower() in accepted and model.get(
+                    "digest"
+                ):
                     return str(model["digest"]).removeprefix("sha256:")
             return None
         except Exception:
             return None
 
-    def get_endpoint_ref(self, model_id: str | None = None, *, provider: str | None = None, model_name: str | None = None) -> ModelEndpointRef:
+    def get_endpoint_ref(
+        self,
+        model_id: str | None = None,
+        *,
+        provider: str | None = None,
+        model_name: str | None = None,
+    ) -> ModelEndpointRef:
         """Resolve model endpoint reference with active provider and verified runtime identity (§32.1, S2C-308, S2C-411)."""
-        if model_id in ("llama.cpp", "ollama", "local-ai", "rule-fallback") and provider is None:
+        if (
+            model_id in ("llama.cpp", "ollama", "local-ai", "rule-fallback")
+            and provider is None
+        ):
             provider = model_id
             target_id = model_name or "qwen2.5-coder:7b"
         else:
@@ -876,18 +1141,38 @@ class ModelRegistry:
         if entry is None and ":" not in target_id:
             entry = self.models.get(f"{target_id}:latest")
         if provider is None:
-            provider = entry.runtime if entry else ("ollama" if ":" in target_id or "qwen2.5-coder" in target_id else "llama.cpp")
+            provider = (
+                entry.runtime
+                if entry
+                else (
+                    "ollama"
+                    if ":" in target_id or "qwen2.5-coder" in target_id
+                    else "llama.cpp"
+                )
+            )
 
         if provider == "llama.cpp":
             srv = get_llama_server(self.root)
             identity = srv.probe_model_identity(timeout=1.5)
             health = srv.probe_health(timeout=1.5)
-            health_status = "HEALTHY" if health.get("online") and health.get("status") == "ok" else ("LOADING" if health.get("status") == "loading" else "OFFLINE")
-            identity_matches = _identity_matches_requested_model(target_id, entry, identity)
+            health_status = (
+                "HEALTHY"
+                if health.get("online") and health.get("status") == "ok"
+                else ("LOADING" if health.get("status") == "loading" else "OFFLINE")
+            )
+            identity_matches = _identity_matches_requested_model(
+                target_id, entry, identity
+            )
             error_kind = (
-                None if identity_matches else
-                ("MODEL_IDENTITY_MISMATCH" if identity.get("verified") and identity.get("model_id")
-                 else "MODEL_IDENTITY_UNVERIFIED" if health.get("online") else "RUNTIME_UNAVAILABLE")
+                None
+                if identity_matches
+                else (
+                    "MODEL_IDENTITY_MISMATCH"
+                    if identity.get("verified") and identity.get("model_id")
+                    else "MODEL_IDENTITY_UNVERIFIED"
+                    if health.get("online")
+                    else "RUNTIME_UNAVAILABLE"
+                )
             )
             file_digest: str | None = None
             if entry and entry.model_path:
@@ -900,7 +1185,11 @@ class ModelRegistry:
                         while chunk := f.read(1024 * 1024):
                             h.update(chunk)
                     file_digest = h.hexdigest()
-                    if entry.sha256 and file_digest.lower() != entry.sha256.lower().removeprefix("sha256:"):
+                    if (
+                        entry.sha256
+                        and file_digest.lower()
+                        != entry.sha256.lower().removeprefix("sha256:")
+                    ):
                         error_kind = "MODEL_DIGEST_MISMATCH"
                         identity_matches = False
                         health_status = "MODEL_DIGEST_MISMATCH"
@@ -910,35 +1199,65 @@ class ModelRegistry:
                 endpoint=f"http://{srv.host}:{srv.port}",
                 model_id=identity.get("model_id") or target_id,
                 model_digest=file_digest or (entry.sha256 if entry else None),
-                capabilities=entry.capabilities if entry else ["TEXT", "STRUCTURED_OUTPUT"],
+                capabilities=entry.capabilities
+                if entry
+                else ["TEXT", "STRUCTURED_OUTPUT"],
                 health_status=health_status,
-                identity_verified_at=datetime.now(timezone.utc).isoformat() if identity_matches else None,
+                identity_verified_at=datetime.now(timezone.utc).isoformat()
+                if identity_matches
+                else None,
                 context_size=entry.context_size if entry else 8192,
                 error_kind=error_kind,
             )
         elif provider == "ollama":
-            target_model = model_name or (target_id if target_id != "ollama" else "qwen2.5-coder:7b")
+            target_model = model_name or (
+                target_id if target_id != "ollama" else "qwen2.5-coder:7b"
+            )
             probe = self.probe_ollama()
             online = bool(probe.get("online", False))
-            installed_models = {name.strip().lower() for name in self.list_installed_ollama_models()} if online else set()
+            installed_models = (
+                {name.strip().lower() for name in self.list_installed_ollama_models()}
+                if online
+                else set()
+            )
             norm_target = target_model.strip().lower()
             norm_alias = norm_target if ":" in norm_target else f"{norm_target}:latest"
-            model_installed = (norm_target in installed_models) or (norm_alias in installed_models)
+            model_installed = (norm_target in installed_models) or (
+                norm_alias in installed_models
+            )
 
-            health_status = "HEALTHY" if (online and model_installed) else ("MODEL_NOT_INSTALLED" if online else "OFFLINE")
-            error_kind = None if (online and model_installed) else ("MODEL_NOT_INSTALLED" if online else "RUNTIME_UNAVAILABLE")
-            verified_at = datetime.now(timezone.utc).isoformat() if (online and model_installed) else None
+            health_status = (
+                "HEALTHY"
+                if (online and model_installed)
+                else ("MODEL_NOT_INSTALLED" if online else "OFFLINE")
+            )
+            error_kind = (
+                None
+                if (online and model_installed)
+                else ("MODEL_NOT_INSTALLED" if online else "RUNTIME_UNAVAILABLE")
+            )
+            verified_at = (
+                datetime.now(timezone.utc).isoformat()
+                if (online and model_installed)
+                else None
+            )
 
             ollama_digest: str | None = None
             if online and model_installed:
                 ollama_digest = self.get_ollama_model_digest(target_model)
-                expected_digest = (entry.sha256 if entry else None) or self.manifest.get(target_model) or self.manifest.get(target_id)
+                expected_digest = (
+                    (entry.sha256 if entry else None)
+                    or self.manifest.get(target_model)
+                    or self.manifest.get(target_id)
+                )
                 if expected_digest and not ollama_digest:
                     error_kind = "MODEL_IDENTITY_UNVERIFIED"
                     health_status = "MODEL_IDENTITY_UNVERIFIED"
                     verified_at = None
                 elif expected_digest and ollama_digest:
-                    if ollama_digest.lower().removeprefix("sha256:") != expected_digest.lower().removeprefix("sha256:"):
+                    if ollama_digest.lower().removeprefix(
+                        "sha256:"
+                    ) != expected_digest.lower().removeprefix("sha256:"):
                         error_kind = "MODEL_DIGEST_MISMATCH"
                         health_status = "MODEL_DIGEST_MISMATCH"
                         verified_at = None
@@ -948,7 +1267,9 @@ class ModelRegistry:
                 endpoint="http://127.0.0.1:11434",
                 model_id=target_model,
                 model_digest=ollama_digest,
-                capabilities=entry.capabilities if entry else ["TEXT", "STRUCTURED_OUTPUT"],
+                capabilities=entry.capabilities
+                if entry
+                else ["TEXT", "STRUCTURED_OUTPUT"],
                 health_status=health_status,
                 identity_verified_at=verified_at,
                 context_size=entry.context_size if entry else 8192,
@@ -978,13 +1299,17 @@ class ModelRegistry:
                 identity,
             )
             if is_expected_qwen:
-                return self.models.get("qwen2.5-coder-7b-gguf-cuda", self.models["qwen2.5-coder-7b-local"])
+                return self.models.get(
+                    "qwen2.5-coder-7b-gguf-cuda", self.models["qwen2.5-coder-7b-local"]
+                )
             # Runtime identity not verified or is another model -> do NOT claim qwen2.5-coder-7b-gguf-cuda
         # Check Ollama as second option
         probe = self.probe_ollama()
         if probe.get("online"):
             model = self.models["qwen2.5-coder-7b-local"]
-            installed = {name.strip().lower() for name in self.list_installed_ollama_models()}
+            installed = {
+                name.strip().lower() for name in self.list_installed_ollama_models()
+            }
             expected = model.model_path.strip().lower()
             expected_alias = expected if ":" in expected else f"{expected}:latest"
             if expected in installed or expected_alias in installed:
@@ -1006,20 +1331,44 @@ class ModelRegistry:
         entry = self.models.get(model_id)
         if entry is None:
             for m in self.models.values():
-                if m.model_path == model_id or m.model_path == f"{model_id}:latest" or f"{m.model_path}:latest" == model_id:
+                if (
+                    m.model_path == model_id
+                    or m.model_path == f"{model_id}:latest"
+                    or f"{m.model_path}:latest" == model_id
+                ):
                     entry = m
                     break
         if entry is not None:
             target_runtime = entry.runtime
         else:
-            target_runtime = "ollama" if (":" in model_id or "qwen2.5-coder" in model_id or "ollama" in model_id) else ("llama.cpp" if "gguf" in model_id.lower() else "ollama")
+            target_runtime = (
+                "ollama"
+                if (
+                    ":" in model_id
+                    or "qwen2.5-coder" in model_id
+                    or "ollama" in model_id
+                )
+                else ("llama.cpp" if "gguf" in model_id.lower() else "ollama")
+            )
 
         # SHA-256 model digest identity check (§37.4, S2C-506-511)
-        target_digest = expected_sha256 or (entry.sha256 if entry else None) or self.manifest.get(model_id)
+        target_digest = (
+            expected_sha256
+            or (entry.sha256 if entry else None)
+            or self.manifest.get(model_id)
+        )
         if target_digest:
             exp_clean = target_digest.lower().removeprefix("sha256:")
-            if target_runtime == "llama.cpp" or (entry and entry.model_path and Path(entry.model_path).suffix.lower() == ".gguf"):
-                file_path = Path(entry.model_path) if entry and entry.model_path else Path(model_id)
+            if target_runtime == "llama.cpp" or (
+                entry
+                and entry.model_path
+                and Path(entry.model_path).suffix.lower() == ".gguf"
+            ):
+                file_path = (
+                    Path(entry.model_path)
+                    if entry and entry.model_path
+                    else Path(model_id)
+                )
                 if not file_path.is_absolute():
                     file_path = self.root / file_path
                 if not file_path.is_file():
@@ -1088,23 +1437,30 @@ class ModelRegistry:
                 srv = get_llama_server(self.root)
                 identity = srv.probe_model_identity(timeout=min(timeout, 2.0))
                 actual_mid = str(identity.get("model_id") or "")
-                identity_ok = _identity_matches_requested_model(model_id, entry, identity)
+                identity_ok = _identity_matches_requested_model(
+                    model_id, entry, identity
+                )
                 if not identity_ok:
                     error_kind = (
-                        "MODEL_IDENTITY_MISMATCH" if identity.get("verified") and actual_mid
+                        "MODEL_IDENTITY_MISMATCH"
+                        if identity.get("verified") and actual_mid
                         else "MODEL_IDENTITY_UNVERIFIED"
                     )
                     return {
-                        "response": "", "provider": "llama.cpp",
+                        "response": "",
+                        "provider": "llama.cpp",
                         "model_id": model_id,
                         "requested_model_id": model_id,
                         "actual_model_id": actual_mid or None,
-                        "identity_verified": False, "fallback_used": False,
+                        "identity_verified": False,
+                        "fallback_used": False,
                         "error": error_kind,
                     }
 
                 max_tok = num_predict if num_predict > 0 else (num_ctx - 128)
-                resp = srv.query_completion(prompt, system=system, timeout=timeout, max_tokens=max_tok)
+                resp = srv.query_completion(
+                    prompt, system=system, timeout=timeout, max_tokens=max_tok
+                )
                 if resp:
                     return {
                         "response": resp,
@@ -1133,21 +1489,28 @@ class ModelRegistry:
             if probe.get("online"):
                 try:
                     from .gpu_scheduler import GPUScheduler
+
                     ollama_target = entry.model_path if entry else model_id
                     with GPUScheduler.lease_vram() as backend:
-                        req_data = json.dumps({
-                            "model": ollama_target,
-                            "prompt": prompt,
-                            "system": system,
-                            "stream": False,
-                            "options": {
-                                "temperature": 0.1,
-                                "num_ctx": num_ctx,
-                                "num_predict": num_predict,
-                                "num_gpu": -1 if backend == "cuda" else 0,
+                        req_data = json.dumps(
+                            {
+                                "model": ollama_target,
+                                "prompt": prompt,
+                                "system": system,
+                                "stream": False,
+                                "options": {
+                                    "temperature": 0.1,
+                                    "num_ctx": num_ctx,
+                                    "num_predict": num_predict,
+                                    "num_gpu": -1 if backend == "cuda" else 0,
+                                },
                             }
-                        }).encode("utf-8")
-                        req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=req_data, headers={"Content-Type": "application/json"})
+                        ).encode("utf-8")
+                        req = urllib.request.Request(
+                            "http://127.0.0.1:11434/api/generate",
+                            data=req_data,
+                            headers={"Content-Type": "application/json"},
+                        )
                         with safe_local_urlopen(req, timeout=timeout) as resp:
                             data = json.loads(resp.read().decode())
                             return {
@@ -1182,13 +1545,16 @@ class ModelRegistry:
                 if ls_probe.get("online") and ls_probe.get("status") == "ok":
                     srv = get_llama_server(self.root)
                     max_tok = num_predict if num_predict > 0 else (num_ctx - 128)
-                    resp = srv.query_completion(prompt, system=system, timeout=timeout, max_tokens=max_tok)
+                    resp = srv.query_completion(
+                        prompt, system=system, timeout=timeout, max_tokens=max_tok
+                    )
                     if resp:
                         identity = srv.probe_model_identity(timeout=1.0)
                         return {
                             "response": resp,
                             "provider": "llama.cpp",
-                            "model_id": identity.get("model_id") or "llama-server-fallback",
+                            "model_id": identity.get("model_id")
+                            or "llama-server-fallback",
                             "fallback_used": True,
                             "error": None,
                         }
@@ -1197,20 +1563,27 @@ class ModelRegistry:
                 if probe.get("online"):
                     try:
                         from .gpu_scheduler import GPUScheduler
+
                         with GPUScheduler.lease_vram() as backend:
-                            req_data = json.dumps({
-                                "model": "qwen2.5-coder:7b",
-                                "prompt": prompt,
-                                "system": system,
-                                "stream": False,
-                                "options": {
-                                    "temperature": 0.1,
-                                    "num_ctx": num_ctx,
-                                    "num_predict": num_predict,
-                                    "num_gpu": -1 if backend == "cuda" else 0,
+                            req_data = json.dumps(
+                                {
+                                    "model": "qwen2.5-coder:7b",
+                                    "prompt": prompt,
+                                    "system": system,
+                                    "stream": False,
+                                    "options": {
+                                        "temperature": 0.1,
+                                        "num_ctx": num_ctx,
+                                        "num_predict": num_predict,
+                                        "num_gpu": -1 if backend == "cuda" else 0,
+                                    },
                                 }
-                            }).encode("utf-8")
-                            req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=req_data, headers={"Content-Type": "application/json"})
+                            ).encode("utf-8")
+                            req = urllib.request.Request(
+                                "http://127.0.0.1:11434/api/generate",
+                                data=req_data,
+                                headers={"Content-Type": "application/json"},
+                            )
                             with safe_local_urlopen(req, timeout=timeout) as resp:
                                 data = json.loads(resp.read().decode())
                                 return {
@@ -1269,13 +1642,20 @@ class ModelRegistry:
         """Send actual image bytes only to an installed, registered Ollama vision model."""
         entry = self.models.get(model_id)
         if entry is None:
-            entry = next((m for m in self.models.values() if m.model_path == model_id), None)
+            entry = next(
+                (m for m in self.models.values() if m.model_path == model_id), None
+            )
 
         def refused(error: str, *, model_digest: str | None = None) -> dict[str, Any]:
             return {
-                "response": "", "provider": "ollama", "model_id": model_id,
-                "requested_model_id": model_id, "model_digest": model_digest,
-                "identity_verified": False, "fallback_used": False, "error": error,
+                "response": "",
+                "provider": "ollama",
+                "model_id": model_id,
+                "requested_model_id": model_id,
+                "model_digest": model_digest,
+                "identity_verified": False,
+                "fallback_used": False,
+                "error": error,
             }
 
         if entry is None or "VISION" not in entry.capabilities:
@@ -1288,7 +1668,9 @@ class ModelRegistry:
         probe = self.probe_ollama()
         if not probe.get("online"):
             return refused("OLLAMA_UNAVAILABLE")
-        installed = {name.strip().lower() for name in self.list_installed_ollama_models()}
+        installed = {
+            name.strip().lower() for name in self.list_installed_ollama_models()
+        }
         normalized = target_model.strip().lower()
         if normalized not in installed and f"{normalized}:latest" not in installed:
             return refused("MODEL_NOT_INSTALLED")
@@ -1296,27 +1678,36 @@ class ModelRegistry:
         if not actual_digest:
             return refused("MODEL_IDENTITY_UNVERIFIED")
         actual_clean = actual_digest.lower().removeprefix("sha256:")
-        expected = expected_sha256 or entry.sha256 or self.manifest.get(model_id) or self.manifest.get(target_model)
+        expected = (
+            expected_sha256
+            or entry.sha256
+            or self.manifest.get(model_id)
+            or self.manifest.get(target_model)
+        )
         if expected and actual_clean != expected.lower().removeprefix("sha256:"):
             return refused("MODEL_DIGEST_MISMATCH", model_digest=actual_digest)
 
         try:
             from .gpu_scheduler import GPUScheduler
 
-            with GPUScheduler.lease_vram(entry.vram_mb or 1024, client="vision-inspection") as backend:
-                request_data = json.dumps({
-                    "model": target_model,
-                    "prompt": prompt,
-                    "system": system,
-                    "images": [base64.b64encode(image).decode("ascii")],
-                    "stream": False,
-                    "options": {
-                        "temperature": 0.1,
-                        "num_ctx": num_ctx or entry.context_size,
-                        "num_predict": num_predict,
-                        "num_gpu": -1 if backend == "cuda" else 0,
-                    },
-                }).encode("utf-8")
+            with GPUScheduler.lease_vram(
+                entry.vram_mb or 1024, client="vision-inspection"
+            ) as backend:
+                request_data = json.dumps(
+                    {
+                        "model": target_model,
+                        "prompt": prompt,
+                        "system": system,
+                        "images": [base64.b64encode(image).decode("ascii")],
+                        "stream": False,
+                        "options": {
+                            "temperature": 0.1,
+                            "num_ctx": num_ctx or entry.context_size,
+                            "num_predict": num_predict,
+                            "num_gpu": -1 if backend == "cuda" else 0,
+                        },
+                    }
+                ).encode("utf-8")
                 request = urllib.request.Request(
                     "http://127.0.0.1:11434/api/generate",
                     data=request_data,
@@ -1328,9 +1719,14 @@ class ModelRegistry:
             if not isinstance(text, str) or len(text) > 1_000_000:
                 return refused("MODEL_RESPONSE_INVALID", model_digest=actual_digest)
             return {
-                "response": text, "provider": "ollama", "model_id": target_model,
-                "requested_model_id": model_id, "model_digest": actual_digest,
-                "identity_verified": True, "fallback_used": False, "error": None,
+                "response": text,
+                "provider": "ollama",
+                "model_id": target_model,
+                "requested_model_id": model_id,
+                "model_digest": actual_digest,
+                "identity_verified": True,
+                "fallback_used": False,
+                "error": None,
             }
         except Exception as exc:
             return refused(type(exc).__name__.upper(), model_digest=actual_digest)
@@ -1356,13 +1752,35 @@ class IntentInterpreter:
             if raw:
                 try:
                     parsed = json.loads(raw)
-                    if isinstance(parsed, dict) and "family" in parsed and "parameters" in parsed:
+                    if (
+                        isinstance(parsed, dict)
+                        and "family" in parsed
+                        and "parameters" in parsed
+                    ):
                         return parsed
                 except Exception:
                     pass
 
         # Parametric modification commands (e.g. "zvětši průměr všech děr o 1 mm")
-        if any(w in t for w in ("zvětši", "zvacsi", "zvetsi", "increase", "enlarge", "zmenši", "zmensi", "decrease", "průměr", "prumer", "děr", "der", "díry", "hole")):
+        if any(
+            w in t
+            for w in (
+                "zvětši",
+                "zvacsi",
+                "zvetsi",
+                "increase",
+                "enlarge",
+                "zmenši",
+                "zmensi",
+                "decrease",
+                "průměr",
+                "prumer",
+                "děr",
+                "der",
+                "díry",
+                "hole",
+            )
+        ):
             nums = [float(x) for x in re.findall(r"\b\d+(?:\.\d+)?\b", text)]
             delta = nums[0] if nums else 1.0
             if any(w in t for w in ("zmenši", "zmensi", "decrease", "reduce")):
@@ -1383,14 +1801,29 @@ class IntentInterpreter:
                 "intent": "modify_hole_diameter",
             }
         # Coaxial sleeve keywords
-        if any(w in t for w in ("sleeve", "pouzdro", "cylinder", "valec", "válec", "annular", "bore")):
+        if any(
+            w in t
+            for w in (
+                "sleeve",
+                "pouzdro",
+                "cylinder",
+                "valec",
+                "válec",
+                "annular",
+                "bore",
+            )
+        ):
             # extract numbers
             nums = [float(x) for x in re.findall(r"\b\d+(?:\.\d+)?\b", text)]
             sleeve_outer_radius = 15.0
             sleeve_bore_radius = 6.0
             sleeve_height = 16.0
             if len(nums) >= 3:
-                sleeve_outer_radius, sleeve_bore_radius, sleeve_height = nums[0], nums[1], nums[2]
+                sleeve_outer_radius, sleeve_bore_radius, sleeve_height = (
+                    nums[0],
+                    nums[1],
+                    nums[2],
+                )
             elif len(nums) == 2:
                 sleeve_outer_radius, sleeve_bore_radius = nums[0], nums[1]
             return {
@@ -1404,7 +1837,18 @@ class IntentInterpreter:
                 "intent": "reconstruct_coaxial_sleeve",
             }
         # Design around guard keywords
-        elif any(w in t for w in ("guard", "ochran", "frame", "rám", "clearance", "vůle", "design around")):
+        elif any(
+            w in t
+            for w in (
+                "guard",
+                "ochran",
+                "frame",
+                "rám",
+                "clearance",
+                "vůle",
+                "design around",
+            )
+        ):
             return {
                 "family": "DESIGN_AROUND_GUARD",
                 "parameters": {
@@ -1418,7 +1862,18 @@ class IntentInterpreter:
                 "confidence": 0.88,
                 "intent": "create_assembly_guard",
             }
-        elif any(w in t for w in ("bracket", "úhelník", "uhel", "držák", "drzak", "l-profil", "angle")):
+        elif any(
+            w in t
+            for w in (
+                "bracket",
+                "úhelník",
+                "uhel",
+                "držák",
+                "drzak",
+                "l-profil",
+                "angle",
+            )
+        ):
             nums = [float(x) for x in re.findall(r"\b\d+(?:\.\d+)?\b", text)]
             lx, lz, w, t_val, d = 50.0, 40.0, 30.0, 5.0, 4.0
             if len(nums) >= 5:
@@ -1483,19 +1938,26 @@ class HypothesisGenerator:
                         parsed_confidence = float(raw_confidence)
                     except (TypeError, ValueError):
                         parsed_confidence = math.nan
-                    if math.isfinite(parsed_confidence) and 0.0 <= parsed_confidence <= 1.0:
+                    if (
+                        math.isfinite(parsed_confidence)
+                        and 0.0 <= parsed_confidence <= 1.0
+                    ):
                         confidence = parsed_confidence
-                hypotheses.append({
-                    "hypothesis_id": f"hyp-{fam.lower()}",
-                    "family": fam,
-                    "confidence": confidence,
-                    "parameters": details,
-                    "status": "PROPOSED",
-                    "requires_confirmation": True,
-                })
+                hypotheses.append(
+                    {
+                        "hypothesis_id": f"hyp-{fam.lower()}",
+                        "family": fam,
+                        "confidence": confidence,
+                        "parameters": details,
+                        "status": "PROPOSED",
+                        "requires_confirmation": True,
+                    }
+                )
         return sorted(
             hypotheses,
-            key=lambda hypothesis: -1.0 if hypothesis["confidence"] is None else hypothesis["confidence"],
+            key=lambda hypothesis: (
+                -1.0 if hypothesis["confidence"] is None else hypothesis["confidence"]
+            ),
             reverse=True,
         )
 
@@ -1511,17 +1973,22 @@ class CadIrGenerator:
                 "units": "mm",
                 "frame_id": "PART_LOCAL",
                 "family": "COAXIAL_THROUGH_BORE_SLEEVE",
-                "parameters": {k: {"value": float(v), "source": "AI_PROPOSED", "locked": False} for k, v in parameters.items()},
-                "features": [{
-                    "id": "sleeve_profile",
-                    "operation": "REVOLVE",
-                    "profile": "ANNULAR_SECTION",
-                    "outer_radius": "outer_radius",
-                    "inner_radius": "bore_radius",
-                    "height": "height",
-                    "axis": "Z",
-                    "bore_depth_mode": "THROUGH",
-                }],
+                "parameters": {
+                    k: {"value": float(v), "source": "AI_PROPOSED", "locked": False}
+                    for k, v in parameters.items()
+                },
+                "features": [
+                    {
+                        "id": "sleeve_profile",
+                        "operation": "REVOLVE",
+                        "profile": "ANNULAR_SECTION",
+                        "outer_radius": "outer_radius",
+                        "inner_radius": "bore_radius",
+                        "height": "height",
+                        "axis": "Z",
+                        "bore_depth_mode": "THROUGH",
+                    }
+                ],
                 "result_feature_id": "sleeve_profile",
             }
         elif family == "DESIGN_AROUND_GUARD":
@@ -1530,14 +1997,23 @@ class CadIrGenerator:
                 "units": "mm",
                 "frame_id": "PART_LOCAL",
                 "family": "DESIGN_AROUND_GUARD",
-                "parameters": {k: {"value": float(v) if isinstance(v, (int, float)) else v, "source": "AI_PROPOSED", "locked": False} for k, v in parameters.items()},
-                "features": [{
-                    "id": "guard_frame",
-                    "operation": "NONCONTACT_SWEPT_ENVELOPE",
-                    "clearance": "clearance_mm",
-                    "wall": "wall_mm",
-                    "guard_height": "guard_height_mm",
-                }],
+                "parameters": {
+                    k: {
+                        "value": float(v) if isinstance(v, (int, float)) else v,
+                        "source": "AI_PROPOSED",
+                        "locked": False,
+                    }
+                    for k, v in parameters.items()
+                },
+                "features": [
+                    {
+                        "id": "guard_frame",
+                        "operation": "NONCONTACT_SWEPT_ENVELOPE",
+                        "clearance": "clearance_mm",
+                        "wall": "wall_mm",
+                        "guard_height": "guard_height_mm",
+                    }
+                ],
                 "result_feature_id": "guard_frame",
             }
         elif family == "ANGLE_BRACKET_L":
@@ -1549,7 +2025,10 @@ class CadIrGenerator:
                 "units": "mm",
                 "frame_id": "PART_LOCAL",
                 "family": "ANGLE_BRACKET_L",
-                "parameters": {k: {"value": float(v), "source": "AI_PROPOSED", "locked": False} for k, v in parameters.items()},
+                "parameters": {
+                    k: {"value": float(v), "source": "AI_PROPOSED", "locked": False}
+                    for k, v in parameters.items()
+                },
                 "features": [
                     {
                         "id": "l_profile",
@@ -1574,7 +2053,11 @@ class CadIrGenerator:
                         "diameter": "hole_diameter",
                         "points": [[arm_length_x / 2.0, 0.0]],
                         "workplane": {
-                            "origin": [0.0, thickness, float(parameters["width"]) / 2.0],
+                            "origin": [
+                                0.0,
+                                thickness,
+                                float(parameters["width"]) / 2.0,
+                            ],
                             "x_direction": [1.0, 0.0, 0.0],
                             "normal": [0.0, 1.0, 0.0],
                         },
@@ -1603,11 +2086,32 @@ class CadIrGenerator:
                 "units": "mm",
                 "frame_id": "PART_LOCAL",
                 "family": "PLATE_FOUR_HOLES",
-                "parameters": {k: {"value": float(v), "source": "AI_PROPOSED", "locked": False} for k, v in parameters.items()},
+                "parameters": {
+                    k: {"value": float(v), "source": "AI_PROPOSED", "locked": False}
+                    for k, v in parameters.items()
+                },
                 "features": [
-                    {"id": "base", "operation": "EXTRUDED_RECTANGLE", "parameters": {"length": "length", "width": "width", "height": "thickness"}},
-                    {"id": "holes", "operation": "HOLE_PATTERN", "depends_on": ["base"], "target": "base", "rows": 2, "columns": 2,
-                     "diameter": "hole_diameter", "pitch_x": "pitch_x", "pitch_y": "pitch_y", "depth_mode": "THROUGH"},
+                    {
+                        "id": "base",
+                        "operation": "EXTRUDED_RECTANGLE",
+                        "parameters": {
+                            "length": "length",
+                            "width": "width",
+                            "height": "thickness",
+                        },
+                    },
+                    {
+                        "id": "holes",
+                        "operation": "HOLE_PATTERN",
+                        "depends_on": ["base"],
+                        "target": "base",
+                        "rows": 2,
+                        "columns": 2,
+                        "diameter": "hole_diameter",
+                        "pitch_x": "pitch_x",
+                        "pitch_y": "pitch_y",
+                        "depth_mode": "THROUGH",
+                    },
                 ],
                 "result_feature_id": "holes",
             }
@@ -1620,14 +2124,36 @@ class RepairLoop:
 
     MAX_ATTEMPTS = 5
     REQUIRED_PARAMETERS = {
-        "PLATE_FOUR_HOLES": ("length", "width", "thickness", "hole_diameter", "pitch_x", "pitch_y"),
-        "FOUR_HOLE_PLATE": ("length", "width", "thickness", "hole_diameter", "pitch_x", "pitch_y"),
+        "PLATE_FOUR_HOLES": (
+            "length",
+            "width",
+            "thickness",
+            "hole_diameter",
+            "pitch_x",
+            "pitch_y",
+        ),
+        "FOUR_HOLE_PLATE": (
+            "length",
+            "width",
+            "thickness",
+            "hole_diameter",
+            "pitch_x",
+            "pitch_y",
+        ),
         "COAXIAL_THROUGH_BORE_SLEEVE": ("outer_radius", "bore_radius", "height"),
-        "ANGLE_BRACKET_L": ("arm_length_x", "arm_length_z", "width", "thickness", "hole_diameter"),
+        "ANGLE_BRACKET_L": (
+            "arm_length_x",
+            "arm_length_z",
+            "width",
+            "thickness",
+            "hole_diameter",
+        ),
     }
 
     @classmethod
-    def repair_parameters(cls, family: str, parameters: dict[str, float]) -> dict[str, Any]:
+    def repair_parameters(
+        cls, family: str, parameters: dict[str, float]
+    ) -> dict[str, Any]:
         required = cls.REQUIRED_PARAMETERS.get(family)
         original = dict(parameters) if isinstance(parameters, dict) else {}
         if required is None:
@@ -1705,12 +2231,19 @@ class RepairLoop:
             if d >= min(px, py):
                 p["hole_diameter"] = min(px, py) * 0.5
                 corrections.append("Reduced hole_diameter to prevent overlapping holes")
-        if any(not math.isfinite(value) or value <= 0 or value > 5000 for value in p.values()):
+        if any(
+            not math.isfinite(value) or value <= 0 or value > 5000
+            for value in p.values()
+        ):
             return {
                 "status": "NEEDS_USER_INPUT",
                 "family": family,
                 "missing_parameters": [],
-                "invalid_parameters": [name for name, value in p.items() if not math.isfinite(value) or value <= 0 or value > 5000],
+                "invalid_parameters": [
+                    name
+                    for name, value in p.items()
+                    if not math.isfinite(value) or value <= 0 or value > 5000
+                ],
                 "repaired_parameters": original,
                 "corrections_made": [],
                 "valid": False,

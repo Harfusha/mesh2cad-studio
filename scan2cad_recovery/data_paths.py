@@ -1,4 +1,5 @@
 """Shared persistent data-directory resolution for Studio and MCP."""
+
 from __future__ import annotations
 
 import os
@@ -33,11 +34,17 @@ def default_data_dir() -> Path:
         username = os.environ.get("USERNAME") or os.environ.get("USER")
         if username and "PYTEST_CURRENT_TEST" not in os.environ:
             import sqlite3
+
             has_projects = False
             if (primary / "project.sqlite").is_file():
                 try:
                     with sqlite3.connect(primary / "project.sqlite") as conn:
-                        has_projects = bool(conn.cursor().execute("SELECT count(*) FROM projects").fetchone()[0] > 0)
+                        has_projects = bool(
+                            conn.cursor()
+                            .execute("SELECT count(*) FROM projects")
+                            .fetchone()[0]
+                            > 0
+                        )
                 except Exception:
                     pass
             if not has_projects:

@@ -1,4 +1,5 @@
 """Smart GPU-Accelerated Scan-to-CAD Reverse Engineering Engine."""
+
 from __future__ import annotations
 import json
 import math
@@ -40,7 +41,10 @@ def _checkpoint_pack(value, arrays, prefix):
     if isinstance(value, np.generic):
         return value.item()
     if isinstance(value, dict):
-        return {str(key): _checkpoint_pack(item, arrays, prefix) for key, item in value.items()}
+        return {
+            str(key): _checkpoint_pack(item, arrays, prefix)
+            for key, item in value.items()
+        }
     if isinstance(value, (list, tuple)):
         return [_checkpoint_pack(item, arrays, prefix) for item in value]
     if value is None or type(value) in (str, int, float, bool):
@@ -58,6 +62,7 @@ def _checkpoint_unpack(value, arrays):
         return [_checkpoint_unpack(item, arrays) for item in value]
     return value
 
+
 try:
     import cadquery as cq
     from OCP.BRepBuilderAPI import (
@@ -70,12 +75,15 @@ try:
     from OCP.STEPControl import STEPControl_Writer, STEPControl_AsIs
     from OCP.IFSelect import IFSelect_RetDone
     from OCP.StlAPI import StlAPI_Writer
+
     HAS_OCP = True
 except ImportError:
     HAS_OCP = False
 
 
-def sample_analysis_points(points: np.ndarray, max_points: int, seed: int) -> np.ndarray:
+def sample_analysis_points(
+    points: np.ndarray, max_points: int, seed: int
+) -> np.ndarray:
     """Select a deterministic bounded subset for primitive analysis only."""
     if max_points < 1:
         raise ValueError("max_points must be positive")
@@ -109,9 +117,11 @@ def validate_step_roundtrip(path: Path) -> bool:
             return False
         volumes = [float(solid.Volume()) for solid in solids]
         represented_faces = sum(len(solid.Faces()) for solid in solids)
-        return (all(solid.isValid() for solid in solids)
-                and len(shape.Faces()) == represented_faces
-                and all(math.isfinite(volume) and volume > 0 for volume in volumes))
+        return (
+            all(solid.isValid() for solid in solids)
+            and len(shape.Faces()) == represented_faces
+            and all(math.isfinite(volume) and volume > 0 for volume in volumes)
+        )
     except Exception:
         return False
 
@@ -169,11 +179,18 @@ def _validated_volume_mm3(
 def mesh_surface_topology(vertices: np.ndarray, faces: np.ndarray) -> dict:
     """Identify open or non-manifold boundaries before making a solid."""
     import trimesh
+
     mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
     if len(mesh.faces) == 0:
-        return {"boundary_edges": 0, "nonmanifold_edges": 0, "can_form_solid": False,
-                "component_count": 0, "closed_component_count": 0,
-                "all_components_watertight": False, "boundary_preview_mm": []}
+        return {
+            "boundary_edges": 0,
+            "nonmanifold_edges": 0,
+            "can_form_solid": False,
+            "component_count": 0,
+            "closed_component_count": 0,
+            "all_components_watertight": False,
+            "boundary_preview_mm": [],
+        }
     counts = np.bincount(mesh.edges_unique_inverse)
     boundary_edges = int((counts == 1).sum())
     nonmanifold_edges = int((counts > 2).sum())
@@ -188,11 +205,18 @@ def mesh_surface_topology(vertices: np.ndarray, faces: np.ndarray) -> dict:
             bool(component.is_watertight and component.is_winding_consistent)
             for component in components
         )
-    all_components_watertight = bool(components and closed_component_count == len(components))
-    return {"boundary_edges": boundary_edges, "nonmanifold_edges": nonmanifold_edges, "boundary_preview_mm": preview,
-            "component_count": len(components), "closed_component_count": closed_component_count,
-            "all_components_watertight": all_components_watertight,
-            "can_form_solid": bool(all_components_watertight and len(components) == 1)}
+    all_components_watertight = bool(
+        components and closed_component_count == len(components)
+    )
+    return {
+        "boundary_edges": boundary_edges,
+        "nonmanifold_edges": nonmanifold_edges,
+        "boundary_preview_mm": preview,
+        "component_count": len(components),
+        "closed_component_count": closed_component_count,
+        "all_components_watertight": all_components_watertight,
+        "can_form_solid": bool(all_components_watertight and len(components) == 1),
+    }
 
 
 class SmartGPUEngine:
@@ -221,12 +245,15 @@ class SmartGPUEngine:
 
         def report(stage, status):
             if progress_callback:
-                progress_callback({
-                    "type": f"STAGE_{status}",
-                    "stage": stage,
-                    "completed_stages": RECONSTRUCTION_STAGES.index(stage) + (status == "COMPLETED"),
-                    "total_stages": len(RECONSTRUCTION_STAGES),
-                })
+                progress_callback(
+                    {
+                        "type": f"STAGE_{status}",
+                        "stage": stage,
+                        "completed_stages": RECONSTRUCTION_STAGES.index(stage)
+                        + (status == "COMPLETED"),
+                        "total_stages": len(RECONSTRUCTION_STAGES),
+                    }
+                )
 
         def save_checkpoint(stage, arrays, state):
             if checkpoint_store:
@@ -237,7 +264,9 @@ class SmartGPUEngine:
             return checkpoint_chain.get(stage)
 
         def reached(stage):
-            return latest_stage is not None and RECONSTRUCTION_STAGES.index(latest_stage) >= RECONSTRUCTION_STAGES.index(stage)
+            return latest_stage is not None and RECONSTRUCTION_STAGES.index(
+                latest_stage
+            ) >= RECONSTRUCTION_STAGES.index(stage)
 
         if latest_stage:
             report(latest_stage, "RESUMED")
@@ -264,6 +293,7 @@ class SmartGPUEngine:
             if not needs_open_surface_preflight:
                 try:
                     import trimesh
+
                     topology_probe = trimesh.load(
                         str(input_path), file_type=kind, process=True
                     )
@@ -275,12 +305,22 @@ class SmartGPUEngine:
                 except Exception:
                     topology_probe = None
         if needs_open_surface_preflight:
-            from .general_reconstruction import prepare_open_surface_draft, GeneralReconstructionError
+            from .general_reconstruction import (
+                prepare_open_surface_draft,
+                GeneralReconstructionError,
+            )
+
             try:
-                draft = prepare_open_surface_draft(input_path.read_bytes(), kind, scale_mm, output_dir)
+                draft = prepare_open_surface_draft(
+                    input_path.read_bytes(), kind, scale_mm, output_dir
+                )
             except GeneralReconstructionError as exc:
                 if str(exc) != "SOURCE_NOT_OPEN_SURFACE":
-                    status = "SURFACE_TOPOLOGY_REQUIRED" if str(exc) == "TOPOLOGY_REQUIRED" else "INVALID_GEOMETRY"
+                    status = (
+                        "SURFACE_TOPOLOGY_REQUIRED"
+                        if str(exc) == "TOPOLOGY_REQUIRED"
+                        else "INVALID_GEOMETRY"
+                    )
                     reason_code = str(exc)
                     surface_topology = getattr(exc, "details", {})
                     if reason_code == "NONMANIFOLD_MESH":
@@ -300,7 +340,8 @@ class SmartGPUEngine:
             else:
                 preprocessing = draft.get("mesh_preprocessing") or {}
                 accelerated_stages = [
-                    stage for stage, backend in preprocessing.items()
+                    stage
+                    for stage, backend in preprocessing.items()
                     if str(backend).lower() == "cuda"
                 ]
                 execution_device = "CUDA+CPU" if accelerated_stages else "CPU"
@@ -309,9 +350,13 @@ class SmartGPUEngine:
                     "status": "OPEN_SURFACE_DRAFT",
                     "metrology": {},
                     "unknown_regions": draft["unknown_regions"],
-                    "observed_open_boundaries": draft.get("observed_open_boundaries", []),
+                    "observed_open_boundaries": draft.get(
+                        "observed_open_boundaries", []
+                    ),
                     "simplification_deviation": draft["simplification_deviation"],
-                    "simplification_face_budget": draft.get("simplification_face_budget"),
+                    "simplification_face_budget": draft.get(
+                        "simplification_face_budget"
+                    ),
                     "planar_patch_aggregation": draft.get("planar_patch_aggregation"),
                     "mesh_preprocessing": draft.get("mesh_preprocessing"),
                     "stage_timings_seconds": draft.get("stage_timings_seconds") or {},
@@ -341,11 +386,16 @@ class SmartGPUEngine:
             if kind in ("stl", "obj", "ply"):
                 try:
                     import trimesh
-                    tm = topology_probe if topology_probe is not None else trimesh.load(
-                        str(input_path), file_type=kind, process=True
+
+                    tm = (
+                        topology_probe
+                        if topology_probe is not None
+                        else trimesh.load(str(input_path), file_type=kind, process=True)
                     )
                     if hasattr(tm, "faces") and len(tm.faces) > 0:
-                        mesh_vertices = np.asarray(tm.vertices, dtype=np.float64) * scale_mm
+                        mesh_vertices = (
+                            np.asarray(tm.vertices, dtype=np.float64) * scale_mm
+                        )
                         faces_to_sew = np.asarray(tm.faces, dtype=np.int64)
                 except Exception as exc:
                     if kind in ("stl", "obj"):
@@ -354,7 +404,10 @@ class SmartGPUEngine:
                         ) from exc
 
             if faces_to_sew is None or len(faces_to_sew) == 0:
-                from .general_reconstruction import GeneralReconstructionError, reconstruct_arbitrary_scan
+                from .general_reconstruction import (
+                    GeneralReconstructionError,
+                    reconstruct_arbitrary_scan,
+                )
 
                 try:
                     point_cloud_candidate = reconstruct_arbitrary_scan(
@@ -362,18 +415,23 @@ class SmartGPUEngine:
                     )
                 except GeneralReconstructionError as exc:
                     reason_code = str(exc)
-                    point_cloud_failure = reason_code.startswith("POINT_CLOUD_TOPOLOGY_REQUIRED:")
+                    point_cloud_failure = reason_code.startswith(
+                        "POINT_CLOUD_TOPOLOGY_REQUIRED:"
+                    )
                     message = (
                         "Z bodů nelze bezpečně určit souvislou plochu. Návrh jsem zastavil, abych nevytvořil falešnou geometrii."
-                        if point_cloud_failure else reason_code
+                        if point_cloud_failure
+                        else reason_code
                     )
                     question = (
                         "Můžete přidat další sken stejného dílu z jiné strany, aby šlo ověřit zachycené plochy?"
-                        if point_cloud_failure else
-                        "Můžete dodat sken s vytvořenou povrchovou sítí ve formátu STL, OBJ nebo PLY?"
+                        if point_cloud_failure
+                        else "Můžete dodat sken s vytvořenou povrchovou sítí ve formátu STL, OBJ nebo PLY?"
                     )
                     return {
-                        "status": "SURFACE_TOPOLOGY_REQUIRED" if point_cloud_failure else "INVALID_GEOMETRY",
+                        "status": "SURFACE_TOPOLOGY_REQUIRED"
+                        if point_cloud_failure
+                        else "INVALID_GEOMETRY",
                         "reason_code": reason_code,
                         "surface_topology": getattr(exc, "details", {}),
                         "question": question,
@@ -388,11 +446,23 @@ class SmartGPUEngine:
                         "fallback_reason": "POINT_CLOUD_REQUIRES_LOCAL_SURFACE_TRIANGULATION",
                     },
                 }
-            save_checkpoint("scan_loaded", {
-                "raw_pts": raw_pts,
-                **({"mesh_vertices": mesh_vertices} if mesh_vertices is not None else {}),
-                **({"faces_to_sew": faces_to_sew} if faces_to_sew is not None else {}),
-            }, {"kind": kind})
+            save_checkpoint(
+                "scan_loaded",
+                {
+                    "raw_pts": raw_pts,
+                    **(
+                        {"mesh_vertices": mesh_vertices}
+                        if mesh_vertices is not None
+                        else {}
+                    ),
+                    **(
+                        {"faces_to_sew": faces_to_sew}
+                        if faces_to_sew is not None
+                        else {}
+                    ),
+                },
+                {"kind": kind},
+            )
 
         # 2. Bounded point processing. Keep the complete sampled surface for
         # reconstruction; use a deterministic analysis subset for quadratic k-NN/RANSAC.
@@ -401,9 +471,13 @@ class SmartGPUEngine:
             analysis_points = arrays["analysis_points"]
             gpu_pc = GPUPointCloud(analysis_points, device=self.device)
             gpu_pc.normals = torch.as_tensor(arrays["normals"], device=self.device)
-            gpu_pc.curvatures = torch.as_tensor(arrays["curvatures"], device=self.device)
+            gpu_pc.curvatures = torch.as_tensor(
+                arrays["curvatures"], device=self.device
+            )
             gpu_pc.normal_orientation = state["normal_orientation"]
-            gpu_pc.normal_orientation_uncertainty = state["normal_orientation_uncertainty"]
+            gpu_pc.normal_orientation_uncertainty = state[
+                "normal_orientation_uncertainty"
+            ]
             if "normal_orientation_confidence" in arrays:
                 gpu_pc.normal_orientation_confidence = torch.as_tensor(
                     arrays["normal_orientation_confidence"], device=self.device
@@ -417,16 +491,27 @@ class SmartGPUEngine:
             )
             gpu_pc = GPUPointCloud(analysis_points, device=self.device)
             normals, curvatures = gpu_pc.estimate_normals(k_neighbors=25)
-            save_checkpoint("point_cloud_analyzed", {
-                "analysis_points": analysis_points,
-                "normals": gpu_pc.normals.detach().cpu().numpy(),
-                "curvatures": gpu_pc.curvatures.detach().cpu().numpy(),
-                **({"normal_orientation_confidence": gpu_pc.normal_orientation_confidence.detach().cpu().numpy()}
-                   if gpu_pc.normal_orientation_confidence is not None else {}),
-            }, {
-                "normal_orientation": gpu_pc.normal_orientation,
-                "normal_orientation_uncertainty": gpu_pc.normal_orientation_uncertainty,
-            })
+            save_checkpoint(
+                "point_cloud_analyzed",
+                {
+                    "analysis_points": analysis_points,
+                    "normals": gpu_pc.normals.detach().cpu().numpy(),
+                    "curvatures": gpu_pc.curvatures.detach().cpu().numpy(),
+                    **(
+                        {
+                            "normal_orientation_confidence": gpu_pc.normal_orientation_confidence.detach()
+                            .cpu()
+                            .numpy()
+                        }
+                        if gpu_pc.normal_orientation_confidence is not None
+                        else {}
+                    ),
+                },
+                {
+                    "normal_orientation": gpu_pc.normal_orientation,
+                    "normal_orientation_uncertainty": gpu_pc.normal_orientation_uncertainty,
+                },
+            )
 
         if reached("primitives_segmented"):
             arrays, state = load_stage("primitives_segmented")
@@ -457,7 +542,9 @@ class SmartGPUEngine:
                 enable_nominal_snapping=enable_design_intent,
             )
             # Render multi-view projection depth maps.
-            self.vision.render_orthographic_depth_maps(clean_pts, output_dir=output_dir / "projections")
+            self.vision.render_orthographic_depth_maps(
+                clean_pts, output_dir=output_dir / "projections"
+            )
             arrays = {}
             packed = _checkpoint_pack(refined_primitives, arrays, "refined")
             save_checkpoint("design_intent_inferred", arrays, {"primitives": packed})
@@ -471,6 +558,7 @@ class SmartGPUEngine:
 
         from .mesh_quality_budget import FaceBudgetExhausted
         from .scan_cleaning import prepare_reviewed_mesh
+
         if reached("mesh_prepared"):
             arrays, state = load_stage("mesh_prepared")
             clean_vertices = arrays["clean_vertices"]
@@ -498,10 +586,14 @@ class SmartGPUEngine:
             clean_vertices, clean_faces = repair_and_remesh_gpu(
                 mesh_vertices, faces_to_sew, fill_holes=False
             )
-            save_checkpoint("mesh_prepared", {
-                "clean_vertices": clean_vertices,
-                "clean_faces": clean_faces,
-            }, {"mesh_simplification": mesh_simplification})
+            save_checkpoint(
+                "mesh_prepared",
+                {
+                    "clean_vertices": clean_vertices,
+                    "clean_faces": clean_faces,
+                },
+                {"mesh_simplification": mesh_simplification},
+            )
 
         if reached("solid_exported"):
             _, state = load_stage("solid_exported")
@@ -515,11 +607,24 @@ class SmartGPUEngine:
             if HAS_OCP:
                 # OpenCASCADE sewing into TopoDS_Solid.
                 from OCP.gp import gp_Pnt
+
                 sewing = BRepBuilderAPI_Sewing(1e-2)
                 for tri in clean_faces:
-                    p1 = gp_Pnt(float(clean_vertices[tri[0], 0]), float(clean_vertices[tri[0], 1]), float(clean_vertices[tri[0], 2]))
-                    p2 = gp_Pnt(float(clean_vertices[tri[1], 0]), float(clean_vertices[tri[1], 1]), float(clean_vertices[tri[1], 2]))
-                    p3 = gp_Pnt(float(clean_vertices[tri[2], 0]), float(clean_vertices[tri[2], 1]), float(clean_vertices[tri[2], 2]))
+                    p1 = gp_Pnt(
+                        float(clean_vertices[tri[0], 0]),
+                        float(clean_vertices[tri[0], 1]),
+                        float(clean_vertices[tri[0], 2]),
+                    )
+                    p2 = gp_Pnt(
+                        float(clean_vertices[tri[1], 0]),
+                        float(clean_vertices[tri[1], 1]),
+                        float(clean_vertices[tri[1], 2]),
+                    )
+                    p3 = gp_Pnt(
+                        float(clean_vertices[tri[2], 0]),
+                        float(clean_vertices[tri[2], 1]),
+                        float(clean_vertices[tri[2], 2]),
+                    )
                     poly = BRepBuilderAPI_MakePolygon(p1, p2, p3, True)
                     if poly.IsDone():
                         face_maker = BRepBuilderAPI_MakeFace(poly.Wire())
@@ -549,6 +654,7 @@ class SmartGPUEngine:
 
                 from OCP.GProp import GProp_GProps
                 from OCP.BRepGProp import BRepGProp
+
                 props = GProp_GProps()
                 BRepGProp.VolumeProperties_s(solid.wrapped, props)
                 volume_mm3 = float(props.Mass())
@@ -556,12 +662,16 @@ class SmartGPUEngine:
                 # Export STEP & STL via CadQuery Shape exporters.
                 solid.exportStep(str(step_path))
                 solid.exportStl(str(stl_path))
-            save_checkpoint("solid_exported", {}, {
-                "topology": topology,
-                "solid_status": solid_status,
-                "solid_count": solid_count,
-                "volume_mm3": volume_mm3,
-            })
+            save_checkpoint(
+                "solid_exported",
+                {},
+                {
+                    "topology": topology,
+                    "solid_status": solid_status,
+                    "solid_count": solid_count,
+                    "volume_mm3": volume_mm3,
+                },
+            )
 
         # 6. GPU Real-time CMM Metrology Deviation Inspection.
         report("metrology_complete", "STARTED")
@@ -581,10 +691,13 @@ class SmartGPUEngine:
         # Save metadata and reports
         dev_report_path = output_dir / "deviation_report.json"
         serializable_metrology = {
-            k: v for k, v in metrology_report.items()
+            k: v
+            for k, v in metrology_report.items()
             if not isinstance(v, np.ndarray) and not isinstance(v, torch.Tensor)
         }
-        dev_report_path.write_text(json.dumps(serializable_metrology, indent=2), encoding="utf-8")
+        dev_report_path.write_text(
+            json.dumps(serializable_metrology, indent=2), encoding="utf-8"
+        )
 
         # CAD IR & Validation output
         b_min = clean_pts.min(axis=0).tolist()
@@ -606,15 +719,35 @@ class SmartGPUEngine:
             "normal_orientation": {
                 "method": gpu_pc.normal_orientation,
                 "uncertainty": gpu_pc.normal_orientation_uncertainty,
-                "minimum_alignment_confidence": float(gpu_pc.normal_orientation_confidence.min().item()),
-                "mean_alignment_confidence": float(gpu_pc.normal_orientation_confidence.mean().item()),
+                "minimum_alignment_confidence": float(
+                    gpu_pc.normal_orientation_confidence.min().item()
+                ),
+                "mean_alignment_confidence": float(
+                    gpu_pc.normal_orientation_confidence.mean().item()
+                ),
             },
             "family": "GENERAL_ARBITRARY",
             "parameters": {
-                "bbox_x": {"value": round(extents[0], 3), "source": "GPU_INSPECTED", "locked": True},
-                "bbox_y": {"value": round(extents[1], 3), "source": "GPU_INSPECTED", "locked": True},
-                "bbox_z": {"value": round(extents[2], 3), "source": "GPU_INSPECTED", "locked": True},
-                "point_count": {"value": float(len(clean_pts)), "source": "GPU_INSPECTED", "locked": True},
+                "bbox_x": {
+                    "value": round(extents[0], 3),
+                    "source": "GPU_INSPECTED",
+                    "locked": True,
+                },
+                "bbox_y": {
+                    "value": round(extents[1], 3),
+                    "source": "GPU_INSPECTED",
+                    "locked": True,
+                },
+                "bbox_z": {
+                    "value": round(extents[2], 3),
+                    "source": "GPU_INSPECTED",
+                    "locked": True,
+                },
+                "point_count": {
+                    "value": float(len(clean_pts)),
+                    "source": "GPU_INSPECTED",
+                    "locked": True,
+                },
             },
             "mesh_simplification": mesh_simplification,
             "primitives_detected": [
@@ -623,7 +756,9 @@ class SmartGPUEngine:
             ],
             "metrology": serializable_metrology,
         }
-        (output_dir / "model.cad.json").write_text(json.dumps(cad_ir, indent=2), encoding="utf-8")
+        (output_dir / "model.cad.json").write_text(
+            json.dumps(cad_ir, indent=2), encoding="utf-8"
+        )
 
         step_roundtrip = validate_step_roundtrip(step_path)
         if not step_roundtrip and solid_status != "OPEN_SURFACE":
@@ -646,7 +781,9 @@ class SmartGPUEngine:
             "solid_count": solid_count,
             "surface_topology": topology,
             "mesh_simplification": mesh_simplification,
-            "volume_mm3": round(reported_volume_mm3, 4) if reported_volume_mm3 is not None else None,
+            "volume_mm3": round(reported_volume_mm3, 4)
+            if reported_volume_mm3 is not None
+            else None,
             "step_roundtrip": step_roundtrip,
             "primitives_count": len(refined_primitives),
             "metrological_grade": serializable_metrology["metrological_grade"],
@@ -657,7 +794,9 @@ class SmartGPUEngine:
             "rms_deviation_mm": serializable_metrology["rms_deviation_mm"],
             "execution_time_seconds": round(time.perf_counter() - start_time, 3),
         }
-        (output_dir / "validation.json").write_text(json.dumps(val_report, indent=2), encoding="utf-8")
+        (output_dir / "validation.json").write_text(
+            json.dumps(val_report, indent=2), encoding="utf-8"
+        )
 
         (output_dir / "model.py").write_text(
             f"# Smart GPU Scan-to-CAD Reconstructed Model\n"

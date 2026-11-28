@@ -208,6 +208,12 @@ def test_all_15_legacy_synthetic_scan_regressions_and_cad_compilation(tmp_path):
     assert val_report["all_accepted"] is True
     assert val_report["accepted_count"] == 15
     assert val_report["rejected_count"] == 0
+    assert all(
+        "synthetic_reference_value" in deviation
+        and "measured_cmm" not in deviation
+        for result in val_report["results"]
+        for deviation in result.get("deviations", {}).values()
+    )
 
     cmm_data = json.loads(cmm_report.read_text(encoding="utf-8"))
     for s in cmm_data["scenarios"]:

@@ -6,6 +6,7 @@ Evaluates reverse-engineered CAD models for manufacturing feasibility:
   3. 3D printability (detects steep overhangs > 45° requiring support material).
   4. Injection molding / casting (verifies minimum draft angles >= 1.0° along pull direction).
 """
+
 from __future__ import annotations
 
 import math
@@ -71,14 +72,18 @@ class DFMAnalyzer:
                 # Exclude build plate contact plane (faces whose all vertices lie on min z)
                 z_min = float(mesh.bounds[0, 2])
                 face_vertices = mesh.vertices[mesh.faces[crit_faces]]
-                is_contact_plane = np.all(np.isclose(face_vertices[:, :, 2], z_min, atol=1e-3), axis=1)
+                is_contact_plane = np.all(
+                    np.isclose(face_vertices[:, :, 2], z_min, atol=1e-3), axis=1
+                )
                 crit_overhang_faces = crit_faces[~is_contact_plane]
                 if len(crit_overhang_faces) > 0:
                     overhang_area = float(mesh.area_faces[crit_overhang_faces].sum())
                     warnings.append(
                         f"Overhang area of {overhang_area:.2f} mm² exceeds {self.max_overhang_angle_deg}° threshold; requires support."
                     )
-                    recommendations.append("Consider re-orienting part or adding 45° chamfers to eliminate supports.")
+                    recommendations.append(
+                        "Consider re-orienting part or adding 45° chamfers to eliminate supports."
+                    )
 
         # 2. Injection Molding / Casting Draft Angle Analysis
         # Near-vertical faces must have >= min_draft_angle_deg
@@ -91,7 +96,9 @@ class DFMAnalyzer:
             warnings.append(
                 f"{zero_draft_area:.2f} mm² of vertical walls lack recommended {self.min_draft_angle_deg}° draft angle for mold release."
             )
-            recommendations.append(f"Add {self.min_draft_angle_deg}° taper to vertical walls for moldability.")
+            recommendations.append(
+                f"Add {self.min_draft_angle_deg}° taper to vertical walls for moldability."
+            )
 
         # 3. CNC Internal Sharp Corner Analysis
         # Concave edges between adjacent faces
@@ -105,12 +112,16 @@ class DFMAnalyzer:
                 warnings.append(
                     f"Found {n_concave} sharp internal corner edges unmachinable with standard cylindrical CNC endmills."
                 )
-                recommendations.append("Add fillet radius (R1.5 to R3.0 mm) to internal vertical edges for CNC milling.")
+                recommendations.append(
+                    "Add fillet radius (R1.5 to R3.0 mm) to internal vertical edges for CNC milling."
+                )
         except Exception:
             pass
 
         # 4. Wall Thickness Estimation (approximated via bounding extent vs volume)
-        vol = float(mesh.volume) if mesh.is_watertight else float(mesh.convex_hull.volume)
+        vol = (
+            float(mesh.volume) if mesh.is_watertight else float(mesh.convex_hull.volume)
+        )
         area = float(mesh.area)
         approx_thickness = (2.0 * vol / area) if area > 1e-9 else 0.0
         if approx_thickness < self.min_wall_thickness_mm:

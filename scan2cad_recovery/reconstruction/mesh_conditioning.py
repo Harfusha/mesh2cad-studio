@@ -6,8 +6,15 @@ from typing import Any
 import numpy as np
 import trimesh
 
-from ..mesh_components import component_boundary_signature, component_euler_signature, connected_face_components
-from ..planar_patches import group_coplanar_triangle_patches, select_planar_patches_for_export
+from ..mesh_components import (
+    component_boundary_signature,
+    component_euler_signature,
+    connected_face_components,
+)
+from ..planar_patches import (
+    group_coplanar_triangle_patches,
+    select_planar_patches_for_export,
+)
 from .errors import GeneralReconstructionError
 
 
@@ -23,7 +30,11 @@ def open_boundary_envelopes(
     pairs = np.asarray(edges)
     if points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all():
         raise ValueError("boundary vertices must be finite 3D coordinates")
-    if pairs.ndim != 2 or pairs.shape[1] != 2 or not np.issubdtype(pairs.dtype, np.integer):
+    if (
+        pairs.ndim != 2
+        or pairs.shape[1] != 2
+        or not np.issubdtype(pairs.dtype, np.integer)
+    ):
         raise ValueError("boundary edges must be an integer M by 2 array")
     if not isinstance(max_edges, int) or max_edges < 1:
         raise ValueError("max_edges must be positive")
@@ -36,7 +47,9 @@ def open_boundary_envelopes(
     if np.any(pairs[:, 0] == pairs[:, 1]):
         raise ValueError("boundary edge endpoints must differ")
 
-    def envelope(edge_count: int, minimum: np.ndarray, maximum: np.ndarray, **extra: Any) -> dict[str, Any]:
+    def envelope(
+        edge_count: int, minimum: np.ndarray, maximum: np.ndarray, **extra: Any
+    ) -> dict[str, Any]:
         return {
             "status": "OBSERVED_BOUNDARY",
             "kind": "OPEN_BOUNDARY_ENVELOPE",
@@ -50,7 +63,14 @@ def open_boundary_envelopes(
 
     if len(pairs) > max_edges:
         observed = points[np.unique(pairs)]
-        return [envelope(len(pairs), observed.min(axis=0), observed.max(axis=0), detail_limited=True)]
+        return [
+            envelope(
+                len(pairs),
+                observed.min(axis=0),
+                observed.max(axis=0),
+                detail_limited=True,
+            )
+        ]
 
     parent: dict[int, int] = {}
     degree: dict[int, int] = {}
@@ -75,7 +95,9 @@ def open_boundary_envelopes(
         if left_root != right_root:
             parent[right_root] = left_root
 
-    roots = np.fromiter((find(int(edge[0])) for edge in pairs), dtype=np.int64, count=len(pairs))
+    roots = np.fromiter(
+        (find(int(edge[0])) for edge in pairs), dtype=np.int64, count=len(pairs)
+    )
     unique_roots, edge_groups = np.unique(roots, return_inverse=True)
     group_for_root = {int(root): index for index, root in enumerate(unique_roots)}
     group_for_endpoint = np.repeat(edge_groups, 2)
@@ -92,26 +114,33 @@ def open_boundary_envelopes(
 
     regions = [
         envelope(
-            int(counts[index]), minimum[index], maximum[index],
+            int(counts[index]),
+            minimum[index],
+            maximum[index],
             boundary_type="OPEN_CHAIN_OR_BRANCH" if branches[index] else "LOOP",
         )
         for index in range(len(unique_roots))
     ]
-    regions.sort(key=lambda item: (-item["edge_count"], tuple(item["min"]), tuple(item["max"])))
+    regions.sort(
+        key=lambda item: (-item["edge_count"], tuple(item["min"]), tuple(item["max"]))
+    )
     if len(regions) <= max_regions:
         return regions
 
-    kept = regions[:max_regions - 1]
-    grouped = regions[max_regions - 1:]
-    kept.append(envelope(
-        sum(region["edge_count"] for region in grouped),
-        np.min([region["min"] for region in grouped], axis=0),
-        np.max([region["max"] for region in grouped], axis=0),
-        boundary_type="MULTIPLE_OPEN_BOUNDARIES",
-        component_count=len(grouped),
-        detail_limited=True,
-    ))
+    kept = regions[: max_regions - 1]
+    grouped = regions[max_regions - 1 :]
+    kept.append(
+        envelope(
+            sum(region["edge_count"] for region in grouped),
+            np.min([region["min"] for region in grouped], axis=0),
+            np.max([region["max"] for region in grouped], axis=0),
+            boundary_type="MULTIPLE_OPEN_BOUNDARIES",
+            component_count=len(grouped),
+            detail_limited=True,
+        )
+    )
     return kept
+
 
 def _simplify_mesh_pymeshlab(
     vertices: np.ndarray,
@@ -124,10 +153,15 @@ def _simplify_mesh_pymeshlab(
 
     if vertex_quality is not None:
         vertex_quality = np.asarray(vertex_quality, dtype=np.float64)
-        if (vertex_quality.shape != (len(vertices),) or
-                not np.isfinite(vertex_quality).all() or
-                np.any(vertex_quality < 0) or np.any(vertex_quality > 1)):
-            raise GeneralReconstructionError("Invalid per-vertex simplification weights")
+        if (
+            vertex_quality.shape != (len(vertices),)
+            or not np.isfinite(vertex_quality).all()
+            or np.any(vertex_quality < 0)
+            or np.any(vertex_quality > 1)
+        ):
+            raise GeneralReconstructionError(
+                "Invalid per-vertex simplification weights"
+            )
         input_mesh = pymeshlab.Mesh(
             vertex_matrix=vertices,
             face_matrix=faces,
@@ -150,6 +184,7 @@ def _simplify_mesh_pymeshlab(
     return np.asarray(reduced.vertex_matrix(), dtype=np.float64), np.asarray(
         reduced.face_matrix(), dtype=np.int64
     )
+
 
 def _mesh_vertex_feature_weights(
     vertices: np.ndarray,
@@ -184,11 +219,12 @@ def _mesh_vertex_feature_weights(
     spread = maximum - threshold
     if spread <= 1e-12:
         return weights
-    importance = np.clip((selected_angles - threshold) / spread, 0., 1.)
+    importance = np.clip((selected_angles - threshold) / spread, 0.0, 1.0)
     feature_edges = edges[selected]
     np.maximum.at(weights, feature_edges[:, 0], importance)
     np.maximum.at(weights, feature_edges[:, 1], importance)
     return weights
+
 
 def _count_face_components(mesh: trimesh.Trimesh) -> int:
     """Count edge-connected face components through the declared SciPy graph engine."""
@@ -201,6 +237,7 @@ def _count_face_components(mesh: trimesh.Trimesh) -> int:
         engine="scipy",
     )
     return len(components)
+
 
 def reduce_triangle_mesh(
     vertices: np.ndarray,
@@ -243,10 +280,14 @@ def reduce_triangle_mesh(
             "Dense mesh needs PyMeshLab; no faces were discarded"
         ) from exc
     except Exception as exc:
-        raise GeneralReconstructionError(f"Topology-aware mesh reduction failed: {exc}") from exc
+        raise GeneralReconstructionError(
+            f"Topology-aware mesh reduction failed: {exc}"
+        ) from exc
 
     if len(reduced_faces) == 0 or len(reduced_faces) > max_faces:
-        raise GeneralReconstructionError("Mesh reducer returned an empty or oversized result")
+        raise GeneralReconstructionError(
+            "Mesh reducer returned an empty or oversized result"
+        )
     reduced = trimesh.Trimesh(
         vertices=reduced_vertices, faces=reduced_faces, process=False
     )
@@ -255,18 +296,31 @@ def reduce_triangle_mesh(
     )
     reduced_components = reduced_component_count
     if reduced_components != source_components:
-        raise GeneralReconstructionError("Mesh reduction changed the number of connected components")
-    if component_euler_signature(reduced_faces, reduced_component_labels) != source_component_euler:
-        raise GeneralReconstructionError("Mesh reduction changed topology within a connected component")
+        raise GeneralReconstructionError(
+            "Mesh reduction changed the number of connected components"
+        )
+    if (
+        component_euler_signature(reduced_faces, reduced_component_labels)
+        != source_component_euler
+    ):
+        raise GeneralReconstructionError(
+            "Mesh reduction changed topology within a connected component"
+        )
     source_boundary = component_boundary_signature(faces, source_component_labels)
-    reduced_boundary = component_boundary_signature(reduced_faces, reduced_component_labels)
+    reduced_boundary = component_boundary_signature(
+        reduced_faces, reduced_component_labels
+    )
     if reduced_boundary != source_boundary:
         raise GeneralReconstructionError("Mesh reduction changed boundary topology")
     if source.is_watertight and not reduced.is_watertight:
         raise GeneralReconstructionError("Mesh reduction damaged watertight topology")
     if source_euler != reduced.euler_number:
-        raise GeneralReconstructionError("Mesh reduction changed topology, including openings or tunnels")
-    return np.asarray(reduced.vertices, dtype=np.float64), np.asarray(reduced.faces, dtype=np.int64)
+        raise GeneralReconstructionError(
+            "Mesh reduction changed topology, including openings or tunnels"
+        )
+    return np.asarray(reduced.vertices, dtype=np.float64), np.asarray(
+        reduced.faces, dtype=np.int64
+    )
 
 
 def _automatic_planar_patch_tolerance(
@@ -278,18 +332,26 @@ def _automatic_planar_patch_tolerance(
     """Bound scan-fit tolerance by scale, sampled edge spacing, and absolute deviation."""
     points = np.asarray(vertices, dtype=np.float64)
     triangles = np.asarray(faces, dtype=np.int64)
-    if (points.ndim != 2 or points.shape[1:] != (3,) or not len(points)
-            or triangles.ndim != 2 or triangles.shape[1:] != (3,)
-            or not np.isfinite(points).all() or not math.isfinite(maximum_mm)
-            or maximum_mm <= 0):
+    if (
+        points.ndim != 2
+        or points.shape[1:] != (3,)
+        or not len(points)
+        or triangles.ndim != 2
+        or triangles.shape[1:] != (3,)
+        or not np.isfinite(points).all()
+        or not math.isfinite(maximum_mm)
+        or maximum_mm <= 0
+    ):
         raise GeneralReconstructionError("INVALID_PLANAR_PATCH_SETTINGS")
     diagonal = float(np.linalg.norm(np.ptp(points, axis=0)))
     kernel_tolerance = max(1e-7, diagonal * 1e-9)
     coordinate_resolution = float(np.max(np.spacing(np.abs(points))))
 
     def checked(tolerance: float) -> float:
-        if (not math.isfinite(coordinate_resolution)
-                or coordinate_resolution > tolerance):
+        if (
+            not math.isfinite(coordinate_resolution)
+            or coordinate_resolution > tolerance
+        ):
             raise GeneralReconstructionError(
                 "COORDINATE_PRECISION_EXCEEDS_FIT_TOLERANCE"
             )

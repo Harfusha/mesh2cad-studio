@@ -1,4 +1,5 @@
 """Bounded validation for project reference photos."""
+
 from __future__ import annotations
 
 import warnings
@@ -69,7 +70,11 @@ def inspect_reference_photo_bytes(raw: bytes, filename: str) -> dict[str, int | 
                 if media_type != expected_media_type:
                     raise ReferencePhotoError("PHOTO_EXTENSION_MISMATCH")
                 width, height = image.size
-                if width <= 0 or height <= 0 or max(width, height) > MAX_REFERENCE_PHOTO_SIDE:
+                if (
+                    width <= 0
+                    or height <= 0
+                    or max(width, height) > MAX_REFERENCE_PHOTO_SIDE
+                ):
                     raise ReferencePhotoError("PHOTO_DIMENSIONS_LIMIT")
                 if width * height > MAX_REFERENCE_PHOTO_PIXELS:
                     raise ReferencePhotoError("PHOTO_PIXEL_LIMIT")
@@ -81,8 +86,13 @@ def inspect_reference_photo_bytes(raw: bytes, filename: str) -> dict[str, int | 
             width, height = oriented.size
     except ReferencePhotoError:
         raise
-    except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError,
-            Image.DecompressionBombWarning) as exc:
+    except (
+        OSError,
+        ValueError,
+        UnidentifiedImageError,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+    ) as exc:
         raise ReferencePhotoError("INVALID_IMAGE") from exc
     return {
         "media_type": media_type,

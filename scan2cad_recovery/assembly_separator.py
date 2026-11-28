@@ -6,6 +6,7 @@ Partitions complex multi-part scans into distinct kinematic bodies:
   - Relative coordinate frame and transformation extraction
   - Generates multi-body assembly product structure for CAD export
 """
+
 from __future__ import annotations
 
 import math
@@ -19,7 +20,9 @@ from .auto_family_classifier import classify_scan_geometry
 class AssemblySeparator:
     """Partitions composite scan point clouds into distinct mechanical bodies."""
 
-    def __init__(self, cluster_tolerance_mm: float = 2.0, min_body_points: int = 30) -> None:
+    def __init__(
+        self, cluster_tolerance_mm: float = 2.0, min_body_points: int = 30
+    ) -> None:
         self.cluster_tolerance_mm = cluster_tolerance_mm
         self.min_body_points = min_body_points
 
@@ -47,6 +50,7 @@ class AssemblySeparator:
         # 1. Euclidean clustering using KD-tree
         from collections import deque
         from scipy.spatial import cKDTree  # type: ignore[import-untyped]
+
         tree = cKDTree(pts)
 
         visited = np.zeros(n, dtype=bool)
@@ -65,7 +69,9 @@ class AssemblySeparator:
                 curr = queue.popleft()
                 cluster.append(curr)
                 # Find all neighbors within cluster tolerance
-                neighbors = tree.query_ball_point(pts[curr], r=self.cluster_tolerance_mm)
+                neighbors = tree.query_ball_point(
+                    pts[curr], r=self.cluster_tolerance_mm
+                )
                 for nb in neighbors:
                     if not visited[nb]:
                         visited[nb] = True
@@ -109,15 +115,17 @@ class AssemblySeparator:
                 predicted_family = "GENERAL_ARBITRARY"
                 confidence = 0.4
 
-            bodies.append({
-                "body_id": f"BODY_{b_idx + 1:02d}",
-                "family": predicted_family,
-                "confidence": confidence,
-                "point_count": len(cl),
-                "centroid": centroid.tolist(),
-                "bounding_box_extents": extents.tolist(),
-                "point_indices": cl,
-            })
+            bodies.append(
+                {
+                    "body_id": f"BODY_{b_idx + 1:02d}",
+                    "family": predicted_family,
+                    "confidence": confidence,
+                    "point_count": len(cl),
+                    "centroid": centroid.tolist(),
+                    "bounding_box_extents": extents.tolist(),
+                    "point_indices": cl,
+                }
+            )
 
         return {
             "status": "ASSEMBLY_SEGMENTED",
@@ -134,5 +142,7 @@ def segment_assembly_scan(
     min_body_points: int = 30,
 ) -> dict[str, Any]:
     """Helper function to separate multi-body assembly scans."""
-    sep = AssemblySeparator(cluster_tolerance_mm=cluster_tolerance_mm, min_body_points=min_body_points)
+    sep = AssemblySeparator(
+        cluster_tolerance_mm=cluster_tolerance_mm, min_body_points=min_body_points
+    )
     return sep.segment_assembly(points)

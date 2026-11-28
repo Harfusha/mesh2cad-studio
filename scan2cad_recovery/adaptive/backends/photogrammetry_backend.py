@@ -1,4 +1,5 @@
 """Photogrammetry and multi-view stereo reconstruction backend (F-006, F-007, F-008)."""
+
 from __future__ import annotations
 
 import logging
@@ -32,6 +33,7 @@ def _decode_image_bgr(meta: dict) -> np.ndarray | None:
     raw_bytes = meta.get("image_bytes")
     if isinstance(raw_bytes, (bytes, bytearray)) and len(raw_bytes) > 0:
         import cv2
+
         arr = np.frombuffer(bytes(raw_bytes), dtype=np.uint8)
         decoded = cv2.imdecode(arr, cv2.IMREAD_COLOR)
         if decoded is not None and decoded.size > 0:
@@ -55,9 +57,15 @@ def _extract_camera(meta: dict, img_shape: tuple[int, ...]) -> CameraParameters 
     k_arr = np.asarray(k_mat, dtype=np.float64)
     if r_arr.shape != (3, 3) or k_arr.shape != (3, 3):
         return None
-    if not (np.isfinite(r_arr).all() and np.isfinite(t_arr).all() and np.isfinite(k_arr).all()):
+    if not (
+        np.isfinite(r_arr).all()
+        and np.isfinite(t_arr).all()
+        and np.isfinite(k_arr).all()
+    ):
         return None
-    dist = np.asarray(meta.get("dist_coeffs", pose.get("dist_coeffs", np.zeros(5))), dtype=np.float64)
+    dist = np.asarray(
+        meta.get("dist_coeffs", pose.get("dist_coeffs", np.zeros(5))), dtype=np.float64
+    )
     h, w = img_shape[:2]
     cam = CameraParameters(
         k_matrix=k_arr,
@@ -86,6 +94,7 @@ class PhotogrammetryBackend:
     def probe(self) -> CapabilityReport:
         try:
             import cv2  # noqa: F401
+
             avail = True
             reason = None
         except ImportError as exc:
@@ -96,8 +105,14 @@ class PhotogrammetryBackend:
             available=avail,
             version="1.1.0",
             description="Calibrated multi-view stereo triangulation, PnP pose estimation, and silhouette space carving.",
-            supported_representations=[CandidateRepresentation.POINT_CLOUD, CandidateRepresentation.ORGANIC_MESH],
-            supported_evidence_kinds=[EvidenceKind.MULTIVIEW_TRIANGULATED, EvidenceKind.IMAGE_CONSTRAINED],
+            supported_representations=[
+                CandidateRepresentation.POINT_CLOUD,
+                CandidateRepresentation.ORGANIC_MESH,
+            ],
+            supported_evidence_kinds=[
+                EvidenceKind.MULTIVIEW_TRIANGULATED,
+                EvidenceKind.IMAGE_CONSTRAINED,
+            ],
             requires_gpu=False,
             cuda_available=False,
             license_type="BSD-3-Clause",
@@ -105,16 +120,30 @@ class PhotogrammetryBackend:
         )
 
     def applicable(self, request: ReconstructionRequest, region: Region) -> bool:
-        photos = [obs for obs in request.observations if obs.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO")]
+        photos = [
+            obs
+            for obs in request.observations
+            if obs.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO")
+        ]
         if len(photos) < 2:
-            scans = [obs for obs in request.observations if obs.source_kind == "FERRET_SCAN"]
-            if not (len(photos) >= 1 and scans and any("correspondences_3d_2d" in p.metadata for p in photos)):
+            scans = [
+                obs for obs in request.observations if obs.source_kind == "FERRET_SCAN"
+            ]
+            if not (
+                len(photos) >= 1
+                and scans
+                and any("correspondences_3d_2d" in p.metadata for p in photos)
+            ):
                 return False
         # Must actually contain real image arrays or bytes
         return sum(1 for p in photos if _decode_image_bgr(p.metadata) is not None) >= 1
 
     def estimate(self, request: ReconstructionRequest) -> ResourceEstimate:
-        photos = [obs for obs in request.observations if obs.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO")]
+        photos = [
+            obs
+            for obs in request.observations
+            if obs.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO")
+        ]
         return ResourceEstimate(
             estimated_ram_mb=300.0 + len(photos) * 50.0,
             estimated_vram_mb=0.0,
@@ -124,7 +153,11 @@ class PhotogrammetryBackend:
         )
 
     def execute(self, request: ReconstructionRequest) -> BackendResult:
-        photos = [obs for obs in request.observations if obs.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO")]
+        photos = [
+            obs
+            for obs in request.observations
+            if obs.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO")
+        ]
         if len(photos) < 2:
             return BackendResult(
                 backend_id="photogrammetry_mvs",
@@ -145,7 +178,9 @@ class PhotogrammetryBackend:
                     backend_id="photogrammetry_mvs",
                     status="FAILED",
                     failure_code="MISSING_IMAGE_BYTES",
-                    warnings=[f"Photo observation {photo.id!r} has no real image buffer."],
+                    warnings=[
+                        f"Photo observation {photo.id!r} has no real image buffer."
+                    ],
                 )
             cam = _extract_camera(photo.metadata, img_bgr.shape)
             if cam is None:
@@ -153,29 +188,46 @@ class PhotogrammetryBackend:
                 corr = photo.metadata.get("correspondences_3d_2d")
                 k_mat = photo.metadata.get("k_matrix")
                 units = photo.metadata.get("units", "mm")
-                if corr and k_mat is not None and str(units).lower() in ("mm", "cm", "m"):
+                if (
+                    corr
+                    and k_mat is not None
+                    and str(units).lower() in ("mm", "cm", "m")
+                ):
                     pts3 = np.asarray(corr["points_3d"], dtype=np.float64)
                     pts2 = np.asarray(corr["points_2d"], dtype=np.float64)
                     k_arr = np.asarray(k_mat, dtype=np.float64)
-                    dist = np.asarray(photo.metadata.get("dist_coeffs", np.zeros(5)), dtype=np.float64)
-                    ok, r_mat, t_vec, err = self.engine.estimate_camera_pose_pnp(pts3, pts2, k_arr, dist)
+                    dist = np.asarray(
+                        photo.metadata.get("dist_coeffs", np.zeros(5)), dtype=np.float64
+                    )
+                    ok, r_mat, t_vec, err = self.engine.estimate_camera_pose_pnp(
+                        pts3, pts2, k_arr, dist
+                    )
                     if ok and err < 3.0:
                         cam = CameraParameters(
-                            k_matrix=k_arr, dist_coeffs=dist, r_mat=r_mat, t_vec=t_vec,
-                            image_size=(img_bgr.shape[1], img_bgr.shape[0]), units=str(units),
+                            k_matrix=k_arr,
+                            dist_coeffs=dist,
+                            r_mat=r_mat,
+                            t_vec=t_vec,
+                            image_size=(img_bgr.shape[1], img_bgr.shape[0]),
+                            units=str(units),
                         ).normalized_to_mm()
             if cam is None:
                 return BackendResult(
                     backend_id="photogrammetry_mvs",
                     status="FAILED",
                     failure_code="MISSING_OR_UNVERIFIED_CAMERA_POSE",
-                    warnings=[f"Photo observation {photo.id!r} lacks calibrated pose/intrinsics/units."],
+                    warnings=[
+                        f"Photo observation {photo.id!r} lacks calibrated pose/intrinsics/units."
+                    ],
                 )
 
             decoded_images.append(img_bgr)
             cameras.append(cam)
             fg_mask = photo.metadata.get("foreground_mask")
-            if isinstance(fg_mask, np.ndarray) and fg_mask.shape[:2] == img_bgr.shape[:2]:
+            if (
+                isinstance(fg_mask, np.ndarray)
+                and fg_mask.shape[:2] == img_bgr.shape[:2]
+            ):
                 masks.append(fg_mask)
             else:
                 masks.append(self.engine.extract_foreground_mask(img_bgr))
@@ -187,15 +239,21 @@ class PhotogrammetryBackend:
 
         for i in range(len(decoded_images) - 1):
             stereo_res = self.engine.triangulate_dense_stereo_views(
-                decoded_images[i], decoded_images[i + 1],
-                cameras[i], cameras[i + 1],
-                mask1=masks[i], mask2=masks[i + 1],
+                decoded_images[i],
+                decoded_images[i + 1],
+                cameras[i],
+                cameras[i + 1],
+                mask1=masks[i],
+                mask2=masks[i + 1],
             )
             if stereo_res.status != "SUCCESS" or len(stereo_res.points_3d) == 0:
                 stereo_res = self.engine.triangulate_stereo_views(
-                    decoded_images[i], decoded_images[i + 1],
-                    cameras[i], cameras[i + 1],
-                    mask1=masks[i], mask2=masks[i + 1],
+                    decoded_images[i],
+                    decoded_images[i + 1],
+                    cameras[i],
+                    cameras[i + 1],
+                    mask1=masks[i],
+                    mask2=masks[i + 1],
                 )
             if stereo_res.status == "SUCCESS" and len(stereo_res.points_3d) > 0:
                 produced_points.append(stereo_res.points_3d)
@@ -205,22 +263,30 @@ class PhotogrammetryBackend:
                     reproj_errors.append(stereo_res.reprojection_errors)
 
         # Compute bounds strictly in mm from observed target regions or scan points (F-007)
-        scan_pts_list = [obs.samples for obs in request.observations if len(obs.samples) > 0]
+        scan_pts_list = [
+            obs.samples for obs in request.observations if len(obs.samples) > 0
+        ]
         if request.target_regions:
             min_b = np.min([r.bounds[0] for r in request.target_regions], axis=0) - 5.0
             max_b = np.max([r.bounds[1] for r in request.target_regions], axis=0) + 5.0
-            bounds = ((float(min_b[0]), float(min_b[1]), float(min_b[2])),
-                      (float(max_b[0]), float(max_b[1]), float(max_b[2])))
+            bounds = (
+                (float(min_b[0]), float(min_b[1]), float(min_b[2])),
+                (float(max_b[0]), float(max_b[1]), float(max_b[2])),
+            )
         elif scan_pts_list:
             s_all = np.vstack(scan_pts_list)
             min_b = s_all.min(axis=0) - 5.0
             max_b = s_all.max(axis=0) + 5.0
-            bounds = ((float(min_b[0]), float(min_b[1]), float(min_b[2])),
-                      (float(max_b[0]), float(max_b[1]), float(max_b[2])))
+            bounds = (
+                (float(min_b[0]), float(min_b[1]), float(min_b[2])),
+                (float(max_b[0]), float(max_b[1]), float(max_b[2])),
+            )
         else:
             bounds = ((-50.0, -50.0, -50.0), (50.0, 50.0, 50.0))
 
-        hull_pts = self.engine.compute_visual_hull(masks, cameras, bounds, voxel_resolution_mm=5.0)
+        hull_pts = self.engine.compute_visual_hull(
+            masks, cameras, bounds, voxel_resolution_mm=5.0
+        )
 
         # F-008: Never emit visual hull or 0 points as MULTIVIEW_TRIANGULATED SUCCESS!
         if not produced_points:
@@ -242,7 +308,9 @@ class PhotogrammetryBackend:
         fused_cloud = np.vstack(produced_points).astype(np.float32)
         fused_colors = np.vstack(produced_colors) if produced_colors else None
         cloud_hash = sha256_of_array(fused_cloud)
-        mean_err = float(np.mean(np.concatenate(reproj_errors))) if reproj_errors else 1.5
+        mean_err = (
+            float(np.mean(np.concatenate(reproj_errors))) if reproj_errors else 1.5
+        )
         conf = float(np.clip(np.exp(-mean_err / 3.0), 0.1, 0.95))
 
         out_obs = Observation(

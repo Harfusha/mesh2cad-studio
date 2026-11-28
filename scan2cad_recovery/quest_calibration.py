@@ -6,6 +6,7 @@ Supports:
 3. Rigid Auto-Snap: closed-form PCA + Kabsch ICP alignment of CAD model to observed points.
 4. Live Metrology Tolerance Heatmap (green-yellow-red deviation mapping).
 """
+
 from __future__ import annotations
 
 import json
@@ -133,13 +134,17 @@ class OpticalCalibration:
             "calibrated": self.calibrated,
             "baseline_mm": round(self.baseline_mm, 3),
             "left": {
-                "fx": round(self.left_fx, 3), "fy": round(self.left_fy, 3),
-                "cx": round(self.left_cx, 3), "cy": round(self.left_cy, 3),
+                "fx": round(self.left_fx, 3),
+                "fy": round(self.left_fy, 3),
+                "cx": round(self.left_cx, 3),
+                "cy": round(self.left_cy, 3),
                 "distortion": [round(x, 6) for x in self.left_distortion],
             },
             "right": {
-                "fx": round(self.right_fx, 3), "fy": round(self.right_fy, 3),
-                "cx": round(self.right_cx, 3), "cy": round(self.right_cy, 3),
+                "fx": round(self.right_fx, 3),
+                "fy": round(self.right_fy, 3),
+                "cx": round(self.right_cx, 3),
+                "cy": round(self.right_cy, 3),
                 "distortion": [round(x, 6) for x in self.right_distortion],
             },
         }
@@ -165,16 +170,21 @@ class OpticalCalibration:
             calibrated=data.get("calibrated", False),
         )
 
-    def get_camera_matrix(self, eye: str = "left", scale_x: float = 1.0, scale_y: float = 1.0) -> np.ndarray:
+    def get_camera_matrix(
+        self, eye: str = "left", scale_x: float = 1.0, scale_y: float = 1.0
+    ) -> np.ndarray:
         if eye == "left":
             fx, fy, cx, cy = self.left_fx, self.left_fy, self.left_cx, self.left_cy
         else:
             fx, fy, cx, cy = self.right_fx, self.right_fy, self.right_cx, self.right_cy
-        return np.array([
-            [fx * scale_x, 0.0, cx * scale_x],
-            [0.0, fy * scale_y, cy * scale_y],
-            [0.0, 0.0, 1.0],
-        ], dtype=np.float64)
+        return np.array(
+            [
+                [fx * scale_x, 0.0, cx * scale_x],
+                [0.0, fy * scale_y, cy * scale_y],
+                [0.0, 0.0, 1.0],
+            ],
+            dtype=np.float64,
+        )
 
     def get_distortion(self, eye: str = "left") -> np.ndarray:
         """Brown-Conrady coefficients [k1, k2, p1, p2, k3]."""
@@ -182,7 +192,7 @@ class OpticalCalibration:
         arr = np.asarray(d, dtype=np.float64)
         if arr.size < 5:
             padded = np.zeros(5, dtype=np.float64)
-            padded[:arr.size] = arr
+            padded[: arr.size] = arr
             return padded
         return arr[:5]
 
@@ -271,8 +281,11 @@ def compute_rigid_auto_snap(
         cand_R = (Vt_obs.T @ diag @ Vt_ref).T  # maps ref -> obs
         if np.linalg.det(cand_R) < 0:
             continue
-        test_pts = (ref_centered @ cand_R.T)
-        dists = np.min(np.linalg.norm(obs_centered[:, None, :] - test_pts[None, :, :], axis=2), axis=1)
+        test_pts = ref_centered @ cand_R.T
+        dists = np.min(
+            np.linalg.norm(obs_centered[:, None, :] - test_pts[None, :, :], axis=2),
+            axis=1,
+        )
         err = float(np.mean(dists))
         if err < best_init_err:
             best_init_err = err
@@ -289,7 +302,9 @@ def compute_rigid_auto_snap(
     for _ in range(max_iterations):
         # 2. Nearest neighbor search (broadcasting with bounded memory chunks)
         # Compute pairwise distances between obs_sample and transformed_ref
-        dists = np.linalg.norm(obs_sample[:, None, :] - transformed_ref[None, :, :], axis=2)
+        dists = np.linalg.norm(
+            obs_sample[:, None, :] - transformed_ref[None, :, :], axis=2
+        )
         closest_indices = np.argmin(dists, axis=1)
         matched_ref = transformed_ref[closest_indices]
         point_dists = dists[np.arange(len(obs_sample)), closest_indices]
@@ -330,18 +345,28 @@ def compute_rigid_auto_snap(
         prev_error = mean_error
 
     # Final evaluation against full obs points
-    final_dists = np.linalg.norm(obs[:, None, :] - ((ref_sample @ current_R.T) + current_t)[None, :, :], axis=2)
+    final_dists = np.linalg.norm(
+        obs[:, None, :] - ((ref_sample @ current_R.T) + current_t)[None, :, :], axis=2
+    )
     min_dists = np.min(final_dists, axis=1)
     inliers_final = min_dists <= max_inlier_dist_mm
     inlier_ratio = float(np.count_nonzero(inliers_final) / len(obs))
-    rms_mm = float(np.sqrt(np.mean(min_dists[inliers_final] ** 2))) if np.any(inliers_final) else float(np.mean(min_dists))
+    rms_mm = (
+        float(np.sqrt(np.mean(min_dists[inliers_final] ** 2)))
+        if np.any(inliers_final)
+        else float(np.mean(min_dists))
+    )
 
     # Form 4x4 matrix
     T = np.eye(4, dtype=np.float64)
     T[:3, :3] = current_R
     T[:3, 3] = current_t
 
-    status = "AUTO_SNAP_CONVERGED" if (converged and inlier_ratio >= 0.5 and rms_mm <= max_inlier_dist_mm) else "AUTO_SNAP_ADVISORY"
+    status = (
+        "AUTO_SNAP_CONVERGED"
+        if (converged and inlier_ratio >= 0.5 and rms_mm <= max_inlier_dist_mm)
+        else "AUTO_SNAP_ADVISORY"
+    )
 
     return {
         "status": status,
@@ -386,10 +411,10 @@ def compute_tolerance_heatmap(
     colors = np.zeros((len(obs), 3), dtype=np.float32)
 
     for i in range(0, len(obs), chunk_size):
-        chunk = obs[i:i + chunk_size]
+        chunk = obs[i : i + chunk_size]
         dists = np.linalg.norm(chunk[:, None, :] - ref[None, :, :], axis=2)
         min_d = np.min(dists, axis=1)
-        deviations[i:i + len(chunk)] = min_d
+        deviations[i : i + len(chunk)] = min_d
 
         # Color assignments
         green_mask = min_d <= tolerance_green_mm
@@ -397,10 +422,10 @@ def compute_tolerance_heatmap(
         red_mask = min_d > tolerance_yellow_mm
 
         chunk_colors = np.zeros((len(chunk), 3), dtype=np.float32)
-        chunk_colors[green_mask] = [0.1, 0.95, 0.2]      # Vivid Green
-        chunk_colors[yellow_mask] = [1.0, 0.85, 0.05]    # Vivid Yellow
-        chunk_colors[red_mask] = [0.95, 0.15, 0.1]       # Vivid Red
-        colors[i:i + len(chunk)] = chunk_colors
+        chunk_colors[green_mask] = [0.1, 0.95, 0.2]  # Vivid Green
+        chunk_colors[yellow_mask] = [1.0, 0.85, 0.05]  # Vivid Yellow
+        chunk_colors[red_mask] = [0.95, 0.15, 0.1]  # Vivid Red
+        colors[i : i + len(chunk)] = chunk_colors
 
     in_tol = float(np.count_nonzero(deviations <= tolerance_green_mm) / len(obs))
 

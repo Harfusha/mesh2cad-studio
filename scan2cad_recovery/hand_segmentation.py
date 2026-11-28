@@ -4,6 +4,7 @@ Provides dual-space (HSV + YCrCb) skin chrominance filtering, morphological
 dilation, and 3D spatial envelope clipping so user hands do not pollute
 observed CAD point clouds.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -71,18 +72,20 @@ def filter_hand_points(
     # 1. Bounded object envelope filter (distance from coordinate origin)
     if envelope_radius_mm > 0:
         dist = np.linalg.norm(coords, axis=1)
-        keep &= (dist <= envelope_radius_mm)
+        keep &= dist <= envelope_radius_mm
 
     # 2. Skin mask projection filter
     if skin_mask is not None and uv_pixels is not None:
         uv = np.asarray(uv_pixels, dtype=np.int32)
         if uv.shape == (n_points, 2):
             h, w = skin_mask.shape[:2]
-            valid_uv = (uv[:, 0] >= 0) & (uv[:, 0] < w) & (uv[:, 1] >= 0) & (uv[:, 1] < h)
+            valid_uv = (
+                (uv[:, 0] >= 0) & (uv[:, 0] < w) & (uv[:, 1] >= 0) & (uv[:, 1] < h)
+            )
             # Check mask at valid UV coordinates
             # Note: in OpenCV, y is row index, x is col index -> mask[v, u]
             is_skin = np.zeros(n_points, dtype=bool)
-            is_skin[valid_uv] = (skin_mask[uv[valid_uv, 1], uv[valid_uv, 0]] > 0)
+            is_skin[valid_uv] = skin_mask[uv[valid_uv, 1], uv[valid_uv, 0]] > 0
             keep &= ~is_skin
 
     clean_xyz = coords[keep]

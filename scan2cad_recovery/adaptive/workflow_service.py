@@ -1,4 +1,5 @@
 """Unified store-backed adaptive workflow orchestrator for HTTP, MCP, and CLI (F-011, F-023, F-067, F-069, F-080)."""
+
 from __future__ import annotations
 
 import json
@@ -56,7 +57,9 @@ def record_mcp_access(
                 fh.write(json.dumps(entry, sort_keys=True, ensure_ascii=False) + "\n")
         if project_id:
             with store.transaction() as c:
-                row = c.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone()
+                row = c.execute(
+                    "SELECT 1 FROM projects WHERE id=?", (project_id,)
+                ).fetchone()
                 if row:
                     store.event(c, project_id, "MCP_ACCESS", entry)
     except Exception as exc:
@@ -74,7 +77,9 @@ def _job_checkpoint_dir(store: Store, pid: str, wid: str) -> Path:
     return base
 
 
-def _load_project_reference_photos(store: Store, c: Any, pid: str) -> list[dict[str, Any]]:
+def _load_project_reference_photos(
+    store: Store, c: Any, pid: str
+) -> list[dict[str, Any]]:
     import cv2
 
     photos: list[dict[str, Any]] = []
@@ -103,7 +108,14 @@ def _load_project_reference_photos(store: Store, c: Any, pid: str) -> list[dict[
             try:
                 doc = json.loads(ann["document"])
                 if isinstance(doc, dict):
-                    for k in ("k_matrix", "r_mat", "t_vec", "dist_coeffs", "camera_pose", "calibration_id"):
+                    for k in (
+                        "k_matrix",
+                        "r_mat",
+                        "t_vec",
+                        "dist_coeffs",
+                        "camera_pose",
+                        "calibration_id",
+                    ):
                         if k in doc:
                             item[k] = doc[k]
             except Exception:
@@ -132,11 +144,20 @@ def _load_existing_seed_candidates(
         if stl_art is None:
             continue
         try:
-            stl_bytes = store.read_checked(pid, stl_art["relative_path"], stl_art["sha256"])
-            mesh = trimesh.load(
-                __import__("io").BytesIO(stl_bytes), file_type="stl", force="mesh", process=True
+            stl_bytes = store.read_checked(
+                pid, stl_art["relative_path"], stl_art["sha256"]
             )
-            if not isinstance(mesh, trimesh.Trimesh) or len(mesh.vertices) == 0 or len(mesh.faces) == 0:
+            mesh = trimesh.load(
+                __import__("io").BytesIO(stl_bytes),
+                file_type="stl",
+                force="mesh",
+                process=True,
+            )
+            if (
+                not isinstance(mesh, trimesh.Trimesh)
+                or len(mesh.vertices) == 0
+                or len(mesh.faces) == 0
+            ):
                 continue
             orig_geom_hash: str | None = None
             orig_confidence = 0.80
@@ -146,22 +167,31 @@ def _load_existing_seed_candidates(
             if cad_json_art is not None:
                 try:
                     cad_doc = json.loads(
-                        store.read_checked(pid, cad_json_art["relative_path"], cad_json_art["sha256"]).decode("utf-8")
+                        store.read_checked(
+                            pid, cad_json_art["relative_path"], cad_json_art["sha256"]
+                        ).decode("utf-8")
                     )
                     if isinstance(cad_doc, dict):
-                        if isinstance(cad_doc.get("geometry_hash"), str) and cad_doc["geometry_hash"]:
+                        if (
+                            isinstance(cad_doc.get("geometry_hash"), str)
+                            and cad_doc["geometry_hash"]
+                        ):
                             orig_geom_hash = str(cad_doc["geometry_hash"])
                         if isinstance(cad_doc.get("metrics"), dict):
                             orig_metrics = dict(cad_doc["metrics"])
                         if isinstance(cad_doc.get("is_solid"), bool):
                             orig_is_solid = bool(cad_doc["is_solid"])
-                        if isinstance(cad_doc.get("confidence"), (int, float)) and math.isfinite(float(cad_doc["confidence"])):
+                        if isinstance(
+                            cad_doc.get("confidence"), (int, float)
+                        ) and math.isfinite(float(cad_doc["confidence"])):
                             orig_confidence = float(cad_doc["confidence"])
                 except Exception:
                     pass
             stl_geom_hash = compute_geometry_hash(mesh)
             geom_hash = orig_geom_hash or stl_geom_hash
-            is_solid = bool(orig_is_solid if orig_is_solid is not None else mesh.is_watertight)
+            is_solid = bool(
+                orig_is_solid if orig_is_solid is not None else mesh.is_watertight
+            )
             seeds.append(
                 Candidate(
                     id=f"seed_{cid}",
@@ -228,25 +258,55 @@ def _export_candidate_to_files(
         cad_part = geom.get("cad_part")
         if cad_part is not None and hasattr(cad_part, "tessellate"):
             v, f = cad_part.tessellate(0.25)
-            parts.append(trimesh.Trimesh(vertices=np.array([(p.x, p.y, p.z) for p in v]), faces=np.asarray(f), process=True))
+            parts.append(
+                trimesh.Trimesh(
+                    vertices=np.array([(p.x, p.y, p.z) for p in v]),
+                    faces=np.asarray(f),
+                    process=True,
+                )
+            )
         org_part = geom.get("organic_part")
         if isinstance(org_part, trimesh.Trimesh):
             parts.append(org_part)
         combined = trimesh.util.concatenate(parts)
         keep_f = combined.nondegenerate_faces()
-        combined = trimesh.Trimesh(vertices=combined.vertices, faces=combined.faces[keep_f], process=True)
+        combined = trimesh.Trimesh(
+            vertices=combined.vertices, faces=combined.faces[keep_f], process=True
+        )
         combined.export(stl_path)
-        export_tessellated_step(np.asarray(combined.vertices, dtype=np.float64), np.asarray(combined.faces, dtype=np.int64), step_path)
-        step_roundtrip_valid = step_path.is_file() and b"ISO-10303-21;" in step_path.read_bytes()
+        export_tessellated_step(
+            np.asarray(combined.vertices, dtype=np.float64),
+            np.asarray(combined.faces, dtype=np.int64),
+            step_path,
+        )
+        step_roundtrip_valid = (
+            step_path.is_file() and b"ISO-10303-21;" in step_path.read_bytes()
+        )
     else:
         if not isinstance(geom, trimesh.Trimesh):
             raise ValueError(f"UNEXPORTABLE_CANDIDATE_GEOMETRY: {type(geom).__name__}")
         keep_f = geom.nondegenerate_faces()
-        clean_mesh = trimesh.Trimesh(vertices=geom.vertices, faces=geom.faces[keep_f], process=True)
+        clean_mesh = trimesh.Trimesh(
+            vertices=geom.vertices, faces=geom.faces[keep_f], process=True
+        )
         clean_mesh.export(stl_path)
-        export_tessellated_step(np.asarray(clean_mesh.vertices, dtype=np.float64), np.asarray(clean_mesh.faces, dtype=np.int64), step_path)
-        step_roundtrip_valid = step_path.is_file() and b"ISO-10303-21;" in step_path.read_bytes()
-        solid_count = 1 if (clean_mesh.is_watertight and abs(float(clean_mesh.volume)) > 1e-6 and cand.export_approved) else 0
+        export_tessellated_step(
+            np.asarray(clean_mesh.vertices, dtype=np.float64),
+            np.asarray(clean_mesh.faces, dtype=np.int64),
+            step_path,
+        )
+        step_roundtrip_valid = (
+            step_path.is_file() and b"ISO-10303-21;" in step_path.read_bytes()
+        )
+        solid_count = (
+            1
+            if (
+                clean_mesh.is_watertight
+                and abs(float(clean_mesh.volume)) > 1e-6
+                and cand.export_approved
+            )
+            else 0
+        )
 
     cad_doc = {
         "schema_version": 1,
@@ -258,7 +318,9 @@ def _export_candidate_to_files(
         "confidence": float(cand.confidence),
         "metrics": cand.metrics,
     }
-    cad_json_path.write_text(json.dumps(cad_doc, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    cad_json_path.write_text(
+        json.dumps(cad_doc, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+    )
     py_path.write_text(
         "# Adaptive hybrid reconstruction candidate.\n"
         f"# Candidate ID: {candidate_id}, workflow: {wid}\n"
@@ -270,7 +332,9 @@ def _export_candidate_to_files(
     is_validated = cand.validation_status == "VALIDATED" and bool(cand.export_approved)
     val_doc = {
         "schema_version": 1,
-        "status": "VALID" if is_validated and solid_count >= 1 else ("OPEN_SURFACE" if not cand.is_solid else "REVIEW_REQUIRED"),
+        "status": "VALID"
+        if is_validated and solid_count >= 1
+        else ("OPEN_SURFACE" if not cand.is_solid else "REVIEW_REQUIRED"),
         "validation_status": cand.validation_status,
         "is_valid": bool(is_validated),
         "export_eligible": bool(cand.export_approved),
@@ -279,7 +343,9 @@ def _export_candidate_to_files(
         "candidate_kind": "SOLID" if solid_count >= 1 else "OPEN_SURFACE",
         **validation_summary,
     }
-    val_path.write_text(json.dumps(val_doc, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    val_path.write_text(
+        json.dumps(val_doc, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+    )
 
     lin_doc = {
         "schema_version": 1,
@@ -305,7 +371,9 @@ def _export_candidate_to_files(
             "user_confirmed": bool(is_validated),
         },
     }
-    lin_path.write_text(json.dumps(lin_doc, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    lin_path.write_text(
+        json.dumps(lin_doc, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+    )
 
     paths = {
         "model.step": step_path,
@@ -345,7 +413,9 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     """Execute or resume one store-backed adaptive reconstruction job with persistent state (F-011, F-067)."""
     with store.connect() as c:
         project = store.project(c, pid)
-        wf = c.execute("SELECT * FROM workflows WHERE id=? AND project_id=?", (wid, pid)).fetchone()
+        wf = c.execute(
+            "SELECT * FROM workflows WHERE id=? AND project_id=?", (wid, pid)
+        ).fetchone()
         if not wf:
             raise KeyError("WORKFLOW_NOT_FOUND")
         payload = json.loads(wf["payload"]) if wf["payload"] else {}
@@ -368,7 +438,15 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
             }
             c.execute(
                 "INSERT INTO questions(id,project_id,workflow_id,prompt,status,options,created_at) VALUES(?,?,?,?,?,?,?)",
-                (qid, pid, wid, q_opts["why"], "PENDING", json.dumps(q_opts, sort_keys=True), utc()),
+                (
+                    qid,
+                    pid,
+                    wid,
+                    q_opts["why"],
+                    "PENDING",
+                    json.dumps(q_opts, sort_keys=True),
+                    utc(),
+                ),
             )
             payload["pending_question_id"] = qid
             payload["next_action"] = "REQUEST_SCAN"
@@ -376,15 +454,36 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                 "UPDATE workflows SET status='WAITING_FOR_INPUT', current_step='REQUEST_SCAN', payload=?, updated_at=? WHERE id=? AND project_id=?",
                 (json.dumps(payload, sort_keys=True), utc(), wid, pid),
             )
-            store.event(c, pid, "QUESTION_CREATED", {"question_id": qid, "workflow_id": wid, "accepted_input_kind": "FERRET_SCAN"})
+            store.event(
+                c,
+                pid,
+                "QUESTION_CREATED",
+                {
+                    "question_id": qid,
+                    "workflow_id": wid,
+                    "accepted_input_kind": "FERRET_SCAN",
+                },
+            )
         return {"workflow_id": wid, "status": "WAITING_FOR_INPUT", "question_id": qid}
 
     # Resolve primary asset + any supplemental scans
-    requested_aid = (payload.get("parameters") or {}).get("asset_id") or payload.get("primary_asset_id")
-    primary_row = next((a for a in asset_rows if a["id"] == requested_aid), asset_rows[0])
+    requested_aid = (payload.get("parameters") or {}).get("asset_id") or payload.get(
+        "primary_asset_id"
+    )
+    primary_row = next(
+        (a for a in asset_rows if a["id"] == requested_aid), asset_rows[0]
+    )
     primary_path = store.path(pid, primary_row["relative_path"])
     store.verify_checked(pid, primary_row["relative_path"], primary_row["sha256"])
-    pts = np.asarray(load_scan(primary_path, primary_row["kind"] if primary_row["kind"] in ("ply", "stl", "obj") else primary_path.suffix.lstrip(".").lower()), dtype=np.float32)
+    pts = np.asarray(
+        load_scan(
+            primary_path,
+            primary_row["kind"]
+            if primary_row["kind"] in ("ply", "stl", "obj")
+            else primary_path.suffix.lstrip(".").lower(),
+        ),
+        dtype=np.float32,
+    )
 
     extra_clouds: list[np.ndarray] = []
     quest_clouds: list[np.ndarray] = []
@@ -394,16 +493,22 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
             (primary_row["id"], pid),
         ).fetchone()
         ref_photos = _load_project_reference_photos(store, c, pid)
-        seed_candidates = _load_existing_seed_candidates(store, c, pid, primary_row["id"])
+        seed_candidates = _load_existing_seed_candidates(
+            store, c, pid, primary_row["id"]
+        )
         for extra_row in asset_rows:
             if extra_row["id"] == primary_row["id"]:
                 continue
             try:
                 ep = store.path(pid, extra_row["relative_path"])
-                store.verify_checked(pid, extra_row["relative_path"], extra_row["sha256"])
+                store.verify_checked(
+                    pid, extra_row["relative_path"], extra_row["sha256"]
+                )
                 suf = ep.suffix.lstrip(".").lower()
                 if suf in ("ply", "stl", "obj"):
-                    extra_clouds.append(np.asarray(load_scan(ep, suf), dtype=np.float32))
+                    extra_clouds.append(
+                        np.asarray(load_scan(ep, suf), dtype=np.float32)
+                    )
             except Exception:
                 continue
         # F-055: Ingest Quest capture review-only PLY artifacts strictly as IMAGE_CONSTRAINED
@@ -422,14 +527,22 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                 continue
 
     # F-012 & F-022: Calibration receipt comes strictly from verified `calibrations` row or explicit resolved scale
-    resolved_inputs = payload.get("resolved_inputs") if isinstance(payload.get("resolved_inputs"), dict) else {}
+    resolved_inputs = (
+        payload.get("resolved_inputs")
+        if isinstance(payload.get("resolved_inputs"), dict)
+        else {}
+    )
     resolved_scale = resolved_inputs.get("MARKER") or resolved_inputs.get("KNOWN_SCALE")
     scan_arr_hash = sha256_of_array(pts)
     scale_receipt: dict[str, Any] | None = None
     scale_mm = 1.0
     ref_id: str | None = None
 
-    if cal is not None and not reference_is_estimated(cal["reference_id"]) and cal["reference_id"] != "CAD_EXPORT_MM":
+    if (
+        cal is not None
+        and not reference_is_estimated(cal["reference_id"])
+        and cal["reference_id"] != "CAD_EXPORT_MM"
+    ):
         scale_mm = float(cal["scale"])
         ref_id = str(cal["reference_id"])
         scale_receipt = {
@@ -440,10 +553,17 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
             "reference_id": ref_id,
             "verified": True,
         }
-    elif isinstance(resolved_scale, dict) and isinstance(resolved_scale.get("scale"), (int, float)):
+    elif isinstance(resolved_scale, dict) and isinstance(
+        resolved_scale.get("scale"), (int, float)
+    ):
         s_val = float(resolved_scale["scale"])
         r_str = str(resolved_scale.get("reference_id", "")).strip()
-        if math.isfinite(s_val) and s_val > 0.0 and r_str and not reference_is_estimated(r_str):
+        if (
+            math.isfinite(s_val)
+            and s_val > 0.0
+            and r_str
+            and not reference_is_estimated(r_str)
+        ):
             scale_mm = s_val
             ref_id = r_str
             scale_receipt = {
@@ -458,7 +578,11 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     # Optional request override of profile/max_steps
     params = payload.get("parameters") or {}
     prof_name = str(params.get("profile", "BALANCED")).upper()
-    profile = TargetProfile(prof_name) if prof_name in {p.value for p in TargetProfile} else TargetProfile.BALANCED
+    profile = (
+        TargetProfile(prof_name)
+        if prof_name in {p.value for p in TargetProfile}
+        else TargetProfile.BALANCED
+    )
     max_steps = max(1, min(12, int(params.get("max_steps", 6))))
 
     # F-067: Idempotent resume — if same input asset + no pending question, reuse existing artifact without re-running pipeline.
@@ -478,14 +602,36 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                 (pid, _existing_cid),
             ).fetchone()
         if _existing_art is not None:
-            _prev_wf_status = payload.get("wf_status_before_interrupt", "REVIEW_REQUIRED")
-            _settled = _prev_wf_status if _prev_wf_status in ("COMPLETED", "REVIEW_REQUIRED", "WAITING_FOR_INPUT", "FAILED_TERMINAL") else "REVIEW_REQUIRED"
+            _prev_wf_status = payload.get(
+                "wf_status_before_interrupt", "REVIEW_REQUIRED"
+            )
+            _settled = (
+                _prev_wf_status
+                if _prev_wf_status
+                in (
+                    "COMPLETED",
+                    "REVIEW_REQUIRED",
+                    "WAITING_FOR_INPUT",
+                    "FAILED_TERMINAL",
+                )
+                else "REVIEW_REQUIRED"
+            )
             with store.transaction() as _c:
                 _c.execute(
                     "UPDATE workflows SET status=?, current_step='RESUMED_IDEMPOTENT', updated_at=? WHERE id=? AND project_id=?",
                     (_settled, utc(), wid, pid),
                 )
-                store.event(_c, pid, "WORKFLOW_UPDATED", {"workflow_id": wid, "status": _settled, "candidate_id": _existing_cid, "idempotent_resume": True})
+                store.event(
+                    _c,
+                    pid,
+                    "WORKFLOW_UPDATED",
+                    {
+                        "workflow_id": wid,
+                        "status": _settled,
+                        "candidate_id": _existing_cid,
+                        "idempotent_resume": True,
+                    },
+                )
             return {
                 "workflow_id": wid,
                 "project_id": pid,
@@ -502,10 +648,16 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     ckpt_store = ReconstructionCheckpointStore(
         job_dir,
         source_sha256=primary_row["sha256"],
-        parameters={"scale_mm": scale_mm, "profile": profile.value, "project_revision": project["revision"]},
+        parameters={
+            "scale_mm": scale_mm,
+            "profile": profile.value,
+            "project_revision": project["revision"],
+        },
     )
 
-    def _on_step(step_num: int, action_name: str, cands: list[Candidate], em_obj: Any) -> None:
+    def _on_step(
+        step_num: int, action_name: str, cands: list[Candidate], em_obj: Any
+    ) -> None:
         try:
             surf = em_obj.get_surface_cloud()
             ckpt_store.save(
@@ -546,13 +698,21 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     published_cid: str | None = None
     published_hashes: dict[str, str] = {}
     export_cand = None
-    for cand_try in ([res.active_candidate] if res.active_candidate is not None else []) + list(res.candidates):
-        if cand_try is not None and cand_try.geometry_ref is not None and not isinstance(cand_try.geometry_ref, np.ndarray):
+    for cand_try in (
+        [res.active_candidate] if res.active_candidate is not None else []
+    ) + list(res.candidates):
+        if (
+            cand_try is not None
+            and cand_try.geometry_ref is not None
+            and not isinstance(cand_try.geometry_ref, np.ndarray)
+        ):
             export_cand = cand_try
             break
 
     if export_cand is not None:
-        geom_hash = export_cand.geometry_hash or compute_geometry_hash(export_cand.geometry_ref)
+        geom_hash = export_cand.geometry_hash or compute_geometry_hash(
+            export_cand.geometry_ref
+        )
         known_hashes = set(payload.get("published_geometry_hashes", []))
         orig_hash = export_cand.metadata.get("original_geometry_hash")
         seed_cid = export_cand.metadata.get("seed_source_candidate_id")
@@ -565,9 +725,15 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
             new_cid = ident("cad")
             last_vr = res.validation_receipts[-1] if res.validation_receipts else None
             val_summary = {
-                "source_fit_rms_mm": float(last_vr.source_fit_rms_mm) if last_vr and math.isfinite(last_vr.source_fit_rms_mm) else None,
-                "source_fit_p95_mm": float(last_vr.source_fit_p95_mm) if last_vr and math.isfinite(last_vr.source_fit_p95_mm) else None,
-                "free_space_violation_rate": float(last_vr.free_space_violation_rate) if last_vr else 0.0,
+                "source_fit_rms_mm": float(last_vr.source_fit_rms_mm)
+                if last_vr and math.isfinite(last_vr.source_fit_rms_mm)
+                else None,
+                "source_fit_p95_mm": float(last_vr.source_fit_p95_mm)
+                if last_vr and math.isfinite(last_vr.source_fit_p95_mm)
+                else None,
+                "free_space_violation_rate": float(last_vr.free_space_violation_rate)
+                if last_vr
+                else 0.0,
                 "geometry_hash": geom_hash,
             }
             with tempfile.TemporaryDirectory(prefix="s2c-adapt-cand-") as tmp:
@@ -597,7 +763,9 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                     known_hashes.add(geom_hash)
                     payload["published_geometry_hashes"] = sorted(known_hashes)
                     payload["latest_candidate_id"] = new_cid
-                    payload["latest_candidate_sha256"] = published_hashes.get("model.step")
+                    payload["latest_candidate_sha256"] = published_hashes.get(
+                        "model.step"
+                    )
                     store.event(
                         c,
                         pid,
@@ -623,7 +791,12 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
     new_qid: str | None = None
     with store.transaction() as c:
         cur_proj = store.project(c, pid)
-        wf_status = res.status if res.status in ("COMPLETED", "WAITING_FOR_INPUT", "REVIEW_REQUIRED", "FAILED") else "REVIEW_REQUIRED"
+        wf_status = (
+            res.status
+            if res.status
+            in ("COMPLETED", "WAITING_FOR_INPUT", "REVIEW_REQUIRED", "FAILED")
+            else "REVIEW_REQUIRED"
+        )
         if wf_status == "FAILED":
             wf_status = "FAILED_TERMINAL"
         if res.clarification_request is not None:
@@ -633,7 +806,15 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
             )
             c.execute(
                 "INSERT INTO questions(id,project_id,workflow_id,prompt,status,options,created_at) VALUES(?,?,?,?,?,?,?)",
-                (new_qid, pid, wid, prompt_text, "PENDING", json.dumps(q_opts, sort_keys=True), utc()),
+                (
+                    new_qid,
+                    pid,
+                    wid,
+                    prompt_text,
+                    "PENDING",
+                    json.dumps(q_opts, sort_keys=True),
+                    utc(),
+                ),
             )
             payload["pending_question_id"] = new_qid
             wf_status = "WAITING_FOR_INPUT"
@@ -670,7 +851,14 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         ]
         c.execute(
             "UPDATE workflows SET status=?, current_step=?, payload=?, updated_at=? WHERE id=? AND project_id=?",
-            (wf_status, current_step, json.dumps(payload, sort_keys=True), utc(), wid, pid),
+            (
+                wf_status,
+                current_step,
+                json.dumps(payload, sort_keys=True),
+                utc(),
+                wid,
+                pid,
+            ),
         )
         store.event(
             c,
@@ -728,13 +916,27 @@ def start_adaptive_workflow(
         now = utc()
         c.execute(
             "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-            (wid, pid, workflow_type, initial_status, initial_step, json.dumps(payload, sort_keys=True), now, now),
+            (
+                wid,
+                pid,
+                workflow_type,
+                initial_status,
+                initial_step,
+                json.dumps(payload, sort_keys=True),
+                now,
+                now,
+            ),
         )
         store.event(
             c,
             pid,
             "WORKFLOW_CREATED",
-            {"workflow_id": wid, "type": workflow_type, "initial_step": initial_step, "status": initial_status},
+            {
+                "workflow_id": wid,
+                "type": workflow_type,
+                "initial_step": initial_step,
+                "status": initial_status,
+            },
         )
 
     if not asset:
@@ -750,6 +952,7 @@ def start_adaptive_workflow(
         }
 
     if run_async:
+
         def _bg() -> None:
             try:
                 run_adaptive_workflow_worker(store, pid, wid)
@@ -761,7 +964,12 @@ def start_adaptive_workflow(
                             "UPDATE workflows SET status='FAILED_TERMINAL', updated_at=? WHERE id=? AND project_id=?",
                             (utc(), wid, pid),
                         )
-                        store.event(c, pid, "WORKFLOW_FAILED", {"workflow_id": wid, "error": type(exc).__name__})
+                        store.event(
+                            c,
+                            pid,
+                            "WORKFLOW_FAILED",
+                            {"workflow_id": wid, "error": type(exc).__name__},
+                        )
                 except Exception:
                     pass
             finally:
@@ -821,7 +1029,11 @@ def resolve_adaptive_question(
 
         # F-023: Enforce CAS expected_revision against current project revision
         req_rev = expected_revision
-        if req_rev is None and isinstance(parsed_ans, dict) and "expected_revision" in parsed_ans:
+        if (
+            req_rev is None
+            and isinstance(parsed_ans, dict)
+            and "expected_revision" in parsed_ans
+        ):
             req_rev = int(parsed_ans["expected_revision"])
         if req_rev is not None:
             store.check(c, pid, int(req_rev))
@@ -830,52 +1042,103 @@ def resolve_adaptive_question(
         # F-057: Block skip on non-skippable questions (e.g. uncalibrated scale/scan)
         is_skip_attempt = (
             parsed_ans == "__SKIP__"
-            or (isinstance(parsed_ans, str) and parsed_ans.upper() in ("SKIP", "__SKIP__"))
+            or (
+                isinstance(parsed_ans, str)
+                and parsed_ans.upper() in ("SKIP", "__SKIP__")
+            )
             or (isinstance(parsed_ans, dict) and parsed_ans.get("skip") is True)
         )
         if is_skip_attempt and not can_skip:
             raise Conflict("QUESTION_CANNOT_SKIP")
 
         # Validate typed answer content per accepted_input_kind
-        validated_payload: dict[str, Any] = {"raw": parsed_ans, "accepted_input_kind": accepted_kind}
+        validated_payload: dict[str, Any] = {
+            "raw": parsed_ans,
+            "accepted_input_kind": accepted_kind,
+        }
         if not is_skip_attempt:
             if accepted_kind in ("MARKER", "KNOWN_SCALE", "CALIBRATION"):
                 if isinstance(parsed_ans, dict):
                     s_val = float(parsed_ans.get("scale", 0.0))
                     r_id = str(parsed_ans.get("reference_id", "")).strip()
-                    if not math.isfinite(s_val) or s_val <= 0.0 or not r_id or reference_is_estimated(r_id):
+                    if (
+                        not math.isfinite(s_val)
+                        or s_val <= 0.0
+                        or not r_id
+                        or reference_is_estimated(r_id)
+                    ):
                         raise ValueError("INVALID_SCALE_CONFIRMATION")
-                    validated_payload.update({"scale": s_val, "reference_id": r_id, "units": str(parsed_ans.get("units", "mm"))})
+                    validated_payload.update(
+                        {
+                            "scale": s_val,
+                            "reference_id": r_id,
+                            "units": str(parsed_ans.get("units", "mm")),
+                        }
+                    )
                 else:
                     raise ValueError("SCALE_JSON_REQUIRED")
             elif accepted_kind in ("FERRET_SCAN", "FERRET_PATCH", "QUEST_VIEW"):
-                aid = parsed_ans.get("asset_id") if isinstance(parsed_ans, dict) else str(parsed_ans)
+                aid = (
+                    parsed_ans.get("asset_id")
+                    if isinstance(parsed_ans, dict)
+                    else str(parsed_ans)
+                )
                 a_row = store.row(c, "assets", str(aid), pid)
                 store.verify_checked(pid, a_row["relative_path"], a_row["sha256"])
                 validated_payload["asset_id"] = a_row["id"]
                 validated_payload["asset_sha256"] = a_row["sha256"]
             elif accepted_kind in ("PHOTO", "PHOTO_PAIR"):
-                photo_id = parsed_ans.get("photo_id") if isinstance(parsed_ans, dict) else str(parsed_ans)
+                photo_id = (
+                    parsed_ans.get("photo_id")
+                    if isinstance(parsed_ans, dict)
+                    else str(parsed_ans)
+                )
                 p_row = store.row(c, "reference_photos", str(photo_id), pid)
                 validated_payload["photo_id"] = p_row["id"]
                 validated_payload["photo_sha256"] = p_row["sha256"]
             elif accepted_kind == "DIMENSION":
-                val_mm = float(parsed_ans["mm"]) if isinstance(parsed_ans, dict) and "mm" in parsed_ans else float(parsed_ans)
+                val_mm = (
+                    float(parsed_ans["mm"])
+                    if isinstance(parsed_ans, dict) and "mm" in parsed_ans
+                    else float(parsed_ans)
+                )
                 if not math.isfinite(val_mm) or val_mm <= 0.0:
                     raise ValueError("INVALID_DIMENSION_MM")
-                target_name = parsed_ans.get("target", "extent_mm") if isinstance(parsed_ans, dict) else "extent_mm"
+                target_name = (
+                    parsed_ans.get("target", "extent_mm")
+                    if isinstance(parsed_ans, dict)
+                    else "extent_mm"
+                )
                 c.execute(
                     "INSERT INTO constraints(id,project_id,type,target,operator,value,source,description,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                    (ident("cst"), pid, "HARD", str(target_name), "==", str(val_mm), "USER_CONFIRMED", f"Question {qid}", utc()),
+                    (
+                        ident("cst"),
+                        pid,
+                        "HARD",
+                        str(target_name),
+                        "==",
+                        str(val_mm),
+                        "USER_CONFIRMED",
+                        f"Question {qid}",
+                        utc(),
+                    ),
                 )
                 validated_payload["mm"] = val_mm
                 validated_payload["target"] = str(target_name)
 
-        wf_row = c.execute("SELECT * FROM workflows WHERE id=? AND project_id=?", (wid, pid)).fetchone() if wid else None
+        wf_row = (
+            c.execute(
+                "SELECT * FROM workflows WHERE id=? AND project_id=?", (wid, pid)
+            ).fetchone()
+            if wid
+            else None
+        )
         if not wf_row:
             raise Conflict("WORKFLOW_NOT_FOUND")
         wf_payload = json.loads(wf_row["payload"]) if wf_row["payload"] else {}
-        wf_payload.setdefault("resolved_inputs", {})[accepted_kind or qid] = validated_payload
+        wf_payload.setdefault("resolved_inputs", {})[accepted_kind or qid] = (
+            validated_payload
+        )
         wf_payload["last_resolved_question_id"] = qid
         new_rev = store.bump(c, pid, cur_proj["revision"])
 
@@ -892,10 +1155,16 @@ def resolve_adaptive_question(
             c,
             pid,
             "QUESTION_RESOLVED",
-            {"question_id": qid, "workflow_id": wid, "accepted_input_kind": accepted_kind, "skipped": is_skip_attempt},
+            {
+                "question_id": qid,
+                "workflow_id": wid,
+                "accepted_input_kind": accepted_kind,
+                "skipped": is_skip_attempt,
+            },
         )
 
     if run_async:
+
         def _bg_resume() -> None:
             try:
                 run_adaptive_workflow_worker(store, pid, wid)
@@ -907,18 +1176,31 @@ def resolve_adaptive_question(
                             "UPDATE workflows SET status='FAILED_TERMINAL', updated_at=? WHERE id=? AND project_id=?",
                             (utc(), wid, pid),
                         )
-                        store.event(c_err, pid, "WORKFLOW_FAILED", {"workflow_id": wid, "error": type(exc).__name__})
+                        store.event(
+                            c_err,
+                            pid,
+                            "WORKFLOW_FAILED",
+                            {"workflow_id": wid, "error": type(exc).__name__},
+                        )
                 except Exception:
                     pass
             finally:
                 if reconstruction_threads is not None:
                     reconstruction_threads.pop(wid, None)
 
-        th = threading.Thread(target=_bg_resume, name=f"scan2cad-adaptive-resume-{wid}", daemon=True)
+        th = threading.Thread(
+            target=_bg_resume, name=f"scan2cad-adaptive-resume-{wid}", daemon=True
+        )
         if reconstruction_threads is not None:
             reconstruction_threads[wid] = th
         th.start()
-        return {"id": qid, "status": "RESOLVED", "workflow_id": wid, "workflow_status": "RUNNING", "revision": new_rev}
+        return {
+            "id": qid,
+            "status": "RESOLVED",
+            "workflow_id": wid,
+            "workflow_status": "RUNNING",
+            "revision": new_rev,
+        }
 
     resumed = run_adaptive_workflow_worker(store, pid, wid)
     return {"id": qid, "status": "RESOLVED", "revision": new_rev, **resumed}
@@ -928,7 +1210,9 @@ def get_adaptive_workflow_status(store: Store, pid: str, wid: str) -> dict[str, 
     """Return bounded, structured workflow state and latest candidates/questions without binary leakage."""
     with store.connect() as c:
         store.project(c, pid)
-        wf = c.execute("SELECT * FROM workflows WHERE id=? AND project_id=?", (wid, pid)).fetchone()
+        wf = c.execute(
+            "SELECT * FROM workflows WHERE id=? AND project_id=?", (wid, pid)
+        ).fetchone()
         if not wf:
             raise KeyError("WORKFLOW_NOT_FOUND")
         payload = json.loads(wf["payload"]) if wf["payload"] else {}
@@ -953,7 +1237,8 @@ def get_adaptive_workflow_status(store: Store, pid: str, wid: str) -> dict[str, 
                 "status": q["status"],
                 "options": json.loads(q["options"]) if q["options"] else {},
             }
-            for q in questions if q["status"] == "PENDING"
+            for q in questions
+            if q["status"] == "PENDING"
         ],
     }
 
@@ -969,7 +1254,9 @@ def resume_adaptive_workflow(
     """Resume an interrupted or paused adaptive reconstruction workflow without losing prior artifacts (F-067)."""
     with store.transaction() as c:
         store.project(c, pid)
-        wf = c.execute("SELECT * FROM workflows WHERE id=? AND project_id=?", (wid, pid)).fetchone()
+        wf = c.execute(
+            "SELECT * FROM workflows WHERE id=? AND project_id=?", (wid, pid)
+        ).fetchone()
         if not wf:
             raise KeyError("WORKFLOW_NOT_FOUND")
         if wf["status"] in ("COMPLETED", "CANCELLED"):
@@ -981,6 +1268,7 @@ def resume_adaptive_workflow(
         store.event(c, pid, "WORKFLOW_RESUMED", {"workflow_id": wid})
 
     if run_async:
+
         def _bg() -> None:
             try:
                 run_adaptive_workflow_worker(store, pid, wid)
@@ -988,10 +1276,17 @@ def resume_adaptive_workflow(
                 if reconstruction_threads is not None:
                     reconstruction_threads.pop(wid, None)
 
-        th = threading.Thread(target=_bg, name=f"scan2cad-adaptive-resume-{wid}", daemon=True)
+        th = threading.Thread(
+            target=_bg, name=f"scan2cad-adaptive-resume-{wid}", daemon=True
+        )
         if reconstruction_threads is not None:
             reconstruction_threads[wid] = th
         th.start()
-        return {"workflow_id": wid, "project_id": pid, "status": "RUNNING", "current_step": "RESUME_ADAPTIVE_PIPELINE"}
+        return {
+            "workflow_id": wid,
+            "project_id": pid,
+            "status": "RUNNING",
+            "current_step": "RESUME_ADAPTIVE_PIPELINE",
+        }
 
     return run_adaptive_workflow_worker(store, pid, wid)

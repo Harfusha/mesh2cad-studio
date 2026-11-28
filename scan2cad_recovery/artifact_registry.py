@@ -1,4 +1,5 @@
 """Single source for project artifact paths and storage limits."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -25,33 +26,108 @@ class ArtifactType:
 
 
 ARTIFACT_TYPES = (
-    ArtifactType("raw_scan", re.compile(r"raw/asset-[a-f0-9]{24}\.(?:ply|obj|stl)\Z"), MAX_BYTES,
-                 "application/octet-stream", "user_import", True, "project_lifetime"),
-    ArtifactType("reference_photo", re.compile(r"reference_photos/photo-[a-f0-9]{24}\.(?:jpg|jpeg|png|webp)\Z"), PHOTO_MAX_BYTES,
-                 "image/*", "user_import", True, "project_lifetime"),
+    ArtifactType(
+        "raw_scan",
+        re.compile(r"raw/asset-[a-f0-9]{24}\.(?:ply|obj|stl)\Z"),
+        MAX_BYTES,
+        "application/octet-stream",
+        "user_import",
+        True,
+        "project_lifetime",
+    ),
+    ArtifactType(
+        "reference_photo",
+        re.compile(r"reference_photos/photo-[a-f0-9]{24}\.(?:jpg|jpeg|png|webp)\Z"),
+        PHOTO_MAX_BYTES,
+        "image/*",
+        "user_import",
+        True,
+        "project_lifetime",
+    ),
     # Provisional stereo points are NEVER original scans or certified CAD.
-    ArtifactType("quest_review_points", re.compile(
-        r"quest/quest-[a-f0-9]{24}/observed_points\.ply\Z"),
-        12_000_000, "application/octet-stream", "stereo_review_only", True, "immutable_history"),
-    ArtifactType("registration", re.compile(r"registrations/reg-[a-f0-9]{24}\.json\Z"), DEFAULT_MAX_BYTES,
-                 "application/json", "derived_from_scans", True, "project_lifetime"),
-    ArtifactType("proposal", re.compile(r"proposals/proposal-[a-f0-9]{24}\.json\Z"), DEFAULT_MAX_BYTES,
-                 "application/json", "derived_from_scan", True, "project_lifetime"),
-    ArtifactType("design_proposal", re.compile(r"design_proposals/dprop-[a-f0-9]{24}\.json\Z"), DEFAULT_MAX_BYTES,
-                 "application/json", "derived_from_scan", True, "project_lifetime"),
-    ArtifactType("design_candidate", re.compile(
-        r"designs/design-[a-f0-9]{24}/(?:guard\.step|guard\.stl|guard\.py|design\.cad\.json|collision_report\.json|design\.lineage\.json)\Z"
-    ), CAD_MAX_BYTES, "application/octet-stream", "derived_candidate", True, "immutable_history"),
-    ArtifactType("cad_step", re.compile(r"cad/cad-[a-f0-9]{24}/model\.step\Z"), STEP_MAX_BYTES,
-                 "model/step", "derived_candidate", True, "immutable_history"),
-    ArtifactType("cad_mesh", re.compile(r"cad/cad-[a-f0-9]{24}/(?:model\.stl|deviation_heatmap\.ply|review_only_best_effort\.ply)\Z"), CAD_MAX_BYTES,
-                 "application/octet-stream", "derived_candidate", True, "immutable_history"),
-    ArtifactType("cad_document", re.compile(
-        r"cad/cad-[a-f0-9]{24}/(?:model\.cad\.json|model\.py|validation\.json|lineage\.json|deviation_report\.json|model\.dxf|candidate\.zip|metrology-report\.html)\Z"
-    ), CAD_MAX_BYTES, "application/octet-stream", "derived_candidate", True, "immutable_history"),
+    ArtifactType(
+        "quest_review_points",
+        re.compile(r"quest/quest-[a-f0-9]{24}/observed_points\.ply\Z"),
+        12_000_000,
+        "application/octet-stream",
+        "stereo_review_only",
+        True,
+        "immutable_history",
+    ),
+    ArtifactType(
+        "registration",
+        re.compile(r"registrations/reg-[a-f0-9]{24}\.json\Z"),
+        DEFAULT_MAX_BYTES,
+        "application/json",
+        "derived_from_scans",
+        True,
+        "project_lifetime",
+    ),
+    ArtifactType(
+        "proposal",
+        re.compile(r"proposals/proposal-[a-f0-9]{24}\.json\Z"),
+        DEFAULT_MAX_BYTES,
+        "application/json",
+        "derived_from_scan",
+        True,
+        "project_lifetime",
+    ),
+    ArtifactType(
+        "design_proposal",
+        re.compile(r"design_proposals/dprop-[a-f0-9]{24}\.json\Z"),
+        DEFAULT_MAX_BYTES,
+        "application/json",
+        "derived_from_scan",
+        True,
+        "project_lifetime",
+    ),
+    ArtifactType(
+        "design_candidate",
+        re.compile(
+            r"designs/design-[a-f0-9]{24}/(?:guard\.step|guard\.stl|guard\.py|design\.cad\.json|collision_report\.json|design\.lineage\.json)\Z"
+        ),
+        CAD_MAX_BYTES,
+        "application/octet-stream",
+        "derived_candidate",
+        True,
+        "immutable_history",
+    ),
+    ArtifactType(
+        "cad_step",
+        re.compile(r"cad/cad-[a-f0-9]{24}/model\.step\Z"),
+        STEP_MAX_BYTES,
+        "model/step",
+        "derived_candidate",
+        True,
+        "immutable_history",
+    ),
+    ArtifactType(
+        "cad_mesh",
+        re.compile(
+            r"cad/cad-[a-f0-9]{24}/(?:model\.stl|deviation_heatmap\.ply|review_only_best_effort\.ply)\Z"
+        ),
+        CAD_MAX_BYTES,
+        "application/octet-stream",
+        "derived_candidate",
+        True,
+        "immutable_history",
+    ),
+    ArtifactType(
+        "cad_document",
+        re.compile(
+            r"cad/cad-[a-f0-9]{24}/(?:model\.cad\.json|model\.py|validation\.json|lineage\.json|deviation_report\.json|model\.dxf|candidate\.zip|metrology-report\.html)\Z"
+        ),
+        CAD_MAX_BYTES,
+        "application/octet-stream",
+        "derived_candidate",
+        True,
+        "immutable_history",
+    ),
 )
 
-ALLOWED_RELATIVE_PATH = re.compile("(?:" + "|".join(item.pattern.pattern[:-2] for item in ARTIFACT_TYPES) + ")\\Z")
+ALLOWED_RELATIVE_PATH = re.compile(
+    "(?:" + "|".join(item.pattern.pattern[:-2] for item in ARTIFACT_TYPES) + ")\\Z"
+)
 
 
 def artifact_type_for_path(relative: str) -> ArtifactType | None:

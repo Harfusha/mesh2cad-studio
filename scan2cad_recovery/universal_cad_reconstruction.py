@@ -34,6 +34,7 @@ logger = logging.getLogger("universal_cad")
 
 class UniversalReconstructionError(ValueError):
     """Raised when universal CAD reconstruction fails."""
+
     pass
 
 
@@ -52,7 +53,9 @@ def detect_geometry_topology_class(
     """
     pts = np.asarray(points, dtype=np.float64)
     if len(pts) < 4:
-        raise UniversalReconstructionError("Insufficient points for topology classification")
+        raise UniversalReconstructionError(
+            "Insufficient points for topology classification"
+        )
 
     center = pts.mean(axis=0)
     centered = pts - center
@@ -62,8 +65,18 @@ def detect_geometry_topology_class(
     evals = evals[idx_sort]
     evecs = evecs[:, idx_sort]
 
-    planes = [p for p in primitives if p.get("type") in ("PLANAR_SURFACE", "PLANE") or p.get("primitive_type") == "PLANAR_SURFACE"]
-    cylinders = [p for p in primitives if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER") or p.get("primitive_type") == "CYLINDRICAL_SURFACE"]
+    planes = [
+        p
+        for p in primitives
+        if p.get("type") in ("PLANAR_SURFACE", "PLANE")
+        or p.get("primitive_type") == "PLANAR_SURFACE"
+    ]
+    cylinders = [
+        p
+        for p in primitives
+        if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER")
+        or p.get("primitive_type") == "CYLINDRICAL_SURFACE"
+    ]
 
     total_inliers_planes = sum(len(p.get("inliers", [])) for p in planes)
     plane_coverage_ratio = total_inliers_planes / max(1, len(pts))
@@ -132,11 +145,17 @@ def _rdp_simplify_2d(points: np.ndarray, epsilon: float) -> np.ndarray:
     if line_len < 1e-12:
         dists = np.linalg.norm(points - p1, axis=1)
     else:
-        dists = np.abs(line_vec[0] * (p1[1] - points[:, 1]) - line_vec[1] * (p1[0] - points[:, 0])) / line_len
+        dists = (
+            np.abs(
+                line_vec[0] * (p1[1] - points[:, 1])
+                - line_vec[1] * (p1[0] - points[:, 0])
+            )
+            / line_len
+        )
     idx_max = int(np.argmax(dists))
     max_d = dists[idx_max]
     if max_d > epsilon:
-        left = _rdp_simplify_2d(points[:idx_max + 1], epsilon)
+        left = _rdp_simplify_2d(points[: idx_max + 1], epsilon)
         right = _rdp_simplify_2d(points[idx_max:], epsilon)
         return np.vstack([left[:-1], right])
     return np.vstack([p1, p2])
@@ -165,7 +184,9 @@ def fit_prismatic_solid_from_points(
     if extrusion_axis is not None:
         w = np.asarray(extrusion_axis, dtype=np.float64)
         w /= np.linalg.norm(w) + 1e-12
-        helper = np.array([0.0, 0.0, 1.0]) if abs(w[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+        helper = (
+            np.array([0.0, 0.0, 1.0]) if abs(w[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+        )
         u = np.cross(helper, w)
         u /= np.linalg.norm(u) + 1e-12
         v = np.cross(w, u)
@@ -189,7 +210,9 @@ def fit_prismatic_solid_from_points(
     loop_2d = _simplify_closed_contour(loop_2d, epsilon=max(0.15, tolerance_mm))
 
     if len(loop_2d) < 3:
-        raise UniversalReconstructionError("Failed to build 2D contour for prismatic extrusion")
+        raise UniversalReconstructionError(
+            "Failed to build 2D contour for prismatic extrusion"
+        )
 
     plane = cq.Plane(origin=tuple(center + w * z_min), xDir=tuple(u), normal=tuple(w))
     solid = cq.Workplane(plane).polyline(loop_2d.tolist()).close().extrude(height)
@@ -218,7 +241,9 @@ def fit_prismatic_solid_from_points(
     return solid
 
 
-def heal_and_sanitize_mesh(mesh: trimesh.Trimesh, max_faces: int = 35000) -> trimesh.Trimesh:
+def heal_and_sanitize_mesh(
+    mesh: trimesh.Trimesh, max_faces: int = 35000
+) -> trimesh.Trimesh:
     """Repairs zero-area triangles, inverted normals, non-manifold edges, and decimates over-budget meshes."""
     m = mesh.copy()
     if hasattr(m, "area_faces") and len(m.faces) > 0:
@@ -236,6 +261,7 @@ def heal_and_sanitize_mesh(mesh: trimesh.Trimesh, max_faces: int = 35000) -> tri
     else:
         try:
             from .general_reconstruction import mesh_edge_incidence
+
             _, counts, _ = mesh_edge_incidence(m.faces, vertex_count=len(m.vertices))
             if np.any(counts > 2):
                 needs_meshlab = True
@@ -244,6 +270,7 @@ def heal_and_sanitize_mesh(mesh: trimesh.Trimesh, max_faces: int = 35000) -> tri
     if needs_meshlab:
         try:
             import pymeshlab
+
             ms = pymeshlab.MeshSet()
             ms.add_mesh(pymeshlab.Mesh(vertex_matrix=m.vertices, face_matrix=m.faces))
             if len(m.faces) > max_faces:
@@ -258,7 +285,9 @@ def heal_and_sanitize_mesh(mesh: trimesh.Trimesh, max_faces: int = 35000) -> tri
             ms.apply_filter("meshing_repair_non_manifold_edges")
             ms.apply_filter("meshing_repair_non_manifold_vertices")
             cm = ms.current_mesh()
-            m = trimesh.Trimesh(vertices=cm.vertex_matrix(), faces=cm.face_matrix(), process=False)
+            m = trimesh.Trimesh(
+                vertices=cm.vertex_matrix(), faces=cm.face_matrix(), process=False
+            )
         except Exception:
             pass
     return m
@@ -268,7 +297,12 @@ def unify_brep_same_domain(shape: Any) -> cq.Shape:
     """Merges coplanar and co-cylindrical triangular facets into clean unified CAD faces."""
     try:
         from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-        raw = shape.val().wrapped if hasattr(shape, "val") else getattr(shape, "wrapped", shape)
+
+        raw = (
+            shape.val().wrapped
+            if hasattr(shape, "val")
+            else getattr(shape, "wrapped", shape)
+        )
         unifier = ShapeUpgrade_UnifySameDomain(raw, True, True, True)
         unifier.Build()
         cand = cq.Shape(unifier.Shape())
@@ -276,10 +310,16 @@ def unify_brep_same_domain(shape: Any) -> cq.Shape:
             return cand
     except Exception:
         pass
-    return shape if isinstance(shape, cq.Shape) else cq.Shape(getattr(shape, "wrapped", shape))
+    return (
+        shape
+        if isinstance(shape, cq.Shape)
+        else cq.Shape(getattr(shape, "wrapped", shape))
+    )
 
 
-def thicken_open_sheet_to_solid(mesh: trimesh.Trimesh, thickness_mm: float = 1.0) -> trimesh.Trimesh:
+def thicken_open_sheet_to_solid(
+    mesh: trimesh.Trimesh, thickness_mm: float = 1.0
+) -> trimesh.Trimesh:
     """Thickens an open thin-sheet surface mesh into a closed watertight solid with physical wall thickness."""
     if mesh.is_watertight:
         return mesh
@@ -345,7 +385,9 @@ def fit_revolute_solid_from_points(
     height = max(1e-3, z_max - z_min)
     base_pt = orig + w * z_min
 
-    return cq.Solid.makeCylinder(float(radius_mm), float(height), cq.Vector(*base_pt), cq.Vector(*w))
+    return cq.Solid.makeCylinder(
+        float(radius_mm), float(height), cq.Vector(*base_pt), cq.Vector(*w)
+    )
 
 
 def evaluate_solid_points_fidelity(
@@ -365,14 +407,18 @@ def evaluate_solid_points_fidelity(
         cad_mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=False)
         pts = np.asarray(points, dtype=np.float64)
         if len(pts) > sample_budget:
-            idx = np.random.default_rng(42).choice(len(pts), size=sample_budget, replace=False)
+            idx = np.random.default_rng(42).choice(
+                len(pts), size=sample_budget, replace=False
+            )
             eval_pts = pts[idx]
         else:
             eval_pts = pts
         _, dists, _ = trimesh.proximity.closest_point_naive(cad_mesh, eval_pts)
         mean_dev = float(np.mean(dists))
         p95_dev = float(np.percentile(dists, 95))
-        is_faithful = p95_dev <= max(0.20, tolerance_mm * 2.5) and mean_dev <= max(0.08, tolerance_mm * 1.5)
+        is_faithful = p95_dev <= max(0.20, tolerance_mm * 2.5) and mean_dev <= max(
+            0.08, tolerance_mm * 1.5
+        )
         return is_faithful, mean_dev, p95_dev
     except Exception:
         return False, 999.0, 999.0
@@ -403,13 +449,19 @@ def reconstruct_universal_cad(
         input_path = p
         loaded = trimesh.load(str(p), skip_materials=True)
         if isinstance(loaded, trimesh.Scene):
-            geoms = [g for g in loaded.geometry.values() if hasattr(g, "vertices") and len(g.vertices) > 0]
+            geoms = [
+                g
+                for g in loaded.geometry.values()
+                if hasattr(g, "vertices") and len(g.vertices) > 0
+            ]
             input_mesh = trimesh.util.concatenate(geoms) if geoms else loaded
         else:
             input_mesh = loaded
         if hasattr(input_mesh, "faces") and len(input_mesh.faces) > 0:
             if thicken_open_shells and not input_mesh.is_watertight:
-                input_mesh = thicken_open_sheet_to_solid(input_mesh, thickness_mm=sheet_thickness_mm)
+                input_mesh = thicken_open_sheet_to_solid(
+                    input_mesh, thickness_mm=sheet_thickness_mm
+                )
             input_mesh = heal_and_sanitize_mesh(input_mesh, max_faces=max_faces)
             if len(input_mesh.vertices) < 100:
                 sampled, _ = trimesh.sample.sample_surface(input_mesh, 1000, seed=42)
@@ -420,9 +472,15 @@ def reconstruct_universal_cad(
             pts = np.asarray(input_mesh.vertices, dtype=np.float64)
     elif isinstance(input_geometry, trimesh.Trimesh):
         if thicken_open_shells and not input_geometry.is_watertight:
-            input_geometry = thicken_open_sheet_to_solid(input_geometry, thickness_mm=sheet_thickness_mm)
+            input_geometry = thicken_open_sheet_to_solid(
+                input_geometry, thickness_mm=sheet_thickness_mm
+            )
         input_mesh = heal_and_sanitize_mesh(input_geometry, max_faces=max_faces)
-        if len(input_mesh.vertices) < 100 and hasattr(input_mesh, "faces") and len(input_mesh.faces) > 0:
+        if (
+            len(input_mesh.vertices) < 100
+            and hasattr(input_mesh, "faces")
+            and len(input_mesh.faces) > 0
+        ):
             sampled, _ = trimesh.sample.sample_surface(input_mesh, 1000, seed=42)
             pts = np.asarray(sampled, dtype=np.float64)
         else:
@@ -447,7 +505,9 @@ def reconstruct_universal_cad(
     primitives = seg_res.get("primitives", [])
 
     # 2. Topology Analysis
-    topology = detect_geometry_topology_class(pts, primitives, tolerance_mm=tolerance_mm)
+    topology = detect_geometry_topology_class(
+        pts, primitives, tolerance_mm=tolerance_mm
+    )
     strategy = topology["strategy"]
 
     solid_cq: cq.Workplane | None = None
@@ -459,9 +519,21 @@ def reconstruct_universal_cad(
     if strategy == "PRISMATIC_EXTRUSION":
         try:
             ext_axis = topology.get("extrusion_axis")
-            cyls = [p for p in primitives if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER") or p.get("primitive_type") == "CYLINDRICAL_SURFACE"]
-            cand_solid = fit_prismatic_solid_from_points(pts, extrusion_axis=ext_axis, tolerance_mm=tolerance_mm, internal_cylinders=cyls)
-            faithful, mean_dev, p95_dev = evaluate_solid_points_fidelity(cand_solid, pts, tolerance_mm=tolerance_mm)
+            cyls = [
+                p
+                for p in primitives
+                if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER")
+                or p.get("primitive_type") == "CYLINDRICAL_SURFACE"
+            ]
+            cand_solid = fit_prismatic_solid_from_points(
+                pts,
+                extrusion_axis=ext_axis,
+                tolerance_mm=tolerance_mm,
+                internal_cylinders=cyls,
+            )
+            faithful, mean_dev, p95_dev = evaluate_solid_points_fidelity(
+                cand_solid, pts, tolerance_mm=tolerance_mm
+            )
             if faithful:
                 shp = cq.Shape(cand_solid.val().wrapped)
                 if unify_same_domain:
@@ -488,14 +560,24 @@ def reconstruct_universal_cad(
 
     elif strategy == "REVOLUTE_TURNING":
         try:
-            main_cyl = max([p for p in primitives if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER") or p.get("primitive_type") == "CYLINDRICAL_SURFACE"], key=lambda c: len(c.get("inliers", [])))
+            main_cyl = max(
+                [
+                    p
+                    for p in primitives
+                    if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER")
+                    or p.get("primitive_type") == "CYLINDRICAL_SURFACE"
+                ],
+                key=lambda c: len(c.get("inliers", [])),
+            )
             cand_solid = fit_revolute_solid_from_points(
                 pts,
                 axis_origin=main_cyl.get("axis_origin", [0, 0, 0]),
                 axis_direction=main_cyl.get("axis_direction", [0, 0, 1]),
                 radius_mm=float(main_cyl.get("radius_mm", 10.0)),
             )
-            faithful, mean_dev, p95_dev = evaluate_solid_points_fidelity(cand_solid, pts, tolerance_mm=tolerance_mm)
+            faithful, mean_dev, p95_dev = evaluate_solid_points_fidelity(
+                cand_solid, pts, tolerance_mm=tolerance_mm
+            )
             if faithful:
                 shp = cq.Shape(cand_solid)
                 if unify_same_domain:
@@ -522,12 +604,16 @@ def reconstruct_universal_cad(
 
     elif strategy == "MULTI_PRIMITIVE_BREP":
         try:
-            brep_res = reconstruct_generic_brep(pts, distance_threshold_mm=tolerance_mm * 2.0)
+            brep_res = reconstruct_generic_brep(
+                pts, distance_threshold_mm=tolerance_mm * 2.0
+            )
             if brep_res.get("is_solid") and brep_res.get("solid_count", 0) > 0:
                 step_file = out_path / "model.step"
                 step_file.write_bytes(brep_res["step_bytes"])
                 loaded_step = cq.importers.importStep(str(step_file))
-                faithful, mean_dev, p95_dev = evaluate_solid_points_fidelity(loaded_step, pts, tolerance_mm=tolerance_mm)
+                faithful, mean_dev, p95_dev = evaluate_solid_points_fidelity(
+                    loaded_step, pts, tolerance_mm=tolerance_mm
+                )
                 if faithful:
                     stl_file = out_path / "model.stl"
                     shp = loaded_step.val()
@@ -553,7 +639,11 @@ def reconstruct_universal_cad(
 
     # Phase 2: High-Fidelity Surface B-Rep Mesh Sewing
     # Executed when analytical candidate fails fidelity gate or geometry is non-analytical / organic
-    if input_mesh is not None and hasattr(input_mesh, "faces") and len(input_mesh.faces) > 0:
+    if (
+        input_mesh is not None
+        and hasattr(input_mesh, "faces")
+        and len(input_mesh.faces) > 0
+    ):
         try:
             actual_input_path = (
                 input_path
@@ -581,8 +671,12 @@ def reconstruct_universal_cad(
                         pass
                 return {
                     "status": "SUCCESS",
-                    "strategy": "WATERTIGHT_MESH_BREP" if is_solid else "MANIFOLD_SURFACE_BREP",
-                    "solid_count": mesh_res.get("solid_count", 1 if mesh_res.get("is_valid") else 0),
+                    "strategy": "WATERTIGHT_MESH_BREP"
+                    if is_solid
+                    else "MANIFOLD_SURFACE_BREP",
+                    "solid_count": mesh_res.get(
+                        "solid_count", 1 if mesh_res.get("is_valid") else 0
+                    ),
                     "volume_mm3": mesh_res.get("volume_mm3"),
                     "output_dir": str(out_path),
                     "stl_path": str(stl_file),
@@ -597,7 +691,10 @@ def reconstruct_universal_cad(
         # Sub-route A2: Direct shared-edge shell construction for complex open manifold surfaces
         try:
             from .general_reconstruction import _make_indexed_surface_shell
-            shell, _, _, stats, _ = _make_indexed_surface_shell(input_mesh.vertices, input_mesh.faces, [])
+
+            shell, _, _, stats, _ = _make_indexed_surface_shell(
+                input_mesh.vertices, input_mesh.faces, []
+            )
             shape = cq.Shape(shell)
             if unify_same_domain and len(input_mesh.faces) <= 25000:
                 try:
@@ -628,7 +725,9 @@ def reconstruct_universal_cad(
     # Route B: Multi-Primitive B-Rep Boundary Sewing
     if solid_cq is None and strategy in ("MULTI_PRIMITIVE_BREP", "PRISMATIC_EXTRUSION"):
         try:
-            brep_res = reconstruct_generic_brep(pts, distance_threshold_mm=tolerance_mm * 2.0)
+            brep_res = reconstruct_generic_brep(
+                pts, distance_threshold_mm=tolerance_mm * 2.0
+            )
             if brep_res.get("is_solid") and brep_res.get("solid_count", 0) > 0:
                 step_file = out_path / "model.step"
                 step_file.write_bytes(brep_res["step_bytes"])
@@ -653,8 +752,18 @@ def reconstruct_universal_cad(
     if solid_cq is None:
         try:
             ext_axis = topology.get("extrusion_axis")
-            cyls = [p for p in primitives if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER") or p.get("primitive_type") == "CYLINDRICAL_SURFACE"]
-            solid_cq = fit_prismatic_solid_from_points(pts, extrusion_axis=ext_axis, tolerance_mm=tolerance_mm, internal_cylinders=cyls)
+            cyls = [
+                p
+                for p in primitives
+                if p.get("type") in ("CYLINDRICAL_SURFACE", "CYLINDER")
+                or p.get("primitive_type") == "CYLINDRICAL_SURFACE"
+            ]
+            solid_cq = fit_prismatic_solid_from_points(
+                pts,
+                extrusion_axis=ext_axis,
+                tolerance_mm=tolerance_mm,
+                internal_cylinders=cyls,
+            )
             applied_strategy = "PRISMATIC_EXTRUSION"
         except Exception:
             solid_cq = None
@@ -662,7 +771,9 @@ def reconstruct_universal_cad(
     # Route D: Universal Organic / Freeform NURBS Auto-Surfacing
     if solid_cq is None:
         try:
-            surf_res = fit_auto_surface_solid(pts, tolerance_mm=tolerance_mm, hybrid=True, primitives=primitives)
+            surf_res = fit_auto_surface_solid(
+                pts, tolerance_mm=tolerance_mm, hybrid=True, primitives=primitives
+            )
             if surf_res.get("is_solid") and surf_res.get("cadquery_shape"):
                 solid_cq = surf_res["cadquery_shape"]
                 applied_strategy = "ORGANIC_NURBS_SURFACING"
@@ -672,7 +783,9 @@ def reconstruct_universal_cad(
     # Route E: Absolute Fallback (Mesh reconstruction with adaptive face budget)
     if solid_cq is None and input_path is not None:
         try:
-            mesh_res = reconstruct_arbitrary_scan(input_path, out_path, max_faces=min(3000, max_faces))
+            mesh_res = reconstruct_arbitrary_scan(
+                input_path, out_path, max_faces=min(3000, max_faces)
+            )
             stl_file = out_path / "model.stl"
             step_file = out_path / "model.step"
             return {
@@ -687,7 +800,9 @@ def reconstruct_universal_cad(
                 "topology_analysis": topology,
             }
         except Exception as exc:
-            raise UniversalReconstructionError(f"All universal CAD reconstruction routes failed: {exc}") from exc
+            raise UniversalReconstructionError(
+                f"All universal CAD reconstruction routes failed: {exc}"
+            ) from exc
 
     if solid_cq is None or not solid_cq.val().isValid():
         raise UniversalReconstructionError("Failed to build valid TopoDS_Solid")

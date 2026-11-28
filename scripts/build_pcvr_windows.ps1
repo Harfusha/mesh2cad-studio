@@ -9,6 +9,7 @@
 [CmdletBinding()]
 param(
     [string]$UnityEditorPath = '',
+    [switch]$AllowEditorVersionMismatch,
     [switch]$SkipBackendSmoke
 )
 Set-StrictMode -Version Latest
@@ -21,10 +22,20 @@ if (-not (Test-Path -LiteralPath $settings -PathType Leaf)) {
 }
 $version = (Select-String -Path $settings -Pattern '^m_EditorVersion: (.+)$').Matches.Groups[1].Value.Trim()
 if (-not $version) { throw 'Unity version missing from ProjectVersion.txt' }
+$packageVersionMatch = Select-String -Path (Join-Path $root 'pyproject.toml') -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+if (-not $packageVersionMatch) { throw 'Package version missing from pyproject.toml' }
+$packageVersion = $packageVersionMatch.Matches.Groups[1].Value.Trim()
 if (-not $UnityEditorPath) {
+    $localUnityEditor = $null
+    if ($env:LOCALAPPDATA) {
+        $localUnityEditor = Join-Path $env:LOCALAPPDATA "Unity\Editors\$version\Editor\Unity.exe"
+    }
     $candidates = @(
         $env:SCAN2CAD_UNITY_EDITOR,
-        (Join-Path $env:ProgramFiles "Unity\Hub\Editor\$version\Editor\Unity.exe")
+        $localUnityEditor,
+        (Join-Path $env:ProgramFiles "Unity\Hub\Editor\$version\Editor\Unity.exe"),
+        (Join-Path $env:ProgramFiles "Unity\Editor\Unity.exe"),
+        (Join-Path $env:ProgramFiles "Unity$version\Editor\Unity.exe")
     )
     foreach ($candidate in $candidates) {
         if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
@@ -36,6 +47,17 @@ if (-not $UnityEditorPath) {
 if (-not $UnityEditorPath -or -not (Test-Path -LiteralPath $UnityEditorPath -PathType Leaf)) {
     throw "Unity $version editor missing. Use -UnityEditorPath or SCAN2CAD_UNITY_EDITOR."
 }
+$editorProductVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($UnityEditorPath).ProductVersion
+if ($editorProductVersion -notmatch '^(?<unityVersion>\d{4}\.\d+\.\d+f\d+)') {
+    throw "Unity Editor metadata contains an unrecognized version: $editorProductVersion"
+}
+$editorVersion = $Matches.unityVersion
+if ($editorVersion -ne $version) {
+    if (-not $AllowEditorVersionMismatch) {
+        throw "Unity project requires $version; selected Editor is $editorVersion. Pass -AllowEditorVersionMismatch only for an isolated compatibility build."
+    }
+    Write-Warning "Building project version $version with Unity Editor $editorVersion in explicit compatibility mode."
+}
 $logs = Join-Path $project 'BuildLogs'
 New-Item -ItemType Directory -Path $logs -Force | Out-Null
 $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')
@@ -44,12 +66,15 @@ function Invoke-UnityMethod {
     param([string]$Method, [string]$Name)
     $log = Join-Path $logs "$stamp-$Name.log"
     Write-Host "Unity $Method"
-    & $UnityEditorPath -batchmode -nographics -quit -projectPath $project -buildTarget Win64 -executeMethod $Method -logFile $log
-    if ($LASTEXITCODE -ne 0) {
+    $process = Start-Process -FilePath $UnityEditorPath -ArgumentList @(
+        '-batchmode', '-nographics', '-quit', '-projectPath', $project,
+        '-buildTarget', 'Win64', '-executeMethod', $Method, '-logFile', $log
+    ) -Wait -PassThru -NoNewWindow
+    if ($process.ExitCode -ne 0) {
         if (Test-Path -LiteralPath $log) {
             Get-Content -Path $log -Tail 100 | Write-Host
         }
-        throw "Unity method failed ($LASTEXITCODE): $Method. Log: $log"
+        throw "Unity method failed ($($process.ExitCode)): $Method. Log: $log"
     }
     if (-not (Test-Path -LiteralPath $log)) {
         throw "Unity method produced no diagnostic log: $Method"
@@ -57,20 +82,150 @@ function Invoke-UnityMethod {
     return $log
 }
 
+function Set-WindowsExecutableMetadata {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Version
+    )
+    if (-not ('Scan2Cad.PeVersionResource' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class Scan2CadPeVersionResource {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr BeginUpdateResource(string fileName, bool deleteExistingResources);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool UpdateResource(IntPtr update, IntPtr type, IntPtr name, ushort language, byte[] data, uint size);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool EndUpdateResource(IntPtr update, bool discard);
+
+    private static byte[] Block(string key, ushort valueLength, ushort type, byte[] value, params byte[][] children) {
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream, Encoding.Unicode, true)) {
+            writer.Write((ushort)0); writer.Write(valueLength); writer.Write(type);
+            writer.Write(Encoding.Unicode.GetBytes(key + "\0"));
+            Align(stream, writer);
+            if (value != null) writer.Write(value);
+            Align(stream, writer);
+            foreach (var child in children) { writer.Write(child); Align(stream, writer); }
+            var length = checked((ushort)stream.Length);
+            stream.Position = 0; writer.Write(length);
+            return stream.ToArray();
+        }
+    }
+    private static void Align(Stream stream, BinaryWriter writer) {
+        while ((stream.Position & 3) != 0) writer.Write((byte)0);
+    }
+    private static byte[] StringValue(string key, string value) {
+        var data = Encoding.Unicode.GetBytes(value + "\0");
+        return Block(key, checked((ushort)(data.Length / 2)), 1, data);
+    }
+    private static byte[] FixedInfo(string version) {
+        var parts = version.Split('.');
+        var v = new ushort[4];
+        for (int i = 0; i < Math.Min(parts.Length, 4); i++) {
+            if (!ushort.TryParse(parts[i], out v[i])) throw new ArgumentException("Invalid numeric product version.");
+        }
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream)) {
+            writer.Write(0xFEEF04BDu); writer.Write(0x00010000u);
+            writer.Write(((uint)v[0] << 16) | v[1]); writer.Write(((uint)v[2] << 16) | v[3]);
+            writer.Write(((uint)v[0] << 16) | v[1]); writer.Write(((uint)v[2] << 16) | v[3]);
+            writer.Write(0x3Fu); writer.Write(0u); writer.Write(0x00040004u);
+            writer.Write(1u); writer.Write(0u); writer.Write(0u); writer.Write(0u);
+            return stream.ToArray();
+        }
+    }
+    private static byte[] Resource(string version) {
+        var strings = new List<byte[]> {
+            StringValue("CompanyName", "Scan2CAD Studio"),
+            StringValue("FileDescription", "Scan2CAD VR"),
+            StringValue("FileVersion", version),
+            StringValue("InternalName", "Scan2CAD_VR"),
+            StringValue("OriginalFilename", "Scan2CAD_VR.exe"),
+            StringValue("ProductName", "Scan2CAD VR"),
+            StringValue("ProductVersion", version)
+        };
+        var table = Block("040904B0", 0, 1, null, strings.ToArray());
+        var stringFileInfo = Block("StringFileInfo", 0, 1, null, table);
+        var translation = new byte[] { 0x09, 0x04, 0xB0, 0x04 };
+        var varItem = Block("Translation", 4, 0, translation);
+        var varFileInfo = Block("VarFileInfo", 0, 1, null, varItem);
+        return Block("VS_VERSION_INFO", 52, 0, FixedInfo(version), stringFileInfo, varFileInfo);
+    }
+    public static void Update(string path, string version) {
+        var handle = BeginUpdateResource(path, false);
+        if (handle == IntPtr.Zero) throw new InvalidOperationException("BeginUpdateResource failed: " + Marshal.GetLastWin32Error());
+        bool committed = false;
+        try {
+            var data = Resource(version);
+            if (!UpdateResource(handle, new IntPtr(16), new IntPtr(1), 0x0409, data, (uint)data.Length))
+                throw new InvalidOperationException("UpdateResource failed: " + Marshal.GetLastWin32Error());
+            if (!EndUpdateResource(handle, false)) throw new InvalidOperationException("EndUpdateResource failed: " + Marshal.GetLastWin32Error());
+            committed = true;
+        } finally {
+            if (!committed) EndUpdateResource(handle, true);
+        }
+    }
+}
+'@
+    }
+    [Scan2CadPeVersionResource]::Update($Path, $Version)
+}
+
+$distDir = Join-Path $root 'dist\pcvr'
+$exe = Join-Path $distDir 'Scan2CAD_VR.exe'
+$data = Join-Path $distDir 'Scan2CAD_VR_Data'
+$distributionManifest = Join-Path $distDir 'Scan2CAD_VR.build-manifest.json'
 $sceneLog = Invoke-UnityMethod 'Scan2CAD.EditorTools.QuestPcvrSceneBuilder.Generate' 'scene'
 $scene = Join-Path $project 'Assets\Scenes\Scan2CADQuestPCVR.unity'
 if (-not (Test-Path -LiteralPath $scene -PathType Leaf)) {
     throw 'Scene generator succeeded without creating the PCVR scene.'
 }
-$buildLog = Invoke-UnityMethod 'Scan2CAD.EditorTools.QuestPcvrBuild.BuildWindows' 'build'
-$exe = Join-Path $project 'Builds\Scan2CAD-PCVR.exe'
+$previousPackageVersion = $env:SCAN2CAD_PCVR_VERSION
+try {
+    $env:SCAN2CAD_PCVR_VERSION = $packageVersion
+    $buildLog = Invoke-UnityMethod 'Scan2CAD.EditorTools.QuestPcvrBuild.BuildWindows' 'build'
+} finally {
+    if ($null -eq $previousPackageVersion) {
+        Remove-Item Env:\SCAN2CAD_PCVR_VERSION -ErrorAction SilentlyContinue
+    } else {
+        $env:SCAN2CAD_PCVR_VERSION = $previousPackageVersion
+    }
+}
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
     throw 'Unity builder returned success but no PCVR executable exists.'
 }
+if (-not (Test-Path -LiteralPath $data -PathType Container)) {
+    throw "Unity builder returned success but the companion data directory is missing: $data"
+}
+$versionParts = @($packageVersion -split '\.')
+while ($versionParts.Count -lt 4) { $versionParts += '0' }
+$versionResource = $versionParts -join '.'
+Set-WindowsExecutableMetadata -Path $exe -Version $versionResource
+$versionInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+if ($versionInfo.CompanyName -ne 'Scan2CAD Studio' -or
+    $versionInfo.ProductName -ne 'Scan2CAD VR' -or
+    [string]::IsNullOrWhiteSpace($versionInfo.ProductVersion) -or
+    $versionInfo.ProductVersion -ne $versionResource -or
+    $versionInfo.FileDescription -ne 'Scan2CAD VR' -or
+    $versionInfo.OriginalFilename -ne 'Scan2CAD_VR.exe') {
+    throw "Executable metadata mismatch: company='$($versionInfo.CompanyName)', product='$($versionInfo.ProductName)', version='$($versionInfo.ProductVersion)'"
+}
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+$dataFileCount = @(Get-ChildItem -LiteralPath $data -File -Recurse).Count
 $manifest = [ordered]@{
     schema = 'scan2cad.pcvr.windows-build.v1'
-    unity_version = $version
+    unity_project_version = $version
+    unity_editor_version = $editorVersion
+    company_name = $versionInfo.CompanyName
+    product_name = $versionInfo.ProductName
+    product_version = $versionInfo.ProductVersion
+    data_file_count = $dataFileCount
     timestamp_utc = (Get-Date).ToUniversalTime().ToString('o')
     executable = $exe
     executable_sha256 = $hash
@@ -81,7 +236,9 @@ $manifest = [ordered]@{
     geometric_accuracy_certified = $false
 }
 $manifestFile = Join-Path $logs "$stamp-build-manifest.json"
-$manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestFile -Encoding UTF8
+$manifestJson = $manifest | ConvertTo-Json -Depth 4
+$manifestJson | Set-Content -LiteralPath $manifestFile -Encoding UTF8
+$manifestJson | Set-Content -LiteralPath $distributionManifest -Encoding UTF8
 Write-Host "Windows PCVR executable: $exe"
 Write-Host "SHA256: $hash"
 Write-Host "Build manifest: $manifestFile"

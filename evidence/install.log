@@ -1,8 +1,8 @@
 === Scan2CAD Studio Windows Installation Receipt ===
-Timestamp: 2026-11-20T14:09:14Z
+Timestamp: 2026-11-26T18:14:28Z
 Installer Path: C:\Ostatní\Scan2Cad\src-tauri\target\release\bundle\nsis\Scan2CAD Studio_1.0.0_x64-setup.exe
 Installer SHA-256: bde55bc0db32b4f60c3bba9c7ad1a8d8ffd2afa0470edc899277799b0f5195d1
-Target Installation Directory: C:\Users\Adam\AppData\Local\Temp\scan2cad-release-install-5kydhs8r\app
+Target Installation Directory: C:\Users\Adam\AppData\Local\Temp\scan2cad-release-install-cgjzayp2\app
 Receipt Kind: SELF_REPORTED_HOST_SMOKE
 Clean Environment Verified: False
 Payload Files:
@@ -10,11 +10,13 @@ Payload Files:
   - scan2cad-server.exe: 1612888215 bytes
   - uninstall.exe: 76279 bytes
 Installation Status: SUCCESS (NSIS completed and required files verified)
-Server Launched: True (PID 44504)
-Loopback Bound: 127.0.0.1:61956
+Server Launched: True (PID 31516)
+Loopback Bound: 127.0.0.1:61947
 Server Process Tree Shutdown Gracefully: False
 Desktop Binary Tested: True
 Desktop Binary Lifecycle Status: FAIL
+Desktop Restart Passed: False
+Desktop Project Persistence Passed: False
 Desktop Binary Shutdown Gracefully: False
 Desktop Binary No Orphan Workers: True
 Desktop Binary Error: RuntimeError: Desktop exited during startup (3221225477)

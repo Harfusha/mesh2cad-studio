@@ -1,4 +1,5 @@
 """Trainable tabular regression model for Layer 2 Next Best Action expected loss prediction (F-028, F-063)."""
+
 from __future__ import annotations
 
 import hashlib
@@ -100,14 +101,20 @@ class TabularLossPredictor:
         is_trained: bool = False,
         train_record_count: int = 0,
     ) -> None:
-        self.weights = model_weights if model_weights is not None else {k: dict(v) for k, v in DEFAULT_PRIORS.items()}
+        self.weights = (
+            model_weights
+            if model_weights is not None
+            else {k: dict(v) for k, v in DEFAULT_PRIORS.items()}
+        )
         self.model_version = model_version
         self.is_trained = is_trained
         self.train_record_count = train_record_count
 
     @property
     def model_digest(self) -> str:
-        payload = json.dumps(self.weights, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        payload = json.dumps(
+            self.weights, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
         return hashlib.sha256(payload).hexdigest()
 
     def extract_features(
@@ -126,8 +133,16 @@ class TabularLossPredictor:
             has_flat_flag = False
             has_high_curv_flag = False
 
-        cand_cnt = candidate_count if candidate_count is not None else int(f.get("candidate_count", 0))
-        solid_pres = is_solid_present if is_solid_present is not None else bool(f.get("is_solid_present", False))
+        cand_cnt = (
+            candidate_count
+            if candidate_count is not None
+            else int(f.get("candidate_count", 0))
+        )
+        solid_pres = (
+            is_solid_present
+            if is_solid_present is not None
+            else bool(f.get("is_solid_present", False))
+        )
 
         return {
             "observability": float(f.get("observability", 0.5)),
@@ -136,7 +151,9 @@ class TabularLossPredictor:
             "point_density": float(f.get("point_density", 0.5)),
             "curvature": float(f.get("curvature", 0.1)),
             "has_flat": 1.0 if f.get("has_flat") or has_flat_flag else 0.0,
-            "has_high_curvature": 1.0 if f.get("has_high_curvature") or has_high_curv_flag else 0.0,
+            "has_high_curvature": 1.0
+            if f.get("has_high_curvature") or has_high_curv_flag
+            else 0.0,
             "candidate_count": float(cand_cnt),
             "is_solid_present": 1.0 if solid_pres else 0.0,
         }
@@ -153,7 +170,9 @@ class TabularLossPredictor:
             val += float(w.get(feat_name, 0.0)) * norm_f.get(feat_name, 0.0)
         return float(np.clip(val, 0.0, 25.0))
 
-    def fit(self, records: list[ReconstructionStepRecord], l2_reg: float = 1.0) -> dict[str, Any]:
+    def fit(
+        self, records: list[ReconstructionStepRecord], l2_reg: float = 1.0
+    ) -> dict[str, Any]:
         """Fit per-action Ridge models with holdout validation metric receipt (F-063)."""
         if not records:
             return {"trained": False, "reason": "NO_RECORDS"}
@@ -202,13 +221,24 @@ class TabularLossPredictor:
                         vf = self.extract_features(
                             vr.state_features,
                             candidate_count=vr.candidate_count,
-                            is_solid_present=bool(vr.metadata.get("is_solid_present", False)),
+                            is_solid_present=bool(
+                                vr.metadata.get("is_solid_present", False)
+                            ),
                         )
-                        pred_y = new_w["bias"] + sum(new_w[fn] * vf[fn] for fn in FEATURE_NAMES)
-                        errs.append(abs(float(np.clip(pred_y, 0.0, 25.0)) - float(vr.loss_reduction)))
+                        pred_y = new_w["bias"] + sum(
+                            new_w[fn] * vf[fn] for fn in FEATURE_NAMES
+                        )
+                        errs.append(
+                            abs(
+                                float(np.clip(pred_y, 0.0, 25.0))
+                                - float(vr.loss_reduction)
+                            )
+                        )
                     holdout_maes[action_name] = float(np.mean(errs))
             except Exception as exc:
-                logger.warning("Ridge regression fit failed for %s: %s", action_name, exc)
+                logger.warning(
+                    "Ridge regression fit failed for %s: %s", action_name, exc
+                )
 
         self.is_trained = bool(fitted_actions)
         self.train_record_count = len(records)

@@ -1627,16 +1627,18 @@
       "impact": "Typové kontrakty slibují sledovatelnost, kterou runtime nevynucuje.",
       "fix": "Validated typed evidence records se source parent lineage, calibration receipt a frame transform revision; independent/correlated groups oddělit; přenést do export approval.",
       "acceptance": "Při změně pose/kalibrace se invaliduje přesná lineage a approval; derived from same raw není nezávislý holdout.",
-      "status": "OPEN",
+      "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/contracts.py",
-        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/contracts.py"
+        "scan2cad_recovery/adaptive/evidence_map.py",
+        "scan2cad_recovery/adaptive/validation.py",
+        "tests/test_audit_findings_regressions.py"
       ],
-      "concrete_change": "",
-      "test_command": "",
-      "test_result": "",
-      "benchmark_proof": "",
-      "commit": "",
+      "concrete_change": "Added sensor_calibration_ids, source_lineage, correlation_groups to Candidate & Observation contracts; implemented is_independent_holdout discriminating same raw/correlated observations; implemented update_observation_pose_or_calibration invalidating candidates upon pose/calibration change; fail-closed revision checks in validate_candidate.",
+      "test_command": "uv run --locked --no-sync pytest tests/test_audit_findings_regressions.py::test_f077_independent_holdout_and_lineage_invalidation --no-testmon --tb=short",
+      "test_result": "PASS (1 passed)",
+      "benchmark_proof": "Verified lineage invalidation and independent holdout separation without cloud/synthetic assumptions.",
+      "commit": "5d2fdc2",
       "external_blocker": null
     },
     {

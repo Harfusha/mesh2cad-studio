@@ -72,7 +72,7 @@ namespace Scan2CAD.PCVR
             string url = bridge.LoopbackBackend.TrimEnd('/') +
                 "/api/v1/projects/" + Uri.EscapeDataString(project) +
                 "/quest/source-preview?asset_id=" + Uri.EscapeDataString(asset) +
-                "&max_points=5000";
+                "&max_points=50000";
             using (var req = UnityWebRequest.Get(url))
             {
                 req.timeout = 50;

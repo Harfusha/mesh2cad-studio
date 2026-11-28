@@ -1,4 +1,5 @@
 """Conservative surface proposals for imported point-only scans."""
+
 from __future__ import annotations
 
 import time
@@ -45,9 +46,21 @@ def _coordinate_hash_sample_indices(cloud: np.ndarray, sample_count: int) -> np.
         np.finfo(np.float64).tiny,
     )
     with np.errstate(over="ignore"):
-        x = np.rint((cloud[:, 0] - origin[0]) / quantum).astype(np.int64).view(np.uint64)
-        y = np.rint((cloud[:, 1] - origin[1]) / quantum).astype(np.int64).view(np.uint64)
-        z = np.rint((cloud[:, 2] - origin[2]) / quantum).astype(np.int64).view(np.uint64)
+        x = (
+            np.rint((cloud[:, 0] - origin[0]) / quantum)
+            .astype(np.int64)
+            .view(np.uint64)
+        )
+        y = (
+            np.rint((cloud[:, 1] - origin[1]) / quantum)
+            .astype(np.int64)
+            .view(np.uint64)
+        )
+        z = (
+            np.rint((cloud[:, 2] - origin[2]) / quantum)
+            .astype(np.int64)
+            .view(np.uint64)
+        )
         x = x.copy()
         x ^= y * np.uint64(0x9E3779B185EBCA87)
         x ^= z * np.uint64(0xC2B2AE3D27D4EB4F)
@@ -73,7 +86,9 @@ def _local_spacing_profile(
         sample = cloud
     else:
         sample = cloud[_coordinate_hash_sample_indices(cloud, sample_count)]
-    sample_spacing = np.asarray(tree.query(sample, k=2, workers=1)[0][:, 1], dtype=np.float64)
+    sample_spacing = np.asarray(
+        tree.query(sample, k=2, workers=1)[0][:, 1], dtype=np.float64
+    )
     valid = np.isfinite(sample_spacing) & (sample_spacing > 0)
     nearest = sample_spacing[valid]
     valid_sample = sample[valid]
@@ -93,13 +108,15 @@ def _local_spacing_profile(
             continue
         region_p50 = float(np.quantile(region_spacing, 0.5))
         region_p90 = float(np.quantile(region_spacing, 0.9))
-        density_regions.append({
-            "cell": [int(axis) for axis in cell_id],
-            "sample_count": int(len(region_spacing)),
-            "p50_mm": region_p50,
-            "p90_mm": region_p90,
-            "suggested_pivot_radius_mm": float(region_p90 * 1.4),
-        })
+        density_regions.append(
+            {
+                "cell": [int(axis) for axis in cell_id],
+                "sample_count": int(len(region_spacing)),
+                "p50_mm": region_p50,
+                "p90_mm": region_p90,
+                "suggested_pivot_radius_mm": float(region_p90 * 1.4),
+            }
+        )
     profile = {
         "p10_mm": float(q10),
         "p25_mm": float(q25),
@@ -124,9 +141,7 @@ def _candidate_pivot_radii(
     candidate_budget: int = _MAX_PIVOT_RADIUS_CANDIDATES,
 ) -> _PivotRadiusSweep:
     """Build a bounded radius sweep that includes each observed density region."""
-    candidate_budget = min(
-        _MAX_PIVOT_RADIUS_CANDIDATES, max(1, int(candidate_budget))
-    )
+    candidate_budget = min(_MAX_PIVOT_RADIUS_CANDIDATES, max(1, int(candidate_budget)))
     regional_seeds = [
         value
         for region in local_spacing["density_regions"]
@@ -143,12 +158,15 @@ def _candidate_pivot_radii(
         for multiplier in (1.0, 1.4, 1.8)
     )
     attempted_candidates = [
-        radius for radius in attempted_candidates
+        radius
+        for radius in attempted_candidates
         if np.isfinite(radius) and 0 < radius < diagonal * 0.12
     ]
     if not attempted_candidates:
         raise PointCloudSurfaceError("POINT_CLOUD_TOO_SPARSE_FOR_SURFACE")
-    origin = np.asarray(local_spacing.get("density_region_origin_mm", ()), dtype=np.float64)
+    origin = np.asarray(
+        local_spacing.get("density_region_origin_mm", ()), dtype=np.float64
+    )
     coordinate_ulp = float(np.max(np.spacing(np.abs(origin)))) if origin.size else 0.0
     tolerance = max(coordinate_ulp * 4.0, diagonal * np.finfo(np.float64).eps * 64.0)
     unique_radii: list[float] = []
@@ -177,12 +195,11 @@ def _candidate_pivot_radii(
 
         if len(anchor_indices) > candidate_budget:
             anchor_values = np.asarray(
-                [unique_radii[index] for index in sorted(anchor_indices)], dtype=np.float64
+                [unique_radii[index] for index in sorted(anchor_indices)],
+                dtype=np.float64,
             )
             anchor_log = np.log(anchor_values)
-            targets = np.linspace(
-                anchor_log[0], anchor_log[-1], num=candidate_budget
-            )
+            targets = np.linspace(anchor_log[0], anchor_log[-1], num=candidate_budget)
             anchor_indices = {
                 sorted(anchor_indices)[int(index)]
                 for index in np.unique(
@@ -204,17 +221,22 @@ def _candidate_pivot_radii(
             for target in targets:
                 position = int(np.searchsorted(available_log, target, side="left"))
                 options = [
-                    option for option in (position - 1, position)
+                    option
+                    for option in (position - 1, position)
                     if 0 <= option < len(available_indices)
                 ]
                 if options:
-                    nearest = min(options, key=lambda option: abs(available_log[option] - target))
+                    nearest = min(
+                        options, key=lambda option: abs(available_log[option] - target)
+                    )
                     selected_indices.add(available_indices[nearest])
                 if len(selected_indices) >= candidate_budget:
                     break
         if len(selected_indices) < candidate_budget:
             remaining = [
-                index for index in range(len(unique_radii)) if index not in selected_indices
+                index
+                for index in range(len(unique_radii))
+                if index not in selected_indices
             ]
             slots = candidate_budget - len(selected_indices)
             fill = np.linspace(0, len(remaining) - 1, num=slots, dtype=np.int64)
@@ -238,9 +260,17 @@ def _surface_incompleteness_map(
     """Describe observed open boundaries and point coverage without filling them."""
     vertices = np.asarray(vertices, dtype=np.float64)
     faces = np.asarray(faces, dtype=np.int64)
-    if (vertices.ndim != 2 or vertices.shape[1] != 3 or not np.isfinite(vertices).all()
-            or faces.ndim != 2 or faces.shape[1] != 3 or np.any(faces < 0)
-            or np.any(faces >= len(vertices)) or input_point_count < 1 or preview_limit < 0):
+    if (
+        vertices.ndim != 2
+        or vertices.shape[1] != 3
+        or not np.isfinite(vertices).all()
+        or faces.ndim != 2
+        or faces.shape[1] != 3
+        or np.any(faces < 0)
+        or np.any(faces >= len(vertices))
+        or input_point_count < 1
+        or preview_limit < 0
+    ):
         raise PointCloudSurfaceError("POINT_CLOUD_INCOMPLETENESS_MAP_INVALID")
     if not len(faces):
         return {
@@ -255,18 +285,28 @@ def _surface_incompleteness_map(
             "boundary_preview_truncated": False,
             "unobserved_surface": "UNKNOWN_NOT_FILLED",
         }
-    edges = np.sort(np.concatenate((faces[:, (0, 1)], faces[:, (1, 2)], faces[:, (2, 0)])), axis=1)
+    edges = np.sort(
+        np.concatenate((faces[:, (0, 1)], faces[:, (1, 2)], faces[:, (2, 0)])), axis=1
+    )
     unique_edges, edge_counts = np.unique(edges, axis=0, return_counts=True)
     boundary_edges = unique_edges[edge_counts == 1]
     used_count = len(np.unique(faces))
     coverage = min(1.0, used_count / input_point_count)
     sample = boundary_edges[:preview_limit]
-    midpoints = ((vertices[sample[:, 0]] + vertices[sample[:, 1]]) * 0.5).tolist() if len(sample) else []
+    midpoints = (
+        ((vertices[sample[:, 0]] + vertices[sample[:, 1]]) * 0.5).tolist()
+        if len(sample)
+        else []
+    )
     partial = bool(len(boundary_edges) or coverage < 1.0)
     return {
         "status": "PARTIAL_OPEN_SURFACE" if partial else "REVIEW_REQUIRED",
         "geometry_available": True,
-        "topology_state": "OPEN_BOUNDARIES" if len(boundary_edges) else "COVERAGE_INCOMPLETE" if partial else "COVERAGE_COMPLETE",
+        "topology_state": "OPEN_BOUNDARIES"
+        if len(boundary_edges)
+        else "COVERAGE_INCOMPLETE"
+        if partial
+        else "COVERAGE_COMPLETE",
         "input_point_count": int(input_point_count),
         "used_point_count": int(used_count),
         "coverage_ratio": float(coverage),
@@ -358,29 +398,42 @@ def reconstruct_point_cloud_surface(
             )
             mesh_set.apply_filter(
                 "generate_surface_reconstruction_ball_pivoting",
-                ballradius=pymeshlab.PercentageValue(100.0 * candidate_radius / diagonal),
+                ballradius=pymeshlab.PercentageValue(
+                    100.0 * candidate_radius / diagonal
+                ),
                 clustering=0.0,
                 creasethr=90.0,
                 deletefaces=True,
             )
             reconstructed = mesh_set.current_mesh()
-            candidate_vertices = np.asarray(reconstructed.vertex_matrix(), dtype=np.float64)
+            candidate_vertices = np.asarray(
+                reconstructed.vertex_matrix(), dtype=np.float64
+            )
             candidate_faces = np.asarray(reconstructed.face_matrix(), dtype=np.int64)
-            if (candidate_faces.ndim != 2 or candidate_faces.shape[1] != 3
-                    or not len(candidate_faces)):
+            if (
+                candidate_faces.ndim != 2
+                or candidate_faces.shape[1] != 3
+                or not len(candidate_faces)
+            ):
                 continue
-            if (not np.isfinite(candidate_vertices).all()
-                    or np.any(candidate_faces < 0)
-                    or np.any(candidate_faces >= len(candidate_vertices))):
+            if (
+                not np.isfinite(candidate_vertices).all()
+                or np.any(candidate_faces < 0)
+                or np.any(candidate_faces >= len(candidate_vertices))
+            ):
                 continue
 
             candidate_used_vertices = np.unique(candidate_faces)
             if len(candidate_used_vertices) < len(cloud) * 0.5:
                 continue
             candidate_edges = np.sort(
-                np.concatenate((candidate_faces[:, (0, 1)],
-                                candidate_faces[:, (1, 2)],
-                                candidate_faces[:, (2, 0)])),
+                np.concatenate(
+                    (
+                        candidate_faces[:, (0, 1)],
+                        candidate_faces[:, (1, 2)],
+                        candidate_faces[:, (2, 0)],
+                    )
+                ),
                 axis=1,
             )
             _, candidate_edge_counts = np.unique(
@@ -399,7 +452,9 @@ def reconstruct_point_cloud_surface(
     except PointCloudSurfaceError:
         raise
     except Exception as exc:
-        raise PointCloudSurfaceError("POINT_CLOUD_SURFACE_RECONSTRUCTION_FAILED") from exc
+        raise PointCloudSurfaceError(
+            "POINT_CLOUD_SURFACE_RECONSTRUCTION_FAILED"
+        ) from exc
 
     if faces.ndim != 2 or faces.shape[1] != 3:
         raise PointCloudSurfaceError("POINT_CLOUD_SURFACE_UNRESOLVED")
@@ -407,44 +462,48 @@ def reconstruct_point_cloud_surface(
         incompleteness = _surface_incompleteness_map(
             cloud, faces, input_point_count=len(cloud)
         )
-        return cloud, faces, {
-            "algorithm": "ball_pivoting",
-            "status": "PARTIAL_OPEN_SURFACE",
-            "confidence": "none",
-            "confidence_basis": "no_safe_triangle_candidate",
-            "requires_review": True,
-            "input_point_count": int(len(cloud)),
-            "used_point_count": 0,
-            "face_count": 0,
-            "boundary_edge_count": None,
-            "estimated_spacing_mm": spacing,
-            "local_spacing_profile_mm": local_spacing,
-            "incompleteness_map": incompleteness,
-            "density_strategy": "bounded_nearest_neighbor_quantile_radius_sweep",
-            "candidate_sweep": {
-                "budget": radius_sweep.candidate_budget,
-                "candidate_count_before_budget": radius_sweep.candidate_count_before_budget,
-                "candidate_count_after_budget": len(attempted_candidates),
-                "truncated": radius_sweep.truncated,
-                "selection": "REGION_ANCHORS_THEN_LOG_SPACED",
+        return (
+            cloud,
+            faces,
+            {
+                "algorithm": "ball_pivoting",
+                "status": "PARTIAL_OPEN_SURFACE",
+                "confidence": "none",
+                "confidence_basis": "no_safe_triangle_candidate",
+                "requires_review": True,
+                "input_point_count": int(len(cloud)),
+                "used_point_count": 0,
+                "face_count": 0,
+                "boundary_edge_count": None,
+                "estimated_spacing_mm": spacing,
+                "local_spacing_profile_mm": local_spacing,
+                "incompleteness_map": incompleteness,
+                "density_strategy": "bounded_nearest_neighbor_quantile_radius_sweep",
+                "candidate_sweep": {
+                    "budget": radius_sweep.candidate_budget,
+                    "candidate_count_before_budget": radius_sweep.candidate_count_before_budget,
+                    "candidate_count_after_budget": len(attempted_candidates),
+                    "truncated": radius_sweep.truncated,
+                    "selection": "REGION_ANCHORS_THEN_LOG_SPACED",
+                },
+                "pivot_radius_mm": None,
+                "attempted_pivot_radii_mm": attempted_pivot_radii,
+                "execution": {
+                    "spacing_estimation": "CPU_SCIPY_CKDTREE",
+                    "normal_estimation": "CPU_PYMESHLAB",
+                    "surface_reconstruction": "CPU_PYMESHLAB_BALL_PIVOTING",
+                },
+                "stage_timings_seconds": {
+                    "spacing_estimation": round(spacing_seconds, 6),
+                    "normal_estimation": round(normal_seconds, 6),
+                    "surface_reconstruction": round(surface_seconds, 6),
+                    "total": round(time.perf_counter() - total_started, 6),
+                },
+                "large_gaps": "unknown_no_safe_triangles",
+                "small_features": "unknown_no_safe_triangles",
+                "unknown_regions": "unobserved_surface_is_not_invented",
             },
-            "pivot_radius_mm": None,
-            "attempted_pivot_radii_mm": attempted_pivot_radii,
-            "execution": {
-                "spacing_estimation": "CPU_SCIPY_CKDTREE",
-                "normal_estimation": "CPU_PYMESHLAB",
-                "surface_reconstruction": "CPU_PYMESHLAB_BALL_PIVOTING",
-            },
-            "stage_timings_seconds": {
-                "spacing_estimation": round(spacing_seconds, 6),
-                "normal_estimation": round(normal_seconds, 6),
-                "surface_reconstruction": round(surface_seconds, 6),
-                "total": round(time.perf_counter() - total_started, 6),
-            },
-            "large_gaps": "unknown_no_safe_triangles",
-            "small_features": "unknown_no_safe_triangles",
-            "unknown_regions": "unobserved_surface_is_not_invented",
-        }
+        )
     nonmanifold_edge_count = int(np.count_nonzero(edge_counts > 2))
     incompleteness = _surface_incompleteness_map(
         vertices, faces, input_point_count=len(cloud)

@@ -51,7 +51,8 @@ def create_workflow_router(context: ApiContext) -> APIRouter:
         return get_adaptive_workflow_status(store, pid, wid)
 
     @router.post(
-        "/api/v1/projects/{pid}/workflows/{wid}/resume", dependencies=[Depends(context.auth)]
+        "/api/v1/projects/{pid}/workflows/{wid}/resume",
+        dependencies=[Depends(context.auth)],
     )
     def resume_workflow_route(pid: str, wid: str):
         return resume_adaptive_workflow(

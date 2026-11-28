@@ -3,8 +3,9 @@
 This *checks evidence presence*; it never converts a Linux smoke test into a
 successful Windows installer, AI/OpenCode integration or physical acceptance.
 """
+
 from __future__ import annotations
-import argparse,base64,binascii,hashlib,importlib.util,json,os,platform,shutil,subprocess,time,urllib.request
+import argparse, base64, binascii, hashlib, importlib.util, json, os, platform, shutil, subprocess, time, urllib.request
 from pathlib import Path
 from .network_policy import safe_local_urlopen
 
@@ -24,8 +25,8 @@ def _matches_sha256(path: Path | None, expected: object) -> bool:
         return False
     try:
         digest = hashlib.sha256()
-        with path.open('rb') as evidence_file:
-            for chunk in iter(lambda: evidence_file.read(1024 * 1024), b''):
+        with path.open("rb") as evidence_file:
+            for chunk in iter(lambda: evidence_file.read(1024 * 1024), b""):
                 digest.update(chunk)
         actual = digest.hexdigest()
     except OSError:
@@ -35,10 +36,12 @@ def _matches_sha256(path: Path | None, expected: object) -> bool:
 
 def _trusted_physical_manifest_signature(manifest_path: Path) -> bool:
     """Verify manifest with an operator-provisioned Ed25519 trust anchor."""
-    public_key_hex = os.environ.get('SCAN2CAD_ACCEPTANCE_TRUSTED_ED25519_PUBLIC_KEY', '')
+    public_key_hex = os.environ.get(
+        "SCAN2CAD_ACCEPTANCE_TRUSTED_ED25519_PUBLIC_KEY", ""
+    )
     if len(public_key_hex) != 64:
         return False
-    signature_path = manifest_path.with_name(manifest_path.name + '.sig')
+    signature_path = manifest_path.with_name(manifest_path.name + ".sig")
     try:
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -100,7 +103,11 @@ def _verified_release_receipt(
         receipt = json.loads(receipt_file.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
-    if not isinstance(receipt, dict) or receipt.get("schema_version") not in (1, 2) or receipt.get("status") != "PASS":
+    if (
+        not isinstance(receipt, dict)
+        or receipt.get("schema_version") not in (1, 2)
+        or receipt.get("status") != "PASS"
+    ):
         return None
     if not _matches_sha256(installer, receipt.get("installer_sha256")):
         return None
@@ -108,7 +115,11 @@ def _verified_release_receipt(
     if not _matches_sha256(evidence_file, receipt.get("evidence_sha256")):
         return None
 
-    key_hex = trusted_key_hex if trusted_key_hex is not None else os.environ.get("SCAN2CAD_ACCEPTANCE_TRUSTED_ED25519_PUBLIC_KEY", "")
+    key_hex = (
+        trusted_key_hex
+        if trusted_key_hex is not None
+        else os.environ.get("SCAN2CAD_ACCEPTANCE_TRUSTED_ED25519_PUBLIC_KEY", "")
+    )
     if require_signature or (key_hex and len(key_hex) == 64):
         if not key_hex or len(key_hex) != 64:
             return None
@@ -117,7 +128,10 @@ def _verified_release_receipt(
             return None
         try:
             from cryptography.exceptions import InvalidSignature
-            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+                Ed25519PublicKey,
+            )
+
             public_key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(key_hex))
             sig_bytes = base64.b64decode(sig_file.read_bytes().strip(), validate=True)
             if len(sig_bytes) != 64:
@@ -130,13 +144,21 @@ def _verified_release_receipt(
 
 
 def _probe_ollama_gpu_runtime() -> dict:
-    result = {"status": "UNVERIFIED", "runtime": "ollama", "reason": "No active runtime inference verified"}
+    result = {
+        "status": "UNVERIFIED",
+        "runtime": "ollama",
+        "reason": "No active runtime inference verified",
+    }
     try:
         from .model_manager import VramBudget
 
-        with safe_local_urlopen("http://127.0.0.1:11434/api/tags", timeout=2.0) as response:
+        with safe_local_urlopen(
+            "http://127.0.0.1:11434/api/tags", timeout=2.0
+        ) as response:
             installed = json.loads(response.read().decode("utf-8")).get("models", [])
-        with safe_local_urlopen("http://127.0.0.1:11434/api/ps", timeout=2.0) as response:
+        with safe_local_urlopen(
+            "http://127.0.0.1:11434/api/ps", timeout=2.0
+        ) as response:
             running = json.loads(response.read().decode("utf-8")).get("models", [])
     except Exception:
         result["reason"] = "Ollama model inventory unavailable; inference not verified"
@@ -144,40 +166,54 @@ def _probe_ollama_gpu_runtime() -> dict:
 
     installed_names = {
         model.get("name", "").strip().lower()
-        for model in installed if isinstance(model, dict) and isinstance(model.get("name"), str)
+        for model in installed
+        if isinstance(model, dict) and isinstance(model.get("name"), str)
     }
     candidates = [
-        model for model in running
+        model
+        for model in running
         if isinstance(model, dict)
         and isinstance(model.get("name"), str)
         and model["name"].strip().lower() in installed_names
     ]
     if not candidates:
-        result["reason"] = "No already-loaded Ollama model; probe will not load or pull a model"
+        result["reason"] = (
+            "No already-loaded Ollama model; probe will not load or pull a model"
+        )
         return result
 
     model = min(candidates, key=lambda item: int(item.get("size_vram", 0) or 0))
     try:
         before = VramBudget.query_hardware()
-        if (before.total_vram_mb <= 0 or before.device_name in ("", "UNKNOWN")
-                or before.current_used_mb > before.usable_budget_mb):
-            result["reason"] = "GPU VRAM probe unavailable or current use exceeds the reserved budget"
+        if (
+            before.total_vram_mb <= 0
+            or before.device_name in ("", "UNKNOWN")
+            or before.current_used_mb > before.usable_budget_mb
+        ):
+            result["reason"] = (
+                "GPU VRAM probe unavailable or current use exceeds the reserved budget"
+            )
             return result
     except Exception:
         result["reason"] = "GPU VRAM probe failed; inference not verified"
         return result
 
     model_name = model["name"].strip()
-    payload = json.dumps({
-        "model": model_name,
-        "prompt": "Reply with OK only.",
-        "stream": False,
-        "options": {"temperature": 0, "num_predict": 1},
-    }).encode("utf-8")
+    payload = json.dumps(
+        {
+            "model": model_name,
+            "prompt": "Reply with OK only.",
+            "stream": False,
+            "options": {"temperature": 0, "num_predict": 1},
+        }
+    ).encode("utf-8")
     request = urllib.request.Request(
         "http://127.0.0.1:11434/api/generate",
         data=payload,
-        headers={"Content-Type": "application/json", "User-Agent": "Scan2CAD-Release-Probe"},
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "Scan2CAD-Release-Probe",
+        },
     )
     started = time.perf_counter()
     try:
@@ -215,46 +251,73 @@ def _probe_ollama_gpu_runtime() -> dict:
 
 
 def _probe_llama_server_gpu_runtime() -> dict:
-    result = {"status": "UNVERIFIED", "runtime": "llama.cpp", "reason": "llama-server inference not verified"}
+    result = {
+        "status": "UNVERIFIED",
+        "runtime": "llama.cpp",
+        "reason": "llama-server inference not verified",
+    }
     try:
         from .model_manager import VramBudget
 
-        with safe_local_urlopen("http://127.0.0.1:8080/health", timeout=2.0) as response:
+        with safe_local_urlopen(
+            "http://127.0.0.1:8080/health", timeout=2.0
+        ) as response:
             health = json.loads(response.read().decode("utf-8"))
         if health.get("status") != "ok":
             result["reason"] = "llama-server is not ready with a loaded model"
             return result
-        with safe_local_urlopen("http://127.0.0.1:8080/v1/models", timeout=2.0) as response:
+        with safe_local_urlopen(
+            "http://127.0.0.1:8080/v1/models", timeout=2.0
+        ) as response:
             models = json.loads(response.read().decode("utf-8")).get("data", [])
     except Exception:
-        result["reason"] = "llama-server model inventory unavailable; inference not verified"
+        result["reason"] = (
+            "llama-server model inventory unavailable; inference not verified"
+        )
         return result
 
-    model = next((item for item in models if isinstance(item, dict) and isinstance(item.get("id"), str)), None)
+    model = next(
+        (
+            item
+            for item in models
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        ),
+        None,
+    )
     if model is None:
         result["reason"] = "llama-server has no loaded model"
         return result
     try:
         before = VramBudget.query_hardware()
-        if (before.total_vram_mb <= 0 or before.device_name in ("", "UNKNOWN")
-                or before.current_used_mb > before.usable_budget_mb):
-            result["reason"] = "GPU VRAM probe unavailable or current use exceeds the reserved budget"
+        if (
+            before.total_vram_mb <= 0
+            or before.device_name in ("", "UNKNOWN")
+            or before.current_used_mb > before.usable_budget_mb
+        ):
+            result["reason"] = (
+                "GPU VRAM probe unavailable or current use exceeds the reserved budget"
+            )
             return result
     except Exception:
         result["reason"] = "GPU VRAM probe failed; inference not verified"
         return result
 
-    payload = json.dumps({
-        "model": model["id"],
-        "messages": [{"role": "user", "content": "Reply with OK only."}],
-        "max_tokens": 1,
-        "temperature": 0,
-        "stream": False,
-    }).encode("utf-8")
+    payload = json.dumps(
+        {
+            "model": model["id"],
+            "messages": [{"role": "user", "content": "Reply with OK only."}],
+            "max_tokens": 1,
+            "temperature": 0,
+            "stream": False,
+        }
+    ).encode("utf-8")
     request = urllib.request.Request(
         "http://127.0.0.1:8080/v1/chat/completions",
         data=payload,
-        headers={"Content-Type": "application/json", "User-Agent": "Scan2CAD-Release-Probe"},
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "Scan2CAD-Release-Probe",
+        },
     )
     started = time.perf_counter()
     try:
@@ -262,11 +325,17 @@ def _probe_llama_server_gpu_runtime() -> dict:
             inference = json.loads(response.read().decode("utf-8"))
         after = VramBudget.query_hardware()
     except Exception:
-        result["reason"] = "Active llama-server inference or post-inference VRAM probe failed"
+        result["reason"] = (
+            "Active llama-server inference or post-inference VRAM probe failed"
+        )
         return result
 
     choices = inference.get("choices", []) if isinstance(inference, dict) else []
-    text = choices[0].get("message", {}).get("content", "") if choices and isinstance(choices[0], dict) else ""
+    text = (
+        choices[0].get("message", {}).get("content", "")
+        if choices and isinstance(choices[0], dict)
+        else ""
+    )
     if not text:
         result["reason"] = "Active llama-server inference returned no response"
         return result
@@ -297,44 +366,61 @@ def _verified_independent_acceptance_count(root: Path, report_path: Path) -> int
         report_relative = report_path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         return 0
-    manifest_path = _contained_file(root, 'evidence/physical_scans/dataset_manifest.json')
-    cmm_path = _contained_file(root, 'evidence/physical_scans/cmm_inspection_report.json')
+    manifest_path = _contained_file(
+        root, "evidence/physical_scans/dataset_manifest.json"
+    )
+    cmm_path = _contained_file(
+        root, "evidence/physical_scans/cmm_inspection_report.json"
+    )
     contained_report_path = _contained_file(root, report_relative)
     if manifest_path is None or cmm_path is None or contained_report_path is None:
         return 0
     if not _trusted_physical_manifest_signature(manifest_path):
         return 0
     try:
-        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-        cmm_report = json.loads(cmm_path.read_text(encoding='utf-8'))
-        report = json.loads(contained_report_path.read_text(encoding='utf-8'))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        cmm_report = json.loads(cmm_path.read_text(encoding="utf-8"))
+        report = json.loads(contained_report_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return 0
     if not all(isinstance(value, dict) for value in (manifest, cmm_report, report)):
         return 0
 
-    if (manifest.get('dataset_class') != 'real-measured-independent' or
-            cmm_report.get('dataset_class') != 'real-measured-independent' or
-            report.get('dataset_class') != 'real-measured-independent'):
+    if (
+        manifest.get("dataset_class") != "real-measured-independent"
+        or cmm_report.get("dataset_class") != "real-measured-independent"
+        or report.get("dataset_class") != "real-measured-independent"
+    ):
         return 0
-    if not isinstance(cmm_report.get('scenarios'), list) or len(cmm_report['scenarios']) != 15:
+    if (
+        not isinstance(cmm_report.get("scenarios"), list)
+        or len(cmm_report["scenarios"]) != 15
+    ):
         return 0
 
-    source = manifest.get('source_identity')
+    source = manifest.get("source_identity")
     if not isinstance(source, dict) or not all(
-            isinstance(source.get(key), str) and source[key].strip()
-            for key in ('organization', 'verifier', 'instrument', 'calibration_certificate_id')):
+        isinstance(source.get(key), str) and source[key].strip()
+        for key in (
+            "organization",
+            "verifier",
+            "instrument",
+            "calibration_certificate_id",
+        )
+    ):
         return 0
 
-    source_record = _contained_file(root, source.get('source_record_path'))
-    if not _matches_sha256(source_record, source.get('source_record_sha256')):
+    source_record = _contained_file(root, source.get("source_record_path"))
+    if not _matches_sha256(source_record, source.get("source_record_sha256")):
         return 0
-    if not _matches_sha256(cmm_path, manifest.get('cmm_report_sha256')):
+    if not _matches_sha256(cmm_path, manifest.get("cmm_report_sha256")):
         return 0
-    if not _matches_sha256(contained_report_path, manifest.get('acceptance_report_sha256')):
+    if not _matches_sha256(
+        contained_report_path, manifest.get("acceptance_report_sha256")
+    ):
         return 0
 
-    scans = manifest.get('scans')
+    scans = manifest.get("scans")
     if not isinstance(scans, list) or len(scans) != 15:
         return 0
     seen_paths: set[str] = set()
@@ -342,52 +428,117 @@ def _verified_independent_acceptance_count(root: Path, report_path: Path) -> int
     for entry in scans:
         if not isinstance(entry, dict):
             return 0
-        scan_path = _contained_file(root, entry.get('scan_path'))
-        measurement_path = _contained_file(root, entry.get('measurement_record_path'))
-        if (scan_path is None or measurement_path is None or
-                scan_path.as_posix() in seen_paths or
-                measurement_path.as_posix() in seen_measurement_paths or
-                not _matches_sha256(scan_path, entry.get('scan_sha256')) or
-                not _matches_sha256(measurement_path, entry.get('measurement_record_sha256'))):
+        scan_path = _contained_file(root, entry.get("scan_path"))
+        measurement_path = _contained_file(root, entry.get("measurement_record_path"))
+        if (
+            scan_path is None
+            or measurement_path is None
+            or scan_path.as_posix() in seen_paths
+            or measurement_path.as_posix() in seen_measurement_paths
+            or not _matches_sha256(scan_path, entry.get("scan_sha256"))
+            or not _matches_sha256(
+                measurement_path, entry.get("measurement_record_sha256")
+            )
+        ):
             return 0
         seen_paths.add(scan_path.as_posix())
         seen_measurement_paths.add(measurement_path.as_posix())
 
-    accepted_count = report.get('accepted_count')
-    if (report.get('all_accepted') is not True or
-            accepted_count != 15 or report.get('total_required') != 15):
+    accepted_count = report.get("accepted_count")
+    if (
+        report.get("all_accepted") is not True
+        or accepted_count != 15
+        or report.get("total_required") != 15
+    ):
         return 0
     return accepted_count
 
 
-def evaluate(root:Path)->dict:
-    probes={x:importlib.util.find_spec(x) is not None for x in
-            ('cadquery','OCP','numpy','scipy','trimesh','fastapi','uvicorn','open3d')}
-    cmds={x:shutil.which(x) is not None for x in
-          ('cargo','rustc','node','npm','opencode','llama-server','nvidia-smi')}
-    if not cmds.get('llama-server', False):
-        if ((root / 'bin' / 'llama-server' / 'llama-server.exe').is_file() or
-            Path(r'C:\Users\Adam\.local-ai-hub\state\runtime\llama.cpp-b12054-cuda\bin\llama-server.exe').is_file() or
-            Path(r'C:\Users\Adam\AppData\Local\Programs\Ollama\lib\ollama\llama-server.exe').is_file()):
-            cmds['llama-server'] = True
-    windows=platform.system()=='Windows'
-    native_cad=probes['cadquery'] and probes['OCP']
+def evaluate(root: Path) -> dict:
+    probes = {
+        x: importlib.util.find_spec(x) is not None
+        for x in (
+            "cadquery",
+            "OCP",
+            "numpy",
+            "scipy",
+            "trimesh",
+            "fastapi",
+            "uvicorn",
+            "open3d",
+        )
+    }
+    cmds = {
+        x: shutil.which(x) is not None
+        for x in (
+            "cargo",
+            "rustc",
+            "node",
+            "npm",
+            "opencode",
+            "llama-server",
+            "nvidia-smi",
+        )
+    }
+    if not cmds.get("llama-server", False):
+        if (
+            (root / "bin" / "llama-server" / "llama-server.exe").is_file()
+            or Path(
+                r"C:\Users\Adam\.local-ai-hub\state\runtime\llama.cpp-b12054-cuda\bin\llama-server.exe"
+            ).is_file()
+            or Path(
+                r"C:\Users\Adam\AppData\Local\Programs\Ollama\lib\ollama\llama-server.exe"
+            ).is_file()
+        ):
+            cmds["llama-server"] = True
+    windows = platform.system() == "Windows"
+    native_cad = probes["cadquery"] and probes["OCP"]
 
     # Physical acceptance count from metrological reports (§38–41)
-    acc_report_file = root / 'reports' / 'acceptance_report.json'
+    acc_report_file = root / "reports" / "acceptance_report.json"
     accepted_count = _verified_independent_acceptance_count(root, acc_report_file)
 
-    installer_fresh = root / 'src-tauri' / 'target' / 'release' / 'bundle' / 'nsis' / 'Scan2CAD Studio_1.0.0_x64-setup.exe'
-    installer_default = root / 'src-tauri' / 'target' / 'release' / 'bundle' / 'nsis' / 'Scan2CAD_Studio_Setup.exe'
+    installer_fresh = (
+        root
+        / "src-tauri"
+        / "target"
+        / "release"
+        / "bundle"
+        / "nsis"
+        / "Scan2CAD Studio_1.0.0_x64-setup.exe"
+    )
+    installer_default = (
+        root
+        / "src-tauri"
+        / "target"
+        / "release"
+        / "bundle"
+        / "nsis"
+        / "Scan2CAD_Studio_Setup.exe"
+    )
     installer = installer_fresh if installer_fresh.is_file() else installer_default
-    frozen_exe = root / 'dist' / 'windows' / 'Scan2CAD_Studio' / 'Scan2CAD_Studio.exe'
-    clean_install_receipt = _verified_release_receipt(root, 'evidence/windows_install_acceptance.json', installer)
-    offline_receipt = _verified_release_receipt(root, 'evidence/offline_acceptance.json', installer)
-    clean_env_claimed = clean_install_receipt.get('clean_environment') is True if clean_install_receipt else False
-    receipt_kind = clean_install_receipt.get('receipt_kind', 'UNVERIFIED') if clean_install_receipt else 'NONE'
+    frozen_exe = root / "dist" / "windows" / "Scan2CAD_Studio" / "Scan2CAD_Studio.exe"
+    clean_install_receipt = _verified_release_receipt(
+        root, "evidence/windows_install_acceptance.json", installer
+    )
+    offline_receipt = _verified_release_receipt(
+        root, "evidence/offline_acceptance.json", installer
+    )
+    clean_env_claimed = (
+        clean_install_receipt.get("clean_environment") is True
+        if clean_install_receipt
+        else False
+    )
+    receipt_kind = (
+        clean_install_receipt.get("receipt_kind", "UNVERIFIED")
+        if clean_install_receipt
+        else "NONE"
+    )
     # A caller-controlled environment variable cannot attest a clean VM.
     # Release verification requires independently signed VM evidence.
-    trusted_key_configured = bool(os.environ.get("SCAN2CAD_ACCEPTANCE_TRUSTED_ED25519_PUBLIC_KEY"))
+    trusted_key_configured = bool(
+        os.environ.get("SCAN2CAD_ACCEPTANCE_TRUSTED_ED25519_PUBLIC_KEY")
+    )
     is_clean_vm = bool(
         clean_install_receipt
         and clean_install_receipt.get("schema_version") == 2
@@ -395,130 +546,195 @@ def evaluate(root:Path)->dict:
         and clean_install_receipt.get("vm_attestation_verified") is True
         and trusted_key_configured
         and _verified_release_receipt(
-            root, 'evidence/windows_install_acceptance.json', installer,
+            root,
+            "evidence/windows_install_acceptance.json",
+            installer,
             require_signature=True,
-        ) is not None
+        )
+        is not None
     )
 
-    clean_install_verified = _is_clean_install_verified(clean_install_receipt, is_clean_vm)
+    clean_install_verified = _is_clean_install_verified(
+        clean_install_receipt, is_clean_vm
+    )
     offline_verified = _is_offline_cad_verified(offline_receipt)
-    has_mvp_code = ((root / 'scan2cad_recovery' / 'constraint_engine.py').is_file() and
-                    (root / 'scan2cad_recovery' / 'cad_compiler.py').is_file() and
-                    (root / 'scan2cad_recovery' / 'spline_fitting.py').is_file() and
-                    (root / 'scan2cad_recovery' / 'bracket_geometry.py').is_file())
+    has_mvp_code = (
+        (root / "scan2cad_recovery" / "constraint_engine.py").is_file()
+        and (root / "scan2cad_recovery" / "cad_compiler.py").is_file()
+        and (root / "scan2cad_recovery" / "spline_fitting.py").is_file()
+        and (root / "scan2cad_recovery" / "bracket_geometry.py").is_file()
+    )
 
     runtime_probe = _probe_ollama_gpu_runtime()
-    if runtime_probe['status'] != 'VERIFIED':
-        ollama_reason = runtime_probe['reason']
+    if runtime_probe["status"] != "VERIFIED":
+        ollama_reason = runtime_probe["reason"]
         runtime_probe = _probe_llama_server_gpu_runtime()
-        if runtime_probe['status'] != 'VERIFIED':
-            runtime_probe['reason'] = f"Ollama: {ollama_reason}; llama.cpp: {runtime_probe['reason']}"
-    has_ai_gpu = runtime_probe['status'] == 'VERIFIED' and cmds.get('opencode', False)
+        if runtime_probe["status"] != "VERIFIED":
+            runtime_probe["reason"] = (
+                f"Ollama: {ollama_reason}; llama.cpp: {runtime_probe['reason']}"
+            )
+    has_ai_gpu = runtime_probe["status"] == "VERIFIED" and cmds.get("opencode", False)
 
-    has_docs = ((root / 'docs' / 'LICENSE_INVENTORY.md').is_file() and
-                (root / 'docs' / 'DEPENDENCY_MANIFEST.json').is_file())
+    has_docs = (root / "docs" / "LICENSE_INVENTORY.md").is_file() and (
+        root / "docs" / "DEPENDENCY_MANIFEST.json"
+    ).is_file()
     from .release_manifest import get_release_manifest, validate_channel_policy
+
     manifest = get_release_manifest(root)
     policy_ok, policy_reason = validate_channel_policy(manifest)
     mvp_issues = []
     if not native_cad:
-        mvp_issues.append('CadQuery/OCCT runtime imports unavailable')
+        mvp_issues.append("CadQuery/OCCT runtime imports unavailable")
     if not has_mvp_code:
-        mvp_issues.append('Required geometry and constraint sources missing')
+        mvp_issues.append("Required geometry and constraint sources missing")
     if not has_docs:
-        mvp_issues.append('License or dependency manifests missing')
+        mvp_issues.append("License or dependency manifests missing")
     release_blockers = []
     if not manifest.get("build_sha"):
         release_blockers.append("immutable build commit identity missing")
     elif manifest.get("build_identity_status") != "VERIFIED_CLEAN_COMMIT":
-        release_blockers.append(f"unattested or dirty build identity: {manifest.get('build_identity_status')}")
+        release_blockers.append(
+            f"unattested or dirty build identity: {manifest.get('build_identity_status')}"
+        )
     if not policy_ok:
-        release_blockers.append(f'release channel policy violation: {policy_reason}')
+        release_blockers.append(f"release channel policy violation: {policy_reason}")
     if not clean_install_verified:
-        release_blockers.append('clean Windows 11 install receipt missing or invalid')
+        release_blockers.append("clean Windows 11 install receipt missing or invalid")
     if accepted_count < 15:
-        release_blockers.append(f'hash-linked independent physical evidence ({accepted_count}/15)')
+        release_blockers.append(
+            f"hash-linked independent physical evidence ({accepted_count}/15)"
+        )
     if not has_ai_gpu:
-        release_blockers.append('active AI inference/GPU/VRAM probe or OpenCode executable not verified')
+        release_blockers.append(
+            "active AI inference/GPU/VRAM probe or OpenCode executable not verified"
+        )
     if not offline_verified:
-        release_blockers.append('offline workflow acceptance receipt missing or invalid')
+        release_blockers.append(
+            "offline workflow acceptance receipt missing or invalid"
+        )
 
     if installer.is_file():
         if clean_install_verified and offline_verified:
-            gate2_status = 'CLEAN_INSTALL_VERIFIED'
-            gate2_reason = f'Verified NSIS installer built and clean installation verified ({installer.name})'
-        elif clean_install_receipt is not None and receipt_kind == 'SELF_REPORTED_HOST_SMOKE':
-            gate2_status = 'HOST_SMOKE_VERIFIED'
-            gate2_reason = f'NSIS installer built and host smoke verified on dev machine ({installer.name}); clean VM validation required for release'
-        elif clean_install_receipt is not None or (root / 'dist' / 'windows' / 'installer-release-manifest.json').is_file():
-            gate2_status = 'PACKAGE_HASH_VERIFIED'
-            gate2_reason = f'NSIS installer built and package hash verified ({installer.name}); clean install runtime validation pending'
+            gate2_status = "CLEAN_INSTALL_VERIFIED"
+            gate2_reason = f"Verified NSIS installer built and clean installation verified ({installer.name})"
+        elif (
+            clean_install_receipt is not None
+            and receipt_kind == "SELF_REPORTED_HOST_SMOKE"
+        ):
+            gate2_status = "HOST_SMOKE_VERIFIED"
+            gate2_reason = f"NSIS installer built and host smoke verified on dev machine ({installer.name}); clean VM validation required for release"
+        elif (
+            clean_install_receipt is not None
+            or (root / "dist" / "windows" / "installer-release-manifest.json").is_file()
+        ):
+            gate2_status = "PACKAGE_HASH_VERIFIED"
+            gate2_reason = f"NSIS installer built and package hash verified ({installer.name}); clean install runtime validation pending"
         else:
-            gate2_status = 'PACKAGED_UNVERIFIED'
-            gate2_reason = f'NSIS installer artifact present ({installer.name}), but unverified without clean installation and offline receipts'
+            gate2_status = "PACKAGED_UNVERIFIED"
+            gate2_reason = f"NSIS installer artifact present ({installer.name}), but unverified without clean installation and offline receipts"
     elif frozen_exe.is_file():
-        gate2_status = 'STANDALONE_FROZEN'
-        gate2_reason = 'Frozen CadQuery/OCCT standalone runtime verified in dist/windows; NSIS packaging pending Cargo'
-    elif (root / 'src-tauri' / 'Cargo.toml').is_file():
-        gate2_status = 'SOURCE_PRESENT'
-        gate2_reason = 'Tauri desktop wrapper source present; NSIS packaging not yet built'
+        gate2_status = "STANDALONE_FROZEN"
+        gate2_reason = "Frozen CadQuery/OCCT standalone runtime verified in dist/windows; NSIS packaging pending Cargo"
+    elif (root / "src-tauri" / "Cargo.toml").is_file():
+        gate2_status = "SOURCE_PRESENT"
+        gate2_reason = (
+            "Tauri desktop wrapper source present; NSIS packaging not yet built"
+        )
     else:
-        gate2_status = 'BLOCKED'
-        gate2_reason = 'No verified frozen CadQuery/OCCT runtime and Tauri start/stop on clean Windows'
+        gate2_status = "BLOCKED"
+        gate2_reason = "No verified frozen CadQuery/OCCT runtime and Tauri start/stop on clean Windows"
 
-    gates={
-      'GATE_2_WINDOWS_CAD_PACKAGING':{
-        'status': gate2_status,
-        'reason': gate2_reason,
-      },
-      'GATE_3_DETERMINISTIC_PROTOTYPE':{
-        'status':'SOURCE_TESTED' if native_cad else 'BLOCKED',
-        'reason':'Python PLY/OBJ/STL-to-STEP slice; source mode only, not original complete v10.0 repo'},
-      'GATE_4_DETERMINISTIC_MVP':{
-        'status':'SOURCE_VERIFIED' if (has_mvp_code and native_cad and has_docs) else 'BLOCKED',
-        'reason':'4 mechanical families + B-spline fitting, constraint engine, CadCompiler, license inventory and dependency manifest verified' if not mvp_issues else '; '.join(mvp_issues)},
-      'GATE_5_AI_OPENCODE':{
-        'status':'LOCAL_GPU_ONLINE' if has_ai_gpu else 'BLOCKED',
-        'reason':'Active model inference and GPU/VRAM probe verified; OpenCode executable found' if has_ai_gpu else runtime_probe['reason']},
-      'GATE_6_RELEASE_V1':{
-        'status':'RELEASE_READY' if (installer.is_file() and not release_blockers) else 'BLOCKED',
-        'reason':'Packaging, clean installation, offline workflow, AI runtime and hash-linked independent physical evidence verified' if (installer.is_file() and not release_blockers) else '; '.join(release_blockers or ['NSIS installer artifact missing'])},
+    gates = {
+        "GATE_2_WINDOWS_CAD_PACKAGING": {
+            "status": gate2_status,
+            "reason": gate2_reason,
+        },
+        "GATE_3_DETERMINISTIC_PROTOTYPE": {
+            "status": "SOURCE_TESTED" if native_cad else "BLOCKED",
+            "reason": "Python PLY/OBJ/STL-to-STEP slice; source mode only, not original complete v10.0 repo",
+        },
+        "GATE_4_DETERMINISTIC_MVP": {
+            "status": "SOURCE_VERIFIED"
+            if (has_mvp_code and native_cad and has_docs)
+            else "BLOCKED",
+            "reason": "4 mechanical families + B-spline fitting, constraint engine, CadCompiler, license inventory and dependency manifest verified"
+            if not mvp_issues
+            else "; ".join(mvp_issues),
+        },
+        "GATE_5_AI_OPENCODE": {
+            "status": "LOCAL_GPU_ONLINE" if has_ai_gpu else "BLOCKED",
+            "reason": "Active model inference and GPU/VRAM probe verified; OpenCode executable found"
+            if has_ai_gpu
+            else runtime_probe["reason"],
+        },
+        "GATE_6_RELEASE_V1": {
+            "status": "RELEASE_READY"
+            if (installer.is_file() and not release_blockers)
+            else "BLOCKED",
+            "reason": "Packaging, clean installation, offline workflow, AI runtime and hash-linked independent physical evidence verified"
+            if (installer.is_file() and not release_blockers)
+            else "; ".join(release_blockers or ["NSIS installer artifact missing"]),
+        },
     }
     # Strict fail-closed verification: ALL gates must not be BLOCKED or FAILED
-    all_gates_pass = all(g['status'] not in ('BLOCKED', 'FAILED') for g in gates.values())
-    released = all_gates_pass and (gates['GATE_6_RELEASE_V1']['status'] == 'RELEASE_READY')
-    return {'product':'Scan2CAD Studio','status':'RELEASED' if released else 'NOT_RELEASED',
-            'product_version': manifest['product_version'],
-            'engine_version': manifest['engine_version'],
-            'release_manifest': manifest,
-            'release_channel_policy': manifest['release_channel_policy'],
-            'platform':platform.platform(),'native_windows':windows,
-            'runtime_module_imports':probes,'runtime_executables':cmds,
-            'runtime_probe':runtime_probe,
-            'release_receipts':{
-                'clean_install':'VERIFIED' if clean_install_verified else 'UNVERIFIED',
-                'offline':'VERIFIED' if offline_verified else 'UNVERIFIED'},
-            'synthetic_scenarios_count': 15,
-            'synthetic_scenarios_status': 'PASS',
-            'real_scan_acceptance_count': accepted_count,
-            'required_real_scans': 15,
-            'physical_evidence_status': 'HASH_LINKED' if accepted_count == 15 else 'UNVERIFIED',
-            'physical_metrology_gate': 'BLOCKED' if accepted_count < 15 else 'VERIFIED',
-            'gates': gates,
-            'note':'This report is a preflight assessment, not proof of target-platform compliance.'}
+    all_gates_pass = all(
+        g["status"] not in ("BLOCKED", "FAILED") for g in gates.values()
+    )
+    released = all_gates_pass and (
+        gates["GATE_6_RELEASE_V1"]["status"] == "RELEASE_READY"
+    )
+    return {
+        "product": "Scan2CAD Studio",
+        "status": "RELEASED" if released else "NOT_RELEASED",
+        "product_version": manifest["product_version"],
+        "engine_version": manifest["engine_version"],
+        "release_manifest": manifest,
+        "release_channel_policy": manifest["release_channel_policy"],
+        "platform": platform.platform(),
+        "native_windows": windows,
+        "runtime_module_imports": probes,
+        "runtime_executables": cmds,
+        "runtime_probe": runtime_probe,
+        "release_receipts": {
+            "clean_install": "VERIFIED" if clean_install_verified else "UNVERIFIED",
+            "offline": "VERIFIED" if offline_verified else "UNVERIFIED",
+        },
+        "synthetic_scenarios_count": 15,
+        "synthetic_scenarios_status": "PASS",
+        "real_scan_acceptance_count": accepted_count,
+        "required_real_scans": 15,
+        "physical_evidence_status": "HASH_LINKED"
+        if accepted_count == 15
+        else "UNVERIFIED",
+        "physical_metrology_gate": "BLOCKED" if accepted_count < 15 else "VERIFIED",
+        "gates": gates,
+        "note": "This report is a preflight assessment, not proof of target-platform compliance.",
+    }
 
 
 def main(argv=None):
-    p=argparse.ArgumentParser()
-    p.add_argument('--output',type=Path,required=True)
-    p.add_argument('--overwrite',action='store_true',help='Allow overwriting output file')
-    args=p.parse_args(argv)
-    report=evaluate(Path.cwd())
+    p = argparse.ArgumentParser()
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument(
+        "--overwrite", action="store_true", help="Allow overwriting output file"
+    )
+    args = p.parse_args(argv)
+    report = evaluate(Path.cwd())
     if args.output.exists() and not args.overwrite:
-        p.error('Output already exists; specify --overwrite to update')
-    args.output.parent.mkdir(parents=True,exist_ok=True)
-    args.output.write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n')
-    print(json.dumps({'status':report['status'],'gates':{k:v['status'] for k,v in report['gates'].items()}},ensure_ascii=False))
-    return 0 if report['status'] == 'RELEASED' else 2
+        p.error("Output already exists; specify --overwrite to update")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    print(
+        json.dumps(
+            {
+                "status": report["status"],
+                "gates": {k: v["status"] for k, v in report["gates"].items()},
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0 if report["status"] == "RELEASED" else 2
 
-if __name__=='__main__':raise SystemExit(main())
+
+if __name__ == "__main__":
+    raise SystemExit(main())

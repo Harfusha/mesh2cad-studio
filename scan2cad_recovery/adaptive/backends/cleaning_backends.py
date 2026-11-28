@@ -1,4 +1,5 @@
 """Cleaning, Pareto filter optimization, and semantic segmentation backends (§4.5, F-045, F-046)."""
+
 from __future__ import annotations
 
 import logging
@@ -69,7 +70,9 @@ def _compute_fpfh_descriptors(
 
         b_a = np.clip(((alpha + 1.0) * 0.5 * bins).astype(int), 0, bins - 1)
         b_p = np.clip(((phi + 1.0) * 0.5 * bins).astype(int), 0, bins - 1)
-        b_t = np.clip(((theta + math.pi) / (2.0 * math.pi) * bins).astype(int), 0, bins - 1)
+        b_t = np.clip(
+            ((theta + math.pi) / (2.0 * math.pi) * bins).astype(int), 0, bins - 1
+        )
         np.add.at(spfh[i], b_a, 1.0)
         np.add.at(spfh[i], bins + b_p, 1.0)
         np.add.at(spfh[i], 2 * bins + b_t, 1.0)
@@ -97,11 +100,17 @@ def global_fpfh_plus_gicp_align(
     src_full = np.asarray(source_pts, dtype=np.float64)
     tgt_full = np.asarray(target_pts, dtype=np.float64)
     if len(src_full) < 10 or len(tgt_full) < 10:
-        return src_full.astype(np.float32), np.eye(4), float("inf"), float("inf"), {"status": "INSUFFICIENT_POINTS"}
+        return (
+            src_full.astype(np.float32),
+            np.eye(4),
+            float("inf"),
+            float("inf"),
+            {"status": "INSUFFICIENT_POINTS"},
+        )
 
     tgt_tree_full = scipy.spatial.cKDTree(tgt_full)
     d0, _ = tgt_tree_full.query(src_full, k=1)
-    rms_before = float(np.sqrt(np.mean(d0 ** 2)))
+    rms_before = float(np.sqrt(np.mean(d0**2)))
 
     # 1. Voxel downsample for global FPFH feature matching
     def _voxel_ds(p: np.ndarray) -> np.ndarray:
@@ -119,7 +128,10 @@ def global_fpfh_plus_gicp_align(
     s_n = estimate_consistent_normals(s_ds, k=min(10, max(3, len(s_ds) - 1)))
     t_n = estimate_consistent_normals(t_ds, k=min(10, max(3, len(t_ds) - 1)))
 
-    rad = max(voxel_size_mm * 3.0, float(np.linalg.norm(t_ds.max(axis=0) - t_ds.min(axis=0))) * 0.2)
+    rad = max(
+        voxel_size_mm * 3.0,
+        float(np.linalg.norm(t_ds.max(axis=0) - t_ds.min(axis=0))) * 0.2,
+    )
     f_src = _compute_fpfh_descriptors(s_ds, s_n, radius_mm=rad)
     f_tgt = _compute_fpfh_descriptors(t_ds, t_n, radius_mm=rad)
 
@@ -160,7 +172,9 @@ def global_fpfh_plus_gicp_align(
     se3[:3, 3] = best_t
 
     # 2. Point-to-Plane Gauss-Newton GICP fine refinement
-    t_n_full = estimate_consistent_normals(tgt_full, k=min(12, max(3, len(tgt_full) - 1)))
+    t_n_full = estimate_consistent_normals(
+        tgt_full, k=min(12, max(3, len(tgt_full) - 1))
+    )
     cur_full = (best_r @ src_full.T).T + best_t
     step_s = max(1, len(cur_full) // 500)
     for _ in range(max_icp_iters):
@@ -177,12 +191,20 @@ def global_fpfh_plus_gicp_align(
         # Linearized SE(3) Jacobian: [(p x n)^T, n^T] * [omega; v] = -res
         cross_pn = np.cross(p_k, n_k)
         J = np.hstack([cross_pn, n_k])
-        delta, *_ = np.linalg.lstsq(J.T @ J + 1e-4 * np.eye(6), -(J.T @ res), rcond=None)
+        delta, *_ = np.linalg.lstsq(
+            J.T @ J + 1e-4 * np.eye(6), -(J.T @ res), rcond=None
+        )
         omega, d_trans = delta[:3], delta[3:]
         ang = float(np.linalg.norm(omega))
         if ang > 1e-12:
             axis = omega / ang
-            K = np.array([[0.0, -axis[2], axis[1]], [axis[2], 0.0, -axis[0]], [-axis[1], axis[0], 0.0]])
+            K = np.array(
+                [
+                    [0.0, -axis[2], axis[1]],
+                    [axis[2], 0.0, -axis[0]],
+                    [-axis[1], axis[0], 0.0],
+                ]
+            )
             d_r = np.eye(3) + math.sin(ang) * K + (1.0 - math.cos(ang)) * (K @ K)
         else:
             d_r = np.eye(3)
@@ -195,13 +217,19 @@ def global_fpfh_plus_gicp_align(
             break
 
     d1, _ = tgt_tree_full.query(cur_full, k=1)
-    rms_after = float(np.sqrt(np.mean(d1 ** 2)))
-    return cur_full.astype(np.float32), se3, rms_before, rms_after, {
-        "algorithm": "FPFH_RANSAC_PLUS_POINT_TO_PLANE_GICP",
-        "fpfh_keypoints": int(len(s_ds)),
-        "rms_before_mm": rms_before,
-        "rms_after_mm": rms_after,
-    }
+    rms_after = float(np.sqrt(np.mean(d1**2)))
+    return (
+        cur_full.astype(np.float32),
+        se3,
+        rms_before,
+        rms_after,
+        {
+            "algorithm": "FPFH_RANSAC_PLUS_POINT_TO_PLANE_GICP",
+            "fpfh_keypoints": int(len(s_ds)),
+            "rms_before_mm": rms_before,
+            "rms_after_mm": rms_after,
+        },
+    )
 
 
 class ParetoCleaningBackend:
@@ -214,14 +242,22 @@ class ParetoCleaningBackend:
             version="1.1.0",
             description="Multi-filter Pareto evaluation (no-op, SOR 2sigma, SOR 2.5sigma, radius) minimizing roughness & feature loss.",
             supported_representations=[CandidateRepresentation.POINT_CLOUD],
-            supported_evidence_kinds=[EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED],
+            supported_evidence_kinds=[
+                EvidenceKind.RAW_MEASURED,
+                EvidenceKind.REGISTERED_MEASURED,
+            ],
             requires_gpu=False,
             cuda_available=False,
             license_type="MIT",
         )
 
     def applicable(self, request: ReconstructionRequest, region: Region) -> bool:
-        return any(obs.evidence_kind in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED) and len(obs.samples) > 0 for obs in request.observations)
+        return any(
+            obs.evidence_kind
+            in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED)
+            and len(obs.samples) > 0
+            for obs in request.observations
+        )
 
     def estimate(self, request: ReconstructionRequest) -> ResourceEstimate:
         return ResourceEstimate(
@@ -238,9 +274,15 @@ class ParetoCleaningBackend:
             allowed_kinds={EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED},
         )
         if len(pts_64) == 0:
-            return BackendResult(backend_id="pareto_cleaning", status="FAILED", failure_code="NO_POINTS")
+            return BackendResult(
+                backend_id="pareto_cleaning", status="FAILED", failure_code="NO_POINTS"
+            )
         if len(pts_64) < 10:
-            return BackendResult(backend_id="pareto_cleaning", status="FAILED", failure_code="INSUFFICIENT_POINTS")
+            return BackendResult(
+                backend_id="pareto_cleaning",
+                status="FAILED",
+                failure_code="INSUFFICIENT_POINTS",
+            )
 
         pts = pts_64.astype(np.float32)
         kdtree = scipy.spatial.KDTree(pts)
@@ -254,12 +296,18 @@ class ParetoCleaningBackend:
 
         # Build explicit Pareto candidate filter set
         median_nn = float(np.median(mean_dists))
-        filters: dict[str, np.ndarray] = {"NO_OP_PRESERVE_DETAILS": np.ones(len(pts), dtype=bool)}
+        filters: dict[str, np.ndarray] = {
+            "NO_OP_PRESERVE_DETAILS": np.ones(len(pts), dtype=bool)
+        }
         if coeff_var >= 0.25:
             filters["SOR_2_5SIGMA"] = mean_dists <= (global_mean + 2.5 * global_std)
-            filters["STATISTICAL_OUTLIER_REMOVAL"] = mean_dists <= (global_mean + 2.0 * global_std)
+            filters["STATISTICAL_OUTLIER_REMOVAL"] = mean_dists <= (
+                global_mean + 2.0 * global_std
+            )
             # Radius isolation filter (drops lone sensor dust while preserving dense clusters/thin walls)
-            filters["RADIUS_ISOLATION_FILTER"] = (dists[:, min(4, k - 1)] <= max(median_nn * 3.0, 1e-3))
+            filters["RADIUS_ISOLATION_FILTER"] = dists[:, min(4, k - 1)] <= max(
+                median_nn * 3.0, 1e-3
+            )
 
         evaluations: list[dict[str, Any]] = []
         best_name = "NO_OP_PRESERVE_DETAILS"
@@ -277,17 +325,25 @@ class ParetoCleaningBackend:
             roughness_cv = float(np.std(s_nn) / (np.mean(s_nn) + 1e-6))
             fwd, _ = sub_tree.query(pts)
             bwd, _ = kdtree.query(sub)
-            bidir_rmse = math.sqrt(0.5 * (float(np.mean(fwd ** 2)) + float(np.mean(bwd ** 2))))
+            bidir_rmse = math.sqrt(
+                0.5 * (float(np.mean(fwd**2)) + float(np.mean(bwd**2)))
+            )
             drop_fraction = 1.0 - float(len(sub) / len(pts))
             # Pareto cost: prioritize zero damage when clean, penalize residual roughness + detail drop
-            pareto_cost = roughness_cv + 0.5 * (bidir_rmse / max(median_nn, 1e-3)) + 2.0 * max(0.0, drop_fraction - 0.15)
-            evaluations.append({
-                "filter": name,
-                "retained": int(len(sub)),
-                "roughness_cv": roughness_cv,
-                "bidirectional_rmse_mm": bidir_rmse,
-                "pareto_cost": pareto_cost,
-            })
+            pareto_cost = (
+                roughness_cv
+                + 0.5 * (bidir_rmse / max(median_nn, 1e-3))
+                + 2.0 * max(0.0, drop_fraction - 0.15)
+            )
+            evaluations.append(
+                {
+                    "filter": name,
+                    "retained": int(len(sub)),
+                    "roughness_cv": roughness_cv,
+                    "bidirectional_rmse_mm": bidir_rmse,
+                    "pareto_cost": pareto_cost,
+                }
+            )
             if name == "NO_OP_PRESERVE_DETAILS" and coeff_var < 0.25:
                 best_name, best_mask, best_score = name, mask, pareto_cost
                 break
@@ -300,7 +356,9 @@ class ParetoCleaningBackend:
         kdtree_clean = scipy.spatial.KDTree(cleaned_pts)
         fwd_d, _ = kdtree_clean.query(pts)
         bwd_d, _ = kdtree.query(cleaned_pts)
-        bidirectional_rmse = math.sqrt(0.5 * (float(np.mean(fwd_d ** 2)) + float(np.mean(bwd_d ** 2))))
+        bidirectional_rmse = math.sqrt(
+            0.5 * (float(np.mean(fwd_d**2)) + float(np.mean(bwd_d**2)))
+        )
 
         clean_hash = sha256_of_array(cleaned_pts)
         out_obs = Observation(
@@ -310,7 +368,8 @@ class ParetoCleaningBackend:
             samples=cleaned_pts,
             # F-045 / F-009: Derived cleaned cloud is ANALYTIC_INFERRED, never raw/registered measurement!
             evidence_kind=EvidenceKind.ANALYTIC_INFERRED,
-            correlation_group=request.observations[0].correlation_group or request.observations[0].id,
+            correlation_group=request.observations[0].correlation_group
+            or request.observations[0].id,
             metadata={
                 "filter": best_name,
                 "original_count": len(pts),
@@ -320,7 +379,13 @@ class ParetoCleaningBackend:
             },
         )
 
-        conf = float(np.clip(1.0 - min(0.8, bidirectional_rmse / max(median_nn * 3.0, 1.0)), 0.1, 0.96))
+        conf = float(
+            np.clip(
+                1.0 - min(0.8, bidirectional_rmse / max(median_nn * 3.0, 1.0)),
+                0.1,
+                0.96,
+            )
+        )
         cand = Candidate(
             id=f"clean_cand_{clean_hash[:12]}",
             region_ids=[r.id for r in request.target_regions],
@@ -331,7 +396,10 @@ class ParetoCleaningBackend:
             is_solid=False,
             confidence=conf,
             validation_status="UNVALIDATED",
-            metrics={"point_count": float(len(cleaned_pts)), "bidirectional_rmse_mm": bidirectional_rmse},
+            metrics={
+                "point_count": float(len(cleaned_pts)),
+                "bidirectional_rmse_mm": bidirectional_rmse,
+            },
             metadata={"selected_filter": best_name, "pareto_evaluations": evaluations},
         )
 
@@ -382,9 +450,17 @@ class SemanticSegmentationBackend:
     def execute(self, request: ReconstructionRequest) -> BackendResult:
         pts, _ = _extract_roi_points(request)
         if len(pts) == 0:
-            return BackendResult(backend_id="semantic_segmentation", status="FAILED", failure_code="NO_POINTS")
+            return BackendResult(
+                backend_id="semantic_segmentation",
+                status="FAILED",
+                failure_code="NO_POINTS",
+            )
         if len(pts) < 15:
-            return BackendResult(backend_id="semantic_segmentation", status="FAILED", failure_code="INSUFFICIENT_POINTS")
+            return BackendResult(
+                backend_id="semantic_segmentation",
+                status="FAILED",
+                failure_code="INSUFFICIENT_POINTS",
+            )
 
         # Local PCA descriptor + RANSAC geometric segmenter (when points >= 20)
         kdtree = scipy.spatial.KDTree(pts)
@@ -429,7 +505,10 @@ class SemanticSegmentationBackend:
         if len(pts) >= 20:
             try:
                 from ...geometric_segmenter import GeometricPointSegmenter
-                seg = GeometricPointSegmenter(min_inliers=min(20, max(10, len(pts) // 6))).segment(pts)
+
+                seg = GeometricPointSegmenter(
+                    min_inliers=min(20, max(10, len(pts) // 6))
+                ).segment(pts)
                 ransac_primitives = seg.get("primitives", [])
                 for prim in ransac_primitives:
                     if prim.get("type") == "CYLINDER" and prim.get("is_hole"):

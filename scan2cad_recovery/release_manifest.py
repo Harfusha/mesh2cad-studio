@@ -4,6 +4,7 @@ Unifies product_version (1.0.0), engine_version (0.6.0), schema_version (1),
 build_sha, channel (alpha/beta/stable), metrology_status, and installer_sha
 across About UI, REST API, CLI, MCP Server, and Release Gate.
 """
+
 from __future__ import annotations
 
 import functools
@@ -21,8 +22,15 @@ PRODUCT_VERSION = "1.0.0"
 ENGINE_VERSION = "0.6.0"
 
 ReleaseChannel = Literal["alpha", "beta", "stable"]
-ProductStatus = Literal["SOURCE_PREVIEW_NOT_RELEASED", "BETA_NON_CERTIFIED", "METROLOGY_CERTIFIED"]
-MetrologyStatus = Literal["UNVERIFIED", "HASH_LINKED", "INDEPENDENT_PHYSICAL_VALIDATION_PASSED", "METROLOGY_CERTIFIED"]
+ProductStatus = Literal[
+    "SOURCE_PREVIEW_NOT_RELEASED", "BETA_NON_CERTIFIED", "METROLOGY_CERTIFIED"
+]
+MetrologyStatus = Literal[
+    "UNVERIFIED",
+    "HASH_LINKED",
+    "INDEPENDENT_PHYSICAL_VALIDATION_PASSED",
+    "METROLOGY_CERTIFIED",
+]
 
 
 def get_build_sha(repo_root: Path | None = None) -> str | None:
@@ -56,6 +64,7 @@ def get_build_sha(repo_root: Path | None = None) -> str | None:
             pass
     try:
         import subprocess
+
         proc = subprocess.run(
             ["git", "rev-parse", "HEAD"],
             cwd=repo_root,
@@ -78,8 +87,20 @@ def get_installer_sha256(repo_root: Path | None = None) -> str | None:
     if repo_root is None:
         repo_root = Path(__file__).resolve().parents[1]
     candidates = [
-        repo_root / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "Scan2CAD Studio_1.0.0_x64-setup.exe",
-        repo_root / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "Scan2CAD_Studio_Setup.exe",
+        repo_root
+        / "src-tauri"
+        / "target"
+        / "release"
+        / "bundle"
+        / "nsis"
+        / "Scan2CAD Studio_1.0.0_x64-setup.exe",
+        repo_root
+        / "src-tauri"
+        / "target"
+        / "release"
+        / "bundle"
+        / "nsis"
+        / "Scan2CAD_Studio_Setup.exe",
     ]
     for candidate in candidates:
         if candidate.is_file():
@@ -107,8 +128,11 @@ def determine_metrology_status(repo_root: Path | None = None) -> MetrologyStatus
         repo_root = Path(__file__).resolve().parents[1]
     try:
         from .release_gate import _verified_independent_acceptance_count
+
         acc_report_file = repo_root / "reports" / "acceptance_report.json"
-        accepted_count = _verified_independent_acceptance_count(repo_root, acc_report_file)
+        accepted_count = _verified_independent_acceptance_count(
+            repo_root, acc_report_file
+        )
         if accepted_count >= 15:
             # Independent physical acceptance is not formal/accredited certification.
             return "INDEPENDENT_PHYSICAL_VALIDATION_PASSED"
@@ -141,7 +165,9 @@ def get_working_tree_identity(repo_root: Path) -> dict[str, Any]:
             text=True,
             check=True,
         )
-        status_lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+        status_lines = [
+            line.strip() for line in proc.stdout.splitlines() if line.strip()
+        ]
         if not status_lines:
             return {
                 "clean": True,
@@ -179,7 +205,9 @@ def get_release_manifest(
     """Assemble unified release manifest dictionary (S2C-421)."""
     if repo_root is None:
         repo_root = Path(__file__).resolve().parents[1]
-    channel_str = channel_override or os.environ.get("SCAN2CAD_RELEASE_CHANNEL", "beta").lower()
+    channel_str = (
+        channel_override or os.environ.get("SCAN2CAD_RELEASE_CHANNEL", "beta").lower()
+    )
     channel: ReleaseChannel = "beta"
     if channel_str in ("alpha", "beta", "stable"):
         channel = channel_str  # type: ignore
@@ -187,8 +215,14 @@ def get_release_manifest(
     tree_identity = get_working_tree_identity(repo_root)
     build_sha = get_build_sha(repo_root)
     build_identity = build_sha
-    if not tree_identity["clean"] and tree_identity["working_tree_manifest_sha256"] and build_sha:
-        build_identity = f"{build_sha}+manifest.{tree_identity['working_tree_manifest_sha256'][:16]}"
+    if (
+        not tree_identity["clean"]
+        and tree_identity["working_tree_manifest_sha256"]
+        and build_sha
+    ):
+        build_identity = (
+            f"{build_sha}+manifest.{tree_identity['working_tree_manifest_sha256'][:16]}"
+        )
     installer_sha = get_installer_sha256(repo_root)
     metrology_status = determine_metrology_status(repo_root)
     product_status = determine_product_status(channel, metrology_status, repo_root)
@@ -257,5 +291,5 @@ def redact_sensitive_tokens(text: str) -> str:
     # Redact session tokens
     text = re.sub(r"(--token\s+)[A-Za-z0-9_\-\.]{16,}", r"\1[redacted]", text)
     text = re.sub(r"(token=)[A-Za-z0-9_\-\.]{16,}", r"\1[redacted]", text)
-    text = re.sub(r'("session_token":\s*")[^"]+(")', r'\1[redacted]\2', text)
+    text = re.sub(r'("session_token":\s*")[^"]+(")', r"\1[redacted]\2", text)
     return text

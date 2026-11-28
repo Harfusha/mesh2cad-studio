@@ -1,4 +1,5 @@
 """Next Best Action (NBA) ranking and feasible action scheduling (F-002, F-005, F-025, F-029, F-030)."""
+
 from __future__ import annotations
 
 import logging
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class RankedAction:
     """Evaluated feasible action with expected gain and utility score."""
+
     action: Action
     score: float
     expected_loss_reduction: float
@@ -45,7 +47,9 @@ class ActionRanker:
         self.lambda_user = lambda_user
         self.lambda_compute = lambda_compute
         self.lambda_risk = lambda_risk
-        self.loss_predictor = loss_predictor if loss_predictor is not None else TabularLossPredictor()
+        self.loss_predictor = (
+            loss_predictor if loss_predictor is not None else TabularLossPredictor()
+        )
 
         self.executed_action_hashes: set[str] = set()
         self.action_failure_counts: dict[str, int] = {}
@@ -72,12 +76,19 @@ class ActionRanker:
         current_loss = self._compute_system_loss(evidence_map, candidates)
 
         # Adjust compute weighting dynamically by profile (F-029)
-        profile_compute_mult = 2.0 if profile == TargetProfile.QUICK else (0.5 if profile == TargetProfile.MAX_QUALITY else 1.0)
+        profile_compute_mult = (
+            2.0
+            if profile == TargetProfile.QUICK
+            else (0.5 if profile == TargetProfile.MAX_QUALITY else 1.0)
+        )
         compute_w = self.lambda_compute * profile_compute_mult
 
         for act in proposed_actions:
             act_sig = self._action_signature(act)
-            if act_sig in self.executed_action_hashes and act.operation != ActionKind.STOP:
+            if (
+                act_sig in self.executed_action_hashes
+                and act.operation != ActionKind.STOP
+            ):
                 continue
 
             user_sec = self._estimate_user_seconds(act)
@@ -87,11 +98,18 @@ class ActionRanker:
             # Cap expected reduction by actual current remaining loss (F-029)
             gain = min(act.expected_gain, max(0.1, current_loss))
             if self.loss_predictor is not None:
-                feat = self._extract_aggregate_features(evidence_map, act.target_regions, candidates)
+                feat = self._extract_aggregate_features(
+                    evidence_map, act.target_regions, candidates
+                )
                 pred_gain = self.loss_predictor.predict(feat, act.operation.value)
                 gain = min(max(0.1, current_loss), 0.6 * gain + 0.4 * pred_gain)
 
-            score = gain - (self.lambda_user * user_sec) - (compute_w * comp_sec) - (self.lambda_risk * risk)
+            score = (
+                gain
+                - (self.lambda_user * user_sec)
+                - (compute_w * comp_sec)
+                - (self.lambda_risk * risk)
+            )
             reason = (
                 f"Backend={act.backend_id}, Loss={current_loss:.2f}, Gain={gain:.3f}, "
                 f"User={user_sec:.1f}s, Comp={comp_sec:.1f}s, Risk={risk:.2f}"
@@ -111,12 +129,16 @@ class ActionRanker:
         ranked.sort(key=lambda r: r.score, reverse=True)
         return ranked
 
-    def record_execution(self, action: Action, loss_after: float, *, success: bool = True) -> None:
+    def record_execution(
+        self, action: Action, loss_after: float, *, success: bool = True
+    ) -> None:
         """Record action attempt, failure count, and signed loss progress (F-026)."""
         act_sig = self._action_signature(action)
         self.executed_action_hashes.add(act_sig)
         if not success:
-            self.action_failure_counts[act_sig] = self.action_failure_counts.get(act_sig, 0) + 1
+            self.action_failure_counts[act_sig] = (
+                self.action_failure_counts.get(act_sig, 0) + 1
+            )
             self.consecutive_stagnant_iterations += 1
             return
 
@@ -142,6 +164,7 @@ class ActionRanker:
         available_backends: set[str] | None = None,
     ) -> list[Action]:
         """Propose feasible actions across ALL registered available backends (F-002, F-005, F-025, F-030)."""
+
         def _is_avail(backend_id: str) -> bool:
             return available_backends is None or backend_id in available_backends
 
@@ -149,9 +172,18 @@ class ActionRanker:
         regions = list(evidence_map.regions.values())
         all_region_ids = [r.id for r in regions]
         observations = list(evidence_map.observations.values())
-        has_photos = sum(1 for o in observations if o.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO") and (
-            o.metadata.get("image_bgr") is not None or o.metadata.get("image_bytes") is not None
-        )) >= 2
+        has_photos = (
+            sum(
+                1
+                for o in observations
+                if o.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO")
+                and (
+                    o.metadata.get("image_bgr") is not None
+                    or o.metadata.get("image_bytes") is not None
+                )
+            )
+            >= 2
+        )
         has_calibrated_photos = any(
             o.source_kind in ("REFERENCE_PHOTO", "QUEST_STEREO")
             and (o.metadata.get("camera_pose") or o.metadata.get("r_mat")) is not None
@@ -172,211 +204,279 @@ class ActionRanker:
             fit0 = c0.metrics.get("source_fit_rms_mm")
             fit1 = c1.metrics.get("source_fit_rms_mm")
             disagreed = (c0.geometry_hash != c1.geometry_hash) or (
-                fit0 is not None and fit1 is not None and abs(float(fit0) - float(fit1)) < 0.5
+                fit0 is not None
+                and fit1 is not None
+                and abs(float(fit0) - float(fit1)) < 0.5
             )
             if disagreed and abs(c0.confidence - c1.confidence) < 0.15:
-                actions.append(Action(
-                    id="act_disambiguate_photo",
-                    backend_id="question_engine",
-                    operation=ActionKind.REQUEST_PHOTO,
-                    target_regions=c0.region_ids or all_region_ids,
-                    expected_gain=3.8,
-                ))
-                actions.append(Action(
-                    id="act_disambiguate_quest",
-                    backend_id="quest_fusion",
-                    operation=ActionKind.REQUEST_QUEST_VIEW,
-                    target_regions=c0.region_ids or all_region_ids,
-                    expected_gain=3.5,
-                ))
+                actions.append(
+                    Action(
+                        id="act_disambiguate_photo",
+                        backend_id="question_engine",
+                        operation=ActionKind.REQUEST_PHOTO,
+                        target_regions=c0.region_ids or all_region_ids,
+                        expected_gain=3.8,
+                    )
+                )
+                actions.append(
+                    Action(
+                        id="act_disambiguate_quest",
+                        backend_id="quest_fusion",
+                        operation=ActionKind.REQUEST_QUEST_VIEW,
+                        target_regions=c0.region_ids or all_region_ids,
+                        expected_gain=3.5,
+                    )
+                )
 
         # F-005: Hard gate on EXPORT_REVIEW — require VALIDATED report, zero dirty regions, zero unresolved conflicts!
         validated_solids = [
-            c for c in candidates
+            c
+            for c in candidates
             if c.validation_report_id is not None
             and c.validation_status == "VALIDATED"
             and c.export_approved
         ]
-        if validated_solids and not evidence_map.dirty_regions and not evidence_map.conflicts:
-            actions.append(Action(
-                id="act_export_review",
-                backend_id="system_validator",
-                operation=ActionKind.EXPORT_REVIEW,
-                target_regions=all_region_ids,
-                expected_gain=12.0,
-            ))
+        if (
+            validated_solids
+            and not evidence_map.dirty_regions
+            and not evidence_map.conflicts
+        ):
+            actions.append(
+                Action(
+                    id="act_export_review",
+                    backend_id="system_validator",
+                    operation=ActionKind.EXPORT_REVIEW,
+                    target_regions=all_region_ids,
+                    expected_gain=12.0,
+                )
+            )
 
         # Propose multi-view photogrammetry when calibrated real photo pairs exist (F-002)
         if has_photos and has_calibrated_photos and _is_avail("photogrammetry_mvs"):
-            actions.append(Action(
-                id="act_photogrammetry_mvs",
-                backend_id="photogrammetry_mvs",
-                operation=ActionKind.RUN_BACKEND,
-                target_regions=all_region_ids,
-                expected_gain=3.6,
-            ))
+            actions.append(
+                Action(
+                    id="act_photogrammetry_mvs",
+                    backend_id="photogrammetry_mvs",
+                    operation=ActionKind.RUN_BACKEND,
+                    target_regions=all_region_ids,
+                    expected_gain=3.6,
+                )
+            )
 
         # Initial noise cleaning & feature segmentation when no candidates yet
         if not candidates and _is_avail("pareto_cleaning"):
-            actions.append(Action(
-                id="act_pareto_cleaning",
-                backend_id="pareto_cleaning",
-                operation=ActionKind.RUN_BACKEND,
-                target_regions=all_region_ids,
-                expected_gain=2.1,
-            ))
+            actions.append(
+                Action(
+                    id="act_pareto_cleaning",
+                    backend_id="pareto_cleaning",
+                    operation=ActionKind.RUN_BACKEND,
+                    target_regions=all_region_ids,
+                    expected_gain=2.1,
+                )
+            )
 
         # Per-region geometry & acquisition actions (F-002, F-032)
         for reg in regions:
             if reg.observability < 0.5:
                 if _is_avail("point_cloud_completion"):
-                    actions.append(Action(
-                        id=f"act_completion_{reg.id}",
-                        backend_id="point_cloud_completion",
-                        operation=ActionKind.GENERATE_HYPOTHESES,
+                    actions.append(
+                        Action(
+                            id=f"act_completion_{reg.id}",
+                            backend_id="point_cloud_completion",
+                            operation=ActionKind.GENERATE_HYPOTHESES,
+                            target_regions=[reg.id],
+                            expected_gain=reg.criticality
+                            * (1.0 - reg.observability)
+                            * 3.0,
+                        )
+                    )
+                actions.append(
+                    Action(
+                        id=f"act_req_photo_{reg.id}",
+                        backend_id="question_engine",
+                        operation=ActionKind.REQUEST_PHOTO,
                         target_regions=[reg.id],
-                        expected_gain=reg.criticality * (1.0 - reg.observability) * 3.0,
-                    ))
-                actions.append(Action(
-                    id=f"act_req_photo_{reg.id}",
-                    backend_id="question_engine",
-                    operation=ActionKind.REQUEST_PHOTO,
-                    target_regions=[reg.id],
-                    expected_gain=reg.criticality * (1.0 - reg.observability) * 5.0,
-                ))
-                actions.append(Action(
-                    id=f"act_req_quest_{reg.id}",
-                    backend_id="quest_fusion",
-                    operation=ActionKind.REQUEST_QUEST_VIEW,
-                    target_regions=[reg.id],
-                    expected_gain=reg.criticality * (1.0 - reg.observability) * 4.5,
-                ))
+                        expected_gain=reg.criticality * (1.0 - reg.observability) * 5.0,
+                    )
+                )
+                actions.append(
+                    Action(
+                        id=f"act_req_quest_{reg.id}",
+                        backend_id="quest_fusion",
+                        operation=ActionKind.REQUEST_QUEST_VIEW,
+                        target_regions=[reg.id],
+                        expected_gain=reg.criticality * (1.0 - reg.observability) * 4.5,
+                    )
+                )
 
             if "FLAT" in reg.flags:
                 if _is_avail("multi_hypothesis_cad"):
-                    actions.append(Action(
-                        id=f"act_cad_{reg.id}",
-                        backend_id="multi_hypothesis_cad",
-                        operation=ActionKind.RUN_BACKEND,
-                        target_regions=[reg.id],
-                        expected_gain=2.6,
-                    ))
+                    actions.append(
+                        Action(
+                            id=f"act_cad_{reg.id}",
+                            backend_id="multi_hypothesis_cad",
+                            operation=ActionKind.RUN_BACKEND,
+                            target_regions=[reg.id],
+                            expected_gain=2.6,
+                        )
+                    )
                 if _is_avail("local_patch_mls"):
-                    actions.append(Action(
-                        id=f"act_patch_{reg.id}",
-                        backend_id="local_patch_mls",
-                        operation=ActionKind.RUN_BACKEND,
-                        target_regions=[reg.id],
-                        expected_gain=2.1,
-                    ))
+                    actions.append(
+                        Action(
+                            id=f"act_patch_{reg.id}",
+                            backend_id="local_patch_mls",
+                            operation=ActionKind.RUN_BACKEND,
+                            target_regions=[reg.id],
+                            expected_gain=2.1,
+                        )
+                    )
                 if _is_avail("dual_contouring"):
-                    actions.append(Action(
-                        id=f"act_dc_{reg.id}",
-                        backend_id="dual_contouring",
-                        operation=ActionKind.RUN_BACKEND,
-                        target_regions=[reg.id],
-                        expected_gain=2.4,
-                    ))
+                    actions.append(
+                        Action(
+                            id=f"act_dc_{reg.id}",
+                            backend_id="dual_contouring",
+                            operation=ActionKind.RUN_BACKEND,
+                            target_regions=[reg.id],
+                            expected_gain=2.4,
+                        )
+                    )
             else:
                 if _is_avail("poisson_surface"):
-                    actions.append(Action(
-                        id=f"act_poisson_{reg.id}",
-                        backend_id="poisson_surface",
-                        operation=ActionKind.RUN_BACKEND,
-                        target_regions=[reg.id],
-                        expected_gain=2.4,
-                    ))
+                    actions.append(
+                        Action(
+                            id=f"act_poisson_{reg.id}",
+                            backend_id="poisson_surface",
+                            operation=ActionKind.RUN_BACKEND,
+                            target_regions=[reg.id],
+                            expected_gain=2.4,
+                        )
+                    )
                 if _is_avail("neural_kernel_surface"):
-                    actions.append(Action(
-                        id=f"act_nksr_{reg.id}",
-                        backend_id="neural_kernel_surface",
-                        operation=ActionKind.RUN_BACKEND,
-                        target_regions=[reg.id],
-                        expected_gain=2.7,
-                    ))
+                    actions.append(
+                        Action(
+                            id=f"act_nksr_{reg.id}",
+                            backend_id="neural_kernel_surface",
+                            operation=ActionKind.RUN_BACKEND,
+                            target_regions=[reg.id],
+                            expected_gain=2.7,
+                        )
+                    )
                 elif _is_avail("rbf_density_baseline"):
-                    actions.append(Action(
-                        id=f"act_rbf_{reg.id}",
-                        backend_id="rbf_density_baseline",
-                        operation=ActionKind.RUN_BACKEND,
-                        target_regions=[reg.id],
-                        expected_gain=2.0,
-                    ))
+                    actions.append(
+                        Action(
+                            id=f"act_rbf_{reg.id}",
+                            backend_id="rbf_density_baseline",
+                            operation=ActionKind.RUN_BACKEND,
+                            target_regions=[reg.id],
+                            expected_gain=2.0,
+                        )
+                    )
                 if _is_avail("dual_contouring"):
-                    actions.append(Action(
-                        id=f"act_dc_{reg.id}",
-                        backend_id="dual_contouring",
-                        operation=ActionKind.RUN_BACKEND,
-                        target_regions=[reg.id],
-                        expected_gain=2.3,
-                    ))
+                    actions.append(
+                        Action(
+                            id=f"act_dc_{reg.id}",
+                            backend_id="dual_contouring",
+                            operation=ActionKind.RUN_BACKEND,
+                            target_regions=[reg.id],
+                            expected_gain=2.3,
+                        )
+                    )
 
         # Hybrid CAD + organic bridge across mixed regions
         all_flags = set().union(*(r.flags for r in regions)) if regions else set()
-        if "FLAT" in all_flags and "HIGH_CURVATURE" in all_flags and _is_avail("hybrid_cad_mesh_bridge"):
-            actions.append(Action(
-                id="act_hybrid_bridge",
-                backend_id="hybrid_cad_mesh_bridge",
-                operation=ActionKind.RUN_BACKEND,
-                target_regions=all_region_ids,
-                expected_gain=3.4,
-            ))
+        if (
+            "FLAT" in all_flags
+            and "HIGH_CURVATURE" in all_flags
+            and _is_avail("hybrid_cad_mesh_bridge")
+        ):
+            actions.append(
+                Action(
+                    id="act_hybrid_bridge",
+                    backend_id="hybrid_cad_mesh_bridge",
+                    operation=ActionKind.RUN_BACKEND,
+                    target_regions=all_region_ids,
+                    expected_gain=3.4,
+                )
+            )
 
         # Inverse rendering refinement ONLY when calibrated photo + CAD candidate exist
-        if candidates and has_calibrated_photos and _is_avail("inverse_rendering_optimizer"):
-            actions.append(Action(
-                id="act_inverse_render",
-                backend_id="inverse_rendering_optimizer",
-                operation=ActionKind.RUN_BACKEND,
-                target_regions=all_region_ids,
-                expected_gain=2.9,
-            ))
+        if (
+            candidates
+            and has_calibrated_photos
+            and _is_avail("inverse_rendering_optimizer")
+        ):
+            actions.append(
+                Action(
+                    id="act_inverse_render",
+                    backend_id="inverse_rendering_optimizer",
+                    operation=ActionKind.RUN_BACKEND,
+                    target_regions=all_region_ids,
+                    expected_gain=2.9,
+                )
+            )
 
         # Real geometric VALIDATE action whenever unvalidated candidates exist (F-003!)
-        if candidates and any(c.validation_report_id is None or c.validation_status == "UNVALIDATED" for c in candidates):
-            actions.append(Action(
-                id="act_validate_all",
-                backend_id="system_validator",
-                operation=ActionKind.VALIDATE,
-                target_regions=all_region_ids,
-                expected_gain=4.0,
-            ))
+        if candidates and any(
+            c.validation_report_id is None or c.validation_status == "UNVALIDATED"
+            for c in candidates
+        ):
+            actions.append(
+                Action(
+                    id="act_validate_all",
+                    backend_id="system_validator",
+                    operation=ActionKind.VALIDATE,
+                    target_regions=all_region_ids,
+                    expected_gain=4.0,
+                )
+            )
 
         # Explicit segmentation action distinct from VALIDATE (F-003)
         if not candidates and _is_avail("semantic_segmentation"):
-            actions.append(Action(
-                id="act_segment_features",
-                backend_id="semantic_segmentation",
-                operation=ActionKind.SEGMENT_FEATURES,
-                target_regions=all_region_ids,
-                expected_gain=1.2,
-            ))
+            actions.append(
+                Action(
+                    id="act_segment_features",
+                    backend_id="semantic_segmentation",
+                    operation=ActionKind.SEGMENT_FEATURES,
+                    target_regions=all_region_ids,
+                    expected_gain=1.2,
+                )
+            )
 
         # Registration retry across multiple raw observations (F-031)
         measured_obs = [
-            o for o in observations
-            if o.evidence_kind in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED)
+            o
+            for o in observations
+            if o.evidence_kind
+            in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED)
             and len(o.samples) >= 10
         ]
         if len(measured_obs) >= 2:
-            actions.append(Action(
-                id="act_retry_register",
-                backend_id="icp_registrar",
-                operation=ActionKind.RETRY_REGISTER,
-                target_regions=all_region_ids,
-                expected_gain=2.8,
-            ))
+            actions.append(
+                Action(
+                    id="act_retry_register",
+                    backend_id="icp_registrar",
+                    operation=ActionKind.RETRY_REGISTER,
+                    target_regions=all_region_ids,
+                    expected_gain=2.8,
+                )
+            )
 
         # Parameter-tuned local refinement with rollback guard (F-031, F-070)
-        high_res_rids = [r.id for r in regions if math.isfinite(r.residuals_rms_mm) and r.residuals_rms_mm > 0.25]
+        high_res_rids = [
+            r.id
+            for r in regions
+            if math.isfinite(r.residuals_rms_mm) and r.residuals_rms_mm > 0.25
+        ]
         if candidates and high_res_rids and _is_avail("dual_contouring"):
-            actions.append(Action(
-                id="act_refine_local",
-                backend_id="dual_contouring",
-                operation=ActionKind.REFINE_LOCAL,
-                target_regions=high_res_rids,
-                expected_gain=2.2,
-            ))
+            actions.append(
+                Action(
+                    id="act_refine_local",
+                    backend_id="dual_contouring",
+                    operation=ActionKind.REFINE_LOCAL,
+                    target_regions=high_res_rids,
+                    expected_gain=2.2,
+                )
+            )
 
         # Complete clarification action space for severe blind / physical ambiguity (F-031)
         weak_rids = [r.id for r in regions if r.observability < 0.45]
@@ -389,20 +489,24 @@ class ActionRanker:
                 (ActionKind.REQUEST_INTENT, "intent", 1.1),
                 (ActionKind.REQUEST_DISASSEMBLY, "disassembly", 0.9),
             ]:
-                actions.append(Action(
-                    id=f"act_{suffix}",
-                    backend_id="question_engine",
-                    operation=op_kind,
-                    target_regions=weak_rids,
-                    expected_gain=gain_mult,
-                ))
+                actions.append(
+                    Action(
+                        id=f"act_{suffix}",
+                        backend_id="question_engine",
+                        operation=op_kind,
+                        target_regions=weak_rids,
+                        expected_gain=gain_mult,
+                    )
+                )
 
-        actions.append(Action(
-            id="act_stop",
-            backend_id="system",
-            operation=ActionKind.STOP,
-            expected_gain=0.1,
-        ))
+        actions.append(
+            Action(
+                id="act_stop",
+                backend_id="system",
+                operation=ActionKind.STOP,
+                expected_gain=0.1,
+            )
+        )
         return actions
 
     def _extract_aggregate_features(
@@ -411,11 +515,20 @@ class ActionRanker:
         target_region_ids: list[str],
         candidates: list[Candidate],
     ) -> dict[str, Any]:
-        regs = [evidence_map.regions[rid] for rid in target_region_ids if rid in evidence_map.regions]
+        regs = [
+            evidence_map.regions[rid]
+            for rid in target_region_ids
+            if rid in evidence_map.regions
+        ]
         if not regs:
             regs = list(evidence_map.regions.values())
         if not regs:
-            return {"observability": 0.5, "criticality": 0.5, "candidate_count": len(candidates), "is_solid_present": any(c.is_solid for c in candidates)}
+            return {
+                "observability": 0.5,
+                "criticality": 0.5,
+                "candidate_count": len(candidates),
+                "is_solid_present": any(c.is_solid for c in candidates),
+            }
 
         obs_mean = float(sum(r.observability for r in regs) / len(regs))
         crit_mean = float(sum(r.criticality for r in regs) / len(regs))
@@ -436,10 +549,14 @@ class ActionRanker:
             "is_solid_present": any(c.is_solid for c in candidates),
         }
 
-    def _compute_system_loss(self, evidence_map: EvidenceMap, candidates: list[Candidate]) -> float:
+    def _compute_system_loss(
+        self, evidence_map: EvidenceMap, candidates: list[Candidate]
+    ) -> float:
         loss = 0.0
         for reg in evidence_map.regions.values():
-            loss += reg.criticality * (reg.uncertainty * 2.0 + (1.0 - reg.observability) * 3.0)
+            loss += reg.criticality * (
+                reg.uncertainty * 2.0 + (1.0 - reg.observability) * 3.0
+            )
         if not candidates:
             loss += 10.0
         else:
@@ -464,7 +581,9 @@ class ActionRanker:
         }
         return user_costs.get(action.operation, 0.0)
 
-    def _estimate_compute_seconds(self, action: Action, profile: TargetProfile) -> float:
+    def _estimate_compute_seconds(
+        self, action: Action, profile: TargetProfile
+    ) -> float:
         if action.operation in (
             ActionKind.REQUEST_PHOTO,
             ActionKind.REQUEST_PHOTO_PAIR,

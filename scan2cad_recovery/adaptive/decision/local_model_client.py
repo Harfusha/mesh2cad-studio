@@ -1,4 +1,5 @@
 """Local, self-hosted model runtime client routed exclusively via ModelRegistry & NetworkPolicy (F-058)."""
+
 from __future__ import annotations
 
 import json
@@ -15,7 +16,9 @@ _MAX_RESPONSE_BYTES = 1_000_000  # 1 MB response cap (F-058)
 _OLLAMA_DEFAULT_HOST = "http://127.0.0.1:11434"
 
 
-def check_ollama_available(timeout_s: float = 0.5, host: str = _OLLAMA_DEFAULT_HOST) -> bool:
+def check_ollama_available(
+    timeout_s: float = 0.5, host: str = _OLLAMA_DEFAULT_HOST
+) -> bool:
     """Verify local Ollama loopback connectivity via ModelRegistry + network_policy."""
     try:
         assert_local_url(host, allow_lan=False)
@@ -38,6 +41,7 @@ def query_local_vision(
     try:
         assert_local_url(_OLLAMA_DEFAULT_HOST, allow_lan=False)
         import cv2
+
         h, w = image_bgr.shape[:2]
         max_dim = max(h, w)
         if max_dim > 512:

@@ -4,6 +4,7 @@ Loads the compiled native Rust library (`scan2cad_geometry_core.dll`) via ctypes
 for high-speed SIMD voxel downsampling, bounding box computation, and RANSAC plane fitting.
 Gracefully falls back to optimized NumPy algorithms if the native library is not built.
 """
+
 from __future__ import annotations
 
 import ctypes
@@ -111,8 +112,18 @@ _ROOT = Path(__file__).resolve().parents[1]
 
 def _find_rust_library() -> Path | None:
     candidates = [
-        _ROOT / "crates" / "scan2cad-geometry-core" / "target" / "release" / "scan2cad_geometry_core.dll",
-        _ROOT / "crates" / "scan2cad-geometry-core" / "target" / "debug" / "scan2cad_geometry_core.dll",
+        _ROOT
+        / "crates"
+        / "scan2cad-geometry-core"
+        / "target"
+        / "release"
+        / "scan2cad_geometry_core.dll",
+        _ROOT
+        / "crates"
+        / "scan2cad-geometry-core"
+        / "target"
+        / "debug"
+        / "scan2cad_geometry_core.dll",
         _ROOT / "scan2cad_recovery" / "scan2cad_geometry_core.dll",
         Path("scan2cad_geometry_core.dll"),
     ]
@@ -150,6 +161,15 @@ def _get_rust_lib() -> ctypes.CDLL | None:
             POINTER(c_int),
         ]
         lib.s2c_rust_voxel_downsample.restype = c_int
+        if hasattr(lib, "s2c_rust_voxel_first_indices"):
+            lib.s2c_rust_voxel_first_indices.argtypes = [
+                POINTER(c_int),
+                c_int,
+                POINTER(c_int),
+                c_int,
+                POINTER(c_int),
+            ]
+            lib.s2c_rust_voxel_first_indices.restype = c_int
         if hasattr(lib, "s2c_rust_voxel_version"):
             lib.s2c_rust_voxel_version.restype = c_int
 
@@ -306,8 +326,11 @@ def voxel_downsample_fast(points: np.ndarray, voxel_size: float) -> np.ndarray:
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         scaled = np.floor(pts / voxel)
     i64 = np.iinfo(np.int64)
-    if (not np.isfinite(scaled).all() or np.any(scaled < i64.min) or
-        np.any(scaled >= i64.max)):
+    if (
+        not np.isfinite(scaled).all()
+        or np.any(scaled < i64.min)
+        or np.any(scaled >= i64.max)
+    ):
         raise ValueError("Voxel coordinates exceed the supported integer range")
 
     lib = _get_rust_lib()
@@ -326,7 +349,9 @@ def voxel_downsample_fast(points: np.ndarray, voxel_size: float) -> np.ndarray:
         )
         if rc == 0 and out_count.value > 0:
             count = out_count.value // 3
-            raw = np.frombuffer(memoryview(out_buf), dtype=np.float64, count=out_count.value)
+            raw = np.frombuffer(
+                memoryview(out_buf), dtype=np.float64, count=out_count.value
+            )
             res_arr: np.ndarray = np.array(raw.reshape((count, 3)), copy=True)
             return res_arr
 
@@ -336,11 +361,49 @@ def voxel_downsample_fast(points: np.ndarray, voxel_size: float) -> np.ndarray:
     order = np.lexsort((keys[:, 2], keys[:, 1], keys[:, 0]))
     sorted_keys = keys[order]
     sorted_points = pts[order]
-    starts = np.r_[0, np.flatnonzero(np.any(sorted_keys[1:] != sorted_keys[:-1], axis=1)) + 1]
+    starts = np.r_[
+        0, np.flatnonzero(np.any(sorted_keys[1:] != sorted_keys[:-1], axis=1)) + 1
+    ]
     sums = np.add.reduceat(sorted_points, starts, axis=0)
     counts = np.diff(np.r_[starts, len(pts)])[:, None]
     fallback_arr: np.ndarray = np.asarray(sums / counts, dtype=np.float64)
     return fallback_arr
+
+
+def unique_voxel_first_indices(voxel_coords: np.ndarray) -> np.ndarray:
+    """Return first point index per voxel, ordered lexicographically by voxel."""
+    coords = np.asarray(voxel_coords)
+    if (
+        coords.ndim != 2
+        or coords.shape[1] != 3
+        or not np.issubdtype(coords.dtype, np.integer)
+    ):
+        raise ValueError("Voxel coordinates must be an integer Nx3 array")
+    if coords.size == 0:
+        return np.empty(0, dtype=np.intp)
+    limits = np.iinfo(np.int32)
+    if np.any(coords < limits.min) or np.any(coords > limits.max):
+        raise ValueError("Voxel coordinates exceed the supported integer range")
+    coords = np.ascontiguousarray(coords, dtype=np.int32)
+
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_voxel_first_indices", None) if lib else None
+    if native is not None:
+        out_buf = (c_int * len(coords))()
+        out_count = c_int(0)
+        rc = native(
+            coords.ctypes.data_as(POINTER(c_int)),
+            c_int(len(coords)),
+            out_buf,
+            c_int(len(coords)),
+            ctypes.byref(out_count),
+        )
+        if rc == 0:
+            return np.frombuffer(
+                memoryview(out_buf), dtype=np.int32, count=out_count.value
+            ).astype(np.intp, copy=True)
+
+    return np.unique(coords, axis=0, return_index=True)[1]
 
 
 def plane_ransac_fast(
@@ -369,7 +432,9 @@ def plane_ransac_fast(
             ctypes.byref(res),
         )
         if rc == 0:
-            norm = np.array([res.normal_x, res.normal_y, res.normal_z], dtype=np.float64)
+            norm = np.array(
+                [res.normal_x, res.normal_y, res.normal_z], dtype=np.float64
+            )
             return norm, float(res.d), int(res.inlier_count)
 
     # Python fallback
@@ -423,8 +488,12 @@ def fit_cylinder_ransac_fast(
         )
         if rc == 0:
             return {
-                "axis": np.array([res.axis_x, res.axis_y, res.axis_z], dtype=np.float64),
-                "center": np.array([res.center_x, res.center_y, res.center_z], dtype=np.float64),
+                "axis": np.array(
+                    [res.axis_x, res.axis_y, res.axis_z], dtype=np.float64
+                ),
+                "center": np.array(
+                    [res.center_x, res.center_y, res.center_z], dtype=np.float64
+                ),
                 "radius": float(res.radius),
                 "inlier_count": int(res.inlier_count),
                 "rms_error": float(res.rms_error),
@@ -456,7 +525,11 @@ def fit_cylinder_ransac_fast(
                 "center": center,
                 "radius": cand_r,
                 "inlier_count": inliers,
-                "rms_error": float(np.sqrt(np.mean(errs[errs <= distance_threshold] ** 2))) if inliers > 0 else 0.0,
+                "rms_error": float(
+                    np.sqrt(np.mean(errs[errs <= distance_threshold] ** 2))
+                )
+                if inliers > 0
+                else 0.0,
             }
     return best_res
 
@@ -501,7 +574,7 @@ def compute_plane_deviations_fast(
         "min": float(np.min(devs)),
         "max": float(np.max(devs)),
         "mean": float(np.mean(devs)),
-        "rms": float(np.sqrt(np.mean(devs ** 2))),
+        "rms": float(np.sqrt(np.mean(devs**2))),
     }
 
 
@@ -528,7 +601,9 @@ def fit_sphere_ransac_fast(
         )
         if rc == 0:
             return {
-                "center": np.array([res.center_x, res.center_y, res.center_z], dtype=np.float64),
+                "center": np.array(
+                    [res.center_x, res.center_y, res.center_z], dtype=np.float64
+                ),
                 "radius": float(res.radius),
                 "inlier_count": int(res.inlier_count),
                 "rms_error": float(res.rms_error),
@@ -543,11 +618,14 @@ def fit_sphere_ransac_fast(
         sample_indices = rng.choice(n, size=4, replace=False)
         p1, p2, p3, p4 = pts[sample_indices]
         a_mat = 2.0 * np.array([p2 - p1, p3 - p1, p4 - p1], dtype=np.float64)
-        b_vec = np.array([
-            float(np.dot(p2, p2) - np.dot(p1, p1)),
-            float(np.dot(p3, p3) - np.dot(p1, p1)),
-            float(np.dot(p4, p4) - np.dot(p1, p1)),
-        ], dtype=np.float64)
+        b_vec = np.array(
+            [
+                float(np.dot(p2, p2) - np.dot(p1, p1)),
+                float(np.dot(p3, p3) - np.dot(p1, p1)),
+                float(np.dot(p4, p4) - np.dot(p1, p1)),
+            ],
+            dtype=np.float64,
+        )
         det = float(np.linalg.det(a_mat))
         if abs(det) < 1e-9:
             continue
@@ -564,7 +642,11 @@ def fit_sphere_ransac_fast(
                 "center": center,
                 "radius": radius,
                 "inlier_count": inliers,
-                "rms_error": float(np.sqrt(np.mean(errs[errs <= distance_threshold] ** 2))) if inliers > 0 else 0.0,
+                "rms_error": float(
+                    np.sqrt(np.mean(errs[errs <= distance_threshold] ** 2))
+                )
+                if inliers > 0
+                else 0.0,
             }
     return best_res
 
@@ -616,6 +698,7 @@ def batch_nearest_deviations_fast(
     # SciPy / NumPy fallback
     try:
         from scipy.spatial import cKDTree  # type: ignore[import-untyped]
+
         tree = cKDTree(r_pts)
         distances, _ = tree.query(q_pts, workers=-1)
         dists = np.asarray(distances, dtype=np.float64)
@@ -629,14 +712,16 @@ def batch_nearest_deviations_fast(
         "min_deviation_mm": float(np.min(dists)),
         "max_deviation_mm": float(np.max(dists)),
         "mean_deviation_mm": float(np.mean(dists)),
-        "rms_deviation_mm": float(np.sqrt(np.mean(dists ** 2))),
+        "rms_deviation_mm": float(np.sqrt(np.mean(dists**2))),
         "inlier_count": inliers,
         "inlier_percent": round(100.0 * inliers / max(1, n_q), 2),
         "total_points": n_q,
     }
 
 
-def fit_circle_2d_fast(coords_2d: np.ndarray, distance_threshold: float = 0.05) -> dict[str, Any] | None:
+def fit_circle_2d_fast(
+    coords_2d: np.ndarray, distance_threshold: float = 0.05
+) -> dict[str, Any] | None:
     """Fit a 2D circle to coordinates [N, 2] using native Rust or algebraic fallback."""
     pts = np.ascontiguousarray(coords_2d, dtype=np.float64)
     if pts.ndim != 2 or pts.shape[1] != 2 or pts.shape[0] < 3:
@@ -734,6 +819,7 @@ def evaluate_reflection_symmetry_fast(
     p_mirrored = pts - 2.0 * dist_plane[:, None] * norm
     try:
         from scipy.spatial import cKDTree
+
         tree = cKDTree(pts)
         dists, _ = tree.query(p_mirrored, workers=-1)
     except Exception:

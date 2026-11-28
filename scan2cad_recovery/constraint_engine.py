@@ -3,6 +3,7 @@
 Supports HARD, SOFT, RELATIONAL, and TOPOLOGICAL constraints, conflict detection,
 parameter locking, and deterministic constraint solving without arbitrary averaging.
 """
+
 from __future__ import annotations
 import math
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ ConstraintType = Literal["HARD", "SOFT", "RELATIONAL", "TOPOLOGICAL"]
 
 class ConstraintConflictError(ValueError):
     """Raised when contradictory HARD constraints or impossible bounds occur (§21.5)."""
+
     pass
 
 
@@ -99,18 +101,24 @@ class ConstraintSolver:
     def add_constraint(self, c: Constraint):
         self.constraints.append(c)
 
-    def _verify_inside_bounds(self, c: Constraint, resolved: dict[str, ParameterSpec]) -> None:
+    def _verify_inside_bounds(
+        self, c: Constraint, resolved: dict[str, ParameterSpec]
+    ) -> None:
         """Verify TOPOLOGICAL INSIDE_BOUNDS constraint against resolved parameters."""
         if isinstance(c.value, dict):
             b_name = c.value.get("bound") or c.value.get("boundary")
             if not b_name or b_name not in resolved:
-                raise ConstraintConflictError(f"UNKNOWN_CONSTRAINT_REFERENCE: '{b_name}' not found in parameters")
+                raise ConstraintConflictError(
+                    f"UNKNOWN_CONSTRAINT_REFERENCE: '{b_name}' not found in parameters"
+                )
             limit_val = resolved[b_name].value
             bound_label = b_name
             d_ref = c.value.get("feature_size") or c.value.get("hole_diameter")
             if isinstance(d_ref, str):
                 if d_ref not in resolved:
-                    raise ConstraintConflictError(f"UNKNOWN_CONSTRAINT_REFERENCE: '{d_ref}' not found in parameters")
+                    raise ConstraintConflictError(
+                        f"UNKNOWN_CONSTRAINT_REFERENCE: '{d_ref}' not found in parameters"
+                    )
                 size_val = resolved[d_ref].value
             elif isinstance(d_ref, (int, float)):
                 size_val = float(d_ref)
@@ -119,7 +127,9 @@ class ConstraintSolver:
             margin = float(c.value.get("margin", 0.0))
         elif isinstance(c.value, str):
             if c.value not in resolved:
-                raise ConstraintConflictError(f"UNKNOWN_CONSTRAINT_REFERENCE: '{c.value}' not found in parameters")
+                raise ConstraintConflictError(
+                    f"UNKNOWN_CONSTRAINT_REFERENCE: '{c.value}' not found in parameters"
+                )
             limit_val = resolved[c.value].value
             bound_label = c.value
             size_val = (
@@ -141,7 +151,9 @@ class ConstraintSolver:
             raise ConstraintConflictError(f"INVALID_TOPOLOGICAL_VALUE: {c.value}")
 
         if c.target not in resolved:
-            raise ConstraintConflictError(f"UNKNOWN_CONSTRAINT_TARGET: '{c.target}' not found in parameters")
+            raise ConstraintConflictError(
+                f"UNKNOWN_CONSTRAINT_TARGET: '{c.target}' not found in parameters"
+            )
 
         t_val = resolved[c.target].value
         total_extent = t_val + size_val + margin
@@ -150,7 +162,9 @@ class ConstraintSolver:
                 f"TOPOLOGICAL_VIOLATION_OUTSIDE_BOUNDS: {c.target}({t_val}) + size({size_val}) + margin({margin}) = {total_extent} >= {bound_label}({limit_val})"
             )
 
-    def _verify_through_hole(self, c: Constraint, resolved: dict[str, ParameterSpec]) -> None:
+    def _verify_through_hole(
+        self, c: Constraint, resolved: dict[str, ParameterSpec]
+    ) -> None:
         """Verify that target hole is a confirmed through-hole penetrating full reference thickness (§17, §21.4, §23.6).
 
         Fails closed on missing data, unknown reference, fake flags, non-hole operations, or blind holes.
@@ -173,7 +187,11 @@ class ConstraintSolver:
 
         feature = None
         if cad_ir and isinstance(cad_ir, dict) and "features" in cad_ir:
-            target_id = c.value.get("feature_id") if isinstance(c.value, dict) and c.value.get("feature_id") else c.target
+            target_id = (
+                c.value.get("feature_id")
+                if isinstance(c.value, dict) and c.value.get("feature_id")
+                else c.target
+            )
             for f in cad_ir.get("features", []):
                 if isinstance(f, dict) and f.get("id") == target_id:
                     feature = f
@@ -188,23 +206,39 @@ class ConstraintSolver:
                 )
 
             if op == "REVOLVE":
-                angle_deg = feature.get("parameters", {}).get("angle_deg", feature.get("angle_deg", 360.0))
+                angle_deg = feature.get("parameters", {}).get(
+                    "angle_deg", feature.get("angle_deg", 360.0)
+                )
                 if isinstance(angle_deg, str):
-                    angle_deg = resolved[angle_deg].value if angle_deg in resolved else float(angle_deg)
+                    angle_deg = (
+                        resolved[angle_deg].value
+                        if angle_deg in resolved
+                        else float(angle_deg)
+                    )
                 if float(angle_deg) < 360.0 - 1e-4:
                     raise ConstraintConflictError(
                         f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: revolve feature '{feature.get('id')}' angle {angle_deg}° is not full 360° closed rotation"
                     )
 
-                raw_prof = feature.get("parameters", {}).get("profile") or feature.get("profile")
+                raw_prof = feature.get("parameters", {}).get("profile") or feature.get(
+                    "profile"
+                )
                 if not raw_prof or len(raw_prof) < 3:
                     raise ConstraintConflictError(
                         f"INSUFFICIENT_DATA_FOR_TOPOLOGICAL_VERIFICATION: revolve feature '{feature.get('id')}' missing profile points"
                     )
                 pts = []
                 for p in raw_prof:
-                    px = resolved[p[0]].value if isinstance(p[0], str) and p[0] in resolved else float(p[0])
-                    pz = resolved[p[1]].value if isinstance(p[1], str) and p[1] in resolved else float(p[1])
+                    px = (
+                        resolved[p[0]].value
+                        if isinstance(p[0], str) and p[0] in resolved
+                        else float(p[0])
+                    )
+                    pz = (
+                        resolved[p[1]].value
+                        if isinstance(p[1], str) and p[1] in resolved
+                        else float(p[1])
+                    )
                     pts.append((px, pz))
                 min_r = min(p[0] for p in pts)
                 if min_r <= 1e-5:
@@ -212,11 +246,19 @@ class ConstraintSolver:
                         f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: revolve feature '{feature.get('id')}' profile touches revolution axis (min radius {min_r:.4f} <= 0); solid center is not a through bore"
                     )
 
-                bore_param = feature.get("parameters", {}).get("bore_radius") or feature.get("bore_radius")
+                bore_param = feature.get("parameters", {}).get(
+                    "bore_radius"
+                ) or feature.get("bore_radius")
                 if bore_param:
-                    bore_val = resolved[bore_param].value if isinstance(bore_param, str) and bore_param in resolved else float(bore_param)
+                    bore_val = (
+                        resolved[bore_param].value
+                        if isinstance(bore_param, str) and bore_param in resolved
+                        else float(bore_param)
+                    )
                     if bore_val <= 0:
-                        raise ConstraintConflictError(f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: revolve feature '{feature.get('id')}' bore_radius {bore_val} <= 0")
+                        raise ConstraintConflictError(
+                            f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: revolve feature '{feature.get('id')}' bore_radius {bore_val} <= 0"
+                        )
                     if bore_val > min_r + 1e-4:
                         raise ConstraintConflictError(
                             f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: declared bore_radius {bore_val} > profile inner radius {min_r:.4f}"
@@ -225,14 +267,27 @@ class ConstraintSolver:
                 # CadQuery B-Rep clash check for center core
                 try:
                     import cadquery as cq
-                    rev_solid = cq.Workplane("XZ").polyline(pts).close().revolve(float(angle_deg), (0, 0, 0), (0, 0, 1))
+
+                    rev_solid = (
+                        cq.Workplane("XZ")
+                        .polyline(pts)
+                        .close()
+                        .revolve(float(angle_deg), (0, 0, 0), (0, 0, 1))
+                    )
                     shape = rev_solid.val()
                     if not shape.isValid() or len(shape.Solids()) != 1:
-                        raise ConstraintConflictError("TOPOLOGICAL_VIOLATION_INVALID_BREP: revolve solid is not a single valid solid")
+                        raise ConstraintConflictError(
+                            "TOPOLOGICAL_VIOLATION_INVALID_BREP: revolve solid is not a single valid solid"
+                        )
                     bb = shape.BoundingBox()
                     test_r = min_r * 0.95
                     test_h = (bb.zmax - bb.zmin) + 2.0
-                    test_cyl = cq.Workplane("XY").circle(test_r).extrude(test_h).translate((0, 0, bb.zmin - 1.0))
+                    test_cyl = (
+                        cq.Workplane("XY")
+                        .circle(test_r)
+                        .extrude(test_h)
+                        .translate((0, 0, bb.zmin - 1.0))
+                    )
                     clash = shape.intersect(test_cyl.val())
                     if clash.Volume() > 1e-5:
                         raise ConstraintConflictError(
@@ -251,7 +306,11 @@ class ConstraintSolver:
             base_feature = None
             if base_id:
                 base_feature = next(
-                    (f for f in cad_ir.get("features", []) if isinstance(f, dict) and f.get("id") == base_id),
+                    (
+                        f
+                        for f in cad_ir.get("features", [])
+                        if isinstance(f, dict) and f.get("id") == base_id
+                    ),
                     None,
                 )
                 if base_feature is None and base_id not in resolved:
@@ -267,7 +326,11 @@ class ConstraintSolver:
             base_thickness = None
             if base_feature and isinstance(base_feature.get("parameters"), dict):
                 b_params = base_feature["parameters"]
-                h_ref = b_params.get("height") or b_params.get("thickness") or b_params.get("length")
+                h_ref = (
+                    b_params.get("height")
+                    or b_params.get("thickness")
+                    or b_params.get("length")
+                )
                 if h_ref in resolved:
                     base_thickness = resolved[h_ref].value
                 elif isinstance(h_ref, (int, float)):
@@ -279,7 +342,11 @@ class ConstraintSolver:
                 elif "height" in resolved:
                     base_thickness = resolved["height"].value
 
-            if base_thickness is None or base_thickness <= 0 or not math.isfinite(base_thickness):
+            if (
+                base_thickness is None
+                or base_thickness <= 0
+                or not math.isfinite(base_thickness)
+            ):
                 raise ConstraintConflictError(
                     f"INSUFFICIENT_DATA_FOR_TOPOLOGICAL_VERIFICATION: base thickness unknown or non-positive for hole feature '{feature.get('id')}'"
                 )
@@ -292,38 +359,79 @@ class ConstraintSolver:
                     d_ref = feature["depth"]
                     if isinstance(d_ref, str):
                         if d_ref not in resolved:
-                            raise ConstraintConflictError(f"UNKNOWN_CONSTRAINT_REFERENCE: depth param '{d_ref}' not found in parameters")
+                            raise ConstraintConflictError(
+                                f"UNKNOWN_CONSTRAINT_REFERENCE: depth param '{d_ref}' not found in parameters"
+                            )
                         depth_val = resolved[d_ref].value
                     else:
                         depth_val = float(d_ref)
 
-                if depth_mode in ("BLIND", "POCKET") or feature.get("blind") is True or feature.get("through") is False:
+                if (
+                    depth_mode in ("BLIND", "POCKET")
+                    or feature.get("blind") is True
+                    or feature.get("through") is False
+                ):
                     raise ConstraintConflictError(
                         f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: feature '{feature.get('id')}' is blind (depth_mode='{depth_mode}')"
                     )
 
-                if depth_mode == "THROUGH" or (depth_val is not None and depth_val >= base_thickness - 1e-7):
+                if depth_mode == "THROUGH" or (
+                    depth_val is not None and depth_val >= base_thickness - 1e-7
+                ):
                     if depth_val is not None and depth_val < base_thickness - 1e-7:
                         raise ConstraintConflictError(
                             f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: feature '{feature.get('id')}' depth {depth_val} < base thickness {base_thickness}"
                         )
                     # Verify hole coordinates lie within base body footprint if rectangular
-                    if base_feature and base_feature.get("operation") == "EXTRUDED_RECTANGLE":
+                    if (
+                        base_feature
+                        and base_feature.get("operation") == "EXTRUDED_RECTANGLE"
+                    ):
                         bp = base_feature.get("parameters", {})
                         bl_ref = bp.get("length")
                         bw_ref = bp.get("width")
-                        bl = resolved[bl_ref].value if isinstance(bl_ref, str) and bl_ref in resolved else float(bl_ref or 100.0)
-                        bw = resolved[bw_ref].value if isinstance(bw_ref, str) and bw_ref in resolved else float(bw_ref or 100.0)
-                        if "points" in feature or "points" in feature.get("parameters", {}):
-                            raw_pts = feature.get("points") or feature.get("parameters", {}).get("points")
+                        bl = (
+                            resolved[bl_ref].value
+                            if isinstance(bl_ref, str) and bl_ref in resolved
+                            else float(bl_ref or 100.0)
+                        )
+                        bw = (
+                            resolved[bw_ref].value
+                            if isinstance(bw_ref, str) and bw_ref in resolved
+                            else float(bw_ref or 100.0)
+                        )
+                        if "points" in feature or "points" in feature.get(
+                            "parameters", {}
+                        ):
+                            raw_pts = feature.get("points") or feature.get(
+                                "parameters", {}
+                            ).get("points")
                             holes = [(float(p[0]), float(p[1])) for p in raw_pts]
                         else:
-                            px_ref = feature.get("pitch_x") or feature.get("parameters", {}).get("pitch_x", 10.0)
-                            py_ref = feature.get("pitch_y") or feature.get("parameters", {}).get("pitch_y", 10.0)
-                            px = resolved[px_ref].value if isinstance(px_ref, str) and px_ref in resolved else float(px_ref)
-                            py = resolved[py_ref].value if isinstance(py_ref, str) and py_ref in resolved else float(py_ref)
-                            holes = [(x, y) for x in (-px / 2, px / 2) for y in (-py / 2, py / 2)]
-                        if holes and all(abs(hx) >= bl / 2 or abs(hy) >= bw / 2 for hx, hy in holes):
+                            px_ref = feature.get("pitch_x") or feature.get(
+                                "parameters", {}
+                            ).get("pitch_x", 10.0)
+                            py_ref = feature.get("pitch_y") or feature.get(
+                                "parameters", {}
+                            ).get("pitch_y", 10.0)
+                            px = (
+                                resolved[px_ref].value
+                                if isinstance(px_ref, str) and px_ref in resolved
+                                else float(px_ref)
+                            )
+                            py = (
+                                resolved[py_ref].value
+                                if isinstance(py_ref, str) and py_ref in resolved
+                                else float(py_ref)
+                            )
+                            holes = [
+                                (x, y)
+                                for x in (-px / 2, px / 2)
+                                for y in (-py / 2, py / 2)
+                            ]
+                        if holes and all(
+                            abs(hx) >= bl / 2 or abs(hy) >= bw / 2 for hx, hy in holes
+                        ):
                             raise ConstraintConflictError(
                                 f"TOPOLOGICAL_VIOLATION_NO_INTERSECTION: all hole coordinates lie outside target body '{base_id}' footprint"
                             )
@@ -331,7 +439,11 @@ class ConstraintSolver:
                     # B-Rep pierce check for HOLE_PATTERN
                     try:
                         from scan2cad_recovery.cad_compiler import CadCompiler
-                        compiler = CadCompiler(cad_ir, resolved_params={k: p.value for k, p in resolved.items()})
+
+                        compiler = CadCompiler(
+                            cad_ir,
+                            resolved_params={k: p.value for k, p in resolved.items()},
+                        )
                         compiler.compile_geometry()
                         if hasattr(compiler, "built_solids"):
                             base_s = compiler.built_solids.get(base_id)
@@ -341,11 +453,21 @@ class ConstraintSolver:
                                 cut_bot = cut_s.faces("<Z").vals()
                                 base_top = base_s.faces(">Z").vals()
                                 cut_top = cut_s.faces(">Z").vals()
-                                if base_bot and cut_bot and sum(f.Area() for f in cut_bot) >= sum(f.Area() for f in base_bot) - 1e-5:
+                                if (
+                                    base_bot
+                                    and cut_bot
+                                    and sum(f.Area() for f in cut_bot)
+                                    >= sum(f.Area() for f in base_bot) - 1e-5
+                                ):
                                     raise ConstraintConflictError(
                                         f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: HOLE_PATTERN does not pierce bottom face of '{base_id}'"
                                     )
-                                if base_top and cut_top and sum(f.Area() for f in cut_top) >= sum(f.Area() for f in base_top) - 1e-5:
+                                if (
+                                    base_top
+                                    and cut_top
+                                    and sum(f.Area() for f in cut_top)
+                                    >= sum(f.Area() for f in base_top) - 1e-5
+                                ):
                                     raise ConstraintConflictError(
                                         f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: HOLE_PATTERN does not pierce top face of '{base_id}'"
                                     )
@@ -371,15 +493,30 @@ class ConstraintSolver:
             elif op == "CUT":
                 tool_id = feature.get("tool")
                 if not tool_id:
-                    raise ConstraintConflictError(f"INSUFFICIENT_DATA_FOR_TOPOLOGICAL_VERIFICATION: CUT feature '{feature.get('id')}' missing tool")
-                tool_feature = next((f for f in cad_ir.get("features", []) if isinstance(f, dict) and f.get("id") == tool_id), None)
+                    raise ConstraintConflictError(
+                        f"INSUFFICIENT_DATA_FOR_TOPOLOGICAL_VERIFICATION: CUT feature '{feature.get('id')}' missing tool"
+                    )
+                tool_feature = next(
+                    (
+                        f
+                        for f in cad_ir.get("features", [])
+                        if isinstance(f, dict) and f.get("id") == tool_id
+                    ),
+                    None,
+                )
                 if not tool_feature:
-                    raise ConstraintConflictError(f"UNKNOWN_CONSTRAINT_REFERENCE: CUT tool '{tool_id}' not found")
+                    raise ConstraintConflictError(
+                        f"UNKNOWN_CONSTRAINT_REFERENCE: CUT tool '{tool_id}' not found"
+                    )
 
                 # Strict CadQuery B-Rep geometric verification using CadCompiler
                 try:
                     from scan2cad_recovery.cad_compiler import CadCompiler
-                    compiler = CadCompiler(cad_ir, resolved_params={k: p.value for k, p in resolved.items()})
+
+                    compiler = CadCompiler(
+                        cad_ir,
+                        resolved_params={k: p.value for k, p in resolved.items()},
+                    )
                     compiler.compile_geometry()
                 except Exception as exc:
                     raise ConstraintConflictError(
@@ -398,7 +535,11 @@ class ConstraintSolver:
                 try:
                     inter = base_s.intersect(tool_s)
                     inter_val = inter.val() if inter is not None else None
-                    if inter_val is None or not hasattr(inter_val, "Volume") or inter_val.Volume() <= 1e-6:
+                    if (
+                        inter_val is None
+                        or not hasattr(inter_val, "Volume")
+                        or inter_val.Volume() <= 1e-6
+                    ):
                         raise ConstraintConflictError(
                             f"TOPOLOGICAL_VIOLATION_NO_INTERSECTION: CUT cutter '{tool_id}' does not intersect target body '{base_id}'"
                         )
@@ -413,11 +554,17 @@ class ConstraintSolver:
                 bb_base = base_s.val().BoundingBox()
                 bb_tool = tool_s.val().BoundingBox()
                 bb_inter = inter_val.BoundingBox()
-                if bb_tool.zmin > bb_base.zmin + 1e-4 or bb_tool.zmax < bb_base.zmax - 1e-4:
+                if (
+                    bb_tool.zmin > bb_base.zmin + 1e-4
+                    or bb_tool.zmax < bb_base.zmax - 1e-4
+                ):
                     raise ConstraintConflictError(
                         f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: CUT cutter '{tool_id}' Z-range [{bb_tool.zmin:.2f}, {bb_tool.zmax:.2f}] does not fully penetrate target body '{base_id}' Z-range [{bb_base.zmin:.2f}, {bb_base.zmax:.2f}]"
                     )
-                if bb_inter.zmin > bb_base.zmin + 1e-4 or bb_inter.zmax < bb_base.zmax - 1e-4:
+                if (
+                    bb_inter.zmin > bb_base.zmin + 1e-4
+                    or bb_inter.zmax < bb_base.zmax - 1e-4
+                ):
                     raise ConstraintConflictError(
                         f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: CUT intersection does not reach both opposing faces of '{base_id}'"
                     )
@@ -429,12 +576,18 @@ class ConstraintSolver:
                     base_top = base_s.faces(">Z").vals()
                     cut_top = cut_s.faces(">Z").vals()
                     if base_bot and cut_bot:
-                        if sum(f.Area() for f in cut_bot) >= sum(f.Area() for f in base_bot) - 1e-5:
+                        if (
+                            sum(f.Area() for f in cut_bot)
+                            >= sum(f.Area() for f in base_bot) - 1e-5
+                        ):
                             raise ConstraintConflictError(
                                 f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: CUT does not pierce bottom face of '{base_id}' (blind cut)"
                             )
                     if base_top and cut_top:
-                        if sum(f.Area() for f in cut_top) >= sum(f.Area() for f in base_top) - 1e-5:
+                        if (
+                            sum(f.Area() for f in cut_top)
+                            >= sum(f.Area() for f in base_top) - 1e-5
+                        ):
                             raise ConstraintConflictError(
                                 f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: CUT does not pierce top face of '{base_id}' (blind cut)"
                             )
@@ -461,7 +614,10 @@ class ConstraintSolver:
                     raise ConstraintConflictError(
                         "TOPOLOGICAL_VIOLATION_NO_INTERSECTION: cutter does not overlap target body in XY plane"
                     )
-                if float(tool_zmin) > float(base_zmin) + 1e-4 or float(tool_zmax) < float(base_zmax) - 1e-4:
+                if (
+                    float(tool_zmin) > float(base_zmin) + 1e-4
+                    or float(tool_zmax) < float(base_zmax) - 1e-4
+                ):
                     raise ConstraintConflictError(
                         f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: cutter Z-range [{tool_zmin}, {tool_zmax}] does not fully penetrate base Z-range [{base_zmin}, {base_zmax}]"
                     )
@@ -485,9 +641,13 @@ class ConstraintSolver:
 
             if thick_key is None and depth_key is None:
                 if "through" in c.value and c.value["through"] is False:
-                    raise ConstraintConflictError("TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: hole specified as through=False")
+                    raise ConstraintConflictError(
+                        "TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: hole specified as through=False"
+                    )
                 if c.value.get("depth_mode") in ("BLIND", "POCKET"):
-                    raise ConstraintConflictError(f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: depth_mode='{c.value.get('depth_mode')}'")
+                    raise ConstraintConflictError(
+                        f"TOPOLOGICAL_VIOLATION_NOT_THROUGH_HOLE: depth_mode='{c.value.get('depth_mode')}'"
+                    )
                 raise ConstraintConflictError(
                     "INSUFFICIENT_DATA_FOR_TOPOLOGICAL_VERIFICATION: metadata flag alone cannot prove through-hole without geometric depth and thickness evidence"
                 )
@@ -574,7 +734,10 @@ class ConstraintSolver:
 
             if self.geometry and isinstance(self.geometry, dict):
                 geom_topo = self.geometry.get("topology", "")
-                if geom_topo in ("FOUR_THROUGH_HOLES_HYPOTHESIS", "THROUGH_BORE_CANDIDATE"):
+                if geom_topo in (
+                    "FOUR_THROUGH_HOLES_HYPOTHESIS",
+                    "THROUGH_BORE_CANDIDATE",
+                ):
                     if c.source == "USER_CONFIRMED":
                         return
                     raise ConstraintConflictError(
@@ -615,7 +778,9 @@ class ConstraintSolver:
 
         for c in self.constraints:
             if c.type not in VALID_TYPES:
-                raise ConstraintConflictError(f"UNSUPPORTED_CONSTRAINT_TYPE: '{c.type}' on '{c.target}'")
+                raise ConstraintConflictError(
+                    f"UNSUPPORTED_CONSTRAINT_TYPE: '{c.type}' on '{c.target}'"
+                )
             has_target = c.target in resolved or c.target in cad_features
             if not has_target and isinstance(c.value, dict) and "cad_ir" in c.value:
                 val_ir = c.value["cad_ir"]
@@ -625,25 +790,38 @@ class ConstraintSolver:
                         for f in val_ir.get("features", [])
                         if isinstance(f, dict) and f.get("id")
                     }
-                    if c.target in val_features or c.value.get("feature_id") in val_features:
+                    if (
+                        c.target in val_features
+                        or c.value.get("feature_id") in val_features
+                    ):
                         has_target = True
             if not has_target:
-                raise ConstraintConflictError(f"UNKNOWN_CONSTRAINT_TARGET: '{c.target}' not found in parameters")
+                raise ConstraintConflictError(
+                    f"UNKNOWN_CONSTRAINT_TARGET: '{c.target}' not found in parameters"
+                )
 
         # Step 1: Check parameter bounds consistency
         for name, p in resolved.items():
             if not math.isfinite(p.value) or p.value <= 0:
-                raise ConstraintConflictError(f"PARAMETER_NON_POSITIVE_OR_NON_FINITE: {name}={p.value}")
+                raise ConstraintConflictError(
+                    f"PARAMETER_NON_POSITIVE_OR_NON_FINITE: {name}={p.value}"
+                )
             if p.lower_bound is not None and p.upper_bound is not None:
                 if p.lower_bound > p.upper_bound:
-                    raise ConstraintConflictError(f"INVERTED_BOUNDS: {name} [{p.lower_bound}, {p.upper_bound}]")
+                    raise ConstraintConflictError(
+                        f"INVERTED_BOUNDS: {name} [{p.lower_bound}, {p.upper_bound}]"
+                    )
             if p.lower_bound is not None and p.value < p.lower_bound:
                 if p.locked:
-                    raise ConstraintConflictError(f"LOCKED_VALUE_OUT_OF_BOUNDS: {name}={p.value} < {p.lower_bound}")
+                    raise ConstraintConflictError(
+                        f"LOCKED_VALUE_OUT_OF_BOUNDS: {name}={p.value} < {p.lower_bound}"
+                    )
                 p.value = p.lower_bound
             if p.upper_bound is not None and p.value > p.upper_bound:
                 if p.locked:
-                    raise ConstraintConflictError(f"LOCKED_VALUE_OUT_OF_BOUNDS: {name}={p.value} > {p.upper_bound}")
+                    raise ConstraintConflictError(
+                        f"LOCKED_VALUE_OUT_OF_BOUNDS: {name}={p.value} > {p.upper_bound}"
+                    )
                 p.value = p.upper_bound
 
         # Step 2: Process HARD constraints (==, =, <=, >=)
@@ -707,24 +885,36 @@ class ConstraintSolver:
                         p.lower_bound = min_val
 
                 else:
-                    raise ConstraintConflictError(f"UNSUPPORTED_OPERATOR: '{c.operator}' for HARD constraint on '{c.target}'")
+                    raise ConstraintConflictError(
+                        f"UNSUPPORTED_OPERATOR: '{c.operator}' for HARD constraint on '{c.target}'"
+                    )
 
-                if p.lower_bound is not None and p.upper_bound is not None and p.lower_bound > p.upper_bound + 1e-7:
+                if (
+                    p.lower_bound is not None
+                    and p.upper_bound is not None
+                    and p.lower_bound > p.upper_bound + 1e-7
+                ):
                     raise ConstraintConflictError(
                         f"CONTRADICTORY_BOUNDS_AFTER_HARD_CONSTRAINT: '{c.target}' lower [{p.lower_bound}] > upper [{p.upper_bound}]"
                     )
 
         # Step 3: Process RELATIONAL constraints (==, =, EQUALS) with chaining propagation
         relational_constraints = [c for c in self.constraints if c.type == "RELATIONAL"]
-        locked_values: dict[str, float] = {k: p.value for k, p in resolved.items() if p.locked}
+        locked_values: dict[str, float] = {
+            k: p.value for k, p in resolved.items() if p.locked
+        }
         for _ in range(len(resolved) + 1):
             changed = False
             for c in relational_constraints:
                 if c.operator not in ("==", "=", "EQUALS"):
-                    raise ConstraintConflictError(f"UNSUPPORTED_OPERATOR: '{c.operator}' for RELATIONAL constraint on '{c.target}'")
+                    raise ConstraintConflictError(
+                        f"UNSUPPORTED_OPERATOR: '{c.operator}' for RELATIONAL constraint on '{c.target}'"
+                    )
                 other = str(c.value)
                 if other not in resolved:
-                    raise ConstraintConflictError(f"UNKNOWN_CONSTRAINT_REFERENCE: '{other}' not found in parameters")
+                    raise ConstraintConflictError(
+                        f"UNKNOWN_CONSTRAINT_REFERENCE: '{other}' not found in parameters"
+                    )
                 p_target = resolved[c.target]
                 p_other = resolved[other]
 
@@ -760,13 +950,17 @@ class ConstraintSolver:
                 elif c.operator == "THROUGH_HOLE":
                     self._verify_through_hole(c, resolved)
                 else:
-                    raise ConstraintConflictError(f"UNSUPPORTED_OPERATOR: '{c.operator}' for TOPOLOGICAL constraint on '{c.target}'")
+                    raise ConstraintConflictError(
+                        f"UNSUPPORTED_OPERATOR: '{c.operator}' for TOPOLOGICAL constraint on '{c.target}'"
+                    )
 
         # Step 5: Process SOFT constraints (guidance/approximate)
         for c in self.constraints:
             if c.type == "SOFT":
                 if c.operator not in ("≈", "APPROX", "==", "="):
-                    raise ConstraintConflictError(f"UNSUPPORTED_OPERATOR: '{c.operator}' for SOFT constraint on '{c.target}'")
+                    raise ConstraintConflictError(
+                        f"UNSUPPORTED_OPERATOR: '{c.operator}' for SOFT constraint on '{c.target}'"
+                    )
                 p = resolved[c.target]
                 if not p.locked:
                     target_val = float(c.value)
@@ -781,43 +975,67 @@ class ConstraintSolver:
             p = resolved.get(c.target)
             if c.type == "HARD":
                 if p is None:
-                    raise ConstraintConflictError(f"CONSTRAINT_NOT_SATISFIED: target '{c.target}' missing")
+                    raise ConstraintConflictError(
+                        f"CONSTRAINT_NOT_SATISFIED: target '{c.target}' missing"
+                    )
                 if c.operator in ("==", "="):
                     if abs(p.value - float(c.value)) > 1e-7:
-                        raise ConstraintConflictError(f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} == {c.value} got {p.value}")
+                        raise ConstraintConflictError(
+                            f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} == {c.value} got {p.value}"
+                        )
                 elif c.operator in ("<=", "=<"):
                     if p.value > float(c.value) + 1e-7:
-                        raise ConstraintConflictError(f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} <= {c.value} got {p.value}")
+                        raise ConstraintConflictError(
+                            f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} <= {c.value} got {p.value}"
+                        )
                 elif c.operator in (">=", "=>"):
                     if p.value < float(c.value) - 1e-7:
-                        raise ConstraintConflictError(f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} >= {c.value} got {p.value}")
+                        raise ConstraintConflictError(
+                            f"CONSTRAINT_NOT_SATISFIED: {c.id} HARD {c.target} >= {c.value} got {p.value}"
+                        )
                 else:
-                    raise ConstraintConflictError(f"CONSTRAINT_NOT_SATISFIED: unsupported hard operator '{c.operator}'")
+                    raise ConstraintConflictError(
+                        f"CONSTRAINT_NOT_SATISFIED: unsupported hard operator '{c.operator}'"
+                    )
             elif c.type == "RELATIONAL":
                 if p is None:
-                    raise ConstraintConflictError(f"CONSTRAINT_NOT_SATISFIED: target '{c.target}' missing")
+                    raise ConstraintConflictError(
+                        f"CONSTRAINT_NOT_SATISFIED: target '{c.target}' missing"
+                    )
                 other_val = resolved[str(c.value)].value
                 if abs(p.value - other_val) > 1e-7:
-                    raise ConstraintConflictError(f"CONSTRAINT_NOT_SATISFIED: {c.id} RELATIONAL {c.target} == {c.value} ({p.value} != {other_val})")
+                    raise ConstraintConflictError(
+                        f"CONSTRAINT_NOT_SATISFIED: {c.id} RELATIONAL {c.target} == {c.value} ({p.value} != {other_val})"
+                    )
             elif c.type == "TOPOLOGICAL":
                 if c.operator == "INSIDE_BOUNDS":
                     self._verify_inside_bounds(c, resolved)
                 elif c.operator == "THROUGH_HOLE":
                     self._verify_through_hole(c, resolved)
                 else:
-                    raise ConstraintConflictError(f"CONSTRAINT_NOT_SATISFIED: unsupported topological operator '{c.operator}'")
+                    raise ConstraintConflictError(
+                        f"CONSTRAINT_NOT_SATISFIED: unsupported topological operator '{c.operator}'"
+                    )
             elif c.type == "SOFT":
                 if c.operator not in ("≈", "APPROX", "==", "="):
-                    raise ConstraintConflictError(f"CONSTRAINT_NOT_SATISFIED: unsupported soft operator '{c.operator}'")
+                    raise ConstraintConflictError(
+                        f"CONSTRAINT_NOT_SATISFIED: unsupported soft operator '{c.operator}'"
+                    )
             else:
-                raise ConstraintConflictError(f"CONSTRAINT_NOT_SATISFIED: unsupported constraint type '{c.type}'")
+                raise ConstraintConflictError(
+                    f"CONSTRAINT_NOT_SATISFIED: unsupported constraint type '{c.type}'"
+                )
 
         # Verify final parameter bounds
         for name, p in resolved.items():
             if p.lower_bound is not None and p.value < p.lower_bound - 1e-7:
-                raise ConstraintConflictError(f"FINAL_PARAMETER_OUT_OF_BOUNDS: {name}={p.value} < lower_bound {p.lower_bound}")
+                raise ConstraintConflictError(
+                    f"FINAL_PARAMETER_OUT_OF_BOUNDS: {name}={p.value} < lower_bound {p.lower_bound}"
+                )
             if p.upper_bound is not None and p.value > p.upper_bound + 1e-7:
-                raise ConstraintConflictError(f"FINAL_PARAMETER_OUT_OF_BOUNDS: {name}={p.value} > upper_bound {p.upper_bound}")
+                raise ConstraintConflictError(
+                    f"FINAL_PARAMETER_OUT_OF_BOUNDS: {name}={p.value} > upper_bound {p.upper_bound}"
+                )
 
         return {
             "parameters": {k: p.value for k, p in resolved.items()},

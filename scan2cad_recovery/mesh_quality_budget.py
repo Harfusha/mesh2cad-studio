@@ -43,10 +43,15 @@ def prepare_with_adaptive_face_budget(
     Only the explicit sampled-deviation failure is retryable. Topology,
     boundary, and protected-feature failures stop immediately.
     """
-    if (isinstance(initial_faces, bool) or not isinstance(initial_faces, int)
-            or isinstance(maximum_faces, bool) or not isinstance(maximum_faces, int)
-            or initial_faces < 4 or maximum_faces < initial_faces
-            or not isinstance(return_best_effort_at_cap, bool)):
+    if (
+        isinstance(initial_faces, bool)
+        or not isinstance(initial_faces, int)
+        or isinstance(maximum_faces, bool)
+        or not isinstance(maximum_faces, int)
+        or initial_faces < 4
+        or maximum_faces < initial_faces
+        or not isinstance(return_best_effort_at_cap, bool)
+    ):
         raise ValueError("INVALID_FACE_BUDGET")
 
     budget = initial_faces
@@ -56,22 +61,25 @@ def prepare_with_adaptive_face_budget(
     last_rejection_reason = None
     while True:
         try:
-            prepared = prepare(
-                vertices, faces, max_faces=budget, **prepare_kwargs
-            )
+            prepared = prepare(vertices, faces, max_faces=budget, **prepare_kwargs)
         except ValueError as exc:
             if str(exc) != "SIMPLIFICATION_DEVIATION_TOO_HIGH":
                 raise
             last_rejection_reason = getattr(exc, "rejection_reason", None) or str(exc)
             candidate = getattr(exc, "best_effort", None)
-            if isinstance(candidate, dict) and isinstance(candidate.get("deviation"), dict):
+            if isinstance(candidate, dict) and isinstance(
+                candidate.get("deviation"), dict
+            ):
                 try:
                     deviation = float(candidate["deviation"]["max_mm"])
                 except (KeyError, TypeError, ValueError, OverflowError):
                     deviation = None
                 if deviation is not None:
-                    previous = (float(best_effort["deviation"]["max_mm"])
-                                if best_effort is not None else float("inf"))
+                    previous = (
+                        float(best_effort["deviation"]["max_mm"])
+                        if best_effort is not None
+                        else float("inf")
+                    )
                     if deviation < previous or (
                         deviation == previous
                         and (best_effort_budget is None or budget > best_effort_budget)

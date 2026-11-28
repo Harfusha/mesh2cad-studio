@@ -1,4 +1,5 @@
 """GPU-accelerated point cloud preprocessing, k-NN, normals, and curvature."""
+
 from __future__ import annotations
 import math
 import numbers
@@ -16,15 +17,19 @@ MAX_PAIRWISE_DISTANCE_ELEMENTS = 8_388_608
 # 12–16 bytes per element. Bound output allocation before choosing an engine.
 MAX_KNN_OUTPUT_ELEMENTS = 8_388_608
 
+
 def get_torch_device() -> torch.device:
     # Respect the same administrative CPU-only policy as the GPU scheduler.
     from .gpu_scheduler import GPUScheduler
+
     if GPUScheduler.is_cpu_forced() or GPUScheduler.task_backend() == "cpu":
         return torch.device("cpu")
     return torch.device("cuda" if cuda_is_usable(torch) else "cpu")
 
 
-def gpu_pairwise_dist(x: torch.Tensor, y: torch.Tensor, chunk_cols: int = 2048) -> torch.Tensor:
+def gpu_pairwise_dist(
+    x: torch.Tensor, y: torch.Tensor, chunk_cols: int = 2048
+) -> torch.Tensor:
     """Euclidean distances without unstable squared-norm dot-product cancellation.
 
     The previous GEMM identity ||x||²+||y||²-2x·y could report *zero*
@@ -53,15 +58,23 @@ def gpu_pairwise_dist(x: torch.Tensor, y: torch.Tensor, chunk_cols: int = 2048) 
     y_local = y - origin
     if y.shape[0] <= chunk_cols:
         return torch.cdist(
-            x_local, y_local, p=2, compute_mode="donot_use_mm_for_euclid_dist",
+            x_local,
+            y_local,
+            p=2,
+            compute_mode="donot_use_mm_for_euclid_dist",
         )
     dists = []
     for j in range(0, y.shape[0], chunk_cols):
-        dists.append(torch.cdist(
-            x_local, y_local[j:j + chunk_cols], p=2,
-            compute_mode="donot_use_mm_for_euclid_dist",
-        ))
+        dists.append(
+            torch.cdist(
+                x_local,
+                y_local[j : j + chunk_cols],
+                p=2,
+                compute_mode="donot_use_mm_for_euclid_dist",
+            )
+        )
     return torch.cat(dists, dim=1)
+
 
 # Explicit opt-in: every cache lookup verifies a content SHA-256 fingerprint.
 # CPU cKDTree data must be copied to an immutable snapshot, since PyTorch CPU
@@ -70,7 +83,6 @@ def gpu_pairwise_dist(x: torch.Tensor, y: torch.Tensor, chunk_cols: int = 2048) 
 _TREE_CACHE: dict[tuple, tuple[object, int, object, int]] = {}
 _TREE_CACHE_LOCK = threading.RLock()
 _TREE_CACHE_MAX_BYTES = 256 * 1024 * 1024
-
 
 
 def clear_tree_cache() -> None:
@@ -100,8 +112,10 @@ def gpu_knn(
         raise ValueError("Reference points must be an N by 3 tensor")
     if reference_points.device != points.device:
         raise ValueError("Query and reference points must use the same device")
-    if (points.dtype not in (torch.float32, torch.float64)
-            or reference_points.dtype != points.dtype):
+    if (
+        points.dtype not in (torch.float32, torch.float64)
+        or reference_points.dtype != points.dtype
+    ):
         # cKDTree internally converts to float64 whereas the tiled path
         # uses the input tensor dtype. Reject unsupported/mismatched precision
         # so algorithm selection cannot silently change metrology semantics.
@@ -116,8 +130,12 @@ def gpu_knn(
         raise ValueError("KNN_OUTPUT_RESOURCE_LIMIT")
     if type(max_tiled_comparisons) is not int or max_tiled_comparisons < 1:
         raise ValueError("KNN_COMPARISON_BUDGET_INVALID")
-    if (type(query_chunk_size) is not int or query_chunk_size < 1
-            or type(reference_chunk_size) is not int or reference_chunk_size < 1):
+    if (
+        type(query_chunk_size) is not int
+        or query_chunk_size < 1
+        or type(reference_chunk_size) is not int
+        or reference_chunk_size < 1
+    ):
         raise ValueError("Nearest-neighbor chunk sizes must be positive")
     implicit_self_indices = query_indices is None and reference_points is points
     if implicit_self_indices:
@@ -128,7 +146,12 @@ def gpu_knn(
         or len(query_indices) != len(points)
         or query_indices.device != points.device
         or query_indices.dtype not in (torch.int32, torch.int64)
-        or (len(query_indices) and (query_indices.min() < 0 or query_indices.max() >= len(reference_points)))
+        or (
+            len(query_indices)
+            and (
+                query_indices.min() < 0 or query_indices.max() >= len(reference_points)
+            )
+        )
     ):
         raise ValueError("KNN_QUERY_INDICES_INVALID")
     if query_indices is not None:
@@ -190,7 +213,9 @@ def gpu_knn(
             if reference_points is points:
                 ref_np = pts_np
             elif is_cuda:
-                device_to_host_bytes += reference_points.element_size() * reference_points.numel()
+                device_to_host_bytes += (
+                    reference_points.element_size() * reference_points.numel()
+                )
                 ref_np = reference_points.detach().cpu().numpy()
             else:
                 ref_np = reference_points.detach().numpy()
@@ -207,9 +232,14 @@ def gpu_knn(
                 # writer mutates the source tensor immediately afterward.
                 pts_np = source_snapshot
         cache_key = (
-            ref_id, ref_ptr, reference_count, tuple(reference_points.shape),
-            str(reference_points.dtype), str(reference_points.device),
-            int(reference_points._version), content_sha256,
+            ref_id,
+            ref_ptr,
+            reference_count,
+            tuple(reference_points.shape),
+            str(reference_points.dtype),
+            str(reference_points.device),
+            int(reference_points._version),
+            content_sha256,
         )
 
         tree = None
@@ -224,7 +254,9 @@ def gpu_knn(
                 if reference_points is points:
                     ref_np = pts_np
                 elif is_cuda:
-                    device_to_host_bytes += reference_points.element_size() * reference_points.numel()
+                    device_to_host_bytes += (
+                        reference_points.element_size() * reference_points.numel()
+                    )
                     ref_np = reference_points.detach().cpu().numpy()
                 else:
                     ref_np = reference_points.detach().numpy()
@@ -249,11 +281,16 @@ def gpu_knn(
                     memory_bytes = int(tree.data.nbytes * 3 + reference_count * 64)
                     if memory_bytes <= _TREE_CACHE_MAX_BYTES:
                         _TREE_CACHE[cache_key] = (
-                            tree, reference_count, weakref.ref(reference_points), memory_bytes,
+                            tree,
+                            reference_count,
+                            weakref.ref(reference_points),
+                            memory_bytes,
                         )
-                    while len(_TREE_CACHE) > 8 or sum(
-                        value[3] for value in _TREE_CACHE.values()
-                    ) > _TREE_CACHE_MAX_BYTES:
+                    while (
+                        len(_TREE_CACHE) > 8
+                        or sum(value[3] for value in _TREE_CACHE.values())
+                        > _TREE_CACHE_MAX_BYTES
+                    ):
                         _TREE_CACHE.pop(next(iter(_TREE_CACHE)))
 
         query_k = min(k + 1, reference_count)
@@ -270,11 +307,9 @@ def gpu_knn(
             tie_rows = np.zeros(len(queries_np), dtype=bool)
             if k > 1:
                 tie_rows |= np.any(
-                    chunk_dists[:, 1:k] == chunk_dists[:, :k - 1], axis=1
+                    chunk_dists[:, 1:k] == chunk_dists[:, : k - 1], axis=1
                 )
-            boundary_ties = query_k > k and (
-                chunk_dists[:, k - 1] == chunk_dists[:, k]
-            )
+            boundary_ties = query_k > k and (chunk_dists[:, k - 1] == chunk_dists[:, k])
             if query_k > k:
                 tie_rows |= boundary_ties
             dists_np[query_start:query_stop] = chunk_dists[:, :k]
@@ -339,8 +374,12 @@ def gpu_knn(
             stats["exact_matches_verified"] = True
             stats["verified_against_oracle"] = False
             with _TREE_CACHE_LOCK:
-                stats["tree_cache_bytes_estimated"] = sum(value[3] for value in _TREE_CACHE.values())
-            stats["cache_validation"] = "CONTENT_SHA256" if cache_enabled else "DISABLED"
+                stats["tree_cache_bytes_estimated"] = sum(
+                    value[3] for value in _TREE_CACHE.values()
+                )
+            stats["cache_validation"] = (
+                "CONTENT_SHA256" if cache_enabled else "DISABLED"
+            )
 
         return out_dists, out_idxs
 
@@ -358,7 +397,9 @@ def gpu_knn(
     # more than the pairwise-distance cap (e.g. 4,096×4,096). Adapt the two
     # steps to the cap rather than failing in the inner distance kernel.
     # The final output itself has a separate N×k resource ceiling above.
-    effective_query_chunk = min(query_chunk_size, max(1, count), MAX_PAIRWISE_DISTANCE_ELEMENTS)
+    effective_query_chunk = min(
+        query_chunk_size, max(1, count), MAX_PAIRWISE_DISTANCE_ELEMENTS
+    )
     effective_reference_chunk = min(
         reference_chunk_size,
         max(1, MAX_PAIRWISE_DISTANCE_ELEMENTS // effective_query_chunk),
@@ -369,18 +410,29 @@ def gpu_knn(
 
     for query_start in range(0, count, effective_query_chunk):
         query = points[query_start : query_start + effective_query_chunk]
-        best_distances = torch.empty((len(query), 0), dtype=points.dtype, device=points.device)
-        best_indices = torch.empty((len(query), 0), dtype=torch.long, device=points.device)
+        best_distances = torch.empty(
+            (len(query), 0), dtype=points.dtype, device=points.device
+        )
+        best_indices = torch.empty(
+            (len(query), 0), dtype=torch.long, device=points.device
+        )
 
         query_end = min(query_start + len(query), count)
-        self_indices = query_indices[query_start:query_end] if query_indices is not None else None
+        self_indices = (
+            query_indices[query_start:query_end] if query_indices is not None else None
+        )
         for reference_start in range(0, reference_count, effective_reference_chunk):
-            reference_end = min(reference_start + effective_reference_chunk, reference_count)
+            reference_end = min(
+                reference_start + effective_reference_chunk, reference_count
+            )
             reference = reference_points[reference_start:reference_end]
             tile_distances = gpu_pairwise_dist(query, reference)
             if self_indices is not None:
                 reference_indices = torch.arange(
-                    reference_start, reference_end, dtype=torch.long, device=points.device
+                    reference_start,
+                    reference_end,
+                    dtype=torch.long,
+                    device=points.device,
                 )
                 is_self = self_indices[:, None] == reference_indices[None, :]
                 tile_distances = torch.where(is_self, 0.0, tile_distances)
@@ -410,15 +462,13 @@ def gpu_knn(
             tie_rows = torch.zeros(len(query), dtype=torch.bool, device=points.device)
             if keep > 1:
                 tie_rows |= torch.any(
-                    ordered_values[:, 1:keep] == ordered_values[:, :keep - 1], dim=1
+                    ordered_values[:, 1:keep] == ordered_values[:, : keep - 1], dim=1
                 )
             if ordered_count > keep:
                 tie_rows |= ordered_values[:, keep - 1] == ordered_values[:, keep]
             tied_indices = candidate_indices[tie_rows]
             by_index = torch.argsort(tied_indices, dim=1, stable=True)
-            tied_distances = torch.gather(
-                ranking_distances[tie_rows], 1, by_index
-            )
+            tied_distances = torch.gather(ranking_distances[tie_rows], 1, by_index)
             by_distance = torch.argsort(tied_distances, dim=1, stable=True)[:, :keep]
             order[tie_rows] = torch.gather(by_index, 1, by_distance)
             best_distances = torch.gather(candidate_distances, 1, order)
@@ -446,7 +496,11 @@ class GPUPointCloud:
 
         if isinstance(points, np.ndarray):
             world_points = np.asarray(points, dtype=np.float64)
-            if world_points.ndim != 2 or world_points.shape[1] != 3 or not np.isfinite(world_points).all():
+            if (
+                world_points.ndim != 2
+                or world_points.shape[1] != 3
+                or not np.isfinite(world_points).all()
+            ):
                 raise ValueError("POINT_CLOUD_COORDINATES_INVALID")
             if local_coordinates:
                 if world_origin is None:
@@ -454,12 +508,20 @@ class GPUPointCloud:
                 self.world_transform = WorldTransform(world_origin)
                 local_points = world_points
             else:
-                self.world_transform = WorldTransform(world_points.mean(axis=0, dtype=np.float64))
+                self.world_transform = WorldTransform(
+                    world_points.mean(axis=0, dtype=np.float64)
+                )
                 local_points = self.world_transform.to_local(world_points)
-            self.points = torch.from_numpy(local_points.astype(np.float32)).to(self.device)
+            self.points = torch.from_numpy(local_points.astype(np.float32)).to(
+                self.device
+            )
         else:
             source = points.detach().to(device="cpu", dtype=torch.float64).numpy()
-            if source.ndim != 2 or source.shape[1] != 3 or not np.isfinite(source).all():
+            if (
+                source.ndim != 2
+                or source.shape[1] != 3
+                or not np.isfinite(source).all()
+            ):
                 raise ValueError("POINT_CLOUD_COORDINATES_INVALID")
             if local_coordinates:
                 if world_origin is None:
@@ -467,15 +529,25 @@ class GPUPointCloud:
                 self.world_transform = WorldTransform(world_origin)
                 local_points = source
             else:
-                self.world_transform = WorldTransform(source.mean(axis=0, dtype=np.float64))
+                self.world_transform = WorldTransform(
+                    source.mean(axis=0, dtype=np.float64)
+                )
                 local_points = self.world_transform.to_local(source)
-            self.points = torch.as_tensor(local_points.astype(np.float32), device=self.device)
+            self.points = torch.as_tensor(
+                local_points.astype(np.float32), device=self.device
+            )
 
         # Keep the legacy attribute for callers while sharing one transform contract.
         self.world_origin = self.world_transform.origin_mm
 
-        max_local_coordinate = float(np.max(np.abs(local_points))) if len(local_points) else 0.0
-        float32_ulp_mm = float(np.spacing(np.float32(max_local_coordinate))) if max_local_coordinate else 0.0
+        max_local_coordinate = (
+            float(np.max(np.abs(local_points))) if len(local_points) else 0.0
+        )
+        float32_ulp_mm = (
+            float(np.spacing(np.float32(max_local_coordinate)))
+            if max_local_coordinate
+            else 0.0
+        )
         self.max_coordinate_precision_loss_mm = float32_ulp_mm * np.sqrt(3.0) / 2.0
 
         self.normals: Optional[torch.Tensor] = None
@@ -506,16 +578,26 @@ class GPUPointCloud:
             for key in position_keys:
                 vector = result.get(key)
                 if isinstance(vector, (list, tuple)) and len(vector) == 3:
-                    result[key] = (np.asarray(vector, dtype=np.float64) + self.world_origin).tolist()
+                    result[key] = (
+                        np.asarray(vector, dtype=np.float64) + self.world_origin
+                    ).tolist()
             normal = result.get("normal")
-            if "offset_d" in result and isinstance(normal, (list, tuple)) and len(normal) == 3:
-                result["offset_d"] = float(result["offset_d"] - np.dot(normal, self.world_origin))
+            if (
+                "offset_d" in result
+                and isinstance(normal, (list, tuple))
+                and len(normal) == 3
+            ):
+                result["offset_d"] = float(
+                    result["offset_d"] - np.dot(normal, self.world_origin)
+                )
             bounds = result.get("bounds")
             if isinstance(bounds, dict):
                 for key in ("min", "max"):
                     vector = bounds.get(key)
                     if isinstance(vector, (list, tuple)) and len(vector) == 3:
-                        bounds[key] = (np.asarray(vector, dtype=np.float64) + self.world_origin).tolist()
+                        bounds[key] = (
+                            np.asarray(vector, dtype=np.float64) + self.world_origin
+                        ).tolist()
             return result
 
         return translate(primitives)
@@ -539,13 +621,23 @@ class GPUPointCloud:
     ) -> "GPUPointCloud":
         """Statistical outlier removal accelerated on GPU."""
         try:
-            valid_std_ratio = (not isinstance(std_ratio, bool) and isinstance(std_ratio, numbers.Real)
-                               and math.isfinite(std_ratio) and std_ratio >= 0)
+            valid_std_ratio = (
+                not isinstance(std_ratio, bool)
+                and isinstance(std_ratio, numbers.Real)
+                and math.isfinite(std_ratio)
+                and std_ratio >= 0
+            )
         except (OverflowError, TypeError, ValueError):
             valid_std_ratio = False
-        if (isinstance(nb_neighbors, bool) or not isinstance(nb_neighbors, numbers.Integral) or nb_neighbors < 1
-                or not valid_std_ratio
-                or isinstance(chunk_size, bool) or not isinstance(chunk_size, numbers.Integral) or chunk_size < 1):
+        if (
+            isinstance(nb_neighbors, bool)
+            or not isinstance(nb_neighbors, numbers.Integral)
+            or nb_neighbors < 1
+            or not valid_std_ratio
+            or isinstance(chunk_size, bool)
+            or not isinstance(chunk_size, numbers.Integral)
+            or chunk_size < 1
+        ):
             raise ValueError("OUTLIER_FILTER_PARAMETERS_INVALID")
         n = len(self.points)
         protected = None
@@ -554,7 +646,11 @@ class GPUPointCloud:
                 protected = torch.as_tensor(protected_mask, device=self.device)
             except (TypeError, ValueError, RuntimeError) as exc:
                 raise ValueError("OUTLIER_FILTER_PROTECTED_MASK_INVALID") from exc
-            if protected.dtype != torch.bool or protected.ndim != 1 or len(protected) != n:
+            if (
+                protected.dtype != torch.bool
+                or protected.ndim != 1
+                or len(protected) != n
+            ):
                 raise ValueError("OUTLIER_FILTER_PROTECTED_MASK_INVALID")
         if n <= nb_neighbors:
             return self
@@ -583,7 +679,9 @@ class GPUPointCloud:
             mask |= protected
 
         filtered = GPUPointCloud(
-            self.points[mask], device=self.device, world_origin=self.world_origin,
+            self.points[mask],
+            device=self.device,
+            world_origin=self.world_origin,
             local_coordinates=True,
         )
         return filtered
@@ -604,13 +702,18 @@ class GPUPointCloud:
             vp_np = np.asarray(viewpoint, dtype=np.float64)
             if vp_np.shape != (3,) or not np.isfinite(vp_np).all():
                 raise ValueError("VIEWPOINT_INVALID")
-            vp = torch.as_tensor(self.world_transform.to_local(vp_np), dtype=torch.float32, device=self.device)
+            vp = torch.as_tensor(
+                self.world_transform.to_local(vp_np),
+                dtype=torch.float32,
+                device=self.device,
+            )
         normals = torch.empty((n, 3), dtype=torch.float32, device=self.device)
         curvatures = torch.empty(n, dtype=torch.float32, device=self.device)
         graph_neighbor_count = min(8, max(0, k - 1)) if vp is None else 0
         graph_neighbors = (
             np.empty((n, graph_neighbor_count), dtype=np.int32)
-            if graph_neighbor_count else None
+            if graph_neighbor_count
+            else None
         )
 
         for i in range(0, n, chunk_size):
@@ -633,7 +736,9 @@ class GPUPointCloud:
             cov = torch.bmm(shifted.transpose(1, 2), shifted) / max(1, k - 1)
 
             # Eigen-decomposition on GPU
-            evals, evecs = torch.linalg.eigh(cov)  # evals ascending: evals[:, 0] is smallest
+            evals, evecs = torch.linalg.eigh(
+                cov
+            )  # evals ascending: evals[:, 0] is smallest
 
             # Smallest eigenvector is normal
             norm = evecs[:, :, 0]  # [chunk_len, 3]
@@ -643,7 +748,13 @@ class GPUPointCloud:
                 dot = (norm * p_to_vp).sum(dim=1, keepdim=True)
                 norm = torch.where(dot < 0, -norm, norm)
             elif graph_neighbor_count:
-                graph_neighbors[i : i + len(chunk)] = idx[:, 1 : graph_neighbor_count + 1].detach().cpu().numpy().astype(np.int32)
+                graph_neighbors[i : i + len(chunk)] = (
+                    idx[:, 1 : graph_neighbor_count + 1]
+                    .detach()
+                    .cpu()
+                    .numpy()
+                    .astype(np.int32)
+                )
 
             # Curvature = lambda_0 / sum(lambda)
             total_eval = evals.sum(dim=1).clamp(min=1e-8)
@@ -658,8 +769,12 @@ class GPUPointCloud:
             rays = vp.unsqueeze(0) - self.points
             ray_lengths = torch.linalg.vector_norm(rays, dim=1).clamp(min=1e-8)
             self.normal_orientation = "VIEWPOINT_ORIENTED"
-            self.normal_orientation_uncertainty = "VIEWPOINT_CALIBRATION_UNVERIFIED; PER_POINT_ALIGNMENT_RECORDED"
-            self.normal_orientation_confidence = torch.abs((normals * rays).sum(dim=1)) / ray_lengths
+            self.normal_orientation_uncertainty = (
+                "VIEWPOINT_CALIBRATION_UNVERIFIED; PER_POINT_ALIGNMENT_RECORDED"
+            )
+            self.normal_orientation_confidence = (
+                torch.abs((normals * rays).sum(dim=1)) / ray_lengths
+            )
             self.normal_orientation_confidence.clamp_(0.0, 1.0)
         else:
             oriented = normals.detach().cpu().numpy().astype(np.float64, copy=True)
@@ -683,7 +798,9 @@ class GPUPointCloud:
                             neighbor = int(neighbor)
                             if neighbor < 0 or neighbor >= n or visited[neighbor]:
                                 continue
-                            alignment = float(np.dot(oriented[current], oriented[neighbor]))
+                            alignment = float(
+                                np.dot(oriented[current], oriented[neighbor])
+                            )
                             if alignment < 0:
                                 oriented[neighbor] *= -1.0
                             elif abs(alignment) <= 1e-8:
@@ -691,9 +808,12 @@ class GPUPointCloud:
                             visited[neighbor] = True
                             pending.append(neighbor)
 
-            self.normals = torch.as_tensor(oriented, dtype=torch.float32, device=self.device)
+            self.normals = torch.as_tensor(
+                oriented, dtype=torch.float32, device=self.device
+            )
             self.normal_orientation = (
-                "NEIGHBOR_CONSISTENT_UNORIENTED" if graph_neighbors is not None
+                "NEIGHBOR_CONSISTENT_UNORIENTED"
+                if graph_neighbors is not None
                 else "CANONICAL_SIGN_ONLY_UNCERTAIN"
             )
             self.normal_orientation_uncertainty = "GLOBAL_SIGN_UNRESOLVED"
@@ -704,7 +824,9 @@ class GPUPointCloud:
                     if len(adjacent):
                         agreement = oriented[adjacent] @ oriented[index]
                         confidence[index] = float(np.clip(agreement, 0.0, 1.0).mean())
-            self.normal_orientation_confidence = torch.as_tensor(confidence, device=self.device)
+            self.normal_orientation_confidence = torch.as_tensor(
+                confidence, device=self.device
+            )
         return self.normals, curvatures
 
     def voxel_downsample(self, voxel_size: float) -> "GPUPointCloud":
@@ -724,15 +846,27 @@ class GPUPointCloud:
             return self
         scaled = torch.floor(self.points / voxel_size).to(torch.int64)
         # Unique integer coordinates
-        unique_coords, inverse_indices = torch.unique(scaled, dim=0, return_inverse=True)
+        unique_coords, inverse_indices = torch.unique(
+            scaled, dim=0, return_inverse=True
+        )
         # Fast centroid computation per voxel
-        voxel_counts = torch.bincount(inverse_indices, minlength=len(unique_coords)).clamp(min=1).unsqueeze(1)
-        downsampled = torch.zeros((len(unique_coords), 3), dtype=torch.float32, device=self.device)
-        downsampled.scatter_add_(0, inverse_indices.unsqueeze(1).expand(-1, 3), self.points)
+        voxel_counts = (
+            torch.bincount(inverse_indices, minlength=len(unique_coords))
+            .clamp(min=1)
+            .unsqueeze(1)
+        )
+        downsampled = torch.zeros(
+            (len(unique_coords), 3), dtype=torch.float32, device=self.device
+        )
+        downsampled.scatter_add_(
+            0, inverse_indices.unsqueeze(1).expand(-1, 3), self.points
+        )
         downsampled = downsampled / voxel_counts
 
         res = GPUPointCloud(
-            downsampled, device=self.device, world_origin=self.world_origin,
+            downsampled,
+            device=self.device,
+            world_origin=self.world_origin,
             local_coordinates=True,
         )
         return res
@@ -774,15 +908,23 @@ class GPUPointCloud:
         out_points = []
         if len(fine_cloud) > 0:
             pc_fine = GPUPointCloud(
-                fine_cloud, device=self.device, world_origin=self.world_origin, local_coordinates=True
+                fine_cloud,
+                device=self.device,
+                world_origin=self.world_origin,
+                local_coordinates=True,
             )
             out_points.append(pc_fine.voxel_downsample(base_voxel_size).points)
 
         if len(coarse_cloud) > 0:
             pc_coarse = GPUPointCloud(
-                coarse_cloud, device=self.device, world_origin=self.world_origin, local_coordinates=True
+                coarse_cloud,
+                device=self.device,
+                world_origin=self.world_origin,
+                local_coordinates=True,
             )
-            out_points.append(pc_coarse.voxel_downsample(base_voxel_size * coarse_factor).points)
+            out_points.append(
+                pc_coarse.voxel_downsample(base_voxel_size * coarse_factor).points
+            )
 
         if out_points:
             combined = torch.cat(out_points, dim=0)

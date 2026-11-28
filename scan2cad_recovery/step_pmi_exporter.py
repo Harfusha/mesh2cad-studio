@@ -3,6 +3,7 @@
 Enriches raw geometric STEP models with semantic GD&T tolerances (ISO 286,
 ISO 1101, ASME Y14.5), thread specifications, and surface roughness.
 """
+
 from __future__ import annotations
 
 import re
@@ -41,7 +42,9 @@ def export_step_with_pmi(
 
     # Validate that base file is a genuine STEP file with header and data sections
     if "ISO-10303-21;" not in text or "DATA;" not in text or "ENDSEC;" not in text:
-        raise ValueError("INVALID_STEP_FILE: File lacks ISO-10303-21 header or DATA section")
+        raise ValueError(
+            "INVALID_STEP_FILE: File lacks ISO-10303-21 header or DATA section"
+        )
 
     # Find existing entity IDs (#123) in file to verify geometry and avoid collisions
     existing_ids = [int(m.group(1)) for m in re.finditer(r"#(\d+)\s*=", text)]
@@ -83,7 +86,11 @@ def export_step_with_pmi(
             fit = ann.get("tolerance_class", "")
             lower = ann.get("lower_mm", 0.0)
             upper = ann.get("upper_mm", 0.0)
-            desc = f"FIT:{fit} [{lower:+.4f}/{upper:+.4f}]" if fit else f"[{lower:+.4f}/{upper:+.4f}]"
+            desc = (
+                f"FIT:{fit} [{lower:+.4f}/{upper:+.4f}]"
+                if fit
+                else f"[{lower:+.4f}/{upper:+.4f}]"
+            )
 
             id_val = next_id
             next_id += 1
@@ -179,7 +186,11 @@ def suggest_pmi_from_geometry(
     for k, v in parameters.items():
         if isinstance(v, (int, float)):
             clean_params[k] = float(v)
-        elif isinstance(v, dict) and "value" in v and isinstance(v["value"], (int, float)):
+        elif (
+            isinstance(v, dict)
+            and "value" in v
+            and isinstance(v["value"], (int, float))
+        ):
             clean_params[k] = float(v["value"])
 
     # 1. Try local LLM
@@ -207,86 +218,108 @@ def suggest_pmi_from_geometry(
 
     if family in ("CYLINDRICAL_SHAFT", "STEPPED_ROTARY_SHAFT"):
         d = clean_params.get("diameter", clean_params.get("outer_diameter", 20.0))
-        annotations.append({
-            "type": "DIMENSIONAL_TOLERANCE",
-            "feature": "SHAFT_OUTER_DIAMETER",
-            "nominal": d,
-            "tolerance_class": "h7",
-            "lower_mm": -0.021 if d <= 30 else -0.025,
-            "upper_mm": 0.0,
-        })
-        annotations.append({
-            "type": "GEOMETRIC_TOLERANCE",
-            "feature": "SHAFT_CYLINDER",
-            "characteristic": "CYLINDRICITY",
-            "tolerance_value_mm": 0.015,
-            "datum": "DATUM_A",
-        })
-        annotations.append({
-            "type": "SURFACE_FINISH",
-            "feature": "JOURNAL_SURFACE",
-            "roughness_ra_um": 0.8,
-        })
+        annotations.append(
+            {
+                "type": "DIMENSIONAL_TOLERANCE",
+                "feature": "SHAFT_OUTER_DIAMETER",
+                "nominal": d,
+                "tolerance_class": "h7",
+                "lower_mm": -0.021 if d <= 30 else -0.025,
+                "upper_mm": 0.0,
+            }
+        )
+        annotations.append(
+            {
+                "type": "GEOMETRIC_TOLERANCE",
+                "feature": "SHAFT_CYLINDER",
+                "characteristic": "CYLINDRICITY",
+                "tolerance_value_mm": 0.015,
+                "datum": "DATUM_A",
+            }
+        )
+        annotations.append(
+            {
+                "type": "SURFACE_FINISH",
+                "feature": "JOURNAL_SURFACE",
+                "roughness_ra_um": 0.8,
+            }
+        )
 
     elif family in ("HOLLOW_CYLINDER", "COAXIAL_THROUGH_BORE_SLEEVE"):
         d_out = clean_params.get("outer_diameter", 30.0)
         d_in = clean_params.get("inner_diameter", 15.0)
-        annotations.append({
-            "type": "DIMENSIONAL_TOLERANCE",
-            "feature": "OUTER_CYLINDER",
-            "nominal": d_out,
-            "tolerance_class": "h7",
-            "lower_mm": -0.021,
-            "upper_mm": 0.0,
-        })
-        annotations.append({
-            "type": "DIMENSIONAL_TOLERANCE",
-            "feature": "INNER_BORE",
-            "nominal": d_in,
-            "tolerance_class": "H7",
-            "lower_mm": 0.0,
-            "upper_mm": 0.018,
-        })
-        annotations.append({
-            "type": "GEOMETRIC_TOLERANCE",
-            "feature": "INNER_BORE",
-            "characteristic": "CONCENTRICITY",
-            "tolerance_value_mm": 0.020,
-            "datum": "DATUM_A",
-        })
-        annotations.append({
-            "type": "SURFACE_FINISH",
-            "feature": "BORE_SURFACE",
-            "roughness_ra_um": 1.6,
-        })
+        annotations.append(
+            {
+                "type": "DIMENSIONAL_TOLERANCE",
+                "feature": "OUTER_CYLINDER",
+                "nominal": d_out,
+                "tolerance_class": "h7",
+                "lower_mm": -0.021,
+                "upper_mm": 0.0,
+            }
+        )
+        annotations.append(
+            {
+                "type": "DIMENSIONAL_TOLERANCE",
+                "feature": "INNER_BORE",
+                "nominal": d_in,
+                "tolerance_class": "H7",
+                "lower_mm": 0.0,
+                "upper_mm": 0.018,
+            }
+        )
+        annotations.append(
+            {
+                "type": "GEOMETRIC_TOLERANCE",
+                "feature": "INNER_BORE",
+                "characteristic": "CONCENTRICITY",
+                "tolerance_value_mm": 0.020,
+                "datum": "DATUM_A",
+            }
+        )
+        annotations.append(
+            {
+                "type": "SURFACE_FINISH",
+                "feature": "BORE_SURFACE",
+                "roughness_ra_um": 1.6,
+            }
+        )
 
     elif family in ("CIRCULAR_FLANGE", "CIRCULAR_FLANGE_BOLT_CIRCLE"):
-        annotations.append({
-            "type": "GEOMETRIC_TOLERANCE",
-            "feature": "FLANGE_MATING_FACE",
-            "characteristic": "FLATNESS",
-            "tolerance_value_mm": 0.030,
-            "datum": "DATUM_A",
-        })
-        annotations.append({
-            "type": "SURFACE_FINISH",
-            "feature": "SEALING_FACE",
-            "roughness_ra_um": 3.2,
-        })
+        annotations.append(
+            {
+                "type": "GEOMETRIC_TOLERANCE",
+                "feature": "FLANGE_MATING_FACE",
+                "characteristic": "FLATNESS",
+                "tolerance_value_mm": 0.030,
+                "datum": "DATUM_A",
+            }
+        )
+        annotations.append(
+            {
+                "type": "SURFACE_FINISH",
+                "feature": "SEALING_FACE",
+                "roughness_ra_um": 3.2,
+            }
+        )
 
     else:
         # Generic block / prism fallback
-        annotations.append({
-            "type": "GEOMETRIC_TOLERANCE",
-            "feature": "BASE_PLANE",
-            "characteristic": "FLATNESS",
-            "tolerance_value_mm": 0.050,
-            "datum": "DATUM_A",
-        })
-        annotations.append({
-            "type": "SURFACE_FINISH",
-            "feature": "MACHINED_SURFACES",
-            "roughness_ra_um": 3.2,
-        })
+        annotations.append(
+            {
+                "type": "GEOMETRIC_TOLERANCE",
+                "feature": "BASE_PLANE",
+                "characteristic": "FLATNESS",
+                "tolerance_value_mm": 0.050,
+                "datum": "DATUM_A",
+            }
+        )
+        annotations.append(
+            {
+                "type": "SURFACE_FINISH",
+                "feature": "MACHINED_SURFACES",
+                "roughness_ra_um": 3.2,
+            }
+        )
 
     return annotations

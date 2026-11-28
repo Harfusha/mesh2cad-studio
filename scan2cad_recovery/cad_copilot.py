@@ -1,4 +1,5 @@
 """Interactive Local AI CAD Co-Pilot & Conversational Tuning Engine."""
+
 from __future__ import annotations
 import os
 import json
@@ -54,7 +55,18 @@ class CadCopilot:
                     "Pro tento model nejsou dostupné kalibrované metrologické údaje. "
                     "Bez kalibrovaného měření nelze uvést RMS odchylku ani třídu přesnosti."
                 )
-            if any(word in low for word in ("metrolog", "odchylk", "přesnost", "presnost", "chyb", "grade", "kvalit")):
+            if any(
+                word in low
+                for word in (
+                    "metrolog",
+                    "odchylk",
+                    "přesnost",
+                    "presnost",
+                    "chyb",
+                    "grade",
+                    "kvalit",
+                )
+            ):
                 return {
                     "action": "CONSULTATION",
                     "reply": detail,
@@ -64,8 +76,13 @@ class CadCopilot:
             metrology_summary = f"RMS odchylka = {rms_dev} mm, třída = {grade}"
 
         # Fast deterministic check for ISO feature standardization request (when not setting a specific thread)
-        if any(w in low for w in ("standardiz", "zarovnej", "zaokrouhli", "podle norem")) and not any(m in low for m in ("m2", "m3", "m4", "m5", "m6", "m8", "m10", "m12", "m16")):
+        if any(
+            w in low for w in ("standardiz", "zarovnej", "zaokrouhli", "podle norem")
+        ) and not any(
+            m in low for m in ("m2", "m3", "m4", "m5", "m6", "m8", "m10", "m12", "m16")
+        ):
             from .feature_standardizer import standardize_cad_parameters
+
             std_res = standardize_cad_parameters(family, clean_params)
             if std_res["applied_rules_count"] > 0:
                 explanation_lines = [
@@ -113,7 +130,10 @@ class CadCopilot:
         # 2. Query Local LLM via ModelRegistry
         llm_response = ""
         try:
-            if "PYTEST_CURRENT_TEST" not in os.environ or os.getenv("SCAN2CAD_ALLOW_LIVE_LLM_IN_TEST") == "1":
+            if (
+                "PYTEST_CURRENT_TEST" not in os.environ
+                or os.getenv("SCAN2CAD_ALLOW_LIVE_LLM_IN_TEST") == "1"
+            ):
                 reg = ModelRegistry()
                 verified = reg.get_verified_model()
                 if verified and verified.runtime in ("ollama", "llama-server"):
@@ -128,7 +148,9 @@ class CadCopilot:
 
         # 3. Check if LLM returned a structured parameter update JSON
         if llm_response and "UPDATE_PARAMETERS" in llm_response:
-            json_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", llm_response, re.DOTALL)
+            json_match = re.search(
+                r"```(?:json)?\s*(\{.*?\})\s*```", llm_response, re.DOTALL
+            )
             if json_match:
                 try:
                     parsed = json.loads(json_match.group(1))
@@ -138,17 +160,33 @@ class CadCopilot:
                         and isinstance(llm_parameters, dict)
                         and set(llm_parameters) == set(clean_params)
                     ):
-                        reply_text = re.sub(r"```(?:json)?\s*\{.*?\}\s*```", "", llm_response, flags=re.DOTALL).strip()
+                        reply_text = re.sub(
+                            r"```(?:json)?\s*\{.*?\}\s*```",
+                            "",
+                            llm_response,
+                            flags=re.DOTALL,
+                        ).strip()
                         return {
                             "action": "UPDATE_PARAMETERS",
-                            "reply": reply_text or parsed.get("explanation", "Parametry modelu byly upraveny podle zadání."),
+                            "reply": reply_text
+                            or parsed.get(
+                                "explanation",
+                                "Parametry modelu byly upraveny podle zadání.",
+                            ),
                             "parameters": llm_parameters,
                         }
                 except Exception:
                     pass
 
         # 4. If LLM gave a pure consultation response, return it
-        if llm_response and len(llm_response.strip()) > 30 and not any(w in low for w in ("zvětši", "zmenši", "uprav", "předělej", "nastav", "změň")):
+        if (
+            llm_response
+            and len(llm_response.strip()) > 30
+            and not any(
+                w in low
+                for w in ("zvětši", "zmenši", "uprav", "předělej", "nastav", "změň")
+            )
+        ):
             return {
                 "action": "CONSULTATION",
                 "reply": llm_response.strip(),
@@ -156,7 +194,9 @@ class CadCopilot:
             }
 
         # 5. Deterministic High-Quality Engineering Heuristic Fallback
-        return cls._deterministic_tuning_fallback(msg, low, family, clean_params, rms_dev, grade)
+        return cls._deterministic_tuning_fallback(
+            msg, low, family, clean_params, rms_dev, grade
+        )
 
     @classmethod
     def _deterministic_tuning_fallback(
@@ -170,7 +210,18 @@ class CadCopilot:
     ) -> Dict[str, Any]:
         """Accurate rule-based CAD tuning & engineering consultation engine."""
         # 1. Metrology consultation
-        if any(w in low for w in ("metrolog", "odchylk", "přesnost", "presnost", "chyb", "grade", "kvalit")):
+        if any(
+            w in low
+            for w in (
+                "metrolog",
+                "odchylk",
+                "přesnost",
+                "presnost",
+                "chyb",
+                "grade",
+                "kvalit",
+            )
+        ):
             if rms_dev is None or grade is None:
                 return {
                     "action": "CONSULTATION",
@@ -193,7 +244,9 @@ class CadCopilot:
             }
 
         # 2. CNC manufacturability consultation
-        if any(w in low for w in ("vyrobitelnost", "cnc", "fréz", "frez", "obráb", "obrab")):
+        if any(
+            w in low for w in ("vyrobitelnost", "cnc", "fréz", "frez", "obráb", "obrab")
+        ):
             min_dim = min(params.values()) if params else 5.0
             return {
                 "action": "CONSULTATION",
@@ -220,17 +273,37 @@ class CadCopilot:
                 }
 
         # 4. Parametric adjustments: Holes / diameters
-        if any(w in low for w in ("díry", "diry", "otvor", "hole", "průměr", "prumer", "m6", "m5", "m4", "m8", "m3")):
+        if any(
+            w in low
+            for w in (
+                "díry",
+                "diry",
+                "otvor",
+                "hole",
+                "průměr",
+                "prumer",
+                "m6",
+                "m5",
+                "m4",
+                "m8",
+                "m3",
+            )
+        ):
             new_params = dict(params)
             nums = [float(x) for x in re.findall(r"\b\d+(?:\.\d+)?\b", msg)]
 
             # Check explicit thread callout
             target_d = None
-            if "m3" in low: target_d = 3.2
-            elif "m4" in low: target_d = 4.3
-            elif "m5" in low: target_d = 5.3
-            elif "m6" in low: target_d = 6.4
-            elif "m8" in low: target_d = 8.4
+            if "m3" in low:
+                target_d = 3.2
+            elif "m4" in low:
+                target_d = 4.3
+            elif "m5" in low:
+                target_d = 5.3
+            elif "m6" in low:
+                target_d = 6.4
+            elif "m8" in low:
+                target_d = 8.4
             elif nums:
                 target_d = nums[0]
 
@@ -251,7 +324,10 @@ class CadCopilot:
                     }
 
         # 4. Parametric adjustments: Thickness / height
-        if any(w in low for w in ("tloušťk", "tloustk", "výšk", "vysk", "thickness", "height")):
+        if any(
+            w in low
+            for w in ("tloušťk", "tloustk", "výšk", "vysk", "thickness", "height")
+        ):
             new_params = dict(params)
             nums = [float(x) for x in re.findall(r"\b\d+(?:\.\d+)?\b", msg)]
             delta = nums[0] if nums else 2.0
@@ -289,7 +365,11 @@ class CadCopilot:
                 target_key = "width" if "width" in new_params else "arm_length_z"
 
             if target_key in new_params:
-                new_val = (new_params[target_key] + val) if any(w in low for w in ("o ", "přidej", "zvětši")) else val
+                new_val = (
+                    (new_params[target_key] + val)
+                    if any(w in low for w in ("o ", "přidej", "zvětši"))
+                    else val
+                )
                 new_params[target_key] = round(max(2.0, new_val), 2)
                 return {
                     "action": "UPDATE_PARAMETERS",
@@ -302,7 +382,7 @@ class CadCopilot:
             "action": "CONSULTATION",
             "reply": (
                 f"💡 **AI CAD Asistent:** Rozumím vašemu dotazu k dílu `{family}`. "
-                f"Aktuální rozměry jsou: {', '.join(f'{k}={v}mm' for k,v in params.items())}. "
+                f"Aktuální rozměry jsou: {', '.join(f'{k}={v}mm' for k, v in params.items())}. "
                 f"Můžete mi napsat například: *'zvětši díry na 6 mm'*, *'přidej 5 mm na délce'*, nebo se zeptat na metrologii či CNC vyrobitelnost."
             ),
             "parameters": None,

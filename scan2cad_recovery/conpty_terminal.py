@@ -3,21 +3,41 @@
 Provides interactive pseudo-console sessions for OpenCode CLI and shell tooling,
 streamed via WebSocket to the offline WebGL2 Studio interface.
 """
+
 from __future__ import annotations
 import asyncio, os, subprocess, sys, threading, time
 from pathlib import Path
 from typing import Callable, Any
 
-_ALLOWED_ENV_KEYS = frozenset({
-    "appdata", "home", "homedrive", "homepath", "localappdata", "path",
-    "pathext", "psmodulepath", "systemroot", "temp", "tmp", "userprofile", "windir",
-})
+_ALLOWED_ENV_KEYS = frozenset(
+    {
+        "appdata",
+        "home",
+        "homedrive",
+        "homepath",
+        "localappdata",
+        "path",
+        "pathext",
+        "psmodulepath",
+        "systemroot",
+        "temp",
+        "tmp",
+        "userprofile",
+        "windir",
+    }
+)
 
 
 class ConPTYSession:
     """Manages an interactive Windows shell / ConPTY session for OpenCode integration."""
 
-    def __init__(self, cols: int = 120, rows: int = 30, cwd: Path | str | None = None, env: dict[str, str] | None = None):
+    def __init__(
+        self,
+        cols: int = 120,
+        rows: int = 30,
+        cwd: Path | str | None = None,
+        env: dict[str, str] | None = None,
+    ):
         self._validate_size(cols, rows)
         self.cols = cols
         self.rows = rows
@@ -32,12 +52,20 @@ class ConPTYSession:
     @staticmethod
     def _validate_size(cols: int, rows: int) -> None:
         if (
-            isinstance(cols, bool) or not isinstance(cols, int) or not 1 <= cols <= 500
-            or isinstance(rows, bool) or not isinstance(rows, int) or not 1 <= rows <= 200
+            isinstance(cols, bool)
+            or not isinstance(cols, int)
+            or not 1 <= cols <= 500
+            or isinstance(rows, bool)
+            or not isinstance(rows, int)
+            or not 1 <= rows <= 200
         ):
             raise ValueError("INVALID_TERMINAL_SIZE")
 
-    def start(self, output_callback: Callable[[bytes], Any] | None = None, loop: asyncio.AbstractEventLoop | None = None) -> bool:
+    def start(
+        self,
+        output_callback: Callable[[bytes], Any] | None = None,
+        loop: asyncio.AbstractEventLoop | None = None,
+    ) -> bool:
         if self._running:
             return True
 
@@ -51,11 +79,13 @@ class ConPTYSession:
             for key, value in os.environ.items()
             if key.lower() in _ALLOWED_ENV_KEYS
         }
-        env_by_name.update({
-            key.lower(): (key, value)
-            for key, value in self.custom_env.items()
-            if key.lower() in _ALLOWED_ENV_KEYS
-        })
+        env_by_name.update(
+            {
+                key.lower(): (key, value)
+                for key, value in self.custom_env.items()
+                if key.lower() in _ALLOWED_ENV_KEYS
+            }
+        )
         env = {key: value for key, value in env_by_name.values()}
         env["TERM"] = "xterm-256color"
         env["PYTHONIOENCODING"] = "utf-8"
@@ -78,7 +108,9 @@ class ConPTYSession:
             )
             self.write(init_commands)
 
-            self._reader_thread = threading.Thread(target=self._read_loop, args=(loop,), daemon=True)
+            self._reader_thread = threading.Thread(
+                target=self._read_loop, args=(loop,), daemon=True
+            )
             self._reader_thread.start()
             return True
         except Exception:
@@ -98,8 +130,13 @@ class ConPTYSession:
                 backend=Backend.ConPTY,
             )
         return subprocess.Popen(
-            shell_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, cwd=self.cwd, env=env, bufsize=0,
+            shell_cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            cwd=self.cwd,
+            env=env,
+            bufsize=0,
         )
 
     def _cleanup_process(self) -> None:
@@ -141,7 +178,11 @@ class ConPTYSession:
                         chunk = chunk.encode("utf-8")
                 else:
                     stdout = self.process.stdout
-                    chunk = stdout.read1(2048) if hasattr(stdout, "read1") else stdout.read(2048)
+                    chunk = (
+                        stdout.read1(2048)
+                        if hasattr(stdout, "read1")
+                        else stdout.read(2048)
+                    )
                 if not chunk:
                     break
                 if self._output_callback:
@@ -183,7 +224,11 @@ class ConPTYSession:
     def is_alive(self) -> bool:
         if not self._running or self.process is None:
             return False
-        return self.process.isalive() if hasattr(self.process, "isalive") else self.process.poll() is None
+        return (
+            self.process.isalive()
+            if hasattr(self.process, "isalive")
+            else self.process.poll() is None
+        )
 
     def close(self):
         self._running = False

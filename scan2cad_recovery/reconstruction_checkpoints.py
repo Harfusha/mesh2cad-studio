@@ -1,4 +1,5 @@
 """Atomic, input-bound checkpoints for resumable scan reconstruction."""
+
 from __future__ import annotations
 
 from io import BytesIO
@@ -31,7 +32,9 @@ _KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}\Z")
 
 def _canonical_json(value: object) -> bytes:
     try:
-        return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        return json.dumps(
+            value, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
     except (TypeError, ValueError) as exc:
         raise ValueError("CHECKPOINT_STATE_INVALID") from exc
 
@@ -87,8 +90,12 @@ class ReconstructionCheckpointStore:
             "payload_sha256": hashlib.sha256(payload_bytes).hexdigest(),
         }
         header_bytes = _canonical_json(header)
-        document = _MAGIC + struct.pack(">I", len(header_bytes)) + header_bytes + payload_bytes
-        fd, temp_name = tempfile.mkstemp(prefix=f".{stage}-", suffix=".tmp", dir=self.directory)
+        document = (
+            _MAGIC + struct.pack(">I", len(header_bytes)) + header_bytes + payload_bytes
+        )
+        fd, temp_name = tempfile.mkstemp(
+            prefix=f".{stage}-", suffix=".tmp", dir=self.directory
+        )
         try:
             with os.fdopen(fd, "wb") as stream:
                 stream.write(document)
@@ -112,12 +119,14 @@ class ReconstructionCheckpointStore:
             document = path.read_bytes()
             if not document.startswith(_MAGIC) or len(document) < len(_MAGIC) + 4:
                 raise ValueError
-            header_size = struct.unpack(">I", document[len(_MAGIC):len(_MAGIC) + 4])[0]
+            header_size = struct.unpack(">I", document[len(_MAGIC) : len(_MAGIC) + 4])[
+                0
+            ]
             if header_size == 0 or header_size > 1_000_000:
                 raise ValueError
             start = len(_MAGIC) + 4
-            header = json.loads(document[start:start + header_size])
-            payload = document[start + header_size:]
+            header = json.loads(document[start : start + header_size])
+            payload = document[start + header_size :]
             if header.get("payload_sha256") != hashlib.sha256(payload).hexdigest():
                 raise ValueError
             if header.get("stage") != stage or any(
@@ -159,7 +168,7 @@ class ReconstructionCheckpointStore:
                 chain[stage] = loaded
             return chain
         chain = {}
-        for stage in _STAGE_ORDER[:_STAGE_ORDER.index(latest_stage) + 1]:
+        for stage in _STAGE_ORDER[: _STAGE_ORDER.index(latest_stage) + 1]:
             loaded = self.load(stage)
             if loaded is None:
                 raise ValueError("CHECKPOINT_CHAIN_INCOMPLETE")

@@ -95,6 +95,21 @@ pub struct SymmetryEvalResult {
 type VoxelKey = (i64, i64, i64);
 type VoxelAccum = (f64, f64, f64, usize);
 
+fn unique_voxel_first_indices(coords: &[c_int]) -> Option<Vec<c_int>> {
+    if !coords.len().is_multiple_of(3) {
+        return None;
+    }
+    let mut first_by_voxel = HashMap::with_capacity(coords.len() / 3);
+    for (index, xyz) in coords.chunks_exact(3).enumerate() {
+        first_by_voxel
+            .entry((xyz[0], xyz[1], xyz[2]))
+            .or_insert(index as c_int);
+    }
+    let mut voxels: Vec<_> = first_by_voxel.into_iter().collect();
+    voxels.sort_unstable_by_key(|(key, _)| *key);
+    Some(voxels.into_iter().map(|(_, index)| index).collect())
+}
+
 /// Computes axis-aligned bounding box and extents for points [N * 3].
 pub fn compute_bounding_box(coords: &[f64]) -> Option<BoundingBoxResult> {
     if coords.len() < 3 || !coords.len().is_multiple_of(3) {
@@ -929,6 +944,40 @@ pub unsafe extern "C" fn s2c_rust_voxel_downsample(
 }
 
 /// # Safety
+/// Caller must provide `count * 3` readable coordinates and writable output buffers.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_voxel_first_indices(
+    coords: *const c_int,
+    count: c_int,
+    out_buffer: *mut c_int,
+    out_capacity: c_int,
+    out_count: *mut c_int,
+) -> c_int {
+    if coords.is_null()
+        || out_buffer.is_null()
+        || out_count.is_null()
+        || count < 0
+        || out_capacity < 0
+    {
+        return -1;
+    }
+    let coords = unsafe { std::slice::from_raw_parts(coords, count as usize * 3) };
+    let Some(indices) = unique_voxel_first_indices(coords) else {
+        return -1;
+    };
+    unsafe {
+        *out_count = indices.len() as c_int;
+    }
+    if indices.len() > out_capacity as usize {
+        return -2;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(indices.as_ptr(), out_buffer, indices.len());
+    }
+    0
+}
+
+/// # Safety
 /// Caller must ensure `coords` points to `count` valid `f64` floats and
 /// `out_result` points to writable `PlaneRansacResult`.
 #[no_mangle]
@@ -1147,6 +1196,12 @@ mod tests {
         assert_eq!(voxel_downsample(&pts, 1.0), expected);
         assert_eq!(voxel_downsample(&pts, 1.0), expected);
         assert_eq!(s2c_rust_voxel_version(), 2);
+    }
+
+    #[test]
+    fn voxel_first_indices_keep_first_duplicate_and_lexicographic_order() {
+        let coords = vec![1, 0, 0, -1, 0, 0, 1, 0, 0, 0, -2, 1, 0, -2, 1];
+        assert_eq!(unique_voxel_first_indices(&coords), Some(vec![1, 3, 0]));
     }
 
     #[test]

@@ -4,6 +4,7 @@ Prevents OOM when llama.cpp and CAD workloads execute simultaneously.
 Provides graceful CPU-only execution for machines without NVIDIA GPU,
 and modular hooks for DirectML/ROCm/Metal backends.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -22,12 +23,17 @@ _LOCK = threading.Lock()
 _ACTIVE_RESERVATIONS_MB = 0
 _logger = logging.getLogger(__name__)
 _TASK_BACKEND: contextvars.ContextVar[DeviceBackend | None] = contextvars.ContextVar(
-    "scan2cad_task_backend", default=None,
+    "scan2cad_task_backend",
+    default=None,
 )
 
 
 def _reservation_database() -> Path:
-    root = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_STATE_HOME")
+    root = (
+        os.environ.get("LOCALAPPDATA")
+        if os.name == "nt"
+        else os.environ.get("XDG_STATE_HOME")
+    )
     if not root and os.name != "nt":
         root = str(Path.home() / ".local" / "state")
     if not root:
@@ -47,7 +53,10 @@ def _process_is_alive(pid: int) -> bool:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.OpenProcess.argtypes = (ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong)
         kernel32.OpenProcess.restype = ctypes.c_void_p
-        kernel32.GetExitCodeProcess.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong))
+        kernel32.GetExitCodeProcess.argtypes = (
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_ulong),
+        )
         kernel32.GetExitCodeProcess.restype = ctypes.c_int
         kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
         kernel32.CloseHandle.restype = ctypes.c_int
@@ -71,7 +80,9 @@ def _process_is_alive(pid: int) -> bool:
         return True
 
 
-MAX_SHARED_VRAM_POOL_MB: int = 16384  # 16 GB ceiling for coexisting CAD + Ollama workloads (§32.3, S2C-126)
+MAX_SHARED_VRAM_POOL_MB: int = (
+    16384  # 16 GB ceiling for coexisting CAD + Ollama workloads (§32.3, S2C-126)
+)
 
 
 def _shared_gpu_reservation(
@@ -92,16 +103,29 @@ def _shared_gpu_reservation(
             "CREATE TABLE IF NOT EXISTS reservations ("
             "lease_id TEXT PRIMARY KEY, pid INTEGER NOT NULL, reservation_mb INTEGER NOT NULL, client TEXT DEFAULT 'scan2cad')"
         )
-        cols = [col[1] for col in connection.execute("PRAGMA table_info(reservations)").fetchall()]
+        cols = [
+            col[1]
+            for col in connection.execute("PRAGMA table_info(reservations)").fetchall()
+        ]
         if "client" not in cols:
-            connection.execute("ALTER TABLE reservations ADD COLUMN client TEXT DEFAULT 'scan2cad'")
+            connection.execute(
+                "ALTER TABLE reservations ADD COLUMN client TEXT DEFAULT 'scan2cad'"
+            )
 
-        rows = connection.execute("SELECT lease_id, pid, reservation_mb, client FROM reservations").fetchall()
+        rows = connection.execute(
+            "SELECT lease_id, pid, reservation_mb, client FROM reservations"
+        ).fetchall()
         stale = [lease_id for lease_id, pid, _, _ in rows if not _process_is_alive(pid)]
         if stale:
-            connection.executemany("DELETE FROM reservations WHERE lease_id=?", ((item,) for item in stale))
-        used_mb = sum(amount for lease_id, pid, amount, _ in rows if lease_id not in stale)
-        if (available_mb - used_mb < required_mb) or (used_mb + required_mb > max_pool_mb):
+            connection.executemany(
+                "DELETE FROM reservations WHERE lease_id=?", ((item,) for item in stale)
+            )
+        used_mb = sum(
+            amount for lease_id, pid, amount, _ in rows if lease_id not in stale
+        )
+        if (available_mb - used_mb < required_mb) or (
+            used_mb + required_mb > max_pool_mb
+        ):
             connection.commit()
             return None
         lease_id = uuid.uuid4().hex
@@ -113,7 +137,9 @@ def _shared_gpu_reservation(
         return lease_id
 
 
-def get_shared_vram_status(max_pool_mb: int = MAX_SHARED_VRAM_POOL_MB) -> dict[str, Any]:
+def get_shared_vram_status(
+    max_pool_mb: int = MAX_SHARED_VRAM_POOL_MB,
+) -> dict[str, Any]:
     """Query active multi-process VRAM reservations across Scan2CAD and Ollama."""
     path = _reservation_database()
     with sqlite3.connect(path, timeout=10) as connection:
@@ -122,12 +148,21 @@ def get_shared_vram_status(max_pool_mb: int = MAX_SHARED_VRAM_POOL_MB) -> dict[s
             "CREATE TABLE IF NOT EXISTS reservations ("
             "lease_id TEXT PRIMARY KEY, pid INTEGER NOT NULL, reservation_mb INTEGER NOT NULL, client TEXT DEFAULT 'scan2cad')"
         )
-        cols = [col[1] for col in connection.execute("PRAGMA table_info(reservations)").fetchall()]
+        cols = [
+            col[1]
+            for col in connection.execute("PRAGMA table_info(reservations)").fetchall()
+        ]
         if "client" not in cols:
-            connection.execute("ALTER TABLE reservations ADD COLUMN client TEXT DEFAULT 'scan2cad'")
-        rows = connection.execute("SELECT lease_id, pid, reservation_mb, client FROM reservations").fetchall()
+            connection.execute(
+                "ALTER TABLE reservations ADD COLUMN client TEXT DEFAULT 'scan2cad'"
+            )
+        rows = connection.execute(
+            "SELECT lease_id, pid, reservation_mb, client FROM reservations"
+        ).fetchall()
         stale = [lease_id for lease_id, pid, _, _ in rows if not _process_is_alive(pid)]
-        active = [(lid, pid, amt, cli) for lid, pid, amt, cli in rows if lid not in stale]
+        active = [
+            (lid, pid, amt, cli) for lid, pid, amt, cli in rows if lid not in stale
+        ]
         used_mb = sum(amt for _, _, amt, _ in active)
         clients: dict[str, int] = {}
         for _, _, amt, cli in active:
@@ -175,6 +210,7 @@ class GPUScheduler:
             return False
         try:
             import torch
+
             return bool(torch.cuda.is_available())
         except ImportError:
             return False
@@ -185,9 +221,14 @@ class GPUScheduler:
         backends: list[DeviceBackend] = ["cpu"]
         try:
             import torch
+
             if torch.cuda.is_available() and not cls.is_cpu_forced():
                 backends.append("cuda")
-            if hasattr(torch, "backends") and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            if (
+                hasattr(torch, "backends")
+                and hasattr(torch.backends, "mps")
+                and torch.backends.mps.is_available()
+            ):
                 backends.append("metal")
         except ImportError:
             pass
@@ -207,7 +248,9 @@ class GPUScheduler:
 
     @staticmethod
     def validate_reservation_mb(required_vram_mb: int) -> None:
-        if type(required_vram_mb) is not int or not (1 <= required_vram_mb <= 1_048_576):
+        if type(required_vram_mb) is not int or not (
+            1 <= required_vram_mb <= 1_048_576
+        ):
             raise ValueError("INVALID_VRAM_RESERVATION")
 
     @classmethod
@@ -226,9 +269,12 @@ class GPUScheduler:
 
         try:
             from .model_manager import VramBudget
+
             budget = VramBudget.query_hardware()
             with _LOCK:
-                available_headroom = budget.usable_budget_mb - (budget.current_used_mb + _ACTIVE_RESERVATIONS_MB)
+                available_headroom = budget.usable_budget_mb - (
+                    budget.current_used_mb + _ACTIVE_RESERVATIONS_MB
+                )
             if available_headroom < required_vram_mb:
                 return (
                     True,
@@ -261,15 +307,21 @@ class GPUScheduler:
         if cls.is_gpu_available():
             try:
                 from .model_manager import VramBudget
+
                 budget = VramBudget.query_hardware()
-                available = max(0, int(budget.usable_budget_mb) - int(budget.current_used_mb))
+                available = max(
+                    0, int(budget.usable_budget_mb) - int(budget.current_used_mb)
+                )
             except Exception as exc:
                 _logger.warning("GPU admission probe failed; using CPU: %s", exc)
         with _LOCK:
             if not cls.is_cpu_forced() and available is not None:
                 try:
                     lease_id = _shared_gpu_reservation(
-                        required_vram_mb, available, client=client, max_pool_mb=max_pool_mb,
+                        required_vram_mb,
+                        available,
+                        client=client,
+                        max_pool_mb=max_pool_mb,
                     )
                 except (OSError, sqlite3.Error) as exc:
                     lease_id = None
@@ -295,7 +347,9 @@ class GPUScheduler:
                         try:
                             _release_shared_gpu_reservation(lease_id)
                         except (OSError, sqlite3.Error) as exc:
-                            _logger.error("GPU shared reservation release failed: %s", exc)
+                            _logger.error(
+                                "GPU shared reservation release failed: %s", exc
+                            )
 
     @classmethod
     @contextlib.contextmanager
@@ -316,10 +370,15 @@ class GPUScheduler:
         if cls.is_gpu_available():
             try:
                 from .model_manager import VramBudget
+
                 budget = VramBudget.query_hardware()
-                available = max(0, int(budget.usable_budget_mb) - int(budget.current_used_mb))
+                available = max(
+                    0, int(budget.usable_budget_mb) - int(budget.current_used_mb)
+                )
             except Exception as exc:
-                _logger.warning("GPU admission probe failed for Ollama; using CPU: %s", exc)
+                _logger.warning(
+                    "GPU admission probe failed for Ollama; using CPU: %s", exc
+                )
         lease_id = None
         with _LOCK:
             if not cls.is_cpu_forced() and available is not None:
@@ -332,7 +391,9 @@ class GPUScheduler:
                         caller_pid=external_pid,
                     )
                 except (OSError, sqlite3.Error) as exc:
-                    _logger.warning("Shared VRAM reservation for Ollama failed: %s", exc)
+                    _logger.warning(
+                        "Shared VRAM reservation for Ollama failed: %s", exc
+                    )
         admitted = lease_id is not None
         try:
             yield admitted

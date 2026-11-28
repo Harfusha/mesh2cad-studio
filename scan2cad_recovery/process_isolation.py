@@ -3,6 +3,7 @@
 Provides Win32 Job Objects process tree containment with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 and verified backend process tree termination upon application close.
 """
+
 from __future__ import annotations
 
 import atexit
@@ -113,7 +114,9 @@ def _is_pid_alive_posix(pid: int) -> bool:
         return False
 
 
-def terminate_worker_tree(root_pid: int | None = None, timeout_sec: float = 3.0) -> dict[str, Any]:
+def terminate_worker_tree(
+    root_pid: int | None = None, timeout_sec: float = 3.0
+) -> dict[str, Any]:
     """Ensure clean shutdown of worker process tree with verified receipt status."""
     if root_pid is not None and sys.platform == "win32":
         _kill_pid_windows(root_pid)

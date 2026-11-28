@@ -36,6 +36,7 @@ namespace Scan2CAD.PCVR
             envelopeRadiusMeters = 0.30f;
             clipTablePlane = true;
             tablePlaneHeightMeters = 0.0f;
+            isLargePreset = false;
         }
 
         public void ApplyPresetLargeObject()
@@ -44,6 +45,16 @@ namespace Scan2CAD.PCVR
             maxDepthMeters = 1.80f;
             envelopeRadiusMeters = 0.65f;
             clipTablePlane = false;
+            isLargePreset = true;
+        }
+
+        private bool isLargePreset = false;
+        public string CurrentPresetName => isLargePreset ? "Large Object" : "Desk Scanning";
+
+        public void TogglePreset()
+        {
+            if (isLargePreset) ApplyPresetDeskScanning();
+            else ApplyPresetLargeObject();
         }
     }
 }

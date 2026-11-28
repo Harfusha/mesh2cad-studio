@@ -6,6 +6,7 @@ Shared bounded context services for REST API, MCP Server, and Desktop GUI:
 - CadService: candidate building, CAD IR compilation, STEP validation
 - MetrologyService: ISO 2768 metrology certificates, CMM comparison, residuals
 """
+
 from __future__ import annotations
 
 from .project_service import ProjectService, ProjectModel, ProjectEventModel

@@ -3,6 +3,7 @@
 This preview is deliberately NOT surface observability, registration, or
 metrology. For mesh bounding coordinates the exact vertex extrema are used.
 """
+
 from __future__ import annotations
 import argparse
 import json
@@ -11,170 +12,253 @@ import os
 from pathlib import Path
 import tempfile
 import numpy as np
-from .importers import load_scan,ScanError,MAX_BYTES
-from .frame_registration import transform_points,verify_document,RegistrationError
-from .path_policy import open_confined,resolve_approved_path,verify_open_handle
+from .importers import load_scan, ScanError, MAX_BYTES
+from .frame_registration import transform_points, verify_document, RegistrationError
+from .path_policy import open_confined, resolve_approved_path, verify_open_handle
 from .upload_guard import validate_scan_signature
 
-MAX_PREVIEW_MESH_VERTICES=1_000_000
+MAX_PREVIEW_MESH_VERTICES = 1_000_000
 
 
-def preview(path:Path,kind:str,scale:float,max_points:int,registration:dict|None=None,roi:dict|None=None,
-            max_mesh_faces:int=0)->dict:
-    if not math.isfinite(scale) or not 0<scale<=1e6:
-        raise ValueError('INVALID_CALIBRATION')
-    if not 100<=max_points<=5000:raise ValueError('INVALID_PREVIEW_BUDGET')
-    if type(max_mesh_faces) is not int or not 0<=max_mesh_faces<=3000:
-        raise ValueError('INVALID_VR_MESH_BUDGET')
-    pts=transform_points(load_scan(path,kind)*scale,registration)
-    lower=pts.min(axis=0);upper=pts.max(axis=0)
-    source='ALL_RAW_PLY_POINTS'
-    open_boundary=None
-    sampled_mesh=None
-    if kind in ('obj','stl') or (kind=='ply' and max_mesh_faces>0):
+def preview(
+    path: Path,
+    kind: str,
+    scale: float,
+    max_points: int,
+    registration: dict | None = None,
+    roi: dict | None = None,
+    max_mesh_faces: int = 0,
+) -> dict:
+    if not math.isfinite(scale) or not 0 < scale <= 1e6:
+        raise ValueError("INVALID_CALIBRATION")
+    if not 100 <= max_points <= 500_000:
+        raise ValueError("INVALID_PREVIEW_BUDGET")
+    if type(max_mesh_faces) is not int or not 0 <= max_mesh_faces <= 500_000:
+        raise ValueError("INVALID_VR_MESH_BUDGET")
+    pts = transform_points(load_scan(path, kind) * scale, registration)
+    lower = pts.min(axis=0)
+    upper = pts.max(axis=0)
+    source = "ALL_RAW_PLY_POINTS"
+    open_boundary = None
+    sampled_mesh = None
+    if kind in ("obj", "stl") or (kind == "ply" and max_mesh_faces > 0):
         import trimesh
+
         # Binary STL stores three independent vertex records per triangle.
         # Welding duplicates first keeps large real-world scans below the
         # preview vertex budget while preserving their exact mesh envelope.
-        mesh=trimesh.load(path,file_type=kind,force='mesh' if kind in ('obj','stl') else None,process=True)
+        mesh = trimesh.load(
+            path,
+            file_type=kind,
+            force="mesh" if kind in ("obj", "stl") else None,
+            process=True,
+        )
         # PLY can contain only points; do not force an invented triangle mesh.
-        if kind=='ply' and (not hasattr(mesh,'faces') or len(mesh.faces)==0):
-            mesh=None
+        if kind == "ply" and (not hasattr(mesh, "faces") or len(mesh.faces) == 0):
+            mesh = None
         if mesh is not None:
-            vertices=np.asarray(mesh.vertices,dtype=np.float64)
+            vertices = np.asarray(mesh.vertices, dtype=np.float64)
         else:
-            vertices=np.empty((0,3),dtype=np.float64)
-        if mesh is not None and (vertices.ndim!=2 or vertices.shape[1]!=3 or not 3<=len(vertices)<=MAX_PREVIEW_MESH_VERTICES or not np.isfinite(vertices).all()):
-            raise ScanError('INVALID_MESH_VERTICES')
+            vertices = np.empty((0, 3), dtype=np.float64)
+        if mesh is not None and (
+            vertices.ndim != 2
+            or vertices.shape[1] != 3
+            or not 3 <= len(vertices) <= MAX_PREVIEW_MESH_VERTICES
+            or not np.isfinite(vertices).all()
+        ):
+            raise ScanError("INVALID_MESH_VERTICES")
         if mesh is not None:
-            exact=transform_points(vertices*scale,registration)
-            lower=np.minimum(lower,exact.min(axis=0))
-            upper=np.maximum(upper,exact.max(axis=0))
-            source='EXACT_MESH_VERTEX_ENVELOPE'
-        if mesh is not None and hasattr(mesh,'faces') and len(mesh.faces):
-            counts=np.bincount(mesh.edges_unique_inverse)
-            edges=mesh.edges_unique[counts==1]
-            edge_count=len(edges)
-            if edge_count>256:
-                edges=edges[np.linspace(0,edge_count-1,256,dtype=np.int64)]
-            midpoints=vertices[edges].mean(axis=1)
-            shown=transform_points(midpoints*scale,registration) if len(midpoints) else midpoints
-            open_boundary={'edge_count':int(edge_count),'display_points':shown.round(5).tolist()}
+            exact = transform_points(vertices * scale, registration)
+            lower = np.minimum(lower, exact.min(axis=0))
+            upper = np.maximum(upper, exact.max(axis=0))
+            source = "EXACT_MESH_VERTEX_ENVELOPE"
+        if mesh is not None and hasattr(mesh, "faces") and len(mesh.faces):
+            counts = np.bincount(mesh.edges_unique_inverse)
+            edges = mesh.edges_unique[counts == 1]
+            edge_count = len(edges)
+            if edge_count > 256:
+                edges = edges[np.linspace(0, edge_count - 1, 256, dtype=np.int64)]
+            midpoints = vertices[edges].mean(axis=1)
+            shown = (
+                transform_points(midpoints * scale, registration)
+                if len(midpoints)
+                else midpoints
+            )
+            open_boundary = {
+                "edge_count": int(edge_count),
+                "display_points": shown.round(5).tolist(),
+            }
             if max_mesh_faces:
                 from .viewer_preview import sample_mesh_for_viewer
+
                 # Keep the interactive view conversion bounded even when
                 # an imported scan has millions of triangles. These are
                 # existing faces, not synthetic hole-filling.
-                vr_faces=np.asarray(mesh.faces,dtype=np.int64)
-                source_faces=int(len(vr_faces))
-                if source_faces>120_000:
-                    vr_faces=vr_faces[np.linspace(
-                        0,source_faces-1,120_000,dtype=np.int64)]
-                mesh_result=sample_mesh_for_viewer(
-                    exact,vr_faces,seed=42,
-                    max_display_faces=max_mesh_faces,max_display_points=max_points)
-                sampled_mesh={
-                    'display_vertices':np.asarray(mesh_result['display_vertices']).round(5).tolist(),
-                    'display_faces':mesh_result['display_faces'],
-                    'display_triangle_count':len(mesh_result['display_faces']),
-                    'display_mesh_source_face_count':source_faces,
-                    'display_mesh_lod':'REAL_SOURCE_TRIANGLES_SAMPLED_NOT_COMPLETE',
+                vr_faces = np.asarray(mesh.faces, dtype=np.int64)
+                source_faces = int(len(vr_faces))
+                if source_faces > 500_000:
+                    vr_faces = vr_faces[
+                        np.linspace(0, source_faces - 1, 500_000, dtype=np.int64)
+                    ]
+                mesh_result = sample_mesh_for_viewer(
+                    exact,
+                    vr_faces,
+                    seed=42,
+                    max_display_faces=max_mesh_faces,
+                    max_display_points=max_points,
+                )
+                sampled_mesh = {
+                    "display_vertices": np.asarray(mesh_result["display_vertices"])
+                    .round(5)
+                    .tolist(),
+                    "display_faces": mesh_result["display_faces"],
+                    "display_triangle_count": len(mesh_result["display_faces"]),
+                    "display_mesh_source_face_count": source_faces,
+                    "display_mesh_lod": "REAL_SOURCE_TRIANGLES_SAMPLED_NOT_COMPLETE",
                 }
     from .viewer_preview import sample_point_cloud_feature_aware
-    sample_res = sample_point_cloud_feature_aware(pts, max_points=max_points, roi_box=roi)
-    sampled = np.asarray(sample_res['display_points'], dtype=np.float64)
+
+    sample_res = sample_point_cloud_feature_aware(
+        pts, max_points=max_points, roi_box=roi
+    )
+    sampled = np.asarray(sample_res["display_points"], dtype=np.float64)
     return {
         **(sampled_mesh or {}),
-        'status':'PREVIEW_ONLY','source_kind':kind,
-        'total_sampled_surface_points':int(len(pts)),'display_point_count':len(sampled),
-        'display_points':sampled.round(5).tolist(),
-        'open_boundary':open_boundary,
-        'bounds':{'min':lower.round(7).tolist(),'max':upper.round(7).tolist(),
-                  'extents':(upper-lower).round(7).tolist(),'source':source},
-        'feature_points_preserved': sample_res.get('feature_points_preserved', 0),
-        'roi_points_preserved': sample_res.get('roi_points_preserved', 0),
-        'sampling_method': sample_res.get('sampling_method', 'FEATURE_AWARE_LOD'),
-        'warnings':['NOT_METROLOGY','NOT_SURFACE_OBSERVABILITY']+([] if registration else ['NOT_A_CONFIRMED_PART_LOCAL_FRAME']),
+        "status": "PREVIEW_ONLY",
+        "source_kind": kind,
+        "total_sampled_surface_points": int(len(pts)),
+        "display_point_count": len(sampled),
+        "display_points": sampled.round(5).tolist(),
+        "open_boundary": open_boundary,
+        "bounds": {
+            "min": lower.round(7).tolist(),
+            "max": upper.round(7).tolist(),
+            "extents": (upper - lower).round(7).tolist(),
+            "source": source,
+        },
+        "feature_points_preserved": sample_res.get("feature_points_preserved", 0),
+        "roi_points_preserved": sample_res.get("roi_points_preserved", 0),
+        "sampling_method": sample_res.get("sampling_method", "FEATURE_AWARE_LOD"),
+        "warnings": ["NOT_METROLOGY", "NOT_SURFACE_OBSERVABILITY"]
+        + ([] if registration else ["NOT_A_CONFIRMED_PART_LOCAL_FRAME"]),
     }
 
 
 def main(argv=None):
-    ap=argparse.ArgumentParser()
-    ap.add_argument('--source',type=Path,required=True)
-    ap.add_argument('--kind',choices=['ply','obj','stl'],required=True)
-    ap.add_argument('--scale',type=float,required=True)
-    ap.add_argument('--max-points',type=int,required=True)
-    ap.add_argument('--mesh-faces',type=int,default=0)
-    ap.add_argument('--output',type=Path,required=True)
-    ap.add_argument('--registration',type=Path)
-    ap.add_argument('--roi',type=Path)
-    ap.add_argument('--workspace-root',type=Path,required=True)
-    args=ap.parse_args(argv)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--source", type=Path, required=True)
+    ap.add_argument("--kind", choices=["ply", "obj", "stl"], required=True)
+    ap.add_argument("--scale", type=float, required=True)
+    ap.add_argument("--max-points", type=int, required=True)
+    ap.add_argument("--mesh-faces", type=int, default=0)
+    ap.add_argument("--output", type=Path, required=True)
+    ap.add_argument("--registration", type=Path)
+    ap.add_argument("--roi", type=Path)
+    ap.add_argument("--workspace-root", type=Path, required=True)
+    args = ap.parse_args(argv)
     try:
-        workspace=args.workspace_root.resolve(strict=True)
-        if not workspace.is_dir() or resolve_approved_path(workspace,[workspace],must_exist=True) is None:
-            raise ValueError('UNAPPROVED_WORKER_WORKSPACE')
-        if resolve_approved_path(args.source,[workspace],must_exist=True) is None:
-            raise ValueError('UNAPPROVED_WORKER_SOURCE')
-        if args.registration and resolve_approved_path(args.registration,[workspace],must_exist=True) is None:
-            raise ValueError('UNAPPROVED_WORKER_REGISTRATION')
-        if args.roi and resolve_approved_path(args.roi,[workspace],must_exist=True) is None:
-            raise ValueError('UNAPPROVED_WORKER_ROI')
-        if resolve_approved_path(args.output,[workspace],must_exist=False) is None:
-            raise ValueError('UNAPPROVED_WORKER_OUTPUT')
+        workspace = args.workspace_root.resolve(strict=True)
+        if (
+            not workspace.is_dir()
+            or resolve_approved_path(workspace, [workspace], must_exist=True) is None
+        ):
+            raise ValueError("UNAPPROVED_WORKER_WORKSPACE")
+        if resolve_approved_path(args.source, [workspace], must_exist=True) is None:
+            raise ValueError("UNAPPROVED_WORKER_SOURCE")
+        if (
+            args.registration
+            and resolve_approved_path(args.registration, [workspace], must_exist=True)
+            is None
+        ):
+            raise ValueError("UNAPPROVED_WORKER_REGISTRATION")
+        if (
+            args.roi
+            and resolve_approved_path(args.roi, [workspace], must_exist=True) is None
+        ):
+            raise ValueError("UNAPPROVED_WORKER_ROI")
+        if resolve_approved_path(args.output, [workspace], must_exist=False) is None:
+            raise ValueError("UNAPPROVED_WORKER_OUTPUT")
         if args.registration:
-            fd=open_confined(args.registration,workspace,os.O_RDONLY)
-            with os.fdopen(fd,'rb') as registration_file:
-                if os.fstat(registration_file.fileno()).st_size>1_000_000:
-                    raise ValueError('REGISTRATION_SIZE_LIMIT')
-                registration=json.loads(registration_file.read(1_000_001).decode('utf-8'))
+            fd = open_confined(args.registration, workspace, os.O_RDONLY)
+            with os.fdopen(fd, "rb") as registration_file:
+                if os.fstat(registration_file.fileno()).st_size > 1_000_000:
+                    raise ValueError("REGISTRATION_SIZE_LIMIT")
+                registration = json.loads(
+                    registration_file.read(1_000_001).decode("utf-8")
+                )
         else:
-            registration=None
+            registration = None
         if args.roi:
-            roi_fd=open_confined(args.roi,workspace,os.O_RDONLY)
-            with os.fdopen(roi_fd,'rb') as roi_file:
-                if os.fstat(roi_file.fileno()).st_size>100_000:
-                    raise ValueError('ROI_SIZE_LIMIT')
-                roi_data=json.loads(roi_file.read(100_001).decode('utf-8'))
+            roi_fd = open_confined(args.roi, workspace, os.O_RDONLY)
+            with os.fdopen(roi_fd, "rb") as roi_file:
+                if os.fstat(roi_file.fileno()).st_size > 100_000:
+                    raise ValueError("ROI_SIZE_LIMIT")
+                roi_data = json.loads(roi_file.read(100_001).decode("utf-8"))
         else:
-            roi_data=None
-        source_fd=open_confined(args.source,workspace,os.O_RDONLY)
-        staged_source=None
+            roi_data = None
+        source_fd = open_confined(args.source, workspace, os.O_RDONLY)
+        staged_source = None
         try:
-            with os.fdopen(source_fd,'rb') as source_stream:
-                if os.fstat(source_stream.fileno()).st_size>MAX_BYTES:raise ScanError('FILE_SIZE_LIMIT')
-                staged_fd,staged_name=tempfile.mkstemp(prefix='.worker-preview-',suffix='.'+args.kind,dir=workspace)
-                staged_source=Path(staged_name)
+            with os.fdopen(source_fd, "rb") as source_stream:
+                if os.fstat(source_stream.fileno()).st_size > MAX_BYTES:
+                    raise ScanError("FILE_SIZE_LIMIT")
+                staged_fd, staged_name = tempfile.mkstemp(
+                    prefix=".worker-preview-", suffix="." + args.kind, dir=workspace
+                )
+                staged_source = Path(staged_name)
                 try:
-                    verify_open_handle(staged_fd,workspace)
-                    with os.fdopen(staged_fd,'wb') as staged_stream:
-                        copied=0
+                    verify_open_handle(staged_fd, workspace)
+                    with os.fdopen(staged_fd, "wb") as staged_stream:
+                        copied = 0
                         while True:
-                            chunk=source_stream.read(1024*1024)
-                            if not chunk:break
-                            copied+=len(chunk)
-                            if copied>MAX_BYTES:raise ScanError('FILE_SIZE_LIMIT')
+                            chunk = source_stream.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            copied += len(chunk)
+                            if copied > MAX_BYTES:
+                                raise ScanError("FILE_SIZE_LIMIT")
                             staged_stream.write(chunk)
                 except Exception:
-                    try:os.close(staged_fd)
-                    except OSError:pass
+                    try:
+                        os.close(staged_fd)
+                    except OSError:
+                        pass
                     raise
-            validate_scan_signature(staged_source,args.kind)
-            result=preview(staged_source,args.kind,args.scale,args.max_points,registration,
-                           roi=roi_data,max_mesh_faces=args.mesh_faces)
+            validate_scan_signature(staged_source, args.kind)
+            result = preview(
+                staged_source,
+                args.kind,
+                args.scale,
+                args.max_points,
+                registration,
+                roi=roi_data,
+                max_mesh_faces=args.mesh_faces,
+            )
         finally:
-            if staged_source is not None:staged_source.unlink(missing_ok=True)
-    except (ValueError,ScanError,TypeError,OSError,RegistrationError) as exc:
-        print(json.dumps({'status':'REFUSED','reason':str(exc)}))
+            if staged_source is not None:
+                staged_source.unlink(missing_ok=True)
+    except (ValueError, ScanError, TypeError, OSError, RegistrationError) as exc:
+        print(json.dumps({"status": "REFUSED", "reason": str(exc)}))
         return 2
     try:
-        output_fd=open_confined(args.output,workspace,os.O_WRONLY|os.O_CREAT|os.O_EXCL)
-        with os.fdopen(output_fd,'w',encoding='utf-8',newline='\n') as output_stream:
-            output_stream.write(json.dumps(result,sort_keys=True,allow_nan=False,separators=(',',':'))+'\n')
+        output_fd = open_confined(
+            args.output, workspace, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        )
+        with os.fdopen(output_fd, "w", encoding="utf-8", newline="\n") as output_stream:
+            output_stream.write(
+                json.dumps(
+                    result, sort_keys=True, allow_nan=False, separators=(",", ":")
+                )
+                + "\n"
+            )
     except OSError as exc:
-        print(json.dumps({'status':'REFUSED','reason':str(exc)}))
+        print(json.dumps({"status": "REFUSED", "reason": str(exc)}))
         return 2
-    print(json.dumps({'status':'PREVIEW_ONLY','points':result['display_point_count']}))
+    print(
+        json.dumps({"status": "PREVIEW_ONLY", "points": result["display_point_count"]})
+    )
     return 0
 
-if __name__=='__main__':raise SystemExit(main())
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -582,6 +582,13 @@
       "name": "workspace_set_environment_filter"
     },
     {
+      "path": "/api/v1/projects/{pid}/quest/workspace/calibration/jig",
+      "methods": [
+        "POST"
+      ],
+      "name": "workspace_solve_jig_calibration"
+    },
+    {
       "path": "/api/v1/projects/{pid}/quest/workspace/calibration/optical",
       "methods": [
         "GET"
@@ -853,6 +860,20 @@
         "POST"
       ],
       "name": "create_workflow"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/workflows/{wid}",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_workflow_status"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/workflows/{wid}/resume",
+      "methods": [
+        "POST"
+      ],
+      "name": "resume_workflow_route"
     },
     {
       "path": "/api/v1/quest/projects",

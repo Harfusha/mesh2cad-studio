@@ -3,6 +3,7 @@
 Extracts planar boundary contours from point clouds and fits smooth periodic B-Spline
 control points, generating verifiable BSPLINE_EXTRUSION CAD IR.
 """
+
 from __future__ import annotations
 import math
 from pathlib import Path
@@ -16,7 +17,11 @@ class SplineFittingError(ValueError):
 
 
 def _finite(val: Any) -> bool:
-    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+    return (
+        isinstance(val, (int, float))
+        and not isinstance(val, bool)
+        and math.isfinite(val)
+    )
 
 
 def split_train_holdout(
@@ -35,7 +40,13 @@ def split_train_holdout(
     holdout_mask[::step] = True
     train_idx = np.flatnonzero(~holdout_mask)
     holdout_idx = np.flatnonzero(holdout_mask)
-    return points[train_idx], points[holdout_idx], train_idx, holdout_idx, "HOLDOUT_VALIDATION"
+    return (
+        points[train_idx],
+        points[holdout_idx],
+        train_idx,
+        holdout_idx,
+        "HOLDOUT_VALIDATION",
+    )
 
 
 def fit_spline_profile(
@@ -89,7 +100,9 @@ def fit_spline_profile(
     # Sample/downsample or smooth to target_control_points if needed
     if n_hull > target_control_points:
         step = n_hull / target_control_points
-        sampled_indices = [int(round(i * step)) % n_hull for i in range(target_control_points)]
+        sampled_indices = [
+            int(round(i * step)) % n_hull for i in range(target_control_points)
+        ]
         # Ensure uniqueness while preserving order
         seen = set()
         unique_indices = []
@@ -98,14 +111,16 @@ def fit_spline_profile(
                 seen.add(idx)
                 unique_indices.append(idx)
         if len(unique_indices) < 3:
-            control_pts = boundary_pts[:max(3, min(n_hull, target_control_points))]
+            control_pts = boundary_pts[: max(3, min(n_hull, target_control_points))]
         else:
             control_pts = boundary_pts[unique_indices]
     else:
         control_pts = boundary_pts
 
     # Format control points as [[x, y], ...] rounded to 4 decimals
-    spline_points = [[round(float(p[0]), 4), round(float(p[1]), 4)] for p in control_pts]
+    spline_points = [
+        [round(float(p[0]), 4), round(float(p[1]), 4)] for p in control_pts
+    ]
     spline_pts_arr = np.array(spline_points)
 
     parameters = {
@@ -141,14 +156,22 @@ def fit_spline_profile(
     }
 
     # Evaluate contour fit residuals on training boundary points
-    dists = np.min(np.linalg.norm(boundary_pts[:, None, :2] - spline_pts_arr[None, :, :2], axis=2), axis=1)
-    train_rms = float(np.sqrt(np.mean(dists ** 2)))
+    dists = np.min(
+        np.linalg.norm(boundary_pts[:, None, :2] - spline_pts_arr[None, :, :2], axis=2),
+        axis=1,
+    )
+    train_rms = float(np.sqrt(np.mean(dists**2)))
 
     # Evaluate holdout residuals on out-of-sample holdout points
     if holdout_pts is not None and len(holdout_pts) > 0:
         xy_holdout = holdout_pts[:, :2]
-        holdout_dists = np.min(np.linalg.norm(xy_holdout[:, None, :2] - spline_pts_arr[None, :, :2], axis=2), axis=1)
-        holdout_rms = float(np.sqrt(np.mean(holdout_dists ** 2)))
+        holdout_dists = np.min(
+            np.linalg.norm(
+                xy_holdout[:, None, :2] - spline_pts_arr[None, :, :2], axis=2
+            ),
+            axis=1,
+        )
+        holdout_rms = float(np.sqrt(np.mean(holdout_dists**2)))
         holdout_val = round(holdout_rms, 4)
     else:
         holdout_val = None
@@ -197,7 +220,7 @@ def fit_wavy_surface(
         cols = []
         for i in range(degree + 1):
             for j in range(degree + 1 - i):
-                cols.append((px ** i) * (py ** j))
+                cols.append((px**i) * (py**j))
         return np.column_stack(cols)
 
     A_train = _build_poly_basis(train_pts)
@@ -205,12 +228,14 @@ def fit_wavy_surface(
 
     # Solve least-squares coefficients with Tikhonov regularization for smoothness
     reg = 1e-6 * np.eye(A_train.shape[1])
-    coeffs, _, _, _ = np.linalg.lstsq(A_train.T @ A_train + reg, A_train.T @ z_train, rcond=None)
+    coeffs, _, _, _ = np.linalg.lstsq(
+        A_train.T @ A_train + reg, A_train.T @ z_train, rcond=None
+    )
 
     # Train residuals
     z_train_pred = A_train @ coeffs
     train_residuals = z_train - z_train_pred
-    train_rms = float(np.sqrt(np.mean(train_residuals ** 2)))
+    train_rms = float(np.sqrt(np.mean(train_residuals**2)))
     train_max_err = float(np.max(np.abs(train_residuals)))
 
     # Holdout validation residuals
@@ -218,7 +243,7 @@ def fit_wavy_surface(
         A_holdout = _build_poly_basis(holdout_pts)
         z_holdout_pred = A_holdout @ coeffs
         holdout_residuals = holdout_pts[:, 2] - z_holdout_pred
-        holdout_rms = float(np.sqrt(np.mean(holdout_residuals ** 2)))
+        holdout_rms = float(np.sqrt(np.mean(holdout_residuals**2)))
         holdout_max_err = float(np.max(np.abs(holdout_residuals)))
         eval_rms = holdout_rms
         holdout_val = round(holdout_rms, 6)
@@ -270,8 +295,12 @@ def fit_organic_freeform_solid(
     base_z = float(low[2])
 
     try:
-        spline_result = fit_spline_profile(pts, target_control_points=target_control_points)
-        rms = spline_result.get("holdout_validation_residual_rms_mm") or spline_result.get("train_fit_residual_rms_mm", 999.0)
+        spline_result = fit_spline_profile(
+            pts, target_control_points=target_control_points
+        )
+        rms = spline_result.get(
+            "holdout_validation_residual_rms_mm"
+        ) or spline_result.get("train_fit_residual_rms_mm", 999.0)
         within_tol = rms <= tolerance_mm
 
         if within_tol:

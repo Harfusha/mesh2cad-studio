@@ -4,6 +4,7 @@ Implements the complete 8-stage compiler pipeline:
 Schema Validation -> Semantic Validation -> Parameter Resolution -> Dependency Sorting
 -> CadQuery Construction -> B-Rep Validation -> STEP/STL/Python Export -> Roundtrip Check.
 """
+
 from __future__ import annotations
 import json, math, os
 from pathlib import Path
@@ -13,6 +14,7 @@ import cadquery as cq
 
 class CompilerError(ValueError):
     """Raised on invalid schema, cyclic dependencies, or B-Rep failure."""
+
     pass
 
 
@@ -37,7 +39,9 @@ class CadCompiler:
         "MESH_SURFACE_SOLID",
     }
 
-    def __init__(self, cad_ir: dict[str, Any], resolved_params: dict[str, float] | None = None):
+    def __init__(
+        self, cad_ir: dict[str, Any], resolved_params: dict[str, float] | None = None
+    ):
         self.cad_ir = cad_ir
         self.resolved_params: dict[str, float] = {}
         if resolved_params:
@@ -49,7 +53,11 @@ class CadCompiler:
         """Step 1 & 2: Schema and Semantic Validation (§24)."""
         if not isinstance(self.cad_ir, dict):
             raise CompilerError("CAD_IR_NOT_A_DICTIONARY")
-        ver = self.cad_ir.get("schema_version") if "schema_version" in self.cad_ir else self.cad_ir.get("version", 1)
+        ver = (
+            self.cad_ir.get("schema_version")
+            if "schema_version" in self.cad_ir
+            else self.cad_ir.get("version", 1)
+        )
         if ver is None:
             ver = 1
         if ver not in (1, "1", "1.0", 1.0):
@@ -66,7 +74,11 @@ class CadCompiler:
             if k in self.resolved_params:
                 continue
             val = v.get("value") if isinstance(v, dict) else v
-            if not isinstance(val, (int, float)) or isinstance(val, bool) or not math.isfinite(val):
+            if (
+                not isinstance(val, (int, float))
+                or isinstance(val, bool)
+                or not math.isfinite(val)
+            ):
                 raise CompilerError(f"NON_NUMERIC_PARAMETER: {k}={val}")
             if val <= 0:
                 raise CompilerError(f"NON_POSITIVE_PARAMETER: {k}={val}")
@@ -86,13 +98,17 @@ class CadCompiler:
             if op not in self.SUPPORTED_OPERATIONS:
                 raise CompilerError(f"UNSUPPORTED_OPERATION: {op}")
 
-        self.result_feature_id = self.cad_ir.get("result_feature_id", raw_features[-1]["id"])
+        self.result_feature_id = self.cad_ir.get(
+            "result_feature_id", raw_features[-1]["id"]
+        )
         if self.result_feature_id not in feature_ids:
             raise CompilerError(f"RESULT_FEATURE_NOT_FOUND: {self.result_feature_id}")
 
         self.features = self._sort_dependencies(raw_features)
 
-    def _sort_dependencies(self, features: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _sort_dependencies(
+        self, features: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
         """Step 4: Topological sort of features by depends_on graph."""
         feat_map = {f["id"]: f for f in features}
         visited = set()
@@ -140,19 +156,31 @@ class CadCompiler:
         if specification is None:
             return target.faces(">Z").workplane()
         if not isinstance(specification, dict) or set(specification) != {
-            "origin", "x_direction", "normal"
+            "origin",
+            "x_direction",
+            "normal",
         }:
             raise CompilerError("INVALID_HOLE_WORKPLANE")
 
         def vector(name: str) -> tuple[float, float, float]:
             raw_values = specification[name]
-            if (not isinstance(raw_values, (list, tuple)) or len(raw_values) != 3
-                    or any(isinstance(value, bool) for value in raw_values)):
+            if (
+                not isinstance(raw_values, (list, tuple))
+                or len(raw_values) != 3
+                or any(isinstance(value, bool) for value in raw_values)
+            ):
                 raise CompilerError("INVALID_HOLE_WORKPLANE")
             values = self._resolve_val(raw_values)
-            if (not isinstance(values, (list, tuple)) or len(values) != 3
-                    or any(isinstance(value, bool) or not isinstance(value, (int, float))
-                           or not math.isfinite(value) for value in values)):
+            if (
+                not isinstance(values, (list, tuple))
+                or len(values) != 3
+                or any(
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    for value in values
+                )
+            ):
                 raise CompilerError("INVALID_HOLE_WORKPLANE")
             return float(values[0]), float(values[1]), float(values[2])
 
@@ -162,8 +190,11 @@ class CadCompiler:
         x_length = math.sqrt(sum(value * value for value in x_direction))
         normal_length = math.sqrt(sum(value * value for value in normal))
         dot = sum(x * n for x, n in zip(x_direction, normal))
-        if (x_length <= 1e-12 or normal_length <= 1e-12
-                or abs(dot) > x_length * normal_length * 1e-9):
+        if (
+            x_length <= 1e-12
+            or normal_length <= 1e-12
+            or abs(dot) > x_length * normal_length * 1e-9
+        ):
             raise CompilerError("INVALID_HOLE_WORKPLANE")
 
         try:
@@ -187,11 +218,19 @@ class CadCompiler:
                 length = self._resolve_val(params.get("length", 10.0))
                 width = self._resolve_val(params.get("width", 10.0))
                 height = self._resolve_val(params.get("height", 5.0))
-                solid = cq.Workplane("XY").box(length, width, height, centered=(True, True, False))
-                pos = params.get("position") or params.get("translate") or params.get("origin")
+                solid = cq.Workplane("XY").box(
+                    length, width, height, centered=(True, True, False)
+                )
+                pos = (
+                    params.get("position")
+                    or params.get("translate")
+                    or params.get("origin")
+                )
                 if pos:
                     pos = self._resolve_val(pos)
-                    solid = solid.translate((float(pos[0]), float(pos[1]), float(pos[2])))
+                    solid = solid.translate(
+                        (float(pos[0]), float(pos[1]), float(pos[2]))
+                    )
 
             elif op == "EXTRUDED_PROFILE":
                 pts = self._resolve_val(params.get("points", []))
@@ -199,10 +238,16 @@ class CadCompiler:
                 if len(pts) < 3:
                     raise CompilerError(f"PROFILE_REQUIRES_AT_LEAST_3_POINTS in {fid}")
                 solid = cq.Workplane("XY").polyline(pts).close().extrude(height)
-                pos = params.get("position") or params.get("translate") or params.get("origin")
+                pos = (
+                    params.get("position")
+                    or params.get("translate")
+                    or params.get("origin")
+                )
                 if pos:
                     pos = self._resolve_val(pos)
-                    solid = solid.translate((float(pos[0]), float(pos[1]), float(pos[2])))
+                    solid = solid.translate(
+                        (float(pos[0]), float(pos[1]), float(pos[2]))
+                    )
 
             elif op == "CYLINDER":
                 radius = self._resolve_val(f.get("radius", params.get("radius", 5.0)))
@@ -210,78 +255,147 @@ class CadCompiler:
                 axis_direction = f.get("axis_direction", params.get("axis_direction"))
                 if axis_direction is not None:
                     axis_direction = self._resolve_val(axis_direction)
-                    origin = self._resolve_val(f.get("origin", params.get("origin", [0.0, 0.0, 0.0])))
-                    if (not isinstance(axis_direction, (list, tuple)) or len(axis_direction) != 3
-                            or not isinstance(origin, (list, tuple)) or len(origin) != 3
-                            or any(isinstance(value, bool) or not isinstance(value, (int, float))
-                                   or not math.isfinite(value) for value in (*axis_direction, *origin))
-                            or math.sqrt(sum(value * value for value in axis_direction)) <= 1e-12):
+                    origin = self._resolve_val(
+                        f.get("origin", params.get("origin", [0.0, 0.0, 0.0]))
+                    )
+                    if (
+                        not isinstance(axis_direction, (list, tuple))
+                        or len(axis_direction) != 3
+                        or not isinstance(origin, (list, tuple))
+                        or len(origin) != 3
+                        or any(
+                            isinstance(value, bool)
+                            or not isinstance(value, (int, float))
+                            or not math.isfinite(value)
+                            for value in (*axis_direction, *origin)
+                        )
+                        or math.sqrt(sum(value * value for value in axis_direction))
+                        <= 1e-12
+                    ):
                         raise CompilerError(f"INVALID_CYLINDER_AXIS_ORIGIN: {fid}")
-                    solid = cq.Workplane(
-                        cq.Plane(origin=origin, normal=axis_direction)
-                    ).circle(radius).extrude(height)
+                    solid = (
+                        cq.Workplane(cq.Plane(origin=origin, normal=axis_direction))
+                        .circle(radius)
+                        .extrude(height)
+                    )
                 else:
                     solid = cq.Workplane("XY").circle(radius).extrude(height)
-                    pos = params.get("position") or params.get("translate") or params.get("origin")
+                    pos = (
+                        params.get("position")
+                        or params.get("translate")
+                        or params.get("origin")
+                    )
                     if pos:
                         pos = self._resolve_val(pos)
-                        solid = solid.translate((float(pos[0]), float(pos[1]), float(pos[2])))
+                        solid = solid.translate(
+                            (float(pos[0]), float(pos[1]), float(pos[2]))
+                        )
 
             elif op == "REVOLVE":
                 profile_pts = self._resolve_val(params.get("profile", []))
                 angle = self._resolve_val(params.get("angle_deg", 360.0))
                 if len(profile_pts) < 3:
                     raise CompilerError(f"REVOLVE_REQUIRES_AT_LEAST_3_POINTS in {fid}")
-                solid = cq.Workplane("XZ").polyline(profile_pts).close().revolve(angle, (0, 0, 0), (0, 1, 0))
+                solid = (
+                    cq.Workplane("XZ")
+                    .polyline(profile_pts)
+                    .close()
+                    .revolve(angle, (0, 0, 0), (0, 1, 0))
+                )
 
             elif op == "TORUS_SEGMENT":
-                r_bend = float(self._resolve_val(f.get("bend_radius", params.get("bend_radius", 50.0))))
-                r_out = float(self._resolve_val(f.get("outer_radius", params.get("outer_radius", 15.0))))
-                r_in = float(self._resolve_val(f.get("inner_radius", params.get("inner_radius", 0.0))))
-                angle = float(self._resolve_val(f.get("angle_deg", params.get("angle_deg", 90.0))))
+                r_bend = float(
+                    self._resolve_val(
+                        f.get("bend_radius", params.get("bend_radius", 50.0))
+                    )
+                )
+                r_out = float(
+                    self._resolve_val(
+                        f.get("outer_radius", params.get("outer_radius", 15.0))
+                    )
+                )
+                r_in = float(
+                    self._resolve_val(
+                        f.get("inner_radius", params.get("inner_radius", 0.0))
+                    )
+                )
+                angle = float(
+                    self._resolve_val(f.get("angle_deg", params.get("angle_deg", 90.0)))
+                )
                 if r_bend <= 0 or r_out <= 0:
                     raise CompilerError(f"INVALID_TORUS_DIMENSIONS in {fid}")
                 w1 = cq.Workplane("XZ").moveTo(r_bend, 0.0).circle(r_out).val()
                 f1 = cq.Face.makeFromWires(w1)
-                outer_solid = cq.Workplane(cq.Solid.revolve(f1, angle, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1)))
+                outer_solid = cq.Workplane(
+                    cq.Solid.revolve(f1, angle, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1))
+                )
                 if r_in > 0 and r_in < r_out:
                     w2 = cq.Workplane("XZ").moveTo(r_bend, 0.0).circle(r_in).val()
                     f2 = cq.Face.makeFromWires(w2)
-                    inner_solid = cq.Workplane(cq.Solid.revolve(f2, angle, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1)))
+                    inner_solid = cq.Workplane(
+                        cq.Solid.revolve(
+                            f2, angle, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1)
+                        )
+                    )
                     solid = outer_solid.cut(inner_solid)
                 else:
                     solid = outer_solid
                 pos = f.get("position") or params.get("position")
                 if pos:
                     pos = self._resolve_val(pos)
-                    solid = solid.translate((float(pos[0]), float(pos[1]), float(pos[2])))
+                    solid = solid.translate(
+                        (float(pos[0]), float(pos[1]), float(pos[2]))
+                    )
 
             elif op == "HOLE_PATTERN":
                 target_id = f.get("target") or (f.get("depends_on", [None])[0])
                 if not target_id or target_id not in built_solids:
                     raise CompilerError(f"HOLE_PATTERN_TARGET_NOT_FOUND: {target_id}")
                 target = built_solids[target_id]
-                diameter = self._resolve_val(f.get("diameter", params.get("diameter", 4.0)))
+                diameter = self._resolve_val(
+                    f.get("diameter", params.get("diameter", 4.0))
+                )
 
                 # Support explicit points, circular PCD pattern, or grid pitch
                 if "points" in f or "points" in params:
                     raw_pts = self._resolve_val(f.get("points") or params.get("points"))
                     holes = [(float(p[0]), float(p[1])) for p in raw_pts]
                 elif "pitch_circle_diameter" in f or "pitch_circle_diameter" in params:
-                    pcd = float(self._resolve_val(f.get("pitch_circle_diameter", params.get("pitch_circle_diameter", 50.0))))
-                    count = int(self._resolve_val(f.get("count", params.get("count", 4))))
+                    pcd = float(
+                        self._resolve_val(
+                            f.get(
+                                "pitch_circle_diameter",
+                                params.get("pitch_circle_diameter", 50.0),
+                            )
+                        )
+                    )
+                    count = int(
+                        self._resolve_val(f.get("count", params.get("count", 4)))
+                    )
                     r = pcd / 2.0
-                    start_angle = float(self._resolve_val(f.get("start_angle_deg", params.get("start_angle_deg", 0.0))))
+                    start_angle = float(
+                        self._resolve_val(
+                            f.get("start_angle_deg", params.get("start_angle_deg", 0.0))
+                        )
+                    )
                     start_rad = math.radians(start_angle)
                     holes = [
-                        (r * math.cos(start_rad + 2.0 * math.pi * i / count),
-                         r * math.sin(start_rad + 2.0 * math.pi * i / count))
+                        (
+                            r * math.cos(start_rad + 2.0 * math.pi * i / count),
+                            r * math.sin(start_rad + 2.0 * math.pi * i / count),
+                        )
                         for i in range(count)
                     ]
                 else:
-                    px = self._resolve_val(f.get("pitch_x", params.get("pitch_x", 10.0)))
-                    py = self._resolve_val(f.get("pitch_y", params.get("pitch_y", 10.0)))
-                    holes = [(x, y) for x in (-px / 2, px / 2) for y in (-py / 2, py / 2)]
+                    px = self._resolve_val(
+                        f.get("pitch_x", params.get("pitch_x", 10.0))
+                    )
+                    py = self._resolve_val(
+                        f.get("pitch_y", params.get("pitch_y", 10.0))
+                    )
+                    holes = [
+                        (x, y) for x in (-px / 2, px / 2) for y in (-py / 2, py / 2)
+                    ]
 
                 workplane = self._hole_pattern_workplane(target, f.get("workplane"))
                 depth_mode = f.get("depth_mode", "THROUGH")
@@ -294,15 +408,29 @@ class CadCompiler:
             elif op == "CUT":
                 target_id = f.get("target")
                 tool_id = f.get("tool")
-                if not target_id or target_id not in built_solids or not tool_id or tool_id not in built_solids:
-                    raise CompilerError(f"CUT_OPERANDS_MISSING: target={target_id}, tool={tool_id}")
+                if (
+                    not target_id
+                    or target_id not in built_solids
+                    or not tool_id
+                    or tool_id not in built_solids
+                ):
+                    raise CompilerError(
+                        f"CUT_OPERANDS_MISSING: target={target_id}, tool={tool_id}"
+                    )
                 solid = built_solids[target_id].cut(built_solids[tool_id])
 
             elif op == "UNION":
                 target_id = f.get("target")
                 tool_id = f.get("tool")
-                if not target_id or target_id not in built_solids or not tool_id or tool_id not in built_solids:
-                    raise CompilerError(f"UNION_OPERANDS_MISSING: target={target_id}, tool={tool_id}")
+                if (
+                    not target_id
+                    or target_id not in built_solids
+                    or not tool_id
+                    or tool_id not in built_solids
+                ):
+                    raise CompilerError(
+                        f"UNION_OPERANDS_MISSING: target={target_id}, tool={tool_id}"
+                    )
                 solid = built_solids[target_id].union(built_solids[tool_id])
 
             elif op == "POCKET":
@@ -315,18 +443,32 @@ class CadCompiler:
                 if "points" in params:
                     pts = self._resolve_val(params["points"])
                     if len(pts) < 3:
-                        raise CompilerError(f"POCKET_PROFILE_REQUIRES_AT_LEAST_3_POINTS in {fid}")
+                        raise CompilerError(
+                            f"POCKET_PROFILE_REQUIRES_AT_LEAST_3_POINTS in {fid}"
+                        )
                     try:
-                        solid = target.faces(face).workplane().polyline(pts).close().cutBlind(-depth)
+                        solid = (
+                            target.faces(face)
+                            .workplane()
+                            .polyline(pts)
+                            .close()
+                            .cutBlind(-depth)
+                        )
                     except Exception as exc:
-                        raise CompilerError(f"POCKET_CUT_FAILED in {fid}: {exc}") from exc
+                        raise CompilerError(
+                            f"POCKET_CUT_FAILED in {fid}: {exc}"
+                        ) from exc
                 else:
                     l = self._resolve_val(params.get("length", 10.0))
                     w = self._resolve_val(params.get("width", 10.0))
                     try:
-                        solid = target.faces(face).workplane().rect(l, w).cutBlind(-depth)
+                        solid = (
+                            target.faces(face).workplane().rect(l, w).cutBlind(-depth)
+                        )
                     except Exception as exc:
-                        raise CompilerError(f"POCKET_CUT_FAILED in {fid}: {exc}") from exc
+                        raise CompilerError(
+                            f"POCKET_CUT_FAILED in {fid}: {exc}"
+                        ) from exc
 
             elif op == "FILLET":
                 target_id = f.get("target") or f.get("depends_on", [None])[0]
@@ -363,7 +505,9 @@ class CadCompiler:
                 plane = str(params.get("plane", "YZ"))
                 keep_original = bool(params.get("union", True))
                 try:
-                    solid = built_solids[target_id].mirror(mirrorPlane=plane, union=keep_original)
+                    solid = built_solids[target_id].mirror(
+                        mirrorPlane=plane, union=keep_original
+                    )
                 except Exception as exc:
                     raise CompilerError(f"MIRROR_FAILED: {exc}") from exc
 
@@ -375,13 +519,26 @@ class CadCompiler:
                     raise CompilerError(f"BSPLINE_REQUIRES_AT_LEAST_3_POINTS in {fid}")
                 pts_tuples = [(float(p[0]), float(p[1])) for p in pts]
                 try:
-                    solid = cq.Workplane("XY").spline(pts_tuples, periodic=periodic).close().extrude(height)
+                    solid = (
+                        cq.Workplane("XY")
+                        .spline(pts_tuples, periodic=periodic)
+                        .close()
+                        .extrude(height)
+                    )
                 except Exception as exc:
-                    raise CompilerError(f"BSPLINE_EXTRUSION_FAILED in {fid}: {exc}") from exc
-                pos = params.get("position") or params.get("translate") or params.get("origin")
+                    raise CompilerError(
+                        f"BSPLINE_EXTRUSION_FAILED in {fid}: {exc}"
+                    ) from exc
+                pos = (
+                    params.get("position")
+                    or params.get("translate")
+                    or params.get("origin")
+                )
                 if pos:
                     pos = self._resolve_val(pos)
-                    solid = solid.translate((float(pos[0]), float(pos[1]), float(pos[2])))
+                    solid = solid.translate(
+                        (float(pos[0]), float(pos[1]), float(pos[2]))
+                    )
 
             elif op in ("GENERAL_BREP_SOLID", "MESH_SURFACE_SOLID"):
                 step_file = params.get("step_file")
@@ -390,14 +547,27 @@ class CadCompiler:
                 if step_file and Path(step_file).is_file():
                     solid = cq.importers.importStep(str(step_file))
                 elif verts and faces:
-                    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace, BRepBuilderAPI_Sewing, BRepBuilderAPI_MakeSolid
+                    from OCP.BRepBuilderAPI import (
+                        BRepBuilderAPI_MakePolygon,
+                        BRepBuilderAPI_MakeFace,
+                        BRepBuilderAPI_Sewing,
+                        BRepBuilderAPI_MakeSolid,
+                    )
                     from OCP.gp import gp_Pnt
                     from OCP.TopoDS import TopoDS
                     from OCP.TopExp import TopExp_Explorer
                     from OCP.TopAbs import TopAbs_SHELL
-                    sewing = BRepBuilderAPI_Sewing(float(params.get("sewing_tolerance", 1e-2)))
+
+                    sewing = BRepBuilderAPI_Sewing(
+                        float(params.get("sewing_tolerance", 1e-2))
+                    )
                     for face_idx in faces:
-                        poly = BRepBuilderAPI_MakePolygon(gp_Pnt(*verts[face_idx[0]]), gp_Pnt(*verts[face_idx[1]]), gp_Pnt(*verts[face_idx[2]]), True)
+                        poly = BRepBuilderAPI_MakePolygon(
+                            gp_Pnt(*verts[face_idx[0]]),
+                            gp_Pnt(*verts[face_idx[1]]),
+                            gp_Pnt(*verts[face_idx[2]]),
+                            True,
+                        )
                         if poly.IsDone():
                             face_b = BRepBuilderAPI_MakeFace(poly.Wire())
                             if face_b.IsDone():
@@ -407,7 +577,11 @@ class CadCompiler:
                     if exp.More():
                         shell = TopoDS.Shell_s(exp.Current())
                         sm = BRepBuilderAPI_MakeSolid(shell)
-                        solid = cq.Workplane(obj=cq.Shape(sm.Solid() if sm.IsDone() else sewing.SewedShape()))
+                        solid = cq.Workplane(
+                            obj=cq.Shape(
+                                sm.Solid() if sm.IsDone() else sewing.SewedShape()
+                            )
+                        )
                     else:
                         solid = cq.Workplane(obj=cq.Shape(sewing.SewedShape()))
                 else:
@@ -415,7 +589,9 @@ class CadCompiler:
                     bx = self._resolve_val(params.get("bbox_x", 10.0))
                     by = self._resolve_val(params.get("bbox_y", 10.0))
                     bz = self._resolve_val(params.get("bbox_z", 10.0))
-                    solid = cq.Workplane("XY").box(bx, by, bz, centered=(True, True, False))
+                    solid = cq.Workplane("XY").box(
+                        bx, by, bz, centered=(True, True, False)
+                    )
 
             else:
                 raise CompilerError(f"UNHANDLED_OP: {op}")
@@ -446,29 +622,49 @@ class CadCompiler:
                 continue
             params = feature.get("parameters", {})
             raw_diameter = feature.get("diameter", params.get("diameter"))
-            if not isinstance(raw_diameter, str) or raw_diameter not in self.resolved_params:
+            if (
+                not isinstance(raw_diameter, str)
+                or raw_diameter not in self.resolved_params
+            ):
                 continue
-            target_id = feature.get("target") or next(iter(feature.get("depends_on", [])), None)
+            target_id = feature.get("target") or next(
+                iter(feature.get("depends_on", [])), None
+            )
             if target_id not in self.built_solids:
                 continue
             before_faces = self.built_solids[target_id].val().Faces()
             feature_faces = self.built_solids[feature["id"]].val().Faces()
-            generated = [face for face in feature_faces if face.geomType() == "CYLINDER"
-                         and not any(face.isSame(before) for before in before_faces)]
+            generated = [
+                face
+                for face in feature_faces
+                if face.geomType() == "CYLINDER"
+                and not any(face.isSame(before) for before in before_faces)
+            ]
             for face in generated:
-                matches = [index for index, final in enumerate(final_faces) if face.isSame(final)]
+                matches = [
+                    index
+                    for index, final in enumerate(final_faces)
+                    if face.isSame(final)
+                ]
                 if len(matches) == 1:
-                    candidates.setdefault(matches[0], []).append({
-                        "face_index": matches[0], "feature_id": feature["id"],
-                        "parameter_key": raw_diameter, "surface_type": "CYLINDER",
-                    })
+                    candidates.setdefault(matches[0], []).append(
+                        {
+                            "face_index": matches[0],
+                            "feature_id": feature["id"],
+                            "parameter_key": raw_diameter,
+                            "surface_type": "CYLINDER",
+                        }
+                    )
         return [items[0] for items in candidates.values() if len(items) == 1]
 
     compile_to_brep = compile_geometry
 
     def generate_python_code(self) -> str:
         """Generate standalone deterministic CadQuery Python script (§24.4)."""
-        lines = ["# Standalone CadQuery reconstruction script generated by Scan2CAD Studio", "import cadquery as cq\n"]
+        lines = [
+            "# Standalone CadQuery reconstruction script generated by Scan2CAD Studio",
+            "import cadquery as cq\n",
+        ]
         lines.append("# Parameters")
         for k, v in sorted(self.resolved_params.items()):
             lines.append(f"{k} = {v!r}")
@@ -490,9 +686,13 @@ class CadCompiler:
                 pos = p.get("position") or p.get("translate") or p.get("origin")
                 if pos:
                     pos = self._resolve_val(pos)
-                    lines.append(f"solids[{fid!r}] = cq.Workplane('XY').box({l}, {w}, {h}, centered=(True, True, False)).translate(({float(pos[0])}, {float(pos[1])}, {float(pos[2])}))")
+                    lines.append(
+                        f"solids[{fid!r}] = cq.Workplane('XY').box({l}, {w}, {h}, centered=(True, True, False)).translate(({float(pos[0])}, {float(pos[1])}, {float(pos[2])}))"
+                    )
                 else:
-                    lines.append(f"solids[{fid!r}] = cq.Workplane('XY').box({l}, {w}, {h}, centered=(True, True, False))")
+                    lines.append(
+                        f"solids[{fid!r}] = cq.Workplane('XY').box({l}, {w}, {h}, centered=(True, True, False))"
+                    )
 
             elif op == "EXTRUDED_PROFILE":
                 pts = self._resolve_val(p.get("points", []))
@@ -500,9 +700,13 @@ class CadCompiler:
                 pos = p.get("position") or p.get("translate") or p.get("origin")
                 if pos:
                     pos = self._resolve_val(pos)
-                    lines.append(f"solids[{fid!r}] = cq.Workplane('XY').polyline({pts!r}).close().extrude({h}).translate(({float(pos[0])}, {float(pos[1])}, {float(pos[2])}))")
+                    lines.append(
+                        f"solids[{fid!r}] = cq.Workplane('XY').polyline({pts!r}).close().extrude({h}).translate(({float(pos[0])}, {float(pos[1])}, {float(pos[2])}))"
+                    )
                 else:
-                    lines.append(f"solids[{fid!r}] = cq.Workplane('XY').polyline({pts!r}).close().extrude({h})")
+                    lines.append(
+                        f"solids[{fid!r}] = cq.Workplane('XY').polyline({pts!r}).close().extrude({h})"
+                    )
 
             elif op == "CYLINDER":
                 r = self._resolve_val(p.get("radius", 5.0))
@@ -510,14 +714,20 @@ class CadCompiler:
                 pos = p.get("position") or p.get("translate") or p.get("origin")
                 if pos:
                     pos = self._resolve_val(pos)
-                    lines.append(f"solids[{fid!r}] = cq.Workplane('XY').circle({r}).extrude({h}).translate(({float(pos[0])}, {float(pos[1])}, {float(pos[2])}))")
+                    lines.append(
+                        f"solids[{fid!r}] = cq.Workplane('XY').circle({r}).extrude({h}).translate(({float(pos[0])}, {float(pos[1])}, {float(pos[2])}))"
+                    )
                 else:
-                    lines.append(f"solids[{fid!r}] = cq.Workplane('XY').circle({r}).extrude({h})")
+                    lines.append(
+                        f"solids[{fid!r}] = cq.Workplane('XY').circle({r}).extrude({h})"
+                    )
 
             elif op == "REVOLVE":
                 prof = self._resolve_val(p.get("profile", []))
                 angle = self._resolve_val(p.get("angle_deg", 360.0))
-                lines.append(f"solids[{fid!r}] = cq.Workplane('XZ').polyline({prof!r}).close().revolve({angle}, (0, 0, 0), (0, 1, 0))")
+                lines.append(
+                    f"solids[{fid!r}] = cq.Workplane('XZ').polyline({prof!r}).close().revolve({angle}, (0, 0, 0), (0, 1, 0))"
+                )
 
             elif op == "HOLE_PATTERN":
                 target = f.get("target") or (f.get("depends_on", [None])[0])
@@ -529,13 +739,19 @@ class CadCompiler:
                 else:
                     px = self._resolve_val(f.get("pitch_x", p.get("pitch_x", 10.0)))
                     py = self._resolve_val(f.get("pitch_y", p.get("pitch_y", 10.0)))
-                    lines.append(f"_holes_{fid} = [(x, y) for x in (-{px}/2, {px}/2) for y in (-{py}/2, {py}/2)]")
+                    lines.append(
+                        f"_holes_{fid} = [(x, y) for x in (-{px}/2, {px}/2) for y in (-{py}/2, {py}/2)]"
+                    )
                 depth_mode = f.get("depth_mode", "THROUGH")
                 if depth_mode == "THROUGH":
-                    lines.append(f"solids[{fid!r}] = solids[{target!r}].faces('>Z').workplane().pushPoints(_holes_{fid}).hole({diam})")
+                    lines.append(
+                        f"solids[{fid!r}] = solids[{target!r}].faces('>Z').workplane().pushPoints(_holes_{fid}).hole({diam})"
+                    )
                 else:
                     depth = self._resolve_val(f.get("depth", 5.0))
-                    lines.append(f"solids[{fid!r}] = solids[{target!r}].faces('>Z').workplane().pushPoints(_holes_{fid}).hole({diam}, depth={depth})")
+                    lines.append(
+                        f"solids[{fid!r}] = solids[{target!r}].faces('>Z').workplane().pushPoints(_holes_{fid}).hole({diam}, depth={depth})"
+                    )
 
             elif op == "CUT":
                 t, tool = f.get("target"), f.get("tool")
@@ -551,35 +767,49 @@ class CadCompiler:
                 depth = self._resolve_val(p.get("depth", 2.0))
                 if "points" in p:
                     pts = self._resolve_val(p["points"])
-                    lines.append(f"solids[{fid!r}] = solids[{target!r}].faces({face!r}).workplane().polyline({pts!r}).close().cutBlind(-{depth})")
+                    lines.append(
+                        f"solids[{fid!r}] = solids[{target!r}].faces({face!r}).workplane().polyline({pts!r}).close().cutBlind(-{depth})"
+                    )
                 else:
                     l = self._resolve_val(p.get("length", 10.0))
                     w = self._resolve_val(p.get("width", 10.0))
-                    lines.append(f"solids[{fid!r}] = solids[{target!r}].faces({face!r}).workplane().rect({l}, {w}).cutBlind(-{depth})")
+                    lines.append(
+                        f"solids[{fid!r}] = solids[{target!r}].faces({face!r}).workplane().rect({l}, {w}).cutBlind(-{depth})"
+                    )
 
             elif op == "FILLET":
                 target = f.get("target") or (f.get("depends_on", [None])[0])
                 r = self._resolve_val(p.get("radius", 1.0))
                 sel = p.get("selector")
                 if sel:
-                    lines.append(f"solids[{fid!r}] = solids[{target!r}].edges({str(sel)!r}).fillet({r})")
+                    lines.append(
+                        f"solids[{fid!r}] = solids[{target!r}].edges({str(sel)!r}).fillet({r})"
+                    )
                 else:
-                    lines.append(f"solids[{fid!r}] = solids[{target!r}].edges().fillet({r})")
+                    lines.append(
+                        f"solids[{fid!r}] = solids[{target!r}].edges().fillet({r})"
+                    )
 
             elif op == "CHAMFER":
                 target = f.get("target") or (f.get("depends_on", [None])[0])
                 length = self._resolve_val(p.get("length", 1.0))
                 sel = p.get("selector")
                 if sel:
-                    lines.append(f"solids[{fid!r}] = solids[{target!r}].edges({str(sel)!r}).chamfer({length})")
+                    lines.append(
+                        f"solids[{fid!r}] = solids[{target!r}].edges({str(sel)!r}).chamfer({length})"
+                    )
                 else:
-                    lines.append(f"solids[{fid!r}] = solids[{target!r}].edges().chamfer({length})")
+                    lines.append(
+                        f"solids[{fid!r}] = solids[{target!r}].edges().chamfer({length})"
+                    )
 
             elif op == "MIRROR":
                 target = f.get("target") or (f.get("depends_on", [None])[0])
                 plane = str(p.get("plane", "YZ"))
                 keep_original = bool(p.get("union", True))
-                lines.append(f"solids[{fid!r}] = solids[{target!r}].mirror(mirrorPlane={plane!r}, union={keep_original!r})")
+                lines.append(
+                    f"solids[{fid!r}] = solids[{target!r}].mirror(mirrorPlane={plane!r}, union={keep_original!r})"
+                )
 
             elif op == "BSPLINE_EXTRUSION":
                 pts = self._resolve_val(p.get("points", []))
@@ -589,16 +819,22 @@ class CadCompiler:
                 pts_tuples = [(float(pt[0]), float(pt[1])) for pt in pts]
                 if pos:
                     pos = self._resolve_val(pos)
-                    lines.append(f"solids[{fid!r}] = cq.Workplane('XY').spline({pts_tuples!r}, periodic={periodic!r}).close().extrude({h}).translate(({float(pos[0])}, {float(pos[1])}, {float(pos[2])}))")
+                    lines.append(
+                        f"solids[{fid!r}] = cq.Workplane('XY').spline({pts_tuples!r}, periodic={periodic!r}).close().extrude({h}).translate(({float(pos[0])}, {float(pos[1])}, {float(pos[2])}))"
+                    )
                 else:
-                    lines.append(f"solids[{fid!r}] = cq.Workplane('XY').spline({pts_tuples!r}, periodic={periodic!r}).close().extrude({h})")
+                    lines.append(
+                        f"solids[{fid!r}] = cq.Workplane('XY').spline({pts_tuples!r}, periodic={periodic!r}).close().extrude({h})"
+                    )
 
             elif op in ("GENERAL_BREP_SOLID", "MESH_SURFACE_SOLID"):
                 step_file = p.get("step_file", "model.step")
                 bx = self._resolve_val(p.get("bbox_x", 10.0))
                 by = self._resolve_val(p.get("bbox_y", 10.0))
                 bz = self._resolve_val(p.get("bbox_z", 10.0))
-                lines.append(f"import os\nif os.path.exists({step_file!r}):\n    solids[{fid!r}] = cq.importers.importStep({step_file!r})\nelse:\n    solids[{fid!r}] = cq.Workplane('XY').box({bx}, {by}, {bz}, centered=(True, True, False))")
+                lines.append(
+                    f"import os\nif os.path.exists({step_file!r}):\n    solids[{fid!r}] = cq.importers.importStep({step_file!r})\nelse:\n    solids[{fid!r}] = cq.Workplane('XY').box({bx}, {by}, {bz}, centered=(True, True, False))"
+                )
 
             else:
                 raise CompilerError(f"UNHANDLED_OP_FOR_PYTHON_EXPORT: {op}")
@@ -622,6 +858,7 @@ class CadCompiler:
         # 1. Export STEP & STL
         cq.exporters.export(solid, str(step_path))
         from scan2cad_recovery.step_canonicalizer import canonicalize_step
+
         canonicalize_step(step_path)
         cq.exporters.export(solid, str(stl_path))
 
@@ -634,7 +871,9 @@ class CadCompiler:
             raise CompilerError("STEP_ROUNDTRIP_VOLUME_DRIFT")
 
         # 3. Export CAD IR & Python source
-        ir_path.write_text(json.dumps(self.cad_ir, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        ir_path.write_text(
+            json.dumps(self.cad_ir, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
         py_path.write_text(self.generate_python_code(), encoding="utf-8")
 
         report = {
@@ -654,4 +893,3 @@ class CadCompiler:
 
 
 CADCompiler = CadCompiler
-

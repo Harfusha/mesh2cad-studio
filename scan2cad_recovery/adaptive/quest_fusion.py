@@ -1,4 +1,5 @@
 """Quest 3 calibrated dense stereo, sparse TSDF fusion, and visibility-aware Next Best View (F-018, F-052..054, F-068)."""
+
 from __future__ import annotations
 
 import logging
@@ -19,20 +20,34 @@ from .evidence_map import EvidenceMap, VoxelState
 logger = logging.getLogger(__name__)
 
 
-def _validate_intrinsics(intr: dict[str, Any], name: str) -> tuple[float, float, float, float]:
+def _validate_intrinsics(
+    intr: dict[str, Any], name: str
+) -> tuple[float, float, float, float]:
     if not isinstance(intr, dict):
         raise ValueError(f"MISSING_{name}_INTRINSICS")
     for k in ("fx", "fy", "cx", "cy"):
         v = intr.get(k)
-        if v is None or isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+        if (
+            v is None
+            or isinstance(v, bool)
+            or not isinstance(v, (int, float))
+            or not math.isfinite(float(v))
+        ):
             raise ValueError(f"INVALID_{name}_INTRINSIC_{k.upper()}")
-    fx, fy, cx, cy = float(intr["fx"]), float(intr["fy"]), float(intr["cx"]), float(intr["cy"])
+    fx, fy, cx, cy = (
+        float(intr["fx"]),
+        float(intr["fy"]),
+        float(intr["cx"]),
+        float(intr["cy"]),
+    )
     if fx <= 0.0 or fy <= 0.0:
         raise ValueError(f"NONPOSITIVE_{name}_FOCAL_LENGTH")
     return fx, fy, cx, cy
 
 
-def validate_rigid_se3(mat: np.ndarray, *, max_translation_mm: float = 1e5) -> np.ndarray:
+def validate_rigid_se3(
+    mat: np.ndarray, *, max_translation_mm: float = 1e5
+) -> np.ndarray:
     """Strictly validate a 4x4 homogeneous SE(3) rigid transform (F-018)."""
     arr = np.asarray(mat, dtype=np.float64)
     if arr.shape != (4, 4) or not np.isfinite(arr).all():
@@ -53,12 +68,15 @@ def validate_rigid_se3(mat: np.ndarray, *, max_translation_mm: float = 1e5) -> n
 @dataclass
 class NextBestViewRecommendation:
     """Recommended camera viewpoint to maximize information gain (A-14)."""
+
     recommended_position: np.ndarray  # (3,) in object frame (mm)
     look_at: np.ndarray  # (3,) in object frame (mm)
     view_direction: np.ndarray  # (3,) unit vector
     azimuth_deg: float
     elevation_deg: float  # Elevation above horizontal XY plane in [-90, +90]
-    expected_gain: float  # Occlusion-aware unseen/uncertain voxel information gain (>= 0.0)
+    expected_gain: (
+        float  # Occlusion-aware unseen/uncertain voxel information gain (>= 0.0)
+    )
     target_region_ids: list[str] = field(default_factory=list)
     hud_guidance_text: str = ""
     recommends_flip: bool = False
@@ -67,7 +85,9 @@ class NextBestViewRecommendation:
 class QuestAdaptiveFusionEngine:
     """Calibrated Quest stereo, truncated signed distance fusion, and visibility NBV."""
 
-    def __init__(self, voxel_size_mm: float = 2.0, max_range_mm: float = 1200.0) -> None:
+    def __init__(
+        self, voxel_size_mm: float = 2.0, max_range_mm: float = 1200.0
+    ) -> None:
         self.voxel_size_mm = float(voxel_size_mm)
         self.max_range_mm = float(max_range_mm)
         self.last_timestamp_us: int = 0
@@ -88,10 +108,20 @@ class QuestAdaptiveFusionEngine:
 
         # F-053: Strict monotonic timestamp gate (reject replayed or older frames)
         if self.last_timestamp_us > 0 and timestamp_us <= self.last_timestamp_us:
-            logger.warning("Non-monotonic/replayed Quest stereo frame rejected (%d <= %d).", timestamp_us, self.last_timestamp_us)
+            logger.warning(
+                "Non-monotonic/replayed Quest stereo frame rejected (%d <= %d).",
+                timestamp_us,
+                self.last_timestamp_us,
+            )
             return np.zeros((0, 3), dtype=np.float32), np.zeros(0, dtype=np.float32)
-        if right_timestamp_us is not None and abs(int(right_timestamp_us) - int(timestamp_us)) > self.max_eye_skew_us:
-            logger.warning("Right-left eye timestamp skew exceeded threshold (%dus).", abs(int(right_timestamp_us) - int(timestamp_us)))
+        if (
+            right_timestamp_us is not None
+            and abs(int(right_timestamp_us) - int(timestamp_us)) > self.max_eye_skew_us
+        ):
+            logger.warning(
+                "Right-left eye timestamp skew exceeded threshold (%dus).",
+                abs(int(right_timestamp_us) - int(timestamp_us)),
+            )
             return np.zeros((0, 3), dtype=np.float32), np.zeros(0, dtype=np.float32)
 
         fx_l, fy_l, cx_l, cy_l = _validate_intrinsics(left_intrinsics, "LEFT")
@@ -100,14 +130,33 @@ class QuestAdaptiveFusionEngine:
         if not math.isfinite(b_mm) or b_mm <= 1.0 or b_mm > 500.0:
             raise ValueError(f"INVALID_STEREO_BASELINE_MM: {baseline_mm!r}")
 
-        l_img = cv2.cvtColor(left_gray, cv2.COLOR_BGR2GRAY) if left_gray.ndim == 3 else left_gray
-        r_img = cv2.cvtColor(right_gray, cv2.COLOR_BGR2GRAY) if right_gray.ndim == 3 else right_gray
+        l_img = (
+            cv2.cvtColor(left_gray, cv2.COLOR_BGR2GRAY)
+            if left_gray.ndim == 3
+            else left_gray
+        )
+        r_img = (
+            cv2.cvtColor(right_gray, cv2.COLOR_BGR2GRAY)
+            if right_gray.ndim == 3
+            else right_gray
+        )
         h, w = l_img.shape[:2]
 
         # If left & right intrinsics differ, warp right image into left rectified geometry (F-052)
-        if abs(fx_l - fx_r) > 1.0 or abs(fy_l - fy_r) > 1.0 or abs(cx_l - cx_r) > 1.0 or abs(cy_l - cy_r) > 1.0:
-            k_l = np.array([[fx_l, 0.0, cx_l], [0.0, fy_l, cy_l], [0.0, 0.0, 1.0]], dtype=np.float64)
-            k_r = np.array([[fx_r, 0.0, cx_r], [0.0, fy_r, cy_r], [0.0, 0.0, 1.0]], dtype=np.float64)
+        if (
+            abs(fx_l - fx_r) > 1.0
+            or abs(fy_l - fy_r) > 1.0
+            or abs(cx_l - cx_r) > 1.0
+            or abs(cy_l - cy_r) > 1.0
+        ):
+            k_l = np.array(
+                [[fx_l, 0.0, cx_l], [0.0, fy_l, cy_l], [0.0, 0.0, 1.0]],
+                dtype=np.float64,
+            )
+            k_r = np.array(
+                [[fx_r, 0.0, cx_r], [0.0, fy_r, cy_r], [0.0, 0.0, 1.0]],
+                dtype=np.float64,
+            )
             map_x, map_y = cv2.initUndistortRectifyMap(
                 k_r, np.zeros(5), np.eye(3), k_l, (w, h), cv2.CV_32FC1
             )
@@ -180,8 +229,14 @@ class QuestAdaptiveFusionEngine:
         cam_center = t_vec.astype(np.float32)
 
         # F-018: Uncalibrated Quest frame stays review-only (IMAGE_CONSTRAINED, NO free-space carving!)
-        is_calibrated = bool(sensor_calibration_id and str(sensor_calibration_id).strip())
-        ev_kind = EvidenceKind.REGISTERED_MEASURED if is_calibrated else EvidenceKind.IMAGE_CONSTRAINED
+        is_calibrated = bool(
+            sensor_calibration_id and str(sensor_calibration_id).strip()
+        )
+        ev_kind = (
+            EvidenceKind.REGISTERED_MEASURED
+            if is_calibrated
+            else EvidenceKind.IMAGE_CONSTRAINED
+        )
         pts_hash = sha256_of_array(pts_obj)
 
         # Also update TSDF distances along calibrated rays (F-068)
@@ -191,7 +246,11 @@ class QuestAdaptiveFusionEngine:
             source_kind="QUEST_STEREO",
             sensor_calibration_id=sensor_calibration_id if is_calibrated else None,
             samples=pts_obj,
-            covariance=(confidence if confidence is not None and len(confidence) == len(pts_obj) else None),
+            covariance=(
+                confidence
+                if confidence is not None and len(confidence) == len(pts_obj)
+                else None
+            ),
             evidence_kind=ev_kind,
             frame_id="object_local_mm",
             metadata={
@@ -219,7 +278,10 @@ class QuestAdaptiveFusionEngine:
         from ..quest_capture import inspect_bundle
 
         manifest, frame_entries = inspect_bundle(Path(bundle_path))
-        ordered = sorted(frame_entries, key=lambda item: (int(item[0]["timestamp_us"]), str(item[0]["eye"])))
+        ordered = sorted(
+            frame_entries,
+            key=lambda item: (int(item[0]["timestamp_us"]), str(item[0]["eye"])),
+        )
 
         left_frames = [item for item in ordered if item[0]["eye"] == "left"]
         right_frames = [item for item in ordered if item[0]["eye"] == "right"]
@@ -231,20 +293,35 @@ class QuestAdaptiveFusionEngine:
             l_meta, l_bytes, _ = l_item
             # Find nearest right eye within max_eye_skew_us
             r_candidates = [
-                r_item for r_item in right_frames
-                if abs(int(r_item[0]["timestamp_us"]) - int(l_meta["timestamp_us"])) <= self.max_eye_skew_us
+                r_item
+                for r_item in right_frames
+                if abs(int(r_item[0]["timestamp_us"]) - int(l_meta["timestamp_us"]))
+                <= self.max_eye_skew_us
             ]
             if not r_candidates:
                 continue
-            r_meta, r_bytes, _ = min(r_candidates, key=lambda r_it: abs(int(r_it[0]["timestamp_us"]) - int(l_meta["timestamp_us"])))
+            r_meta, r_bytes, _ = min(
+                r_candidates,
+                key=lambda r_it: abs(
+                    int(r_it[0]["timestamp_us"]) - int(l_meta["timestamp_us"])
+                ),
+            )
 
-            l_img = cv2.imdecode(np.frombuffer(l_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
-            r_img = cv2.imdecode(np.frombuffer(r_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+            l_img = cv2.imdecode(
+                np.frombuffer(l_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE
+            )
+            r_img = cv2.imdecode(
+                np.frombuffer(r_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE
+            )
             if l_img is None or r_img is None:
                 continue
 
-            cam_stage = np.asarray(l_meta["camera_to_stage"], dtype=np.float64).reshape(4, 4)
-            obj_stage = np.asarray(l_meta["object_to_stage"], dtype=np.float64).reshape(4, 4)
+            cam_stage = np.asarray(l_meta["camera_to_stage"], dtype=np.float64).reshape(
+                4, 4
+            )
+            obj_stage = np.asarray(l_meta["object_to_stage"], dtype=np.float64).reshape(
+                4, 4
+            )
             rel_m = np.linalg.inv(obj_stage) @ cam_stage
             rel_mm = rel_m.copy()
             rel_mm[:3, 3] *= 1000.0
@@ -302,14 +379,24 @@ class QuestAdaptiveFusionEngine:
         step_idx = max(1, n_pts // 400)
         for i in range(0, n_pts, step_idx):
             pt = surface_pts[i]
-            w = float(confidence[i]) if confidence is not None and i < len(confidence) else 1.0
+            w = (
+                float(confidence[i])
+                if confidence is not None and i < len(confidence)
+                else 1.0
+            )
             w = max(0.05, min(1.0, w))
             ray = pt - sensor_origin
             dist = float(np.linalg.norm(ray))
             if dist < 1.0:
                 continue
             u_ray = ray / dist
-            for signed_offset in (-trunc, -evidence_map.voxel_size_mm, 0.0, evidence_map.voxel_size_mm, trunc):
+            for signed_offset in (
+                -trunc,
+                -evidence_map.voxel_size_mm,
+                0.0,
+                evidence_map.voxel_size_mm,
+                trunc,
+            ):
                 t = dist - signed_offset
                 if t <= 0:
                     continue
@@ -325,7 +412,10 @@ class QuestAdaptiveFusionEngine:
                 tsdf_band[coord] = ((prev_val * prev_w + tsdf_val * w) / new_w, new_w)
                 vx = evidence_map.voxels.get(coord)
                 if vx is not None:
-                    vx.variance = float(vx.variance * 0.8 + (abs(tsdf_val) * evidence_map.voxel_size_mm) * 0.2)
+                    vx.variance = float(
+                        vx.variance * 0.8
+                        + (abs(tsdf_val) * evidence_map.voxel_size_mm) * 0.2
+                    )
         return tsdf_band
 
     def compute_next_best_view(
@@ -337,14 +427,22 @@ class QuestAdaptiveFusionEngine:
     ) -> NextBestViewRecommendation:
         """Compute occlusion-aware spherical NBV recommendation allowing 0.0 gain and underside/flip (F-054)."""
         if target_regions:
-            sorted_regions = sorted(target_regions, key=lambda r: (r.criticality * r.uncertainty), reverse=True)
+            sorted_regions = sorted(
+                target_regions,
+                key=lambda r: r.criticality * r.uncertainty,
+                reverse=True,
+            )
             chosen_region = sorted_regions[0]
             min_b, max_b = chosen_region.bounds
-            center = (np.array(min_b, dtype=np.float32) + np.array(max_b, dtype=np.float32)) / 2.0
+            center = (
+                np.array(min_b, dtype=np.float32) + np.array(max_b, dtype=np.float32)
+            ) / 2.0
             target_ids = [chosen_region.id]
         else:
             pts = evidence_map.get_surface_cloud()
-            center = np.mean(pts, axis=0) if len(pts) > 0 else np.zeros(3, dtype=np.float32)
+            center = (
+                np.mean(pts, axis=0) if len(pts) > 0 else np.zeros(3, dtype=np.float32)
+            )
             target_ids = []
 
         # Full sphere elevations (-60° to +75°) to evaluate bottom/underside vs top hemisphere (F-054)
@@ -367,15 +465,21 @@ class QuestAdaptiveFusionEngine:
                 dy = r_xy * math.sin(az_rad)
 
                 cam_pos = center + np.array([dx, dy, dz], dtype=np.float32)
-                view_dir = (center - cam_pos) / max(float(np.linalg.norm(center - cam_pos)), 1e-6)
-                score = self._evaluate_view_information_gain(evidence_map, cam_pos, center, view_dir)
+                view_dir = (center - cam_pos) / max(
+                    float(np.linalg.norm(center - cam_pos)), 1e-6
+                )
+                score = self._evaluate_view_information_gain(
+                    evidence_map, cam_pos, center, view_dir
+                )
                 if score > best_score:
                     best_score = score
                     best_cam_pos = cam_pos
                     best_azimuth = float(az_deg)
                     best_elevation = float(elev_deg)
 
-        best_dir = (center - best_cam_pos) / max(float(np.linalg.norm(center - best_cam_pos)), 1e-6)
+        best_dir = (center - best_cam_pos) / max(
+            float(np.linalg.norm(center - best_cam_pos)), 1e-6
+        )
         recommends_flip = best_elevation < -15.0
         if best_score <= 0.0:
             guidance = "Povrch v cílové oblasti je plně pokrytý a konzistentní; další pohled není potřeba."
@@ -446,7 +550,9 @@ class QuestAdaptiveFusionEngine:
                             gain += 0.5
                         hit_occluder = True
                         break  # Occluded behind observed wall!
-                    elif voxel is not None and voxel.state == VoxelState.PRIOR_HYPOTHESIS:
+                    elif (
+                        voxel is not None and voxel.state == VoxelState.PRIOR_HYPOTHESIS
+                    ):
                         # Unverified prior hypothesis visible directly along line of sight -> high gain to confirm/disprove
                         gain += 1.0
                         hit_occluder = True

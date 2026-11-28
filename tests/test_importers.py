@@ -9,8 +9,53 @@ import numpy as np
 import pytest
 
 from scan2cad_recovery import importers
-from scan2cad_recovery.importers import MAX_BYTES, ScanError, load_scan, scan_intake_metadata, stage_scan_file
+from scan2cad_recovery.importers import (
+    MAX_BYTES,
+    ScanError,
+    load_scan,
+    scan_intake_metadata,
+    stage_scan_file,
+)
+
 pytestmark = pytest.mark.unit
+
+
+def test_load_raw_xyz_asc_preserves_metric_coordinates(tmp_path):
+    source = tmp_path / "capture.asc"
+    source.write_text("0 0 0\n15.993 0 0\n0 2.5 4\n", encoding="ascii")
+
+    points = load_scan(source, "asc")
+
+    np.testing.assert_array_equal(
+        points,
+        np.array([[0.0, 0.0, 0.0], [15.993, 0.0, 0.0], [0.0, 2.5, 4.0]]),
+    )
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "0 0 0\n1 1\n0 0 1\n",
+        "0 0 0\nnan 0 1\n0 0 1\n",
+        "0 0 0\n1 1 1 extra\n0 0 1\n",
+        "0 0 0\n1 1 1\n",
+    ],
+)
+def test_load_raw_xyz_asc_rejects_malformed_or_short_cloud(tmp_path, contents):
+    source = tmp_path / "invalid.asc"
+    source.write_text(contents, encoding="ascii")
+
+    with pytest.raises(ScanError, match="INVALID_POINT_CLOUD"):
+        load_scan(source, "asc")
+
+
+def test_load_raw_xyz_asc_enforces_point_count_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(importers, "MAX_POINTS", 3)
+    source = tmp_path / "oversized.asc"
+    source.write_text("0 0 0\n1 0 0\n0 1 0\n0 0 1\n", encoding="ascii")
+
+    with pytest.raises(ScanError, match="INVALID_POINT_CLOUD"):
+        load_scan(source, "asc")
 
 
 def test_oversized_scan_is_rejected_from_metadata_before_copying(tmp_path):
@@ -69,7 +114,9 @@ def test_ply_intake_metadata_reports_source_points_and_unknown_units(tmp_path):
     assert "UNITS_NOT_DECLARED_OR_AMBIGUOUS" in intake["warnings"]
 
 
-def test_ply_intake_metadata_does_not_report_oversized_declared_vertex_count(tmp_path, monkeypatch):
+def test_ply_intake_metadata_does_not_report_oversized_declared_vertex_count(
+    tmp_path, monkeypatch
+):
     source = tmp_path / "oversized-vertices.ply"
     source.write_text(
         "ply\nformat ascii 1.0\nelement vertex 4\n"
@@ -84,7 +131,9 @@ def test_ply_intake_metadata_does_not_report_oversized_declared_vertex_count(tmp
     assert intake["point_count"] is None
 
 
-def test_ply_intake_metadata_does_not_report_oversized_declared_face_count(tmp_path, monkeypatch):
+def test_ply_intake_metadata_does_not_report_oversized_declared_face_count(
+    tmp_path, monkeypatch
+):
     source = tmp_path / "oversized-faces.ply"
     source.write_text(
         "ply\nformat ascii 1.0\nelement vertex 3\n"
@@ -132,11 +181,10 @@ def test_binary_stl_intake_metadata_reads_declared_triangle_count(tmp_path):
 def test_obj_import_skips_external_material_and_texture_resolver(tmp_path, monkeypatch):
     source = tmp_path / "triangle.obj"
     source.write_text(
-        "mtllib ../../outside.mtl\n"
-        "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
-        "f 1 2 3\n",
+        "mtllib ../../outside.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
         encoding="ascii",
     )
+
     class FakeTrimesh:
         vertices = np.asarray([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
         faces = np.asarray([[0, 1, 2]])
@@ -188,7 +236,9 @@ def test_obj_preflight_rejects_count_limits_before_geometry_parser(
     def parser_must_not_run(*_args, **_kwargs):
         pytest.fail("geometry parser must not run before source count limits pass")
 
-    monkeypatch.setitem(sys.modules, "trimesh", SimpleNamespace(load=parser_must_not_run))
+    monkeypatch.setitem(
+        sys.modules, "trimesh", SimpleNamespace(load=parser_must_not_run)
+    )
     with pytest.raises(ScanError, match=error):
         load_scan(source, "obj")
 
@@ -205,7 +255,9 @@ def test_obj_import_rejects_non_finite_vertex_coordinates(tmp_path, value):
         load_scan(source, "obj")
 
 
-def test_obj_import_rejects_non_finite_vertices_before_triangle_math(tmp_path, monkeypatch):
+def test_obj_import_rejects_non_finite_vertices_before_triangle_math(
+    tmp_path, monkeypatch
+):
     source = tmp_path / "non-finite.obj"
     source.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="ascii")
 
@@ -231,7 +283,9 @@ def test_obj_import_rejects_non_finite_vertices_before_triangle_math(tmp_path, m
         load_scan(source, "obj")
 
 
-def test_obj_import_rejects_out_of_range_vertices_before_triangle_math(tmp_path, monkeypatch):
+def test_obj_import_rejects_out_of_range_vertices_before_triangle_math(
+    tmp_path, monkeypatch
+):
     source = tmp_path / "out-of-range.obj"
     source.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="ascii")
 
@@ -274,8 +328,12 @@ def test_ascii_ply_rejects_non_finite_vertex_coordinates(tmp_path, value):
 
 @pytest.mark.parametrize("binary", [False, True])
 def test_ply_rejects_out_of_range_face_indices(tmp_path, binary):
-    source = tmp_path / ("invalid-indices-binary.ply" if binary else "invalid-indices-ascii.ply")
-    format_line = b"format binary_little_endian 1.0\n" if binary else b"format ascii 1.0\n"
+    source = tmp_path / (
+        "invalid-indices-binary.ply" if binary else "invalid-indices-ascii.ply"
+    )
+    format_line = (
+        b"format binary_little_endian 1.0\n" if binary else b"format ascii 1.0\n"
+    )
     header = (
         b"ply\n" + format_line + b"element vertex 3\n"
         b"property float x\nproperty float y\nproperty float z\n"
@@ -326,7 +384,9 @@ def test_binary_ply_rejects_oversized_polygon_before_reading_indices(tmp_path):
         b"element face 1\nproperty list uint int vertex_indices\nend_header\n"
     )
     vertices = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
-    source.write_bytes(header + vertices + struct.pack("<I", importers.MAX_TRIANGLES * 3))
+    source.write_bytes(
+        header + vertices + struct.pack("<I", importers.MAX_TRIANGLES * 3)
+    )
 
     tracemalloc.start()
     try:
@@ -354,12 +414,8 @@ def test_binary_ply_rejects_non_finite_vertex_coordinates(tmp_path, value):
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_binary_stl_rejects_non_finite_vertex_coordinates(tmp_path, value):
     source = tmp_path / "non-finite.stl"
-    triangle = struct.pack(
-        "<12fH", 0, 0, 1, value, 0, 0, 1, 0, 0, 0, 1, 0, 0
-    )
-    source.write_bytes(
-        b"binary STL".ljust(80, b" ") + struct.pack("<I", 1) + triangle
-    )
+    triangle = struct.pack("<12fH", 0, 0, 1, value, 0, 0, 1, 0, 0, 0, 1, 0, 0)
+    source.write_bytes(b"binary STL".ljust(80, b" ") + struct.pack("<I", 1) + triangle)
 
     with pytest.raises(ScanError, match="INVALID_TRIANGLES"):
         load_scan(source, "stl")

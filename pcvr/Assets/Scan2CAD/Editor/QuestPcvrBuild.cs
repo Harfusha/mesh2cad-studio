@@ -8,15 +8,20 @@ using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEditor.XR.Management;
+using UnityEditor.XR.Management.Metadata;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.XR.Management;
 
 namespace Scan2CAD.EditorTools
 {
     public static class QuestPcvrBuild
     {
         private const string ScenePath = "Assets/Scenes/Scan2CADQuestPCVR.unity";
-        private const string OutputPath = "Builds/Scan2CAD-PCVR.exe";
+        private const string DistributionRelativePath = "dist/pcvr/Scan2CAD_VR.exe";
+        private const string CompanyName = "Scan2CAD Studio";
+        private const string ProductName = "Scan2CAD VR";
+        private const string OpenXRLoaderType = "UnityEngine.XR.OpenXR.OpenXRLoader";
 
         [MenuItem("Scan2CAD/Validate Quest PCVR Project")]
         public static void Validate()
@@ -49,8 +54,7 @@ namespace Scan2CAD.EditorTools
                 {
                     hasRig |= root.GetComponentInChildren<OVRManager>(true) != null;
                     var layer = root.GetComponentInChildren<OVRPassthroughLayer>(true);
-                    if (layer != null && layer.overlayType == OVROverlay.OverlayType.Underlay)
-                        hasPassthrough = true;
+                    hasPassthrough |= layer != null;
                     foreach (var camera in root.GetComponentsInChildren<Meta.XR.PassthroughCameraAccess>(true))
                     {
                         hasLeft |= camera.CameraPosition ==
@@ -95,27 +99,84 @@ namespace Scan2CAD.EditorTools
             return null;
         }
 
+        private static void EnsureWindowsOpenXR()
+        {
+            XRGeneralSettingsPerBuildTarget store = null;
+            string[] storeIds = AssetDatabase.FindAssets("t:XRGeneralSettingsPerBuildTarget");
+            if (storeIds.Length > 0)
+            {
+                string storePath = AssetDatabase.GUIDToAssetPath(storeIds[0]);
+                store = AssetDatabase.LoadAssetAtPath<XRGeneralSettingsPerBuildTarget>(storePath);
+            }
+            if (store == null)
+            {
+                const string settingsDirectory = "Assets/XR/Settings";
+                Directory.CreateDirectory(settingsDirectory);
+                store = ScriptableObject.CreateInstance<XRGeneralSettingsPerBuildTarget>();
+                AssetDatabase.CreateAsset(
+                    store, settingsDirectory + "/XRGeneralSettingsPerBuildTarget.asset");
+            }
+
+            EditorBuildSettings.AddConfigObject(XRGeneralSettings.k_SettingsKey, store, true);
+            if (!store.HasSettingsForBuildTarget(BuildTargetGroup.Standalone))
+                store.CreateDefaultSettingsForBuildTarget(BuildTargetGroup.Standalone);
+            if (!store.HasManagerSettingsForBuildTarget(BuildTargetGroup.Standalone))
+                store.CreateDefaultManagerSettingsForBuildTarget(BuildTargetGroup.Standalone);
+
+            XRGeneralSettings settings = store.SettingsForBuildTarget(BuildTargetGroup.Standalone);
+            XRManagerSettings manager = settings != null ? settings.Manager : null;
+            if (manager == null)
+                throw new InvalidOperationException("Could not create Windows XR manager settings.");
+            if (!XRPackageMetadataStore.IsLoaderAssigned(
+                    OpenXRLoaderType, BuildTargetGroup.Standalone) &&
+                !XRPackageMetadataStore.AssignLoader(
+                    manager, OpenXRLoaderType, BuildTargetGroup.Standalone))
+                throw new InvalidOperationException("Could not enable the Windows OpenXR loader.");
+
+            manager.automaticLoading = true;
+            manager.automaticRunning = true;
+            EditorUtility.SetDirty(manager);
+            EditorUtility.SetDirty(settings);
+            EditorUtility.SetDirty(store);
+            AssetDatabase.SaveAssets();
+        }
+
         [MenuItem("Scan2CAD/Build Windows PCVR Companion")]
         public static void BuildWindows()
         {
-            Validate();
             if (EditorApplication.isPlaying)
                 throw new InvalidOperationException("Stop Play mode before building PCVR.");
+            EnsureWindowsOpenXR();
+            Validate();
+
+            string version = Environment.GetEnvironmentVariable("SCAN2CAD_PCVR_VERSION");
+            if (string.IsNullOrWhiteSpace(version))
+                throw new InvalidOperationException(
+                    "SCAN2CAD_PCVR_VERSION must be set from the repository version before building.");
+            PlayerSettings.companyName = CompanyName;
+            PlayerSettings.productName = ProductName;
+            PlayerSettings.bundleVersion = version;
+
+            string projectRoot = Directory.GetParent(Application.dataPath).FullName;
+            string repositoryRoot = Directory.GetParent(projectRoot).FullName;
+            string outputPath = Path.GetFullPath(Path.Combine(
+                repositoryRoot,
+                DistributionRelativePath.Replace('/', Path.DirectorySeparatorChar)));
+            Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },
-                locationPathName = OutputPath,
+                locationPathName = outputPath,
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.None,
             };
-            Directory.CreateDirectory("Builds");
             Debug.Log("Building Scan2CAD Windows PCVR companion...");
             BuildReport report = BuildPipeline.BuildPlayer(options);
             if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
                 throw new InvalidOperationException(
                     "Scan2CAD PCVR build failed: " + report.summary.result +
                     ", errors: " + report.summary.totalErrors);
-            Debug.Log("Scan2CAD PCVR build finished at " + OutputPath +
+            Debug.Log("Scan2CAD PCVR build finished at " + outputPath +
                 ". Camera permissions and stereo metrology require Quest 3 testing.");
         }
     }

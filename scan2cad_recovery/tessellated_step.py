@@ -120,8 +120,9 @@ def _ap242_template(output_dir: Path) -> tuple[str, str, str, str, str, bool]:
             old_schema = Interface_Static.CVal_s("write.step.schema")
             old_write_tessellated = Interface_Static.IVal_s("write.step.tessellated")
             try:
-                if (not Interface_Static.SetCVal_s("write.step.schema", "AP242DIS")
-                        or not Interface_Static.SetIVal_s("write.step.tessellated", 1)):
+                if not Interface_Static.SetCVal_s(
+                    "write.step.schema", "AP242DIS"
+                ) or not Interface_Static.SetIVal_s("write.step.tessellated", 1):
                     raise TessellatedStepError("STEP_TESSELLATION_SETTINGS_UNAVAILABLE")
                 writer = STEPControl_Writer()
                 writer.Model(True)
@@ -131,7 +132,9 @@ def _ap242_template(output_dir: Path) -> tuple[str, str, str, str, str, bool]:
                     raise TessellatedStepError("TESSELLATED_STEP_WRITE_FAILED")
             finally:
                 Interface_Static.SetCVal_s("write.step.schema", old_schema)
-                Interface_Static.SetIVal_s("write.step.tessellated", old_write_tessellated)
+                Interface_Static.SetIVal_s(
+                    "write.step.tessellated", old_write_tessellated
+                )
 
         text = template_path.read_text(encoding="ascii", errors="replace")
     coordinate_matches = list(_COORDINATES_LIST_RE.finditer(text))
@@ -145,27 +148,29 @@ def _ap242_template(output_dir: Path) -> tuple[str, str, str, str, str, bool]:
     coordinate_first = coordinate.start() < surface.start()
     first, second = sorted((coordinate, surface), key=lambda match: match.start())
     return (
-        text[:first.start()],
-        text[first.end():second.start()],
-        text[second.end():],
+        text[: first.start()],
+        text[first.end() : second.start()],
+        text[second.end() :],
         coordinate.group("id"),
         surface.group("id"),
         coordinate_first,
     )
 
 
-def _write_p21_rows(stream, rows: np.ndarray, fmt: str, *, one_based: bool = False) -> None:
+def _write_p21_rows(
+    stream, rows: np.ndarray, fmt: str, *, one_based: bool = False
+) -> None:
     """Write a STEP tuple list with bounded row chunks and no final comma."""
     row_count = len(rows)
     if row_count == 0:
         raise TessellatedStepError("INVALID_TESSELLATED_MESH")
     last_row = row_count - 1
     for start in range(0, last_row, 32_768):
-        block = rows[start:min(start + 32_768, last_row)]
+        block = rows[start : min(start + 32_768, last_row)]
         if one_based:
             block = block + 1
         np.savetxt(stream, block, fmt=fmt, newline=",\n")
-    final = rows[last_row:last_row + 1]
+    final = rows[last_row : last_row + 1]
     if one_based:
         final = final + 1
     np.savetxt(stream, final, fmt=fmt, newline="")
@@ -180,8 +185,9 @@ def _export_streamed_ap242(
     """Stream exact mesh arrays into an OCCT-compatible AP242 envelope."""
     output_dir = output_path.parent
     template_start = time.perf_counter()
-    (prefix, middle, suffix, coordinate_id, surface_id,
-     coordinate_first) = _ap242_template(output_dir)
+    (prefix, middle, suffix, coordinate_id, surface_id, coordinate_first) = (
+        _ap242_template(output_dir)
+    )
     template_seconds = time.perf_counter() - template_start
     fd, staged_name = tempfile.mkstemp(
         prefix=".scan2cad-tessellated-", suffix=".step", dir=output_dir
@@ -194,13 +200,16 @@ def _export_streamed_ap242(
         triangle_serialization_seconds = 0.0
         with staged_path.open("w", encoding="ascii", newline="\n") as stream:
             stream.write(prefix)
+
             def write_coordinates() -> None:
                 nonlocal coordinate_serialization_seconds
                 serialization_start = time.perf_counter()
                 stream.write(
                     f"#{coordinate_id} = COORDINATES_LIST('', {len(points)}, (("
                 )
-                first_row = ",".join(format(float(value), ".17g") for value in points[0])
+                first_row = ",".join(
+                    format(float(value), ".17g") for value in points[0]
+                )
                 stream.write(first_row + ")")
                 if len(points) > 1:
                     stream.write(",\n")
@@ -242,11 +251,13 @@ def _export_streamed_ap242(
         geometry_import_seconds = time.perf_counter() - geometry_import_start
         read_seconds = step_file_read_seconds + geometry_import_seconds
         validation_start = time.perf_counter()
-        if (len(imported_vertices) != len(points)
-                or len(imported_faces) != len(triangles)):
+        if len(imported_vertices) != len(points) or len(imported_faces) != len(
+            triangles
+        ):
             raise TessellatedStepError("TESSELLATED_STEP_MESH_COUNT_MISMATCH")
-        if (not np.array_equal(imported_vertices, points)
-                or not np.array_equal(imported_faces, triangles)):
+        if not np.array_equal(imported_vertices, points) or not np.array_equal(
+            imported_faces, triangles
+        ):
             raise TessellatedStepError("TESSELLATED_STEP_MESH_MISMATCH")
         try:
             os.link(staged_path, output_path)
@@ -283,45 +294,62 @@ def _export_streamed_ap242(
 
 def _parse_ap242_tessellation(text: str) -> tuple[np.ndarray, np.ndarray]:
     """Read the single tessellated surface emitted by this AP242 writer."""
-    if ("TESSELLATED_SHAPE_REPRESENTATION" not in text
-            or "TRIANGULATED_SURFACE_SET" not in text):
+    if (
+        "TESSELLATED_SHAPE_REPRESENTATION" not in text
+        or "TRIANGULATED_SURFACE_SET" not in text
+    ):
         raise TessellatedStepError("STEP_TESSELLATED_ENTITIES_MISSING")
 
     # Our streamed writer emits one no-normal surface and one coordinate list.
     # Parse only their short headers with regex, then slice to the entity
     # terminators. Matching a regex over every triangle row dominates roundtrip
     # time on dense scans even though the entity layout is already known.
-    if (text.count("COORDINATES_LIST(") == 1
-            and text.count("TRIANGULATED_SURFACE_SET(") == 1):
+    if (
+        text.count("COORDINATES_LIST(") == 1
+        and text.count("TRIANGULATED_SURFACE_SET(") == 1
+    ):
         coordinates_match = _COORDINATES_LIST_HEADER_RE.search(text)
         surface_match = _TRIANGULATED_SURFACE_SET_NO_NORMALS_HEADER_RE.search(text)
         if coordinates_match is not None and surface_match is not None:
             coordinate_end = text.find("));", coordinates_match.end())
             triangle_end = text.find("));", surface_match.end())
-            if (coordinate_end < 0 or triangle_end < 0
-                    or surface_match.group("coordinates_id") != coordinates_match.group("id")):
+            if (
+                coordinate_end < 0
+                or triangle_end < 0
+                or surface_match.group("coordinates_id")
+                != coordinates_match.group("id")
+            ):
                 raise TessellatedStepError("TESSELLATED_STEP_MESH_COUNT_MISMATCH")
             try:
                 vertices = np.fromstring(
-                    text[coordinates_match.end():coordinate_end].translate(
+                    text[coordinates_match.end() : coordinate_end].translate(
                         _STEP_PARENS_TRANSLATION
                     ),
                     sep=",",
                     dtype=np.float64,
                 ).reshape(-1, 3)
-                faces = np.fromstring(
-                    text[surface_match.end():triangle_end].translate(
-                        _STEP_PARENS_TRANSLATION
-                    ),
-                    sep=",",
-                    dtype=_step_face_index_dtype(int(coordinates_match.group("count"))),
-                ).reshape(-1, 3) - 1
+                faces = (
+                    np.fromstring(
+                        text[surface_match.end() : triangle_end].translate(
+                            _STEP_PARENS_TRANSLATION
+                        ),
+                        sep=",",
+                        dtype=_step_face_index_dtype(
+                            int(coordinates_match.group("count"))
+                        ),
+                    ).reshape(-1, 3)
+                    - 1
+                )
             except (ValueError, OverflowError) as exc:
                 raise TessellatedStepError("TESSELLATED_STEP_PARSE_FAILED") from exc
-            if (len(vertices) != int(coordinates_match.group("count"))
-                    or not len(vertices) or not len(faces)
-                    or not np.isfinite(vertices).all()
-                    or np.any(faces < 0) or np.any(faces >= len(vertices))):
+            if (
+                len(vertices) != int(coordinates_match.group("count"))
+                or not len(vertices)
+                or not len(faces)
+                or not np.isfinite(vertices).all()
+                or np.any(faces < 0)
+                or np.any(faces >= len(vertices))
+            ):
                 raise TessellatedStepError("TESSELLATED_STEP_MESH_COUNT_MISMATCH")
             return vertices, faces
 
@@ -345,17 +373,24 @@ def _parse_ap242_tessellation(text: str) -> tuple[np.ndarray, np.ndarray]:
             sep=",",
             dtype=np.float64,
         ).reshape(-1, 3)
-        faces = np.fromstring(
-            surface_match.group("triangles").translate(_STEP_PARENS_TRANSLATION),
-            sep=",",
-            dtype=_step_face_index_dtype(int(coordinates_match.group("count"))),
-        ).reshape(-1, 3) - 1
+        faces = (
+            np.fromstring(
+                surface_match.group("triangles").translate(_STEP_PARENS_TRANSLATION),
+                sep=",",
+                dtype=_step_face_index_dtype(int(coordinates_match.group("count"))),
+            ).reshape(-1, 3)
+            - 1
+        )
     except (ValueError, OverflowError) as exc:
         raise TessellatedStepError("TESSELLATED_STEP_PARSE_FAILED") from exc
-    if (len(vertices) != int(coordinates_match.group("count"))
-            or not len(vertices) or not len(faces)
-            or not np.isfinite(vertices).all()
-            or np.any(faces < 0) or np.any(faces >= len(vertices))):
+    if (
+        len(vertices) != int(coordinates_match.group("count"))
+        or not len(vertices)
+        or not len(faces)
+        or not np.isfinite(vertices).all()
+        or np.any(faces < 0)
+        or np.any(faces >= len(vertices))
+    ):
         raise TessellatedStepError("TESSELLATED_STEP_MESH_COUNT_MISMATCH")
     return vertices, faces
 
@@ -379,7 +414,10 @@ def _read_tessellation_with_ocp(path: Path) -> tuple[np.ndarray, np.ndarray]:
             if not Interface_Static.SetIVal_s("read.step.tessellated", 1):
                 raise TessellatedStepError("STEP_TESSELLATION_SETTINGS_UNAVAILABLE")
             reader = STEPControl_Reader()
-            if reader.ReadFile(str(path)) != IFSelect_RetDone or reader.TransferRoots() != 1:
+            if (
+                reader.ReadFile(str(path)) != IFSelect_RetDone
+                or reader.TransferRoots() != 1
+            ):
                 raise TessellatedStepError("TESSELLATED_STEP_READ_FAILED")
             shape = reader.OneShape()
             explorer = TopExp_Explorer(shape, TopAbs_FACE)
@@ -390,18 +428,26 @@ def _read_tessellation_with_ocp(path: Path) -> tuple[np.ndarray, np.ndarray]:
                 triangulation = BRep_Tool.Triangulation_s(face, location)
                 if triangulation is None:
                     raise TessellatedStepError("TESSELLATED_STEP_TRIANGULATION_MISSING")
-                nodes = np.asarray([
-                    triangulation.Node(index).Transformed(location.Transformation()).Coord()
-                    for index in range(1, triangulation.NbNodes() + 1)
-                ], dtype=np.float64)
-                triangles = np.asarray([
+                nodes = np.asarray(
                     [
-                        triangulation.Triangle(index).Value(1) - 1,
-                        triangulation.Triangle(index).Value(2) - 1,
-                        triangulation.Triangle(index).Value(3) - 1,
-                    ]
-                    for index in range(1, triangulation.NbTriangles() + 1)
-                ], dtype=np.int64)
+                        triangulation.Node(index)
+                        .Transformed(location.Transformation())
+                        .Coord()
+                        for index in range(1, triangulation.NbNodes() + 1)
+                    ],
+                    dtype=np.float64,
+                )
+                triangles = np.asarray(
+                    [
+                        [
+                            triangulation.Triangle(index).Value(1) - 1,
+                            triangulation.Triangle(index).Value(2) - 1,
+                            triangulation.Triangle(index).Value(3) - 1,
+                        ]
+                        for index in range(1, triangulation.NbTriangles() + 1)
+                    ],
+                    dtype=np.int64,
+                )
                 rows.append((nodes, triangles))
                 explorer.Next()
             if len(rows) != 1:
@@ -436,16 +482,25 @@ def validate_tessellated_step(
     """Verify a stored AP242 mesh STEP against its candidate mesh artifact."""
     points = np.asarray(expected_vertices, dtype=np.float64)
     raw_faces = np.asarray(expected_faces)
-    if (points.ndim != 2 or points.shape[1:] != (3,) or not len(points)
-            or not np.isfinite(points).all() or raw_faces.ndim != 2
-            or raw_faces.shape[1:] != (3,) or not len(raw_faces)
-            or not np.issubdtype(raw_faces.dtype, np.integer)):
+    if (
+        points.ndim != 2
+        or points.shape[1:] != (3,)
+        or not len(points)
+        or not np.isfinite(points).all()
+        or raw_faces.ndim != 2
+        or raw_faces.shape[1:] != (3,)
+        or not len(raw_faces)
+        or not np.issubdtype(raw_faces.dtype, np.integer)
+    ):
         raise TessellatedStepError("INVALID_TESSELLATED_MESH")
     triangles = raw_faces.astype(np.int64, copy=False)
-    if (np.any(triangles < 0) or np.any(triangles >= len(points))
-            or np.any(triangles[:, 0] == triangles[:, 1])
-            or np.any(triangles[:, 1] == triangles[:, 2])
-            or np.any(triangles[:, 2] == triangles[:, 0])):
+    if (
+        np.any(triangles < 0)
+        or np.any(triangles >= len(points))
+        or np.any(triangles[:, 0] == triangles[:, 1])
+        or np.any(triangles[:, 1] == triangles[:, 2])
+        or np.any(triangles[:, 2] == triangles[:, 0])
+    ):
         raise TessellatedStepError("INVALID_TESSELLATED_MESH")
     used = np.unique(triangles.reshape(-1))
     points = points[used]
@@ -458,14 +513,15 @@ def validate_tessellated_step(
         text = step_path.read_text(encoding="ascii", errors="replace")
     except OSError as exc:
         raise TessellatedStepError("TESSELLATED_STEP_READ_FAILED") from exc
-    if ("TESSELLATED_SHAPE_REPRESENTATION" not in text
-            or "TRIANGULATED_SURFACE_SET" not in text):
+    if (
+        "TESSELLATED_SHAPE_REPRESENTATION" not in text
+        or "TRIANGULATED_SURFACE_SET" not in text
+    ):
         raise TessellatedStepError("STEP_TESSELLATED_ENTITIES_MISSING")
 
     imported_vertices, imported_faces = _read_tessellation(step_path, text=text)
 
-    if (len(imported_vertices) != len(points)
-            or len(imported_faces) != len(triangles)):
+    if len(imported_vertices) != len(points) or len(imported_faces) != len(triangles):
         raise TessellatedStepError("TESSELLATED_STEP_MESH_COUNT_MISMATCH")
     from scipy.spatial import cKDTree
 
@@ -482,9 +538,11 @@ def validate_tessellated_step(
             imported_vertices.astype(np.float32),
             points[nearest].astype(np.float32),
         )
-    if (float(np.max(deviations, initial=0.0)) > tolerance
-            or len(np.unique(nearest)) != len(points)
-            or not quantized_matches):
+    if (
+        float(np.max(deviations, initial=0.0)) > tolerance
+        or len(np.unique(nearest)) != len(points)
+        or not quantized_matches
+    ):
         raise TessellatedStepError("TESSELLATED_STEP_VERTEX_MISMATCH")
     mapped_faces = nearest[imported_faces]
     if not _oriented_triangles_match(triangles, mapped_faces):
@@ -527,20 +585,31 @@ def export_tessellated_step(
     pipeline_start = time.perf_counter()
     points = np.asarray(vertices, dtype=np.float64)
     raw_faces = np.asarray(faces)
-    if (points.ndim != 2 or points.shape[1:] != (3,) or not len(points)
-            or not np.isfinite(points).all() or raw_faces.ndim != 2
-            or raw_faces.shape[1:] != (3,) or not len(raw_faces)
-            or not np.issubdtype(raw_faces.dtype, np.integer)):
+    if (
+        points.ndim != 2
+        or points.shape[1:] != (3,)
+        or not len(points)
+        or not np.isfinite(points).all()
+        or raw_faces.ndim != 2
+        or raw_faces.shape[1:] != (3,)
+        or not len(raw_faces)
+        or not np.issubdtype(raw_faces.dtype, np.integer)
+    ):
         raise TessellatedStepError("INVALID_TESSELLATED_MESH")
     triangles = raw_faces.astype(np.int64, copy=False)
-    if (np.any(triangles < 0) or np.any(triangles >= len(points))
-            or np.any(triangles[:, 0] == triangles[:, 1])
-            or np.any(triangles[:, 1] == triangles[:, 2])
-            or np.any(triangles[:, 2] == triangles[:, 0])):
+    if (
+        np.any(triangles < 0)
+        or np.any(triangles >= len(points))
+        or np.any(triangles[:, 0] == triangles[:, 1])
+        or np.any(triangles[:, 1] == triangles[:, 2])
+        or np.any(triangles[:, 2] == triangles[:, 0])
+    ):
         raise TessellatedStepError("INVALID_TESSELLATED_MESH")
     lengths = np.linalg.norm(
-        np.cross(points[triangles[:, 1]] - points[triangles[:, 0]],
-                 points[triangles[:, 2]] - points[triangles[:, 0]]),
+        np.cross(
+            points[triangles[:, 1]] - points[triangles[:, 0]],
+            points[triangles[:, 2]] - points[triangles[:, 0]],
+        ),
         axis=1,
     )
     if np.any(lengths <= np.finfo(np.float64).eps):
@@ -591,9 +660,11 @@ def export_tessellated_step(
             old_write_tessellated = Interface_Static.IVal_s("write.step.tessellated")
             old_read_tessellated = Interface_Static.IVal_s("read.step.tessellated")
             try:
-                if (not Interface_Static.SetCVal_s("write.step.schema", "AP242DIS")
-                        or not Interface_Static.SetIVal_s("write.step.tessellated", 1)
-                        or not Interface_Static.SetIVal_s("read.step.tessellated", 1)):
+                if (
+                    not Interface_Static.SetCVal_s("write.step.schema", "AP242DIS")
+                    or not Interface_Static.SetIVal_s("write.step.tessellated", 1)
+                    or not Interface_Static.SetIVal_s("read.step.tessellated", 1)
+                ):
                     raise TessellatedStepError("STEP_TESSELLATION_SETTINGS_UNAVAILABLE")
                 writer = STEPControl_Writer()
                 writer.Model(True)
@@ -607,8 +678,10 @@ def export_tessellated_step(
                 step_file_write_seconds = time.perf_counter() - phase_start
                 phase_start = time.perf_counter()
                 text = staged_path.read_text(encoding="ascii", errors="replace")
-                if ("TESSELLATED_SHAPE_REPRESENTATION" not in text
-                        or "TRIANGULATED_SURFACE_SET" not in text):
+                if (
+                    "TESSELLATED_SHAPE_REPRESENTATION" not in text
+                    or "TRIANGULATED_SURFACE_SET" not in text
+                ):
                     raise TessellatedStepError("STEP_TESSELLATED_ENTITIES_MISSING")
                 imported_vertices, imported_faces = _read_tessellation(
                     staged_path, text=text
@@ -616,11 +689,16 @@ def export_tessellated_step(
                 step_roundtrip_read_seconds = time.perf_counter() - phase_start
             finally:
                 Interface_Static.SetCVal_s("write.step.schema", old_schema)
-                Interface_Static.SetIVal_s("write.step.tessellated", old_write_tessellated)
-                Interface_Static.SetIVal_s("read.step.tessellated", old_read_tessellated)
+                Interface_Static.SetIVal_s(
+                    "write.step.tessellated", old_write_tessellated
+                )
+                Interface_Static.SetIVal_s(
+                    "read.step.tessellated", old_read_tessellated
+                )
         validation_start = time.perf_counter()
-        if (len(imported_vertices) != len(points)
-                or len(imported_faces) != len(triangles)):
+        if len(imported_vertices) != len(points) or len(imported_faces) != len(
+            triangles
+        ):
             raise TessellatedStepError("TESSELLATED_STEP_MESH_COUNT_MISMATCH")
 
         from scipy.spatial import cKDTree
@@ -628,8 +706,9 @@ def export_tessellated_step(
         diagonal = float(np.linalg.norm(np.ptp(points, axis=0)))
         tolerance = max(1e-7, diagonal * 1e-9)
         deviations, nearest = cKDTree(points).query(imported_vertices, k=1)
-        if (float(np.max(deviations, initial=0.0)) > tolerance
-                or len(np.unique(nearest)) != len(points)):
+        if float(np.max(deviations, initial=0.0)) > tolerance or len(
+            np.unique(nearest)
+        ) != len(points):
             raise TessellatedStepError("TESSELLATED_STEP_VERTEX_MISMATCH")
         mapped_faces = nearest[imported_faces]
         if not _oriented_triangles_match(triangles, mapped_faces):
@@ -658,8 +737,11 @@ def export_tessellated_step(
             "certified": False,
             "note": "AP242 trojúhelníková plocha; nejde o parametrický B-Rep ani uzavřené těleso.",
             "writer_backend": "ocp_fallback" if direct_fallback_reason else "ocp",
-            **({"direct_fallback_reason": direct_fallback_reason}
-               if direct_fallback_reason else {}),
+            **(
+                {"direct_fallback_reason": direct_fallback_reason}
+                if direct_fallback_reason
+                else {}
+            ),
             "stage_timings_seconds": stage_timings_seconds,
         }
     finally:

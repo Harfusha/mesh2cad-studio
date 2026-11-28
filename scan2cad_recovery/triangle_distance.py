@@ -1,4 +1,5 @@
 """Pure NumPy distance helpers for triangle meshes."""
+
 from __future__ import annotations
 
 import math
@@ -20,11 +21,17 @@ def point_triangle_distance(point: np.ndarray, triangle: np.ndarray) -> float:
     normal = np.cross(ab, ac)
     normal_sq = float(np.dot(normal, normal))
     edge_product = float(np.dot(ab, ab) * np.dot(ac, ac))
-    if normal_sq > np.finfo(np.float64).eps * max(edge_product, np.finfo(np.float64).tiny):
+    if normal_sq > np.finfo(np.float64).eps * max(
+        edge_product, np.finfo(np.float64).tiny
+    ):
         signed = float(np.dot(p - a, normal))
         projected = p - (signed / normal_sq) * normal
         v = projected - a
-        d00, d01, d11 = float(np.dot(ab, ab)), float(np.dot(ab, ac)), float(np.dot(ac, ac))
+        d00, d01, d11 = (
+            float(np.dot(ab, ab)),
+            float(np.dot(ab, ac)),
+            float(np.dot(ac, ac)),
+        )
         d20, d21 = float(np.dot(v, ab)), float(np.dot(v, ac))
         denom = d00 * d11 - d01 * d01
         beta = (d11 * d20 - d01 * d21) / denom
@@ -61,9 +68,7 @@ def _bounded_candidate_faces(
     )
     if candidate_count > candidate_limit:
         raise ValueError("DEVIATION_CANDIDATE_RESOURCE_LIMIT")
-    candidate_faces = query_ball_point(
-        point, radius, workers=1, return_sorted=False
-    )
+    candidate_faces = query_ball_point(point, radius, workers=1, return_sorted=False)
     if not candidate_faces:
         raise ValueError("DEVIATION_SPATIAL_INDEX_INVARIANT_FAILED")
     return candidate_faces

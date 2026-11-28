@@ -3,6 +3,7 @@
 Parses physical coordinate measuring machine (Zeiss / Mitutoyo) inspection
 reports, computes ASME Y14.5 / ISO 10360 deviations, and certifies parts.
 """
+
 from __future__ import annotations
 
 import csv
@@ -24,7 +25,14 @@ def parse_cmm_protocol_csv(csv_text: str) -> list[dict[str, Any]]:
 
     # Normalize header mapping
     header_map = {fn.strip().lower(): fn for fn in reader.fieldnames}
-    req = ["nominal_x", "nominal_y", "nominal_z", "measured_x", "measured_y", "measured_z"]
+    req = [
+        "nominal_x",
+        "nominal_y",
+        "nominal_z",
+        "measured_x",
+        "measured_y",
+        "measured_z",
+    ]
     for r in req:
         if r not in header_map:
             raise ValueError(f"MISSING_REQUIRED_COLUMN: {r}")
@@ -43,13 +51,20 @@ def parse_cmm_protocol_csv(csv_text: str) -> list[dict[str, Any]]:
             raise ValueError(f"MALFORMED_NUMERIC_DATA_AT_ROW_{idx}") from e
 
         axis_columns = ("axis_x", "axis_y", "axis_z")
-        present_axes = [name in header_map and bool(row.get(header_map[name], "").strip()) for name in axis_columns]
+        present_axes = [
+            name in header_map and bool(row.get(header_map[name], "").strip())
+            for name in axis_columns
+        ]
         if any(present_axes) and not all(present_axes):
             raise ValueError(f"INCOMPLETE_MEASUREMENT_AXIS_AT_ROW_{idx}")
         try:
             tol_l = float(row.get(header_map.get("tol_lower", ""), -0.05))
             tol_u = float(row.get(header_map.get("tol_upper", ""), 0.05))
-            axis = [float(row[header_map[name]]) for name in axis_columns] if all(present_axes) else None
+            axis = (
+                [float(row[header_map[name]]) for name in axis_columns]
+                if all(present_axes)
+                else None
+            )
         except (ValueError, KeyError) as e:
             raise ValueError(f"MALFORMED_TOLERANCE_OR_AXIS_AT_ROW_{idx}") from e
         numeric_values = [nx, ny, nz, mx, my, mz, tol_l, tol_u, *(axis or [])]
@@ -96,7 +111,12 @@ def evaluate_cmm_inspection(
     for pt in measurements:
         nom = np.asarray(pt["nominal"], dtype=np.float64)
         meas = np.asarray(pt["measured"], dtype=np.float64)
-        if nom.shape != (3,) or meas.shape != (3,) or not np.isfinite(nom).all() or not np.isfinite(meas).all():
+        if (
+            nom.shape != (3,)
+            or meas.shape != (3,)
+            or not np.isfinite(nom).all()
+            or not np.isfinite(meas).all()
+        ):
             raise ValueError("MEASUREMENT_POINTS_MUST_BE_FINITE_XYZ")
         diff = meas - nom
         euclidean_dist = float(np.linalg.norm(diff))
@@ -104,7 +124,13 @@ def evaluate_cmm_inspection(
 
         tol_l = float(pt.get("tolerance_lower_mm", -0.05))
         tol_u = float(pt.get("tolerance_upper_mm", 0.05))
-        if not math.isfinite(tol_l) or not math.isfinite(tol_u) or tol_l > tol_u or tol_l > 0 or tol_u < 0:
+        if (
+            not math.isfinite(tol_l)
+            or not math.isfinite(tol_u)
+            or tol_l > tol_u
+            or tol_l > 0
+            or tol_u < 0
+        ):
             raise ValueError("INVALID_TOLERANCE_BOUNDS")
         symmetric = math.isclose(tol_l, -tol_u, rel_tol=0.0, abs_tol=1e-12)
         signed_deviation = None
@@ -148,8 +174,10 @@ def evaluate_cmm_inspection(
     p95_dev = float(np.percentile(all_deviations, 95))
     max_dev = float(np.max(all_deviations))
 
-    out_of_tol_points = [p["feature_name"] for p in point_evaluations if not p["in_tolerance"]]
-    passed = (passed_count == n)
+    out_of_tol_points = [
+        p["feature_name"] for p in point_evaluations if not p["in_tolerance"]
+    ]
+    passed = passed_count == n
 
     return {
         "status": "WITHIN_TOLERANCE" if passed else "OUT_OF_TOLERANCE",

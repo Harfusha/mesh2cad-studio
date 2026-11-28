@@ -18,28 +18,38 @@ def build_radial_fit_evidence(
     radii = np.asarray(radial_samples_mm, dtype=np.float64)
     angles = np.asarray(angular_samples_rad, dtype=np.float64)
     if (
-        radii.ndim != 1 or angles.ndim != 1 or not len(radii)
+        radii.ndim != 1
+        or angles.ndim != 1
+        or not len(radii)
         or radii.shape != angles.shape
-        or not np.isfinite(radii).all() or not np.isfinite(angles).all()
+        or not np.isfinite(radii).all()
+        or not np.isfinite(angles).all()
         or np.any(radii < 0)
         or isinstance(fitted_radius_mm, bool)
         or not isinstance(fitted_radius_mm, (int, float))
-        or not math.isfinite(fitted_radius_mm) or fitted_radius_mm <= 0
+        or not math.isfinite(fitted_radius_mm)
+        or fitted_radius_mm <= 0
         or isinstance(angular_bin_count, bool)
-        or not isinstance(angular_bin_count, int) or angular_bin_count < 4
+        or not isinstance(angular_bin_count, int)
+        or angular_bin_count < 4
     ):
         raise ValueError("INVALID_SHAFT_FIT_EVIDENCE")
 
     residuals = radii - float(fitted_radius_mm)
     normalized_angles = np.unique(np.mod(angles, 2.0 * math.pi))
     if len(normalized_angles) > 1:
-        gaps = np.diff(np.concatenate((normalized_angles, normalized_angles[:1] + 2.0 * math.pi)))
+        gaps = np.diff(
+            np.concatenate((normalized_angles, normalized_angles[:1] + 2.0 * math.pi))
+        )
         angular_coverage = max(0.0, 2.0 * math.pi - float(np.max(gaps)))
     else:
         angular_coverage = 0.0
-    bins = np.floor(
-        np.mod(angles, 2.0 * math.pi) / (2.0 * math.pi) * angular_bin_count + 1e-12
-    ).astype(int) % angular_bin_count
+    bins = (
+        np.floor(
+            np.mod(angles, 2.0 * math.pi) / (2.0 * math.pi) * angular_bin_count + 1e-12
+        ).astype(int)
+        % angular_bin_count
+    )
 
     return {
         "fit_kind": "SAMPLED_RADIAL_RESIDUAL",

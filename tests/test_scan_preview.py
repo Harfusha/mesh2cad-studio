@@ -49,7 +49,7 @@ def test_preview_rejects_missing_auth_host_tamper_and_out_of_budget(fixture_clie
     address=f'/api/v1/projects/{pid}/assets/{aid}/preview'
     assert c.get(address,headers={'Authorization':'Bearer wrong'}).status_code==401
     assert c.get(address,headers={'Origin':'https://evil.example'}).status_code==403
-    assert c.get(address+'?max_points=5001').status_code==422
+    assert c.get(address+'?max_points=500001').status_code==422
     assert c.get(address+'?max_points=99').status_code==422
     assert c.get(f'/api/v1/projects/{pid}/assets/asset-'+'0'*24+'/preview').status_code==404
     raw=next((root/'project_files'/pid/'raw').glob('*.ply'));raw.write_bytes(raw.read_bytes()+b'bad')
@@ -144,7 +144,7 @@ def test_vr_mesh_opt_in_keeps_point_only_ply_as_points():
     assert vr["open_boundary"] is None
 
 
-@pytest.mark.parametrize("limit", [-1, 3001, True])
+@pytest.mark.parametrize("limit", [-1, 500001, True])
 def test_vr_mesh_face_budget_is_rejected_before_loading(limit):
     with pytest.raises(ValueError, match="INVALID_VR_MESH_BUDGET"):
         preview(PLY, "ply", 1., 100, max_mesh_faces=limit)

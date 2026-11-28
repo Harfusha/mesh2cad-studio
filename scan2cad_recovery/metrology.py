@@ -4,6 +4,7 @@ Evaluates dimensional deviations of reconstructed CAD models against ground trut
 measurements, determines ISO 2768 tolerance compliance class (Fine / Medium / Coarse / Very Coarse),
 and generates clean standalone HTML metrology inspection certificates.
 """
+
 from __future__ import annotations
 import math
 from typing import Any
@@ -11,12 +12,12 @@ from typing import Any
 # ISO 2768-1 Linear dimension tolerance classes (in mm)
 # Table: (min_dim, max_dim): {class: tolerance_mm}
 ISO_2768_LINEAR_TOLERANCES = [
-    ((0.5, 3.0),   {"f": 0.05, "m": 0.10, "c": 0.20, "v": 0.50}),
-    ((3.0, 6.0),   {"f": 0.05, "m": 0.10, "c": 0.30, "v": 0.50}),
-    ((6.0, 30.0),  {"f": 0.10, "m": 0.20, "c": 0.50, "v": 1.00}),
+    ((0.5, 3.0), {"f": 0.05, "m": 0.10, "c": 0.20, "v": 0.50}),
+    ((3.0, 6.0), {"f": 0.05, "m": 0.10, "c": 0.30, "v": 0.50}),
+    ((6.0, 30.0), {"f": 0.10, "m": 0.20, "c": 0.50, "v": 1.00}),
     ((30.0, 120.0), {"f": 0.15, "m": 0.30, "c": 0.80, "v": 1.50}),
-    ((120.0, 400.0),{"f": 0.20, "m": 0.50, "c": 1.20, "v": 2.50}),
-    ((400.0, 1000.0),{"f": 0.30, "m": 0.80, "c": 2.00, "v": 4.00}),
+    ((120.0, 400.0), {"f": 0.20, "m": 0.50, "c": 1.20, "v": 2.50}),
+    ((400.0, 1000.0), {"f": 0.30, "m": 0.80, "c": 2.00, "v": 4.00}),
 ]
 
 CLASS_NAMES = {
@@ -119,7 +120,9 @@ def evaluate_iso_compliance(
     return {
         "status": "CONFORMING" if achieved_class != "FAILED" else "NON_CONFORMING",
         "achieved_class": achieved_class,
-        "achieved_class_name": CLASS_NAMES.get(achieved_class, "Out of ISO 2768 tolerance"),
+        "achieved_class_name": CLASS_NAMES.get(
+            achieved_class, "Out of ISO 2768 tolerance"
+        ),
         "features_evaluated_count": count,
         "max_absolute_deviation_mm": round(max_err, 4),
         "mean_absolute_deviation_mm": mean_err,
@@ -147,8 +150,12 @@ def generate_html_certificate(
     mean_dev = evaluation.get("mean_absolute_deviation_mm")
     features = evaluation.get("features", {})
 
-    status_class = "status-conforming" if status == "CONFORMING" else "status-nonconforming"
-    status_badge = f'<span class="status-badge {status_class}">{escape(str(status))}</span>'
+    status_class = (
+        "status-conforming" if status == "CONFORMING" else "status-nonconforming"
+    )
+    status_badge = (
+        f'<span class="status-badge {status_class}">{escape(str(status))}</span>'
+    )
 
     rows = []
     for k, v in features.items():
@@ -162,8 +169,8 @@ def generate_html_certificate(
         rows.append(f"""
         <tr>
           <td class="feature-name">{escape(str(k))}</td>
-          <td class="numeric-cell">{v['nominal_mm']:.3f} mm</td>
-          <td class="numeric-cell">{v['measured_mm']:.3f} mm</td>
+          <td class="numeric-cell">{v["nominal_mm"]:.3f} mm</td>
+          <td class="numeric-cell">{v["measured_mm"]:.3f} mm</td>
           <td class="numeric-cell feature-deviation">{dev:.4f} mm</td>
           <td class="numeric-cell feature-tolerance">±{m_tol:.3f} mm</td>
           <td class="center-cell"><span class="pass-badge {pass_class}">{pass_badge}</span></td>

@@ -75,7 +75,10 @@ def test_ollama_benchmark_reports_runtime_measurements_only_after_response(
                 }
             ).encode()
 
-    monkeypatch.setattr("urllib.request.urlopen", lambda *_args, **_kwargs: Response())
+    monkeypatch.setattr(
+        "scan2cad_recovery.model_manager.safe_local_urlopen",
+        lambda *_args, **_kwargs: Response(),
+    )
 
     result = registry.benchmark_model("qwen2.5-coder-7b-local")
 
@@ -109,7 +112,10 @@ def test_ollama_benchmark_rejects_empty_or_non_text_response(
         def read(self):
             return json.dumps({"response": response_text}).encode()
 
-    monkeypatch.setattr("urllib.request.urlopen", lambda *_args, **_kwargs: Response())
+    monkeypatch.setattr(
+        "scan2cad_recovery.model_manager.safe_local_urlopen",
+        lambda *_args, **_kwargs: Response(),
+    )
 
     result = registry.benchmark_model("qwen2.5-coder-7b-local")
 

@@ -1,4 +1,5 @@
 """Neural Implicit Representation (SDF), GPU Marching Cubes, and Watertight Remeshing."""
+
 from __future__ import annotations
 import math
 from typing import Dict, Tuple, Optional, Any
@@ -10,7 +11,10 @@ from .gpu_pointcloud import get_torch_device
 
 class FourierFeatures(nn.Module):
     """Random Fourier Features for coordinate encoding."""
-    def __init__(self, in_features: int = 3, num_frequencies: int = 16, scale: float = 1.0):
+
+    def __init__(
+        self, in_features: int = 3, num_frequencies: int = 16, scale: float = 1.0
+    ):
         super().__init__()
         b_matrix = torch.randn(in_features, num_frequencies) * scale
         self.register_buffer("b_matrix", b_matrix)
@@ -23,9 +27,12 @@ class FourierFeatures(nn.Module):
 
 class NeuralSDF(nn.Module):
     """Fast coordinate MLP approximating the Signed Distance Field."""
+
     def __init__(self, num_freqs: int = 16, hidden_dim: int = 128):
         super().__init__()
-        self.encoder = FourierFeatures(in_features=3, num_frequencies=num_freqs, scale=0.5)
+        self.encoder = FourierFeatures(
+            in_features=3, num_frequencies=num_freqs, scale=0.5
+        )
         in_dim = num_freqs * 2
         self.net = nn.Sequential(
             nn.Linear(in_dim, hidden_dim),
@@ -72,7 +79,9 @@ class GPUImplicitReconstruction:
             loss_surf = sdf_surf.abs().mean()
 
             # Eikonal loss on random box points: ||grad(SDF)|| == 1
-            rand_pts = (torch.rand((batch_size // 2, 3), device=self.device) * 2.0 - 1.0).requires_grad_(True)
+            rand_pts = (
+                torch.rand((batch_size // 2, 3), device=self.device) * 2.0 - 1.0
+            ).requires_grad_(True)
             sdf_rand = model(rand_pts)
             grads = torch.autograd.grad(
                 outputs=sdf_rand,
@@ -131,6 +140,7 @@ def repair_and_remesh_gpu(
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Clean degeneracies, duplicate vertices and ensure 2-manifold triangle mesh."""
     import trimesh
+
     mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=True)
     mesh.update_faces(mesh.unique_faces())
     mesh.update_faces(mesh.nondegenerate_faces())

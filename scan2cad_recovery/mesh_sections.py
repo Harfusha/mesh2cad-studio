@@ -1,4 +1,5 @@
 """Sampled mesh cross-sections for detecting lost internal geometry."""
+
 from __future__ import annotations
 
 import math
@@ -12,15 +13,19 @@ MAX_AUTOMATIC_SECTION_FACE_COUNT = 100_000
 def _validated_mesh(vertices, faces, name):
     points = np.asarray(vertices, dtype=np.float64)
     raw_triangles = np.asarray(faces)
-    if (points.ndim != 2 or points.shape[1:] != (3,) or not len(points)
-            or not np.isfinite(points).all() or raw_triangles.ndim != 2
-            or raw_triangles.shape[1:] != (3,) or not len(raw_triangles)
-            or not np.issubdtype(raw_triangles.dtype, np.integer)):
+    if (
+        points.ndim != 2
+        or points.shape[1:] != (3,)
+        or not len(points)
+        or not np.isfinite(points).all()
+        or raw_triangles.ndim != 2
+        or raw_triangles.shape[1:] != (3,)
+        or not len(raw_triangles)
+        or not np.issubdtype(raw_triangles.dtype, np.integer)
+    ):
         raise ValueError(f"INVALID_{name.upper()}_MESH")
     triangles = raw_triangles.astype(np.int64, copy=False)
-    if (
-        np.any(triangles < 0) or np.any(triangles >= len(points))
-    ):
+    if np.any(triangles < 0) or np.any(triangles >= len(points)):
         raise ValueError(f"INVALID_{name.upper()}_MESH")
     return points, triangles
 
@@ -42,22 +47,27 @@ def _section_segments(vertices, faces, origin, normal, plane_tolerance_mm):
         for start, end in edge_pairs:
             start_distance = distances[start]
             end_distance = distances[end]
-            if (abs(start_distance) <= plane_tolerance_mm
-                    and abs(end_distance) <= plane_tolerance_mm):
+            if (
+                abs(start_distance) <= plane_tolerance_mm
+                and abs(end_distance) <= plane_tolerance_mm
+            ):
                 points.extend((triangle[start], triangle[end]))
             elif abs(start_distance) <= plane_tolerance_mm:
                 points.append(triangle[start])
             elif abs(end_distance) <= plane_tolerance_mm:
                 points.append(triangle[end])
-            elif (start_distance < 0 < end_distance
-                  or end_distance < 0 < start_distance):
+            elif start_distance < 0 < end_distance or end_distance < 0 < start_distance:
                 ratio = start_distance / (start_distance - end_distance)
-                points.append(triangle[start] + ratio * (triangle[end] - triangle[start]))
+                points.append(
+                    triangle[start] + ratio * (triangle[end] - triangle[start])
+                )
 
         unique_points = []
         for point in points:
-            if not any(np.linalg.norm(point - prior) <= plane_tolerance_mm
-                       for prior in unique_points):
+            if not any(
+                np.linalg.norm(point - prior) <= plane_tolerance_mm
+                for prior in unique_points
+            ):
                 unique_points.append(point)
         if len(unique_points) == 2:
             if np.linalg.norm(unique_points[1] - unique_points[0]) > plane_tolerance_mm:
@@ -81,12 +91,14 @@ def _plane_frame(normal):
 def _project_segments(segments, origin, first_axis, second_axis):
     relative = segments - origin
     projected = np.stack((relative @ first_axis, relative @ second_axis), axis=-1)
-    reverse = ((projected[:, 1, 0] < projected[:, 0, 0])
-               | ((projected[:, 1, 0] == projected[:, 0, 0])
-                  & (projected[:, 1, 1] < projected[:, 0, 1])))
+    reverse = (projected[:, 1, 0] < projected[:, 0, 0]) | (
+        (projected[:, 1, 0] == projected[:, 0, 0])
+        & (projected[:, 1, 1] < projected[:, 0, 1])
+    )
     projected[reverse] = projected[reverse, ::-1]
-    order = np.lexsort((projected[:, 1, 1], projected[:, 1, 0],
-                        projected[:, 0, 1], projected[:, 0, 0]))
+    order = np.lexsort(
+        (projected[:, 1, 1], projected[:, 1, 0], projected[:, 0, 1], projected[:, 0, 0])
+    )
     return projected[order]
 
 
@@ -96,13 +108,16 @@ def _sample_segments(segments, spacing_mm, max_samples):
     # infinity into a negative integer, silently defeating the sample budget.
     with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
         raw_intervals = np.maximum(1.0, np.ceil(lengths / spacing_mm))
-    if (not np.isfinite(raw_intervals).all()
-            or np.any(raw_intervals > max_samples)
-            or float(np.sum(raw_intervals + 1.0)) > max_samples):
+    if (
+        not np.isfinite(raw_intervals).all()
+        or np.any(raw_intervals > max_samples)
+        or float(np.sum(raw_intervals + 1.0)) > max_samples
+    ):
         return None
     intervals = raw_intervals.astype(np.int64)
     samples = [
-        segments[index, 0] + np.linspace(0.0, 1.0, int(count) + 1)[:, None]
+        segments[index, 0]
+        + np.linspace(0.0, 1.0, int(count) + 1)[:, None]
         * (segments[index, 1] - segments[index, 0])
         for index, count in enumerate(intervals)
     ]
@@ -180,11 +195,13 @@ def _sampled_distances(points, segments, max_pair_evaluations):
                 projected_lengths = np.einsum("ij,ij->i", offsets, directions[ids])
                 projections = np.clip(
                     np.divide(
-                        projected_lengths, squared_lengths[ids],
+                        projected_lengths,
+                        squared_lengths[ids],
                         out=np.zeros(len(ids), dtype=np.float64),
                         where=squared_lengths[ids] > 0,
                     ),
-                    0.0, 1.0,
+                    0.0,
+                    1.0,
                 )
                 closest = starts[ids] + projections[:, None] * directions[ids]
                 residual = closest - point
@@ -227,27 +244,41 @@ def compare_mesh_sections(
     )
     origin = np.asarray(plane_origin, dtype=np.float64)
     normal = np.asarray(plane_normal, dtype=np.float64)
-    if (origin.shape != (3,) or normal.shape != (3,) or not np.isfinite(origin).all()
-            or not np.isfinite(normal).all()):
+    if (
+        origin.shape != (3,)
+        or normal.shape != (3,)
+        or not np.isfinite(origin).all()
+        or not np.isfinite(normal).all()
+    ):
         raise ValueError("INVALID_SECTION_PLANE")
     normal_length = float(np.linalg.norm(normal))
     if not math.isfinite(normal_length) or normal_length <= 1e-12:
         raise ValueError("INVALID_SECTION_PLANE")
     normal /= normal_length
-    if (isinstance(sample_spacing_mm, bool) or not math.isfinite(sample_spacing_mm)
-            or sample_spacing_mm <= 0 or isinstance(allowed_deviation_mm, bool)
-            or not math.isfinite(allowed_deviation_mm) or allowed_deviation_mm <= 0
-            or isinstance(max_samples, bool) or not isinstance(max_samples, int)
-            or max_samples < 2
-            or isinstance(max_pair_evaluations, bool)
-            or not isinstance(max_pair_evaluations, int) or max_pair_evaluations < 1):
+    if (
+        isinstance(sample_spacing_mm, bool)
+        or not math.isfinite(sample_spacing_mm)
+        or sample_spacing_mm <= 0
+        or isinstance(allowed_deviation_mm, bool)
+        or not math.isfinite(allowed_deviation_mm)
+        or allowed_deviation_mm <= 0
+        or isinstance(max_samples, bool)
+        or not isinstance(max_samples, int)
+        or max_samples < 2
+        or isinstance(max_pair_evaluations, bool)
+        or not isinstance(max_pair_evaluations, int)
+        or max_pair_evaluations < 1
+    ):
         raise ValueError("INVALID_SECTION_COMPARISON_SETTINGS")
     if plane_tolerance_mm is None:
         combined = np.vstack((reference, candidate))
         diagonal = float(np.linalg.norm(np.ptp(combined, axis=0)))
         plane_tolerance_mm = max(1e-9, diagonal * 1e-12)
-    if (isinstance(plane_tolerance_mm, bool) or not math.isfinite(plane_tolerance_mm)
-            or plane_tolerance_mm <= 0):
+    if (
+        isinstance(plane_tolerance_mm, bool)
+        or not math.isfinite(plane_tolerance_mm)
+        or plane_tolerance_mm <= 0
+    ):
         raise ValueError("INVALID_SECTION_COMPARISON_SETTINGS")
 
     reference_segments, reference_coplanar, reference_ambiguous = _section_segments(
@@ -268,33 +299,80 @@ def compare_mesh_sections(
         "certified": False,
         "method": "SYMMETRIC_SAMPLED_SECTION_TO_SECTION_DISTANCE",
     }
-    if reference_coplanar or candidate_coplanar or reference_ambiguous or candidate_ambiguous:
-        result.update({"status": "AMBIGUOUS_SECTION", "max_deviation_mm": None,
-                       "p95_deviation_mm": None, "sample_count": 0})
+    if (
+        reference_coplanar
+        or candidate_coplanar
+        or reference_ambiguous
+        or candidate_ambiguous
+    ):
+        result.update(
+            {
+                "status": "AMBIGUOUS_SECTION",
+                "max_deviation_mm": None,
+                "p95_deviation_mm": None,
+                "sample_count": 0,
+            }
+        )
         return result
     if not len(reference_segments) and not len(candidate_segments):
-        result.update({"status": "NO_INTERSECTION", "max_deviation_mm": None,
-                       "p95_deviation_mm": None, "sample_count": 0})
+        result.update(
+            {
+                "status": "NO_INTERSECTION",
+                "max_deviation_mm": None,
+                "p95_deviation_mm": None,
+                "sample_count": 0,
+            }
+        )
         return result
     if not len(reference_segments) or not len(candidate_segments):
-        result.update({"status": "SECTION_MISMATCH", "max_deviation_mm": None,
-                       "p95_deviation_mm": None, "sample_count": 0})
+        result.update(
+            {
+                "status": "SECTION_MISMATCH",
+                "max_deviation_mm": None,
+                "p95_deviation_mm": None,
+                "sample_count": 0,
+            }
+        )
         return result
 
     first_axis, second_axis = _plane_frame(normal)
-    reference_segments = _project_segments(reference_segments, origin, first_axis, second_axis)
-    candidate_segments = _project_segments(candidate_segments, origin, first_axis, second_axis)
-    reference_samples = _sample_segments(reference_segments, sample_spacing_mm, max_samples)
-    candidate_samples = _sample_segments(candidate_segments, sample_spacing_mm, max_samples)
+    reference_segments = _project_segments(
+        reference_segments, origin, first_axis, second_axis
+    )
+    candidate_segments = _project_segments(
+        candidate_segments, origin, first_axis, second_axis
+    )
+    reference_samples = _sample_segments(
+        reference_segments, sample_spacing_mm, max_samples
+    )
+    candidate_samples = _sample_segments(
+        candidate_segments, sample_spacing_mm, max_samples
+    )
     if reference_samples is None or candidate_samples is None:
-        result.update({"status": "SAMPLE_BUDGET_EXCEEDED", "max_deviation_mm": None,
-                       "p95_deviation_mm": None, "sample_count": 0})
+        result.update(
+            {
+                "status": "SAMPLE_BUDGET_EXCEEDED",
+                "max_deviation_mm": None,
+                "p95_deviation_mm": None,
+                "sample_count": 0,
+            }
+        )
         return result
-    forward = _sampled_distances(reference_samples, candidate_segments, max_pair_evaluations)
-    reverse = _sampled_distances(candidate_samples, reference_segments, max_pair_evaluations)
+    forward = _sampled_distances(
+        reference_samples, candidate_segments, max_pair_evaluations
+    )
+    reverse = _sampled_distances(
+        candidate_samples, reference_segments, max_pair_evaluations
+    )
     if forward is None or reverse is None:
-        result.update({"status": "SAMPLE_BUDGET_EXCEEDED", "max_deviation_mm": None,
-                       "p95_deviation_mm": None, "sample_count": 0})
+        result.update(
+            {
+                "status": "SAMPLE_BUDGET_EXCEEDED",
+                "max_deviation_mm": None,
+                "p95_deviation_mm": None,
+                "sample_count": 0,
+            }
+        )
         return result
 
     distances = np.concatenate((forward, reverse))
@@ -309,19 +387,24 @@ def compare_mesh_sections(
     ]
 
     from .gpu_runtime import cuda_is_usable
+
     gpu_active = bool(cuda_is_usable())
-    result.update({
-        "status": "WITHIN_TOLERANCE" if maximum <= allowed_deviation_mm else "DEVIATION_EXCEEDED",
-        "max_deviation_mm": maximum,
-        "p95_deviation_mm": float(np.quantile(distances, 0.95)),
-        "mean_deviation_mm": mean_val,
-        "std_deviation_mm": std_val,
-        "ci95_bounds_mm": ci95_bounds,
-        "ci95_half_width_mm": ci95_half,
-        "sample_count": n_samples,
-        "acceleration": "CUDA" if gpu_active else "CPU",
-        "device": "cuda" if gpu_active else "cpu",
-    })
+    result.update(
+        {
+            "status": "WITHIN_TOLERANCE"
+            if maximum <= allowed_deviation_mm
+            else "DEVIATION_EXCEEDED",
+            "max_deviation_mm": maximum,
+            "p95_deviation_mm": float(np.quantile(distances, 0.95)),
+            "mean_deviation_mm": mean_val,
+            "std_deviation_mm": std_val,
+            "ci95_bounds_mm": ci95_bounds,
+            "ci95_half_width_mm": ci95_half,
+            "sample_count": n_samples,
+            "acceleration": "CUDA" if gpu_active else "CPU",
+            "device": "cuda" if gpu_active else "cpu",
+        }
+    )
     return result
 
 
@@ -357,7 +440,9 @@ def detect_adaptive_discontinuity_sections(
         return []
 
     # Sample slices along the axis
-    scan_positions = np.linspace(p_min + 0.05 * extent, p_max - 0.05 * extent, num_scan_slices)
+    scan_positions = np.linspace(
+        p_min + 0.05 * extent, p_max - 0.05 * extent, num_scan_slices
+    )
     half_slab = 0.5 * (extent / num_scan_slices)
     spans = []
 
@@ -380,10 +465,7 @@ def detect_adaptive_discontinuity_sections(
         return []
 
     grad_thresh = float(np.mean(grad) + 0.5 * np.std(grad))
-    peak_indices = [
-        i for i in range(len(grad))
-        if grad[i] >= grad_thresh
-    ]
+    peak_indices = [i for i in range(len(grad)) if grad[i] >= grad_thresh]
 
     peak_indices.sort(key=lambda idx: grad[idx], reverse=True)
     selected_indices = peak_indices[:max_transition_planes]
@@ -392,7 +474,9 @@ def detect_adaptive_discontinuity_sections(
     center = (np.min(pts, axis=0) + np.max(pts, axis=0)) * 0.5
     offset_mm = max(0.5, 0.02 * extent)
     for idx in selected_indices:
-        z_pos = (scan_positions[idx] + scan_positions[min(idx + 1, len(scan_positions) - 1)]) * 0.5
+        z_pos = (
+            scan_positions[idx] + scan_positions[min(idx + 1, len(scan_positions) - 1)]
+        ) * 0.5
         for sgn in (-1.0, 1.0):
             target_pos = z_pos + sgn * offset_mm
             if p_min + 0.02 * extent <= target_pos <= p_max - 0.02 * extent:
@@ -426,22 +510,29 @@ def validate_automatic_mesh_sections(
     candidate, candidate_triangles = _validated_mesh(
         candidate_vertices, candidate_faces, "candidate"
     )
-    if (not isinstance(interior_fractions, (tuple, list))
-            or not 1 <= len(interior_fractions) <= 7
-            or any(isinstance(value, bool) or not math.isfinite(value)
-                   or not 0 < value < 1 for value in interior_fractions)):
+    if (
+        not isinstance(interior_fractions, (tuple, list))
+        or not 1 <= len(interior_fractions) <= 7
+        or any(
+            isinstance(value, bool) or not math.isfinite(value) or not 0 < value < 1
+            for value in interior_fractions
+        )
+    ):
         raise ValueError("INVALID_SECTION_INTERIOR_FRACTIONS")
 
     bounds_min = np.min(reference, axis=0)
     bounds_max = np.max(reference, axis=0)
     extents = bounds_max - bounds_min
     center = (bounds_min + bounds_max) * 0.5
-    corner_box = np.array([
-        [x, y, z]
-        for x in (bounds_min[0], bounds_max[0])
-        for y in (bounds_min[1], bounds_max[1])
-        for z in (bounds_min[2], bounds_max[2])
-    ], dtype=np.float64)
+    corner_box = np.array(
+        [
+            [x, y, z]
+            for x in (bounds_min[0], bounds_max[0])
+            for y in (bounds_min[1], bounds_max[1])
+            for z in (bounds_min[2], bounds_max[2])
+        ],
+        dtype=np.float64,
+    )
 
     directions: list[tuple[str, np.ndarray]] = [
         ("X", np.array([1.0, 0.0, 0.0], dtype=np.float64)),
@@ -450,14 +541,18 @@ def validate_automatic_mesh_sections(
     ]
     if include_oblique:
         sqrt2 = math.sqrt(2.0)
-        directions.extend([
-            ("XY_45", np.array([1.0, 1.0, 0.0], dtype=np.float64) / sqrt2),
-            ("YZ_45", np.array([0.0, 1.0, 1.0], dtype=np.float64) / sqrt2),
-            ("XZ_45", np.array([1.0, 0.0, 1.0], dtype=np.float64) / sqrt2),
-        ])
+        directions.extend(
+            [
+                ("XY_45", np.array([1.0, 1.0, 0.0], dtype=np.float64) / sqrt2),
+                ("YZ_45", np.array([0.0, 1.0, 1.0], dtype=np.float64) / sqrt2),
+                ("XZ_45", np.array([1.0, 0.0, 1.0], dtype=np.float64) / sqrt2),
+            ]
+        )
 
-    if (len(reference_faces) > MAX_AUTOMATIC_SECTION_FACE_COUNT
-            or len(candidate_triangles) > MAX_AUTOMATIC_SECTION_FACE_COUNT):
+    if (
+        len(reference_faces) > MAX_AUTOMATIC_SECTION_FACE_COUNT
+        or len(candidate_triangles) > MAX_AUTOMATIC_SECTION_FACE_COUNT
+    ):
         return {
             "status": "NOT_ASSESSED",
             "units": "mm",
@@ -498,19 +593,21 @@ def validate_automatic_mesh_sections(
                 )
                 status = comparison["status"]
                 failed |= status in {"DEVIATION_EXCEEDED", "SECTION_MISMATCH"}
-                checks.append({
-                    "axis": axis_name,
-                    "fraction": float(fraction),
-                    "origin_mm": origin.tolist(),
-                    "normal": normal.tolist(),
-                    **comparison,
-                })
+                checks.append(
+                    {
+                        "axis": axis_name,
+                        "fraction": float(fraction),
+                        "origin_mm": origin.tolist(),
+                        "normal": normal.tolist(),
+                        **comparison,
+                    }
+                )
         axis_status = (
-            "INVALID" if failed else
-            "WITHIN_TOLERANCE" if checks and all(
-                check["status"] == "WITHIN_TOLERANCE" for check in checks
-            ) else
-            "NOT_ASSESSED"
+            "INVALID"
+            if failed
+            else "WITHIN_TOLERANCE"
+            if checks and all(check["status"] == "WITHIN_TOLERANCE" for check in checks)
+            else "NOT_ASSESSED"
         )
         axes[axis_name] = {"status": axis_status, "checks": checks}
 
@@ -533,16 +630,21 @@ def validate_automatic_mesh_sections(
             )
             c_status = comparison["status"]
             custom_failed |= c_status in {"DEVIATION_EXCEEDED", "SECTION_MISMATCH"}
-            custom_checks.append({
-                "plane_index": c_idx,
-                "origin_mm": c_orig_arr.tolist(),
-                "normal": c_norm_arr.tolist(),
-                **comparison,
-            })
+            custom_checks.append(
+                {
+                    "plane_index": c_idx,
+                    "origin_mm": c_orig_arr.tolist(),
+                    "normal": c_norm_arr.tolist(),
+                    **comparison,
+                }
+            )
         axes["CUSTOM"] = {
-            "status": "INVALID" if custom_failed else "WITHIN_TOLERANCE" if custom_checks and all(
-                check["status"] == "WITHIN_TOLERANCE" for check in custom_checks
-            ) else "NOT_ASSESSED",
+            "status": "INVALID"
+            if custom_failed
+            else "WITHIN_TOLERANCE"
+            if custom_checks
+            and all(check["status"] == "WITHIN_TOLERANCE" for check in custom_checks)
+            else "NOT_ASSESSED",
             "checks": custom_checks,
         }
 
@@ -566,25 +668,30 @@ def validate_automatic_mesh_sections(
                 )
                 a_status = comparison["status"]
                 adapt_failed |= a_status in {"DEVIATION_EXCEEDED", "SECTION_MISMATCH"}
-                adapt_checks.append({
-                    "plane_index": a_idx,
-                    "origin_mm": a_orig.tolist(),
-                    "normal": a_norm.tolist(),
-                    **comparison,
-                })
+                adapt_checks.append(
+                    {
+                        "plane_index": a_idx,
+                        "origin_mm": a_orig.tolist(),
+                        "normal": a_norm.tolist(),
+                        **comparison,
+                    }
+                )
             axes["ADAPTIVE"] = {
-                "status": "INVALID" if adapt_failed else "WITHIN_TOLERANCE" if adapt_checks and all(
-                    check["status"] == "WITHIN_TOLERANCE" for check in adapt_checks
-                ) else "NOT_ASSESSED",
+                "status": "INVALID"
+                if adapt_failed
+                else "WITHIN_TOLERANCE"
+                if adapt_checks
+                and all(check["status"] == "WITHIN_TOLERANCE" for check in adapt_checks)
+                else "NOT_ASSESSED",
                 "checks": adapt_checks,
             }
 
     status = (
-        "INVALID" if any(axis["status"] == "INVALID" for axis in axes.values()) else
-        "WITHIN_TOLERANCE" if all(
-            axis["status"] == "WITHIN_TOLERANCE" for axis in axes.values()
-        ) else
-        "NOT_ASSESSED"
+        "INVALID"
+        if any(axis["status"] == "INVALID" for axis in axes.values())
+        else "WITHIN_TOLERANCE"
+        if all(axis["status"] == "WITHIN_TOLERANCE" for axis in axes.values())
+        else "NOT_ASSESSED"
     )
     return {
         "status": status,

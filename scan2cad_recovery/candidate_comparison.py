@@ -1,11 +1,14 @@
 """Exact, conservative comparison of saved candidate mesh artifacts."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 
-def annotate_candidate_geometry(candidates: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def annotate_candidate_geometry(
+    candidates: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
     """Mark candidates whose STL bytes exactly match an earlier candidate.
 
     A different STL hash is deliberately not treated as proof of changed shape:
@@ -23,7 +26,11 @@ def annotate_candidate_geometry(candidates: Sequence[Mapping[str, Any]]) -> list
         mesh = artifacts.get("model.stl") if isinstance(artifacts, Mapping) else None
         digest = mesh.get("sha256") if isinstance(mesh, Mapping) else None
         candidate_id = candidate.get("candidate_id")
-        if not isinstance(digest, str) or not digest or not isinstance(candidate_id, str):
+        if (
+            not isinstance(digest, str)
+            or not digest
+            or not isinstance(candidate_id, str)
+        ):
             comparison = {
                 "status": "NOT_COMPARABLE",
                 "same_as_candidate_id": None,

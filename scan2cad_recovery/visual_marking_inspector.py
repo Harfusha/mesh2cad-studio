@@ -4,6 +4,7 @@ Extracts stamped engineering markings, fastener sizes, DIN/ISO standards,
 and surface roughness symbols from reference photo images using local vision
 models (Qwen2.5-VL / Qwen3.5) with graceful offline deterministic regex fallback.
 """
+
 from __future__ import annotations
 
 import json
@@ -14,16 +15,24 @@ from pathlib import Path
 from typing import Any
 
 from .model_manager import ModelRegistry
-from .reference_photos import MAX_REFERENCE_PHOTO_BYTES, ReferencePhotoError, inspect_reference_photo_bytes
+from .reference_photos import (
+    MAX_REFERENCE_PHOTO_BYTES,
+    ReferencePhotoError,
+    inspect_reference_photo_bytes,
+)
 
 
 # ---------------------------------------------------------------------------
 # Regex patterns for engineering text markings
 # ---------------------------------------------------------------------------
 PATTERNS = {
-    "metric_threads": re.compile(r"\bM([3-9]|[1-3][0-9])(?:\s*[xX]\s*([0-9]+(?:\.[0-9]+)?))?\b", re.IGNORECASE),
+    "metric_threads": re.compile(
+        r"\bM([3-9]|[1-3][0-9])(?:\s*[xX]\s*([0-9]+(?:\.[0-9]+)?))?\b", re.IGNORECASE
+    ),
     "strength_classes": re.compile(r"\b(4\.6|5\.8|8\.8|10\.9|12\.9|A2-70|A4-80)\b"),
-    "standards": re.compile(r"\b(DIN\s*\d+|ISO\s*\d+|EN\s*\d+|ASME\s*[A-Z0-9.]+)\b", re.IGNORECASE),
+    "standards": re.compile(
+        r"\b(DIN\s*\d+|ISO\s*\d+|EN\s*\d+|ASME\s*[A-Z0-9.]+)\b", re.IGNORECASE
+    ),
     "surface_roughness": re.compile(r"\bRa\s*([0-9]+(?:\.[0-9]+)?)\b", re.IGNORECASE),
     "part_numbers": re.compile(r"\b([A-Z0-9]{2,6}[-_][0-9]{3,6})\b"),
 }
@@ -39,7 +48,9 @@ def parse_markings_from_text(text: str) -> dict[str, Any]:
 
     strengths = [m.group(1) for m in PATTERNS["strength_classes"].finditer(text)]
     standards = [m.group(1).upper() for m in PATTERNS["standards"].finditer(text)]
-    roughness = [float(m.group(1)) for m in PATTERNS["surface_roughness"].finditer(text)]
+    roughness = [
+        float(m.group(1)) for m in PATTERNS["surface_roughness"].finditer(text)
+    ]
     part_numbers = [m.group(1) for m in PATTERNS["part_numbers"].finditer(text)]
 
     return {
@@ -105,7 +116,9 @@ def inspect_visual_markings(
         "confidence": None,
     }
     if result.get("error"):
-        hints = parse_markings_from_text(Path(filename).stem.replace("_", " ").replace("-", " "))
+        hints = parse_markings_from_text(
+            Path(filename).stem.replace("_", " ").replace("-", " ")
+        )
         return {
             **common,
             "status": "VISION_UNAVAILABLE",
@@ -124,7 +137,11 @@ def inspect_visual_markings(
             raise ValueError("MODEL_OUTPUT_INVALID")
         markings = _validated_markings(parsed)
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-        return {**common, "status": "VISION_OUTPUT_INVALID", "method": "local_vision_model"}
+        return {
+            **common,
+            "status": "VISION_OUTPUT_INVALID",
+            "method": "local_vision_model",
+        }
     return {
         **common,
         "status": "REVIEW_REQUIRED",
@@ -137,20 +154,31 @@ def inspect_visual_markings(
 
 def _validated_markings(value: dict[str, Any]) -> dict[str, list[Any]]:
     markings: dict[str, list[Any]] = {}
-    for key in ("threads", "strength_classes", "standards", "surface_roughness_ra", "part_numbers"):
+    for key in (
+        "threads",
+        "strength_classes",
+        "standards",
+        "surface_roughness_ra",
+        "part_numbers",
+    ):
         items = value.get(key, [])
         if not isinstance(items, list):
             raise ValueError("MODEL_OUTPUT_INVALID")
         if key == "surface_roughness_ra":
             if any(
-                isinstance(item, bool) or not isinstance(item, (int, float))
-                or not math.isfinite(float(item)) or float(item) <= 0
+                isinstance(item, bool)
+                or not isinstance(item, (int, float))
+                or not math.isfinite(float(item))
+                or float(item) <= 0
                 for item in items
             ):
                 raise ValueError("MODEL_OUTPUT_INVALID")
             markings[key] = sorted({round(float(item), 3) for item in items})
             continue
-        if any(not isinstance(item, str) or not item.strip() or len(item) > 80 for item in items):
+        if any(
+            not isinstance(item, str) or not item.strip() or len(item) > 80
+            for item in items
+        ):
             raise ValueError("MODEL_OUTPUT_INVALID")
         markings[key] = sorted({item.strip() for item in items})
     return markings

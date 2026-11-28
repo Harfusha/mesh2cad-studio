@@ -1,4 +1,5 @@
 """Shared physical coordinate normalization for scan workflows."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -42,18 +43,46 @@ def normalize_scan_points(
     else:
         uncertainty = None
     if scale_mm_per_source_unit is None:
-        return NormalizedScan(unit, None, None, calibration_provenance,
-                              uncertainty, calibration_uncertainty,
-                              "NEEDS_REVIEW", "CALIBRATION_MISSING")
+        return NormalizedScan(
+            unit,
+            None,
+            None,
+            calibration_provenance,
+            uncertainty,
+            calibration_uncertainty,
+            "NEEDS_REVIEW",
+            "CALIBRATION_MISSING",
+        )
     scale = float(scale_mm_per_source_unit)
     if not math.isfinite(scale) or scale <= 0 or scale > 1_000_000:
-        return NormalizedScan(unit, scale, None, calibration_provenance,
-                              uncertainty, calibration_uncertainty,
-                              "NEEDS_REVIEW", "INVALID_CALIBRATION")
+        return NormalizedScan(
+            unit,
+            scale,
+            None,
+            calibration_provenance,
+            uncertainty,
+            calibration_uncertainty,
+            "NEEDS_REVIEW",
+            "INVALID_CALIBRATION",
+        )
     canonical = source * scale
     if not np.isfinite(canonical).all():
-        return NormalizedScan(unit, scale, None, calibration_provenance,
-                              uncertainty, calibration_uncertainty,
-                              "NEEDS_REVIEW", "NORMALIZED_COORDINATES_NONFINITE")
-    return NormalizedScan(unit, scale, canonical, calibration_provenance,
-                          uncertainty, calibration_uncertainty, "READY")
+        return NormalizedScan(
+            unit,
+            scale,
+            None,
+            calibration_provenance,
+            uncertainty,
+            calibration_uncertainty,
+            "NEEDS_REVIEW",
+            "NORMALIZED_COORDINATES_NONFINITE",
+        )
+    return NormalizedScan(
+        unit,
+        scale,
+        canonical,
+        calibration_provenance,
+        uncertainty,
+        calibration_uncertainty,
+        "READY",
+    )

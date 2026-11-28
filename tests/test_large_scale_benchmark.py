@@ -68,7 +68,11 @@ def test_large_benchmark_registry_integrity():
     ds_reg = json.loads(DATASET_REGISTRY_PATH.read_text(encoding="utf-8"))
     class_rows = {row["dataset_class"]: row for row in ds_reg["dataset_classes"]}
     assert class_rows["real-measured-independent"]["status"] == "NOT_REGISTERED"
-    assert class_rows["real-unmeasured"]["status"] == "AWAITING_REAL_SCANS"
+    assert class_rows["real-unmeasured"]["status"] == "LOCAL_REAL_SCANS_WITH_PHYSICAL_SCALE_REFERENCE_CMM_AUDIT_NOT_RUN"
+    assert set(class_rows["real-unmeasured"]["dataset_ids"]) == {
+        "creality_ferret_multiscan_acceptance",
+        "farman_brassempouy_ipol_2011",
+    }
 
 
 def test_large_benchmark_sample_evaluation():

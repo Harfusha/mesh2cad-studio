@@ -16,17 +16,19 @@ def test_mcp_public_tool_names_schemas_and_descriptions_are_stable():
     tools = asyncio.run(mcp_server.mcp.list_tools())
     actual = [
         {
-            'name': tool.name,
-            'inputSchema': tool.inputSchema,
-            'description': tool.description,
+            "name": tool.name,
+            "inputSchema": tool.inputSchema,
+            "description": tool.description,
         }
         for tool in tools
     ]
-    names = [tool['name'] for tool in actual]
+    names = [tool["name"] for tool in actual]
 
-    assert len(names) == 87
+    assert len(names) == 91
     assert len(set(names)) == len(names)
     expected = json.loads(
-        (ROOT / 'tests' / 'fixtures' / 'mcp_tool_contract.json').read_text(encoding='utf-8')
+        (ROOT / "tests" / "fixtures" / "mcp_tool_contract.json").read_text(
+            encoding="utf-8"
+        )
     )
     assert actual == expected

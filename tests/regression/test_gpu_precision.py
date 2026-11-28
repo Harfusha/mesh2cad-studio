@@ -1,7 +1,10 @@
 import numpy as np
+import pytest
 import torch
 
 from scan2cad_recovery.gpu_pointcloud import GPUPointCloud, gpu_pairwise_dist
+
+pytestmark = pytest.mark.unit
 
 
 def test_pairwise_dist_is_translation_invariant_for_large_float64_coordinates():

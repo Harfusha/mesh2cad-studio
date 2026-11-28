@@ -4,10 +4,12 @@ The desktop project remains the source of truth. These endpoints expose bounded,
 explicitly labelled source/CAD preview geometry and project navigation to Unity;
 they do not perform reconstruction, alter data or certify measurements.
 """
+
 from __future__ import annotations
 
 import json
 import math
+from pathlib import Path
 import re
 from collections.abc import Callable
 from typing import Any
@@ -17,8 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from .store import Store
 from .quest_observations import parse_provisional_ply
 
-MAX_VR_TRIANGLES = 10000
-MAX_VR_POINTS = 5000
+MAX_VR_TRIANGLES = 500000
+MAX_VR_POINTS = 500000
 
 
 def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
@@ -38,8 +40,11 @@ def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
     units = source.get("units")
     if units not in ("mm", "source_units"):
         raise ValueError("VR_PREVIEW_UNITS_INVALID")
-    if (len(vertices) > 3 * MAX_VR_TRIANGLES or len(faces) > MAX_VR_TRIANGLES
-            or len(points) > MAX_VR_POINTS):
+    if (
+        len(vertices) > 3 * MAX_VR_TRIANGLES
+        or len(faces) > MAX_VR_TRIANGLES
+        or len(points) > MAX_VR_POINTS
+    ):
         raise ValueError("VR_PREVIEW_BUDGET_EXCEEDED")
 
     def finite_triplets(data: Any, *, integers: bool = False) -> list:
@@ -95,16 +100,22 @@ def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
         "metrology_certified": False,
         "geometry_changed": False,
         "inspection_transform_independent": True,
-        "warnings": (["QUEST_UNVERIFIED_OBSERVATIONS_REQUIRE_EXPLICIT_REVIEW"]
-                     if model_type == "QUEST_OBSERVATION" else
-                     ["NO_PHYSICAL_SCALE_INSPECTION_ONLY"]
-                     if units != "mm" else ["VIEWER_PREVIEW_LOD_NOT_DIMENSIONAL_PROOF"]),
+        "warnings": (
+            ["QUEST_UNVERIFIED_OBSERVATIONS_REQUIRE_EXPLICIT_REVIEW"]
+            if model_type == "QUEST_OBSERVATION"
+            else ["NO_PHYSICAL_SCALE_INSPECTION_ONLY"]
+            if units != "mm"
+            else ["VIEWER_PREVIEW_LOD_NOT_DIMENSIONAL_PROOF"]
+        ),
     }
 
 
 def register_quest_workspace_routes(
-    app, store: Store, auth: Callable,
-    scan_preview: Callable, candidate_preview: Callable,
+    app,
+    store: Store,
+    auth: Callable,
+    scan_preview: Callable,
+    candidate_preview: Callable,
 ) -> None:
     navigator = APIRouter(prefix="/api/v1/quest", dependencies=[Depends(auth)])
 
@@ -120,8 +131,8 @@ def register_quest_workspace_routes(
         return {
             "schema": "scan2cad.vr.projects.v1",
             "projects": [
-                {"id": r["id"], "name": r["name"][:120],
-                 "revision": r["revision"]} for r in projects[:128]
+                {"id": r["id"], "name": r["name"][:120], "revision": r["revision"]}
+                for r in projects[:128]
             ],
             "truncated": len(projects) > 128,
         }
@@ -151,11 +162,13 @@ def register_quest_workspace_routes(
                 "SELECT candidate_id,MIN(created_at) AS created_at,"
                 "SUM(CASE WHEN kind='model.stl' THEN 1 ELSE 0 END) AS has_stl "
                 "FROM artifacts WHERE project_id=? AND candidate_id LIKE 'cad-%' "
-                "GROUP BY candidate_id ORDER BY created_at DESC LIMIT 128", (pid,),
+                "GROUP BY candidate_id ORDER BY created_at DESC LIMIT 128",
+                (pid,),
             ).fetchall()
             proposal_rows = c.execute(
                 "SELECT id,asset_id,sha256 FROM proposals "
-                "WHERE project_id=? ORDER BY created_at DESC LIMIT 48", (pid,),
+                "WHERE project_id=? ORDER BY created_at DESC LIMIT 48",
+                (pid,),
             ).fetchall()
             review_rows = c.execute(
                 "SELECT id,payload FROM workflows WHERE project_id=? "
@@ -169,21 +182,26 @@ def register_quest_workspace_routes(
                 except (TypeError, ValueError):
                     continue
                 observed = state.get("provisional_observations")
-                if (isinstance(observed, dict)
-                        and observed.get("status") == "REVIEW_ONLY"
-                        and isinstance(observed.get("sha256"), str)
-                        and isinstance(observed.get("point_count"), int)
-                        and observed["point_count"] > 0):
-                    reviews.append({
-                        "workflow_id": review["id"],
-                        "artifact_id": observed["artifact_id"],
-                        "sha256": observed["sha256"],
-                        "point_count": observed["point_count"],
-                        "accepted": bool(state.get("accepted_as_asset_id")),
-                    })
+                if (
+                    isinstance(observed, dict)
+                    and observed.get("status") == "REVIEW_ONLY"
+                    and isinstance(observed.get("sha256"), str)
+                    and isinstance(observed.get("point_count"), int)
+                    and observed["point_count"] > 0
+                ):
+                    reviews.append(
+                        {
+                            "workflow_id": review["id"],
+                            "artifact_id": observed["artifact_id"],
+                            "sha256": observed["sha256"],
+                            "point_count": observed["point_count"],
+                            "accepted": bool(state.get("accepted_as_asset_id")),
+                        }
+                    )
             workflow_rows = c.execute(
                 "SELECT id,type,status,current_step,updated_at FROM workflows "
-                "WHERE project_id=? ORDER BY updated_at DESC LIMIT 24", (pid,),
+                "WHERE project_id=? ORDER BY updated_at DESC LIMIT 24",
+                (pid,),
             ).fetchall()
             pending_questions = c.execute(
                 "SELECT count(*) FROM questions WHERE project_id=? AND status='PENDING'",
@@ -201,23 +219,29 @@ def register_quest_workspace_routes(
                     "kind": x["kind"],
                     "sha256": x["sha256"],
                     "calibrated": x["calibrated"] is not None,
-                } for x in asset_rows
+                }
+                for x in asset_rows
             ],
             "candidates": [
-                {"candidate_id": x["candidate_id"],
-                 "has_preview": bool(x["has_stl"])}
+                {"candidate_id": x["candidate_id"], "has_preview": bool(x["has_stl"])}
                 for x in candidate_rows
             ],
             "proposals": [
-                {"proposal_id": x["id"], "asset_id": x["asset_id"],
-                 "sha256": x["sha256"]}
+                {
+                    "proposal_id": x["id"],
+                    "asset_id": x["asset_id"],
+                    "sha256": x["sha256"],
+                }
                 for x in proposal_rows
             ],
             "observations": reviews,
             "workflows": [
-                {"workflow_id": x["id"], "type": x["type"][:80],
-                 "status": x["status"][:80],
-                 "step": (x["current_step"] or "")[:80]}
+                {
+                    "workflow_id": x["id"],
+                    "type": x["type"][:80],
+                    "status": x["status"][:80],
+                    "step": (x["current_step"] or "")[:80],
+                }
                 for x in workflow_rows
             ],
             "pending_questions": pending_questions,
@@ -226,35 +250,45 @@ def register_quest_workspace_routes(
 
     @router.get("/models/source/{asset_id}")
     def workspace_source(
-        pid: str, asset_id: str,
-        max_points: int = Query(default=3500, ge=100, le=MAX_VR_POINTS),
+        pid: str,
+        asset_id: str,
+        max_points: int = Query(default=50000, ge=100, le=MAX_VR_POINTS),
     ) -> dict:
         if not re.fullmatch(r"asset-[0-9a-f]{24}", asset_id):
             raise HTTPException(422, detail={"code": "INVALID_SCAN_ASSET_ID"})
         try:
-            preview = scan_preview(pid, asset_id, max_points=max_points, scan_frame=False,
-                                   mesh_faces=2400)
+            preview = scan_preview(
+                pid,
+                asset_id,
+                max_points=max_points,
+                scan_frame=False,
+                mesh_faces=150000,
+            )
             return pack_vr_preview(preview, model_type="SOURCE_SCAN", model_id=asset_id)
         except ValueError as exc:
             raise HTTPException(422, detail={"code": str(exc)}) from exc
 
     @router.get("/models/cad/{candidate_id}")
     def workspace_cad(
-        pid: str, candidate_id: str,
-        max_points: int = Query(default=3500, ge=100, le=MAX_VR_POINTS),
+        pid: str,
+        candidate_id: str,
+        max_points: int = Query(default=50000, ge=100, le=MAX_VR_POINTS),
     ) -> dict:
         if not re.fullmatch(r"cad-[0-9a-f]{24}", candidate_id):
             raise HTTPException(422, detail={"code": "INVALID_CAD_CANDIDATE_ID"})
         try:
             preview = candidate_preview(pid, candidate_id, max_points=max_points)
-            return pack_vr_preview(preview, model_type="CAD_CANDIDATE", model_id=candidate_id)
+            return pack_vr_preview(
+                preview, model_type="CAD_CANDIDATE", model_id=candidate_id
+            )
         except ValueError as exc:
             raise HTTPException(422, detail={"code": str(exc)}) from exc
 
     @router.get("/models/quest/{workflow_id}")
     def workspace_quest_observations(
-        pid: str, workflow_id: str,
-        max_points: int = Query(default=3500, ge=100, le=MAX_VR_POINTS),
+        pid: str,
+        workflow_id: str,
+        max_points: int = Query(default=50000, ge=100, le=MAX_VR_POINTS),
     ) -> dict:
         """Render a separate, provenance-checked unverified point observation.
 
@@ -269,11 +303,18 @@ def register_quest_workspace_routes(
                 raise HTTPException(404, detail={"code": "QUEST_CAPTURE_NOT_FOUND"})
             payload = json.loads(workflow["payload"])
             observed = payload.get("provisional_observations")
-            if not isinstance(observed, dict) or observed.get("status") != "REVIEW_ONLY":
-                raise HTTPException(404, detail={"code": "QUEST_OBSERVATIONS_NOT_FOUND"})
+            if (
+                not isinstance(observed, dict)
+                or observed.get("status") != "REVIEW_ONLY"
+            ):
+                raise HTTPException(
+                    404, detail={"code": "QUEST_OBSERVATIONS_NOT_FOUND"}
+                )
             artifact = store.row(c, "artifacts", observed["artifact_id"], pid)
-            if (artifact["sha256"] != observed["sha256"]
-                    or artifact["kind"] != "QUEST_REVIEW_ONLY_OBSERVATIONS"):
+            if (
+                artifact["sha256"] != observed["sha256"]
+                or artifact["kind"] != "QUEST_REVIEW_ONLY_OBSERVATIONS"
+            ):
                 raise HTTPException(409, detail={"code": "QUEST_OBSERVATIONS_CHANGED"})
             raw = store.read_checked(pid, artifact["relative_path"], artifact["sha256"])
         try:
@@ -281,7 +322,9 @@ def register_quest_workspace_routes(
         except ValueError as exc:
             raise HTTPException(409, detail={"code": str(exc)}) from exc
         if len(cloud) != observed["point_count"]:
-            raise HTTPException(409, detail={"code": "QUEST_OBSERVATION_COUNT_MISMATCH"})
+            raise HTTPException(
+                409, detail={"code": "QUEST_OBSERVATION_COUNT_MISMATCH"}
+            )
         step = max(1, math.ceil(len(cloud) / max_points))
         samples = cloud[::step][:max_points].tolist()
         result = pack_vr_preview(
@@ -292,7 +335,8 @@ def register_quest_workspace_routes(
                 "display_points": samples,
                 "source_sha256": artifact["sha256"],
             },
-            model_type="QUEST_OBSERVATION", model_id=workflow_id,
+            model_type="QUEST_OBSERVATION",
+            model_id=workflow_id,
         )
         result["accepted"] = bool(payload.get("accepted_as_asset_id"))
         result["original_scan_preserved"] = True
@@ -308,6 +352,7 @@ def register_quest_workspace_routes(
             raise HTTPException(422, detail={"code": "INSUFFICIENT_OBSERVED_POINTS"})
 
         import numpy as np
+
         if isinstance(raw_pts[0], (int, float)):
             if len(raw_pts) % 3 != 0:
                 raise HTTPException(422, detail={"code": "MALFORMED_OBSERVED_POINTS"})
@@ -326,7 +371,9 @@ def register_quest_workspace_routes(
                 raise HTTPException(422, detail={"code": "INVALID_CAD_CANDIDATE_ID"})
             try:
                 prev = candidate_preview(pid, candidate_id, max_points=2500)
-                ref_points = prev.get("display_vertices") or prev.get("display_points") or []
+                ref_points = (
+                    prev.get("display_vertices") or prev.get("display_points") or []
+                )
             except ValueError as exc:
                 raise HTTPException(422, detail={"code": str(exc)}) from exc
         elif asset_id:
@@ -334,13 +381,19 @@ def register_quest_workspace_routes(
                 raise HTTPException(422, detail={"code": "INVALID_SCAN_ASSET_ID"})
             try:
                 prev = scan_preview(pid, asset_id, max_points=2500, scan_frame=False)
-                ref_points = prev.get("display_vertices") or prev.get("display_points") or []
+                ref_points = (
+                    prev.get("display_vertices") or prev.get("display_points") or []
+                )
             except ValueError as exc:
                 raise HTTPException(422, detail={"code": str(exc)}) from exc
         else:
             raise HTTPException(422, detail={"code": "TARGET_MODEL_REQUIRED"})
 
-        from .quest_calibration import compute_rigid_auto_snap, compute_tolerance_heatmap
+        from .quest_calibration import (
+            compute_rigid_auto_snap,
+            compute_tolerance_heatmap,
+        )
+
         snap = compute_rigid_auto_snap(obs, ref_points)
         heatmap = compute_tolerance_heatmap(obs, ref_points)
 
@@ -360,6 +413,7 @@ def register_quest_workspace_routes(
     @router.get("/calibration/optical")
     def workspace_get_optical_calibration(pid: str) -> dict:
         from .quest_calibration import OpticalCalibration
+
         cfg_path = store.root / "project_files" / pid / "config" / "quest_optical.json"
         if cfg_path.is_file():
             try:
@@ -372,6 +426,7 @@ def register_quest_workspace_routes(
     @router.post("/calibration/optical")
     def workspace_set_optical_calibration(pid: str, body: dict) -> dict:
         from .quest_calibration import OpticalCalibration
+
         if not isinstance(body, dict):
             raise HTTPException(422, detail={"code": "INVALID_CALIBRATION_PAYLOAD"})
         calib = OpticalCalibration.from_dict(body)
@@ -385,7 +440,10 @@ def register_quest_workspace_routes(
     @router.get("/calibration/environment")
     def workspace_get_environment_filter(pid: str) -> dict:
         from .quest_calibration import EnvironmentFilter
-        cfg_path = store.root / "project_files" / pid / "config" / "quest_environment.json"
+
+        cfg_path = (
+            store.root / "project_files" / pid / "config" / "quest_environment.json"
+        )
         if cfg_path.is_file():
             try:
                 data = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -397,6 +455,7 @@ def register_quest_workspace_routes(
     @router.post("/calibration/environment")
     def workspace_set_environment_filter(pid: str, body: dict) -> dict:
         from .quest_calibration import EnvironmentFilter
+
         if not isinstance(body, dict):
             raise HTTPException(422, detail={"code": "INVALID_ENVIRONMENT_PAYLOAD"})
         env = EnvironmentFilter.from_dict(body)
@@ -405,6 +464,45 @@ def register_quest_workspace_routes(
         cfg_path = cfg_dir / "quest_environment.json"
         cfg_path.write_text(json.dumps(env.to_dict(), indent=2), encoding="utf-8")
         return env.to_dict()
+
+    @router.post("/calibration/jig")
+    def workspace_solve_jig_calibration(pid: str, body: dict) -> dict:
+        from .metrology_jig_calibration import (
+            calibrate_from_jig_touchpoints,
+            JigCalibrationError,
+        )
+
+        if not isinstance(body, dict):
+            raise HTTPException(422, detail={"code": "INVALID_CALIBRATION_PAYLOAD"})
+        touch_points = body.get("touch_points")
+        if not isinstance(touch_points, list) or len(touch_points) not in (3, 4):
+            raise HTTPException(
+                422,
+                detail={
+                    "code": "INVALID_TOUCH_POINTS",
+                    "message": "Expected 3 or 4 touch points",
+                },
+            )
+        seat_keys = body.get("seat_keys")
+        max_rmse = float(body.get("max_allowed_rmse_mm", 1.50))
+        try:
+            result = calibrate_from_jig_touchpoints(
+                touch_points=touch_points,
+                seat_keys=seat_keys,
+                max_allowed_rmse_mm=max_rmse,
+            )
+        except (JigCalibrationError, ValueError) as exc:
+            raise HTTPException(
+                422, detail={"code": "CALIBRATION_FAILED", "message": str(exc)}
+            ) from exc
+
+        if result.get("is_calibrated"):
+            cfg_dir = Path(store.root) / "project_files" / pid / "config"
+            cfg_dir.mkdir(parents=True, exist_ok=True)
+            cfg_path = cfg_dir / "quest_jig_calibration.json"
+            cfg_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+
+        return result
 
     app.include_router(navigator)
     app.include_router(router)

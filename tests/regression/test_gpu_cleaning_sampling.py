@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
+pytestmark = pytest.mark.unit
 
 from scan2cad_recovery.gpu_pointcloud import GPUPointCloud
 

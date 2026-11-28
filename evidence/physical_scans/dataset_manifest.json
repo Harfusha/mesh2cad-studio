@@ -76,6 +76,6 @@
   },
   "geometry_acceptance_report": {
     "path": "reports/acceptance_report.json",
-    "sha256": "1974a6076647f592164787379e0ef8803359c51841c357e46acbf4e1109ab341"
+    "sha256": "476115bcfebeb7b683575d507830fe2d586d47f1cbdcdb943f0be81db2d585bd"
   }
 }

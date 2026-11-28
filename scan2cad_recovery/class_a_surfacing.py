@@ -7,6 +7,7 @@ Evaluates surface continuity and optical quality across CAD B-Rep patch boundari
   - Zebra Reflection Line Simulation: Simulates virtual linear light reflection
     bands across surface to detect creases, inflection kinks, and optical defects.
 """
+
 from __future__ import annotations
 
 import math
@@ -54,7 +55,9 @@ class ClassASurfacingAnalyzer:
 
         # 2. G1: Check dihedral angles between adjacent faces
         face_adjacency = mesh.face_adjacency
-        face_adjacency_angles = mesh.face_adjacency_angles  # Radians between adjacent normals
+        face_adjacency_angles = (
+            mesh.face_adjacency_angles
+        )  # Radians between adjacent normals
 
         if len(face_adjacency_angles) > 0:
             angles_deg = np.degrees(face_adjacency_angles)
@@ -71,7 +74,9 @@ class ClassASurfacingAnalyzer:
 
         # 3. G2: Curvature continuity approximation via discrete mean curvature
         try:
-            curvatures = trimesh.curvature.discrete_gaussian_curvature_measure(mesh, mesh.vertices, 1.0)  # type: ignore[no-untyped-call]
+            curvatures = trimesh.curvature.discrete_gaussian_curvature_measure(
+                mesh, mesh.vertices, 1.0
+            )  # type: ignore[no-untyped-call]
             curv_std = float(np.std(curvatures))
             is_g2 = is_g1 and (curv_std < self.g2_curvature_tolerance)
         except Exception:
@@ -133,5 +138,7 @@ def evaluate_class_a_surfacing(
     g1_angular_tolerance_deg: float = 0.5,
 ) -> dict[str, Any]:
     """Helper function to run Class-A surfacing evaluation."""
-    analyzer = ClassASurfacingAnalyzer(g1_angular_tolerance_deg=g1_angular_tolerance_deg)
+    analyzer = ClassASurfacingAnalyzer(
+        g1_angular_tolerance_deg=g1_angular_tolerance_deg
+    )
     return analyzer.evaluate_continuity(mesh)

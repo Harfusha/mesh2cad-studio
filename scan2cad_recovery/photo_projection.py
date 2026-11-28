@@ -33,23 +33,27 @@ def compute_multi_asset_face_ranges(assets: list[dict]) -> tuple[int, int, list[
     for order, item in enumerate(assets):
         v_count = len(item["vertices"])
         f_count = len(item["faces"])
-        ranges.append({
-            "asset_id": item["asset_id"],
-            "sha256": item.get("sha256", ""),
-            "order": order,
-            "face_start": global_face_offset,
-            "face_end_exclusive": global_face_offset + f_count,
-            "face_count": f_count,
-            "vertex_start": vertex_offset,
-            "vertex_end_exclusive": vertex_offset + v_count,
-            "vertex_count": v_count,
-        })
+        ranges.append(
+            {
+                "asset_id": item["asset_id"],
+                "sha256": item.get("sha256", ""),
+                "order": order,
+                "face_start": global_face_offset,
+                "face_end_exclusive": global_face_offset + f_count,
+                "face_count": f_count,
+                "vertex_start": vertex_offset,
+                "vertex_end_exclusive": vertex_offset + v_count,
+                "vertex_count": v_count,
+            }
+        )
         global_face_offset += f_count
         vertex_offset += v_count
     return vertex_offset, global_face_offset, ranges
 
 
-def resolve_global_face_to_source(global_face_idx: int, ranges: list[dict]) -> tuple[str, int]:
+def resolve_global_face_to_source(
+    global_face_idx: int, ranges: list[dict]
+) -> tuple[str, int]:
     """Invert global face index back to (source_asset_id, local_face_idx) (§S2C-406)."""
     for r in ranges:
         if r["face_start"] <= global_face_idx < r["face_end_exclusive"]:
@@ -92,34 +96,58 @@ def _valid_projection_inputs(vertices, faces, pose, image_width, image_height):
         raise ValueError("PHOTO_PROJECTION_VERTEX_LIMIT_EXCEEDED")
     if not np.isfinite(points).all():
         raise ValueError("INVALID_PHOTO_PROJECTION_VERTICES")
-    if (triangles.ndim != 2 or triangles.shape[1] != 3 or not len(triangles)
-            or not np.issubdtype(triangles.dtype, np.integer)
-            or len(triangles) > _MAX_FACES
-            or triangles.min() < 0 or triangles.max() >= len(points)):
+    if (
+        triangles.ndim != 2
+        or triangles.shape[1] != 3
+        or not len(triangles)
+        or not np.issubdtype(triangles.dtype, np.integer)
+        or len(triangles) > _MAX_FACES
+        or triangles.min() < 0
+        or triangles.max() >= len(points)
+    ):
         raise ValueError("INVALID_PHOTO_PROJECTION_FACES")
-    if (isinstance(image_width, bool) or isinstance(image_height, bool)
-            or not isinstance(image_width, int) or not isinstance(image_height, int)
-            or not 1 <= image_width <= _MAX_IMAGE_DIMENSION
-            or not 1 <= image_height <= _MAX_IMAGE_DIMENSION):
+    if (
+        isinstance(image_width, bool)
+        or isinstance(image_height, bool)
+        or not isinstance(image_width, int)
+        or not isinstance(image_height, int)
+        or not 1 <= image_width <= _MAX_IMAGE_DIMENSION
+        or not 1 <= image_height <= _MAX_IMAGE_DIMENSION
+    ):
         raise ValueError("INVALID_PHOTO_PROJECTION_IMAGE_SIZE")
     if not isinstance(pose, dict):
         raise ValueError("INVALID_PHOTO_CAMERA_POSE")
     try:
         projection = np.asarray(pose.get("projection_matrix"), dtype=np.float64)
         rotation = np.asarray(pose.get("rotation_world_to_camera"), dtype=np.float64)
-        translation = np.asarray(pose.get("translation_world_to_camera_mm"), dtype=np.float64)
+        translation = np.asarray(
+            pose.get("translation_world_to_camera_mm"), dtype=np.float64
+        )
         confidence = pose.get("confidence")
     except (TypeError, ValueError):
         raise ValueError("INVALID_PHOTO_CAMERA_POSE") from None
-    if (projection.shape != (3, 4) or rotation.shape != (3, 3) or translation.shape != (3,)
-            or not np.isfinite(projection).all() or not np.isfinite(rotation).all()
-            or not np.isfinite(translation).all()
-            or not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5, rtol=0)
-            or not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-5, rtol=0)
-            or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
-            or not math.isfinite(float(confidence)) or not 0.0 <= float(confidence) <= 1.0):
+    if (
+        projection.shape != (3, 4)
+        or rotation.shape != (3, 3)
+        or translation.shape != (3,)
+        or not np.isfinite(projection).all()
+        or not np.isfinite(rotation).all()
+        or not np.isfinite(translation).all()
+        or not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5, rtol=0)
+        or not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-5, rtol=0)
+        or isinstance(confidence, bool)
+        or not isinstance(confidence, (int, float))
+        or not math.isfinite(float(confidence))
+        or not 0.0 <= float(confidence) <= 1.0
+    ):
         raise ValueError("INVALID_PHOTO_CAMERA_POSE")
-    return points, triangles.astype(np.int64, copy=False), projection, rotation, translation
+    return (
+        points,
+        triangles.astype(np.int64, copy=False),
+        projection,
+        rotation,
+        translation,
+    )
 
 
 def _project_face_centroids(vertices, faces, projection, rotation, translation):
@@ -133,8 +161,12 @@ def _project_face_centroids(vertices, faces, projection, rotation, translation):
         camera = (rotation @ centers.T).T + translation
         projected = (projection @ np.column_stack((centers, np.ones(len(centers)))).T).T
         denominator = projected[:, 2]
-        good = (np.isfinite(camera).all(axis=1) & np.isfinite(projected).all(axis=1)
-                & (camera[:, 2] > _CAMERA_NEAR_MM) & (np.abs(denominator) > 1e-12))
+        good = (
+            np.isfinite(camera).all(axis=1)
+            & np.isfinite(projected).all(axis=1)
+            & (camera[:, 2] > _CAMERA_NEAR_MM)
+            & (np.abs(denominator) > 1e-12)
+        )
         rows = np.flatnonzero(good)
         if len(rows):
             uv[start + rows] = projected[rows, :2] / denominator[rows, None]
@@ -270,8 +302,11 @@ def _neighbor_grid(grid, *, operation):
         for dx in (-1, 0, 1):
             target_x = slice(max(0, -dx), min(width, width - dx))
             source_x = slice(max(0, dx), min(width, width + dx))
-            reducer(result[target_y, target_x], grid[source_y, source_x],
-                    out=result[target_y, target_x])
+            reducer(
+                result[target_y, target_x],
+                grid[source_y, source_x],
+                out=result[target_y, target_x],
+            )
     return result
 
 
@@ -289,8 +324,8 @@ def _compute_rle(indices: np.ndarray) -> tuple[list[list[int]], int]:
     break_points = np.flatnonzero(diffs > 1)
     total_runs = len(break_points) + 1
     limited = min(total_runs, _MAX_OUTPUT_RLE_RUNS_PER_REGION)
-    starts = np.concatenate(([0], break_points[:limited - 1] + 1))
-    ends = np.concatenate((break_points[:limited - 1], [len(sorted_idx) - 1]))
+    starts = np.concatenate(([0], break_points[: limited - 1] + 1))
+    ends = np.concatenate((break_points[: limited - 1], [len(sorted_idx) - 1]))
     # If truncated, the last retained run ends at the *next* breakpoint,
     # never at the end of the full mask; the entire proposal will be refused.
     if limited < total_runs:
@@ -316,8 +351,12 @@ def _project_vertices(points, projection, rotation, translation):
         homogeneous = np.column_stack((chunk, np.ones(len(chunk))))
         projected = (projection @ homogeneous.T).T
         denominator = projected[:, 2]
-        good = (np.isfinite(camera).all(axis=1) & np.isfinite(projected).all(axis=1)
-                & (camera[:, 2] > _CAMERA_NEAR_MM) & (np.abs(denominator) > 1e-12))
+        good = (
+            np.isfinite(camera).all(axis=1)
+            & np.isfinite(projected).all(axis=1)
+            & (camera[:, 2] > _CAMERA_NEAR_MM)
+            & (np.abs(denominator) > 1e-12)
+        )
         rows = np.flatnonzero(good)
         if len(rows):
             uv[start + rows] = projected[rows, :2] / denominator[rows, None]
@@ -359,14 +398,20 @@ def _clip_camera_triangles(camera_triangles):
         outside = triangles[two_inside, outside_vertex]
         following = triangles[two_inside, (outside_vertex + 1) % 3]
         previous = triangles[two_inside, (outside_vertex + 2) % 3]
-        t_following = (_CAMERA_NEAR_MM - outside[:, 2]) / (following[:, 2] - outside[:, 2])
-        t_previous = (_CAMERA_NEAR_MM - outside[:, 2]) / (previous[:, 2] - outside[:, 2])
+        t_following = (_CAMERA_NEAR_MM - outside[:, 2]) / (
+            following[:, 2] - outside[:, 2]
+        )
+        t_previous = (_CAMERA_NEAR_MM - outside[:, 2]) / (
+            previous[:, 2] - outside[:, 2]
+        )
         polygons[two_inside, 0] = outside + t_following[:, None] * (following - outside)
         polygons[two_inside, 1] = following
         polygons[two_inside, 2] = previous
         polygons[two_inside, 3] = outside + t_previous[:, None] * (previous - outside)
         polygons[two_inside[:, None], [0, 3], 2] = _CAMERA_NEAR_MM
-    return polygons, np.where(inside_count == 1, 3, np.where(inside_count == 2, 4, np.where(all_inside, 3, 0)))
+    return polygons, np.where(
+        inside_count == 1, 3, np.where(inside_count == 2, 4, np.where(all_inside, 3, 0))
+    )
 
 
 def _clip_triangle_to_near_plane(camera_triangle):
@@ -374,7 +419,7 @@ def _clip_triangle_to_near_plane(camera_triangle):
     if triangle.shape != (3, 3):
         raise ValueError("INVALID_PHOTO_CAMERA_TRIANGLES")
     polygons, counts = _clip_camera_triangles(triangle[None, :, :])
-    return polygons[0, :counts[0]].copy()
+    return polygons[0, : counts[0]].copy()
 
 
 def _project_camera_polygons(polygons, counts, projection, rotation, translation):
@@ -395,18 +440,34 @@ def _project_camera_polygons(polygons, counts, projection, rotation, translation
 
 def _clip_polygon_to_image(uv, depth):
     """Clip a projected polygon to image bounds with perspective-correct depth."""
-    polygon = [(point.copy(), 1.0 / float(z)) for point, z in zip(uv, depth, strict=True)]
-    for axis, boundary, keep_greater in ((0, 0.0, True), (0, 1.0, False),
-                                          (1, 0.0, True), (1, 1.0, False)):
+    polygon = [
+        (point.copy(), 1.0 / float(z)) for point, z in zip(uv, depth, strict=True)
+    ]
+    for axis, boundary, keep_greater in (
+        (0, 0.0, True),
+        (0, 1.0, False),
+        (1, 0.0, True),
+        (1, 1.0, False),
+    ):
         if not polygon:
             break
         clipped = []
         previous_uv, previous_inv_z = polygon[-1]
-        previous_inside = previous_uv[axis] >= boundary if keep_greater else previous_uv[axis] <= boundary
+        previous_inside = (
+            previous_uv[axis] >= boundary
+            if keep_greater
+            else previous_uv[axis] <= boundary
+        )
         for current_uv, current_inv_z in polygon:
-            current_inside = current_uv[axis] >= boundary if keep_greater else current_uv[axis] <= boundary
+            current_inside = (
+                current_uv[axis] >= boundary
+                if keep_greater
+                else current_uv[axis] <= boundary
+            )
             if current_inside != previous_inside:
-                fraction = (boundary - previous_uv[axis]) / (current_uv[axis] - previous_uv[axis])
+                fraction = (boundary - previous_uv[axis]) / (
+                    current_uv[axis] - previous_uv[axis]
+                )
                 intersection = previous_uv + fraction * (current_uv - previous_uv)
                 intersection[axis] = boundary
                 inv_z = previous_inv_z + fraction * (current_inv_z - previous_inv_z)
@@ -419,19 +480,32 @@ def _clip_polygon_to_image(uv, depth):
         polygon = clipped
     if len(polygon) < 3:
         return np.empty((0, 2), dtype=np.float64), np.empty(0, dtype=np.float64)
-    return (np.asarray([item[0] for item in polygon], dtype=np.float64),
-            1.0 / np.asarray([item[1] for item in polygon], dtype=np.float64))
+    return (
+        np.asarray([item[0] for item in polygon], dtype=np.float64),
+        1.0 / np.asarray([item[1] for item in polygon], dtype=np.float64),
+    )
 
 
-def _rasterize_triangle_samples(triangle_uv, triangle_depth, image_width, image_height, sample_step):
+def _rasterize_triangle_samples(
+    triangle_uv, triangle_depth, image_width, image_height, sample_step
+):
     uv = np.asarray(triangle_uv, dtype=np.float64)
     depth = np.asarray(triangle_depth, dtype=np.float64)
     empty = np.empty(0, dtype=np.int64)
-    if (uv.shape != (3, 2) or depth.shape != (3,) or not np.isfinite(uv).all()
-            or not np.isfinite(depth).all() or np.any(depth <= 0)):
+    if (
+        uv.shape != (3, 2)
+        or depth.shape != (3,)
+        or not np.isfinite(uv).all()
+        or not np.isfinite(depth).all()
+        or np.any(depth <= 0)
+    ):
         return empty, np.empty(0, dtype=np.float64), 0
-    if (uv[:, 0].max() < 0 or uv[:, 0].min() > 1
-            or uv[:, 1].max() < 0 or uv[:, 1].min() > 1):
+    if (
+        uv[:, 0].max() < 0
+        or uv[:, 0].min() > 1
+        or uv[:, 1].max() < 0
+        or uv[:, 1].min() > 1
+    ):
         return empty, np.empty(0, dtype=np.float64), 0
 
     grid_width = (image_width + sample_step - 1) // sample_step
@@ -441,17 +515,18 @@ def _rasterize_triangle_samples(triangle_uv, triangle_depth, image_width, image_
     col0 = max(0, int(math.ceil(min_x * image_width / sample_step - 0.5)))
     col1 = min(grid_width - 1, int(math.floor(max_x * image_width / sample_step - 0.5)))
     row0 = max(0, int(math.ceil(min_y * image_height / sample_step - 0.5)))
-    row1 = min(grid_height - 1, int(math.floor(max_y * image_height / sample_step - 0.5)))
+    row1 = min(
+        grid_height - 1, int(math.floor(max_y * image_height / sample_step - 0.5))
+    )
     if col0 > col1 or row0 > row1:
         return empty, np.empty(0, dtype=np.float64), 0
 
-    rows, cols = np.mgrid[row0:row1 + 1, col0:col1 + 1]
+    rows, cols = np.mgrid[row0 : row1 + 1, col0 : col1 + 1]
     checks = rows.size
     px = np.minimum((cols + 0.5) * sample_step, image_width - 0.5) / image_width
     py = np.minimum((rows + 0.5) * sample_step, image_height - 0.5) / image_height
     a, b, c = uv
-    denominator = ((b[1] - c[1]) * (a[0] - c[0])
-                   + (c[0] - b[0]) * (a[1] - c[1]))
+    denominator = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
     if abs(denominator) <= 1e-15:
         return empty, np.empty(0, dtype=np.float64), checks
     w0 = ((b[1] - c[1]) * (px - c[0]) + (c[0] - b[0]) * (py - c[1])) / denominator
@@ -464,26 +539,39 @@ def _rasterize_triangle_samples(triangle_uv, triangle_depth, image_width, image_
     return cells, 1.0 / inverse_depth[covered], checks
 
 
-def _build_triangle_depth_buffer(points, triangles, projection, rotation, translation, image_width, image_height):
-    sample_step = max(1, math.ceil(math.sqrt(
-        image_width * image_height / _MAX_VISIBILITY_GRID_CELLS,
-    )))
+def _build_triangle_depth_buffer(
+    points, triangles, projection, rotation, translation, image_width, image_height
+):
+    sample_step = max(
+        1,
+        math.ceil(
+            math.sqrt(
+                image_width * image_height / _MAX_VISIBILITY_GRID_CELLS,
+            )
+        ),
+    )
     grid_width = (image_width + sample_step - 1) // sample_step
     grid_height = (image_height + sample_step - 1) // sample_step
     depth_buffer = np.full(grid_width * grid_height, np.inf, dtype=np.float64)
     raster_tests = 0
 
     for start in range(0, len(triangles), _FACE_CHUNK_SIZE):
-        face_chunk = triangles[start:start + _FACE_CHUNK_SIZE]
+        face_chunk = triangles[start : start + _FACE_CHUNK_SIZE]
         # Repeated source faces add no depth evidence; discard them per bounded chunk.
-        unique_rows = np.unique(np.sort(face_chunk, axis=1), axis=0, return_index=True)[1]
+        unique_rows = np.unique(np.sort(face_chunk, axis=1), axis=0, return_index=True)[
+            1
+        ]
         world_triangles = points[face_chunk[unique_rows]]
         camera_triangles = world_triangles @ rotation.T + translation
         if not np.isfinite(camera_triangles).all():
             raise ValueError("INVALID_PHOTO_CAMERA_COORDINATES")
         camera_polygons, counts = _clip_camera_triangles(camera_triangles)
         polygon_uv = _project_camera_polygons(
-            camera_polygons, counts, projection, rotation, translation,
+            camera_polygons,
+            counts,
+            projection,
+            rotation,
+            translation,
         )
         for face_index in np.flatnonzero(counts >= 3):
             polygon_count = int(counts[face_index])
@@ -495,7 +583,9 @@ def _build_triangle_depth_buffer(points, triangles, projection, rotation, transl
                 cells, depths, checks = _rasterize_triangle_samples(
                     clipped_uv[[0, fan_index, fan_index + 1]],
                     clipped_depth[[0, fan_index, fan_index + 1]],
-                    image_width, image_height, sample_step,
+                    image_width,
+                    image_height,
+                    sample_step,
                 )
                 raster_tests += checks
                 if raster_tests > _MAX_DEPTH_RASTER_TESTS:
@@ -505,14 +595,25 @@ def _build_triangle_depth_buffer(points, triangles, projection, rotation, transl
     return depth_buffer, sample_step, raster_tests
 
 
-def _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, tolerance, vis_cells=None, points=None):
+def _find_depth_ties(
+    candidate_indices,
+    visible,
+    depth,
+    triangles,
+    face_uv,
+    tolerance,
+    vis_cells=None,
+    points=None,
+):
     vis_idx = candidate_indices[visible]
     if len(vis_idx) <= 1:
         return np.zeros(len(vis_idx), dtype=bool)
 
     # 1. Exact duplicate faces by vertex index (vectorized O(N log N) via numpy unique)
     sorted_faces = np.sort(triangles[vis_idx], axis=1)
-    _, inv, counts = np.unique(sorted_faces, axis=0, return_inverse=True, return_counts=True)
+    _, inv, counts = np.unique(
+        sorted_faces, axis=0, return_inverse=True, return_counts=True
+    )
     tied_mask = counts[inv] > 1
 
     # Two *different* faces at practically the same depth in the same
@@ -527,9 +628,11 @@ def _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, tole
             raise ValueError("INVALID_PHOTO_VISIBILITY_CELLS")
         if tolerances.ndim == 0:
             tolerances = np.full(len(vis_idx), float(tolerances))
-        if (tolerances.shape != (len(vis_idx),)
-                or not np.isfinite(tolerances).all()
-                or np.any(tolerances < 0)):
+        if (
+            tolerances.shape != (len(vis_idx),)
+            or not np.isfinite(tolerances).all()
+            or np.any(tolerances < 0)
+        ):
             raise ValueError("INVALID_PHOTO_VISIBILITY_TOLERANCE")
         depths = np.asarray(depth, dtype=np.float64)[vis_idx]
         if not np.isfinite(depths).all():
@@ -538,10 +641,9 @@ def _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, tole
         cell_ordered = cells[order]
         depth_ordered = depths[order]
         tol_ordered = tolerances[order]
-        conflicts = (
-            (cell_ordered[:-1] == cell_ordered[1:])
-            & (np.abs(np.diff(depth_ordered))
-               <= np.maximum(tol_ordered[:-1], tol_ordered[1:]))
+        conflicts = (cell_ordered[:-1] == cell_ordered[1:]) & (
+            np.abs(np.diff(depth_ordered))
+            <= np.maximum(tol_ordered[:-1], tol_ordered[1:])
         )
         tied_mask[order[:-1][conflicts]] = True
         tied_mask[order[1:][conflicts]] = True
@@ -555,23 +657,29 @@ def _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, tole
         raw_xyz = points[triangles[untied_faces]]
         origin = raw_xyz[0, 0].copy()
         scaled = (raw_xyz - origin) * 1e4
-        if (not np.isfinite(scaled).all()
-                or np.any(np.abs(scaled) >= 2**62)):
+        if not np.isfinite(scaled).all() or np.any(np.abs(scaled) >= 2**62):
             # Unverifiable topology must never silently classify faces safe.
             return np.ones(len(vis_idx), dtype=bool)
         quantized_tri_pts = np.rint(scaled).astype(np.int64)
         # Sort *complete vertex triplets* across all faces vectorially.
         # Python loop over 2M faces was prohibitively expensive.
-        order = np.lexsort((
-            quantized_tri_pts[:, :, 2],
-            quantized_tri_pts[:, :, 1],
-            quantized_tri_pts[:, :, 0],
-        ), axis=1)
+        order = np.lexsort(
+            (
+                quantized_tri_pts[:, :, 2],
+                quantized_tri_pts[:, :, 1],
+                quantized_tri_pts[:, :, 0],
+            ),
+            axis=1,
+        )
         sorted_tri_pts = np.take_along_axis(
-            quantized_tri_pts, order[:, :, None], axis=1,
+            quantized_tri_pts,
+            order[:, :, None],
+            axis=1,
         )
         flat_keys = sorted_tri_pts.reshape(len(untied_faces), 9)
-        _, q_inv, q_counts = np.unique(flat_keys, axis=0, return_inverse=True, return_counts=True)
+        _, q_inv, q_counts = np.unique(
+            flat_keys, axis=0, return_inverse=True, return_counts=True
+        )
         q_dup = q_counts[q_inv] > 1
         tied_mask[untied_locs[q_dup]] = True
 
@@ -584,14 +692,22 @@ def _annotation_polygon(annotation):
     if not isinstance(annotation, dict):
         raise ValueError("INVALID_PHOTO_PROJECTION_ANNOTATION")
     polygon = annotation.get("polygon")
-    if isinstance(polygon, (list, tuple)) and polygon and all(
-            isinstance(point, dict) and set(point) == {"x", "y"} for point in polygon):
+    if (
+        isinstance(polygon, (list, tuple))
+        and polygon
+        and all(
+            isinstance(point, dict) and set(point) == {"x", "y"} for point in polygon
+        )
+    ):
         polygon = [[point["x"], point["y"]] for point in polygon]
     normalized = validate_photo_annotation(
-        annotation.get("region_type"), polygon, annotation.get("note", ""),
+        annotation.get("region_type"),
+        polygon,
+        annotation.get("note", ""),
     )
     return normalized["region_type"], np.asarray(
-        [[point["x"], point["y"]] for point in normalized["polygon"]], dtype=np.float64,
+        [[point["x"], point["y"]] for point in normalized["polygon"]],
+        dtype=np.float64,
     )
 
 
@@ -610,14 +726,23 @@ def propose_photo_region_projection(
     never edits vertices, faces, annotations, scan assets, or candidate history.
     """
     points, triangles, projection, rotation, translation = _valid_projection_inputs(
-        vertices, faces, pose, image_width, image_height,
+        vertices,
+        faces,
+        pose,
+        image_width,
+        image_height,
     )
-    if not isinstance(annotations, (list, tuple)) or len(annotations) > _MAX_ANNOTATIONS:
+    if (
+        not isinstance(annotations, (list, tuple))
+        or len(annotations) > _MAX_ANNOTATIONS
+    ):
         raise ValueError("INVALID_PHOTO_PROJECTION_ANNOTATIONS")
-    if (pose.get("status") not in ("READY_FOR_REVIEW", "READY")
-            or float(pose.get("confidence", 0.0)) < _MIN_CONFIDENCE
-            or pose.get("status") == "NEEDS_POSE_REVIEW"
-            or pose.get("user_confirmed") is not True):
+    if (
+        pose.get("status") not in ("READY_FOR_REVIEW", "READY")
+        or float(pose.get("confidence", 0.0)) < _MIN_CONFIDENCE
+        or pose.get("status") == "NEEDS_POSE_REVIEW"
+        or pose.get("user_confirmed") is not True
+    ):
         return {
             "status": "NEEDS_POSE_REVIEW",
             "regions": [],
@@ -633,15 +758,19 @@ def propose_photo_region_projection(
     # vertices. With 2M faces x 64 ROIs x 128 vertices, this otherwise
     # becomes billions of vectorized comparisons and potentially minutes of
     # blocking server CPU time even when per-region overlap limits succeed.
-    estimated_edge_checks = len(triangles) * 4 * sum(
-        len(polygon) for _, _, polygon in normalized_annotations
+    estimated_edge_checks = (
+        len(triangles)
+        * 4
+        * sum(len(polygon) for _, _, polygon in normalized_annotations)
     )
     if estimated_edge_checks > _MAX_ROI_POLYGON_EDGE_CHECKS:
         return {
             "status": "PHOTO_ROI_PRECHECK_BUDGET_EXCEEDED",
             "question": "Promítnutí všech polygonů na tento počet stěn je příliš náročné. Zjednodušte oblasti nebo sken.",
-            "regions": [], "unknown_regions": len(annotations),
-            "geometry_changed": False, "candidate_created": False,
+            "regions": [],
+            "unknown_regions": len(annotations),
+            "geometry_changed": False,
+            "candidate_created": False,
             "needs_user_confirmation": True,
             "estimated_polygon_edge_checks": estimated_edge_checks,
             "polygon_edge_check_limit": _MAX_ROI_POLYGON_EDGE_CHECKS,
@@ -667,30 +796,47 @@ def propose_photo_region_projection(
             & (np.abs(twice_area) <= 1e-14)
         )
         projected_face_degenerate[face_start:face_end] = is_degenerate
-        fully_in_image[face_start:face_end] = (
-            ~is_degenerate & np.all(
-                vertex_valid
-                & (triangle_uv[:, :, 0] >= 0.0) & (triangle_uv[:, :, 0] <= 1.0)
-                & (triangle_uv[:, :, 1] >= 0.0) & (triangle_uv[:, :, 1] <= 1.0),
-                axis=1,
-            )
+        fully_in_image[face_start:face_end] = ~is_degenerate & np.all(
+            vertex_valid
+            & (triangle_uv[:, :, 0] >= 0.0)
+            & (triangle_uv[:, :, 0] <= 1.0)
+            & (triangle_uv[:, :, 1] >= 0.0)
+            & (triangle_uv[:, :, 1] <= 1.0),
+            axis=1,
         )
-        near_plane_crossing[face_start:face_end] = (
-            vertex_valid.any(axis=1) & ~vertex_valid.all(axis=1)
-        )
+        near_plane_crossing[face_start:face_end] = vertex_valid.any(
+            axis=1
+        ) & ~vertex_valid.all(axis=1)
     face_uv, depth, projectable = _project_face_centroids(
-        points, triangles, projection, rotation, translation,
+        points,
+        triangles,
+        projection,
+        rotation,
+        translation,
     )
-    in_image = (projectable & (face_uv[:, 0] >= 0.0) & (face_uv[:, 0] <= 1.0)
-                & (face_uv[:, 1] >= 0.0) & (face_uv[:, 1] <= 1.0))
+    in_image = (
+        projectable
+        & (face_uv[:, 0] >= 0.0)
+        & (face_uv[:, 0] <= 1.0)
+        & (face_uv[:, 1] >= 0.0)
+        & (face_uv[:, 1] <= 1.0)
+    )
     z_min, sample_step, raster_tests = _build_triangle_depth_buffer(
-        points, triangles, projection, rotation, translation, image_width, image_height,
+        points,
+        triangles,
+        projection,
+        rotation,
+        translation,
+        image_width,
+        image_height,
     )
     if z_min is None:
         return {
             "status": "PHOTO_VISIBILITY_RASTER_BUDGET_EXCEEDED",
-            "regions": [], "unknown_regions": len(annotations),
-            "geometry_changed": False, "candidate_created": False,
+            "regions": [],
+            "unknown_regions": len(annotations),
+            "geometry_changed": False,
+            "candidate_created": False,
             "needs_user_confirmation": True,
             "raster_tests": raster_tests,
             "raster_test_limit": _MAX_DEPTH_RASTER_TESTS,
@@ -699,8 +845,12 @@ def propose_photo_region_projection(
     grid_width = (image_width + sample_step - 1) // sample_step
     cell = np.full(len(faces), -1, dtype=np.int64)
     if np.any(in_image):
-        pixel_x = np.minimum((face_uv[in_image, 0] * image_width).astype(np.int64), image_width - 1)
-        pixel_y = np.minimum((face_uv[in_image, 1] * image_height).astype(np.int64), image_height - 1)
+        pixel_x = np.minimum(
+            (face_uv[in_image, 0] * image_width).astype(np.int64), image_width - 1
+        )
+        pixel_y = np.minimum(
+            (face_uv[in_image, 1] * image_height).astype(np.int64), image_height - 1
+        )
         cell[in_image] = (pixel_y // sample_step) * grid_width + pixel_x // sample_step
 
     regions = []
@@ -730,7 +880,8 @@ def propose_photo_region_projection(
             )
             inside[start:stop] = local_inside
             local_boxes = (
-                projectable[start:stop] & ~local_inside
+                projectable[start:stop]
+                & ~local_inside
                 & np.all(np.min(tri_uv, axis=1) <= poly_max, axis=1)
                 & np.all(np.max(tri_uv, axis=1) >= poly_min, axis=1)
             )
@@ -738,26 +889,31 @@ def propose_photo_region_projection(
             candidate_count += len(matches)
             if matches.size:
                 candidate_chunks.append(matches + start)
-            if (candidate_count > 100_000
-                    or candidate_count * len(polygon) > 250_000):
+            if candidate_count > 100_000 or candidate_count * len(polygon) > 250_000:
                 return {
                     "status": "PHOTO_ROI_INTERSECTION_BUDGET_EXCEEDED",
-                    "regions": [], "geometry_changed": False,
+                    "regions": [],
+                    "geometry_changed": False,
                     "needs_user_confirmation": False,
                     "unknown_regions": len(annotations),
                 }
         candidate_overlap_indices = (
             np.concatenate(candidate_chunks)
-            if candidate_chunks else np.empty(0, dtype=np.int64)
+            if candidate_chunks
+            else np.empty(0, dtype=np.int64)
         )
         # An O(vertices*triangles) adversarial ROI must fail closed, not make
         # unbounded Python edge-crossing calls on a desktop server thread.
-        if (len(candidate_overlap_indices) > 100_000
-                or len(candidate_overlap_indices) * len(polygon) > 250_000):
+        if (
+            len(candidate_overlap_indices) > 100_000
+            or len(candidate_overlap_indices) * len(polygon) > 250_000
+        ):
             return {
                 "status": "PHOTO_ROI_INTERSECTION_BUDGET_EXCEEDED",
-                "regions": [], "geometry_changed": False,
-                "needs_user_confirmation": False, "unknown_regions": len(annotations),
+                "regions": [],
+                "geometry_changed": False,
+                "needs_user_confirmation": False,
+                "unknown_regions": len(annotations),
             }
         crossing_uncertain = []
         for face_index in candidate_overlap_indices:
@@ -774,8 +930,10 @@ def propose_photo_region_projection(
         if len(near_indices) * len(polygon) > 250_000:
             return {
                 "status": "PHOTO_ROI_INTERSECTION_BUDGET_EXCEEDED",
-                "regions": [], "geometry_changed": False,
-                "needs_user_confirmation": False, "unknown_regions": len(annotations),
+                "regions": [],
+                "geometry_changed": False,
+                "needs_user_confirmation": False,
+                "unknown_regions": len(annotations),
             }
         for face_index in near_indices:
             face = triangles[face_index]
@@ -784,11 +942,14 @@ def propose_photo_region_projection(
             if len(clipped) < 3:
                 continue
             camera_polygon = np.full((1, 4, 3), np.nan, dtype=np.float64)
-            camera_polygon[0, :len(clipped)] = clipped
+            camera_polygon[0, : len(clipped)] = clipped
             projected_polygon = _project_camera_polygons(
-                camera_polygon, np.asarray([len(clipped)]),
-                projection, rotation, translation,
-            )[0, :len(clipped)]
+                camera_polygon,
+                np.asarray([len(clipped)]),
+                projection,
+                rotation,
+                translation,
+            )[0, : len(clipped)]
             clipped_uv, _ = _clip_polygon_to_image(projected_polygon, clipped[:, 2])
             if any(
                 triangle_polygon_overlap_2d(clipped_uv[[0, i, i + 1]], polygon)
@@ -806,16 +967,21 @@ def propose_photo_region_projection(
             face = triangles[face_index]
             camera_triangle = (rotation @ points[face].T).T + translation
             cells, face_depths, checks = _rasterize_triangle_samples(
-                vertex_uv[face], camera_triangle[:, 2],
-                image_width, image_height, sample_step,
+                vertex_uv[face],
+                camera_triangle[:, 2],
+                image_width,
+                image_height,
+                sample_step,
             )
             region_raster_tests += checks
             total_raster_tests += checks
             if total_raster_tests > _MAX_DEPTH_RASTER_TESTS:
                 return {
                     "status": "PHOTO_VISIBILITY_RASTER_BUDGET_EXCEEDED",
-                    "regions": [], "unknown_regions": len(annotations),
-                    "geometry_changed": False, "candidate_created": False,
+                    "regions": [],
+                    "unknown_regions": len(annotations),
+                    "geometry_changed": False,
+                    "candidate_created": False,
                     "needs_user_confirmation": True,
                     "raster_tests": total_raster_tests,
                     "raster_test_limit": _MAX_DEPTH_RASTER_TESTS,
@@ -824,7 +990,9 @@ def propose_photo_region_projection(
                 continue
             nearest = z_min[cells]
             tolerance = np.maximum(1e-4, face_depths * 1e-4)
-            sample_visible = np.isfinite(nearest) & (np.abs(face_depths - nearest) <= tolerance)
+            sample_visible = np.isfinite(nearest) & (
+                np.abs(face_depths - nearest) <= tolerance
+            )
             sample_hidden = np.isfinite(nearest) & (face_depths > nearest + tolerance)
             visible[local_index] = bool(np.all(sample_visible))
             hidden[local_index] = bool(np.all(sample_hidden))
@@ -832,7 +1000,16 @@ def propose_photo_region_projection(
         vis_indices = candidate_indices[visible]
         vis_tol = np.maximum(1e-4, depth[vis_indices] * 1e-4)
         vis_cells = cell[vis_indices]
-        tied_submask = _find_depth_ties(candidate_indices, visible, depth, triangles, face_uv, vis_tol, vis_cells=vis_cells, points=points)
+        tied_submask = _find_depth_ties(
+            candidate_indices,
+            visible,
+            depth,
+            triangles,
+            face_uv,
+            vis_tol,
+            vis_cells=vis_cells,
+            points=points,
+        )
         # Whole-face labels require all original vertices inside the convex ROI
         # and image; raster samples alone cannot certify clipped boundaries.
         verified_footprint = fully_in_image & fully_in_roi
@@ -841,18 +1018,26 @@ def propose_photo_region_projection(
         uncertain_hidden = candidate_indices[
             ~(visible | hidden) | (hidden & ~verified_footprint[candidate_indices])
         ]
-        uncertain_indices = np.unique(np.concatenate((
-            vis_indices[tied_submask | ~full_visible],
-            uncertain_hidden,
-            np.asarray(crossing_uncertain, dtype=np.int64),
-            np.asarray(near_plane_roi_uncertain, dtype=np.int64),
-        )))
-        hidden_indices = candidate_indices[hidden & verified_footprint[candidate_indices]]
+        uncertain_indices = np.unique(
+            np.concatenate(
+                (
+                    vis_indices[tied_submask | ~full_visible],
+                    uncertain_hidden,
+                    np.asarray(crossing_uncertain, dtype=np.int64),
+                    np.asarray(near_plane_roi_uncertain, dtype=np.int64),
+                )
+            )
+        )
+        hidden_indices = candidate_indices[
+            hidden & verified_footprint[candidate_indices]
+        ]
         boundary_uncertain_count = int(
             np.count_nonzero(~full_visible & ~projected_face_degenerate[vis_indices])
             + np.count_nonzero(
                 hidden[~verified_footprint[candidate_indices]]
-                & ~projected_face_degenerate[candidate_indices[~verified_footprint[candidate_indices]]]
+                & ~projected_face_degenerate[
+                    candidate_indices[~verified_footprint[candidate_indices]]
+                ]
             )
             + np.count_nonzero(~projected_face_degenerate[crossing_uncertain])
         )
@@ -861,43 +1046,62 @@ def propose_photo_region_projection(
         if rle_total_runs > _MAX_OUTPUT_RLE_RUNS_PER_REGION:
             return {
                 "status": "PHOTO_MASK_RLE_LIMIT_EXCEEDED",
-                "regions": [], "unknown_regions": len(annotations),
-                "geometry_changed": False, "candidate_created": False,
+                "regions": [],
+                "unknown_regions": len(annotations),
+                "geometry_changed": False,
+                "candidate_created": False,
                 "needs_user_confirmation": True,
                 "reason": "The face mask requires too many RLE runs for a bounded review response.",
             }
-        mask_digest = hashlib.sha256(np.asarray(safe_indices, dtype=np.int64).tobytes()).hexdigest()
-        regions.append({
-            "annotation_id": annotation.get("annotation_id"),
-            "region_type": region_type,
-            "visible_face_indices": safe_indices[:_MAX_OUTPUT_FACES_PER_REGION].tolist(),
-            "visible_face_count": int(len(safe_indices)),
-            "visible_indices_truncated": len(safe_indices) > _MAX_OUTPUT_FACES_PER_REGION,
-            "mask_rle": rle,
-            "mask_sha256": mask_digest,
-            "total_mesh_faces": len(faces),
-            "ambiguous_face_indices": uncertain_indices[:_MAX_OUTPUT_FACES_PER_REGION].tolist(),
-            "ambiguous_face_count": int(len(uncertain_indices)),
-            "occluded_face_indices": hidden_indices[:_MAX_OUTPUT_FACES_PER_REGION].tolist(),
-            "occluded_face_count": int(len(hidden_indices)),
-            "unprojectable_face_count": int(np.count_nonzero(~projectable)),
-            "outside_image_face_count": int(np.count_nonzero(projectable & ~in_image)),
-            "roi_crossing_faces_with_outside_centroid_uncertain": len(crossing_uncertain),
-            "near_plane_clipped_face_uncertain": len(near_plane_roi_uncertain),
-            "partial_roi_or_image_face_uncertain": boundary_uncertain_count,
-            "degenerate_projected_face_uncertain": int(np.count_nonzero(
-                projected_face_degenerate[uncertain_indices]
-            )),
-            "roi_is_convex": roi_is_convex,
-            "confidence": float(pose["confidence"]),
-            "visibility_method": "BOUNDED_TRIANGLE_DEPTH_BUFFER",
-            "visibility_is_approximate": True,
-            "visibility_sample_step_pixels": sample_step,
-            "visibility_raster_tests": region_raster_tests,
-            "depth_sample_uncertain_face_count": int(np.count_nonzero(~(visible | hidden))),
-            "coverage_status": "WHOLE_FACE_CONVEX_ROI_WITH_BOUNDED_TRIANGLE_DEPTH_SAMPLES",
-            "unobserved_polygon_area_is_unknown": True,
-        })
+        mask_digest = hashlib.sha256(
+            np.asarray(safe_indices, dtype=np.int64).tobytes()
+        ).hexdigest()
+        regions.append(
+            {
+                "annotation_id": annotation.get("annotation_id"),
+                "region_type": region_type,
+                "visible_face_indices": safe_indices[
+                    :_MAX_OUTPUT_FACES_PER_REGION
+                ].tolist(),
+                "visible_face_count": int(len(safe_indices)),
+                "visible_indices_truncated": len(safe_indices)
+                > _MAX_OUTPUT_FACES_PER_REGION,
+                "mask_rle": rle,
+                "mask_sha256": mask_digest,
+                "total_mesh_faces": len(faces),
+                "ambiguous_face_indices": uncertain_indices[
+                    :_MAX_OUTPUT_FACES_PER_REGION
+                ].tolist(),
+                "ambiguous_face_count": int(len(uncertain_indices)),
+                "occluded_face_indices": hidden_indices[
+                    :_MAX_OUTPUT_FACES_PER_REGION
+                ].tolist(),
+                "occluded_face_count": int(len(hidden_indices)),
+                "unprojectable_face_count": int(np.count_nonzero(~projectable)),
+                "outside_image_face_count": int(
+                    np.count_nonzero(projectable & ~in_image)
+                ),
+                "roi_crossing_faces_with_outside_centroid_uncertain": len(
+                    crossing_uncertain
+                ),
+                "near_plane_clipped_face_uncertain": len(near_plane_roi_uncertain),
+                "partial_roi_or_image_face_uncertain": boundary_uncertain_count,
+                "degenerate_projected_face_uncertain": int(
+                    np.count_nonzero(projected_face_degenerate[uncertain_indices])
+                ),
+                "roi_is_convex": roi_is_convex,
+                "confidence": float(pose["confidence"]),
+                "visibility_method": "BOUNDED_TRIANGLE_DEPTH_BUFFER",
+                "visibility_is_approximate": True,
+                "visibility_sample_step_pixels": sample_step,
+                "visibility_raster_tests": region_raster_tests,
+                "depth_sample_uncertain_face_count": int(
+                    np.count_nonzero(~(visible | hidden))
+                ),
+                "coverage_status": "WHOLE_FACE_CONVEX_ROI_WITH_BOUNDED_TRIANGLE_DEPTH_SAMPLES",
+                "unobserved_polygon_area_is_unknown": True,
+            }
+        )
     return {
         "status": "READY_FOR_REVIEW",
         "regions": regions,
@@ -905,7 +1109,9 @@ def propose_photo_region_projection(
         "unknown_regions": len(regions),
         "unprojectable_face_count": int(np.count_nonzero(~projectable)),
         "outside_image_face_count": int(np.count_nonzero(projectable & ~in_image)),
-        "degenerate_projected_face_count": int(np.count_nonzero(projected_face_degenerate)),
+        "degenerate_projected_face_count": int(
+            np.count_nonzero(projected_face_degenerate)
+        ),
         "visibility_method": "BOUNDED_TRIANGLE_DEPTH_BUFFER",
         "visibility_is_approximate": True,
         "visibility_sample_step_pixels": sample_step,
@@ -940,14 +1146,18 @@ def propose_project_photo_regions(
     from .photo_pose_review import confirmed_photo_pose
     from .store import Conflict
 
-    if (isinstance(expected_revision, bool) or not isinstance(expected_revision, int)
-            or expected_revision < 0):
+    if (
+        isinstance(expected_revision, bool)
+        or not isinstance(expected_revision, int)
+        or expected_revision < 0
+    ):
         raise ValueError("INVALID_PROJECT_REVISION")
     with store.connect() as connection:
         store.check(connection, project_id, expected_revision)
         photo = connection.execute(
             "SELECT id,relative_path,sha256,width,height FROM reference_photos "
-            "WHERE id=? AND project_id=?", (photo_id, project_id),
+            "WHERE id=? AND project_id=?",
+            (photo_id, project_id),
         ).fetchone()
     if photo is None:
         raise KeyError("REFERENCE_PHOTO_NOT_FOUND")
@@ -962,30 +1172,44 @@ def propose_project_photo_regions(
             "candidate_created": False,
         }
     pose = confirmed_photo_pose(
-        store, project_id, photo_id, expected_revision=expected_revision,
-        asset_id=asset_id, registration_workflow_id=registration_workflow_id,
+        store,
+        project_id,
+        photo_id,
+        expected_revision=expected_revision,
+        asset_id=asset_id,
+        registration_workflow_id=registration_workflow_id,
         confirmed_pose_workflow_id=confirmed_pose_workflow_id,
     )
-    if (pose.get("status") != "READY_FOR_REVIEW"
-            or isinstance(pose.get("confidence"), bool)
-            or not isinstance(pose.get("confidence"), (int, float))
-            or not math.isfinite(float(pose["confidence"]))
-            or float(pose["confidence"]) < _MIN_CONFIDENCE):
+    if (
+        pose.get("status") != "READY_FOR_REVIEW"
+        or isinstance(pose.get("confidence"), bool)
+        or not isinstance(pose.get("confidence"), (int, float))
+        or not math.isfinite(float(pose["confidence"]))
+        or float(pose["confidence"]) < _MIN_CONFIDENCE
+    ):
         return {
             "status": pose.get("status", "NEEDS_POSE_REVIEW"),
-            "question": pose.get("question") or "Zkontrolujte polohu kamery a označené body.",
+            "question": pose.get("question")
+            or "Zkontrolujte polohu kamery a označené body.",
             "project_id": project_id,
             "photo_id": photo_id,
             "geometry_changed": False,
             "candidate_created": False,
         }
-    if (pose.get("project_id") != project_id or pose.get("photo_id") != photo_id
-            or pose.get("project_revision") != expected_revision
-            or pose.get("photo_sha256") != photo["sha256"]):
+    if (
+        pose.get("project_id") != project_id
+        or pose.get("photo_id") != photo_id
+        or pose.get("project_revision") != expected_revision
+        or pose.get("photo_sha256") != photo["sha256"]
+    ):
         raise Conflict("PHOTO_PROJECTION_BINDING_CHANGED")
 
     source_docs = pose.get("source_assets")
-    if not isinstance(source_docs, list) or not source_docs or len(source_docs) > _MAX_ANNOTATIONS:
+    if (
+        not isinstance(source_docs, list)
+        or not source_docs
+        or len(source_docs) > _MAX_ANNOTATIONS
+    ):
         return {
             "status": "NEEDS_ASSET_BINDING",
             "question": "Přiřaďte kameru k ověřeným scanům.",
@@ -997,12 +1221,15 @@ def propose_project_photo_regions(
     annotations = list_photo_annotations(store, project_id, photo_id)
     annotated_asset_ids = {
         item.get("geometry_link", {}).get("asset_id")
-        for item in annotations if item.get("scan_correspondences")
+        for item in annotations
+        if item.get("scan_correspondences")
     }
     source_asset_ids = [item.get("asset_id") for item in source_docs]
-    if (any(not isinstance(item, str) or not item for item in source_asset_ids)
-            or len(set(source_asset_ids)) != len(source_asset_ids)
-            or not set(source_asset_ids).issubset(annotated_asset_ids)):
+    if (
+        any(not isinstance(item, str) or not item for item in source_asset_ids)
+        or len(set(source_asset_ids)) != len(source_asset_ids)
+        or not set(source_asset_ids).issubset(annotated_asset_ids)
+    ):
         raise Conflict("PHOTO_PROJECTION_ASSET_BINDING_INVALID")
 
     vertices_by_asset = []
@@ -1020,17 +1247,25 @@ def propose_project_photo_regions(
             asset = connection.execute(
                 "SELECT a.id,a.kind,a.relative_path,a.sha256,c.scale,c.reference_id,c.created_at,c.evidence_json "
                 "FROM assets a JOIN calibrations c ON c.asset_id=a.id AND c.project_id=a.project_id "
-                "WHERE a.id=? AND a.project_id=?", (current_asset_id, project_id),
+                "WHERE a.id=? AND a.project_id=?",
+                (current_asset_id, project_id),
             ).fetchone()
             binding = source.get("calibration_binding")
-            if (asset is None or not isinstance(binding, dict)
-                    or asset["sha256"] != source.get("sha256")
-                    or binding.get("calibration_reference") != asset["reference_id"]
-                    or binding.get("calibration_created_at") != asset["created_at"]
-                    or isinstance(binding.get("scale_mm_per_source_unit"), bool)
-                    or not isinstance(binding.get("scale_mm_per_source_unit"), (int, float))
-                    or not math.isclose(float(binding["scale_mm_per_source_unit"]), float(asset["scale"]),
-                                        rel_tol=1e-12, abs_tol=1e-12)):
+            if (
+                asset is None
+                or not isinstance(binding, dict)
+                or asset["sha256"] != source.get("sha256")
+                or binding.get("calibration_reference") != asset["reference_id"]
+                or binding.get("calibration_created_at") != asset["created_at"]
+                or isinstance(binding.get("scale_mm_per_source_unit"), bool)
+                or not isinstance(binding.get("scale_mm_per_source_unit"), (int, float))
+                or not math.isclose(
+                    float(binding["scale_mm_per_source_unit"]),
+                    float(asset["scale"]),
+                    rel_tol=1e-12,
+                    abs_tol=1e-12,
+                )
+            ):
                 raise Conflict("PHOTO_PROJECTION_SCAN_BINDING_CHANGED")
             if asset["kind"] not in {"stl", "obj", "ply"}:
                 return {
@@ -1041,10 +1276,15 @@ def propose_project_photo_regions(
                     "geometry_changed": False,
                     "candidate_created": False,
                 }
-            raw = store.read_checked(project_id, asset["relative_path"], asset["sha256"])
+            raw = store.read_checked(
+                project_id, asset["relative_path"], asset["sha256"]
+            )
             try:
                 mesh = trimesh.load(
-                    io.BytesIO(raw), file_type=asset["kind"], force="mesh", process=False,
+                    io.BytesIO(raw),
+                    file_type=asset["kind"],
+                    force="mesh",
+                    process=False,
                 )
             except Exception as exc:
                 return {
@@ -1056,8 +1296,11 @@ def propose_project_photo_regions(
                     "geometry_changed": False,
                     "candidate_created": False,
                 }
-            if (not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0
-                    or len(mesh.faces) > _MAX_FACES):
+            if (
+                not isinstance(mesh, trimesh.Trimesh)
+                or len(mesh.faces) == 0
+                or len(mesh.faces) > _MAX_FACES
+            ):
                 return {
                     "status": "TRIANGLE_MESH_REQUIRED",
                     "project_id": project_id,
@@ -1073,7 +1316,9 @@ def propose_project_photo_regions(
                 matrix = _validated_rigid_transform(transform)
                 if matrix is None:
                     raise Conflict("PHOTO_PROJECTION_TRANSFORM_INVALID")
-                homogeneous = np.column_stack((source_vertices, np.ones(len(source_vertices))))
+                homogeneous = np.column_stack(
+                    (source_vertices, np.ones(len(source_vertices)))
+                )
                 source_vertices = (matrix @ homogeneous.T).T[:, :3]
             source_faces = np.asarray(mesh.faces, dtype=np.int64)
             total_faces += len(source_faces)
@@ -1088,29 +1333,34 @@ def propose_project_photo_regions(
                 }
             vertices_by_asset.append(source_vertices)
             faces_by_asset.append(source_faces + vertex_offset)
-            source_face_ranges.append({
-                "asset_id": current_asset_id,
-                "sha256": asset["sha256"],
-                "order": len(source_face_ranges),
-                "face_start": global_face_offset,
-                "face_end_exclusive": global_face_offset + len(source_faces),
-                "face_count": len(source_faces),
-                "vertex_start": vertex_offset,
-                "vertex_end_exclusive": vertex_offset + len(source_vertices),
-                "vertex_count": len(source_vertices),
-            })
+            source_face_ranges.append(
+                {
+                    "asset_id": current_asset_id,
+                    "sha256": asset["sha256"],
+                    "order": len(source_face_ranges),
+                    "face_start": global_face_offset,
+                    "face_end_exclusive": global_face_offset + len(source_faces),
+                    "face_count": len(source_faces),
+                    "vertex_start": vertex_offset,
+                    "vertex_end_exclusive": vertex_offset + len(source_vertices),
+                    "vertex_count": len(source_vertices),
+                }
+            )
             global_face_offset += len(source_faces)
             vertex_offset += len(source_vertices)
-            verified_sources.append({
-                "asset_id": current_asset_id,
-                "sha256": asset["sha256"],
-                "scale_mm_per_source_unit": scale,
-                "transform_to_world_4x4": transform,
-            })
+            verified_sources.append(
+                {
+                    "asset_id": current_asset_id,
+                    "sha256": asset["sha256"],
+                    "scale_mm_per_source_unit": scale,
+                    "transform_to_world_4x4": transform,
+                }
+            )
             asset_bindings[current_asset_id] = asset
 
     selected_annotations = [
-        item for item in annotations
+        item
+        for item in annotations
         if item.get("geometry_link", {}).get("asset_id") in asset_bindings
     ]
     result = propose_photo_region_projection(
@@ -1153,7 +1403,9 @@ def propose_project_photo_regions(
         "photo_sha256": photo["sha256"],
         "coordinate_frame": pose.get("coordinate_frame"),
         "registration_workflow_id": registration_workflow_id,
-        "registration_confidence_estimate": pose.get("registration_confidence_estimate"),
+        "registration_confidence_estimate": pose.get(
+            "registration_confidence_estimate"
+        ),
         "source_assets": verified_sources,
         "source_face_ranges": source_face_ranges,
         "pose_confidence": float(pose["confidence"]),

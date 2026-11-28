@@ -3,6 +3,7 @@
 Coordinates are Unity left-handed stage metres, converted to part-local view
 directions only for *advisory* capture guidance. No scan vertices are changed.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -41,16 +42,20 @@ def _number(v: Any) -> float:
 def _matrix(raw: Any, name: str) -> np.ndarray:
     """Rigid 4x4 transform. Reject scale/reflection, non-finite and bad bottom row."""
     if isinstance(raw, list) and len(raw) == 16:
-        raw = [raw[i:i + 4] for i in range(0, 16, 4)]
-    if not isinstance(raw, list) or len(raw) != 4 or any(
-        not isinstance(row, list) or len(row) != 4 for row in raw
+        raw = [raw[i : i + 4] for i in range(0, 16, 4)]
+    if (
+        not isinstance(raw, list)
+        or len(raw) != 4
+        or any(not isinstance(row, list) or len(row) != 4 for row in raw)
     ):
         raise CaptureError("INVALID_" + name)
     a = np.asarray([[_number(x) for x in row] for row in raw], dtype=np.float64)
-    if (not np.allclose(a[3], [0, 0, 0, 1], atol=1e-6, rtol=0)
-            or not np.allclose(a[:3, :3].T @ a[:3, :3], np.eye(3), atol=2e-3, rtol=0)
-            or abs(np.linalg.det(a[:3, :3]) - 1.0) > 2e-3
-            or np.max(np.abs(a[:3, 3])) > 1000):
+    if (
+        not np.allclose(a[3], [0, 0, 0, 1], atol=1e-6, rtol=0)
+        or not np.allclose(a[:3, :3].T @ a[:3, :3], np.eye(3), atol=2e-3, rtol=0)
+        or abs(np.linalg.det(a[:3, :3]) - 1.0) > 2e-3
+        or np.max(np.abs(a[:3, 3])) > 1000
+    ):
         raise CaptureError("INVALID_" + name)
     return a
 
@@ -61,17 +66,30 @@ def _intrinsics(value: Any) -> dict:
     if set(value) != {"fx", "fy", "cx", "cy", "width", "height"}:
         raise CaptureError("INVALID_CAMERA_INTRINSICS")
     width, height = value["width"], value["height"]
-    if type(width) is not int or type(height) is not int or not (16 <= width <= 4096 and 16 <= height <= 4096):
+    if (
+        type(width) is not int
+        or type(height) is not int
+        or not (16 <= width <= 4096 and 16 <= height <= 4096)
+    ):
         raise CaptureError("INVALID_CAMERA_RESOLUTION")
     fx, fy, cx, cy = (_number(value[k]) for k in ("fx", "fy", "cx", "cy"))
-    if not (1 <= fx <= 20000 and 1 <= fy <= 20000 and -width <= cx <= 2 * width and -height <= cy <= 2 * height):
+    if not (
+        1 <= fx <= 20000
+        and 1 <= fy <= 20000
+        and -width <= cx <= 2 * width
+        and -height <= cy <= 2 * height
+    ):
         raise CaptureError("INVALID_CAMERA_INTRINSICS")
     return {"fx": fx, "fy": fy, "cx": cx, "cy": cy, "width": width, "height": height}
 
 
 VALID_MOTION_MODES = (
-    "STATIC", "MANUAL_KEYFRAME", "OBJECT_POSE_PER_FRAME",
-    "BARE_HAND_KEYFRAME", "FIDUCIAL_PUCK", "CONTROLLER_ANCHOR",
+    "STATIC",
+    "MANUAL_KEYFRAME",
+    "OBJECT_POSE_PER_FRAME",
+    "BARE_HAND_KEYFRAME",
+    "FIDUCIAL_PUCK",
+    "CONTROLLER_ANCHOR",
 )
 
 
@@ -96,7 +114,11 @@ def validate_manifest(value: Any) -> dict:
         if not isinstance(frame, dict):
             raise CaptureError("INVALID_CAPTURE_FRAME")
         name = frame.get("file")
-        if not isinstance(name, str) or _FILENAME.fullmatch(name) is None or name in seen_names:
+        if (
+            not isinstance(name, str)
+            or _FILENAME.fullmatch(name) is None
+            or name in seen_names
+        ):
             raise CaptureError("INVALID_CAPTURE_IMAGE_NAME")
         seen_names.add(name)
         eye = frame.get("eye")
@@ -111,19 +133,27 @@ def validate_manifest(value: Any) -> dict:
         camera = _matrix(frame.get("camera_to_stage"), "CAMERA_POSE")
         obj = _matrix(frame.get("object_to_stage"), "OBJECT_POSE")
         calibration = _intrinsics(frame.get("intrinsics"))
-        result.append({
-            "file": name, "eye": eye, "timestamp_us": ts,
-            "sha256": capture_sha, "intrinsics": calibration,
-            "camera_to_stage": camera.tolist(), "object_to_stage": obj.tolist(),
-            "pose_provenance": "APP_PROVIDED_UNVERIFIED",
-        })
+        result.append(
+            {
+                "file": name,
+                "eye": eye,
+                "timestamp_us": ts,
+                "sha256": capture_sha,
+                "intrinsics": calibration,
+                "camera_to_stage": camera.tolist(),
+                "object_to_stage": obj.tolist(),
+                "pose_provenance": "APP_PROVIDED_UNVERIFIED",
+            }
+        )
     # Moving an object requires per-frame object tracking; no method is treated as
     # independently verified just because the capture application asserted it.
     return {
-        "schema": SCHEMA, "stage_frame": "UNITY_WORLD_METERS",
+        "schema": SCHEMA,
+        "stage_frame": "UNITY_WORLD_METERS",
         "motion_mode": value["motion_mode"],
         "timestamp_source": value["timestamp_source"],
-        "scan_asset_id": asset, "frames": result,
+        "scan_asset_id": asset,
+        "frames": result,
         "pose_status": "REVIEW_REQUIRED",
     }
 
@@ -137,10 +167,13 @@ def inspect_bundle(path: Path) -> tuple[dict, list[tuple[dict, bytes, dict]]]:
             names = [item.filename for item in infos]
             if len(names) != len(set(names)) or "manifest.json" not in names:
                 raise CaptureError("INVALID_QUEST_ARCHIVE")
-            if any(info.is_dir() or info.flag_bits & 1 or
-                   (info.external_attr >> 16) & 0o170000 == 0o120000 or
-                   info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                   for info in infos):
+            if any(
+                info.is_dir()
+                or info.flag_bits & 1
+                or (info.external_attr >> 16) & 0o170000 == 0o120000
+                or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                for info in infos
+            ):
                 raise CaptureError("UNSAFE_QUEST_ARCHIVE_ENTRY")
             if sum(info.file_size for info in infos) > MAX_UNCOMPRESSED_BYTES:
                 raise CaptureError("QUEST_UNCOMPRESSED_SIZE_LIMIT")
@@ -148,7 +181,10 @@ def inspect_bundle(path: Path) -> tuple[dict, list[tuple[dict, bytes, dict]]]:
             if manifest_info.file_size > MAX_MANIFEST_BYTES:
                 raise CaptureError("QUEST_MANIFEST_SIZE_LIMIT")
             manifest = validate_manifest(json.loads(archive.read(manifest_info)))
-            if set(names) != {"manifest.json", *(f["file"] for f in manifest["frames"])}:
+            if set(names) != {
+                "manifest.json",
+                *(f["file"] for f in manifest["frames"]),
+            }:
                 raise CaptureError("QUEST_ARCHIVE_UNEXPECTED_FILES")
             validated = []
             for frame in manifest["frames"]:
@@ -160,13 +196,20 @@ def inspect_bundle(path: Path) -> tuple[dict, list[tuple[dict, bytes, dict]]]:
                     raise CaptureError("QUEST_IMAGE_DIGEST_MISMATCH")
                 meta = inspect_reference_photo_bytes(content, frame["file"])
                 if (meta["width"], meta["height"]) != (
-                    frame["intrinsics"]["width"], frame["intrinsics"]["height"]
+                    frame["intrinsics"]["width"],
+                    frame["intrinsics"]["height"],
                 ):
                     raise CaptureError("QUEST_IMAGE_INTRINSICS_MISMATCH")
                 validated.append((frame, content, meta))
             return manifest, validated
-    except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile, UnicodeError,
-            json.JSONDecodeError, ReferencePhotoError) as exc:
+    except (
+        OSError,
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        UnicodeError,
+        json.JSONDecodeError,
+        ReferencePhotoError,
+    ) as exc:
         raise CaptureError("INVALID_QUEST_ARCHIVE_CONTENT") from exc
 
 
@@ -184,27 +227,55 @@ def next_view(manifest: dict) -> dict:
         return {"status": "INSUFFICIENT_CAMERA_BASELINE", "coverage_verified": False}
     # Candidates in object local Unity coordinates. Keep the suggestion entirely
     # separate from observed surface evidence and depth-derived measurements.
-    angles = [(-45, 0), (0, 0), (45, 0), (90, 0), (135, 0), (180, 0),
-              (-135, 0), (-90, 0), (0, 45), (90, 45), (180, 45), (-90, 45),
-              (0, -45), (90, -45), (180, -45), (-90, -45)]
+    angles = [
+        (-45, 0),
+        (0, 0),
+        (45, 0),
+        (90, 0),
+        (135, 0),
+        (180, 0),
+        (-135, 0),
+        (-90, 0),
+        (0, 45),
+        (90, 45),
+        (180, 45),
+        (-90, 45),
+        (0, -45),
+        (90, -45),
+        (180, -45),
+        (-90, -45),
+    ]
     best = None
     for yaw, pitch in angles:
         y, p = math.radians(yaw), math.radians(pitch)
-        d = np.asarray([math.sin(y) * math.cos(p), math.sin(p), math.cos(y) * math.cos(p)])
-        score = min(math.degrees(math.acos(float(np.clip(d @ prior, -1, 1)))) for prior in directions)
+        d = np.asarray(
+            [math.sin(y) * math.cos(p), math.sin(p), math.cos(y) * math.cos(p)]
+        )
+        score = min(
+            math.degrees(math.acos(float(np.clip(d @ prior, -1, 1))))
+            for prior in directions
+        )
         if best is None or score > best[0]:
             best = (score, yaw, pitch)
     return {
         "status": "VIEW_DIVERSITY_SUGGESTION",
-        "yaw_deg": best[1], "pitch_deg": best[2],
+        "yaw_deg": best[1],
+        "pitch_deg": best[2],
         "minimum_angular_separation_deg": round(best[0], 2),
-        "coverage_verified": False, "geometry_changed": False,
+        "coverage_verified": False,
+        "geometry_changed": False,
         "note": "Move camera or track moving object. No missing surface is certified.",
     }
 
 
-def import_capture_bundle(store, project_id: str, expected_revision: int, path: Path, *,
-                          observed_points_unity_mm: list[float] | None = None) -> dict:
+def import_capture_bundle(
+    store,
+    project_id: str,
+    expected_revision: int,
+    path: Path,
+    *,
+    observed_points_unity_mm: list[float] | None = None,
+) -> dict:
     manifest, frames = inspect_bundle(path)
     with store.transaction() as c:
         store.check(c, project_id, expected_revision)
@@ -214,9 +285,13 @@ def import_capture_bundle(store, project_id: str, expected_revision: int, path: 
             "SELECT scale FROM calibrations WHERE asset_id=? AND project_id=?",
             (asset["id"], project_id),
         ).fetchone()
-        prior = {row["sha256"]: row["id"] for row in c.execute(
-            "SELECT id,sha256 FROM reference_photos WHERE project_id=?", (project_id,)
-        )}
+        prior = {
+            row["sha256"]: row["id"]
+            for row in c.execute(
+                "SELECT id,sha256 FROM reference_photos WHERE project_id=?",
+                (project_id,),
+            )
+        }
         added = []
         published = []
         linked = []
@@ -235,8 +310,17 @@ def import_capture_bundle(store, project_id: str, expected_revision: int, path: 
                     c.execute(
                         "INSERT INTO reference_photos(id,project_id,relative_path,sha256,original_name,media_type,width,height,created_at) "
                         "VALUES(?,?,?,?,?,?,?,?,?)",
-                        (photo_id, project_id, relative, digest, Path(frame["file"]).name,
-                         meta["media_type"], meta["width"], meta["height"], utc()),
+                        (
+                            photo_id,
+                            project_id,
+                            relative,
+                            digest,
+                            Path(frame["file"]).name,
+                            meta["media_type"],
+                            meta["width"],
+                            meta["height"],
+                            utc(),
+                        ),
                     )
                     prior[digest] = photo_id
                     added.append(photo_id)
@@ -244,6 +328,7 @@ def import_capture_bundle(store, project_id: str, expected_revision: int, path: 
             provisional_artifact = None
             if observed_points_unity_mm and cal is not None:
                 from .quest_observations import provisional_ply
+
                 data, count = provisional_ply(observed_points_unity_mm)
                 quest_id = ident("quest")
                 artifact_id = ident("artifact")
@@ -253,48 +338,80 @@ def import_capture_bundle(store, project_id: str, expected_revision: int, path: 
                 c.execute(
                     "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) "
                     "VALUES(?,?,?,?,?,?,?)",
-                    (artifact_id, project_id, quest_id, "QUEST_REVIEW_ONLY_OBSERVATIONS",
-                     relative, digest, utc()),
+                    (
+                        artifact_id,
+                        project_id,
+                        quest_id,
+                        "QUEST_REVIEW_ONLY_OBSERVATIONS",
+                        relative,
+                        digest,
+                        utc(),
+                    ),
                 )
                 provisional_artifact = {
-                    "artifact_id": artifact_id, "sha256": digest,
-                    "point_count": count, "source": "UNVERIFIED_STEREO",
+                    "artifact_id": artifact_id,
+                    "sha256": digest,
+                    "point_count": count,
+                    "source": "UNVERIFIED_STEREO",
                     "status": "REVIEW_ONLY",
                     "url": f"/api/v1/projects/{project_id}/artifacts/{artifact_id}",
                 }
             revision = store.bump(c, project_id, expected_revision)
             payload = {
-                "schema": SCHEMA, "scan_asset_id": asset["id"], "scan_sha256": asset["sha256"],
+                "schema": SCHEMA,
+                "scan_asset_id": asset["id"],
+                "scan_sha256": asset["sha256"],
                 "scale_calibrated": cal is not None,
-                "revision": revision, "motion_mode": manifest["motion_mode"],
+                "revision": revision,
+                "motion_mode": manifest["motion_mode"],
                 "timestamp_source": manifest["timestamp_source"],
                 "pose_status": "REVIEW_REQUIRED",
-                "geometry_changed": False, "camera_frames": linked,
+                "geometry_changed": False,
+                "camera_frames": linked,
                 "next_view": next_view(manifest),
                 "provisional_observations": provisional_artifact,
             }
             c.execute(
                 "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
                 "VALUES(?,?,?,?,?,?,?,?)",
-                (workflow_id, project_id, "QUEST_CAPTURE", "REVIEW_REQUIRED",
-                 "CAPTURE_REVIEW", json.dumps(payload, sort_keys=True, allow_nan=False), utc(), utc()),
+                (
+                    workflow_id,
+                    project_id,
+                    "QUEST_CAPTURE",
+                    "REVIEW_REQUIRED",
+                    "CAPTURE_REVIEW",
+                    json.dumps(payload, sort_keys=True, allow_nan=False),
+                    utc(),
+                    utc(),
+                ),
             )
-            store.event(c, project_id, "QUEST_CAPTURE_IMPORTED", {
-                "workflow_id": workflow_id, "frame_count": len(linked),
-                "new_photo_count": len(added), "geometry_changed": False,
-            })
+            store.event(
+                c,
+                project_id,
+                "QUEST_CAPTURE_IMPORTED",
+                {
+                    "workflow_id": workflow_id,
+                    "frame_count": len(linked),
+                    "new_photo_count": len(added),
+                    "geometry_changed": False,
+                },
+            )
         except BaseException:
             for relative in published:
                 store.path(project_id, relative).unlink(missing_ok=True)
             raise
     return {
-        "workflow_id": workflow_id, "status": "REVIEW_REQUIRED",
-        "revision": revision, "frame_count": len(linked),
-        "new_photo_count": len(added), "scan_asset_id": asset["id"],
+        "workflow_id": workflow_id,
+        "status": "REVIEW_REQUIRED",
+        "revision": revision,
+        "frame_count": len(linked),
+        "new_photo_count": len(added),
+        "scan_asset_id": asset["id"],
         "scale_calibrated": cal is not None,
         "next_view": payload["next_view"],
         "provisional_observations": provisional_artifact,
-        "geometry_changed": False, "cad_export_allowed": False,
+        "geometry_changed": False,
+        "cad_export_allowed": False,
     }
 
 
@@ -316,7 +433,9 @@ def get_capture(store, project_id: str, workflow_id: str) -> dict:
             ).fetchone()
             if artifact is None or artifact["sha256"] != observed["sha256"]:
                 raise Conflict("QUEST_PROVISIONAL_OBSERVATIONS_CHANGED")
-            store.verify_checked(project_id, artifact["relative_path"], artifact["sha256"])
+            store.verify_checked(
+                project_id, artifact["relative_path"], artifact["sha256"]
+            )
         for frame in result["camera_frames"]:
             photo = c.execute(
                 "SELECT sha256,relative_path FROM reference_photos WHERE project_id=? AND id=?",
@@ -328,9 +447,15 @@ def get_capture(store, project_id: str, workflow_id: str) -> dict:
         return {"workflow_id": workflow_id, "status": row["status"], **result}
 
 
-def accept_provisional_observations(store, project_id: str, workflow_id: str,
-                                   expected_revision: int, artifact_sha256: str,
-                                   user_confirmed: bool, risk_acknowledged: bool) -> dict:
+def accept_provisional_observations(
+    store,
+    project_id: str,
+    workflow_id: str,
+    expected_revision: int,
+    artifact_sha256: str,
+    user_confirmed: bool,
+    risk_acknowledged: bool,
+) -> dict:
     """Explicitly create a NEW, uncalibrated scan asset from review-only points.
 
     Does not promote certainty, mutate the source, certify dimensions, or run
@@ -349,21 +474,30 @@ def accept_provisional_observations(store, project_id: str, workflow_id: str,
         if payload.get("accepted_as_asset_id"):
             raise Conflict("QUEST_OBSERVATIONS_ALREADY_IMPORTED")
         observation = payload.get("provisional_observations")
-        if (not isinstance(observation, dict)
-                or observation.get("status") != "REVIEW_ONLY"
-                or observation.get("point_count", 0) < 10
-                or observation.get("sha256") != artifact_sha256):
+        if (
+            not isinstance(observation, dict)
+            or observation.get("status") != "REVIEW_ONLY"
+            or observation.get("point_count", 0) < 10
+            or observation.get("sha256") != artifact_sha256
+        ):
             raise Conflict("QUEST_OBSERVATIONS_NOT_READY")
         source = store.row(c, "assets", payload["scan_asset_id"], project_id)
         if source["sha256"] != payload["scan_sha256"]:
             raise Conflict("QUEST_SOURCE_SCAN_CHANGED")
         store.verify_checked(project_id, source["relative_path"], source["sha256"])
         evidence = store.row(c, "artifacts", observation["artifact_id"], project_id)
-        if evidence["sha256"] != artifact_sha256 or evidence["kind"] != "QUEST_REVIEW_ONLY_OBSERVATIONS":
+        if (
+            evidence["sha256"] != artifact_sha256
+            or evidence["kind"] != "QUEST_REVIEW_ONLY_OBSERVATIONS"
+        ):
             raise Conflict("QUEST_OBSERVATION_ARTIFACT_CHANGED")
-        raw = store.read_checked(project_id, evidence["relative_path"], evidence["sha256"])
-        if (not raw.startswith(b"ply\nformat ascii 1.0\n")
-                or b"comment scan2cad_quest_status REVIEW_ONLY" not in raw[:512]):
+        raw = store.read_checked(
+            project_id, evidence["relative_path"], evidence["sha256"]
+        )
+        if (
+            not raw.startswith(b"ply\nformat ascii 1.0\n")
+            or b"comment scan2cad_quest_status REVIEW_ONLY" not in raw[:512]
+        ):
             raise Conflict("QUEST_OBSERVATION_HEADER_INVALID")
         asset_id = ident("asset")
         relative = f"raw/{asset_id}.ply"
@@ -372,26 +506,52 @@ def accept_provisional_observations(store, project_id: str, workflow_id: str,
             c.execute(
                 "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) "
                 "VALUES(?,?,?,?,?,?,?)",
-                (asset_id, project_id, "ply", relative, digest,
-                 "Quest-unverified-stereo-observations.ply", utc()),
+                (
+                    asset_id,
+                    project_id,
+                    "ply",
+                    relative,
+                    digest,
+                    "Quest-unverified-stereo-observations.ply",
+                    utc(),
+                ),
             )
             payload["accepted_as_asset_id"] = asset_id
             payload["accepted_revision"] = expected_revision + 1
-            c.execute("UPDATE workflows SET payload=?,updated_at=? WHERE id=?",
-                      (json.dumps(payload, sort_keys=True, allow_nan=False), utc(), workflow_id))
+            c.execute(
+                "UPDATE workflows SET payload=?,updated_at=? WHERE id=?",
+                (
+                    json.dumps(payload, sort_keys=True, allow_nan=False),
+                    utc(),
+                    workflow_id,
+                ),
+            )
             revision = store.bump(c, project_id, expected_revision)
-            store.event(c, project_id, "QUEST_PROVISIONAL_OBSERVATIONS_IMPORTED", {
-                "workflow_id": workflow_id, "new_asset_id": asset_id,
-                "origin_scan_asset_id": source["id"], "source_sha256": source["sha256"],
-                "provisional_sha256": artifact_sha256,
-                "status": "UNCALIBRATED_REQUIRES_NEW_REGISTRATION",
-            })
+            store.event(
+                c,
+                project_id,
+                "QUEST_PROVISIONAL_OBSERVATIONS_IMPORTED",
+                {
+                    "workflow_id": workflow_id,
+                    "new_asset_id": asset_id,
+                    "origin_scan_asset_id": source["id"],
+                    "source_sha256": source["sha256"],
+                    "provisional_sha256": artifact_sha256,
+                    "status": "UNCALIBRATED_REQUIRES_NEW_REGISTRATION",
+                },
+            )
         except BaseException:
             store.path(project_id, relative).unlink(missing_ok=True)
             raise
-    return {"asset_id": asset_id, "revision": revision,
-            "source_asset_id": source["id"], "source_sha256": source["sha256"],
-            "observation_sha256": artifact_sha256,
-            "status": "UNCALIBRATED_REQUIRES_NEW_REGISTRATION",
-            "geometry_changed": False, "original_scan_preserved": True,
-            "metrology_certified": False, "cad_export_allowed": False}
+    return {
+        "asset_id": asset_id,
+        "revision": revision,
+        "source_asset_id": source["id"],
+        "source_sha256": source["sha256"],
+        "observation_sha256": artifact_sha256,
+        "status": "UNCALIBRATED_REQUIRES_NEW_REGISTRATION",
+        "geometry_changed": False,
+        "original_scan_preserved": True,
+        "metrology_certified": False,
+        "cad_export_allowed": False,
+    }

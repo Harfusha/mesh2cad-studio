@@ -1,4 +1,5 @@
 """Scan intake, scale validation, and format handling service (S2C-424)."""
+
 from __future__ import annotations
 
 import hashlib
@@ -42,7 +43,12 @@ class ScanService:
     ) -> tuple[bool, str]:
         if user_confirmed is not True:
             return False, "SCALE_USER_CONFIRMATION_REQUIRED"
-        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not math.isfinite(scale) or not (0.0 < scale <= 1e6):
+        if (
+            isinstance(scale, bool)
+            or not isinstance(scale, (int, float))
+            or not math.isfinite(scale)
+            or not (0.0 < scale <= 1e6)
+        ):
             return False, "INVALID_SCALE"
         if not isinstance(reference_id, str):
             return False, "INVALID_REFERENCE_ID"

@@ -1,4 +1,5 @@
 """Fast connected components for sparse mesh-face adjacency graphs."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -9,11 +10,18 @@ def connected_face_components(
     adjacent_face_pairs: np.ndarray,
 ) -> tuple[int, np.ndarray]:
     """Return component labels for an undirected graph of adjacent faces."""
-    if isinstance(face_count, bool) or not isinstance(face_count, (int, np.integer)) or face_count < 0:
+    if (
+        isinstance(face_count, bool)
+        or not isinstance(face_count, (int, np.integer))
+        or face_count < 0
+    ):
         raise ValueError("face_count must be a nonnegative integer")
     pairs = np.asarray(adjacent_face_pairs)
-    if (pairs.ndim != 2 or pairs.shape[1:] != (2,)
-            or not np.issubdtype(pairs.dtype, np.integer)):
+    if (
+        pairs.ndim != 2
+        or pairs.shape[1:] != (2,)
+        or not np.issubdtype(pairs.dtype, np.integer)
+    ):
         raise ValueError("adjacent_face_pairs must be an integer M by 2 array")
     if len(pairs) and (np.any(pairs < 0) or np.any(pairs >= face_count)):
         raise ValueError("adjacent face index is out of range")
@@ -35,16 +43,22 @@ def connected_face_components(
     return int(count), labels
 
 
-def component_euler_signature(faces: np.ndarray, component_labels: np.ndarray) -> tuple[int, ...]:
+def component_euler_signature(
+    faces: np.ndarray, component_labels: np.ndarray
+) -> tuple[int, ...]:
     """Return sorted Euler characteristics, one per edge-connected face component."""
     triangles = np.asarray(faces)
     labels = np.asarray(component_labels)
     if (
-        triangles.ndim != 2 or triangles.shape[1:] != (3,)
-        or not np.issubdtype(triangles.dtype, np.integer) or not len(triangles)
+        triangles.ndim != 2
+        or triangles.shape[1:] != (3,)
+        or not np.issubdtype(triangles.dtype, np.integer)
+        or not len(triangles)
         or np.any(triangles < 0)
-        or labels.ndim != 1 or labels.shape != (len(triangles),)
-        or not np.issubdtype(labels.dtype, np.integer) or np.any(labels < 0)
+        or labels.ndim != 1
+        or labels.shape != (len(triangles),)
+        or not np.issubdtype(labels.dtype, np.integer)
+        or np.any(labels < 0)
     ):
         raise ValueError("INVALID_COMPONENT_TOPOLOGY_SIGNATURE")
 
@@ -52,11 +66,13 @@ def component_euler_signature(faces: np.ndarray, component_labels: np.ndarray) -
     for label in np.unique(labels):
         component_faces = triangles[labels == label]
         unique_vertices = len(np.unique(component_faces))
-        directed_edges = np.concatenate((
-            component_faces[:, [0, 1]],
-            component_faces[:, [1, 2]],
-            component_faces[:, [2, 0]],
-        ))
+        directed_edges = np.concatenate(
+            (
+                component_faces[:, [0, 1]],
+                component_faces[:, [1, 2]],
+                component_faces[:, [2, 0]],
+            )
+        )
         unique_edges = len(np.unique(np.sort(directed_edges, axis=1), axis=0))
         signature.append(unique_vertices - unique_edges + len(component_faces))
     return tuple(sorted(signature))
@@ -70,22 +86,30 @@ def component_boundary_signature(
     triangles = np.asarray(faces)
     labels = np.asarray(component_labels)
     if (
-        triangles.ndim != 2 or triangles.shape[1:] != (3,)
-        or not np.issubdtype(triangles.dtype, np.integer) or not len(triangles)
+        triangles.ndim != 2
+        or triangles.shape[1:] != (3,)
+        or not np.issubdtype(triangles.dtype, np.integer)
+        or not len(triangles)
         or np.any(triangles < 0)
-        or np.any((triangles[:, 0] == triangles[:, 1])
-                  | (triangles[:, 1] == triangles[:, 2])
-                  | (triangles[:, 2] == triangles[:, 0]))
-        or labels.ndim != 1 or labels.shape != (len(triangles),)
-        or not np.issubdtype(labels.dtype, np.integer) or np.any(labels < 0)
+        or np.any(
+            (triangles[:, 0] == triangles[:, 1])
+            | (triangles[:, 1] == triangles[:, 2])
+            | (triangles[:, 2] == triangles[:, 0])
+        )
+        or labels.ndim != 1
+        or labels.shape != (len(triangles),)
+        or not np.issubdtype(labels.dtype, np.integer)
+        or np.any(labels < 0)
     ):
         raise ValueError("INVALID_COMPONENT_BOUNDARY_SIGNATURE")
 
-    edges = np.concatenate((
-        triangles[:, [0, 1]],
-        triangles[:, [1, 2]],
-        triangles[:, [2, 0]],
-    ))
+    edges = np.concatenate(
+        (
+            triangles[:, [0, 1]],
+            triangles[:, [1, 2]],
+            triangles[:, [2, 0]],
+        )
+    )
     edge_components = np.tile(labels, 3)
     edges = np.sort(edges, axis=1)
     unique_edges, inverse, counts = np.unique(

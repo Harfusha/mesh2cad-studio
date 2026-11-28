@@ -212,17 +212,25 @@ namespace Scan2CAD.PCVR
                 var leftPose = left.GetCameraPose();
                 var leftSize = left.CurrentResolution;
                 var leftPixels = left.GetColors();
-                if (!leftPixels.IsCreated || leftPixels.Length != leftSize.x * leftSize.y)
-                    throw new InvalidOperationException("Left camera readback unavailable");
+                if (!leftPixels.IsCreated || leftPixels.Length == 0)
+                    throw new InvalidOperationException("PASSTHROUGH_LEFT_FRAME_EMPTY");
+                if (leftPixels.Length != leftSize.x * leftSize.y)
+                    throw new InvalidOperationException("PASSTHROUGH_LEFT_FRAME_SIZE_MISMATCH");
                 var leftSnapshot = leftPixels.ToArray();
+                if (IsBlackFrame(leftSnapshot))
+                    throw new InvalidOperationException("PASSTHROUGH_LEFT_FRAME_BLACK");
                 long leftReadTs = TimestampMicroseconds(left.Timestamp);
 
                 var rightPose = right.GetCameraPose();
                 var rightSize = right.CurrentResolution;
                 var rightPixels = right.GetColors();
-                if (!rightPixels.IsCreated || rightPixels.Length != rightSize.x * rightSize.y)
-                    throw new InvalidOperationException("Right camera readback unavailable");
+                if (!rightPixels.IsCreated || rightPixels.Length == 0)
+                    throw new InvalidOperationException("PASSTHROUGH_RIGHT_FRAME_EMPTY");
+                if (rightPixels.Length != rightSize.x * rightSize.y)
+                    throw new InvalidOperationException("PASSTHROUGH_RIGHT_FRAME_SIZE_MISMATCH");
                 var rightSnapshot = rightPixels.ToArray();
+                if (IsBlackFrame(rightSnapshot))
+                    throw new InvalidOperationException("PASSTHROUGH_RIGHT_FRAME_BLACK");
                 long rightReadTs = TimestampMicroseconds(right.Timestamp);
 
                 if (leftReadTs != leftTs || rightReadTs != rightTs ||
@@ -262,8 +270,24 @@ namespace Scan2CAD.PCVR
                     images.Remove(last.file);
                     frames.RemoveAt(frames.Count - 1);
                 }
-                LastStatus = "Stereo capture failed: " + exc.GetType().Name;
+                LastStatus = "Stereo capture failed: " + exc.Message;
             }
+        }
+
+        private static bool IsBlackFrame(Color32[] pixels)
+        {
+            if (pixels == null || pixels.Length == 0)
+                return true;
+
+            // Allow sensor noise up to 8/255; any brighter channel indicates
+            // that the frame contains image data rather than a black placeholder.
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                Color32 pixel = pixels[i];
+                if (pixel.r > 8 || pixel.g > 8 || pixel.b > 8)
+                    return false;
+            }
+            return true;
         }
 
         private Frame CaptureEye(PassthroughCameraAccess camera, string eye,
@@ -439,7 +463,8 @@ namespace Scan2CAD.PCVR
 
         private static void WriteEntry(ZipArchive archive, string name, byte[] content)
         {
-            var entry = archive.CreateEntry(name, CompressionLevel.Fastest);
+            var entry = archive.CreateEntry(
+                name, System.IO.Compression.CompressionLevel.Fastest);
             using (var output = entry.Open())
                 output.Write(content, 0, content.Length);
         }

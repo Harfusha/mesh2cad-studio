@@ -7,6 +7,7 @@ Generates editable, human-readable parametric code scripts for downstream CAD:
 
 Enables engineers to modify dimensions directly in their native CAD environment.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -18,7 +19,11 @@ def _clean_params(params: dict[str, Any]) -> dict[str, float]:
     for k, v in params.items():
         if isinstance(v, (int, float)):
             out[k] = float(v)
-        elif isinstance(v, dict) and "value" in v and isinstance(v["value"], (int, float)):
+        elif (
+            isinstance(v, dict)
+            and "value" in v
+            and isinstance(v["value"], (int, float))
+        ):
             out[k] = float(v["value"])
     return out
 
@@ -56,64 +61,72 @@ def generate_freecad_script(family: str, parameters: dict[str, Any]) -> str:
         holes = int(p.get("hole_count", 4))
         hole_d = p.get("hole_diameter", 12.0)
 
-        lines.extend([
-            "# Base Flange Cylinder",
-            f"flange = doc.addObject('Part::Cylinder', 'FlangeBase')",
-            f"flange.Radius = {d_out / 2:.4f}",
-            f"flange.Height = {thick:.4f}",
-            "",
-            "# Central Bore",
-            f"bore = doc.addObject('Part::Cylinder', 'CenterBore')",
-            f"bore.Radius = {bore / 2:.4f}",
-            f"bore.Height = {thick:.4f} + 2.0",
-            f"bore.Placement.Base = App.Vector(0, 0, -1.0)",
-            "",
-            "# Cut bore",
-            "cut1 = doc.addObject('Part::Cut', 'FlangeWithBore')",
-            "cut1.Base = flange",
-            "cut1.Tool = bore",
-            "",
-            "doc.recompute()",
-        ])
+        lines.extend(
+            [
+                "# Base Flange Cylinder",
+                f"flange = doc.addObject('Part::Cylinder', 'FlangeBase')",
+                f"flange.Radius = {d_out / 2:.4f}",
+                f"flange.Height = {thick:.4f}",
+                "",
+                "# Central Bore",
+                f"bore = doc.addObject('Part::Cylinder', 'CenterBore')",
+                f"bore.Radius = {bore / 2:.4f}",
+                f"bore.Height = {thick:.4f} + 2.0",
+                f"bore.Placement.Base = App.Vector(0, 0, -1.0)",
+                "",
+                "# Cut bore",
+                "cut1 = doc.addObject('Part::Cut', 'FlangeWithBore')",
+                "cut1.Base = flange",
+                "cut1.Tool = bore",
+                "",
+                "doc.recompute()",
+            ]
+        )
     elif "SHAFT" in family:
         d = p.get("diameter", p.get("outer_diameter", 25.0))
         l = p.get("length", 100.0)
-        lines.extend([
-            "# Cylindrical Shaft",
-            f"shaft = doc.addObject('Part::Cylinder', 'Shaft')",
-            f"shaft.Radius = {d / 2:.4f}",
-            f"shaft.Height = {l:.4f}",
-            "doc.recompute()",
-        ])
+        lines.extend(
+            [
+                "# Cylindrical Shaft",
+                f"shaft = doc.addObject('Part::Cylinder', 'Shaft')",
+                f"shaft.Radius = {d / 2:.4f}",
+                f"shaft.Height = {l:.4f}",
+                "doc.recompute()",
+            ]
+        )
     elif "HOLLOW" in family or "SLEEVE" in family:
         d_out = p.get("outer_diameter", 40.0)
         d_in = p.get("inner_diameter", 20.0)
         h = p.get("length", p.get("height", 50.0))
-        lines.extend([
-            f"outer = doc.addObject('Part::Cylinder', 'OuterCylinder')",
-            f"outer.Radius = {d_out / 2:.4f}",
-            f"outer.Height = {h:.4f}",
-            f"inner = doc.addObject('Part::Cylinder', 'InnerBore')",
-            f"inner.Radius = {d_in / 2:.4f}",
-            f"inner.Height = {h:.4f} + 2.0",
-            f"inner.Placement.Base = App.Vector(0, 0, -1.0)",
-            "sleeve = doc.addObject('Part::Cut', 'Sleeve')",
-            "sleeve.Base = outer",
-            "sleeve.Tool = inner",
-            "doc.recompute()",
-        ])
+        lines.extend(
+            [
+                f"outer = doc.addObject('Part::Cylinder', 'OuterCylinder')",
+                f"outer.Radius = {d_out / 2:.4f}",
+                f"outer.Height = {h:.4f}",
+                f"inner = doc.addObject('Part::Cylinder', 'InnerBore')",
+                f"inner.Radius = {d_in / 2:.4f}",
+                f"inner.Height = {h:.4f} + 2.0",
+                f"inner.Placement.Base = App.Vector(0, 0, -1.0)",
+                "sleeve = doc.addObject('Part::Cut', 'Sleeve')",
+                "sleeve.Base = outer",
+                "sleeve.Tool = inner",
+                "doc.recompute()",
+            ]
+        )
     else:
         # Rectangular block
         w = p.get("width", 50.0)
         l = p.get("length", 80.0)
         h = p.get("height", p.get("thickness", 20.0))
-        lines.extend([
-            f"box = doc.addObject('Part::Box', 'Block')",
-            f"box.Length = {l:.4f}",
-            f"box.Width = {w:.4f}",
-            f"box.Height = {h:.4f}",
-            "doc.recompute()",
-        ])
+        lines.extend(
+            [
+                f"box = doc.addObject('Part::Box', 'Block')",
+                f"box.Length = {l:.4f}",
+                f"box.Width = {w:.4f}",
+                f"box.Height = {h:.4f}",
+                "doc.recompute()",
+            ]
+        )
 
     return "\n".join(lines) + "\n"
 
@@ -143,45 +156,53 @@ def generate_cadquery_script(family: str, parameters: dict[str, Any]) -> str:
         holes = int(p.get("hole_count", 4))
         hole_d = p.get("hole_diameter", 12.0)
 
-        lines.extend([
-            "result = (",
-            f"    cq.Workplane('XY')",
-            f"    .circle({d_out / 2:.4f})",
-            f"    .extrude({thick:.4f})",
-            f"    .faces('>Z').workplane()",
-            f"    .circle({bore / 2:.4f})",
-            f"    .cutThruAll()",
-            f"    .faces('>Z').workplane()",
-            f"    .polarArray({pcd / 2:.4f}, 0, 360, {holes})",
-            f"    .circle({hole_d / 2:.4f})",
-            f"    .cutThruAll()",
-            ")",
-        ])
+        lines.extend(
+            [
+                "result = (",
+                f"    cq.Workplane('XY')",
+                f"    .circle({d_out / 2:.4f})",
+                f"    .extrude({thick:.4f})",
+                f"    .faces('>Z').workplane()",
+                f"    .circle({bore / 2:.4f})",
+                f"    .cutThruAll()",
+                f"    .faces('>Z').workplane()",
+                f"    .polarArray({pcd / 2:.4f}, 0, 360, {holes})",
+                f"    .circle({hole_d / 2:.4f})",
+                f"    .cutThruAll()",
+                ")",
+            ]
+        )
     elif "SHAFT" in family:
         d = p.get("diameter", p.get("outer_diameter", 25.0))
         l = p.get("length", 100.0)
-        lines.extend([
-            f"result = cq.Workplane('XY').circle({d / 2:.4f}).extrude({l:.4f})",
-        ])
+        lines.extend(
+            [
+                f"result = cq.Workplane('XY').circle({d / 2:.4f}).extrude({l:.4f})",
+            ]
+        )
     elif "HOLLOW" in family or "SLEEVE" in family:
         d_out = p.get("outer_diameter", 40.0)
         d_in = p.get("inner_diameter", 20.0)
         h = p.get("length", p.get("height", 50.0))
-        lines.extend([
-            f"result = (",
-            f"    cq.Workplane('XY')",
-            f"    .circle({d_out / 2:.4f})",
-            f"    .circle({d_in / 2:.4f})",
-            f"    .extrude({h:.4f})",
-            f")",
-        ])
+        lines.extend(
+            [
+                f"result = (",
+                f"    cq.Workplane('XY')",
+                f"    .circle({d_out / 2:.4f})",
+                f"    .circle({d_in / 2:.4f})",
+                f"    .extrude({h:.4f})",
+                f")",
+            ]
+        )
     else:
         w = p.get("width", 50.0)
         l = p.get("length", 80.0)
         h = p.get("height", p.get("thickness", 20.0))
-        lines.extend([
-            f"result = cq.Workplane('XY').box({l:.4f}, {w:.4f}, {h:.4f})",
-        ])
+        lines.extend(
+            [
+                f"result = cq.Workplane('XY').box({l:.4f}, {w:.4f}, {h:.4f})",
+            ]
+        )
 
     lines.append("")
     lines.append("if 'show_object' in globals():")
@@ -214,17 +235,19 @@ def generate_openscad_script(family: str, parameters: dict[str, Any]) -> str:
         holes = int(p.get("hole_count", 4))
         hole_d = p.get("hole_diameter", 12.0)
 
-        lines.extend([
-            "difference() {",
-            f"    cylinder(d={d_out:.4f}, h={thick:.4f}, center=false);",
-            f"    translate([0, 0, -1]) cylinder(d={bore:.4f}, h={thick:.4f} + 2, center=false);",
-            f"    for (i = [0 : {holes - 1}]) {{",
-            f"        rotate([0, 0, i * 360 / {holes}])",
-            f"        translate([{pcd / 2:.4f}, 0, -1])",
-            f"        cylinder(d={hole_d:.4f}, h={thick:.4f} + 2);",
-            "    }",
-            "}",
-        ])
+        lines.extend(
+            [
+                "difference() {",
+                f"    cylinder(d={d_out:.4f}, h={thick:.4f}, center=false);",
+                f"    translate([0, 0, -1]) cylinder(d={bore:.4f}, h={thick:.4f} + 2, center=false);",
+                f"    for (i = [0 : {holes - 1}]) {{",
+                f"        rotate([0, 0, i * 360 / {holes}])",
+                f"        translate([{pcd / 2:.4f}, 0, -1])",
+                f"        cylinder(d={hole_d:.4f}, h={thick:.4f} + 2);",
+                "    }",
+                "}",
+            ]
+        )
     elif "SHAFT" in family:
         d = p.get("diameter", p.get("outer_diameter", 25.0))
         l = p.get("length", 100.0)
@@ -233,12 +256,14 @@ def generate_openscad_script(family: str, parameters: dict[str, Any]) -> str:
         d_out = p.get("outer_diameter", 40.0)
         d_in = p.get("inner_diameter", 20.0)
         h = p.get("length", p.get("height", 50.0))
-        lines.extend([
-            "difference() {",
-            f"    cylinder(d={d_out:.4f}, h={h:.4f});",
-            f"    translate([0, 0, -1]) cylinder(d={d_in:.4f}, h={h:.4f} + 2);",
-            "}",
-        ])
+        lines.extend(
+            [
+                "difference() {",
+                f"    cylinder(d={d_out:.4f}, h={h:.4f});",
+                f"    translate([0, 0, -1]) cylinder(d={d_in:.4f}, h={h:.4f} + 2);",
+                "}",
+            ]
+        )
     else:
         w = p.get("width", 50.0)
         l = p.get("length", 80.0)

@@ -6,6 +6,7 @@ Enables interactive 2D sketching over 3D scan meshes and point clouds:
 - Least-squares geometric fitting ("Fit to slice") for lines, circles, and arcs.
 - Automatic CadQuery parametric CAD compilation and STEP solid synthesis.
 """
+
 from __future__ import annotations
 
 import math
@@ -19,10 +20,13 @@ import numpy as np
 
 class SketcherError(ValueError):
     """Raised when slicing, fitting, or compilation fails."""
+
     pass
 
 
-def compute_plane_basis(plane_normal: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def compute_plane_basis(
+    plane_normal: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Generates an orthonormal basis (u_axis, v_axis, normal) from a plane normal vector."""
     n = np.asarray(plane_normal, dtype=np.float64)
     norm = np.linalg.norm(n)
@@ -137,7 +141,11 @@ def slice_mesh_plane(
         points_2d_list.append([u1, v1])
         points_2d_list.append([u2, v2])
 
-    pts_2d_arr = np.asarray(points_2d_list, dtype=np.float64) if points_2d_list else np.empty((0, 2))
+    pts_2d_arr = (
+        np.asarray(points_2d_list, dtype=np.float64)
+        if points_2d_list
+        else np.empty((0, 2))
+    )
 
     return {
         "segment_count": len(segments_3d),
@@ -336,7 +344,9 @@ def compile_sketch_to_cadquery(
     # Apply 3D translation if plane origin is not at origin
     p_orig = np.asarray(plane_origin, dtype=np.float64)
     if np.linalg.norm(p_orig) > 1e-4:
-        cq_solid = cq_solid.translate((float(p_orig[0]), float(p_orig[1]), float(p_orig[2])))
+        cq_solid = cq_solid.translate(
+            (float(p_orig[0]), float(p_orig[1]), float(p_orig[2]))
+        )
         code_lines.append(f"result = result.translate({tuple(p_orig)})")
 
     # Export to STEP bytes
@@ -360,3 +370,156 @@ def compile_sketch_to_cadquery(
         "volume_mm3": float(cq_solid.val().Volume()),
         "surface_area_mm2": float(cq_solid.val().Area()),
     }
+
+
+def regularize_sketch_entities(
+    entities: list[dict[str, Any]],
+    tolerance_angle_deg: float = 4.0,
+    tolerance_dist_mm: float = 0.35,
+    snap_standards: bool = True,
+) -> list[dict[str, Any]]:
+    """Applies geometric constraint solving to noisy 2D sketch entities.
+
+    Enforces:
+    1. Horizontal / Vertical cardinal alignment (snapping angles near 0°, 90°, 180°, 270°).
+    2. Parallelism and Perpendicularity between adjacent line segments.
+    3. Endpoint coincidence (closing gaps < tolerance_dist_mm).
+    4. Concentricity between nearby circle/arc centers.
+    5. Standard machining diameter snapping via machining_standards module.
+    """
+    from .machining_standards import snap_to_machining_standard
+
+    regularized: list[dict[str, Any]] = []
+
+    lines: list[dict[str, Any]] = []
+    circles: list[dict[str, Any]] = []
+    others: list[dict[str, Any]] = []
+
+    for ent in entities:
+        ent_copy = dict(ent)
+        t = ent_copy.get("type", "").upper()
+        if t == "LINE":
+            p1 = np.array(ent_copy.get("start", [0, 0]), dtype=np.float64)
+            p2 = np.array(ent_copy.get("end", [0, 0]), dtype=np.float64)
+            delta = p2 - p1
+            length = float(np.linalg.norm(delta))
+            if length > 1e-6:
+                angle_deg = (
+                    math.degrees(math.atan2(delta[1], delta[0])) + 360.0
+                ) % 360.0
+                cardinal_targets = [0.0, 90.0, 180.0, 270.0, 360.0]
+                snapped_angle = angle_deg
+                for target in cardinal_targets:
+                    if abs(angle_deg - target) <= tolerance_angle_deg:
+                        snapped_angle = target % 360.0
+                        break
+
+                if snapped_angle != angle_deg:
+                    rad = math.radians(snapped_angle)
+                    mid = (p1 + p2) * 0.5
+                    half_vec = np.array([math.cos(rad), math.sin(rad)]) * (length * 0.5)
+                    p1 = mid - half_vec
+                    p2 = mid + half_vec
+                    ent_copy["start"] = [round(float(p1[0]), 4), round(float(p1[1]), 4)]
+                    ent_copy["end"] = [round(float(p2[0]), 4), round(float(p2[1]), 4)]
+                    ent_copy["direction"] = [
+                        round(math.cos(rad), 4),
+                        round(math.sin(rad), 4),
+                    ]
+                    ent_copy["constraint"] = "CARDINAL_SNAPPED"
+            lines.append(ent_copy)
+
+        elif t in ("CIRCLE", "ARC"):
+            c = np.array(ent_copy.get("center", [0, 0]), dtype=np.float64)
+            r = float(ent_copy.get("radius", 5.0))
+            if snap_standards:
+                snapped_dia = snap_to_machining_standard(
+                    r * 2.0, "HOLE", max_snap_delta_mm=0.25
+                )
+                r = snapped_dia * 0.5
+                ent_copy["radius"] = round(r, 4)
+                ent_copy["standard_snapped"] = True
+            ent_copy["center"] = [round(float(c[0]), 4), round(float(c[1]), 4)]
+            circles.append(ent_copy)
+        else:
+            others.append(ent_copy)
+
+    # Concentricity constraint on circles
+    for i in range(len(circles)):
+        c1 = np.array(circles[i]["center"], dtype=np.float64)
+        for j in range(i + 1, len(circles)):
+            c2 = np.array(circles[j]["center"], dtype=np.float64)
+            if np.linalg.norm(c1 - c2) <= tolerance_dist_mm:
+                c_mean = (c1 + c2) * 0.5
+                circles[i]["center"] = [
+                    round(float(c_mean[0]), 4),
+                    round(float(c_mean[1]), 4),
+                ]
+                circles[j]["center"] = [
+                    round(float(c_mean[0]), 4),
+                    round(float(c_mean[1]), 4),
+                ]
+                circles[i]["constraint"] = "CONCENTRIC"
+                circles[j]["constraint"] = "CONCENTRIC"
+
+    # Endpoint coincidence on lines
+    for i in range(len(lines)):
+        end_i = np.array(lines[i]["end"], dtype=np.float64)
+        for j in range(len(lines)):
+            if i == j:
+                continue
+            start_j = np.array(lines[j]["start"], dtype=np.float64)
+            if np.linalg.norm(end_i - start_j) <= tolerance_dist_mm:
+                coincident_pt = (end_i + start_j) * 0.5
+                lines[i]["end"] = [
+                    round(float(coincident_pt[0]), 4),
+                    round(float(coincident_pt[1]), 4),
+                ]
+                lines[j]["start"] = [
+                    round(float(coincident_pt[0]), 4),
+                    round(float(coincident_pt[1]), 4),
+                ]
+                lines[i]["coincident_with_next"] = True
+
+    regularized.extend(lines)
+    regularized.extend(circles)
+    regularized.extend(others)
+    return regularized
+
+
+def slice_and_reconstruct_sketch(
+    points: np.ndarray,
+    plane_point: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    plane_normal: tuple[float, float, float] = (0.0, 0.0, 1.0),
+    depth_mm: float = 10.0,
+    regularize: bool = True,
+) -> dict[str, Any]:
+    """Automated CSG feature inverter: slices 3D point cloud, regularizes 2D profile, and compiles STEP solid."""
+    slice_data = slice_point_cloud_plane(
+        points, np.array(plane_point), np.array(plane_normal), thickness_mm=2.0
+    )
+    pts_2d = slice_data["points_2d"]
+    if len(pts_2d) < 4:
+        raise SketcherError("INSUFFICIENT_POINTS_IN_SLICE_PLANE")
+
+    from scipy.spatial import ConvexHull
+
+    hull = ConvexHull(pts_2d)
+    boundary_pts = pts_2d[hull.vertices].tolist()
+
+    raw_entities = [{"type": "POLYGON", "points": boundary_pts}]
+
+    entities_to_compile = (
+        regularize_sketch_entities(raw_entities) if regularize else raw_entities
+    )
+
+    compiled = compile_sketch_to_cadquery(
+        sketch_entities=entities_to_compile,
+        plane_origin=plane_point,
+        plane_normal=plane_normal,
+        operation="extrude",
+        depth_mm=depth_mm,
+    )
+    compiled["slice_point_count"] = len(pts_2d)
+    compiled["regularized"] = regularize
+    return compiled

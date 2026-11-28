@@ -7,6 +7,7 @@ Enables one-click opening of reconstructed models (STEP, 3MF, STL) in standard s
 - UltiMaker Cura (cura CLI or desktop executable)
 Cross-platform support for Windows, Linux, and macOS.
 """
+
 from __future__ import annotations
 
 import os
@@ -19,6 +20,7 @@ from typing import Any
 
 class SlicerIntegrationError(ValueError):
     """Raised when slicer dispatch or detection fails."""
+
     pass
 
 
@@ -29,7 +31,9 @@ def find_slicer_executable(slicer_name: str) -> Path | None:
     """Discovers installed slicer executable across Windows, Linux, and macOS."""
     name = slicer_name.lower().strip()
     if name not in SUPPORTED_SLICERS:
-        raise SlicerIntegrationError(f"Unsupported slicer: {slicer_name}. Must be one of {SUPPORTED_SLICERS}")
+        raise SlicerIntegrationError(
+            f"Unsupported slicer: {slicer_name}. Must be one of {SUPPORTED_SLICERS}"
+        )
 
     # Check system PATH first
     cli_names = {
@@ -91,8 +95,14 @@ def find_slicer_executable(slicer_name: str) -> Path | None:
 
     else:  # Linux
         linux_candidates = {
-            "bambu": [Path("/usr/bin/bambu-studio"), Path("/usr/local/bin/bambu-studio")],
-            "prusa": [Path("/usr/bin/prusa-slicer"), Path("/usr/local/bin/prusa-slicer")],
+            "bambu": [
+                Path("/usr/bin/bambu-studio"),
+                Path("/usr/local/bin/bambu-studio"),
+            ],
+            "prusa": [
+                Path("/usr/bin/prusa-slicer"),
+                Path("/usr/local/bin/prusa-slicer"),
+            ],
             "orca": [Path("/usr/bin/orca-slicer"), Path("/usr/local/bin/orca-slicer")],
             "cura": [Path("/usr/bin/cura"), Path("/usr/local/bin/cura")],
         }

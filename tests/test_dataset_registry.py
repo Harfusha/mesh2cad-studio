@@ -93,7 +93,12 @@ def test_dataset_registry_class_coverage_is_explicit_and_fail_closed():
             assert dataset["artifact_sha256"] is None
             assert "not downloaded or hash-verified" in dataset["license_status"]
     assert class_rows["real-measured-independent"]["status"] == "NOT_REGISTERED"
-    assert class_rows["real-unmeasured"]["status"] == "AWAITING_REAL_SCANS"
+    assert class_rows["real-unmeasured"]["status"] == (
+        "LOCAL_REAL_SCANS_WITH_PHYSICAL_SCALE_REFERENCE_CMM_AUDIT_NOT_RUN"
+    )
+    assert datasets["creality_ferret_multiscan_acceptance"]["status"] == (
+        "AWAITING_REAL_SCANS"
+    )
     assert datasets["creality_ferret_multiscan_acceptance"]["scan_files"] == []
     assert datasets["creality_ferret_multiscan_acceptance"]["pass"] is False
 

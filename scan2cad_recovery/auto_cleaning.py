@@ -5,6 +5,7 @@ Cleans noisy real-world 3D scans (e.g. Creality Ferret, Revopoint, Einstar, iPho
 - Boundary loop detection and automated topological hole closure.
 - Soft diagnostic healing replacing aggressive fail-closed exceptions for hobbyist scans.
 """
+
 from __future__ import annotations
 
 import math
@@ -17,6 +18,7 @@ from scipy.spatial import cKDTree
 
 class AutoCleaningError(ValueError):
     """Raised when cleaning input data is completely corrupt or non-finite."""
+
     pass
 
 
@@ -44,14 +46,18 @@ def statistical_outlier_removal(
     n_pts = len(pts)
     if n_pts <= k_neighbors:
         # Too few points to compute meaningful statistics; retain all
-        return pts, np.empty((0, 3), dtype=np.float64), {
-            "initial_points": n_pts,
-            "retained_points": n_pts,
-            "removed_outliers": 0,
-            "mean_neighbor_dist_mm": 0.0,
-            "std_neighbor_dist_mm": 0.0,
-            "cutoff_distance_mm": 0.0,
-        }
+        return (
+            pts,
+            np.empty((0, 3), dtype=np.float64),
+            {
+                "initial_points": n_pts,
+                "retained_points": n_pts,
+                "removed_outliers": 0,
+                "mean_neighbor_dist_mm": 0.0,
+                "std_neighbor_dist_mm": 0.0,
+                "cutoff_distance_mm": 0.0,
+            },
+        )
 
     tree = cKDTree(pts)
     # k_neighbors + 1 because point 0 is the query point itself
@@ -67,16 +73,20 @@ def statistical_outlier_removal(
     inliers = pts[inlier_mask]
     outliers = pts[~inlier_mask]
 
-    return inliers, outliers, {
-        "initial_points": n_pts,
-        "retained_points": len(inliers),
-        "removed_outliers": len(outliers),
-        "inlier_mask": inlier_mask,
-        "outlier_ratio": float(len(outliers) / n_pts) if n_pts > 0 else 0.0,
-        "mean_neighbor_dist_mm": mean_d,
-        "std_neighbor_dist_mm": std_d,
-        "cutoff_distance_mm": cutoff,
-    }
+    return (
+        inliers,
+        outliers,
+        {
+            "initial_points": n_pts,
+            "retained_points": len(inliers),
+            "removed_outliers": len(outliers),
+            "inlier_mask": inlier_mask,
+            "outlier_ratio": float(len(outliers) / n_pts) if n_pts > 0 else 0.0,
+            "mean_neighbor_dist_mm": mean_d,
+            "std_neighbor_dist_mm": std_d,
+            "cutoff_distance_mm": cutoff,
+        },
+    )
 
 
 def find_mesh_boundary_loops(
@@ -166,11 +176,15 @@ def fill_small_mesh_holes(
 
             holes_closed += 1
 
-    return np.asarray(new_verts_list, dtype=np.float64), np.asarray(tris, dtype=np.int64), {
-        "holes_detected": len(loops),
-        "holes_closed": holes_closed,
-        "new_faces_added": new_faces_count,
-    }
+    return (
+        np.asarray(new_verts_list, dtype=np.float64),
+        np.asarray(tris, dtype=np.int64),
+        {
+            "holes_detected": len(loops),
+            "holes_closed": holes_closed,
+            "new_faces_added": new_faces_count,
+        },
+    )
 
 
 def taubin_mesh_smoothing(
@@ -201,7 +215,9 @@ def taubin_mesh_smoothing(
     if len(edges) == 0:
         return V
 
-    A = sp.csr_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(len(V), len(V)))
+    A = sp.csr_matrix(
+        (np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(len(V), len(V))
+    )
     deg = np.array(A.sum(axis=1)).flatten()
     deg[deg == 0] = 1.0
     InvDeg = sp.diags(1.0 / deg)
@@ -241,7 +257,9 @@ def snap_points_to_cad_primitives(
     max_extent = float(np.max(extents)) if len(extents) > 0 else 1.0
     effective_thresh = min(distance_threshold_mm, max(1e-4, 0.008 * max_extent))
 
-    seg = GeometricPointSegmenter(distance_threshold_mm=effective_thresh, min_inliers=min_inliers)
+    seg = GeometricPointSegmenter(
+        distance_threshold_mm=effective_thresh, min_inliers=min_inliers
+    )
     res = seg.segment(pts)
     prims = res.get("primitives", [])
 
@@ -258,7 +276,10 @@ def snap_points_to_cad_primitives(
 
         if ptype in ("PLANAR_SURFACE", "PLANE"):
             p0 = np.asarray(prim["plane_point"], dtype=np.float64)
-            n = np.asarray(prim.get("plane_normal", prim.get("normal", [0, 0, 1])), dtype=np.float64)
+            n = np.asarray(
+                prim.get("plane_normal", prim.get("normal", [0, 0, 1])),
+                dtype=np.float64,
+            )
             norm_n = np.linalg.norm(n)
             if norm_n > 1e-7:
                 n = n / norm_n
@@ -268,8 +289,13 @@ def snap_points_to_cad_primitives(
                 planes_snapped += 1
 
         elif ptype in ("CYLINDRICAL_SURFACE", "CYLINDER"):
-            axis_pt = np.asarray(prim.get("axis_origin", prim.get("center", [0, 0, 0])), dtype=np.float64)
-            axis_dir = np.asarray(prim.get("axis_direction", prim.get("axis", [0, 0, 1])), dtype=np.float64)
+            axis_pt = np.asarray(
+                prim.get("axis_origin", prim.get("center", [0, 0, 0])), dtype=np.float64
+            )
+            axis_dir = np.asarray(
+                prim.get("axis_direction", prim.get("axis", [0, 0, 1])),
+                dtype=np.float64,
+            )
             r = float(prim.get("radius_mm", prim.get("radius", 1.0)))
             norm_v = np.linalg.norm(axis_dir)
             if norm_v > 1e-7 and r > 1e-4:
@@ -281,7 +307,9 @@ def snap_points_to_cad_primitives(
                 valid = rad_dist.flatten() > 1e-6
                 if np.any(valid):
                     valid_idx = inl_arr[valid]
-                    pts[valid_idx] = p_proj[valid] + r * (rad_vec[valid] / rad_dist[valid])
+                    pts[valid_idx] = p_proj[valid] + r * (
+                        rad_vec[valid] / rad_dist[valid]
+                    )
                     snapped_mask[valid_idx] = True
                     cylinders_snapped += 1
 
@@ -314,7 +342,9 @@ def auto_clean_hobby_scan(
     pts = np.asarray(points, dtype=np.float64)
 
     # 1. Statistical Outlier Removal
-    inliers, outliers, sor_metrics = statistical_outlier_removal(pts, k_neighbors=k_neighbors, std_ratio=std_ratio)
+    inliers, outliers, sor_metrics = statistical_outlier_removal(
+        pts, k_neighbors=k_neighbors, std_ratio=std_ratio
+    )
     inlier_mask = sor_metrics.get("inlier_mask")
 
     cleaned_pts = inliers
@@ -346,7 +376,9 @@ def auto_clean_hobby_scan(
 
     # 3. Taubin non-shrinking mesh surface smoothing
     if cleaned_faces is not None and len(cleaned_faces) > 0 and smooth_iterations > 0:
-        cleaned_pts = taubin_mesh_smoothing(cleaned_pts, cleaned_faces, iterations=smooth_iterations)
+        cleaned_pts = taubin_mesh_smoothing(
+            cleaned_pts, cleaned_faces, iterations=smooth_iterations
+        )
 
     # 4. Bilateral Symmetry Healing
     symmetry_metrics = {
@@ -356,7 +388,11 @@ def auto_clean_hobby_scan(
     }
     if heal_symmetry and len(cleaned_pts) >= 8:
         try:
-            from .symmetry_analysis import detect_bilateral_symmetry, mirror_and_heal_defects
+            from .symmetry_analysis import (
+                detect_bilateral_symmetry,
+                mirror_and_heal_defects,
+            )
+
             sym_info = detect_bilateral_symmetry(cleaned_pts)
             if sym_info.get("is_symmetric", False):
                 healed_pts, heal_info = mirror_and_heal_defects(
@@ -386,7 +422,9 @@ def auto_clean_hobby_scan(
     }
     if snap_primitives and len(cleaned_pts) >= 15:
         try:
-            cleaned_pts, primitive_snap_metrics = snap_points_to_cad_primitives(cleaned_pts)
+            cleaned_pts, primitive_snap_metrics = snap_points_to_cad_primitives(
+                cleaned_pts
+            )
         except Exception:
             pass
 

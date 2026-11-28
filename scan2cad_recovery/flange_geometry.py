@@ -6,6 +6,7 @@ Supports circular industrial flanges (ASME B16.5, DIN EN 1092, ISO 7005):
 - Central through-bore with diameter D_bore
 - Circular bolt circle (PCD) with N through-holes of diameter D_hole
 """
+
 from __future__ import annotations
 import math
 from typing import Any
@@ -161,100 +162,114 @@ def flange_proposal(
     if has_hub:
         parameters["hub_diameter"] = hub_diameter
         parameters["hub_height"] = hub_height
-        features.append({
-            "id": "base_flange",
-            "operation": "CYLINDER",
-            "parameters": {
+        features.append(
+            {
+                "id": "base_flange",
+                "operation": "CYLINDER",
+                "parameters": {
+                    "radius": d_outer / 2.0,
+                    "height": flange_thickness,
+                    "origin": [0.0, 0.0, 0.0],
+                    "axis_direction": [0.0, 0.0, 1.0],
+                },
                 "radius": d_outer / 2.0,
                 "height": flange_thickness,
                 "origin": [0.0, 0.0, 0.0],
                 "axis_direction": [0.0, 0.0, 1.0],
-            },
-            "radius": d_outer / 2.0,
-            "height": flange_thickness,
-            "origin": [0.0, 0.0, 0.0],
-            "axis_direction": [0.0, 0.0, 1.0],
-        })
-        features.append({
-            "id": "hub_neck",
-            "operation": "CYLINDER",
-            "parameters": {
+            }
+        )
+        features.append(
+            {
+                "id": "hub_neck",
+                "operation": "CYLINDER",
+                "parameters": {
+                    "radius": hub_diameter / 2.0,
+                    "height": hub_height,
+                    "origin": [0.0, 0.0, flange_thickness],
+                    "axis_direction": [0.0, 0.0, 1.0],
+                },
                 "radius": hub_diameter / 2.0,
                 "height": hub_height,
                 "origin": [0.0, 0.0, flange_thickness],
                 "axis_direction": [0.0, 0.0, 1.0],
-            },
-            "radius": hub_diameter / 2.0,
-            "height": hub_height,
-            "origin": [0.0, 0.0, flange_thickness],
-            "axis_direction": [0.0, 0.0, 1.0],
-        })
-        features.append({
-            "id": "flange_body",
-            "operation": "UNION",
-            "target": "base_flange",
-            "tool": "hub_neck",
-        })
+            }
+        )
+        features.append(
+            {
+                "id": "flange_body",
+                "operation": "UNION",
+                "target": "base_flange",
+                "tool": "hub_neck",
+            }
+        )
         parent_id = "flange_body"
     else:
-        features.append({
-            "id": "flange_body",
-            "operation": "CYLINDER",
-            "parameters": {
+        features.append(
+            {
+                "id": "flange_body",
+                "operation": "CYLINDER",
+                "parameters": {
+                    "radius": d_outer / 2.0,
+                    "height": flange_thickness,
+                    "origin": [0.0, 0.0, 0.0],
+                    "axis_direction": [0.0, 0.0, 1.0],
+                },
                 "radius": d_outer / 2.0,
                 "height": flange_thickness,
                 "origin": [0.0, 0.0, 0.0],
                 "axis_direction": [0.0, 0.0, 1.0],
-            },
-            "radius": d_outer / 2.0,
-            "height": flange_thickness,
-            "origin": [0.0, 0.0, 0.0],
-            "axis_direction": [0.0, 0.0, 1.0],
-        })
+            }
+        )
         parent_id = "flange_body"
 
     # Cut central bore
-    features.append({
-        "id": "bore_cutter",
-        "operation": "CYLINDER",
-        "parameters": {
+    features.append(
+        {
+            "id": "bore_cutter",
+            "operation": "CYLINDER",
+            "parameters": {
+                "radius": d_bore / 2.0,
+                "height": total_height + 4.0,
+                "origin": [0.0, 0.0, -2.0],
+                "axis_direction": [0.0, 0.0, 1.0],
+            },
             "radius": d_bore / 2.0,
             "height": total_height + 4.0,
             "origin": [0.0, 0.0, -2.0],
             "axis_direction": [0.0, 0.0, 1.0],
-        },
-        "radius": d_bore / 2.0,
-        "height": total_height + 4.0,
-        "origin": [0.0, 0.0, -2.0],
-        "axis_direction": [0.0, 0.0, 1.0],
-    })
-    features.append({
-        "id": "flange_bored",
-        "operation": "CUT",
-        "target": parent_id,
-        "tool": "bore_cutter",
-    })
+        }
+    )
+    features.append(
+        {
+            "id": "flange_bored",
+            "operation": "CUT",
+            "target": parent_id,
+            "tool": "bore_cutter",
+        }
+    )
 
     # Add bolt hole pattern
-    features.append({
-        "id": "flange_bolt_holes",
-        "operation": "HOLE_PATTERN",
-        "target": "flange_bored",
-        "parameters": {
+    features.append(
+        {
+            "id": "flange_bolt_holes",
+            "operation": "HOLE_PATTERN",
+            "target": "flange_bored",
+            "parameters": {
+                "pitch_circle_diameter": pcd,
+                "count": hole_count,
+                "diameter": hole_diam,
+            },
             "pitch_circle_diameter": pcd,
             "count": hole_count,
             "diameter": hole_diam,
-        },
-        "pitch_circle_diameter": pcd,
-        "count": hole_count,
-        "diameter": hole_diam,
-        "depth_mode": "THROUGH",
-        "workplane": {
-            "origin": [0.0, 0.0, flange_thickness],
-            "x_direction": [1.0, 0.0, 0.0],
-            "normal": [0.0, 0.0, 1.0],
-        },
-    })
+            "depth_mode": "THROUGH",
+            "workplane": {
+                "origin": [0.0, 0.0, flange_thickness],
+                "x_direction": [1.0, 0.0, 0.0],
+                "normal": [0.0, 0.0, 1.0],
+            },
+        }
+    )
 
     cad_ir = {
         "version": "1.0",

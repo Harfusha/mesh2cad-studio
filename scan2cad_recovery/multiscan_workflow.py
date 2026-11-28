@@ -1,4 +1,5 @@
 """Persistent, conservative workflow for aligning independent scans."""
+
 from __future__ import annotations
 
 import json
@@ -11,14 +12,23 @@ from pathlib import Path
 import numpy as np
 
 from .importers import (
-    MAX_BYTES, MAX_POINTS, MAX_TRIANGLES, ScanError, _ply_intake_counts,
-    load_scan, write_binary_ply,
+    MAX_BYTES,
+    MAX_POINTS,
+    MAX_TRIANGLES,
+    ScanError,
+    _ply_intake_counts,
+    load_scan,
+    write_binary_ply,
 )
 from .multiscan_registration import (
-    INITIAL_SEARCH_GATE_FRACTION, MAX_ACCEPTED_RMS_FRACTION,
-    MAX_REGISTRATION_POINTS, MIN_ACCEPTED_OVERLAP_FRACTION,
-    MIN_REGISTRATION_POINTS, MUTUAL_CORRESPONDENCE_TOLERANCE_FRACTION,
-    optimize_pose_graph, propose_pairwise_alignment,
+    INITIAL_SEARCH_GATE_FRACTION,
+    MAX_ACCEPTED_RMS_FRACTION,
+    MAX_REGISTRATION_POINTS,
+    MIN_ACCEPTED_OVERLAP_FRACTION,
+    MIN_REGISTRATION_POINTS,
+    MUTUAL_CORRESPONDENCE_TOLERANCE_FRACTION,
+    optimize_pose_graph,
+    propose_pairwise_alignment,
 )
 from .scan_units import normalize_scan_points
 from .store import Conflict, Corrupt, ident, utc
@@ -65,7 +75,9 @@ class _MeshMergeFallback(ValueError):
 
 def _checked_merged_face_count(face_counts: list[int | np.ndarray]) -> int:
     """Keep merged assets within the same face ceiling accepted on re-import."""
-    face_count = sum(item if isinstance(item, int) else len(item) for item in face_counts)
+    face_count = sum(
+        item if isinstance(item, int) else len(item) for item in face_counts
+    )
     if face_count > MAX_MULTISCAN_FACES:
         raise _MeshMergeFallback("MULTISCAN_FACE_COUNT_LIMIT")
     return face_count
@@ -73,7 +85,9 @@ def _checked_merged_face_count(face_counts: list[int | np.ndarray]) -> int:
 
 def _checked_merged_vertex_count(vertex_counts: list[int | np.ndarray]) -> int:
     """Bound merged mesh vertices by the importer point-count contract."""
-    vertex_count = sum(item if isinstance(item, int) else len(item) for item in vertex_counts)
+    vertex_count = sum(
+        item if isinstance(item, int) else len(item) for item in vertex_counts
+    )
     if vertex_count > MAX_MULTISCAN_VERTICES:
         raise _MeshMergeFallback("MULTISCAN_VERTEX_COUNT_LIMIT")
     return vertex_count
@@ -104,14 +118,24 @@ def _load_surface_mesh(path: Path, kind: str):
         raise ValueError("MULTISCAN_SURFACE_TOO_LARGE")
     vertices = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64)
-    if (vertices.ndim != 2 or vertices.shape[1] != 3 or faces.ndim != 2 or faces.shape[1] != 3
-            or not np.isfinite(vertices).all() or faces.min() < 0 or faces.max() >= len(vertices)):
+    if (
+        vertices.ndim != 2
+        or vertices.shape[1] != 3
+        or faces.ndim != 2
+        or faces.shape[1] != 3
+        or not np.isfinite(vertices).all()
+        or faces.min() < 0
+        or faces.max() >= len(vertices)
+    ):
         raise ValueError("MULTISCAN_SURFACE_INVALID")
     return {"vertices": vertices, "faces": faces}
 
 
 def _surface_summary(rows: list[dict]) -> dict:
-    face_counts = [len(row["surface_mesh"]["faces"]) if row["surface_mesh"] is not None else 0 for row in rows]
+    face_counts = [
+        len(row["surface_mesh"]["faces"]) if row["surface_mesh"] is not None else 0
+        for row in rows
+    ]
     with_surface = sum(count > 0 for count in face_counts)
     if with_surface == len(rows):
         status = "READY"
@@ -119,8 +143,12 @@ def _surface_summary(rows: list[dict]) -> dict:
         status = "POINTS_ONLY"
     else:
         status = "MIXED_INPUTS"
-    return {"status": status, "source_mesh_count": with_surface,
-            "source_scan_count": len(rows), "source_face_count": int(sum(face_counts))}
+    return {
+        "status": status,
+        "source_mesh_count": with_surface,
+        "source_scan_count": len(rows),
+        "source_face_count": int(sum(face_counts)),
+    }
 
 
 def _multiscan_preview(rows: list[dict], transforms: list[list[list[float]]]) -> dict:
@@ -136,34 +164,51 @@ def _multiscan_preview(rows: list[dict], transforms: list[list[list[float]]]) ->
     for row, matrix_doc in zip(rows, transforms):
         if matrix_doc is None:
             unresolved_asset_ids.append(row["asset_id"])
-            alignment_views.append(AlignmentViewState(
-                row["asset_id"], "UNRESOLVED", None,
-                reason="ALIGNMENT_NOT_AVAILABLE").to_document())
+            alignment_views.append(
+                AlignmentViewState(
+                    row["asset_id"],
+                    "UNRESOLVED",
+                    None,
+                    reason="ALIGNMENT_NOT_AVAILABLE",
+                ).to_document()
+            )
             continue
         matrix = _rigid_matrix(matrix_doc)
         if matrix is None:
             raise Corrupt("MULTISCAN_TRANSFORM_INVALID")
         cloud = row["points"] @ matrix[:3, :3].T + matrix[:3, 3]
         take = min(len(cloud), max(1, 5000 // len(rows)))
-        indices = np.linspace(0, len(cloud)-1, take, dtype=np.int64)
+        indices = np.linspace(0, len(cloud) - 1, take, dtype=np.int64)
         preview_clouds.append(cloud[indices])
         aligned_asset_ids.append(row["asset_id"])
-        alignment_views.append(AlignmentViewState(
-            row["asset_id"], "ALIGNED", matrix.tolist()).to_document())
+        alignment_views.append(
+            AlignmentViewState(
+                row["asset_id"], "ALIGNED", matrix.tolist()
+            ).to_document()
+        )
     if not preview_clouds:
         raise Corrupt("MULTISCAN_PREVIEW_HAS_NO_ALIGNED_SOURCES")
     points = np.concatenate(preview_clouds, axis=0)
     bounds_min, bounds_max = points.min(axis=0), points.max(axis=0)
-    return {"status": "PREVIEW_ONLY", "alignment_state": "PARTIAL" if unresolved_asset_ids else "ALIGNED",
-            "aligned_asset_ids": aligned_asset_ids, "unresolved_asset_ids": unresolved_asset_ids,
-            "alignment_views": alignment_views,
-            "display_points": points.tolist(),
-            "display_point_count": int(len(points)),
-            "total_sampled_surface_points": int(sum(len(row["points"]) for row in rows)),
-            "bounds": {"min": bounds_min.tolist(), "max": bounds_max.tolist(),
-                       "center": ((bounds_max+bounds_min)/2).tolist(),
-                       "extents": (bounds_max-bounds_min).tolist()},
-            "units": "mm" if all(row["scale"] is not None for row in rows) else "source_units"}
+    return {
+        "status": "PREVIEW_ONLY",
+        "alignment_state": "PARTIAL" if unresolved_asset_ids else "ALIGNED",
+        "aligned_asset_ids": aligned_asset_ids,
+        "unresolved_asset_ids": unresolved_asset_ids,
+        "alignment_views": alignment_views,
+        "display_points": points.tolist(),
+        "display_point_count": int(len(points)),
+        "total_sampled_surface_points": int(sum(len(row["points"]) for row in rows)),
+        "bounds": {
+            "min": bounds_min.tolist(),
+            "max": bounds_max.tolist(),
+            "center": ((bounds_max + bounds_min) / 2).tolist(),
+            "extents": (bounds_max - bounds_min).tolist(),
+        },
+        "units": "mm"
+        if all(row["scale"] is not None for row in rows)
+        else "source_units",
+    }
 
 
 class _SurfaceEquivalence(str, Enum):
@@ -182,43 +227,64 @@ def _equivalent_tessellated_surface(
     """Classify same-surface meshes; only a positive proof permits omission."""
     from scipy.spatial import cKDTree
 
-    if (not len(left_faces) or not len(right_faces) or tolerance <= 0
-            or not np.isfinite(tolerance)):
+    if (
+        not len(left_faces)
+        or not len(right_faces)
+        or tolerance <= 0
+        or not np.isfinite(tolerance)
+    ):
         return _SurfaceEquivalence.UNCERTAIN
     try:
         left_vertices = np.asarray(left_vertices, dtype=np.float64)
         right_vertices = np.asarray(right_vertices, dtype=np.float64)
         left_faces = np.asarray(left_faces, dtype=np.int64)
         right_faces = np.asarray(right_faces, dtype=np.int64)
-        if (left_vertices.ndim != 2 or right_vertices.ndim != 2
-                or left_vertices.shape[1:] != (3,) or right_vertices.shape[1:] != (3,)
-                or left_faces.ndim != 2 or right_faces.ndim != 2
-                or left_faces.shape[1:] != (3,) or right_faces.shape[1:] != (3,)
-                or not np.isfinite(left_vertices).all()
-                or not np.isfinite(right_vertices).all()
-                or left_faces.min() < 0 or right_faces.min() < 0
-                or left_faces.max() >= len(left_vertices)
-                or right_faces.max() >= len(right_vertices)):
+        if (
+            left_vertices.ndim != 2
+            or right_vertices.ndim != 2
+            or left_vertices.shape[1:] != (3,)
+            or right_vertices.shape[1:] != (3,)
+            or left_faces.ndim != 2
+            or right_faces.ndim != 2
+            or left_faces.shape[1:] != (3,)
+            or right_faces.shape[1:] != (3,)
+            or not np.isfinite(left_vertices).all()
+            or not np.isfinite(right_vertices).all()
+            or left_faces.min() < 0
+            or right_faces.min() < 0
+            or left_faces.max() >= len(left_vertices)
+            or right_faces.max() >= len(right_vertices)
+        ):
             return _SurfaceEquivalence.UNCERTAIN
-        if not np.isfinite(left_vertices).all() or not np.isfinite(right_vertices).all():
+        if (
+            not np.isfinite(left_vertices).all()
+            or not np.isfinite(right_vertices).all()
+        ):
             return _SurfaceEquivalence.UNCERTAIN
     except (TypeError, ValueError, OverflowError):
         return _SurfaceEquivalence.UNCERTAIN
 
     left_min, left_max = left_vertices.min(axis=0), left_vertices.max(axis=0)
     right_min, right_max = right_vertices.min(axis=0), right_vertices.max(axis=0)
-    if max(float(np.max(np.abs(left_min - right_min))),
-           float(np.max(np.abs(left_max - right_max)))) > tolerance:
+    if (
+        max(
+            float(np.max(np.abs(left_min - right_min))),
+            float(np.max(np.abs(left_max - right_max))),
+        )
+        > tolerance
+    ):
         return _SurfaceEquivalence.DIFFERENT
 
     def face_data(vertices, faces):
         triangles = vertices[faces]
-        normals = np.cross(triangles[:, 1] - triangles[:, 0],
-                           triangles[:, 2] - triangles[:, 0])
+        normals = np.cross(
+            triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
+        )
         lengths = np.linalg.norm(normals, axis=1)
         scale = max(float(np.ptp(vertices, axis=0).max()), 1.0)
         if not np.isfinite(lengths).all() or np.any(
-                lengths <= np.finfo(np.float64).eps * scale * scale * 16):
+            lengths <= np.finfo(np.float64).eps * scale * scale * 16
+        ):
             return None
         areas = lengths * 0.5
         centroids = triangles.mean(axis=1)
@@ -227,8 +293,10 @@ def _equivalent_tessellated_surface(
         edges = np.concatenate((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
         edges.sort(axis=1)
         _, incidence = np.unique(edges, axis=0, return_counts=True)
-        topology = (int(np.count_nonzero(incidence == 1)),
-                    int(np.count_nonzero(incidence > 2)))
+        topology = (
+            int(np.count_nonzero(incidence == 1)),
+            int(np.count_nonzero(incidence > 2)),
+        )
         return areas, centroids, topology, normals / lengths[:, None]
 
     left_data = face_data(left_vertices, left_faces)
@@ -238,8 +306,9 @@ def _equivalent_tessellated_surface(
     left_areas, left_centroids, left_topology, left_normals = left_data
     right_areas, right_centroids, right_topology, right_normals = right_data
     area_left, area_right = float(left_areas.sum()), float(right_areas.sum())
-    area_tolerance = max(tolerance * tolerance * 16.0,
-                         max(area_left, area_right) * 1e-10)
+    area_tolerance = max(
+        tolerance * tolerance * 16.0, max(area_left, area_right) * 1e-10
+    )
     if abs(area_left - area_right) > area_tolerance:
         return _SurfaceEquivalence.DIFFERENT
     if left_topology != right_topology:
@@ -258,8 +327,13 @@ def _equivalent_tessellated_surface(
                 matches = []
                 for candidate in candidates:
                     target = right_triangles[candidate]
-                    if any(np.all(np.linalg.norm(triangle - target[list(order)], axis=1) <= tolerance)
-                           for order in cyclic_orders):
+                    if any(
+                        np.all(
+                            np.linalg.norm(triangle - target[list(order)], axis=1)
+                            <= tolerance
+                        )
+                        for order in cyclic_orders
+                    ):
                         matches.append(int(candidate))
                 if len(matches) != 1 or matches[0] in used:
                     exact_tessellation = False
@@ -307,20 +381,28 @@ def _equivalent_tessellated_surface(
                 polygon = output
             return abs(signed_area(np.asarray(polygon))) if len(polygon) >= 3 else 0.0
 
-        def covered(source_triangles, source_normals, target_triangles,
-                    target_centroids, target_normals):
+        def covered(
+            source_triangles,
+            source_normals,
+            target_triangles,
+            target_centroids,
+            target_normals,
+        ):
             if len(source_triangles) + len(target_triangles) > 100_000:
                 return False
             tree = cKDTree(target_centroids)
             target_radii = np.linalg.norm(
-                target_triangles - target_centroids[:, None, :], axis=2,
+                target_triangles - target_centroids[:, None, :],
+                axis=2,
             ).max(axis=1)
             max_target_radius = float(target_radii.max())
             candidate_pairs = 0
             for triangle, normal in zip(source_triangles, source_normals):
                 center = triangle.mean(axis=0)
                 source_radius = float(np.linalg.norm(triangle - center, axis=1).max())
-                candidates = tree.query_ball_point(center, source_radius + max_target_radius + tolerance)
+                candidates = tree.query_ball_point(
+                    center, source_radius + max_target_radius + tolerance
+                )
                 candidate_pairs += len(candidates)
                 if not candidates or candidate_pairs > 1_000_000:
                     return False
@@ -332,20 +414,26 @@ def _equivalent_tessellated_surface(
                 axis_u = edge / edge_length
                 axis_v = np.cross(normal, axis_u)
                 source_2d_3d = triangle - center
-                source_2d = np.column_stack((source_2d_3d @ axis_u, source_2d_3d @ axis_v))
+                source_2d = np.column_stack(
+                    (source_2d_3d @ axis_u, source_2d_3d @ axis_v)
+                )
                 source_area = abs(signed_area(source_2d))
                 if not math.isfinite(source_area) or source_area <= 0.0:
                     return False
 
-                perimeter = float(sum(
-                    np.linalg.norm(triangle[(index + 1) % 3] - triangle[index])
-                    for index in range(3)
-                ))
+                perimeter = float(
+                    sum(
+                        np.linalg.norm(triangle[(index + 1) % 3] - triangle[index])
+                        for index in range(3)
+                    )
+                )
                 area_slack = max(
                     tolerance * perimeter * 2.0 + tolerance * tolerance * 16.0,
                     source_area * 1e-12,
                 )
-                numeric_epsilon = np.finfo(np.float64).eps * max(perimeter, 1.0) ** 2 * 32.0
+                numeric_epsilon = (
+                    np.finfo(np.float64).eps * max(perimeter, 1.0) ** 2 * 32.0
+                )
                 covered_area = 0.0
                 for candidate in candidates:
                     target_normal = target_normals[candidate]
@@ -355,7 +443,9 @@ def _equivalent_tessellated_surface(
                     if float(np.max(np.abs((target - center) @ normal))) > tolerance:
                         continue
                     target_delta = target - center
-                    target_2d = np.column_stack((target_delta @ axis_u, target_delta @ axis_v))
+                    target_2d = np.column_stack(
+                        (target_delta @ axis_u, target_delta @ axis_v)
+                    )
                     covered_area += clipped_area(source_2d, target_2d, numeric_epsilon)
                     if covered_area > source_area + area_slack:
                         return False
@@ -363,9 +453,17 @@ def _equivalent_tessellated_surface(
                     return False
             return True
 
-        if not covered(left_triangles, left_normals, right_triangles, right_centroids, right_normals):
+        if not covered(
+            left_triangles,
+            left_normals,
+            right_triangles,
+            right_centroids,
+            right_normals,
+        ):
             return _SurfaceEquivalence.UNCERTAIN
-        if not covered(right_triangles, right_normals, left_triangles, left_centroids, left_normals):
+        if not covered(
+            right_triangles, right_normals, left_triangles, left_centroids, left_normals
+        ):
             return _SurfaceEquivalence.UNCERTAIN
     except (ValueError, OverflowError, ImportError):
         return _SurfaceEquivalence.UNCERTAIN
@@ -389,14 +487,21 @@ def _merge_observed_meshes(rows: list[dict], transforms: list[str]) -> bytes:
             raise Corrupt("MULTISCAN_TRANSFORM_INVALID")
         source_vertices = np.asarray(mesh["vertices"], dtype=np.float64)
         source_faces = np.asarray(mesh["faces"], dtype=np.int64)
-        if (source_vertices.ndim != 2 or source_vertices.shape[1] != 3
-                or source_faces.ndim != 2 or source_faces.shape[1] != 3
-                or not len(source_faces) or not np.isfinite(source_vertices).all()
-                or source_faces.min() < 0 or source_faces.max() >= len(source_vertices)):
+        if (
+            source_vertices.ndim != 2
+            or source_vertices.shape[1] != 3
+            or source_faces.ndim != 2
+            or source_faces.shape[1] != 3
+            or not len(source_faces)
+            or not np.isfinite(source_vertices).all()
+            or source_faces.min() < 0
+            or source_faces.max() >= len(source_vertices)
+        ):
             raise Corrupt("MULTISCAN_SURFACE_INVALID")
         transformed = source_vertices @ matrix[:3, :3].T + matrix[:3, 3]
-        if (not np.isfinite(transformed).all()
-                or (transformed.size and float(np.max(np.abs(transformed))) > 1e7)):
+        if not np.isfinite(transformed).all() or (
+            transformed.size and float(np.max(np.abs(transformed))) > 1e7
+        ):
             raise Corrupt("MULTISCAN_TRANSFORMED_COORDINATE_INVALID")
         vertices.append(transformed)
         faces.append(source_faces)
@@ -406,21 +511,31 @@ def _merge_observed_meshes(rows: list[dict], transforms: list[str]) -> bytes:
     diagonal = float(np.linalg.norm(np.ptp(all_points, axis=0)))
     # Registration uses float32 scan samples. This tolerance only joins
     # vertices separated by float representation noise at this model scale.
-    tolerance = max(diagonal * 1e-7,
-                    float(np.max(np.abs(all_points))) * np.finfo(np.float32).eps * 2)
+    tolerance = max(
+        diagonal * 1e-7,
+        float(np.max(np.abs(all_points))) * np.finfo(np.float32).eps * 2,
+    )
 
     # A coarse and a refined copy of the same surface can have different
     # triangle indices. Omit a source only when the classifier positively proves
     # equivalence; DIFFERENT and UNCERTAIN both preserve the source.
-    ranked = sorted(range(len(vertices)),
-                    key=lambda index: (-len(faces[index]), -len(vertices[index]), index))
+    ranked = sorted(
+        range(len(vertices)),
+        key=lambda index: (-len(faces[index]), -len(vertices[index]), index),
+    )
     kept = []
     for candidate in ranked:
-        if any(_equivalent_tessellated_surface(
-                vertices[candidate], rows[candidate]["surface_mesh"]["faces"],
-                vertices[existing], rows[existing]["surface_mesh"]["faces"], tolerance)
-               is _SurfaceEquivalence.EQUIVALENT
-               for existing in kept):
+        if any(
+            _equivalent_tessellated_surface(
+                vertices[candidate],
+                rows[candidate]["surface_mesh"]["faces"],
+                vertices[existing],
+                rows[existing]["surface_mesh"]["faces"],
+                tolerance,
+            )
+            is _SurfaceEquivalence.EQUIVALENT
+            for existing in kept
+        ):
             continue
         kept.append(candidate)
     vertices = [vertices[index] for index in kept]
@@ -450,18 +565,26 @@ def _merge_observed_meshes(rows: list[dict], transforms: list[str]) -> bytes:
         return index
 
     for left, right in pairs:
-        left = int(left); right = int(right)
+        left = int(left)
+        right = int(right)
         if source_ids[left] == source_ids[right]:
             continue
-        left_root = find(left); right_root = find(right)
+        left_root = find(left)
+        right_root = find(right)
         if left_root != right_root:
             # Keep each weld within one vertex per source and within the
             # original pair tolerance; pairwise chains must not widen it.
             if component_sources[left_root] & component_sources[right_root]:
                 continue
-            root_distance = float(np.linalg.norm(points[left_root] - points[right_root]))
-            if (root_distance + component_radius[left_root] + component_radius[right_root]
-                    > tolerance):
+            root_distance = float(
+                np.linalg.norm(points[left_root] - points[right_root])
+            )
+            if (
+                root_distance
+                + component_radius[left_root]
+                + component_radius[right_root]
+                > tolerance
+            ):
                 continue
             parent[right_root] = left_root
             component_sources[left_root] |= component_sources[right_root]
@@ -475,13 +598,16 @@ def _merge_observed_meshes(rows: list[dict], transforms: list[str]) -> bytes:
     counts = np.bincount(inverse)
     np.add.at(merged_vertices, inverse, points)
     merged_vertices /= counts[:, None]
-    if (not np.isfinite(merged_vertices).all()
-            or (merged_vertices.size and float(np.max(np.abs(merged_vertices))) > 1e7)):
+    if not np.isfinite(merged_vertices).all() or (
+        merged_vertices.size and float(np.max(np.abs(merged_vertices))) > 1e7
+    ):
         raise Corrupt("MULTISCAN_MERGED_COORDINATE_INVALID")
     merged_faces = inverse[all_faces]
-    nondegenerate = ((merged_faces[:, 0] != merged_faces[:, 1]) &
-                     (merged_faces[:, 1] != merged_faces[:, 2]) &
-                     (merged_faces[:, 0] != merged_faces[:, 2]))
+    nondegenerate = (
+        (merged_faces[:, 0] != merged_faces[:, 1])
+        & (merged_faces[:, 1] != merged_faces[:, 2])
+        & (merged_faces[:, 0] != merged_faces[:, 2])
+    )
     merged_faces = merged_faces[nondegenerate]
     # Sort only a copy for unoriented duplicate keys. Sorting actual triangle
     # indices destroys winding and can turn a closed surface into zero volume.
@@ -493,7 +619,9 @@ def _merge_observed_meshes(rows: list[dict], transforms: list[str]) -> bytes:
         raise _MeshMergeFallback("MULTISCAN_MESH_HAS_NO_VALID_FACES")
     if len(merged_faces) > MAX_MULTISCAN_FACES:
         raise _MeshMergeFallback("MULTISCAN_FACE_COUNT_LIMIT")
-    combined = trimesh.Trimesh(vertices=merged_vertices, faces=merged_faces, process=False)
+    combined = trimesh.Trimesh(
+        vertices=merged_vertices, faces=merged_faces, process=False
+    )
     output = trimesh.exchange.ply.export_ply(combined, encoding="binary_little_endian")
     if len(output) > MAX_BYTES:
         raise _MeshMergeFallback("MULTISCAN_FILE_SIZE_LIMIT")
@@ -508,7 +636,9 @@ def _pose_residual(left: np.ndarray, right: np.ndarray) -> tuple[float, float]:
 
 
 def _assets(store, project_id: str, asset_ids: list[str]):
-    if not 2 <= len(asset_ids) <= MAX_MULTISCAN_ASSETS or len(set(asset_ids)) != len(asset_ids):
+    if not 2 <= len(asset_ids) <= MAX_MULTISCAN_ASSETS or len(set(asset_ids)) != len(
+        asset_ids
+    ):
         raise ValueError("MULTISCAN_REQUIRES_2_TO_8_UNIQUE_SCANS")
     with store.connect() as c:
         rows = []
@@ -516,13 +646,18 @@ def _assets(store, project_id: str, asset_ids: list[str]):
             asset = store.row(c, "assets", asset_id, project_id)
             if asset["kind"] not in ("ply", "obj", "stl"):
                 raise ValueError("UNSUPPORTED_SCAN_TYPE")
-            raw = store.read_checked(project_id, asset["relative_path"], asset["sha256"])
+            raw = store.read_checked(
+                project_id, asset["relative_path"], asset["sha256"]
+            )
             with tempfile.TemporaryDirectory(prefix="scan2cad-verified-source-") as tmp:
                 path = Path(tmp) / ("source." + asset["kind"])
                 path.write_bytes(raw)
                 points = load_scan(path, asset["kind"])
                 surface_mesh = _load_surface_mesh(path, asset["kind"])
-            cal = c.execute("SELECT scale,reference_id,created_at,evidence_json FROM calibrations WHERE asset_id=? AND project_id=?", (asset_id, project_id)).fetchone()
+            cal = c.execute(
+                "SELECT scale,reference_id,created_at,evidence_json FROM calibrations WHERE asset_id=? AND project_id=?",
+                (asset_id, project_id),
+            ).fetchone()
             scale = float(cal["scale"]) if cal else None
             evidence = {}
             if cal:
@@ -534,33 +669,62 @@ def _assets(store, project_id: str, asset_ids: list[str]):
             normalized = normalize_scan_points(
                 points,
                 scale_mm_per_source_unit=scale,
-                source_coordinate_unit=evidence.get("source_coordinate_unit", evidence.get("unit")),
-                calibration_provenance={"reference_id": cal["reference_id"],
-                                        "method": evidence.get("method", "STORED_CALIBRATION"),
-                                        "evidence_status": evidence.get("status", "LEGACY")}
-                if cal else None,
+                source_coordinate_unit=evidence.get(
+                    "source_coordinate_unit", evidence.get("unit")
+                ),
+                calibration_provenance={
+                    "reference_id": cal["reference_id"],
+                    "method": evidence.get("method", "STORED_CALIBRATION"),
+                    "evidence_status": evidence.get("status", "LEGACY"),
+                }
+                if cal
+                else None,
                 calibration_uncertainty_mm=uncertainty,
                 calibration_uncertainty=evidence.get("uncertainty") if cal else None,
             )
-            points = normalized.canonical_mm_points if normalized.canonical_mm_points is not None else np.asarray(points, dtype=np.float64)
+            points = (
+                normalized.canonical_mm_points
+                if normalized.canonical_mm_points is not None
+                else np.asarray(points, dtype=np.float64)
+            )
             if surface_mesh is not None and normalized.canonical_mm_points is not None:
-                surface_mesh = {**surface_mesh,
-                                "vertices": np.asarray(surface_mesh["vertices"], dtype=np.float64) * normalized.calibrated_scale}
-            rows.append({"asset_id": asset_id, "sha256": asset["sha256"], "original_name": asset["original_name"],
-                         "points": points, "canonical_mm_points": normalized.canonical_mm_points,
-                         "surface_mesh": surface_mesh,
-                         "scale": normalized.calibrated_scale,
-                         "source_coordinate_unit": normalized.source_coordinate_unit,
-                         "canonical_coordinate_unit": "mm" if normalized.canonical_mm_points is not None else None,
-                         "calibration_created_at": cal["created_at"] if cal else None,
-                         "calibration_provenance": normalized.calibration_provenance,
-                         "calibration_uncertainty_mm": normalized.calibration_uncertainty_mm,
-                         "calibration_uncertainty": normalized.calibration_uncertainty,
-                         "calibration_status": normalized.status,
-                         "calibration_reason": normalized.reason, "byte_count": len(raw)})
-    if any(row["scale"] is not None and (not math.isfinite(row["scale"]) or row["scale"] <= 0)
-           for row in rows):
-        return rows, {"status": "NEEDS_REVIEW", "reason": "INVALID_CALIBRATION", "candidate_created": False}
+                surface_mesh = {
+                    **surface_mesh,
+                    "vertices": np.asarray(surface_mesh["vertices"], dtype=np.float64)
+                    * normalized.calibrated_scale,
+                }
+            rows.append(
+                {
+                    "asset_id": asset_id,
+                    "sha256": asset["sha256"],
+                    "original_name": asset["original_name"],
+                    "points": points,
+                    "canonical_mm_points": normalized.canonical_mm_points,
+                    "surface_mesh": surface_mesh,
+                    "scale": normalized.calibrated_scale,
+                    "source_coordinate_unit": normalized.source_coordinate_unit,
+                    "canonical_coordinate_unit": "mm"
+                    if normalized.canonical_mm_points is not None
+                    else None,
+                    "calibration_created_at": cal["created_at"] if cal else None,
+                    "calibration_provenance": normalized.calibration_provenance,
+                    "calibration_uncertainty_mm": normalized.calibration_uncertainty_mm,
+                    "calibration_uncertainty": normalized.calibration_uncertainty,
+                    "calibration_status": normalized.status,
+                    "calibration_reason": normalized.reason,
+                    "byte_count": len(raw),
+                }
+            )
+    if any(
+        row["scale"] is not None
+        and (not math.isfinite(row["scale"]) or row["scale"] <= 0)
+        for row in rows
+    ):
+        return rows, {
+            "status": "NEEDS_REVIEW",
+            "reason": "INVALID_CALIBRATION",
+            "candidate_created": False,
+        }
     known = [row["scale"] for row in rows if row["scale"] is not None]
     if len(known) != len(rows):
         return rows, {
@@ -598,7 +762,9 @@ def _source_record(row: dict) -> dict:
 
 
 def _source_record_matches(row: dict, source: dict) -> bool:
-    return _source_record(row)["calibration_binding"] == source.get("calibration_binding")
+    return _source_record(row)["calibration_binding"] == source.get(
+        "calibration_binding"
+    )
 
 
 def _rigid_matrix(value) -> np.ndarray | None:
@@ -609,44 +775,66 @@ def _rigid_matrix(value) -> np.ndarray | None:
     if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
         return None
     rotation = matrix[:3, :3]
-    if (not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5, rtol=0)
-            or not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-5, rtol=0)
-            or not np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-8, rtol=0)):
+    if (
+        not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5, rtol=0)
+        or not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-5, rtol=0)
+        or not np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-8, rtol=0)
+    ):
         return None
     return matrix
 
 
-def _alignment_view_records(rows: list[dict], transforms: list, pairwise: list[dict]) -> list[dict]:
+def _alignment_view_records(
+    rows: list[dict], transforms: list, pairwise: list[dict]
+) -> list[dict]:
     records = []
     for index, row in enumerate(rows):
         transform = transforms[index] if index < len(transforms) else None
-        related = [item for item in pairwise if item.get("moving_asset_id") == row["asset_id"]]
+        related = [
+            item for item in pairwise if item.get("moving_asset_id") == row["asset_id"]
+        ]
         latest = related[-1] if related else {}
         state = AlignmentViewState(
             source_id=row["asset_id"],
             status="UNRESOLVED" if transform is None else "ALIGNED",
-            transform_4x4=transform.tolist() if isinstance(transform, np.ndarray) else transform,
+            transform_4x4=transform.tolist()
+            if isinstance(transform, np.ndarray)
+            else transform,
             anchor_id=rows[0]["asset_id"] if index else None,
             reason=latest.get("reason") if transform is None else None,
             confidence=latest.get("confidence"),
-            confidence_kind="ESTIMATED" if latest.get("confidence") is not None else "UNKNOWN",
+            confidence_kind="ESTIMATED"
+            if latest.get("confidence") is not None
+            else "UNKNOWN",
         ).to_document()
         state["suggested_transform_4x4"] = latest.get("suggested_transform")
         records.append(state)
     return records
 
 
-def _save_input_required(store, project_id: str, expected_revision: int, rows: list[dict],
-                         transforms: list[np.ndarray], pairwise: list[dict], reason: str,
-                         unresolved_asset_ids: list[str]) -> dict:
+def _save_input_required(
+    store,
+    project_id: str,
+    expected_revision: int,
+    rows: list[dict],
+    transforms: list[np.ndarray],
+    pairwise: list[dict],
+    reason: str,
+    unresolved_asset_ids: list[str],
+) -> dict:
     if len(transforms) < len(rows):
         transforms = [*transforms, *([None] * (len(rows) - len(transforms)))]
-    matrix_docs = [matrix.tolist() if matrix is not None else None for matrix in transforms]
+    matrix_docs = [
+        matrix.tolist() if matrix is not None else None for matrix in transforms
+    ]
     preview = _multiscan_preview(rows, matrix_docs)
     surface = _surface_summary(rows)
     sources = [_source_record(row) for row in rows]
-    confidence_values = [item["confidence"] for item in pairwise
-                         if isinstance(item.get("confidence"), (int, float))]
+    confidence_values = [
+        item["confidence"]
+        for item in pairwise
+        if isinstance(item.get("confidence"), (int, float))
+    ]
     confidence = float(np.mean(confidence_values)) if confidence_values else None
     workflow_id = ident("workflow")
     if reason == "ALIGNMENT_RESIDUAL_HIGH":
@@ -660,45 +848,79 @@ def _save_input_required(store, project_id: str, expected_revision: int, rows: l
             "pokud si nejste jistí, přidejte další překrývající se sken."
         )
     payload = {
-        "sources": sources, "transforms": matrix_docs, "initial_transforms": matrix_docs,
+        "sources": sources,
+        "transforms": matrix_docs,
+        "initial_transforms": matrix_docs,
         "alignment_views": _alignment_view_records(rows, matrix_docs, pairwise),
         "pairwise": pairwise,
         "source_asset_ids": [row["asset_id"] for row in rows],
         "confidence_estimate": confidence,
         "confidence_label": "Automatické zarovnání je nejisté; náhled není potvrzený.",
         "unknown_regions": "Zakryté a nenaskenované plochy zůstávají neznámé.",
-        "surface_mesh": surface, "candidate_created": False,
-        "alignment_state": "NEEDS_USER_INPUT", "needs_user_input": True,
+        "surface_mesh": surface,
+        "candidate_created": False,
+        "alignment_state": "NEEDS_USER_INPUT",
+        "needs_user_input": True,
         "next_action": "ADJUST_UNRESOLVED_VIEWS",
         "unresolved_asset_ids": list(dict.fromkeys(unresolved_asset_ids)),
         "initial_unresolved_asset_ids": list(dict.fromkeys(unresolved_asset_ids)),
         "initial_next_question": question,
-        "next_question": question, "reason": reason,
+        "next_question": question,
+        "reason": reason,
     }
     with store.transaction() as c:
         project = store.check(c, project_id, expected_revision)
-        c.execute("INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                  (workflow_id, project_id, "MULTISCAN_REGISTRATION", "REVIEW_REQUIRED", "MULTISCAN_REVIEW",
-                   json.dumps(payload, sort_keys=True, allow_nan=False), utc(), utc()))
+        c.execute(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+            (
+                workflow_id,
+                project_id,
+                "MULTISCAN_REGISTRATION",
+                "REVIEW_REQUIRED",
+                "MULTISCAN_REVIEW",
+                json.dumps(payload, sort_keys=True, allow_nan=False),
+                utc(),
+                utc(),
+            ),
+        )
         revision = store.bump(c, project_id, project["revision"])
-        store.event(c, project_id, "MULTISCAN_ALIGNMENT_REQUIRES_INPUT", {
-            "workflow_id": workflow_id, "asset_ids": [row["asset_id"] for row in rows],
-            "reason": reason, "revision": revision,
-        })
+        store.event(
+            c,
+            project_id,
+            "MULTISCAN_ALIGNMENT_REQUIRES_INPUT",
+            {
+                "workflow_id": workflow_id,
+                "asset_ids": [row["asset_id"] for row in rows],
+                "reason": reason,
+                "revision": revision,
+            },
+        )
     return {
-        "status": "REVIEW_REQUIRED", "project_id": project_id, "workflow_id": workflow_id,
-        "revision": revision, "sources": sources, "pairwise": pairwise,
-        "confidence_estimate": confidence, "confidence_label": payload["confidence_label"],
-        "unknown_regions": payload["unknown_regions"], "surface_mesh": surface,
-        "candidate_created": False, "alignment_state": payload["alignment_state"],
-        "needs_user_input": True, "unresolved_asset_ids": payload["unresolved_asset_ids"],
+        "status": "REVIEW_REQUIRED",
+        "project_id": project_id,
+        "workflow_id": workflow_id,
+        "revision": revision,
+        "sources": sources,
+        "pairwise": pairwise,
+        "confidence_estimate": confidence,
+        "confidence_label": payload["confidence_label"],
+        "unknown_regions": payload["unknown_regions"],
+        "surface_mesh": surface,
+        "candidate_created": False,
+        "alignment_state": payload["alignment_state"],
+        "needs_user_input": True,
+        "unresolved_asset_ids": payload["unresolved_asset_ids"],
         "next_action": payload["next_action"],
         "source_asset_ids": payload["source_asset_ids"],
-        "next_question": question, "reason": reason, "preview": preview,
+        "next_question": question,
+        "reason": reason,
+        "preview": preview,
     }
 
 
-def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids: list[str]) -> dict:
+def propose_multiscan(
+    store, project_id: str, expected_revision: int, asset_ids: list[str]
+) -> dict:
     rows, blocked = _assets(store, project_id, asset_ids)
     if blocked:
         return {**blocked, "project_id": project_id}
@@ -714,18 +936,24 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
         for reference_index in range(moving_index):
             reference = rows[reference_index]
             result = propose_pairwise_alignment(reference["points"], row["points"])
-            detail = {"reference_asset_id": reference["asset_id"], "moving_asset_id": row["asset_id"],
-                      **{k: v for k, v in result.items() if k != "matrix"},
-                      "method": "PCA_INITIALIZED_MUTUAL_NEAREST_NEIGHBOR_ICP",
-                      "limits": {
-                          "minimum_points_per_scan": MIN_REGISTRATION_POINTS,
-                          "maximum_points_per_scan": MAX_REGISTRATION_POINTS,
-                          "initial_search_gate_fraction_of_pair_diagonal": INITIAL_SEARCH_GATE_FRACTION,
-                          "mutual_correspondence_tolerance_fraction_of_pair_diagonal": MUTUAL_CORRESPONDENCE_TOLERANCE_FRACTION,
-                          "minimum_overlap_fraction": MIN_ACCEPTED_OVERLAP_FRACTION,
-                          "maximum_rms_fraction_of_pair_diagonal": MAX_ACCEPTED_RMS_FRACTION,
-                      }}
-            if reference["scale"] is not None and result.get("rms_source_units_estimate") is not None:
+            detail = {
+                "reference_asset_id": reference["asset_id"],
+                "moving_asset_id": row["asset_id"],
+                **{k: v for k, v in result.items() if k != "matrix"},
+                "method": "PCA_INITIALIZED_MUTUAL_NEAREST_NEIGHBOR_ICP",
+                "limits": {
+                    "minimum_points_per_scan": MIN_REGISTRATION_POINTS,
+                    "maximum_points_per_scan": MAX_REGISTRATION_POINTS,
+                    "initial_search_gate_fraction_of_pair_diagonal": INITIAL_SEARCH_GATE_FRACTION,
+                    "mutual_correspondence_tolerance_fraction_of_pair_diagonal": MUTUAL_CORRESPONDENCE_TOLERANCE_FRACTION,
+                    "minimum_overlap_fraction": MIN_ACCEPTED_OVERLAP_FRACTION,
+                    "maximum_rms_fraction_of_pair_diagonal": MAX_ACCEPTED_RMS_FRACTION,
+                },
+            }
+            if (
+                reference["scale"] is not None
+                and result.get("rms_source_units_estimate") is not None
+            ):
                 detail["rms_mm_estimate"] = result["rms_source_units_estimate"]
             pairwise.append(detail)
             suggested = _rigid_matrix(result.get("matrix"))
@@ -734,13 +962,19 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
                 if result.get("status") == "ALIGNED":
                     candidates.append((composed, result, detail))
                     confidence = result.get("confidence", 1.0)
-                    confidence = float(confidence) if isinstance(confidence, (int, float)) else 1.0
-                    relative_edges.append({
-                        "from_idx": reference_index,
-                        "to_idx": moving_index,
-                        "relative_matrix": suggested.tolist(),
-                        "weight": confidence if math.isfinite(confidence) else 1.0,
-                    })
+                    confidence = (
+                        float(confidence)
+                        if isinstance(confidence, (int, float))
+                        else 1.0
+                    )
+                    relative_edges.append(
+                        {
+                            "from_idx": reference_index,
+                            "to_idx": moving_index,
+                            "relative_matrix": suggested.tolist(),
+                            "weight": confidence if math.isfinite(confidence) else 1.0,
+                        }
+                    )
                 else:
                     suggestions.append((composed, result))
                     failures.append(result.get("reason", "ALIGNMENT_UNCERTAIN"))
@@ -748,22 +982,50 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
             else:
                 failures.append(result.get("reason", "ALIGNMENT_UNCERTAIN"))
         if not candidates:
-            reason = next((item for item in ("SCALE_CONFLICT", "AMBIGUOUS_ALIGNMENT", "LOW_CONFIDENCE") if item in failures),
-                          failures[-1] if failures else "LOW_OVERLAP")
+            reason = next(
+                (
+                    item
+                    for item in (
+                        "SCALE_CONFLICT",
+                        "AMBIGUOUS_ALIGNMENT",
+                        "LOW_CONFIDENCE",
+                    )
+                    if item in failures
+                ),
+                failures[-1] if failures else "LOW_OVERLAP",
+            )
             matrices.append(None)
-            unresolved_asset_ids.extend(item["asset_id"] for item in rows[moving_index:])
-            return _save_input_required(store, project_id, expected_revision, rows, matrices,
-                                        pairwise, reason, unresolved_asset_ids)
+            unresolved_asset_ids.extend(
+                item["asset_id"] for item in rows[moving_index:]
+            )
+            return _save_input_required(
+                store,
+                project_id,
+                expected_revision,
+                rows,
+                matrices,
+                pairwise,
+                reason,
+                unresolved_asset_ids,
+            )
         reference_pose, _, best_detail = max(
-            candidates, key=lambda item: item[1].get("confidence", 0.0))
-        residuals = [_pose_residual(reference_pose, candidate)
-                     for candidate, _, _ in candidates]
+            candidates, key=lambda item: item[1].get("confidence", 0.0)
+        )
+        residuals = [
+            _pose_residual(reference_pose, candidate) for candidate, _, _ in candidates
+        ]
         rotation_error = max((item[0] for item in residuals), default=0.0)
         translation_error = max((item[1] for item in residuals), default=0.0)
-        translation_tolerance = max(diagonal * .01, 1e-4)
-        cycle_status = "NOT_APPLICABLE" if len(candidates) < 2 else (
-            "CONSISTENT" if rotation_error <= 3.0 and translation_error <= translation_tolerance
-            else "CONFLICT")
+        translation_tolerance = max(diagonal * 0.01, 1e-4)
+        cycle_status = (
+            "NOT_APPLICABLE"
+            if len(candidates) < 2
+            else (
+                "CONSISTENT"
+                if rotation_error <= 3.0 and translation_error <= translation_tolerance
+                else "CONFLICT"
+            )
+        )
         cycle_evidence = {
             "status": cycle_status,
             "compared_pose_count": len(candidates),
@@ -772,15 +1034,26 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
             "rotation_tolerance_degrees": 3.0,
             "worst_translation_error_coordinate_units": translation_error,
             "translation_tolerance_coordinate_units": translation_tolerance,
-            "coordinate_unit": rows[moving_index].get("canonical_coordinate_unit") or "UNKNOWN",
+            "coordinate_unit": rows[moving_index].get("canonical_coordinate_unit")
+            or "UNKNOWN",
         }
         for _, _, detail in candidates:
             detail["cycle_consistency"] = dict(cycle_evidence)
         if cycle_status == "CONFLICT":
             matrices.append(None)
-            unresolved_asset_ids.extend(item["asset_id"] for item in rows[moving_index:])
-            return _save_input_required(store, project_id, expected_revision, rows, matrices,
-                                        pairwise, "AMBIGUOUS_ALIGNMENT", unresolved_asset_ids)
+            unresolved_asset_ids.extend(
+                item["asset_id"] for item in rows[moving_index:]
+            )
+            return _save_input_required(
+                store,
+                project_id,
+                expected_revision,
+                rows,
+                matrices,
+                pairwise,
+                "AMBIGUOUS_ALIGNMENT",
+                unresolved_asset_ids,
+            )
         matrices.append(reference_pose)
 
     pose_graph = optimize_pose_graph(matrices, relative_edges)
@@ -804,7 +1077,9 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
     }
     if pose_graph["status"] == "OPTIMIZED":
         optimized = [_rigid_matrix(matrix) for matrix in pose_graph["optimized_poses"]]
-        if len(optimized) == len(matrices) and all(matrix is not None for matrix in optimized):
+        if len(optimized) == len(matrices) and all(
+            matrix is not None for matrix in optimized
+        ):
             translation_tolerance = max(diagonal * 0.01, 1e-4)
             # Keep both absolute poses and every measured pair inside the reviewed bounds.
             within_reviewed_pose_bounds = all(
@@ -814,7 +1089,10 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
             )
             within_reviewed_edge_bounds = True
             for edge in relative_edges:
-                predicted = np.linalg.inv(optimized[edge["from_idx"]]) @ optimized[edge["to_idx"]]
+                predicted = (
+                    np.linalg.inv(optimized[edge["from_idx"]])
+                    @ optimized[edge["to_idx"]]
+                )
                 rotation_error, translation_error = _pose_residual(
                     np.asarray(edge["relative_matrix"], dtype=np.float64), predicted
                 )
@@ -827,8 +1105,14 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
             else:
                 unresolved_asset_ids = [row["asset_id"] for row in rows[1:]]
                 return _save_input_required(
-                    store, project_id, expected_revision, rows, matrices, pairwise,
-                    "AMBIGUOUS_ALIGNMENT", unresolved_asset_ids,
+                    store,
+                    project_id,
+                    expected_revision,
+                    rows,
+                    matrices,
+                    pairwise,
+                    "AMBIGUOUS_ALIGNMENT",
+                    unresolved_asset_ids,
                 )
     preview = _multiscan_preview(rows, [matrix.tolist() for matrix in matrices])
     surface = _surface_summary(rows)
@@ -837,34 +1121,64 @@ def propose_multiscan(store, project_id: str, expected_revision: int, asset_ids:
     matrix_docs = [matrix.tolist() for matrix in matrices]
     mean_confidence = float(np.mean([item["confidence"] for item in pairwise]))
     alignment_views = _alignment_view_records(rows, matrices, pairwise)
-    payload = {"sources": sources, "transforms": matrix_docs, "initial_transforms": matrix_docs,
-               "alignment_views": alignment_views, "alignment_state": "ALIGNED",
-               "needs_user_input": True,
-               "next_action": "REVIEW_ALIGNMENT_AND_CONFIRM",
-               "initial_unresolved_asset_ids": [], "pairwise": pairwise,
-               "confidence_estimate": mean_confidence,
-               "confidence_label": "Orientační odhad registrace, nikoli měření.",
-               "pose_graph_optimization": pose_graph_summary,
-               "unknown_regions": "Zakryté nebo nenaskenované plochy zůstávají neznámé.",
-               "surface_mesh": surface,
-               "candidate_created": False}
+    payload = {
+        "sources": sources,
+        "transforms": matrix_docs,
+        "initial_transforms": matrix_docs,
+        "alignment_views": alignment_views,
+        "alignment_state": "ALIGNED",
+        "needs_user_input": True,
+        "next_action": "REVIEW_ALIGNMENT_AND_CONFIRM",
+        "initial_unresolved_asset_ids": [],
+        "pairwise": pairwise,
+        "confidence_estimate": mean_confidence,
+        "confidence_label": "Orientační odhad registrace, nikoli měření.",
+        "pose_graph_optimization": pose_graph_summary,
+        "unknown_regions": "Zakryté nebo nenaskenované plochy zůstávají neznámé.",
+        "surface_mesh": surface,
+        "candidate_created": False,
+    }
     with store.transaction() as c:
         project = store.check(c, project_id, expected_revision)
-        c.execute("INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                  (workflow_id, project_id, "MULTISCAN_REGISTRATION", "REVIEW_REQUIRED", "MULTISCAN_REVIEW",
-                   json.dumps(payload, sort_keys=True, allow_nan=False), utc(), utc()))
+        c.execute(
+            "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+            (
+                workflow_id,
+                project_id,
+                "MULTISCAN_REGISTRATION",
+                "REVIEW_REQUIRED",
+                "MULTISCAN_REVIEW",
+                json.dumps(payload, sort_keys=True, allow_nan=False),
+                utc(),
+                utc(),
+            ),
+        )
         revision = store.bump(c, project_id, project["revision"])
-        store.event(c, project_id, "MULTISCAN_ALIGNMENT_PROPOSED", {"workflow_id": workflow_id,
-                    "asset_ids": asset_ids, "revision": revision})
-    return {"status": "REVIEW_REQUIRED", "project_id": project_id, "workflow_id": workflow_id,
-            "revision": revision, "sources": sources, "pairwise": pairwise,
-            "confidence_estimate": mean_confidence, "confidence_label": payload["confidence_label"],
-            "unknown_regions": payload["unknown_regions"], "surface_mesh": surface, "candidate_created": False,
-            "alignment_views": alignment_views, "alignment_state": "ALIGNED",
-            "needs_user_input": True,
-            "preview": preview,
-            "pose_graph_optimization": pose_graph_summary,
-            "next_action": payload["next_action"]}
+        store.event(
+            c,
+            project_id,
+            "MULTISCAN_ALIGNMENT_PROPOSED",
+            {"workflow_id": workflow_id, "asset_ids": asset_ids, "revision": revision},
+        )
+    return {
+        "status": "REVIEW_REQUIRED",
+        "project_id": project_id,
+        "workflow_id": workflow_id,
+        "revision": revision,
+        "sources": sources,
+        "pairwise": pairwise,
+        "confidence_estimate": mean_confidence,
+        "confidence_label": payload["confidence_label"],
+        "unknown_regions": payload["unknown_regions"],
+        "surface_mesh": surface,
+        "candidate_created": False,
+        "alignment_views": alignment_views,
+        "alignment_state": "ALIGNED",
+        "needs_user_input": True,
+        "preview": preview,
+        "pose_graph_optimization": pose_graph_summary,
+        "next_action": payload["next_action"],
+    }
 
 
 def multiscan_status(store, project_id: str, workflow_id: str) -> dict:
@@ -876,22 +1190,41 @@ def multiscan_status(store, project_id: str, workflow_id: str) -> dict:
         sources = payload.get("sources", [])
         payload["alignment_views"] = _alignment_view_records(
             [{"asset_id": source.get("asset_id")} for source in sources],
-            payload.get("transforms", []), payload.get("pairwise", []))
+            payload.get("transforms", []),
+            payload.get("pairwise", []),
+        )
     if payload.get("next_action") is None and row["status"] == "REVIEW_REQUIRED":
-        payload["next_action"] = ("ADJUST_UNRESOLVED_VIEWS" if payload.get("unresolved_asset_ids")
-                                  else "REVIEW_ALIGNMENT_AND_CONFIRM")
-    return {"project_id": project_id, "workflow_id": workflow_id, "status": row["status"],
-            "revision": revision,
-            **payload}
+        payload["next_action"] = (
+            "ADJUST_UNRESOLVED_VIEWS"
+            if payload.get("unresolved_asset_ids")
+            else "REVIEW_ALIGNMENT_AND_CONFIRM"
+        )
+    return {
+        "project_id": project_id,
+        "workflow_id": workflow_id,
+        "status": row["status"],
+        "revision": revision,
+        **payload,
+    }
 
 
-def _rotation_matrix(rotation_deg: list[float], translation_delta: list[float]) -> np.ndarray:
-    if (not isinstance(rotation_deg, (list, tuple)) or len(rotation_deg) != 3
-            or not isinstance(translation_delta, (list, tuple)) or len(translation_delta) != 3
-            or any(type(value) not in (int, float) or not np.isfinite(value)
-                   for value in (*rotation_deg, *translation_delta))):
+def _rotation_matrix(
+    rotation_deg: list[float], translation_delta: list[float]
+) -> np.ndarray:
+    if (
+        not isinstance(rotation_deg, (list, tuple))
+        or len(rotation_deg) != 3
+        or not isinstance(translation_delta, (list, tuple))
+        or len(translation_delta) != 3
+        or any(
+            type(value) not in (int, float) or not np.isfinite(value)
+            for value in (*rotation_deg, *translation_delta)
+        )
+    ):
         raise ValueError("MULTISCAN_ADJUSTMENT_INVALID")
-    if any(abs(value) > 360 for value in rotation_deg) or any(abs(value) > 100_000 for value in translation_delta):
+    if any(abs(value) > 360 for value in rotation_deg) or any(
+        abs(value) > 100_000 for value in translation_delta
+    ):
         raise ValueError("MULTISCAN_ADJUSTMENT_LIMIT")
     rx, ry, rz = np.deg2rad(rotation_deg)
     cx, sx = np.cos(rx), np.sin(rx)
@@ -906,17 +1239,32 @@ def _rotation_matrix(rotation_deg: list[float], translation_delta: list[float]) 
     return delta
 
 
-def multiscan_adjust(store, project_id: str, workflow_id: str, expected_revision: int,
-                     asset_id: str, rotation_delta_deg: list[float] | None = None,
-                     translation_delta: list[float] | None = None, *, reset_to_proposal: bool = False) -> dict:
+def multiscan_adjust(
+    store,
+    project_id: str,
+    workflow_id: str,
+    expected_revision: int,
+    asset_id: str,
+    rotation_delta_deg: list[float] | None = None,
+    translation_delta: list[float] | None = None,
+    *,
+    reset_to_proposal: bool = False,
+) -> dict:
     """Apply a user-specified rigid correction to one source in a pending alignment."""
     if type(reset_to_proposal) is not bool:
         raise ValueError("MULTISCAN_ADJUSTMENT_INVALID")
-    delta_rotation = None if reset_to_proposal else _rotation_matrix(rotation_delta_deg, translation_delta)
+    delta_rotation = (
+        None
+        if reset_to_proposal
+        else _rotation_matrix(rotation_delta_deg, translation_delta)
+    )
     with store.connect() as c:
         store.check(c, project_id, expected_revision)
         workflow = store.row(c, "workflows", workflow_id, project_id)
-        if workflow["type"] != "MULTISCAN_REGISTRATION" or workflow["status"] != "REVIEW_REQUIRED":
+        if (
+            workflow["type"] != "MULTISCAN_REGISTRATION"
+            or workflow["status"] != "REVIEW_REQUIRED"
+        ):
             raise Conflict("MULTISCAN_WORKFLOW_NOT_REVIEWABLE")
         payload = json.loads(workflow["payload"])
     sources = payload.get("sources", [])
@@ -931,7 +1279,9 @@ def multiscan_adjust(store, project_id: str, workflow_id: str, expected_revision
     transform_docs = payload.get("transforms", [])
     if len(transform_docs) > len(rows):
         raise Corrupt("MULTISCAN_TRANSFORM_SOURCE_MISMATCH")
-    transforms = [_rigid_matrix(item) if item is not None else None for item in transform_docs]
+    transforms = [
+        _rigid_matrix(item) if item is not None else None for item in transform_docs
+    ]
     transforms.extend([None] * (len(rows) - len(transforms)))
     index = source_ids.index(asset_id)
     current = transforms[index]
@@ -939,7 +1289,9 @@ def multiscan_adjust(store, project_id: str, workflow_id: str, expected_revision
         initial_docs = payload.get("initial_transforms", payload.get("transforms", []))
         if len(initial_docs) > len(rows):
             raise Corrupt("MULTISCAN_INITIAL_TRANSFORM_SOURCE_MISMATCH")
-        initial = [_rigid_matrix(item) if item is not None else None for item in initial_docs]
+        initial = [
+            _rigid_matrix(item) if item is not None else None for item in initial_docs
+        ]
         initial.extend([None] * (len(rows) - len(initial)))
         transforms[index] = initial[index]
         unresolved = list(payload.get("initial_unresolved_asset_ids", []))
@@ -950,27 +1302,51 @@ def multiscan_adjust(store, project_id: str, workflow_id: str, expected_revision
         else:
             pivot_target = current[:3, :3] @ pivot_source + current[:3, 3]
         delta_rotation[:3, 3] += pivot_target - delta_rotation[:3, :3] @ pivot_target
-        transforms[index] = delta_rotation if current is None else delta_rotation @ current
-        unresolved = [item for item in payload.get("unresolved_asset_ids", []) if item != asset_id]
-    payload.update({
-        "transforms": [item.tolist() if item is not None else None for item in transforms],
-        "alignment_views": _alignment_view_records(rows, transforms, payload.get("pairwise", [])),
-        "unresolved_asset_ids": unresolved,
-        "alignment_state": "NEEDS_USER_INPUT" if unresolved else "USER_ADJUSTED",
-        "needs_user_input": bool(unresolved),
-        "next_action": "ADJUST_UNRESOLVED_VIEWS" if unresolved else "REVIEW_ALIGNMENT_AND_CONFIRM",
-        "next_question": (payload.get("initial_next_question") if reset_to_proposal else
-                          payload.get("next_question") if unresolved else None),
-        "confidence_label": ("Obnovena navržená poloha; ověřte ji v náhledu."
-                             if reset_to_proposal else
-                             "Uživatelsky upravené zarovnání; automatická jistota zůstává nejistá."),
-    })
+        transforms[index] = (
+            delta_rotation if current is None else delta_rotation @ current
+        )
+        unresolved = [
+            item for item in payload.get("unresolved_asset_ids", []) if item != asset_id
+        ]
+    payload.update(
+        {
+            "transforms": [
+                item.tolist() if item is not None else None for item in transforms
+            ],
+            "alignment_views": _alignment_view_records(
+                rows, transforms, payload.get("pairwise", [])
+            ),
+            "unresolved_asset_ids": unresolved,
+            "alignment_state": "NEEDS_USER_INPUT" if unresolved else "USER_ADJUSTED",
+            "needs_user_input": bool(unresolved),
+            "next_action": "ADJUST_UNRESOLVED_VIEWS"
+            if unresolved
+            else "REVIEW_ALIGNMENT_AND_CONFIRM",
+            "next_question": (
+                payload.get("initial_next_question")
+                if reset_to_proposal
+                else payload.get("next_question")
+                if unresolved
+                else None
+            ),
+            "confidence_label": (
+                "Obnovena navržená poloha; ověřte ji v náhledu."
+                if reset_to_proposal
+                else "Uživatelsky upravené zarovnání; automatická jistota zůstává nejistá."
+            ),
+        }
+    )
     if not reset_to_proposal and transforms[index] is not None:
         payload["alignment_views"][index]["status"] = "USER_ADJUSTED"
     history = payload.setdefault("adjustment_history", [])
-    history.append({"asset_id": asset_id, "reset_to_proposal": reset_to_proposal,
-                    "rotation_delta_deg": list(rotation_delta_deg or []),
-                    "translation_delta": list(translation_delta or [])})
+    history.append(
+        {
+            "asset_id": asset_id,
+            "reset_to_proposal": reset_to_proposal,
+            "rotation_delta_deg": list(rotation_delta_deg or []),
+            "translation_delta": list(translation_delta or []),
+        }
+    )
     payload["adjustment_history"] = history[-32:]
     preview = _multiscan_preview(rows, payload["transforms"])
     with store.transaction() as c:
@@ -978,24 +1354,44 @@ def multiscan_adjust(store, project_id: str, workflow_id: str, expected_revision
         current_workflow = store.row(c, "workflows", workflow_id, project_id)
         if current_workflow["status"] != "REVIEW_REQUIRED":
             raise Conflict("MULTISCAN_WORKFLOW_NOT_REVIEWABLE")
-        c.execute("UPDATE workflows SET payload=?,updated_at=? WHERE id=?",
-                  (json.dumps(payload, sort_keys=True, allow_nan=False), utc(), workflow_id))
+        c.execute(
+            "UPDATE workflows SET payload=?,updated_at=? WHERE id=?",
+            (json.dumps(payload, sort_keys=True, allow_nan=False), utc(), workflow_id),
+        )
         revision = store.bump(c, project_id, project["revision"])
-        store.event(c, project_id, "MULTISCAN_ALIGNMENT_ADJUSTED", {
-            "workflow_id": workflow_id, "asset_id": asset_id,
-            "needs_user_input": bool(unresolved), "reset_to_proposal": reset_to_proposal,
-            "revision": revision,
-        })
-    return {"status": "REVIEW_REQUIRED", "project_id": project_id, "workflow_id": workflow_id,
-            "revision": revision, "alignment_state": payload["alignment_state"],
-            "needs_user_input": bool(unresolved), "unresolved_asset_ids": unresolved,
-            "next_action": payload["next_action"],
-            "next_question": payload["next_question"], "confidence_estimate": payload.get("confidence_estimate"),
-            "confidence_label": payload["confidence_label"], "candidate_created": False,
-            "source_asset_ids": source_ids, "preview": preview}
+        store.event(
+            c,
+            project_id,
+            "MULTISCAN_ALIGNMENT_ADJUSTED",
+            {
+                "workflow_id": workflow_id,
+                "asset_id": asset_id,
+                "needs_user_input": bool(unresolved),
+                "reset_to_proposal": reset_to_proposal,
+                "revision": revision,
+            },
+        )
+    return {
+        "status": "REVIEW_REQUIRED",
+        "project_id": project_id,
+        "workflow_id": workflow_id,
+        "revision": revision,
+        "alignment_state": payload["alignment_state"],
+        "needs_user_input": bool(unresolved),
+        "unresolved_asset_ids": unresolved,
+        "next_action": payload["next_action"],
+        "next_question": payload["next_question"],
+        "confidence_estimate": payload.get("confidence_estimate"),
+        "confidence_label": payload["confidence_label"],
+        "candidate_created": False,
+        "source_asset_ids": source_ids,
+        "preview": preview,
+    }
 
 
-def multiscan_preview(store, project_id: str, workflow_id: str, *, mode: str = "current") -> dict:
+def multiscan_preview(
+    store, project_id: str, workflow_id: str, *, mode: str = "current"
+) -> dict:
     if mode not in {"current", "initial"}:
         raise ValueError("MULTISCAN_PREVIEW_MODE_INVALID")
     with store.connect() as c:
@@ -1011,9 +1407,18 @@ def multiscan_preview(store, project_id: str, workflow_id: str, *, mode: str = "
         return {**blocked, "workflow_id": workflow_id, "revision": revision}
     if any(row["sha256"] != source.get("sha256") for row, source in zip(rows, sources)):
         raise Corrupt("MULTISCAN_SOURCE_CHANGED")
-    transforms = payload.get("initial_transforms", payload.get("transforms", [])) if mode == "initial" else payload.get("transforms", [])
-    return {"status": row["status"], "workflow_id": workflow_id, "revision": revision,
-            "mode": mode, "preview": _multiscan_preview(rows, transforms)}
+    transforms = (
+        payload.get("initial_transforms", payload.get("transforms", []))
+        if mode == "initial"
+        else payload.get("transforms", [])
+    )
+    return {
+        "status": row["status"],
+        "workflow_id": workflow_id,
+        "revision": revision,
+        "mode": mode,
+        "preview": _multiscan_preview(rows, transforms),
+    }
 
 
 def _balanced_multiscan_points(
@@ -1035,7 +1440,11 @@ def _balanced_multiscan_points(
         if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
             raise Corrupt("MULTISCAN_TRANSFORM_INVALID")
         source_points = np.asarray(row["points"], dtype=np.float64)
-        if source_points.ndim != 2 or source_points.shape[1] != 3 or not np.isfinite(source_points).all():
+        if (
+            source_points.ndim != 2
+            or source_points.shape[1] != 3
+            or not np.isfinite(source_points).all()
+        ):
             raise Corrupt("MULTISCAN_POINTS_INVALID")
         clouds.append(source_points @ matrix[:3, :3].T + matrix[:3, 3])
 
@@ -1075,23 +1484,33 @@ def _balanced_multiscan_points(
             continue
 
         diagonal = float(np.linalg.norm(np.ptp(cloud, axis=0)))
-        voxel_size = max(2.0 * diagonal / math.sqrt(max(quota, 1)),
-                         diagonal * 1e-9, np.finfo(np.float64).eps)
-        minimum_voxel = max(diagonal * 1e-9,
-                            float(np.max(np.abs(cloud))) * np.finfo(np.float64).eps * 4,
-                            np.finfo(np.float64).eps)
+        voxel_size = max(
+            2.0 * diagonal / math.sqrt(max(quota, 1)),
+            diagonal * 1e-9,
+            np.finfo(np.float64).eps,
+        )
+        minimum_voxel = max(
+            diagonal * 1e-9,
+            float(np.max(np.abs(cloud))) * np.finfo(np.float64).eps * 4,
+            np.finfo(np.float64).eps,
+        )
 
         def voxel_average(size):
             if prefer_gpu and len(cloud) >= 100_000:
                 try:
                     import torch
+
                     if cuda_is_usable(torch):
                         from .gpu_pointcloud import GPUPointCloud
+
                         origin = (cloud.min(axis=0) + cloud.max(axis=0)) * 0.5
                         gpu_cloud = GPUPointCloud(
-                            (cloud - origin).astype(np.float32), device=torch.device("cuda")
+                            (cloud - origin).astype(np.float32),
+                            device=torch.device("cuda"),
                         ).voxel_downsample(size)
-                        return gpu_cloud.cpu_points().astype(np.float64) + origin, "cuda"
+                        return gpu_cloud.cpu_points().astype(
+                            np.float64
+                        ) + origin, "cuda"
                 except Exception:
                     # Device, driver, or allocation failure uses the deterministic CPU path.
                     pass
@@ -1121,8 +1540,10 @@ def _balanced_multiscan_points(
     if result.ndim != 2 or result.shape[1] != 3 or not np.isfinite(result).all():
         raise Corrupt("MULTISCAN_SAMPLED_POINTS_INVALID")
     used_backends = set(backends) - {"none"}
-    backend = next(iter(used_backends)) if len(used_backends) == 1 else (
-        "mixed" if used_backends else "none"
+    backend = (
+        next(iter(used_backends))
+        if len(used_backends) == 1
+        else ("mixed" if used_backends else "none")
     )
     return result, {
         "algorithm": "PER_SCAN_BALANCED_VOXEL_SAMPLE",
@@ -1133,8 +1554,9 @@ def _balanced_multiscan_points(
     }
 
 
-def confirm_multiscan(store, project_id: str, workflow_id: str, expected_revision: int,
-                      confirmed: bool) -> dict:
+def confirm_multiscan(
+    store, project_id: str, workflow_id: str, expected_revision: int, confirmed: bool
+) -> dict:
     if type(confirmed) is not bool:
         raise ValueError("MULTISCAN_CONFIRMATION_INVALID")
     if not confirmed:
@@ -1144,42 +1566,77 @@ def confirm_multiscan(store, project_id: str, workflow_id: str, expected_revisio
             if workflow["type"] != "MULTISCAN_REGISTRATION":
                 raise Conflict("MULTISCAN_WORKFLOW_NOT_REVIEWABLE")
             if workflow["status"] == "CANCELLED":
-                return {"status": "CANCELLED", "project_id": project_id,
-                        "workflow_id": workflow_id, "revision": project["revision"],
-                        "candidate_created": False}
+                return {
+                    "status": "CANCELLED",
+                    "project_id": project_id,
+                    "workflow_id": workflow_id,
+                    "revision": project["revision"],
+                    "candidate_created": False,
+                }
             if workflow["status"] != "REVIEW_REQUIRED":
                 raise Conflict("MULTISCAN_WORKFLOW_NOT_REVIEWABLE")
             payload = json.loads(workflow["payload"])
-            payload.update({"status": "CANCELLED", "candidate_created": False,
-                            "cancelled": True})
-            c.execute("UPDATE workflows SET status='CANCELLED',current_step='CANCELLED',payload=?,updated_at=? WHERE id=? AND project_id=?",
-                      (json.dumps(payload, sort_keys=True, allow_nan=False), utc(), workflow_id, project_id))
+            payload.update(
+                {"status": "CANCELLED", "candidate_created": False, "cancelled": True}
+            )
+            c.execute(
+                "UPDATE workflows SET status='CANCELLED',current_step='CANCELLED',payload=?,updated_at=? WHERE id=? AND project_id=?",
+                (
+                    json.dumps(payload, sort_keys=True, allow_nan=False),
+                    utc(),
+                    workflow_id,
+                    project_id,
+                ),
+            )
             revision = store.bump(c, project_id, project["revision"])
-            store.event(c, project_id, "MULTISCAN_CANCELLED", {
-                "workflow_id": workflow_id, "source_asset_ids": payload.get("source_asset_ids", []),
-                "revision": revision,
-            })
-        return {"status": "CANCELLED", "project_id": project_id, "workflow_id": workflow_id,
-                "revision": revision, "candidate_created": False}
+            store.event(
+                c,
+                project_id,
+                "MULTISCAN_CANCELLED",
+                {
+                    "workflow_id": workflow_id,
+                    "source_asset_ids": payload.get("source_asset_ids", []),
+                    "revision": revision,
+                },
+            )
+        return {
+            "status": "CANCELLED",
+            "project_id": project_id,
+            "workflow_id": workflow_id,
+            "revision": revision,
+            "candidate_created": False,
+        }
     with store.connect() as c:
         store.check(c, project_id, expected_revision)
         workflow = store.row(c, "workflows", workflow_id, project_id)
-        if workflow["type"] != "MULTISCAN_REGISTRATION" or workflow["status"] != "REVIEW_REQUIRED":
+        if (
+            workflow["type"] != "MULTISCAN_REGISTRATION"
+            or workflow["status"] != "REVIEW_REQUIRED"
+        ):
             raise Conflict("MULTISCAN_WORKFLOW_NOT_REVIEWABLE")
         payload = json.loads(workflow["payload"])
         transforms = payload.get("transforms", [])
-        if payload.get("unresolved_asset_ids") or len(transforms) != len(payload.get("sources", [])) or any(
-            matrix is None or _rigid_matrix(matrix) is None for matrix in transforms
+        if (
+            payload.get("unresolved_asset_ids")
+            or len(transforms) != len(payload.get("sources", []))
+            or any(
+                matrix is None or _rigid_matrix(matrix) is None for matrix in transforms
+            )
         ):
             raise Conflict("MULTISCAN_NEEDS_USER_INPUT")
     asset_ids = [source["asset_id"] for source in payload["sources"]]
     rows, blocked = _assets(store, project_id, asset_ids)
     if blocked:
         return {**blocked, "workflow_id": workflow_id}
-    if any(row["sha256"] != source["sha256"] for row, source in zip(rows, payload["sources"])):
+    if any(
+        row["sha256"] != source["sha256"]
+        for row, source in zip(rows, payload["sources"])
+    ):
         raise Corrupt("MULTISCAN_SOURCE_CHANGED")
-    if any(not _source_record_matches(row, source)
-           for row, source in zip(rows, payload["sources"])):
+    if any(
+        not _source_record_matches(row, source)
+        for row, source in zip(rows, payload["sources"])
+    ):
         raise Conflict("MULTISCAN_CALIBRATION_CHANGED")
     asset_id = ident("asset")
     relative = f"raw/{asset_id}.ply"
@@ -1203,10 +1660,14 @@ def confirm_multiscan(store, project_id: str, workflow_id: str, expected_revisio
                 mesh_fallback_reason = exc.reason
                 staged.unlink(missing_ok=True)
         if mesh_representation is None:
-            points, point_sampling = _balanced_multiscan_points(rows, payload["transforms"])
+            points, point_sampling = _balanced_multiscan_points(
+                rows, payload["transforms"]
+            )
             point_sampling["source_asset_ids"] = asset_ids
             coord_mag = float(np.max(np.abs(points))) if points.size else 0.0
-            use_double = any(row["points"].dtype == np.float64 for row in rows) or (coord_mag >= 1e4)
+            use_double = any(row["points"].dtype == np.float64 for row in rows) or (
+                coord_mag >= 1e4
+            )
             write_binary_ply(
                 staged,
                 np.asarray(points, dtype=np.float64 if use_double else np.float32),
@@ -1224,39 +1685,92 @@ def confirm_multiscan(store, project_id: str, workflow_id: str, expected_revisio
     try:
         with store.transaction() as c:
             project = store.check(c, project_id, expected_revision)
-            c.execute("INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
-                      (asset_id, project_id, "ply", relative, digest, "Sloučený náhled skenů.ply", utc()))
+            c.execute(
+                "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
+                (
+                    asset_id,
+                    project_id,
+                    "ply",
+                    relative,
+                    digest,
+                    "Sloučený náhled skenů.ply",
+                    utc(),
+                ),
+            )
             scale = 1.0 if all(row["scale"] is not None for row in rows) else None
             if scale is not None:
-                c.execute("INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
-                          (asset_id, project_id, scale, "MULTISCAN_SHARED_CONFIRMED_SCALE", utc()))
-            payload.update({"status": "CONFIRMED", "derived_asset_id": asset_id, "derived_sha256": digest,
-                            "merged_point_count": merged_point_count, "candidate_created": False,
-                            "source_unchanged": True, "surface_mesh": surface,
-                            "mesh_representation": mesh_representation,
-                            "mesh_fallback_reason": mesh_fallback_reason,
-                            "merged_face_count": counts["face_count"],
-                            "point_sampling": point_sampling})
-            c.execute("UPDATE workflows SET status='CONFIRMED',current_step='MERGED_SCAN_READY',payload=?,updated_at=? WHERE id=?",
-                      (json.dumps(payload, sort_keys=True, allow_nan=False), utc(), workflow_id))
+                c.execute(
+                    "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
+                    (
+                        asset_id,
+                        project_id,
+                        scale,
+                        "MULTISCAN_SHARED_CONFIRMED_SCALE",
+                        utc(),
+                    ),
+                )
+            payload.update(
+                {
+                    "status": "CONFIRMED",
+                    "derived_asset_id": asset_id,
+                    "derived_sha256": digest,
+                    "merged_point_count": merged_point_count,
+                    "candidate_created": False,
+                    "source_unchanged": True,
+                    "surface_mesh": surface,
+                    "mesh_representation": mesh_representation,
+                    "mesh_fallback_reason": mesh_fallback_reason,
+                    "merged_face_count": counts["face_count"],
+                    "point_sampling": point_sampling,
+                }
+            )
+            c.execute(
+                "UPDATE workflows SET status='CONFIRMED',current_step='MERGED_SCAN_READY',payload=?,updated_at=? WHERE id=?",
+                (
+                    json.dumps(payload, sort_keys=True, allow_nan=False),
+                    utc(),
+                    workflow_id,
+                ),
+            )
             revision = store.bump(c, project_id, project["revision"])
-            store.event(c, project_id, "MULTISCAN_POINT_CLOUD_CREATED", {"workflow_id": workflow_id,
-                        "asset_id": asset_id, "source_asset_ids": asset_ids, "revision": revision})
+            store.event(
+                c,
+                project_id,
+                "MULTISCAN_POINT_CLOUD_CREATED",
+                {
+                    "workflow_id": workflow_id,
+                    "asset_id": asset_id,
+                    "source_asset_ids": asset_ids,
+                    "revision": revision,
+                },
+            )
     except BaseException:
         store.path(project_id, relative).unlink(missing_ok=True)
         raise
-    return {"status": "CONFIRMED", "project_id": project_id, "workflow_id": workflow_id,
-            "derived_asset_id": asset_id, "derived_sha256": digest,
-            "merged_point_count": merged_point_count,
-            "mesh_representation": mesh_representation,
-            "mesh_fallback_reason": mesh_fallback_reason,
-            "merged_face_count": counts["face_count"],
-            "asset": {"asset_id": asset_id, "original_name": "Sloučený náhled skenů.ply",
-                      "sha256": digest, "kind": "ply", "source_kind": "SCAN",
-                      "calibrated": scale is not None},
-            "source_asset_ids": asset_ids, "candidate_created": False, "revision": revision,
-            "source_unchanged": True,
-            "unknown_regions": payload["unknown_regions"],
-            "surface_mesh": surface,
-            "point_sampling": point_sampling,
-            "next_action": "Use this new point cloud in the existing reconstruction flow; confirm scale if it is not calibrated."}
+    return {
+        "status": "CONFIRMED",
+        "project_id": project_id,
+        "workflow_id": workflow_id,
+        "derived_asset_id": asset_id,
+        "derived_sha256": digest,
+        "merged_point_count": merged_point_count,
+        "mesh_representation": mesh_representation,
+        "mesh_fallback_reason": mesh_fallback_reason,
+        "merged_face_count": counts["face_count"],
+        "asset": {
+            "asset_id": asset_id,
+            "original_name": "Sloučený náhled skenů.ply",
+            "sha256": digest,
+            "kind": "ply",
+            "source_kind": "SCAN",
+            "calibrated": scale is not None,
+        },
+        "source_asset_ids": asset_ids,
+        "candidate_created": False,
+        "revision": revision,
+        "source_unchanged": True,
+        "unknown_regions": payload["unknown_regions"],
+        "surface_mesh": surface,
+        "point_sampling": point_sampling,
+        "next_action": "Use this new point cloud in the existing reconstruction flow; confirm scale if it is not calibrated.",
+    }

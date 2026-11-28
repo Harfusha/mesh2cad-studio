@@ -11,6 +11,7 @@ predicts the best-fitting mechanical CAD family with ranked confidence scores:
 - ORGANIC_SPLINE_PROFILE: High continuous curvature variance, non-analytic freeform
 - GENERAL_ARBITRARY: Fallback for complex unclassified geometry
 """
+
 from __future__ import annotations
 import math
 from typing import Any
@@ -124,10 +125,22 @@ def classify_scan_geometry(
     raw_ma = pts.max(axis=0)
     raw_mid = (raw_mi + raw_ma) * 0.5
     for a1, a2 in ((0, 1), (0, 2), (1, 2)):
-        q00 = float(np.sum((pts[:, a1] <= raw_mid[a1]) & (pts[:, a2] <= raw_mid[a2])) / float(n_pts))
-        q01 = float(np.sum((pts[:, a1] <= raw_mid[a1]) & (pts[:, a2] > raw_mid[a2])) / float(n_pts))
-        q10 = float(np.sum((pts[:, a1] > raw_mid[a1]) & (pts[:, a2] <= raw_mid[a2])) / float(n_pts))
-        q11 = float(np.sum((pts[:, a1] > raw_mid[a1]) & (pts[:, a2] > raw_mid[a2])) / float(n_pts))
+        q00 = float(
+            np.sum((pts[:, a1] <= raw_mid[a1]) & (pts[:, a2] <= raw_mid[a2]))
+            / float(n_pts)
+        )
+        q01 = float(
+            np.sum((pts[:, a1] <= raw_mid[a1]) & (pts[:, a2] > raw_mid[a2]))
+            / float(n_pts)
+        )
+        q10 = float(
+            np.sum((pts[:, a1] > raw_mid[a1]) & (pts[:, a2] <= raw_mid[a2]))
+            / float(n_pts)
+        )
+        q11 = float(
+            np.sum((pts[:, a1] > raw_mid[a1]) & (pts[:, a2] > raw_mid[a2]))
+            / float(n_pts)
+        )
         min_q = min(q00, q01, q10, q11)
         max_q = max(q00, q01, q10, q11)
         # In an L-bracket, one quadrant is empty (< 0.03), while others contain the arms
@@ -140,7 +153,9 @@ def classify_scan_geometry(
     # A. STEPPED_ROTARY_SHAFT
     shaft_score = 0.0
     if l_bracket_score <= 0.50 and aspect_xz > 2.2 and rot_score_long > 0.45:
-        shaft_score = min(0.96, 0.50 + 0.30 * rot_score_long + 0.10 * min(3, step_transitions))
+        shaft_score = min(
+            0.96, 0.50 + 0.30 * rot_score_long + 0.10 * min(3, step_transitions)
+        )
         hypotheses.append(
             ClassificationHypothesis(
                 "STEPPED_ROTARY_SHAFT",
@@ -152,7 +167,9 @@ def classify_scan_geometry(
     # B. CIRCULAR_FLANGE_BOLT_CIRCLE
     flange_score = 0.0
     if aspect_xy < 1.35 and aspect_xz > 2.0 and rot_score_short > 0.50:
-        flange_score = min(0.97, 0.55 + 0.35 * rot_score_short + (0.10 if void_short > 0.15 else 0.0))
+        flange_score = min(
+            0.97, 0.55 + 0.35 * rot_score_short + (0.10 if void_short > 0.15 else 0.0)
+        )
         hypotheses.append(
             ClassificationHypothesis(
                 "CIRCULAR_FLANGE_BOLT_CIRCLE",
@@ -163,10 +180,16 @@ def classify_scan_geometry(
 
     # C. COAXIAL_THROUGH_BORE_SLEEVE
     sleeve_score = 0.0
-    if 1.0 <= aspect_xz <= 4.0 and aspect_xy < 1.4 and (rot_score_long > 0.50 or rot_score_short > 0.50):
+    if (
+        1.0 <= aspect_xz <= 4.0
+        and aspect_xy < 1.4
+        and (rot_score_long > 0.50 or rot_score_short > 0.50)
+    ):
         best_rot = max(rot_score_long, rot_score_short)
         best_void = void_long if rot_score_long >= rot_score_short else void_short
-        sleeve_score = min(0.94, 0.45 + 0.35 * best_rot + 0.20 * min(1.0, best_void * 2.0))
+        sleeve_score = min(
+            0.94, 0.45 + 0.35 * best_rot + 0.20 * min(1.0, best_void * 2.0)
+        )
         hypotheses.append(
             ClassificationHypothesis(
                 "COAXIAL_THROUGH_BORE_SLEEVE",

@@ -1,4 +1,5 @@
 """Small, non-secret identity record for the loaded Scan2CAD MCP module."""
+
 from __future__ import annotations
 
 import hashlib
@@ -6,7 +7,9 @@ import os
 from pathlib import Path
 
 
-def runtime_identity(module_source: Path, *, build_id: str | None = None) -> dict[str, str | None]:
+def runtime_identity(
+    module_source: Path, *, build_id: str | None = None
+) -> dict[str, str | None]:
     """Return comparable build/source identity without exposing local paths or tokens."""
     if build_id is None:
         build_id = os.environ.get("SCAN2CAD_BUILD_ID")

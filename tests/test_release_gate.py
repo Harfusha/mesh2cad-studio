@@ -35,16 +35,19 @@ def test_gpu_and_server_tool_presence_does_not_claim_runtime_online(tmp_path, mo
         def __exit__(self, *_args):
             return False
 
+        def read(self, *_args):
+            return b'{"version":"0.5.0"}'
+
     monkeypatch.setattr(release_gate.shutil, "which", lambda command: f"C:/tools/{command}")
     monkeypatch.setattr(release_gate.importlib.util, "find_spec", lambda module: object())
     monkeypatch.setattr(release_gate.platform, "system", lambda: "Windows")
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: OllamaVersionResponse())
+    monkeypatch.setattr(release_gate, "safe_local_urlopen", lambda *args, **kwargs: OllamaVersionResponse())
 
     report = release_gate.evaluate(tmp_path)
 
     gate = report["gates"]["GATE_5_AI_OPENCODE"]
     assert gate["status"] == "BLOCKED"
-    assert "inference" in gate["reason"].lower()
+    assert "loaded model" in gate["reason"].lower()
     assert report["runtime_probe"]["status"] == "UNVERIFIED"
 
 
@@ -89,7 +92,7 @@ def test_runtime_gate_requires_inference_from_an_already_loaded_model(tmp_path, 
     monkeypatch.setattr(release_gate.shutil, "which", lambda command: f"C:/tools/{command}")
     monkeypatch.setattr(release_gate.importlib.util, "find_spec", lambda module: object())
     monkeypatch.setattr(release_gate.platform, "system", lambda: "Windows")
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(release_gate, "safe_local_urlopen", urlopen)
     monkeypatch.setattr(
         VramBudget,
         "query_hardware",
@@ -150,7 +153,7 @@ def test_runtime_gate_supports_loaded_llama_server_model(tmp_path, monkeypatch):
     monkeypatch.setattr(release_gate.shutil, "which", lambda command: f"C:/tools/{command}")
     monkeypatch.setattr(release_gate.importlib.util, "find_spec", lambda module: object())
     monkeypatch.setattr(release_gate.platform, "system", lambda: "Windows")
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(release_gate, "safe_local_urlopen", urlopen)
     monkeypatch.setattr(
         VramBudget,
         "query_hardware",
@@ -236,7 +239,7 @@ def test_runtime_probe_does_not_load_installed_but_inactive_model(tmp_path, monk
     monkeypatch.setattr(release_gate.shutil, "which", lambda command: f"C:/tools/{command}")
     monkeypatch.setattr(release_gate.importlib.util, "find_spec", lambda module: object())
     monkeypatch.setattr(release_gate.platform, "system", lambda: "Windows")
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(release_gate, "safe_local_urlopen", urlopen)
     monkeypatch.setattr(
         VramBudget,
         "query_hardware",

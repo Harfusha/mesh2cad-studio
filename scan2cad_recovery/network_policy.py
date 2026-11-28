@@ -6,6 +6,7 @@ telemetry, remote code, and hidden downloads are blocked. Self-hosted LAN
 endpoints (e.g. Meta Quest 3 on local Wi-Fi) require explicit opt-in via
 `allow_lan=True` and are validated after DNS resolution and across HTTP redirects.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -99,16 +100,12 @@ def assert_local_url(url: str, *, allow_lan: bool = False) -> urllib.parse.Parse
     """Validate that `url` points strictly to loopback (or approved private LAN)."""
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https"):
-        raise NetworkPolicyViolation(
-            f"UNSUPPORTED_URL_SCHEME: {parsed.scheme!r}"
-        )
+        raise NetworkPolicyViolation(f"UNSUPPORTED_URL_SCHEME: {parsed.scheme!r}")
     hostname = parsed.hostname
     if not hostname:
         raise NetworkPolicyViolation(f"MISSING_URL_HOSTNAME: {url!r}")
     if _host_is_prohibited_cloud(hostname):
-        raise NetworkPolicyViolation(
-            f"PROHIBITED_CLOUD_HOST: {hostname!r}"
-        )
+        raise NetworkPolicyViolation(f"PROHIBITED_CLOUD_HOST: {hostname!r}")
 
     # Fast check if literal IP
     try:
@@ -184,11 +181,7 @@ def safe_local_urlopen(
     allow_lan: bool = False,
 ) -> LocalResponse:
     """Open an HTTP URL strictly within local policy with bounded read."""
-    url = (
-        request_or_url
-        if isinstance(request_or_url, str)
-        else request_or_url.full_url
-    )
+    url = request_or_url if isinstance(request_or_url, str) else request_or_url.full_url
     assert_local_url(url, allow_lan=allow_lan)
     opener = urllib.request.build_opener(
         _LocalPolicyRedirectHandler(allow_lan=allow_lan)
@@ -211,12 +204,22 @@ def strict_egress_guard(*, allow_lan: bool = False) -> Iterator[None]:
     """Context manager blocking non-local socket TCP connections at runtime."""
     orig_create_conn = socket.create_connection
 
-    def guarded_create_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None, *args, **kwargs):
+    def guarded_create_connection(
+        address,
+        timeout=socket._GLOBAL_DEFAULT_TIMEOUT,
+        source_address=None,
+        *args,
+        **kwargs,
+    ):
         host, port = address[0], address[1]
         if _host_is_prohibited_cloud(str(host)):
             raise NetworkPolicyViolation(f"EGRESS_BLOCKED_CLOUD_HOST: {host!r}")
-        _validate_resolved_ips(str(host), int(port) if port else None, allow_lan=allow_lan)
-        return orig_create_conn(address, timeout=timeout, source_address=source_address, *args, **kwargs)
+        _validate_resolved_ips(
+            str(host), int(port) if port else None, allow_lan=allow_lan
+        )
+        return orig_create_conn(
+            address, timeout=timeout, source_address=source_address, *args, **kwargs
+        )
 
     socket.create_connection = guarded_create_connection  # type: ignore[assignment]
     try:

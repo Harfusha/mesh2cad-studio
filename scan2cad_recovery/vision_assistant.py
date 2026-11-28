@@ -1,4 +1,5 @@
 """Local Vision-LLM Design Intent Assistant and Nominal Engineering Snapping."""
+
 from __future__ import annotations
 import math
 from typing import Dict, List, Optional, Any, Tuple
@@ -7,10 +8,54 @@ import numpy as np
 
 # Standard ISO metric nominal dimension steps (in mm)
 STANDARD_METRIC_SIZES = [
-    1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0,
-    11.0, 12.0, 14.0, 15.0, 16.0, 18.0, 20.0, 22.0, 24.0, 25.0, 28.0, 30.0,
-    32.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0, 90.0, 100.0,
-    110.0, 120.0, 125.0, 130.0, 140.0, 150.0, 160.0, 180.0, 200.0
+    1.0,
+    1.5,
+    2.0,
+    2.5,
+    3.0,
+    3.5,
+    4.0,
+    4.5,
+    5.0,
+    6.0,
+    7.0,
+    8.0,
+    9.0,
+    10.0,
+    11.0,
+    12.0,
+    14.0,
+    15.0,
+    16.0,
+    18.0,
+    20.0,
+    22.0,
+    24.0,
+    25.0,
+    28.0,
+    30.0,
+    32.0,
+    35.0,
+    40.0,
+    45.0,
+    50.0,
+    55.0,
+    60.0,
+    65.0,
+    70.0,
+    75.0,
+    80.0,
+    90.0,
+    100.0,
+    110.0,
+    120.0,
+    125.0,
+    130.0,
+    140.0,
+    150.0,
+    160.0,
+    180.0,
+    200.0,
 ]
 
 
@@ -31,15 +76,21 @@ def snap_to_nominal_dimension(val: float, tolerance: float = 0.35) -> float:
 
 def _uncertainty_value(*values: Any) -> float | str:
     for value in values:
-        if (isinstance(value, (int, float)) and not isinstance(value, bool)
-                and math.isfinite(float(value)) and float(value) >= 0.0):
+        if (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(float(value))
+            and float(value) >= 0.0
+        ):
             return float(value)
         if isinstance(value, str) and value.strip():
             return value
     return "UNKNOWN"
 
 
-def snap_angles_and_alignment(normal: List[float], tol_deg: float = 3.0) -> Optional[List[float]]:
+def snap_angles_and_alignment(
+    normal: List[float], tol_deg: float = 3.0
+) -> Optional[List[float]]:
     """Snap normal vectors close to canonical Cartesian axes [1,0,0], [0,1,0], [0,0,1]."""
     n = np.array(normal, dtype=np.float64)
     norm = np.linalg.norm(n)
@@ -90,8 +141,15 @@ class VisionDesignAssistant:
         views["top_xy"] = top
         top_mask = np.zeros((resolution, resolution), dtype=bool)
         top_mask[iy, ix] = True
-        metadata["top_xy"] = {"view_projection": "XY_FROM_POSITIVE_Z", "depth_convention": "MAX_Z",
-                               "valid_pixel_mask": top_mask, "original_world_frame": {"origin": p_min.tolist(), "scale": float(np.max(extents))}}
+        metadata["top_xy"] = {
+            "view_projection": "XY_FROM_POSITIVE_Z",
+            "depth_convention": "MAX_Z",
+            "valid_pixel_mask": top_mask,
+            "original_world_frame": {
+                "origin": p_min.tolist(),
+                "scale": float(np.max(extents)),
+            },
+        }
 
         # Front View (XZ)
         front = np.zeros((resolution, resolution), dtype=np.float32)
@@ -101,8 +159,15 @@ class VisionDesignAssistant:
         views["front_xz"] = front
         front_mask = np.zeros((resolution, resolution), dtype=bool)
         front_mask[iz, ix] = True
-        metadata["front_xz"] = {"view_projection": "XZ_FROM_POSITIVE_Y", "depth_convention": "MAX_Y",
-                                 "valid_pixel_mask": front_mask, "original_world_frame": {"origin": p_min.tolist(), "scale": float(np.max(extents))}}
+        metadata["front_xz"] = {
+            "view_projection": "XZ_FROM_POSITIVE_Y",
+            "depth_convention": "MAX_Y",
+            "valid_pixel_mask": front_mask,
+            "original_world_frame": {
+                "origin": p_min.tolist(),
+                "scale": float(np.max(extents)),
+            },
+        }
 
         # Right View (YZ)
         right = np.zeros((resolution, resolution), dtype=np.float32)
@@ -111,8 +176,15 @@ class VisionDesignAssistant:
         views["right_yz"] = right
         right_mask = np.zeros((resolution, resolution), dtype=bool)
         right_mask[iz, iy] = True
-        metadata["right_yz"] = {"view_projection": "YZ_FROM_POSITIVE_X", "depth_convention": "MAX_X",
-                                 "valid_pixel_mask": right_mask, "original_world_frame": {"origin": p_min.tolist(), "scale": float(np.max(extents))}}
+        metadata["right_yz"] = {
+            "view_projection": "YZ_FROM_POSITIVE_X",
+            "depth_convention": "MAX_X",
+            "valid_pixel_mask": right_mask,
+            "original_world_frame": {
+                "origin": p_min.tolist(),
+                "scale": float(np.max(extents)),
+            },
+        }
         self.last_projection_metadata = metadata
 
         if output_dir:
@@ -122,7 +194,9 @@ class VisionDesignAssistant:
                 pgm_header = f"P2\n{resolution} {resolution}\n255\n"
                 pixels = (np.clip(img, 0, 1) * 255).astype(np.uint8)
                 pgm_body = " ".join(map(str, pixels.flatten()))
-                (output_dir / f"{name}.pgm").write_text(pgm_header + pgm_body + "\n", encoding="ascii")
+                (output_dir / f"{name}.pgm").write_text(
+                    pgm_header + pgm_body + "\n", encoding="ascii"
+                )
 
         return views
 
@@ -139,10 +213,18 @@ class VisionDesignAssistant:
 
             if p_type == "PLANE" and enable_nominal_snapping:
                 observed_normal = p.get("normal")
-                proposed_normal = snap_angles_and_alignment(observed_normal) if observed_normal is not None else None
+                proposed_normal = (
+                    snap_angles_and_alignment(observed_normal)
+                    if observed_normal is not None
+                    else None
+                )
                 p["observed_normal"] = observed_normal
                 p["nominal_axis_proposal"] = proposed_normal
-                p["normal_status"] = "DEGENERATE_NORMAL" if proposed_normal is None else "PROPOSAL_REQUIRES_CONFIRMATION"
+                p["normal_status"] = (
+                    "DEGENERATE_NORMAL"
+                    if proposed_normal is None
+                    else "PROPOSAL_REQUIRES_CONFIRMATION"
+                )
                 if "offset_d" in p:
                     observed_offset = float(p["offset_d"])
                     nominal_offset = round(observed_offset, 3)
@@ -160,7 +242,11 @@ class VisionDesignAssistant:
             elif p_type == "CYLINDER" and enable_nominal_snapping:
                 observed_axis = p.get("axis")
                 p["observed_axis"] = observed_axis
-                p["nominal_axis_proposal"] = snap_angles_and_alignment(observed_axis) if observed_axis is not None else None
+                p["nominal_axis_proposal"] = (
+                    snap_angles_and_alignment(observed_axis)
+                    if observed_axis is not None
+                    else None
+                )
                 p["axis_proposal_source"] = "CANONICAL_AXIS_INFERENCE"
                 invalid_observation = False
                 missing_observation = False
@@ -175,13 +261,18 @@ class VisionDesignAssistant:
                         p["observed_diameter_mm"] = observed_diameter
                         p["nominal_diameter_proposal_mm"] = snapped_d
                         p["diameter_delta_mm"] = snapped_d - observed_diameter
-                        radius_uncertainty = _uncertainty_value(p.get("radius_uncertainty_mm"))
+                        radius_uncertainty = _uncertainty_value(
+                            p.get("radius_uncertainty_mm")
+                        )
                         propagated_radius_uncertainty = (
-                            2.0 * radius_uncertainty if isinstance(radius_uncertainty, float) else None
+                            2.0 * radius_uncertainty
+                            if isinstance(radius_uncertainty, float)
+                            else None
                         )
                         p["diameter_uncertainty_mm"] = _uncertainty_value(
-                            p.get("diameter_uncertainty_mm"), propagated_radius_uncertainty,
-                            p.get("uncertainty_mm")
+                            p.get("diameter_uncertainty_mm"),
+                            propagated_radius_uncertainty,
+                            p.get("uncertainty_mm"),
                         )
                         p["diameter_proposal_source"] = "NOMINAL_TABLE_INFERENCE"
                     else:
@@ -211,14 +302,32 @@ class VisionDesignAssistant:
                 else:
                     missing_observation = True
                     p["height_status"] = "OBSERVATION_MISSING"
-                axis = np.asarray(observed_axis, dtype=np.float64) if observed_axis is not None else np.empty(0)
-                if axis.shape == (3,) and np.isfinite(axis).all() and np.linalg.norm(axis) > 1e-6:
+                axis = (
+                    np.asarray(observed_axis, dtype=np.float64)
+                    if observed_axis is not None
+                    else np.empty(0)
+                )
+                if (
+                    axis.shape == (3,)
+                    and np.isfinite(axis).all()
+                    and np.linalg.norm(axis) > 1e-6
+                ):
                     axis /= np.linalg.norm(axis)
-                    axis_changed = not np.allclose(p["nominal_axis_proposal"], axis, rtol=0, atol=1e-7)
-                    p["axis_status"] = "PROPOSAL_REQUIRES_CONFIRMATION" if axis_changed else "UNCHANGED"
+                    axis_changed = not np.allclose(
+                        p["nominal_axis_proposal"], axis, rtol=0, atol=1e-7
+                    )
+                    p["axis_status"] = (
+                        "PROPOSAL_REQUIRES_CONFIRMATION"
+                        if axis_changed
+                        else "UNCHANGED"
+                    )
                 else:
                     axis_changed = False
-                    p["axis_status"] = "OBSERVATION_MISSING" if observed_axis is None else "DEGENERATE_NORMAL"
+                    p["axis_status"] = (
+                        "OBSERVATION_MISSING"
+                        if observed_axis is None
+                        else "DEGENERATE_NORMAL"
+                    )
                 p["requires_confirmation"] = bool(
                     axis_changed
                     or p["axis_status"] != "UNCHANGED"
@@ -243,16 +352,23 @@ class VisionDesignAssistant:
                         p["observed_diameter_mm"] = observed_diameter
                         p["nominal_diameter_proposal_mm"] = snapped_d
                         p["diameter_delta_mm"] = snapped_d - observed_diameter
-                        radius_uncertainty = _uncertainty_value(p.get("radius_uncertainty_mm"))
+                        radius_uncertainty = _uncertainty_value(
+                            p.get("radius_uncertainty_mm")
+                        )
                         propagated_radius_uncertainty = (
-                            2.0 * radius_uncertainty if isinstance(radius_uncertainty, float) else None
+                            2.0 * radius_uncertainty
+                            if isinstance(radius_uncertainty, float)
+                            else None
                         )
                         p["diameter_uncertainty_mm"] = _uncertainty_value(
-                            p.get("diameter_uncertainty_mm"), propagated_radius_uncertainty,
-                            p.get("uncertainty_mm")
+                            p.get("diameter_uncertainty_mm"),
+                            propagated_radius_uncertainty,
+                            p.get("uncertainty_mm"),
                         )
                         p["diameter_proposal_source"] = "NOMINAL_TABLE_INFERENCE"
-                        p["requires_confirmation"] = abs(snapped_d - observed_diameter) > 1e-9
+                        p["requires_confirmation"] = (
+                            abs(snapped_d - observed_diameter) > 1e-9
+                        )
                     else:
                         p["diameter_status"] = "INVALID_OBSERVATION"
                         p["requires_confirmation"] = True

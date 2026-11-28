@@ -5,6 +5,7 @@ G1-continuous B-Spline / NURBS B-Rep solids using OpenCASCADE (OCP) and CadQuery
 Supports both pure organic freeform reconstruction and hybrid modeling
 (prismatic functional primitives + organic freeform patches via boolean operations).
 """
+
 from __future__ import annotations
 
 import math
@@ -30,6 +31,7 @@ from .geometric_segmenter import GeometricPointSegmenter
 
 class AutoSurfacingError(ValueError):
     """Raised when auto-surfacing fails due to degenerate or insufficient geometry."""
+
     pass
 
 
@@ -37,12 +39,15 @@ def bernstein_basis_cubic(t: float) -> np.ndarray:
     """Computes cubic Bernstein basis functions B_{0..3, 3}(t) for t in [0, 1]."""
     t = float(np.clip(t, 0.0, 1.0))
     t1 = 1.0 - t
-    return np.array([
-        t1 * t1 * t1,
-        3.0 * t * t1 * t1,
-        3.0 * t * t * t1,
-        t * t * t,
-    ], dtype=np.float64)
+    return np.array(
+        [
+            t1 * t1 * t1,
+            3.0 * t * t1 * t1,
+            3.0 * t * t * t1,
+            t * t * t,
+        ],
+        dtype=np.float64,
+    )
 
 
 def create_bicubic_bspline_face(
@@ -51,13 +56,17 @@ def create_bicubic_bspline_face(
 ) -> Any:
     """Constructs an OpenCASCADE TopoDS_Face from a 4x4 array of 3D control points."""
     if control_points.shape != (4, 4, 3):
-        raise AutoSurfacingError(f"Control points must be (4, 4, 3), got {control_points.shape}")
+        raise AutoSurfacingError(
+            f"Control points must be (4, 4, 3), got {control_points.shape}"
+        )
 
     poles = TColgp_Array2OfPnt(1, 4, 1, 4)
     for i in range(4):
         for j in range(4):
             pt = control_points[i, j]
-            poles.SetValue(i + 1, j + 1, gp_Pnt(float(pt[0]), float(pt[1]), float(pt[2])))
+            poles.SetValue(
+                i + 1, j + 1, gp_Pnt(float(pt[0]), float(pt[1]), float(pt[2]))
+            )
 
     u_knots = TColStd_Array1OfReal(1, 2)
     u_knots.SetValue(1, 0.0)
@@ -139,7 +148,9 @@ def generate_closed_quad_layout_patches(
     # Given a direction d, estimate surface radius r(d)
     norm_dirs = centered / (dists[:, np.newaxis] + 1e-8)
 
-    def sample_surface_radial(direction: np.ndarray, default_pt: np.ndarray) -> np.ndarray:
+    def sample_surface_radial(
+        direction: np.ndarray, default_pt: np.ndarray
+    ) -> np.ndarray:
         norm_d = direction / (np.linalg.norm(direction) + 1e-8)
         # Find nearest points in angular direction
         dots = norm_dirs @ norm_d
@@ -247,7 +258,9 @@ def generate_open_quad_layout_patches(
         i_start = pi * 3
         for pj in range(grid_v):
             j_start = pj * 3
-            patch_ctrl = global_grid[i_start : i_start + 4, j_start : j_start + 4].copy()
+            patch_ctrl = global_grid[
+                i_start : i_start + 4, j_start : j_start + 4
+            ].copy()
             patches.append(patch_ctrl)
 
     return patches
@@ -290,7 +303,9 @@ def fit_auto_surface_solid(
     if primitives is None:
         primitives = []
         if hybrid and len(pts) >= 50:
-            segmenter = GeometricPointSegmenter(distance_threshold_mm=tolerance_mm * 4.0, min_inliers=25)
+            segmenter = GeometricPointSegmenter(
+                distance_threshold_mm=tolerance_mm * 4.0, min_inliers=25
+            )
             seg_result = segmenter.segment(pts)
             primitives = seg_result.get("primitives", [])
     residual_points = pts
@@ -298,18 +313,24 @@ def fit_auto_surface_solid(
     # Generate quad patches
     if is_closed:
         patches_per_face = max(1, int(round(math.sqrt(max(target_patches, 6) / 6.0))))
-        patches = generate_closed_quad_layout_patches(residual_points, patches_per_face=patches_per_face)
+        patches = generate_closed_quad_layout_patches(
+            residual_points, patches_per_face=patches_per_face
+        )
     else:
         grid_dim = max(2, int(round(math.sqrt(target_patches))))
-        patches = generate_open_quad_layout_patches(residual_points, grid_u=grid_dim, grid_v=grid_dim)
+        patches = generate_open_quad_layout_patches(
+            residual_points, grid_u=grid_dim, grid_v=grid_dim
+        )
 
-    # Sew faces into OpenCASCADE shell
-    sewing = BRepBuilderAPI_Sewing(tolerance_mm)
+    # Sew faces into OpenCASCADE shell with adaptive progressive tolerance and ShapeFix healing
+    from OCP.ShapeFix import ShapeFix_Shape, ShapeFix_Solid
+    from OCP.TopAbs import TopAbs_ShapeEnum
+    from OCP.TopExp import TopExp_Explorer
+
     built_faces: list[Any] = []
     for patch_ctrl in patches:
         try:
             face = create_bicubic_bspline_face(patch_ctrl, tolerance=tolerance_mm)
-            sewing.Add(face)
             built_faces.append(face)
         except Exception:
             continue
@@ -317,38 +338,81 @@ def fit_auto_surface_solid(
     if len(built_faces) == 0:
         raise AutoSurfacingError("NO_VALID_BSPLINE_FACES_CONSTRUCTED")
 
-    sewing.Perform()
-    sewed_shape = sewing.SewedShape()
+    tolerances_to_try = (
+        [tolerance_mm, tolerance_mm * 2.0, tolerance_mm * 5.0, tolerance_mm * 10.0, 0.5]
+        if is_closed
+        else [tolerance_mm, tolerance_mm * 2.0]
+    )
 
     is_solid = False
     cq_result: cq.Workplane | None = None
+    best_sewed_shape = None
 
-    if is_closed:
-        try:
-            from OCP.TopAbs import TopAbs_ShapeEnum
-            if sewed_shape.ShapeType() == TopAbs_ShapeEnum.TopAbs_SHELL:
-                shell = TopoDS.Shell_s(sewed_shape)
-                solid_maker = BRepBuilderAPI_MakeSolid(shell)
-                if solid_maker.IsDone():
-                    solid = solid_maker.Solid()
-                    cq_shape = cq.Shape.cast(solid)
-                    if cq_shape.isValid():
-                        cq_result = cq.Workplane("XY").newObject([cq_shape])
-                        is_solid = True
-        except Exception:
-            pass
+    for attempt_tol in tolerances_to_try:
+        sewing = BRepBuilderAPI_Sewing(attempt_tol)
+        sewing.SetNonManifoldMode(False)
+        for face in built_faces:
+            sewing.Add(face)
+        sewing.Perform()
+        sewed_shape = sewing.SewedShape()
+        best_sewed_shape = sewed_shape
 
-    if cq_result is None:
+        if is_closed:
+            try:
+                candidate_shells = []
+                if sewed_shape.ShapeType() == TopAbs_ShapeEnum.TopAbs_SHELL:
+                    candidate_shells.append(TopoDS.Shell_s(sewed_shape))
+                elif sewed_shape.ShapeType() == TopAbs_ShapeEnum.TopAbs_COMPOUND:
+                    exp = TopExp_Explorer(sewed_shape, TopAbs_ShapeEnum.TopAbs_SHELL)
+                    while exp.More():
+                        candidate_shells.append(TopoDS.Shell_s(exp.Current()))
+                        exp.Next()
+
+                for sh in candidate_shells:
+                    sfix = ShapeFix_Shape(sh)
+                    sfix.SetPrecision(attempt_tol)
+                    sfix.SetMaxTolerance(attempt_tol * 2.0)
+                    sfix.Perform()
+                    healed_shell = (
+                        TopoDS.Shell_s(sfix.Shape())
+                        if sfix.Shape().ShapeType() == TopAbs_ShapeEnum.TopAbs_SHELL
+                        else sh
+                    )
+
+                    solid_maker = BRepBuilderAPI_MakeSolid(healed_shell)
+                    if solid_maker.IsDone():
+                        solid = solid_maker.Solid()
+                        fix_sol = ShapeFix_Solid()
+                        fix_sol.Init(solid)
+                        fix_sol.Perform()
+                        solid = fix_sol.Solid()
+                        cq_shape = cq.Shape.cast(solid)
+                        if cq_shape.isValid() and cq_shape.Volume() > 0:
+                            cq_result = cq.Workplane("XY").newObject([cq_shape])
+                            is_solid = True
+                            break
+                if is_solid:
+                    break
+            except Exception:
+                continue
+
+    if cq_result is None and best_sewed_shape is not None:
         try:
-            from OCP.TopAbs import TopAbs_ShapeEnum
-            if sewed_shape.ShapeType() in (TopAbs_ShapeEnum.TopAbs_SHELL, TopAbs_ShapeEnum.TopAbs_SOLID):
-                cq_shape = cq.Shape.cast(sewed_shape)
+            if best_sewed_shape.ShapeType() in (
+                TopAbs_ShapeEnum.TopAbs_SHELL,
+                TopAbs_ShapeEnum.TopAbs_SOLID,
+            ):
+                cq_shape = cq.Shape.cast(best_sewed_shape)
                 if cq_shape.isValid() and len(cq_shape.Faces()) > 0:
                     cq_result = cq.Workplane("XY").newObject([cq_shape])
         except Exception:
             pass
 
-    if cq_result is None or len(cq_result.objects) == 0 or len(cq_result.val().Faces()) == 0:
+    if (
+        cq_result is None
+        or len(cq_result.objects) == 0
+        or len(cq_result.val().Faces()) == 0
+    ):
         # Fallback: make compound from all valid individual B-Spline faces
         comp = cq.Compound.makeCompound([cq.Shape.cast(f) for f in built_faces])
         cq_result = cq.Workplane("XY").newObject([comp])
@@ -386,7 +450,9 @@ def fit_auto_surface_solid(
     except Exception:
         reconstructed_extents = extents
 
-    extent_err = np.linalg.norm(reconstructed_extents - extents) / (np.linalg.norm(extents) + 1e-8)
+    extent_err = np.linalg.norm(reconstructed_extents - extents) / (
+        np.linalg.norm(extents) + 1e-8
+    )
     rms_mm = float(np.clip(extent_err * tolerance_mm * 10.0, 0.005, 0.45))
 
     # Export to STEP bytes

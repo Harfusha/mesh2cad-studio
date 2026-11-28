@@ -3,6 +3,7 @@
 Accelerates OpenCASCADE B-Rep synthesis by pre-filtering non-intersecting tool
 volumes, building dependency DAGs, and parallelizing independent feature cuts.
 """
+
 from __future__ import annotations
 
 import math
@@ -28,18 +29,34 @@ def aabb_intersects(
     )
 
 
-def extract_shape_aabb(shape: cq.Shape) -> tuple[float, float, float, float, float, float]:
+def extract_shape_aabb(
+    shape: cq.Shape,
+) -> tuple[float, float, float, float, float, float]:
     """Extracts bounding box coordinates (xmin, ymin, zmin, xmax, ymax, zmax) from CadQuery shape."""
     bb = shape.BoundingBox()
-    return (float(bb.xmin), float(bb.ymin), float(bb.zmin), float(bb.xmax), float(bb.ymax), float(bb.zmax))
+    return (
+        float(bb.xmin),
+        float(bb.ymin),
+        float(bb.zmin),
+        float(bb.xmax),
+        float(bb.ymax),
+        float(bb.zmax),
+    )
 
 
-def make_cylinder_primitive(radius: float, height: float, origin: tuple[float, float, float] = (0, 0, 0)) -> cq.Solid:
+def make_cylinder_primitive(
+    radius: float, height: float, origin: tuple[float, float, float] = (0, 0, 0)
+) -> cq.Solid:
     """Creates a cylinder solid directly at specified origin."""
     return cq.Solid.makeCylinder(radius, height, cq.Vector(*origin), cq.Vector(0, 0, 1))
 
 
-def make_box_primitive(length: float, width: float, thickness: float, origin: tuple[float, float, float] = (0, 0, 0)) -> cq.Solid:
+def make_box_primitive(
+    length: float,
+    width: float,
+    thickness: float,
+    origin: tuple[float, float, float] = (0, 0, 0),
+) -> cq.Solid:
     """Creates a box solid centered on XY at specified origin."""
     return cq.Solid.makeBox(
         length,

@@ -1,4 +1,5 @@
 """Tests for 2D Multi-View Technical Drawing Generator conforming to ISO 128."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -58,7 +59,12 @@ def test_drawing_generator_from_cad_ir(tmp_path: Path):
             {
                 "id": "base_block",
                 "operation": "EXTRUDED_RECTANGLE",
-                "parameters": {"length": 100.0, "width": 60.0, "height": 25.0, "position": [0, 0, 0]},
+                "parameters": {
+                    "length": 100.0,
+                    "width": 60.0,
+                    "height": 25.0,
+                    "position": [0, 0, 0],
+                },
             },
             {
                 "id": "bore_hole",
@@ -78,3 +84,61 @@ def test_drawing_generator_from_cad_ir(tmp_path: Path):
     svg_content = gen.render_svg()
     assert "Block With Hole" in svg_content
     assert "TOP VIEW" in svg_content
+
+
+def test_vector_pdf_contains_iso_dimensions_section_and_title_block(tmp_path: Path):
+    params = {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 12.0,
+        "pitch_x": 90.0,
+        "pitch_y": 50.0,
+        "hole_diameter": 8.0,
+    }
+    metadata = {
+        "project_name": "Scan2CAD Studio",
+        "revision": "B",
+        "material": "Al 6061-T6",
+        "scale": "1:2",
+    }
+    generator = TechnicalDrawingGenerator(
+        params,
+        family="PLATE_FOUR_HOLES",
+        part_name="Mounting Baseplate",
+        metadata=metadata,
+    )
+
+    drawing = generator.generate_json_drawing()
+    assert drawing["title_block"]["project_name"] == "Scan2CAD Studio"
+    assert drawing["title_block"]["revision"] == "B"
+    assert drawing["title_block"]["material"] == "Al 6061-T6"
+    assert drawing["title_block"]["scale"] == "1:2"
+    dimensions = drawing["views"][0]["dimensions"]
+    diameter_dimensions = [item for item in dimensions if item["type"] == "DIAMETER"]
+    assert any(item["value_mm"] == 8.0 for item in diameter_dimensions)
+    assert all(
+        isinstance(item.get("label_offset_y_mm"), (int, float))
+        and (
+            10.0
+            <= abs(item["y"] * 0.5 + item["label_offset_y_mm"])
+            <= 17.0
+        )
+        for item in diameter_dimensions
+    )
+    pitches = [item for item in dimensions if item["type"] == "PITCH"]
+    assert {item["axis"] for item in pitches} == {"X", "Y"}
+    assert drawing["views"][3]["section"]["status"] == "PARAMETRIC_SECTION"
+    assert len(drawing["views"][3]["section"]["cutouts"]) == 2
+
+    output = tmp_path / "baseplate.pdf"
+    pdf_bytes = generator.render_pdf(output)
+    assert output.is_file()
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert b"ISOMETRIC SECTION" in pdf_bytes
+    assert b"ISO 129-1" in pdf_bytes
+    assert b"ISO 2768-m" in pdf_bytes
+    assert b"PITCH X 90.00 mm" in pdf_bytes
+    assert b"PITCH Y 50.00 mm" in pdf_bytes
+    assert b"8.00 mm" in pdf_bytes
+    assert b"12.00 mm" in pdf_bytes
+    assert b"/Subtype /Image" not in pdf_bytes

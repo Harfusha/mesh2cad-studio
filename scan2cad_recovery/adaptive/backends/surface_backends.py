@@ -1,4 +1,5 @@
 """Surface, implicit, and mesh reconstruction backends (§4.3 A-15..17, B-11..13)."""
+
 from __future__ import annotations
 
 import logging
@@ -55,15 +56,22 @@ def _extract_roi_points(
         return np.zeros((0, 3), dtype=np.float64), None
 
     pts_cat = np.vstack(all_pts)
-    norms_cat = np.vstack(all_norms) if has_all_normals and len(all_norms) == len(all_pts) else None
+    norms_cat = (
+        np.vstack(all_norms)
+        if has_all_normals and len(all_norms) == len(all_pts)
+        else None
+    )
 
     if request.target_regions and len(request.target_regions) > 0:
         lo = np.min([r.bounds[0] for r in request.target_regions], axis=0) - halo_mm
         hi = np.max([r.bounds[1] for r in request.target_regions], axis=0) + halo_mm
         mask = (
-            (pts_cat[:, 0] >= lo[0]) & (pts_cat[:, 0] <= hi[0]) &
-            (pts_cat[:, 1] >= lo[1]) & (pts_cat[:, 1] <= hi[1]) &
-            (pts_cat[:, 2] >= lo[2]) & (pts_cat[:, 2] <= hi[2])
+            (pts_cat[:, 0] >= lo[0])
+            & (pts_cat[:, 0] <= hi[0])
+            & (pts_cat[:, 1] >= lo[1])
+            & (pts_cat[:, 1] <= hi[1])
+            & (pts_cat[:, 2] >= lo[2])
+            & (pts_cat[:, 2] <= hi[2])
         )
         if mask.sum() >= 10:
             pts_cat = pts_cat[mask]
@@ -134,13 +142,15 @@ def estimate_consistent_normals(pts: np.ndarray, k: int = 12) -> np.ndarray:
     return raw_norms
 
 
-def _measure_surface_fit(pts: np.ndarray, mesh: trimesh.Trimesh) -> tuple[float, float, float]:
+def _measure_surface_fit(
+    pts: np.ndarray, mesh: trimesh.Trimesh
+) -> tuple[float, float, float]:
     """Compute source-to-mesh RMS (mm), point spacing, and calibrated heuristic confidence."""
     if mesh is None or len(mesh.vertices) == 0 or len(mesh.faces) == 0 or len(pts) == 0:
         return float("inf"), 1.0, 0.0
     v_tree = scipy.spatial.KDTree(np.asarray(mesh.vertices, dtype=np.float64))
     dists, _ = v_tree.query(pts)
-    rms = float(np.sqrt(np.mean(dists ** 2)))
+    rms = float(np.sqrt(np.mean(dists**2)))
     p_tree = scipy.spatial.KDTree(pts)
     nn_d, _ = p_tree.query(pts, k=min(4, len(pts)))
     spacing = float(np.median(nn_d[:, -1])) if nn_d.ndim == 2 else 1.0
@@ -172,7 +182,9 @@ def remesh_and_transfer_details(
 
     work = mesh.copy()
     subdivided = False
-    max_edge = float(np.max(work.edges_unique_length)) if len(work.edges_unique) > 0 else 0.0
+    max_edge = (
+        float(np.max(work.edges_unique_length)) if len(work.edges_unique) > 0 else 0.0
+    )
     if max_edge > spacing * 2.5 and len(work.faces) < 12_000:
         try:
             v_sub, f_sub = trimesh.remesh.subdivide(work.vertices, work.faces)
@@ -217,7 +229,11 @@ def remesh_and_transfer_details(
             nb = np.array(list(nbrs[vi]), dtype=np.int64)
             mean_nb = verts[nb].mean(axis=0)
             lap = mean_nb - verts[vi]
-            vn = v_norms[vi] if np.linalg.norm(v_norms[vi]) > 1e-6 else norms_f[idx_nn[vi, 0]]
+            vn = (
+                v_norms[vi]
+                if np.linalg.norm(v_norms[vi]) > 1e-6
+                else norms_f[idx_nn[vi, 0]]
+            )
             # Tangential regularization on smooth vertices; zero tangent blur on creases
             tan_shift = 0.0 if crease_mask[vi] else 0.2 * (lap - np.dot(lap, vn) * vn)
             # Detail projection toward weighted local scan tangent plane
@@ -253,6 +269,7 @@ class PoissonSurfaceBackend:
     def probe(self) -> CapabilityReport:
         try:
             import pymeshlab  # noqa: F401
+
             avail = True
             reason = None
         except ImportError as exc:
@@ -264,7 +281,11 @@ class PoissonSurfaceBackend:
             version="1.1.0",
             description="PyMeshLab Screened Poisson reconstruction with MST normals and support density trimming.",
             supported_representations=[CandidateRepresentation.ORGANIC_MESH],
-            supported_evidence_kinds=[EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED, EvidenceKind.MULTIVIEW_TRIANGULATED],
+            supported_evidence_kinds=[
+                EvidenceKind.RAW_MEASURED,
+                EvidenceKind.REGISTERED_MEASURED,
+                EvidenceKind.MULTIVIEW_TRIANGULATED,
+            ],
             requires_gpu=False,
             cuda_available=False,
             license_type="GPL-3.0",
@@ -286,7 +307,11 @@ class PoissonSurfaceBackend:
     def execute(self, request: ReconstructionRequest) -> BackendResult:
         pts, normals = _extract_roi_points(
             request,
-            allowed_kinds={EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED, EvidenceKind.MULTIVIEW_TRIANGULATED},
+            allowed_kinds={
+                EvidenceKind.RAW_MEASURED,
+                EvidenceKind.REGISTERED_MEASURED,
+                EvidenceKind.MULTIVIEW_TRIANGULATED,
+            },
         )
         if len(pts) == 0:
             return BackendResult(
@@ -308,19 +333,28 @@ class PoissonSurfaceBackend:
 
         try:
             import pymeshlab
+
             ms = pymeshlab.MeshSet()
             m = pymeshlab.Mesh(vertex_matrix=pts, v_normals_matrix=normals)
             ms.add_mesh(m)
-            ms.generate_surface_reconstruction_screened_poisson(depth=7, pointweight=4.0)
+            ms.generate_surface_reconstruction_screened_poisson(
+                depth=7, pointweight=4.0
+            )
             p_mesh = ms.current_mesh()
-            mesh = trimesh.Trimesh(vertices=p_mesh.vertex_matrix(), faces=p_mesh.face_matrix(), process=True)
+            mesh = trimesh.Trimesh(
+                vertices=p_mesh.vertex_matrix(),
+                faces=p_mesh.face_matrix(),
+                process=True,
+            )
         except Exception as exc:
             # F-041: NEVER silently replace Poisson with convex hull! Fail transparently.
             return BackendResult(
                 backend_id="poisson_surface",
                 status="FAILED",
                 failure_code="POISSON_EXECUTION_FAILED",
-                warnings=[f"Screened Poisson failed ({type(exc).__name__}: {exc}); no hull substitution."],
+                warnings=[
+                    f"Screened Poisson failed ({type(exc).__name__}: {exc}); no hull substitution."
+                ],
             )
 
         if mesh is None or len(mesh.vertices) == 0 or len(mesh.faces) == 0:
@@ -344,7 +378,9 @@ class PoissonSurfaceBackend:
         # Envelope constraint: block Poisson exterior ballooning outside scan hull margin
         min_env = pts.min(axis=0) - support_thresh
         max_env = pts.max(axis=0) + support_thresh
-        in_envelope = np.all((mesh.vertices >= min_env) & (mesh.vertices <= max_env), axis=1)
+        in_envelope = np.all(
+            (mesh.vertices >= min_env) & (mesh.vertices <= max_env), axis=1
+        )
         keep_verts = supported_verts & in_envelope
         face_supported = keep_verts[mesh.faces].all(axis=1)
         if face_supported.sum() > 4 and not face_supported.all():
@@ -354,8 +390,13 @@ class PoissonSurfaceBackend:
             mesh.remove_unreferenced_vertices()
 
         detail_stats: dict[str, Any] = {}
-        if request.profile.value in ("MAX_QUALITY", "BALANCED") or request.parameters.get("detail_transfer"):
-            mesh, detail_stats = remesh_and_transfer_details(mesh, pts, normals=normals, detail_iterations=1)
+        if request.profile.value in (
+            "MAX_QUALITY",
+            "BALANCED",
+        ) or request.parameters.get("detail_transfer"):
+            mesh, detail_stats = remesh_and_transfer_details(
+                mesh, pts, normals=normals, detail_iterations=1
+            )
 
         rms_mm, _, conf = _measure_surface_fit(pts, mesh)
         geom_hash = compute_geometry_hash(mesh)
@@ -369,7 +410,9 @@ class PoissonSurfaceBackend:
             geometry_hash=geom_hash,
             geometry_ref=mesh,
             is_solid=is_closed,
-            open_boundary_count=len(mesh.outline().entities) if hasattr(mesh, "outline") else 0,
+            open_boundary_count=len(mesh.outline().entities)
+            if hasattr(mesh, "outline")
+            else 0,
             confidence=conf,
             validation_status="UNVALIDATED",
             metrics={
@@ -405,14 +448,22 @@ class LocalPatchSurfaceBackend:
             version="1.1.0",
             description="Local Moving Least Squares (MLS) smoothing and edge-bounded triangulation baseline.",
             supported_representations=[CandidateRepresentation.ORGANIC_MESH],
-            supported_evidence_kinds=[EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED, EvidenceKind.MULTIVIEW_TRIANGULATED],
+            supported_evidence_kinds=[
+                EvidenceKind.RAW_MEASURED,
+                EvidenceKind.REGISTERED_MEASURED,
+                EvidenceKind.MULTIVIEW_TRIANGULATED,
+            ],
             requires_gpu=False,
             cuda_available=False,
             license_type="MIT",
         )
 
     def applicable(self, request: ReconstructionRequest, region: Region) -> bool:
-        return "FLAT" in region.flags or "OPEN_SHELL" in region.flags or "THIN_WALL" in region.flags
+        return (
+            "FLAT" in region.flags
+            or "OPEN_SHELL" in region.flags
+            or "THIN_WALL" in region.flags
+        )
 
     def estimate(self, request: ReconstructionRequest) -> ResourceEstimate:
         return ResourceEstimate(
@@ -426,7 +477,11 @@ class LocalPatchSurfaceBackend:
     def execute(self, request: ReconstructionRequest) -> BackendResult:
         pts, _ = _extract_roi_points(request)
         if len(pts) < 4:
-            return BackendResult(backend_id="local_patch_mls", status="FAILED", failure_code="INSUFFICIENT_POINTS")
+            return BackendResult(
+                backend_id="local_patch_mls",
+                status="FAILED",
+                failure_code="INSUFFICIENT_POINTS",
+            )
 
         # Weighted local MLS projection along local neighborhood tangent planes (F-040)
         tree = scipy.spatial.KDTree(pts)
@@ -454,10 +509,12 @@ class LocalPatchSurfaceBackend:
         tangent_u = vh[0, :]
         tangent_v = vh[1, :]
 
-        pts_2d = np.column_stack([
-            np.dot(projected_pts - centroid, tangent_u),
-            np.dot(projected_pts - centroid, tangent_v),
-        ])
+        pts_2d = np.column_stack(
+            [
+                np.dot(projected_pts - centroid, tangent_u),
+                np.dot(projected_pts - centroid, tangent_v),
+            ]
+        )
 
         delaunay = scipy.spatial.Delaunay(pts_2d)
         faces = delaunay.simplices
@@ -474,14 +531,23 @@ class LocalPatchSurfaceBackend:
         b3 = projected_pts[faces[:, 1]]
         c3 = projected_pts[faces[:, 2]]
         max_edge_3d = np.maximum(
-            np.maximum(np.linalg.norm(b3 - a3, axis=1), np.linalg.norm(c3 - b3, axis=1)),
+            np.maximum(
+                np.linalg.norm(b3 - a3, axis=1), np.linalg.norm(c3 - b3, axis=1)
+            ),
             np.linalg.norm(a3 - c3, axis=1),
         )
         nn2, _ = tree.query(pts, k=min(4, len(pts)))
-        edge_limit = max(float(np.median(nn2[:, -1])) * 2.5, float(np.percentile(max_edge_2d, 75)) * 1.6)
+        edge_limit = max(
+            float(np.median(nn2[:, -1])) * 2.5,
+            float(np.percentile(max_edge_2d, 75)) * 1.6,
+        )
         valid_faces = faces[(max_edge_2d <= edge_limit) & (max_edge_3d <= edge_limit)]
         if len(valid_faces) == 0:
-            return BackendResult(backend_id="local_patch_mls", status="FAILED", failure_code="NO_VALID_TRIANGLES")
+            return BackendResult(
+                backend_id="local_patch_mls",
+                status="FAILED",
+                failure_code="NO_VALID_TRIANGLES",
+            )
 
         mesh = trimesh.Trimesh(vertices=projected_pts, faces=valid_faces, process=True)
         rms_mm, _, conf = _measure_surface_fit(pts, mesh)
@@ -517,7 +583,9 @@ class LocalPatchSurfaceBackend:
         )
 
 
-def _vtk_marching_cubes(field: np.ndarray, origin: np.ndarray, spacing: np.ndarray, level: float = 0.0) -> trimesh.Trimesh:
+def _vtk_marching_cubes(
+    field: np.ndarray, origin: np.ndarray, spacing: np.ndarray, level: float = 0.0
+) -> trimesh.Trimesh:
     """Extract triangle mesh from 3D scalar volume using VTK FlyingEdges3D / MarchingCubes."""
     import vtk
     from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
@@ -529,7 +597,9 @@ def _vtk_marching_cubes(field: np.ndarray, origin: np.ndarray, spacing: np.ndarr
     img.SetSpacing(float(spacing[0]), float(spacing[1]), float(spacing[2]))
 
     # VTK expects FORTRAN-order linear layout (x fastest, z slowest)
-    vtk_arr = numpy_to_vtk(np.ascontiguousarray(field.ravel(order="F"), dtype=np.float32), deep=True)
+    vtk_arr = numpy_to_vtk(
+        np.ascontiguousarray(field.ravel(order="F"), dtype=np.float32), deep=True
+    )
     img.GetPointData().SetScalars(vtk_arr)
 
     mc = vtk.vtkFlyingEdges3D()
@@ -563,6 +633,7 @@ class RbfDensitySurfaceBackend:
             reason = f"VTK_NOT_INSTALLED: {exc}"
         try:
             import torch
+
             cuda_avail = bool(torch.cuda.is_available())
         except ImportError:
             pass
@@ -571,8 +642,14 @@ class RbfDensitySurfaceBackend:
             available=avail,
             version="1.1.0",
             description="Gaussian RBF kernel potential field with VTK isosurface extraction (analytic baseline, not NKSR).",
-            supported_representations=[CandidateRepresentation.IMPLICIT_SURFACE, CandidateRepresentation.ORGANIC_MESH],
-            supported_evidence_kinds=[EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED],
+            supported_representations=[
+                CandidateRepresentation.IMPLICIT_SURFACE,
+                CandidateRepresentation.ORGANIC_MESH,
+            ],
+            supported_evidence_kinds=[
+                EvidenceKind.RAW_MEASURED,
+                EvidenceKind.REGISTERED_MEASURED,
+            ],
             requires_gpu=False,
             cuda_available=cuda_avail,
             license_type="MIT",
@@ -587,7 +664,10 @@ class RbfDensitySurfaceBackend:
         cuda_ok = False
         try:
             import torch
-            cuda_ok = bool(torch.cuda.is_available() and request.vram_budget_mb >= 600.0)
+
+            cuda_ok = bool(
+                torch.cuda.is_available() and request.vram_budget_mb >= 600.0
+            )
         except ImportError:
             pass
         return ResourceEstimate(
@@ -601,7 +681,11 @@ class RbfDensitySurfaceBackend:
     def execute(self, request: ReconstructionRequest) -> BackendResult:
         pts_np, _ = _extract_roi_points(request)
         if len(pts_np) < 10:
-            return BackendResult(backend_id="rbf_density_baseline", status="FAILED", failure_code="INSUFFICIENT_POINTS")
+            return BackendResult(
+                backend_id="rbf_density_baseline",
+                status="FAILED",
+                failure_code="INSUFFICIENT_POINTS",
+            )
 
         pts_np = pts_np.astype(np.float32)
         if len(pts_np) > 2000:
@@ -621,6 +705,7 @@ class RbfDensitySurfaceBackend:
         device_used = "cpu"
         try:
             import torch
+
             use_cuda = torch.cuda.is_available() and request.vram_budget_mb >= 600.0
             device = torch.device("cuda" if use_cuda else "cpu")
             device_used = device.type
@@ -629,21 +714,38 @@ class RbfDensitySurfaceBackend:
             potentials = []
             with torch.no_grad():
                 for c in range(0, len(grid_t), 4096):
-                    chunk = grid_t[c:c + 4096]
-                    sq_dist = ((chunk.unsqueeze(1) - pts_t.unsqueeze(0)) ** 2).sum(dim=-1)
-                    potentials.append(torch.exp(-sq_dist / (2.0 * sigma * sigma)).sum(dim=-1).cpu().numpy())
+                    chunk = grid_t[c : c + 4096]
+                    sq_dist = ((chunk.unsqueeze(1) - pts_t.unsqueeze(0)) ** 2).sum(
+                        dim=-1
+                    )
+                    potentials.append(
+                        torch.exp(-sq_dist / (2.0 * sigma * sigma))
+                        .sum(dim=-1)
+                        .cpu()
+                        .numpy()
+                    )
             phi = np.concatenate(potentials).reshape(res, res, res)
         except ImportError:
             # Pure SciPy/NumPy CPU path when torch is omitted (F-021)
-            dist_sq = scipy.spatial.distance.cdist(grid_pts, pts_np, metric="sqeuclidean")
-            phi = np.exp(-dist_sq / (2.0 * sigma * sigma)).sum(axis=1).reshape(res, res, res)
+            dist_sq = scipy.spatial.distance.cdist(
+                grid_pts, pts_np, metric="sqeuclidean"
+            )
+            phi = (
+                np.exp(-dist_sq / (2.0 * sigma * sigma))
+                .sum(axis=1)
+                .reshape(res, res, res)
+            )
 
         isovalue = float(np.percentile(phi, 75))
         sdf_field = phi - isovalue
-        spacing = np.array([xs[1] - xs[0], ys[1] - ys[0], zs[1] - zs[0]], dtype=np.float64)
+        spacing = np.array(
+            [xs[1] - xs[0], ys[1] - ys[0], zs[1] - zs[0]], dtype=np.float64
+        )
 
         try:
-            mesh = _vtk_marching_cubes(sdf_field, origin=min_b, spacing=spacing, level=0.0)
+            mesh = _vtk_marching_cubes(
+                sdf_field, origin=min_b, spacing=spacing, level=0.0
+            )
         except Exception as exc:
             return BackendResult(
                 backend_id="rbf_density_baseline",
@@ -664,14 +766,22 @@ class RbfDensitySurfaceBackend:
             is_solid=bool(mesh.is_watertight and abs(float(mesh.volume)) > 1e-6),
             confidence=conf,
             validation_status="UNVALIDATED",
-            metrics={"vertex_count": float(len(mesh.vertices)), "face_count": float(len(mesh.faces)), "source_fit_rms_mm": rms_mm},
+            metrics={
+                "vertex_count": float(len(mesh.vertices)),
+                "face_count": float(len(mesh.faces)),
+                "source_fit_rms_mm": rms_mm,
+            },
         )
         return BackendResult(
             backend_id="rbf_density_baseline",
             status="SUCCESS",
             candidates=[cand],
             evidence_kind=EvidenceKind.ANALYTIC_INFERRED,
-            diagnostic_details={"algorithm": "RBF_GAUSSIAN_BASELINE", "device": device_used, "source_fit_rms_mm": rms_mm},
+            diagnostic_details={
+                "algorithm": "RBF_GAUSSIAN_BASELINE",
+                "device": device_used,
+                "source_fit_rms_mm": rms_mm,
+            },
         )
 
 
@@ -684,9 +794,11 @@ class NeuralKernelSurfaceBackend:
         avail = False
         try:
             import torch
+
             cuda_avail = bool(torch.cuda.is_available())
             try:
                 import nksr  # type: ignore[import-not-found] # noqa: F401
+
                 if cuda_avail:
                     avail = True
                 else:
@@ -701,8 +813,14 @@ class NeuralKernelSurfaceBackend:
             available=avail,
             version="0.0.0" if not avail else "1.0.0",
             description="Official NVIDIA Neural Kernel Surface Reconstruction (NKSR) with pre-trained neural weights.",
-            supported_representations=[CandidateRepresentation.IMPLICIT_SURFACE, CandidateRepresentation.ORGANIC_MESH],
-            supported_evidence_kinds=[EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED],
+            supported_representations=[
+                CandidateRepresentation.IMPLICIT_SURFACE,
+                CandidateRepresentation.ORGANIC_MESH,
+            ],
+            supported_evidence_kinds=[
+                EvidenceKind.RAW_MEASURED,
+                EvidenceKind.REGISTERED_MEASURED,
+            ],
             requires_gpu=True,
             cuda_available=cuda_avail,
             license_type="NVIDIA-Source-Code",
@@ -710,7 +828,9 @@ class NeuralKernelSurfaceBackend:
         )
 
     def applicable(self, request: ReconstructionRequest, region: Region) -> bool:
-        return self.probe().available and (region.noise_level > 0.05 or "HIGH_CURVATURE" in region.flags)
+        return self.probe().available and (
+            region.noise_level > 0.05 or "HIGH_CURVATURE" in region.flags
+        )
 
     def estimate(self, request: ReconstructionRequest) -> ResourceEstimate:
         return ResourceEstimate(
@@ -728,7 +848,9 @@ class NeuralKernelSurfaceBackend:
                 backend_id="neural_kernel_surface",
                 status="UNAVAILABLE",
                 failure_code=cap.reason_unavailable or "NKSR_UNAVAILABLE",
-                warnings=[f"Real NKSR backend unavailable: {cap.reason_unavailable}. Use rbf_density_baseline or poisson_surface."],
+                warnings=[
+                    f"Real NKSR backend unavailable: {cap.reason_unavailable}. Use rbf_density_baseline or poisson_surface."
+                ],
             )
         if request.vram_budget_mb < 2400.0:
             return BackendResult(
@@ -740,9 +862,14 @@ class NeuralKernelSurfaceBackend:
         # Execute real NKSR when upstream package is installed
         import torch
         import nksr  # type: ignore[import-not-found]
+
         pts_np, norms_np = _extract_roi_points(request)
         if len(pts_np) < 15:
-            return BackendResult(backend_id="neural_kernel_surface", status="FAILED", failure_code="INSUFFICIENT_POINTS")
+            return BackendResult(
+                backend_id="neural_kernel_surface",
+                status="FAILED",
+                failure_code="INSUFFICIENT_POINTS",
+            )
         if norms_np is None or len(norms_np) != len(pts_np):
             norms_np = estimate_consistent_normals(pts_np, k=12)
         device = torch.device("cuda")
@@ -752,7 +879,9 @@ class NeuralKernelSurfaceBackend:
         norm_t = torch.tensor(norms_np, dtype=torch.float32, device=device)
         field = reconstructor.reconstruct(xyz_t, norm_t)
         v_t, f_t = field.extract_dual_mesh()
-        mesh = trimesh.Trimesh(vertices=v_t.cpu().numpy(), faces=f_t.cpu().numpy(), process=True)
+        mesh = trimesh.Trimesh(
+            vertices=v_t.cpu().numpy(), faces=f_t.cpu().numpy(), process=True
+        )
         peak_vram = float(torch.cuda.max_memory_allocated(device) / (1024 * 1024))
         rms_mm, _, conf = _measure_surface_fit(pts_np, mesh)
         geom_hash = compute_geometry_hash(mesh)
@@ -766,7 +895,11 @@ class NeuralKernelSurfaceBackend:
             is_solid=bool(mesh.is_watertight and abs(float(mesh.volume)) > 1e-6),
             confidence=conf,
             validation_status="UNVALIDATED",
-            metrics={"vertex_count": float(len(mesh.vertices)), "face_count": float(len(mesh.faces)), "source_fit_rms_mm": rms_mm},
+            metrics={
+                "vertex_count": float(len(mesh.vertices)),
+                "face_count": float(len(mesh.faces)),
+                "source_fit_rms_mm": rms_mm,
+            },
         )
         return BackendResult(
             backend_id="neural_kernel_surface",
@@ -774,11 +907,17 @@ class NeuralKernelSurfaceBackend:
             candidates=[cand],
             evidence_kind=EvidenceKind.ANALYTIC_INFERRED,
             peak_vram_mb=peak_vram,
-            diagnostic_details={"algorithm": "NVIDIA_NKSR", "device": "cuda", "source_fit_rms_mm": rms_mm},
+            diagnostic_details={
+                "algorithm": "NVIDIA_NKSR",
+                "device": "cuda",
+                "source_fit_rms_mm": rms_mm,
+            },
         )
 
 
-def _solve_cell_qef(p_cross: np.ndarray, n_cross: np.ndarray, c_min: np.ndarray, c_max: np.ndarray) -> np.ndarray:
+def _solve_cell_qef(
+    p_cross: np.ndarray, n_cross: np.ndarray, c_min: np.ndarray, c_max: np.ndarray
+) -> np.ndarray:
     """Solve Ju-style truncated-SVD Quadratic Error Function inside cell bounds (F-014)."""
     mass_point = p_cross.mean(axis=0)
     if len(p_cross) == 1:
@@ -843,11 +982,14 @@ def run_qef_dual_contouring(
     p_k = pts_f[idx_knn]
     n_k = norms_f[idx_knn]
     plane_d = np.sum((grid_pts[:, None, :] - p_k) * n_k, axis=2)
-    weights = 1.0 / np.maximum(d_knn ** 2, 1e-8)
+    weights = 1.0 / np.maximum(d_knn**2, 1e-8)
     sdf_flat = np.sum(weights * plane_d, axis=1) / np.sum(weights, axis=1)
 
     # Outer bounding envelope ensures distant exterior vertices stay strictly positive even on thin plates
-    outside_env = np.any((grid_pts < min_b - cell_size * 0.5) | (grid_pts > max_b + cell_size * 0.5), axis=1)
+    outside_env = np.any(
+        (grid_pts < min_b - cell_size * 0.5) | (grid_pts > max_b + cell_size * 0.5),
+        axis=1,
+    )
     sdf_flat = np.where(outside_env & (sdf_flat < 0.0), d_knn[:, 0], sdf_flat)
     sdf = sdf_flat.reshape(res, res, res)
 
@@ -857,12 +999,20 @@ def run_qef_dual_contouring(
     # Cell (ix, iy, iz) spans corners [ix..ix+1, iy..iy+1, iz..iz+1] for ix in 0..res-2
     cell_crossings: dict[tuple[int, int, int], list[tuple[np.ndarray, np.ndarray]]] = {}
 
-    def _add_crossing(cell_xyz: tuple[int, int, int], p_e: np.ndarray, n_e: np.ndarray) -> None:
-        if 0 <= cell_xyz[0] < res - 1 and 0 <= cell_xyz[1] < res - 1 and 0 <= cell_xyz[2] < res - 1:
+    def _add_crossing(
+        cell_xyz: tuple[int, int, int], p_e: np.ndarray, n_e: np.ndarray
+    ) -> None:
+        if (
+            0 <= cell_xyz[0] < res - 1
+            and 0 <= cell_xyz[1] < res - 1
+            and 0 <= cell_xyz[2] < res - 1
+        ):
             cell_crossings.setdefault(cell_xyz, []).append((p_e, n_e))
 
     # Sign-changing edges per axis -> accumulate onto 4 adjacent cells
-    edges_to_quad: list[tuple[int, tuple[int, int, int], bool]] = []  # (axis, idx, sign_u_neg)
+    edges_to_quad: list[
+        tuple[int, tuple[int, int, int], bool]
+    ] = []  # (axis, idx, sign_u_neg)
 
     for axis in range(3):
         sl_u = [slice(None), slice(None), slice(None)]
@@ -963,7 +1113,9 @@ def run_qef_dual_contouring(
     if not faces:
         raise RuntimeError("DUAL_CONTOURING_EMPTY_FACES")
 
-    mesh = trimesh.Trimesh(vertices=np.array(verts), faces=np.array(faces), process=True)
+    mesh = trimesh.Trimesh(
+        vertices=np.array(verts), faces=np.array(faces), process=True
+    )
     trimesh.repair.fix_normals(mesh)
     return mesh
 
@@ -977,8 +1129,15 @@ class DualContouringSurfaceBackend:
             available=True,
             version="2.0.0",
             description="Hermite QEF Dual Contouring solver with SVD sharp-edge minimization on oriented SDF grid.",
-            supported_representations=[CandidateRepresentation.ORGANIC_MESH, CandidateRepresentation.BREP_SOLID],
-            supported_evidence_kinds=[EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED, EvidenceKind.MULTIVIEW_TRIANGULATED],
+            supported_representations=[
+                CandidateRepresentation.ORGANIC_MESH,
+                CandidateRepresentation.BREP_SOLID,
+            ],
+            supported_evidence_kinds=[
+                EvidenceKind.RAW_MEASURED,
+                EvidenceKind.REGISTERED_MEASURED,
+                EvidenceKind.MULTIVIEW_TRIANGULATED,
+            ],
             requires_gpu=False,
             cuda_available=False,
             license_type="MIT",
@@ -999,9 +1158,15 @@ class DualContouringSurfaceBackend:
     def execute(self, request: ReconstructionRequest) -> BackendResult:
         pts, normals = _extract_roi_points(request)
         if len(pts) == 0:
-            return BackendResult(backend_id="dual_contouring", status="FAILED", failure_code="NO_POINTS")
+            return BackendResult(
+                backend_id="dual_contouring", status="FAILED", failure_code="NO_POINTS"
+            )
         if len(pts) < 8:
-            return BackendResult(backend_id="dual_contouring", status="FAILED", failure_code="INSUFFICIENT_POINTS")
+            return BackendResult(
+                backend_id="dual_contouring",
+                status="FAILED",
+                failure_code="INSUFFICIENT_POINTS",
+            )
 
         res = int(request.parameters.get("grid_resolution", 28))
         try:
@@ -1015,8 +1180,13 @@ class DualContouringSurfaceBackend:
             )
 
         detail_stats: dict[str, Any] = {}
-        if request.parameters.get("local_refinement") or request.profile.value == "MAX_QUALITY":
-            mesh, detail_stats = remesh_and_transfer_details(mesh, pts, normals=normals, detail_iterations=2)
+        if (
+            request.parameters.get("local_refinement")
+            or request.profile.value == "MAX_QUALITY"
+        ):
+            mesh, detail_stats = remesh_and_transfer_details(
+                mesh, pts, normals=normals, detail_iterations=2
+            )
 
         rms_mm, _, conf = _measure_surface_fit(pts, mesh)
         geom_hash = compute_geometry_hash(mesh)
@@ -1031,7 +1201,9 @@ class DualContouringSurfaceBackend:
             geometry_hash=geom_hash,
             geometry_ref=mesh,
             is_solid=is_closed,
-            open_boundary_count=len(mesh.outline().entities) if hasattr(mesh, "outline") else 0,
+            open_boundary_count=len(mesh.outline().entities)
+            if hasattr(mesh, "outline")
+            else 0,
             confidence=conf,
             validation_status="UNVALIDATED",
             metrics={
@@ -1074,7 +1246,10 @@ class HybridCadMeshBridgeBackend:
             version="1.1.0",
             description="Region-aware planar CAD + curved organic mesh composition with measured G0/G1 boundary seam metrics.",
             supported_representations=[CandidateRepresentation.HYBRID_CAD_MESH],
-            supported_evidence_kinds=[EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED],
+            supported_evidence_kinds=[
+                EvidenceKind.RAW_MEASURED,
+                EvidenceKind.REGISTERED_MEASURED,
+            ],
             requires_gpu=False,
             cuda_available=False,
             license_type="LGPL-2.1",
@@ -1098,11 +1273,19 @@ class HybridCadMeshBridgeBackend:
         try:
             import cadquery as cq
         except ImportError as exc:
-            return BackendResult(backend_id="hybrid_cad_mesh_bridge", status="UNAVAILABLE", failure_code=f"CADQUERY_MISSING: {exc}")
+            return BackendResult(
+                backend_id="hybrid_cad_mesh_bridge",
+                status="UNAVAILABLE",
+                failure_code=f"CADQUERY_MISSING: {exc}",
+            )
 
         pts, normals = _extract_roi_points(request)
         if len(pts) < 12:
-            return BackendResult(backend_id="hybrid_cad_mesh_bridge", status="FAILED", failure_code="INSUFFICIENT_POINTS")
+            return BackendResult(
+                backend_id="hybrid_cad_mesh_bridge",
+                status="FAILED",
+                failure_code="INSUFFICIENT_POINTS",
+            )
 
         # Partition points into planar (CAD) vs curved/organic subset via local planarity eigenvalue ratio
         tree = scipy.spatial.KDTree(pts)
@@ -1116,8 +1299,12 @@ class HybridCadMeshBridgeBackend:
             planarity = 2.0 * (eig[1] - eig[0]) / (eig.sum() + 1e-9)
             is_planar[i] = planarity > 0.45
 
-        cad_pts = pts[is_planar] if is_planar.any() else pts[:len(pts) // 2]
-        org_pts = pts[~is_planar] if (~is_planar).any() else np.zeros((0, 3), dtype=np.float64)
+        cad_pts = pts[is_planar] if is_planar.any() else pts[: len(pts) // 2]
+        org_pts = (
+            pts[~is_planar]
+            if (~is_planar).any()
+            else np.zeros((0, 3), dtype=np.float64)
+        )
 
         # 1. Fit real CAD slab to observed planar points
         cad_min = cad_pts.min(axis=0)
@@ -1132,7 +1319,9 @@ class HybridCadMeshBridgeBackend:
         )
         cad_verts_raw, cad_tris_raw = cad_solid.tessellate(0.5)
         cad_mesh = trimesh.Trimesh(
-            vertices=np.array([(v.x, v.y, v.z) for v in cad_verts_raw], dtype=np.float64),
+            vertices=np.array(
+                [(v.x, v.y, v.z) for v in cad_verts_raw], dtype=np.float64
+            ),
             faces=np.asarray(cad_tris_raw, dtype=np.int64),
             process=True,
         )
@@ -1141,7 +1330,13 @@ class HybridCadMeshBridgeBackend:
         organic_mesh: trimesh.Trimesh | None = None
         if len(org_pts) >= 8:
             try:
-                organic_mesh = run_qef_dual_contouring(org_pts, normals=normals[~is_planar] if normals is not None and (~is_planar).any() else None, resolution=24)
+                organic_mesh = run_qef_dual_contouring(
+                    org_pts,
+                    normals=normals[~is_planar]
+                    if normals is not None and (~is_planar).any()
+                    else None,
+                    resolution=24,
+                )
             except Exception as exc:
                 logger.warning("Organic region reconstruction failed: %s", exc)
                 organic_mesh = None
@@ -1159,7 +1354,10 @@ class HybridCadMeshBridgeBackend:
                 is_solid=False,
                 confidence=0.35,
                 validation_status="REVIEW_REQUIRED",
-                metrics={"volume_mm3": float(cad_solid.Volume()), "organic_region_lost": 1.0},
+                metrics={
+                    "volume_mm3": float(cad_solid.Volume()),
+                    "organic_region_lost": 1.0,
+                },
                 metadata={"partial": True, "missing_organic_region": True},
             )
             return BackendResult(
@@ -1167,27 +1365,47 @@ class HybridCadMeshBridgeBackend:
                 status="PARTIAL",
                 candidates=[cand],
                 evidence_kind=EvidenceKind.ANALYTIC_INFERRED,
-                warnings=["Organic region could not be meshed; returning non-solid partial CAD base."],
+                warnings=[
+                    "Organic region could not be meshed; returning non-solid partial CAD base."
+                ],
             )
 
         # 3. Combine CAD + organic mesh and MEASURE true seam G0 gap & fit (no hardcoded 1.0/0.005!)
         if organic_mesh is not None and len(organic_mesh.vertices) > 0:
-            cad_tree = scipy.spatial.KDTree(np.asarray(cad_mesh.vertices, dtype=np.float64))
-            org_dists, _ = cad_tree.query(np.asarray(organic_mesh.vertices, dtype=np.float64))
+            cad_tree = scipy.spatial.KDTree(
+                np.asarray(cad_mesh.vertices, dtype=np.float64)
+            )
+            org_dists, _ = cad_tree.query(
+                np.asarray(organic_mesh.vertices, dtype=np.float64)
+            )
             # Interface vertices within 5mm of CAD form seam
             near_seam = org_dists[org_dists <= 5.0]
-            seam_gap_mm = float(np.median(near_seam)) if len(near_seam) > 0 else float(np.min(org_dists))
+            seam_gap_mm = (
+                float(np.median(near_seam))
+                if len(near_seam) > 0
+                else float(np.min(org_dists))
+            )
             combined_mesh = trimesh.util.concatenate([cad_mesh, organic_mesh])
-            combined_vol = float(abs(cad_mesh.volume) + (abs(organic_mesh.volume) if organic_mesh.is_watertight else 0.0))
+            combined_vol = float(
+                abs(cad_mesh.volume)
+                + (abs(organic_mesh.volume) if organic_mesh.is_watertight else 0.0)
+            )
         else:
             seam_gap_mm = 0.0
             combined_mesh = cad_mesh
             combined_vol = float(cad_solid.Volume())
 
         rms_mm, _, conf = _measure_surface_fit(pts, combined_mesh)
-        hybrid_payload = {"cad_part": cad_solid, "organic_part": organic_mesh, "combined_mesh": combined_mesh}
+        hybrid_payload = {
+            "cad_part": cad_solid,
+            "organic_part": organic_mesh,
+            "combined_mesh": combined_mesh,
+        }
         geom_hash = compute_geometry_hash(combined_mesh)
-        both_closed = bool(cad_mesh.is_watertight and (organic_mesh is None or organic_mesh.is_watertight))
+        both_closed = bool(
+            cad_mesh.is_watertight
+            and (organic_mesh is None or organic_mesh.is_watertight)
+        )
         seam_ok = seam_gap_mm <= 1.5
         is_solid_out = bool(both_closed and seam_ok)
 
@@ -1197,7 +1415,9 @@ class HybridCadMeshBridgeBackend:
             representation=CandidateRepresentation.HYBRID_CAD_MESH,
             artifact_hash=geom_hash,
             geometry_hash=geom_hash,
-            geometry_ref=combined_mesh if not both_closed or organic_mesh is not None else cad_solid,
+            geometry_ref=combined_mesh
+            if not both_closed or organic_mesh is not None
+            else cad_solid,
             is_solid=is_solid_out,
             confidence=conf,
             validation_status="UNVALIDATED",

@@ -19,8 +19,10 @@ def bound_mcp_preview(result: dict, limit: int = 32) -> dict:
                 if limit == 1:
                     sample = [child[0]]
                 else:
-                    sample = [child[(index * (count - 1)) // (limit - 1)]
-                              for index in range(limit)]
+                    sample = [
+                        child[(index * (count - 1)) // (limit - 1)]
+                        for index in range(limit)
+                    ]
                 bounded[key] = sample
                 bounded[f"{key}_total"] = count
                 bounded[f"{key}_truncated"] = True

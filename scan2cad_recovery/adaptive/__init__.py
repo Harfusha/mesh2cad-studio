@@ -1,4 +1,5 @@
 """Adaptive multi-algorithmic reconstruction engine for Mesh2CAD Studio."""
+
 from __future__ import annotations
 
 from .contracts import (

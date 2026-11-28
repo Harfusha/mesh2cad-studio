@@ -52,7 +52,7 @@ def test_vr_source_units_not_labeled_as_mm():
      "display_faces": [[0, 1, 2]], "display_points": []},
     {"status": "PREVIEW_ONLY", "units": "mm", "display_points": [[0, float("nan"), 0]]},
     {"status": "PREVIEW_ONLY", "units": "mm", "display_points": [[1, 0]]},
-    {"status": "PREVIEW_ONLY", "units": "mm", "display_points": [[0, 1, 2]] * 5001},
+    {"status": "PREVIEW_ONLY", "units": "mm", "display_points": [[0, 1, 2]] * 500001},
 ])
 def test_untrusted_vr_preview_rejects_invalid_geometry(preview):
     with pytest.raises(ValueError):

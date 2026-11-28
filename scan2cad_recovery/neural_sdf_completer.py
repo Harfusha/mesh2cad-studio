@@ -1,4 +1,5 @@
 """Heuristic point-cloud surface preview; output needs independent review."""
+
 from __future__ import annotations
 
 import math
@@ -21,6 +22,7 @@ def _eval_point_cloud_sdf(
     Sign is determined via dot product with nearest neighbor normal.
     """
     from scipy.spatial import cKDTree  # type: ignore[import-untyped]
+
     tree = cKDTree(surface_pts)
     dists, idxs = tree.query(query_pts)
 
@@ -56,7 +58,9 @@ def _extract_zero_isosurface(
     pitch = (bounds_max - bounds_min) / np.array([res_x - 1, res_y - 1, res_z - 1])
     mesh = trimesh.voxel.ops.matrix_to_marching_cubes(occupied, pitch=pitch)
     mesh.apply_translation(bounds_min)
-    return np.asarray(mesh.vertices, dtype=np.float64), np.asarray(mesh.faces, dtype=np.int64)
+    return np.asarray(mesh.vertices, dtype=np.float64), np.asarray(
+        mesh.faces, dtype=np.int64
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -94,7 +98,11 @@ class NeuralSDFCompleter:
             raise ValueError("INSUFFICIENT_POINTS_FOR_SDF_RECONSTRUCTION")
         if not np.isfinite(pts).all():
             raise ValueError("NONFINITE_COORDINATES_IN_POINT_CLOUD")
-        if self.grid_resolution < 4 or not math.isfinite(padding_ratio) or padding_ratio <= 0:
+        if (
+            self.grid_resolution < 4
+            or not math.isfinite(padding_ratio)
+            or padding_ratio <= 0
+        ):
             raise ValueError("INVALID_SDF_PREVIEW_SETTINGS")
 
         # 1. Compute padded bounds
@@ -119,7 +127,9 @@ class NeuralSDFCompleter:
         # 4. Marching cubes isosurface
         method = "nearest_point_centroid_sign_heuristic"
         try:
-            verts, faces = _extract_zero_isosurface(sdf_grid, b_min_padded, b_max_padded)
+            verts, faces = _extract_zero_isosurface(
+                sdf_grid, b_min_padded, b_max_padded
+            )
             mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=True)
         except Exception:
             # Fallback to trimesh convex hull

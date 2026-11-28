@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using Scan2CAD.PCVR;
 
 namespace Scan2CAD
 {
@@ -42,6 +43,7 @@ namespace Scan2CAD
         [SerializeField] private QuestPointBrush pointBrush;
         [SerializeField] private QuestHeatmapViewer heatmapViewer;
         [SerializeField] private QuestFeatureLineOverlay featureLines;
+        [SerializeField] private QuestJigCalibrationGuide jigGuide;
         [SerializeField] private QuestUndoManager undoManager;
         [SerializeField] private QuestStudioOrchestrator orchestrator;
 
@@ -93,6 +95,7 @@ namespace Scan2CAD
             currentMode = mode;
             if (caliper != null) caliper.gameObject.SetActive(mode == StudioMode.Calibrate);
             if (radiusGauge != null) radiusGauge.gameObject.SetActive(mode == StudioMode.Calibrate || mode == StudioMode.Inspect);
+            if (jigGuide != null) jigGuide.gameObject.SetActive(mode == StudioMode.Calibrate);
             if (cropBox != null) cropBox.gameObject.SetActive(mode == StudioMode.Crop);
             if (pointBrush != null) pointBrush.gameObject.SetActive(mode == StudioMode.Crop);
             if (heatmapViewer != null) heatmapViewer.gameObject.SetActive(mode == StudioMode.Inspect);
@@ -131,6 +134,23 @@ namespace Scan2CAD
                 captureBridge.TriggerExport(format);
             }
         }
+
+        private static readonly string[] AvailableFamilies = new string[]
+        {
+            "PLATE_FOUR_HOLES", "COAXIAL_THROUGH_BORE_SLEEVE", "BRACKET", "SHAFT", "FLANGE", "PIPE"
+        };
+        private int familyIndex = 0;
+
+        public void CycleFamily()
+        {
+            familyIndex = (familyIndex + 1) % AvailableFamilies.Length;
+            selectedFamily = AvailableFamilies[familyIndex];
+        }
+
+        public void ExportStep() => TriggerExportInVr("STEP");
+        public void ExportStl() => TriggerExportInVr("STL");
+        public void ExportDxf() => TriggerExportInVr("DXF");
+        public void Export3mf() => TriggerExportInVr("3MF");
 
         public void ToggleMenuManual()
         {

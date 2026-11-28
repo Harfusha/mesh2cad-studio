@@ -25,9 +25,16 @@ def detect_geometric_primitives(
     """Detect connected planes and cylindrical patches with sampled fit error."""
     points = np.asarray(vertices, dtype=np.float64)
     triangles = np.asarray(faces, dtype=np.int64)
-    if (points.ndim != 2 or points.shape[1:] != (3,) or not np.isfinite(points).all()
-            or triangles.ndim != 2 or triangles.shape[1:] != (3,) or not len(triangles)
-            or np.any(triangles < 0) or np.any(triangles >= len(points))):
+    if (
+        points.ndim != 2
+        or points.shape[1:] != (3,)
+        or not np.isfinite(points).all()
+        or triangles.ndim != 2
+        or triangles.shape[1:] != (3,)
+        or not len(triangles)
+        or np.any(triangles < 0)
+        or np.any(triangles >= len(points))
+    ):
         raise GeneralReconstructionError("INVALID_MESH_TOPOLOGY")
 
     fit_tolerance = (
@@ -39,11 +46,17 @@ def detect_geometric_primitives(
         raise GeneralReconstructionError("INVALID_PLANAR_PATCH_TOLERANCE")
     triangle_points = points[triangles]
     areas = 0.5 * np.linalg.norm(
-        np.cross(triangle_points[:, 1] - triangle_points[:, 0],
-                 triangle_points[:, 2] - triangle_points[:, 0]), axis=1
+        np.cross(
+            triangle_points[:, 1] - triangle_points[:, 0],
+            triangle_points[:, 2] - triangle_points[:, 0],
+        ),
+        axis=1,
     )
     planar_patches = group_coplanar_triangle_patches(
-        points, triangles, tolerance=fit_tolerance, angular_tolerance_degrees=1.0,
+        points,
+        triangles,
+        tolerance=fit_tolerance,
+        angular_tolerance_degrees=1.0,
         minimum_faces=3 if _planar_patch_cache is not None else 2,
         minimum_export_reduction_ratio=_minimum_planar_reduction_ratio,
     )
@@ -62,29 +75,36 @@ def detect_geometric_primitives(
         fit_error_ratio = min(1.0, max_deviation / fit_tolerance)
         fit_confidence = max(0.0, min(1.0, 1.0 - rms_deviation / fit_tolerance))
         support_points = points[np.unique(triangles[face_indices])]
-        feature_id = stable_geometry_feature_id("plane", {
-            "normal": np.round(normal, 6).tolist(),
-            "distance_mm": round(float(np.dot(origin, normal)), 6),
-            "centroid_mm": np.round(np.mean(support_points, axis=0), 6).tolist(),
-            "area_mm2": round(float(np.sum(areas[face_indices])), 3),
-        })
-        planar_features.append({
-            "plane_id": f"plane_{index}",
-            "feature_id": feature_id,
-            "normal": normal.tolist(),
-            "distance_mm": round(float(np.dot(origin, normal)), 3),
-            "cumulative_area_mm2": round(float(np.sum(areas[face_indices])), 3),
-            "face_count": int(len(face_indices)),
-            "max_deviation_mm": round(max_deviation, 6),
-            "fit_residual_mm": round(max_deviation, 6),
-            "fit_residual_rms_mm": round(rms_deviation, 6),
-            "fit_error_ratio": round(fit_error_ratio, 6),
-            "confidence": round(fit_confidence, 4),
-            "confidence_basis": "ONE_MINUS_RMS_RESIDUAL_OVER_FIT_TOLERANCE",
-            "fit_tolerance_mm": fit_tolerance,
-            "support_face_indices": [int(face_index) for face_index in face_indices],
-            "fit_kind": "SAMPLED_ESTIMATE",
-        })
+        feature_id = stable_geometry_feature_id(
+            "plane",
+            {
+                "normal": np.round(normal, 6).tolist(),
+                "distance_mm": round(float(np.dot(origin, normal)), 6),
+                "centroid_mm": np.round(np.mean(support_points, axis=0), 6).tolist(),
+                "area_mm2": round(float(np.sum(areas[face_indices])), 3),
+            },
+        )
+        planar_features.append(
+            {
+                "plane_id": f"plane_{index}",
+                "feature_id": feature_id,
+                "normal": normal.tolist(),
+                "distance_mm": round(float(np.dot(origin, normal)), 3),
+                "cumulative_area_mm2": round(float(np.sum(areas[face_indices])), 3),
+                "face_count": int(len(face_indices)),
+                "max_deviation_mm": round(max_deviation, 6),
+                "fit_residual_mm": round(max_deviation, 6),
+                "fit_residual_rms_mm": round(rms_deviation, 6),
+                "fit_error_ratio": round(fit_error_ratio, 6),
+                "confidence": round(fit_confidence, 4),
+                "confidence_basis": "ONE_MINUS_RMS_RESIDUAL_OVER_FIT_TOLERANCE",
+                "fit_tolerance_mm": fit_tolerance,
+                "support_face_indices": [
+                    int(face_index) for face_index in face_indices
+                ],
+                "fit_kind": "SAMPLED_ESTIMATE",
+            }
+        )
 
     cylinder_features = []
     circular_features = []
@@ -105,18 +125,21 @@ def detect_geometric_primitives(
         # open/planar scan has zero volume, so querying mesh.volume emits an
         # invalid-value warning even though orientation is irrelevant there.
         mesh_volume = float(mesh.volume) if single_watertight_body else 0.0
-        if (single_watertight_body and math.isfinite(mesh_volume)
-                and abs(mesh_volume) > 1e-12):
-            orientation_sign = math.copysign(1.0, mesh_volume)
-        oriented_single_body = bool(
+        if (
             single_watertight_body
             and math.isfinite(mesh_volume)
-            and mesh_volume > 0.0
+            and abs(mesh_volume) > 1e-12
+        ):
+            orientation_sign = math.copysign(1.0, mesh_volume)
+        oriented_single_body = bool(
+            single_watertight_body and math.isfinite(mesh_volume) and mesh_volume > 0.0
         )
         smooth_dot = math.cos(math.radians(35.0))
         if len(adjacency):
             smooth_pairs = adjacency[
-                np.einsum("ij,ij->i", normals[adjacency[:, 0]], normals[adjacency[:, 1]])
+                np.einsum(
+                    "ij,ij->i", normals[adjacency[:, 0]], normals[adjacency[:, 1]]
+                )
                 >= smooth_dot
             ]
         else:
@@ -124,7 +147,9 @@ def detect_geometric_primitives(
         _, component_labels = connected_face_components(len(triangles), smooth_pairs)
         face_order = np.argsort(component_labels, kind="stable")
         ordered_labels = component_labels[face_order]
-        group_starts = np.r_[0, np.flatnonzero(ordered_labels[1:] != ordered_labels[:-1]) + 1]
+        group_starts = np.r_[
+            0, np.flatnonzero(ordered_labels[1:] != ordered_labels[:-1]) + 1
+        ]
         group_ends = np.r_[group_starts[1:], len(face_order)]
 
         reference = np.eye(3, dtype=np.float64)
@@ -136,10 +161,15 @@ def detect_geometric_primitives(
             if not np.isfinite(weights).all() or float(weights.sum()) <= 0:
                 continue
             unit_normals = normals[face_index]
-            normal_covariance = (unit_normals * weights[:, None]).T @ unit_normals / weights.sum()
+            normal_covariance = (
+                (unit_normals * weights[:, None]).T @ unit_normals / weights.sum()
+            )
             eigenvalues, eigenvectors = np.linalg.eigh(normal_covariance)
-            if (eigenvalues[1] <= 1e-8 or eigenvalues[0] > eigenvalues[1] * 0.15
-                    or eigenvalues[1] < eigenvalues[2] * 0.08):
+            if (
+                eigenvalues[1] <= 1e-8
+                or eigenvalues[0] > eigenvalues[1] * 0.15
+                or eigenvalues[1] < eigenvalues[2] * 0.08
+            ):
                 continue
             axis = eigenvectors[:, 0]
             dominant = int(np.argmax(np.abs(axis)))
@@ -167,42 +197,71 @@ def detect_geometric_primitives(
             residual = float(np.max(np.abs(radial - radius)))
             if not math.isfinite(residual):
                 continue
-            angles = np.mod(np.arctan2(planar[:, 1] - center_2d[1], planar[:, 0] - center_2d[0]), 2.0 * math.pi)
+            angles = np.mod(
+                np.arctan2(planar[:, 1] - center_2d[1], planar[:, 0] - center_2d[0]),
+                2.0 * math.pi,
+            )
             sorted_angles = np.sort(angles)
-            gaps = np.diff(np.concatenate((sorted_angles, sorted_angles[:1] + 2.0 * math.pi)))
+            gaps = np.diff(
+                np.concatenate((sorted_angles, sorted_angles[:1] + 2.0 * math.pi))
+            )
             coverage = max(0.0, 2.0 * math.pi - float(np.max(gaps)))
-            axis_origin = basis_u * center_2d[0] + basis_v * center_2d[1] + axis * float(np.mean(axial))
+            axis_origin = (
+                basis_u * center_2d[0]
+                + basis_v * center_2d[1]
+                + axis * float(np.mean(axial))
+            )
             circle_feature = dict(circle_fit)
-            circle_feature["feature_id"] = stable_geometry_feature_id("circle_section", {
-                "axis_direction": np.round(axis, 6).tolist(),
-                "plane_origin_mm": np.round(axis_origin, 6).tolist(),
-                "basis_u": np.round(basis_u, 6).tolist(),
-                "basis_v": np.round(basis_v, 6).tolist(),
-                "center_mm": np.round(center_2d, 6).tolist(),
-                "radius_mm": round(radius, 6),
-            })
-            circle_feature.update({
-                "axis_direction": axis.tolist(),
-                "plane_origin_mm": axis_origin.tolist(),
-                "basis_u": basis_u.tolist(),
-                "basis_v": basis_v.tolist(),
-                "fit_basis": "SEGMENTED_CYLINDRICAL_MESH_PATCH_CROSS_SECTION",
-            })
+            circle_feature["feature_id"] = stable_geometry_feature_id(
+                "circle_section",
+                {
+                    "axis_direction": np.round(axis, 6).tolist(),
+                    "plane_origin_mm": np.round(axis_origin, 6).tolist(),
+                    "basis_u": np.round(basis_u, 6).tolist(),
+                    "basis_v": np.round(basis_v, 6).tolist(),
+                    "center_mm": np.round(center_2d, 6).tolist(),
+                    "radius_mm": round(radius, 6),
+                },
+            )
+            circle_feature.update(
+                {
+                    "axis_direction": axis.tolist(),
+                    "plane_origin_mm": axis_origin.tolist(),
+                    "basis_u": basis_u.tolist(),
+                    "basis_v": basis_v.tolist(),
+                    "fit_basis": "SEGMENTED_CYLINDRICAL_MESH_PATCH_CROSS_SECTION",
+                }
+            )
             circular_features.append(circle_feature)
-            feature_id = stable_geometry_feature_id("cylinder", {
-                "axis_direction": np.round(axis, 6).tolist(),
-                "axis_origin_mm": np.round(axis_origin, 6).tolist(),
-                "radius_mm": round(radius, 6),
-                "axial_extent_mm": [round(float(np.min(axial)), 6), round(float(np.max(axial)), 6)],
-            })
+            feature_id = stable_geometry_feature_id(
+                "cylinder",
+                {
+                    "axis_direction": np.round(axis, 6).tolist(),
+                    "axis_origin_mm": np.round(axis_origin, 6).tolist(),
+                    "radius_mm": round(radius, 6),
+                    "axial_extent_mm": [
+                        round(float(np.min(axial)), 6),
+                        round(float(np.max(axial)), 6),
+                    ],
+                },
+            )
             residual_ratio = residual / max(radius, 1e-9)
             coverage_ratio = coverage / (2.0 * math.pi)
             residual_confidence = max(0.0, 1.0 - residual_ratio / 0.03)
             coverage_confidence = min(1.0, coverage_ratio / 0.5)
-            axis_confidence = max(0.0, 1.0 - float(eigenvalues[0] / eigenvalues[1]) / 0.15)
-            confidence = max(0.0, min(1.0, residual_confidence * coverage_confidence * axis_confidence))
+            axis_confidence = max(
+                0.0, 1.0 - float(eigenvalues[0] / eigenvalues[1]) / 0.15
+            )
+            confidence = max(
+                0.0,
+                min(1.0, residual_confidence * coverage_confidence * axis_confidence),
+            )
             residual_limit = min(fit_tolerance, max(1e-3, radius * 0.02))
-            status = "PROPOSED" if confidence >= 0.65 and residual <= residual_limit else "UNCERTAIN"
+            status = (
+                "PROPOSED"
+                if confidence >= 0.65 and residual <= residual_limit
+                else "UNCERTAIN"
+            )
             face_centers = triangle_points[face_index].mean(axis=1)
             face_radial = face_centers - axis_origin
             face_radial -= np.outer(face_radial @ axis, axis)
@@ -210,55 +269,79 @@ def detect_geometric_primitives(
             valid_radial = radial_lengths > 1e-12
             if valid_radial.all():
                 radial_directions = face_radial / radial_lengths[:, None]
-                radial_normal_alignment = float(np.average(
-                    np.einsum("ij,ij->i", unit_normals, radial_directions), weights=weights
-                ))
+                radial_normal_alignment = float(
+                    np.average(
+                        np.einsum("ij,ij->i", unit_normals, radial_directions),
+                        weights=weights,
+                    )
+                )
             else:
                 radial_normal_alignment = 0.0
-            cylinder_features.append({
-                "surface_id": f"cylinder_{len(cylinder_features)}",
-                "feature_id": feature_id,
-                "status": status,
-                "axis_direction": axis.tolist(),
-                "axis_origin_mm": axis_origin.tolist(),
-                "radius_mm": round(radius, 6),
-                "fit_tolerance_mm": fit_tolerance,
-                "fit_residual_mm": round(residual, 6),
-                "angular_coverage_degrees": round(math.degrees(coverage), 3),
-                "max_angular_gap_degrees": round(math.degrees(float(np.max(gaps))), 3),
-                "axis_fit_confidence": round(axis_confidence, 4),
-                "confidence_basis": "RESIDUAL_COVERAGE_AND_AXIS_EIGENVALUE_HEURISTIC",
-                "face_count": int(len(face_index)),
-                "confidence": round(confidence, 4),
-                "support_face_indices": [int(face_id) for face_id in face_index],
-                "fit_kind": "SAMPLED_ESTIMATE",
-            })
-            if (oriented_single_body and status == "PROPOSED"
-                    and radial_normal_alignment <= -0.8
-                    and math.degrees(coverage) >= 270.0):
-                hole_features.append({
-                    "feature_id": stable_geometry_feature_id("hole_candidate", {
-                        "axis_direction": np.round(axis, 6).tolist(),
-                        "axis_origin_mm": np.round(axis_origin, 6).tolist(),
-                        "radius_mm": round(radius, 6),
-                        "axial_extent_mm": [round(float(np.min(axial)), 6), round(float(np.max(axial)), 6)],
-                        "inward_radial_normal_alignment": round(radial_normal_alignment, 6),
-                    }),
-                    "status": "PROPOSED",
-                    "radius_mm": round(radius, 6),
+            cylinder_features.append(
+                {
+                    "surface_id": f"cylinder_{len(cylinder_features)}",
+                    "feature_id": feature_id,
+                    "status": status,
                     "axis_direction": axis.tolist(),
                     "axis_origin_mm": axis_origin.tolist(),
-                    "fit_basis": "CLOSED_ORIENTED_SINGLE_BODY_INWARD_CYLINDRICAL_PATCH",
-                    "confidence": round(confidence * min(1.0, abs(radial_normal_alignment)), 4),
-                    "confidence_basis": "CLOSED_MESH_ORIENTATION_AND_CYLINDER_FIT_HEURISTIC",
-                    "fit_residual_mm": round(residual, 6),
-                    "fit_residual_rms_mm": circle_fit["fit_residual_rms_mm"],
-                    "fit_error_ratio": round(min(1.0, residual / fit_tolerance), 6),
+                    "radius_mm": round(radius, 6),
                     "fit_tolerance_mm": fit_tolerance,
+                    "fit_residual_mm": round(residual, 6),
                     "angular_coverage_degrees": round(math.degrees(coverage), 3),
-                    "uncertainty_mm": circle_fit["fit_residual_mm"],
+                    "max_angular_gap_degrees": round(
+                        math.degrees(float(np.max(gaps))), 3
+                    ),
+                    "axis_fit_confidence": round(axis_confidence, 4),
+                    "confidence_basis": "RESIDUAL_COVERAGE_AND_AXIS_EIGENVALUE_HEURISTIC",
+                    "face_count": int(len(face_index)),
+                    "confidence": round(confidence, 4),
                     "support_face_indices": [int(face_id) for face_id in face_index],
-                })
+                    "fit_kind": "SAMPLED_ESTIMATE",
+                }
+            )
+            if (
+                oriented_single_body
+                and status == "PROPOSED"
+                and radial_normal_alignment <= -0.8
+                and math.degrees(coverage) >= 270.0
+            ):
+                hole_features.append(
+                    {
+                        "feature_id": stable_geometry_feature_id(
+                            "hole_candidate",
+                            {
+                                "axis_direction": np.round(axis, 6).tolist(),
+                                "axis_origin_mm": np.round(axis_origin, 6).tolist(),
+                                "radius_mm": round(radius, 6),
+                                "axial_extent_mm": [
+                                    round(float(np.min(axial)), 6),
+                                    round(float(np.max(axial)), 6),
+                                ],
+                                "inward_radial_normal_alignment": round(
+                                    radial_normal_alignment, 6
+                                ),
+                            },
+                        ),
+                        "status": "PROPOSED",
+                        "radius_mm": round(radius, 6),
+                        "axis_direction": axis.tolist(),
+                        "axis_origin_mm": axis_origin.tolist(),
+                        "fit_basis": "CLOSED_ORIENTED_SINGLE_BODY_INWARD_CYLINDRICAL_PATCH",
+                        "confidence": round(
+                            confidence * min(1.0, abs(radial_normal_alignment)), 4
+                        ),
+                        "confidence_basis": "CLOSED_MESH_ORIENTATION_AND_CYLINDER_FIT_HEURISTIC",
+                        "fit_residual_mm": round(residual, 6),
+                        "fit_residual_rms_mm": circle_fit["fit_residual_rms_mm"],
+                        "fit_error_ratio": round(min(1.0, residual / fit_tolerance), 6),
+                        "fit_tolerance_mm": fit_tolerance,
+                        "angular_coverage_degrees": round(math.degrees(coverage), 3),
+                        "uncertainty_mm": circle_fit["fit_residual_mm"],
+                        "support_face_indices": [
+                            int(face_id) for face_id in face_index
+                        ],
+                    }
+                )
     else:
         mesh = trimesh.Trimesh(vertices=points, faces=triangles, process=False)
         normals = np.asarray(mesh.face_normals, dtype=np.float64)
@@ -268,16 +351,29 @@ def detect_geometric_primitives(
     # export-oriented planar grouping intentionally tolerates scan noise and
     # can absorb shallow rounded transitions into their planar supports.
     fillets, grooves = _detect_mesh_transition_evidence(
-        points, triangles, areas, face_adjacency, normals, orientation_sign, fit_tolerance
+        points,
+        triangles,
+        areas,
+        face_adjacency,
+        normals,
+        orientation_sign,
+        fit_tolerance,
     )
     pockets = _detect_pockets_evidence(planar_features, normals)
     hole_fillet_combos = _detect_hole_fillet_combos(hole_features, fillets)
 
     face_to_features: dict[int, set[str]] = {}
-    for feature_group in (planar_features, cylinder_features, pockets, hole_fillet_combos):
+    for feature_group in (
+        planar_features,
+        cylinder_features,
+        pockets,
+        hole_fillet_combos,
+    ):
         for feature in feature_group:
             for face_index in feature["support_face_indices"]:
-                face_to_features.setdefault(face_index, set()).add(feature["feature_id"])
+                face_to_features.setdefault(face_index, set()).add(
+                    feature["feature_id"]
+                )
     adjacent_features = set()
     for left_face, right_face in face_adjacency:
         for left_feature in face_to_features.get(int(left_face), ()):
@@ -300,6 +396,7 @@ def detect_geometric_primitives(
         ],
         "total_surface_area_mm2": round(float(np.sum(areas)), 3),
     }
+
 
 def _detect_pockets_evidence(
     planar_features: list[dict[str, Any]], normals: np.ndarray | None = None
@@ -329,7 +426,12 @@ def _detect_pockets_evidence(
                 continue
 
             # If mesh facet normals are available, verify floor and top outward normals align (both pointing out of pocket)
-            if n_floor_facets is not None and normals is not None and len(normals) > 0 and max(top_faces) < len(normals):
+            if (
+                n_floor_facets is not None
+                and normals is not None
+                and len(normals) > 0
+                and max(top_faces) < len(normals)
+            ):
                 avg_tn = np.mean(normals[top_faces], axis=0)
                 tn_norm = float(np.linalg.norm(avg_tn))
                 if tn_norm > 1e-6:
@@ -350,22 +452,25 @@ def _detect_pockets_evidence(
 
                 if depth > 0.8:
                     pocket_id = f"pocket_{f_floor['feature_id'].removeprefix('plane_')}"
-                    pockets.append({
-                        "feature_id": pocket_id,
-                        "kind": "POCKET",
-                        "status": "PROPOSED",
-                        "depth_mm": round(depth, 4),
-                        "floor_plane_id": f_floor["feature_id"],
-                        "reference_plane_id": f_top["feature_id"],
-                        "normal": n_floor.tolist(),
-                        "distance_mm": dist_floor,
-                        "confidence": 0.9,
-                        "fit_residual_mm": f_floor.get("fit_residual_mm", 0.05),
-                        "uncertainty_mm": 0.05,
-                        "support_face_indices": floor_faces,
-                    })
+                    pockets.append(
+                        {
+                            "feature_id": pocket_id,
+                            "kind": "POCKET",
+                            "status": "PROPOSED",
+                            "depth_mm": round(depth, 4),
+                            "floor_plane_id": f_floor["feature_id"],
+                            "reference_plane_id": f_top["feature_id"],
+                            "normal": n_floor.tolist(),
+                            "distance_mm": dist_floor,
+                            "confidence": 0.9,
+                            "fit_residual_mm": f_floor.get("fit_residual_mm", 0.05),
+                            "uncertainty_mm": 0.05,
+                            "support_face_indices": floor_faces,
+                        }
+                    )
                     break
     return pockets
+
 
 def _detect_hole_fillet_combos(
     hole_features: list[dict[str, Any]], fillets: list[dict[str, Any]]
@@ -381,20 +486,26 @@ def _detect_hole_fillet_combos(
             dist = float(np.linalg.norm(h_orig - f_orig))
             if dist < 8.0 or (f_faces and h_faces and bool(f_faces & h_faces)):
                 combo_id = f"combo_{h['feature_id']}_{f['feature_id']}"
-                combos.append({
-                    "feature_id": combo_id,
-                    "kind": "HOLE_WITH_FILLET",
-                    "status": "PROPOSED",
-                    "hole_feature_id": h["feature_id"],
-                    "fillet_feature_id": f["feature_id"],
-                    "hole_radius_mm": h.get("radius_mm"),
-                    "fillet_radius_mm": f.get("radius_mm"),
-                    "confidence": 0.95,
-                    "fit_residual_mm": max(float(h.get("fit_residual_mm", 0.05)), float(f.get("fit_residual_mm", 0.05))),
-                    "uncertainty_mm": 0.05,
-                    "support_face_indices": sorted(list(h_faces | f_faces)),
-                })
+                combos.append(
+                    {
+                        "feature_id": combo_id,
+                        "kind": "HOLE_WITH_FILLET",
+                        "status": "PROPOSED",
+                        "hole_feature_id": h["feature_id"],
+                        "fillet_feature_id": f["feature_id"],
+                        "hole_radius_mm": h.get("radius_mm"),
+                        "fillet_radius_mm": f.get("radius_mm"),
+                        "confidence": 0.95,
+                        "fit_residual_mm": max(
+                            float(h.get("fit_residual_mm", 0.05)),
+                            float(f.get("fit_residual_mm", 0.05)),
+                        ),
+                        "uncertainty_mm": 0.05,
+                        "support_face_indices": sorted(list(h_faces | f_faces)),
+                    }
+                )
     return combos
+
 
 def _detect_mesh_transition_evidence(
     points: np.ndarray,
@@ -410,7 +521,9 @@ def _detect_mesh_transition_evidence(
     triangle_points = points[triangles]
     centroids = triangle_points.mean(axis=1)
     face_left, face_right = face_adjacency.T
-    angle_alignments = np.abs(np.einsum("ij,ij->i", normals[face_left], normals[face_right]))
+    angle_alignments = np.abs(
+        np.einsum("ij,ij->i", normals[face_left], normals[face_right])
+    )
     face_angles = np.degrees(np.arccos(np.clip(angle_alignments, -1.0, 1.0)))
     flat_pairs = face_adjacency[face_angles <= 0.1]
     _, flat_labels = connected_face_components(len(triangles), flat_pairs)
@@ -431,11 +544,18 @@ def _detect_mesh_transition_evidence(
         if normal_length <= 1e-8:
             continue
         normal /= normal_length
-        normal_spread = np.degrees(np.arccos(np.clip(np.abs(canonical_normals[face_indices] @ normal), -1.0, 1.0)))
+        normal_spread = np.degrees(
+            np.arccos(
+                np.clip(np.abs(canonical_normals[face_indices] @ normal), -1.0, 1.0)
+            )
+        )
         if float(np.max(normal_spread)) > 0.1:
             continue
         origin = np.average(centroids[face_indices], axis=0, weights=weights)
-        if float(np.max(np.abs((centroids[face_indices] - origin) @ normal))) > fit_tolerance:
+        if (
+            float(np.max(np.abs((centroids[face_indices] - origin) @ normal)))
+            > fit_tolerance
+        ):
             continue
         outward_normal = None
         if orientation_sign:
@@ -446,13 +566,15 @@ def _detect_mesh_transition_evidence(
             if outward_length <= 1e-8:
                 continue
             outward_normal /= outward_length
-        strict_supports.append({
-            "face_indices": face_indices,
-            "normal": normal,
-            "outward_normal": outward_normal,
-            "origin": origin,
-            "area_mm2": float(np.sum(weights)),
-        })
+        strict_supports.append(
+            {
+                "face_indices": face_indices,
+                "normal": normal,
+                "outward_normal": outward_normal,
+                "origin": origin,
+                "area_mm2": float(np.sum(weights)),
+            }
+        )
     face_to_support: dict[int, int] = {}
     patch_normals = []
     patch_centroids = []
@@ -493,13 +615,17 @@ def _detect_mesh_transition_evidence(
         if len(patch_component) < 4:
             continue
         median_area = float(np.median(patch_areas[patch_component]))
-        transition_patches = np.asarray([
-            patch_index for patch_index in patch_component
-            if not (
-                len(patch_neighbors[patch_index]) <= 1
-                and patch_areas[patch_index] > median_area * 4.0
-            )
-        ], dtype=np.int64)
+        transition_patches = np.asarray(
+            [
+                patch_index
+                for patch_index in patch_component
+                if not (
+                    len(patch_neighbors[patch_index]) <= 1
+                    and patch_areas[patch_index] > median_area * 4.0
+                )
+            ],
+            dtype=np.int64,
+        )
         if len(transition_patches) < 4:
             continue
         component = transition_patches
@@ -507,7 +633,9 @@ def _detect_mesh_transition_evidence(
         if not np.isfinite(weights).all() or float(weights.sum()) <= 0.0:
             continue
         component_normals = patch_normals[component]
-        covariance = (component_normals * weights[:, None]).T @ component_normals / weights.sum()
+        covariance = (
+            (component_normals * weights[:, None]).T @ component_normals / weights.sum()
+        )
         eigenvalues, eigenvectors = np.linalg.eigh(covariance)
         if eigenvalues[1] <= 1e-8 or eigenvalues[0] > eigenvalues[1] * 0.15:
             continue
@@ -539,7 +667,7 @@ def _detect_mesh_transition_evidence(
         best_score = (-1, math.inf)
         for first_position in range(len(pair_positions)):
             first = pair_positions[first_position]
-            for second in pair_positions[first_position + 1:]:
+            for second in pair_positions[first_position + 1 :]:
                 first_normal = face_normals_2d[first]
                 second_normal = face_normals_2d[second]
                 matrix = np.column_stack((first_normal, -second_normal))
@@ -558,11 +686,21 @@ def _detect_mesh_transition_evidence(
                 )
                 inliers = line_residuals <= fit_tolerance
                 count = int(np.count_nonzero(inliers))
-                rms = float(np.sqrt(np.mean(np.square(line_residuals[inliers])))) if count else math.inf
+                rms = (
+                    float(np.sqrt(np.mean(np.square(line_residuals[inliers]))))
+                    if count
+                    else math.inf
+                )
                 score = (count, rms)
-                if score[0] > best_score[0] or (score[0] == best_score[0] and score[1] < best_score[1]):
+                if score[0] > best_score[0] or (
+                    score[0] == best_score[0] and score[1] < best_score[1]
+                ):
                     best_center, best_inliers, best_score = center, inliers, score
-        if best_center is None or best_inliers is None or best_score[0] < max(4, math.ceil(len(component) * 0.6)):
+        if (
+            best_center is None
+            or best_inliers is None
+            or best_score[0] < max(4, math.ceil(len(component) * 0.6))
+        ):
             continue
 
         radial = np.linalg.norm(face_centers_2d - best_center, axis=1)
@@ -571,11 +709,14 @@ def _detect_mesh_transition_evidence(
             continue
         profile_mask = best_inliers & (np.abs(radial - radius) <= fit_tolerance)
         profile_patches = component[profile_mask]
-        profile_faces = np.asarray([
-            face_index
-            for patch_index in profile_patches
-            for face_index in strict_supports[int(patch_index)]["face_indices"]
-        ], dtype=np.int64)
+        profile_faces = np.asarray(
+            [
+                face_index
+                for patch_index in profile_patches
+                for face_index in strict_supports[int(patch_index)]["face_indices"]
+            ],
+            dtype=np.int64,
+        )
         if len(profile_faces) < 8:
             continue
         profile_vertex_ids = np.unique(triangles[profile_faces].reshape(-1))
@@ -585,7 +726,10 @@ def _detect_mesh_transition_evidence(
         if not math.isfinite(residual) or residual > fit_tolerance:
             continue
         profile_angles = np.mod(
-            np.arctan2(profile_points_2d[:, 1] - best_center[1], profile_points_2d[:, 0] - best_center[0]),
+            np.arctan2(
+                profile_points_2d[:, 1] - best_center[1],
+                profile_points_2d[:, 0] - best_center[0],
+            ),
             2.0 * math.pi,
         )
         sorted_angles = np.sort(profile_angles)
@@ -595,21 +739,31 @@ def _detect_mesh_transition_evidence(
             continue
 
         inlier_residuals = radial[profile_mask] - radius
-        jacobian = np.column_stack((
-            (best_center[0] - face_centers_2d[profile_mask, 0]) / radial[profile_mask],
-            (best_center[1] - face_centers_2d[profile_mask, 1]) / radial[profile_mask],
-            -np.ones(len(inlier_residuals)),
-        ))
-        variance = float(np.dot(inlier_residuals, inlier_residuals) / max(1, len(inlier_residuals) - 3))
+        jacobian = np.column_stack(
+            (
+                (best_center[0] - face_centers_2d[profile_mask, 0])
+                / radial[profile_mask],
+                (best_center[1] - face_centers_2d[profile_mask, 1])
+                / radial[profile_mask],
+                -np.ones(len(inlier_residuals)),
+            )
+        )
+        variance = float(
+            np.dot(inlier_residuals, inlier_residuals)
+            / max(1, len(inlier_residuals) - 3)
+        )
         parameter_covariance = variance * np.linalg.pinv(jacobian.T @ jacobian)
         uncertainty = float(math.sqrt(max(0.0, parameter_covariance[2, 2])))
         axial = centroids[profile_faces] @ axis
         axis_origin = basis @ best_center + axis * float(np.mean(axial))
-        feature_id = stable_geometry_feature_id("mesh_transition_profile", {
-            "axis_direction": np.round(axis, 6).tolist(),
-            "axis_origin_mm": np.round(axis_origin, 6).tolist(),
-            "radius_mm": round(radius, 6),
-        })
+        feature_id = stable_geometry_feature_id(
+            "mesh_transition_profile",
+            {
+                "axis_direction": np.round(axis, 6).tolist(),
+                "axis_origin_mm": np.round(axis_origin, 6).tolist(),
+                "radius_mm": round(radius, 6),
+            },
+        )
         candidates[feature_id] = {
             "feature_id": feature_id,
             "axis_direction": axis.tolist(),
@@ -641,7 +795,9 @@ def _detect_mesh_transition_evidence(
         supports = []
         for support_index, contact_count in contacts.items():
             support = strict_supports[support_index]
-            if transition_faces.intersection(int(value) for value in support["face_indices"]):
+            if transition_faces.intersection(
+                int(value) for value in support["face_indices"]
+            ):
                 continue
             normal = np.asarray(support["normal"], dtype=np.float64)
             if abs(float(np.dot(axis, normal))) > 0.15:
@@ -651,46 +807,57 @@ def _detect_mesh_transition_evidence(
             if outward_normal is None:
                 continue
             signed_distance = float(np.dot(axis_origin - origin, outward_normal))
-            supports.append((normal, signed_distance, contact_count, outward_normal, origin))
+            supports.append(
+                (normal, signed_distance, contact_count, outward_normal, origin)
+            )
         radius = candidate["radius_mm"]
         tolerance = candidate["fit_tolerance_mm"]
         fillet_supports = [
-            support for support in supports
+            support
+            for support in supports
             if support[1] < 0.0
             and abs(abs(support[1]) - radius) <= max(tolerance * 2.0, radius * 0.15)
         ]
         groove_supports = [
-            support for support in supports
+            support
+            for support in supports
             if abs(support[1]) <= max(tolerance * 2.0, radius * 0.1)
         ]
         is_fillet = any(
             abs(float(np.dot(left[0], right[0]))) <= math.cos(math.radians(45.0))
             for index, left in enumerate(fillet_supports)
-            for right in fillet_supports[index + 1:]
+            for right in fillet_supports[index + 1 :]
         )
-        is_groove = (
-            candidate["angular_coverage_degrees"] >= 110.0
-            and any(
-                abs(float(np.dot(left[0], right[0]))) >= math.cos(math.radians(5.0))
-                and float(np.median(
-                    (points[np.unique(triangles[list(transition_faces)].reshape(-1))] - left[4])
+        is_groove = candidate["angular_coverage_degrees"] >= 110.0 and any(
+            abs(float(np.dot(left[0], right[0]))) >= math.cos(math.radians(5.0))
+            and float(
+                np.median(
+                    (
+                        points[np.unique(triangles[list(transition_faces)].reshape(-1))]
+                        - left[4]
+                    )
                     @ left[3]
-                )) < -tolerance
-                for index, left in enumerate(groove_supports)
-                for right in groove_supports[index + 1:]
+                )
             )
+            < -tolerance
+            for index, left in enumerate(groove_supports)
+            for right in groove_supports[index + 1 :]
         )
         if is_fillet == is_groove:
             continue
         profile_confidence = max(0.0, 1.0 - candidate["fit_residual_mm"] / tolerance)
         coverage_confidence = min(1.0, candidate["angular_coverage_degrees"] / 70.0)
-        candidate.update({
-            "kind": "FILLET" if is_fillet else "GROOVE",
-            "status": "PROPOSED" if profile_confidence * coverage_confidence >= 0.65 else "UNCERTAIN",
-            "confidence": round(profile_confidence * coverage_confidence, 4),
-            "confidence_basis": "RADIAL_PROFILE_RESIDUAL_AND_SUPPORT_COVERAGE_HEURISTIC",
-            "uncertainty_basis": "MESH_PROFILE_RADIUS_COVARIANCE_HEURISTIC_NOT_METROLOGY",
-            "fit_basis": "ORIGINAL_MESH_TRANSITION_FACETS_AND_NEIGHBORING_PLANAR_SUPPORTS",
-        })
+        candidate.update(
+            {
+                "kind": "FILLET" if is_fillet else "GROOVE",
+                "status": "PROPOSED"
+                if profile_confidence * coverage_confidence >= 0.65
+                else "UNCERTAIN",
+                "confidence": round(profile_confidence * coverage_confidence, 4),
+                "confidence_basis": "RADIAL_PROFILE_RESIDUAL_AND_SUPPORT_COVERAGE_HEURISTIC",
+                "uncertainty_basis": "MESH_PROFILE_RADIUS_COVARIANCE_HEURISTIC_NOT_METROLOGY",
+                "fit_basis": "ORIGINAL_MESH_TRANSITION_FACETS_AND_NEIGHBORING_PLANAR_SUPPORTS",
+            }
+        )
         (fillets if is_fillet else grooves).append(candidate)
     return fillets, grooves

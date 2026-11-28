@@ -4,6 +4,7 @@ Exports reconstructed CAD models and scan meshes to the standard 3MF packaging f
 for direct ingestion by slicers (Bambu Studio, PrusaSlicer, OrcaSlicer, Cura).
 Includes model geometry, units (mm), designer metadata, and print preparation attributes.
 """
+
 from __future__ import annotations
 
 import io
@@ -19,6 +20,7 @@ import numpy as np
 
 class ThreeMfExportError(ValueError):
     """Raised when 3MF export fails."""
+
     pass
 
 
@@ -40,26 +42,44 @@ MAX_3MF_TRIANGLES = 2_000_000
 MAX_3MF_COORDINATE_MM = 10_000_000.0
 
 
-def _validated_mesh_arrays(vertices: np.ndarray, triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _validated_mesh_arrays(
+    vertices: np.ndarray, triangles: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
     try:
         verts = np.asarray(vertices, dtype=np.float64)
         raw_tris = np.asarray(triangles, dtype=np.float64)
     except (TypeError, ValueError, OverflowError) as exc:
-        raise ThreeMfExportError("Mesh coordinates and triangle indices must be numeric") from exc
+        raise ThreeMfExportError(
+            "Mesh coordinates and triangle indices must be numeric"
+        ) from exc
 
     if verts.ndim != 2 or verts.shape[1] != 3 or not 0 < len(verts) <= MAX_3MF_VERTICES:
-        raise ThreeMfExportError("Vertices must be a non-empty Nx3 array within the 3MF limit")
-    if raw_tris.ndim != 2 or raw_tris.shape[1] != 3 or not 0 < len(raw_tris) <= MAX_3MF_TRIANGLES:
-        raise ThreeMfExportError("Triangles must be a non-empty Mx3 array within the 3MF limit")
+        raise ThreeMfExportError(
+            "Vertices must be a non-empty Nx3 array within the 3MF limit"
+        )
+    if (
+        raw_tris.ndim != 2
+        or raw_tris.shape[1] != 3
+        or not 0 < len(raw_tris) <= MAX_3MF_TRIANGLES
+    ):
+        raise ThreeMfExportError(
+            "Triangles must be a non-empty Mx3 array within the 3MF limit"
+        )
     if not np.isfinite(verts).all() or np.any(np.abs(verts) > MAX_3MF_COORDINATE_MM):
-        raise ThreeMfExportError("Vertex coordinates must be finite and within the supported millimeter range")
+        raise ThreeMfExportError(
+            "Vertex coordinates must be finite and within the supported millimeter range"
+        )
     if not np.isfinite(raw_tris).all() or np.any(raw_tris != np.floor(raw_tris)):
         raise ThreeMfExportError("Triangle indices must be finite integers")
     if np.any(raw_tris < 0) or np.any(raw_tris >= len(verts)):
         raise ThreeMfExportError("Triangle index is outside the vertex array")
 
     tris = raw_tris.astype(np.int64)
-    if np.any((tris[:, 0] == tris[:, 1]) | (tris[:, 1] == tris[:, 2]) | (tris[:, 2] == tris[:, 0])):
+    if np.any(
+        (tris[:, 0] == tris[:, 1])
+        | (tris[:, 1] == tris[:, 2])
+        | (tris[:, 2] == tris[:, 0])
+    ):
         raise ThreeMfExportError("Triangles must reference three distinct vertices")
     edges_a = verts[tris[:, 1]] - verts[tris[:, 0]]
     edges_b = verts[tris[:, 2]] - verts[tris[:, 0]]
@@ -71,10 +91,10 @@ def _validated_mesh_arrays(vertices: np.ndarray, triangles: np.ndarray) -> tuple
 
 def _valid_xml_10_text(value: str) -> bool:
     return all(
-        ord(char) in (0x9, 0xA, 0xD) or
-        0x20 <= ord(char) <= 0xD7FF or
-        0xE000 <= ord(char) <= 0xFFFD or
-        0x10000 <= ord(char) <= 0x10FFFF
+        ord(char) in (0x9, 0xA, 0xD)
+        or 0x20 <= ord(char) <= 0xD7FF
+        or 0xE000 <= ord(char) <= 0xFFFD
+        or 0x10000 <= ord(char) <= 0x10FFFF
         for char in value
     )
 
@@ -90,10 +110,17 @@ def mesh_to_3dmodel_xml(
     verts, tris = _validated_mesh_arrays(vertices, triangles)
     if unit not in {"micron", "millimeter", "centimeter", "inch", "foot", "meter"}:
         raise ThreeMfExportError("Unsupported 3MF unit")
-    if not isinstance(title, str) or not isinstance(designer, str) or len(title) > 255 or len(designer) > 255:
+    if (
+        not isinstance(title, str)
+        or not isinstance(designer, str)
+        or len(title) > 255
+        or len(designer) > 255
+    ):
         raise ThreeMfExportError("3MF metadata must be text of at most 255 characters")
     if not _valid_xml_10_text(title) or not _valid_xml_10_text(designer):
-        raise ThreeMfExportError("3MF metadata contains characters forbidden by XML 1.0")
+        raise ThreeMfExportError(
+            "3MF metadata contains characters forbidden by XML 1.0"
+        )
 
     root = ET.Element(
         "model",
@@ -144,7 +171,9 @@ def mesh_to_3dmodel_xml(
     build = ET.SubElement(root, "build")
     ET.SubElement(build, "item", {"objectid": "1"})
 
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode")
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(
+        root, encoding="unicode"
+    )
 
 
 def export_3mf_bytes(
@@ -206,7 +235,12 @@ def export_cadquery_to_3mf(
         edges_b = vertices[triangles[:, 2]] - vertices[triangles[:, 0]]
         cross = np.cross(edges_a, edges_b)
         lens = np.einsum("ij,ij->i", cross, cross)
-        valid = (lens > 0) & (triangles[:, 0] != triangles[:, 1]) & (triangles[:, 1] != triangles[:, 2]) & (triangles[:, 2] != triangles[:, 0])
+        valid = (
+            (lens > 0)
+            & (triangles[:, 0] != triangles[:, 1])
+            & (triangles[:, 1] != triangles[:, 2])
+            & (triangles[:, 2] != triangles[:, 0])
+        )
         if np.any(valid) and not np.all(valid):
             clean_tris = triangles[valid]
             unique_idx, inv = np.unique(clean_tris, return_inverse=True)

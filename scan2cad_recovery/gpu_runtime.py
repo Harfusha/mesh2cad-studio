@@ -1,4 +1,5 @@
 """Fail-closed CUDA availability checks for optional acceleration paths."""
+
 from __future__ import annotations
 
 

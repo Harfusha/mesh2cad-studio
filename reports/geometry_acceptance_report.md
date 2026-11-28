@@ -1,7 +1,7 @@
 # Independent Geometric Benchmark Acceptance Report (V0–V6)
 
 - **Standard:** Master Spec v10.0 Section 38-41 / Audit 2026-11-24 F-074
-- **Evaluation Date:** 2026-11-25T06:36:30Z
+- **Evaluation Date:** 2026-11-26T13:35:37Z
 - **Dataset Class:** `synthetic_and_measured_fixtures`
 - **Physical CMM Hardware Status:** `real_physical_scans_evaluated_in_sample: true; independent_physical_cmm_hardware_holdout: null`
 - **Topology Verified On Exported B-Rep:** `True`

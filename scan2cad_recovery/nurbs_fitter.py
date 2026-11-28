@@ -3,6 +3,7 @@
 Reconstructs organic, aerodynamic, and freeform surfaces from unorganized
 scan point clouds into watertight OpenCASCADE B-Rep shells.
 """
+
 from __future__ import annotations
 
 import math
@@ -40,9 +41,11 @@ def fit_nurbs_surface_patches(
 
     # 1. PCA alignment to local UVW coordinate frame
     from .gpu_runtime import cuda_is_usable
+
     gpu_active = bool(cuda_is_usable())
     if gpu_active and len(pts) > 100:
         import torch
+
         device = torch.device("cuda")
         t_pts = torch.tensor(pts, dtype=torch.float32, device=device)
         t_center = t_pts.mean(dim=0)
@@ -129,12 +132,8 @@ def fit_nurbs_surface_patches(
     # 3. Residual evaluation against original points
     # Sample heights at original (u, v) and compare with actual local_pts[:, 2]
     # Fast bilinear interpolation from grid_z
-    u_idx = np.clip(
-        np.searchsorted(u_grid, local_pts[:, 0]) - 1, 0, grid_res_u - 2
-    )
-    v_idx = np.clip(
-        np.searchsorted(v_grid, local_pts[:, 1]) - 1, 0, grid_res_v - 2
-    )
+    u_idx = np.clip(np.searchsorted(u_grid, local_pts[:, 0]) - 1, 0, grid_res_u - 2)
+    v_idx = np.clip(np.searchsorted(v_grid, local_pts[:, 1]) - 1, 0, grid_res_v - 2)
 
     # Normalized coordinates inside cells
     du = (local_pts[:, 0] - u_grid[u_idx]) / np.maximum(

@@ -49,4 +49,4 @@ def test_viewer_mesh_sampler_rejects_bad_geometry_and_unbounded_limits():
     with pytest.raises(ValueError, match="VIEWER_MESH_INVALID"):
         sample_mesh_for_viewer(vertices, np.array([[0, 1, 99]]), seed=1)
     with pytest.raises(ValueError, match="VIEWER_SAMPLE_LIMIT_INVALID"):
-        sample_mesh_for_viewer(vertices, faces, seed=1, max_display_faces=10_001)
+        sample_mesh_for_viewer(vertices, faces, seed=1, max_display_faces=500_001)

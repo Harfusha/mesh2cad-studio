@@ -61,8 +61,8 @@ namespace Scan2CAD.EditorTools
                 managerProperties.ApplyModifiedPropertiesWithoutUndo();
             }
             var passthrough = rigObject.GetComponent<OVRPassthroughLayer>();
-            if (passthrough == null) passthrough = rigObject.AddComponent<OVRPassthroughLayer>();
-            passthrough.overlayType = OVROverlay.OverlayType.Underlay;
+            if (passthrough == null)
+                passthrough = rigObject.AddComponent<OVRPassthroughLayer>();
             var eyeCamera = cameraRig.centerEyeAnchor.GetComponent<Camera>();
             if (eyeCamera != null)
             {
@@ -221,13 +221,20 @@ namespace Scan2CAD.EditorTools
             Assign(orchestrator, "wristMenu", wristMenu);
             Assign(wristMenu, "orchestrator", orchestrator);
 
+            var calibSettings = studio.AddComponent<QuestCalibrationSettings>();
+            var jigGuide = studio.AddComponent<QuestJigCalibrationGuide>();
+            Assign(jigGuide, "probeTip", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
+            Assign(jigGuide, "calibrationSettings", calibSettings);
+            Assign(jigGuide, "jigRootAnchor", aligned.transform);
+            Assign(wristMenu, "jigGuide", jigGuide);
+
             // Editor mouse input for a world-space cockpit; VR buttons have
             // direct OVRInput bindings (X/A/Y/Menu), independent of UI raycasting.
             new GameObject("Scan2CAD UI EventSystem",
                 typeof(EventSystem), typeof(StandaloneInputModule));
             BuildHud(cameraRig.centerEyeAnchor, cameraRig.trackingSpace,
                 realtime, bridge, overlay, bootstrap, workspace, viewport,
-                wristCanvas, wristRaycaster, orchestrator);
+                wristCanvas, wristRaycaster, orchestrator, calibSettings, jigGuide);
 
             Directory.CreateDirectory("Assets/Scenes");
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -306,16 +313,18 @@ namespace Scan2CAD.EditorTools
             QuestSessionBootstrap bootstrap, QuestVrWorkspace workspace,
             QuestVrModelViewport viewport,
             Canvas wristCanvas, GraphicRaycaster wristRaycaster,
-            QuestStudioOrchestrator orchestrator)
+            QuestStudioOrchestrator orchestrator,
+            QuestCalibrationSettings calibrationSettings,
+            QuestJigCalibrationGuide jigGuide)
         {
             var canvasObject = new GameObject(
                 "Scan2CAD passthrough HUD",
                 typeof(RectTransform), typeof(Canvas),
                 typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasObject.transform.SetParent(head, false);
-            canvasObject.transform.localPosition = new Vector3(.24f, -.09f, .85f);
-            canvasObject.transform.localRotation = Quaternion.Euler(0, -14, 0);
-            canvasObject.transform.localScale = Vector3.one * .00075f;
+            canvasObject.transform.localPosition = new Vector3(0, -.02f, .72f);
+            canvasObject.transform.localRotation = Quaternion.identity;
+            canvasObject.transform.localScale = Vector3.one * .00095f;
             var canvas = canvasObject.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.worldCamera = head.GetComponent<Camera>();
@@ -328,15 +337,14 @@ namespace Scan2CAD.EditorTools
             panelRect.sizeDelta = rect.sizeDelta;
             panel.GetComponent<Image>().color = new Color(.025f, .045f, .07f, .82f);
 
-            // Default mode: only a small, high-offset translucent status
-            // strip is visible. The full tool cockpit is opened on demand
-            // so it does not obscure the physical object in passthrough.
+            // Keep the default HUD centered below the work area; the full
+            // cockpit stays available on demand without covering the object.
             var compactPanel = new GameObject(
                 "Compact passthrough HUD", typeof(RectTransform), typeof(Image));
             compactPanel.transform.SetParent(canvasObject.transform, false);
             var compactRect = compactPanel.GetComponent<RectTransform>();
-            compactRect.sizeDelta = new Vector2(520, 165);
-            compactRect.anchoredPosition = new Vector2(150, 320);
+            compactRect.sizeDelta = new Vector2(700, 190);
+            compactRect.anchoredPosition = new Vector2(0, -330);
             compactPanel.GetComponent<Image>().color =
                 new Color(.025f, .045f, .07f, .72f);
 
@@ -364,25 +372,35 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "sourceOverlay", overlay);
             Assign(hud, "session", bootstrap);
             Assign(hud, "orchestrator", orchestrator);
+            Assign(hud, "calibrationSettings", calibrationSettings);
+            Assign(hud, "jigGuide", jigGuide);
             Assign(hud, "panel", panel);
             Assign(hud, "compactPanel", compactPanel);
-            Assign(hud, "compactStatus", Text(
-                compactPanel.transform, "Compact status", 17,
-                -72, 0, 360, 130, Color.white));
+            var compactStatus = Text(
+                compactPanel.transform, "Compact status", 20,
+                0, 43, 650, 82, Color.white);
+            compactStatus.alignment = TextAnchor.MiddleLeft;
+            Assign(hud, "compactStatus", compactStatus);
             Assign(hud, "hudPointer", pointer);
-            Button(compactPanel.transform, "Tools", 180, 0,
-                new Color(.12f, .32f, .39f), hud.ToggleCompact);
-            Assign(hud, "title", Text(panel.transform, "Title", 28, 0, 480, 820, 55, Color.white));
-            Assign(hud, "stageLabel", Text(panel.transform, "Stage label", 18, 0, 435, 820, 36,
-                new Color(.35f, .85f, 1f)));
+            Button(compactPanel.transform, "LOD DETAIL", -110, -62,
+                new Color(.14f, .36f, .42f), hud.CycleLod, 200, 54);
+            Button(compactPanel.transform, "OTEVŘÍT STUDIO", 110, -62,
+                new Color(.12f, .32f, .39f), hud.ToggleCompact, 200, 54);
+            var title = Text(panel.transform, "Title", 28, 0, 480, 820, 55, Color.white);
+            title.fontStyle = FontStyle.Bold;
+            Assign(hud, "title", title);
+            var stageLabel = Text(panel.transform, "Stage label", 18, 0, 435, 820, 36,
+                new Color(.35f, .85f, 1f));
+            stageLabel.fontStyle = FontStyle.Bold;
+            Assign(hud, "stageLabel", stageLabel);
 
             // 4-Stage Guided Studio Pipeline Stepper Ribbon
-            Button(panel.transform, "1. SCAN", -280, 385, new Color(.08f, .36f, .32f), hud.SetStageScan);
-            Button(panel.transform, "2. CLEAN", -95, 385, new Color(.12f, .30f, .45f), hud.SetStageClean);
+            Button(panel.transform, "1. SNÍMÁNÍ", -280, 385, new Color(.08f, .36f, .32f), hud.SetStageScan);
+            Button(panel.transform, "2. ČIŠTĚNÍ", -95, 385, new Color(.12f, .30f, .45f), hud.SetStageClean);
             Button(panel.transform, "3. CAD", 95, 385, new Color(.24f, .22f, .48f), hud.SetStageCad);
-            Button(panel.transform, "4. INSPECT", 280, 385, new Color(.45f, .24f, .18f), hud.SetStageInspect);
-            Button(panel.transform, "Prev Stage", -140, 335, new Color(.15f, .24f, .34f), hud.PrevStage);
-            Button(panel.transform, "Next Stage", 140, 335, new Color(.18f, .36f, .30f), hud.NextStage);
+            Button(panel.transform, "4. KONTROLA", 280, 385, new Color(.45f, .24f, .18f), hud.SetStageInspect);
+            Button(panel.transform, "PŘEDCHOZÍ KROK", -140, 335, new Color(.15f, .24f, .34f), hud.PrevStage);
+            Button(panel.transform, "DALŠÍ KROK", 140, 335, new Color(.18f, .36f, .30f), hud.NextStage);
 
             Assign(hud, "workspaceLabel", Text(panel.transform, "Project / mode", 17, 0, 280, 842, 60,
                 new Color(.73f, .87f, .95f)));
@@ -394,56 +412,67 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "advice", Text(panel.transform, "Instructions", 14, 0, 35, 830, 75,
                 new Color(.85f, .9f, .95f)));
 
-            Button(panel.transform, "Minimize", 342, 480,
+            Button(panel.transform, "ZAVŘÍT STUDIO", 342, 480,
                 new Color(.15f, .26f, .34f), hud.ToggleCompact);
-            Button(panel.transform, "Prev model", -283, -20, new Color(.11f, .24f, .4f),
+            Button(panel.transform, "PŘEDCHOZÍ MODEL", -283, -20, new Color(.11f, .24f, .4f),
                 workspace.PreviousModel);
-            Button(panel.transform, "Next model", 0, -20, new Color(.11f, .24f, .4f),
+            Button(panel.transform, "DALŠÍ MODEL", 0, -20, new Color(.11f, .24f, .4f),
                 workspace.NextModel);
-            Button(panel.transform, "Reset view", 283, -20, new Color(.2f, .27f, .34f),
+            Button(panel.transform, "RESET POHLEDU", 283, -20, new Color(.2f, .27f, .34f),
                 workspace.ResetView);
 
-            Button(panel.transform, "Zoom -", -283, -88, new Color(.2f, .26f, .34f),
+            Button(panel.transform, "ODDÁLIT −", -283, -88, new Color(.2f, .26f, .34f),
                 workspace.ZoomOut);
-            Button(panel.transform, "Inspect / Capture", 0, -88, new Color(.28f, .28f, .48f),
+            Button(panel.transform, "KONTROLA / SNÍMÁNÍ", 0, -88, new Color(.28f, .28f, .48f),
                 workspace.ToggleInspectionMode);
-            Button(panel.transform, "Zoom +", 283, -88, new Color(.2f, .26f, .34f),
+            Button(panel.transform, "PŘIBLÍŽIT +", 283, -88, new Color(.2f, .26f, .34f),
                 workspace.ZoomIn);
 
-            Button(panel.transform, "Refresh project", -283, -156, new Color(.15f, .34f, .4f),
+            Button(panel.transform, "OBNOVIT PROJEKT", -283, -156, new Color(.15f, .34f, .4f),
                 workspace.RefreshCatalog);
-            Button(panel.transform, "Next workflow", 0, -156, new Color(.19f, .3f, .4f),
+            Button(panel.transform, "DALŠÍ POSTUP", 0, -156, new Color(.19f, .3f, .4f),
                 workspace.NextWorkflow);
-            Button(panel.transform, "Start RE workflow", 283, -156, new Color(.16f, .38f, .28f),
+            Button(panel.transform, "NOVÝ RE POSTUP", 283, -156, new Color(.16f, .38f, .28f),
                 workspace.StartReverseEngineeringWorkflow);
 
-            Button(panel.transform, "Pause", -283, -224, new Color(.42f, .32f, .16f),
+            Button(panel.transform, "POZASTAVIT", -283, -224, new Color(.42f, .32f, .16f),
                 workspace.PauseSelectedWorkflow);
-            Button(panel.transform, "Resume", 0, -224, new Color(.17f, .37f, .22f),
+            Button(panel.transform, "POKRAČOVAT", 0, -224, new Color(.17f, .37f, .22f),
                 workspace.ResumeSelectedWorkflow);
-            Button(panel.transform, "Cancel twice", 283, -224, new Color(.5f, .2f, .19f),
+            Button(panel.transform, "ZRUŠIT POSTUP", 283, -224, new Color(.5f, .2f, .19f),
                 workspace.CancelSelectedWorkflow);
 
-            Button(panel.transform, "Start live (X)", -283, -313, new Color(.06f, .36f, .28f),
+            Button(panel.transform, "ÚROVEŇ DETAILU", -283, -268, new Color(.18f, .38f, .42f),
+                hud.CycleLod);
+            Button(panel.transform, "VELIKOST OBJEKTU", 0, -268, new Color(.24f, .34f, .22f),
+                hud.ToggleCalibrationPreset);
+            Button(panel.transform, "KALIBROVAT PŘÍPRAVKEM", 283, -268, new Color(.42f, .26f, .36f),
+                hud.StartJigCalibration);
+
+            Button(panel.transform, "ŽIVÝ REŽIM (X)", -283, -313, new Color(.06f, .36f, .28f),
                 hud.StartLive);
-            Button(panel.transform, "Capture (A)", 0, -313, new Color(.09f, .28f, .46f),
+            Button(panel.transform, "SNÍMAT (A)", 0, -313, new Color(.09f, .28f, .46f),
                 hud.CaptureKeyframe);
-            Button(panel.transform, "Finish (Y)", 283, -313, new Color(.48f, .2f, .16f),
+            Button(panel.transform, "DOKONČIT (Y)", 283, -313, new Color(.48f, .2f, .16f),
                 hud.FinishLive);
-            Button(panel.transform, "Analyze source", -283, -380,
+            Button(panel.transform, "ANALYZOVAT ZDROJ", -283, -380,
                 new Color(.20f, .38f, .35f), workspace.AnalyzeSelectedScan);
-            Button(panel.transform, "Full Studio (PC)", 0, -380,
+            Button(panel.transform, "STUDIO NA PC", 0, -380,
                 new Color(.22f, .28f, .43f), workspace.OpenFullStudioOnDesktop);
-            Button(panel.transform, "Accept review*", 283, -380,
+            Button(panel.transform, "POTVRDIT KONTROLU*", 283, -380,
                 new Color(.43f, .28f, .16f), workspace.AcceptReviewedObservations);
-            Button(panel.transform, "Prev project", -283, -448,
+            Button(panel.transform, "PŘEDCHOZÍ PROJEKT", -283, -448,
                 new Color(.16f, .24f, .35f), workspace.PreviousProject);
-            Button(panel.transform, "Refresh list", 0, -448,
+            Button(panel.transform, "OBNOVIT SEZNAM", 0, -448,
                 new Color(.17f, .31f, .34f), workspace.RefreshProjects);
-            Button(panel.transform, "Next project", 283, -448,
+            Button(panel.transform, "DALŠÍ PROJEKT", 283, -448,
                 new Color(.16f, .24f, .35f), workspace.NextProject);
-            Button(panel.transform, "Upload offline (B)", 0, -518,
+            Button(panel.transform, "EXPORT STEP", -283, -518,
+                new Color(.16f, .38f, .28f), hud.ExportStep);
+            Button(panel.transform, "NAHRÁT OFFLINE (B)", 0, -518,
                 new Color(.12f, .35f, .31f), hud.UploadOffline);
+            Button(panel.transform, "EXPORT STL", 283, -518,
+                new Color(.16f, .38f, .28f), hud.ExportStl);
         }
 
         private static Text Text(Transform parent, string name, int fontSize,
@@ -459,6 +488,9 @@ namespace Scan2CAD.EditorTools
             if (text.font == null)
                 text.font = Font.CreateDynamicFontFromOSFont("Arial", fontSize);
             text.fontSize = fontSize;
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = Mathf.Max(12, fontSize - 3);
+            text.resizeTextMaxSize = fontSize;
             text.color = color;
             text.alignment = TextAnchor.MiddleCenter;
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -466,17 +498,18 @@ namespace Scan2CAD.EditorTools
         }
 
         private static void Button(Transform parent, string label,
-            float x, float y, Color color, UnityAction onClick)
+            float x, float y, Color color, UnityAction onClick,
+            float width = 170, float height = 58)
         {
             var node = new GameObject(label, typeof(RectTransform), typeof(Image), typeof(Button));
             node.transform.SetParent(parent, false);
             var rect = node.GetComponent<RectTransform>();
             rect.anchoredPosition = new Vector2(x, y);
-            rect.sizeDelta = new Vector2(146, 62);
+            rect.sizeDelta = new Vector2(width, height);
             node.GetComponent<Image>().color = color;
             var button = node.GetComponent<Button>();
             UnityEventTools.AddPersistentListener(button.onClick, onClick);
-            var text = Text(node.transform, "Label", 16, 0, 0, 138, 55, Color.white);
+            var text = Text(node.transform, "Label", 15, 0, 0, width - 12, height - 8, Color.white);
             text.text = label;
         }
     }

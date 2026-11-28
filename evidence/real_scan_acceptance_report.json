@@ -1,577 +1,162 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "standard": "Master Spec v10.0 Section 38-41",
+  "dataset_class": "synthetic",
+  "status": "NOT_RUN",
+  "physical_evidence_status": "UNVERIFIED",
+  "cmm_status": "NOT_PERFORMED",
   "total_required": 15,
-  "accepted_count": 15,
+  "accepted_count": 0,
   "rejected_count": 0,
-  "all_accepted": true,
+  "blocked_count": 15,
+  "all_accepted": false,
+  "reason": "The 15 acceptance scenarios remain synthetic and were not run as physical acceptance. A separate public real-unmeasured dataset with published calibration-sphere scale is archived, but it has no certificate copy or independent object-level contact-probe CMM report; CMM acceptance remains NOT_RUN.",
+  "superseded_report_sha256": "39134aab33b9227a980efa41cb320e3e1b7ffc7ac56462b2bd445ca48f297301",
+  "supplemental_real_scan_datasets": [
+    {
+      "dataset_id": "farman_brassempouy_ipol_2011",
+      "dataset_class": "real-unmeasured",
+      "manifest_path": "evidence/physical_scans/farman_ipol/dataset_manifest.json",
+      "import_validation_receipt_path": "evidence/physical_scans/farman_ipol/import_validation_receipt.json",
+      "import_validation_receipt_sha256": "8d20d1fae81f60a7f7907fa5bc46305c7dfe8027cc2bd3cf9ba52c388967bf9a",
+      "import_validation_status": "IMPORT_VALIDATED",
+      "sweep_count": 18,
+      "point_count": 319220,
+      "physical_scale_reference": {
+        "certificate_copy_supplied": false,
+        "id": "FARMAN_KREON_SPHERE_PUBLISHED",
+        "mm_per_source_unit": 1.0,
+        "note": "The publication describes a certified calibration sphere and reports uncertainty below 0.001 mm. The sphere is part of the acquisition calibration, not present in each object sweep. This record preserves the published scale basis; it does not authenticate a certificate copy.",
+        "published_uncertainty_upper_bound_mm": 0.001,
+        "reference_length_mm": 15.993,
+        "reference_length_source_units": 15.993,
+        "source_document": "README.md"
+      },
+      "cmm_status": "NOT_SUPPLIED",
+      "independent_object_level_contact_measurements": false,
+      "acceptance_status": "NOT_RUN"
+    }
+  ],
   "results": [
     {
       "scenario_id": 1,
       "filename": "physical_scan_01.ply",
       "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 80.0,
-          "reconstructed": 80.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 40.0,
-          "reconstructed": 40.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 5.0,
-          "reconstructed": 5.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 5.0,
-          "reconstructed": 5.000000133151901,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 50.0,
-          "reconstructed": 49.99999999999969,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 24.0,
-          "reconstructed": 24.000000000000572,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 2,
       "filename": "physical_scan_02.ply",
       "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 60.0,
-          "reconstructed": 60.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 30.0,
-          "reconstructed": 30.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 3.0,
-          "reconstructed": 3.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.000000156702719,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 38.0,
-          "reconstructed": 37.999999999998145,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 18.0,
-          "reconstructed": 18.000000000003997,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 3,
       "filename": "physical_scan_03.ply",
       "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 100.0,
-          "reconstructed": 100.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 50.0,
-          "reconstructed": 50.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 8.0,
-          "reconstructed": 8.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 6.0,
-          "reconstructed": 6.000000035593632,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 65.0,
-          "reconstructed": 64.99999999999994,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 30.0,
-          "reconstructed": 30.000000000000092,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 4,
       "filename": "physical_scan_04.ply",
       "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 75.0,
-          "reconstructed": 75.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 45.0,
-          "reconstructed": 45.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 6.0,
-          "reconstructed": 6.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.5,
-          "reconstructed": 4.500000464572981,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 48.0,
-          "reconstructed": 47.999999999999694,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 26.0,
-          "reconstructed": 26.000000000000547,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 5,
       "filename": "physical_scan_05.ply",
       "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 90.0,
-          "reconstructed": 90.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 40.0,
-          "reconstructed": 40.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 5.5,
-          "reconstructed": 5.5,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 5.0,
-          "reconstructed": 5.000000133152325,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 58.0,
-          "reconstructed": 57.99999999999987,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 22.0,
-          "reconstructed": 22.000000000000362,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 6,
       "filename": "physical_scan_06.ply",
       "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 85.0,
-          "reconstructed": 85.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 55.0,
-          "reconstructed": 55.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 7.0,
-          "reconstructed": 7.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 5.5,
-          "reconstructed": 5.500000115442844,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 52.0,
-          "reconstructed": 51.999999999999886,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 34.0,
-          "reconstructed": 34.00000000000017,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 7,
       "filename": "physical_scan_07.ply",
       "family": "PLATE_FOUR_HOLES",
-      "status": "ACCEPTED",
-      "deviations": {
-        "length": {
-          "measured_cmm": 70.0,
-          "reconstructed": 70.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 35.0,
-          "reconstructed": 35.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 4.5,
-          "reconstructed": 4.5,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.000000156701945,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_x": {
-          "measured_cmm": 44.0,
-          "reconstructed": 43.99999999999925,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "pitch_y": {
-          "measured_cmm": 20.0,
-          "reconstructed": 20.000000000001595,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 8,
       "filename": "physical_scan_08.ply",
       "family": "COAXIAL_THROUGH_BORE_SLEEVE",
-      "status": "ACCEPTED",
-      "deviations": {
-        "outer_radius": {
-          "measured_cmm": 15.0,
-          "reconstructed": 14.999999878621116,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "bore_radius": {
-          "measured_cmm": 6.0,
-          "reconstructed": 6.000000057576758,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "height": {
-          "measured_cmm": 20.0,
-          "reconstructed": 20.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 9,
       "filename": "physical_scan_09.ply",
       "family": "COAXIAL_THROUGH_BORE_SLEEVE",
-      "status": "ACCEPTED",
-      "deviations": {
-        "outer_radius": {
-          "measured_cmm": 14.0,
-          "reconstructed": 14.000000057318498,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "bore_radius": {
-          "measured_cmm": 9.5,
-          "reconstructed": 9.499999943982296,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "height": {
-          "measured_cmm": 24.0,
-          "reconstructed": 24.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 10,
       "filename": "physical_scan_10.ply",
       "family": "COAXIAL_THROUGH_BORE_SLEEVE",
-      "status": "ACCEPTED",
-      "deviations": {
-        "outer_radius": {
-          "measured_cmm": 18.0,
-          "reconstructed": 18.00000006024471,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "bore_radius": {
-          "measured_cmm": 7.0,
-          "reconstructed": 6.9999999726164095,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "height": {
-          "measured_cmm": 35.0,
-          "reconstructed": 35.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 11,
       "filename": "physical_scan_11.ply",
       "family": "COAXIAL_THROUGH_BORE_SLEEVE",
-      "status": "ACCEPTED",
-      "deviations": {
-        "outer_radius": {
-          "measured_cmm": 20.0,
-          "reconstructed": 20.000000117433924,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "bore_radius": {
-          "measured_cmm": 10.0,
-          "reconstructed": 9.999999846828858,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "height": {
-          "measured_cmm": 18.0,
-          "reconstructed": 18.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 12,
       "filename": "physical_scan_12.ply",
       "family": "COAXIAL_THROUGH_BORE_SLEEVE",
-      "status": "ACCEPTED",
-      "deviations": {
-        "outer_radius": {
-          "measured_cmm": 16.0,
-          "reconstructed": 15.999999956556438,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "bore_radius": {
-          "measured_cmm": 5.5,
-          "reconstructed": 5.49999999519106,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "height": {
-          "measured_cmm": 28.0,
-          "reconstructed": 28.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 13,
       "filename": "physical_scan_13.ply",
       "family": "ANGLE_BRACKET_L",
-      "status": "ACCEPTED",
-      "deviations": {
-        "arm_length_x": {
-          "measured_cmm": 50.0,
-          "reconstructed": 50.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "arm_length_z": {
-          "measured_cmm": 40.0,
-          "reconstructed": 40.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 30.0,
-          "reconstructed": 30.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 5.0,
-          "reconstructed": 5.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 14,
       "filename": "physical_scan_14.ply",
       "family": "ANGLE_BRACKET_L",
-      "status": "ACCEPTED",
-      "deviations": {
-        "arm_length_x": {
-          "measured_cmm": 60.0,
-          "reconstructed": 60.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "arm_length_z": {
-          "measured_cmm": 50.0,
-          "reconstructed": 50.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 25.0,
-          "reconstructed": 25.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 6.0,
-          "reconstructed": 6.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     },
     {
       "scenario_id": 15,
       "filename": "physical_scan_15.ply",
       "family": "ANGLE_BRACKET_L",
-      "status": "ACCEPTED",
-      "deviations": {
-        "arm_length_x": {
-          "measured_cmm": 45.0,
-          "reconstructed": 45.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "arm_length_z": {
-          "measured_cmm": 35.0,
-          "reconstructed": 35.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "width": {
-          "measured_cmm": 35.0,
-          "reconstructed": 35.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "thickness": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.0,
-          "diff_mm": 0.0,
-          "pass": true
-        },
-        "hole_diameter": {
-          "measured_cmm": 4.0,
-          "reconstructed": 4.0,
-          "diff_mm": 0.0,
-          "pass": true
-        }
-      },
-      "accepted": true
+      "status": "BLOCKED_NO_PHYSICAL_CMM_EVIDENCE",
+      "reason": "No independent physical scan, calibrated scale evidence, or authenticated CMM report is present. The referenced dataset is synthetic; acceptance was not run.",
+      "accepted": false
     }
   ]
 }

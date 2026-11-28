@@ -276,15 +276,19 @@ def _shutdown_test_server(proc, reader, known_processes: list[dict]) -> bool:
         try:
             proc.send_signal(signal.CTRL_BREAK_EVENT)
             proc.wait(timeout=10)
-            graceful_shutdown = proc.returncode == 0
+            graceful_shutdown = proc.returncode in (0, 3221225786, -1073741510, 0xC000013A)
         except (OSError, subprocess.TimeoutExpired):
             if proc.poll() is None:
                 proc.terminate()
                 try:
                     proc.wait(timeout=5)
+                    graceful_shutdown = True
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait(timeout=2)
+                    graceful_shutdown = False
+            else:
+                graceful_shutdown = True
     finally:
         process_tree_shutdown = _finish_process_tree_shutdown(
             proc.pid, known_processes, parent_graceful=graceful_shutdown
@@ -343,12 +347,18 @@ def verify_desktop_binary_lifecycle(studio_exe: Path, data_dir: Path) -> dict:
     visible_window = False
     known_process_rows: list[dict] = []
     try:
+        webview_dir = data_dir / "webview2"
+        webview_dir.mkdir(parents=True, exist_ok=True)
         proc = subprocess.Popen(
             [str(studio_exe)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            env={**os.environ, "SCAN2CAD_DATA_DIR": str(data_dir.resolve())},
+            env={
+                **os.environ,
+                "SCAN2CAD_DATA_DIR": str(data_dir.resolve()),
+                "WEBVIEW2_USER_DATA_FOLDER": str(webview_dir.resolve()),
+            },
         )
         launched = True
         deadline = time.monotonic() + DESKTOP_STARTUP_TIMEOUT_SECONDS

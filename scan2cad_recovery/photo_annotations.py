@@ -33,7 +33,9 @@ def _segments_intersect(a, b, c, d):
     cd_a = _orientation(c, d, a)
     cd_b = _orientation(c, d, b)
 
-    if ((ab_c > _EPSILON and ab_d < -_EPSILON) or (ab_c < -_EPSILON and ab_d > _EPSILON)) and (
+    if (
+        (ab_c > _EPSILON and ab_d < -_EPSILON) or (ab_c < -_EPSILON and ab_d > _EPSILON)
+    ) and (
         (cd_a > _EPSILON and cd_b < -_EPSILON) or (cd_a < -_EPSILON and cd_b > _EPSILON)
     ):
         return True
@@ -46,7 +48,10 @@ def _segments_intersect(a, b, c, d):
 
 
 def _validate_polygon(polygon):
-    if not isinstance(polygon, (list, tuple)) or not 3 <= len(polygon) <= _MAX_POLYGON_POINTS:
+    if (
+        not isinstance(polygon, (list, tuple))
+        or not 3 <= len(polygon) <= _MAX_POLYGON_POINTS
+    ):
         raise ValueError("INVALID_PHOTO_ANNOTATION_POLYGON")
 
     points = []
@@ -54,11 +59,19 @@ def _validate_polygon(polygon):
         if not isinstance(point, (list, tuple)) or len(point) != 2:
             raise ValueError("INVALID_PHOTO_ANNOTATION_POINT")
         x, y = point
-        if (isinstance(x, bool) or isinstance(y, bool)
-                or not isinstance(x, (int, float)) or not isinstance(y, (int, float))):
+        if (
+            isinstance(x, bool)
+            or isinstance(y, bool)
+            or not isinstance(x, (int, float))
+            or not isinstance(y, (int, float))
+        ):
             raise ValueError("INVALID_PHOTO_ANNOTATION_POINT")
         x, y = float(x), float(y)
-        if not math.isfinite(x) or not math.isfinite(y) or not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+        if (
+            not math.isfinite(x)
+            or not math.isfinite(y)
+            or not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0)
+        ):
             raise ValueError("PHOTO_ANNOTATION_COORDINATE_OUT_OF_RANGE")
         points.append((x, y))
 
@@ -110,10 +123,15 @@ def _validate_scan_correspondences(correspondences):
         if not isinstance(scan_point, (list, tuple)) or len(scan_point) != 3:
             raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
         values = (*image_point, *scan_point)
-        if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in values):
+        if any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            for value in values
+        ):
             raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
         image_x, image_y, scan_x, scan_y, scan_z = map(float, values)
-        if not all(math.isfinite(value) for value in (image_x, image_y, scan_x, scan_y, scan_z)):
+        if not all(
+            math.isfinite(value) for value in (image_x, image_y, scan_x, scan_y, scan_z)
+        ):
             raise ValueError("INVALID_PHOTO_CORRESPONDENCE")
         if not (0.0 <= image_x <= 1.0 and 0.0 <= image_y <= 1.0):
             raise ValueError("PHOTO_CORRESPONDENCE_COORDINATE_OUT_OF_RANGE")
@@ -123,7 +141,9 @@ def _validate_scan_correspondences(correspondences):
             raise ValueError("DUPLICATE_PHOTO_CORRESPONDENCE")
         image_points.add(image_key)
         scan_points.add(scan_key)
-        normalized.append({"image_point": list(image_key), "scan_point_mm": list(scan_key)})
+        normalized.append(
+            {"image_point": list(image_key), "scan_point_mm": list(scan_key)}
+        )
     return normalized
 
 
@@ -147,19 +167,37 @@ def validate_photo_annotation(region_type, polygon, note="", scan_correspondence
         "image_only": True,
         "projection_status": "NOT_REGISTERED",
         "scan_correspondences": correspondences,
-        "geometry_link_status": "PENDING_CAMERA_POSE" if correspondences else "NOT_LINKED",
+        "geometry_link_status": "PENDING_CAMERA_POSE"
+        if correspondences
+        else "NOT_LINKED",
     }
 
 
 def create_photo_annotation(
-    store, project_id, photo_id, expected_revision, region_type, polygon, note="", *,
-    scan_correspondences=None, asset_id=None,
+    store,
+    project_id,
+    photo_id,
+    expected_revision,
+    region_type,
+    polygon,
+    note="",
+    *,
+    scan_correspondences=None,
+    asset_id=None,
 ):
     """Persist one immutable annotation after project and revision checks."""
-    if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:
+    if (
+        isinstance(expected_revision, bool)
+        or not isinstance(expected_revision, int)
+        or expected_revision < 0
+    ):
         raise ValueError("INVALID_PROJECT_REVISION")
-    normalized = validate_photo_annotation(region_type, polygon, note, scan_correspondences)
-    if normalized["scan_correspondences"] and (not isinstance(asset_id, str) or not asset_id.strip()):
+    normalized = validate_photo_annotation(
+        region_type, polygon, note, scan_correspondences
+    )
+    if normalized["scan_correspondences"] and (
+        not isinstance(asset_id, str) or not asset_id.strip()
+    ):
         raise ValueError("PHOTO_ASSET_REQUIRED_FOR_CORRESPONDENCES")
     if not normalized["scan_correspondences"] and asset_id is not None:
         raise ValueError("PHOTO_ASSET_WITHOUT_CORRESPONDENCES")
@@ -175,7 +213,8 @@ def create_photo_annotation(
             raise KeyError("REFERENCE_PHOTO_NOT_FOUND")
         if asset_id is not None:
             asset = connection.execute(
-                "SELECT id,sha256 FROM assets WHERE id=? AND project_id=?", (asset_id, project_id)
+                "SELECT id,sha256 FROM assets WHERE id=? AND project_id=?",
+                (asset_id, project_id),
             ).fetchone()
             if asset is None:
                 raise KeyError("PHOTO_ASSET_NOT_FOUND")
@@ -206,19 +245,32 @@ def create_photo_annotation(
         }
         connection.execute(
             "INSERT INTO photo_annotations(id,project_id,photo_id,revision,document,created_at) VALUES(?,?,?,?,?,?)",
-            (annotation_id, project_id, photo_id, revision,
-             json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False), created_at),
+            (
+                annotation_id,
+                project_id,
+                photo_id,
+                revision,
+                json.dumps(
+                    document, sort_keys=True, separators=(",", ":"), allow_nan=False
+                ),
+                created_at,
+            ),
         )
         revision = store.bump(connection, project_id, expected_revision)
-        store.event(connection, project_id, "REFERENCE_PHOTO_REGION_ANNOTATED", {
-            "annotation_id": annotation_id,
-            "photo_id": photo_id,
-            "region_type": region_type,
-            "asset_id": asset_id,
-            "correspondence_count": len(normalized["scan_correspondences"]),
-            "revision": revision,
-            "projection_status": "NOT_REGISTERED",
-        })
+        store.event(
+            connection,
+            project_id,
+            "REFERENCE_PHOTO_REGION_ANNOTATED",
+            {
+                "annotation_id": annotation_id,
+                "photo_id": photo_id,
+                "region_type": region_type,
+                "asset_id": asset_id,
+                "correspondence_count": len(normalized["scan_correspondences"]),
+                "revision": revision,
+                "projection_status": "NOT_REGISTERED",
+            },
+        )
     return {**document, "revision": revision}
 
 

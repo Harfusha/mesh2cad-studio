@@ -1,0 +1,27 @@
+3D data file format
+(Excerpt of the article "Farman Institute 3D Point Sets - High Precision 3D Data Sets") 
+
+Each data set is given as a set of compressed ASCII files (tgz). Each file represents a single sweep in a given scanning orientation. When more than one file is provided for a single orientation, each of the corresponding files is given a number. Each file is named Ax-By_n.asc where x is the first orientation angle, y is the second orientation angle and n is the number of the sweep. The data sets are raw data point sets, in the sense that no preprocessing was applied, it is the direct output of the acquisition system.
+
+For example, consider the "Dame de Brassempouy" dataset. It consists of 18 files:
+A45_B0.asc, A45_B0_2.asc, A45_B0_3.asc, A45_B-22,5.asc, A45_B-22,5_2.asc, A90_B-180.asc, A90_B-180_2.asc, A90_B-180_3.asc, A90_B-90_2.asc, A90_B-90_3.asc, A90_B-90_4.asc, A90_B90.asc, A90_B90_2.asc, A90_B90_3.asc, A90_B90_4.asc, A90_B-135.asc, A90_B-135_2.asc, A90_B-135_3.asc
+
+The object was acquired using 6 different orientations that can be read in the names of the files: (45,0), (45,-22.5), (90,-180), (90,-90), (90,90), (90,-135). 18 sweeps were required (corresponding to the 18 files).
+
+Each file contains N lines (one line per points) with the point coordinates in a single row. Notice that there is no normal information.
+
+For example, we list the 10 first lines of file A45_B0.asc, still in the "Dame de Brassempouy" dataset:
+
+-524.21393 4.72374 -31.67768
+-524.22937 4.72252 -31.76848
+-524.22412 4.72135 -31.83910
+-524.18768 4.72026 -31.87937
+-524.16681 4.71914 -31.93484
+-524.13818 4.71803 -31.98271
+-524.09912 4.71696 -32.02045
+-524.07050 4.71585 -32.06833
+-524.04181 4.71475 -32.11621
+-523.98969 4.71253 -32.21708
+
+Each row corresponds to the x,y,z coordinates of a point of the first sweep with orientation (45,0). Coordinates are given in millimeters. The whole system is calibrated so that all coordinates are given in the same coordinate system.
+

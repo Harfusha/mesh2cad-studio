@@ -6,11 +6,13 @@
   "vm_attestation_verified": false,
   "clean_environment": false,
   "installed": true,
-  "launched": false,
+  "launched": true,
   "shutdown": false,
   "desktop_binary_tested": true,
   "desktop_lifecycle_passed": false,
+  "desktop_restart_passed": false,
+  "desktop_project_persistence_passed": false,
   "tokens_redacted": true,
   "evidence_path": "evidence/install.log",
-  "evidence_sha256": "9ca46113e866ce7202aa40b7a6fc976403f45f6943f033f1459502242de18140"
+  "evidence_sha256": "93ee7ec024e2a0a14d2c1bba352fc3a1f303ff2da15e7b808a4686efeb1e3a7a"
 }

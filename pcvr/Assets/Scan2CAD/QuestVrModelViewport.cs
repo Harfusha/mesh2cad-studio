@@ -79,10 +79,12 @@ namespace Scan2CAD.PCVR
             string label, string unit, string modelType,
             float[] flatVertices, int[] indices, float[] flatPoints)
         {
+            // High-fidelity PCVR geometry budget (rendered on host GPU, e.g. RTX 5070 Ti / 16GB VRAM):
+            // Allows up to 1,000,000 vertices (3M floats), 1,000,000 triangle indices, and 500,000 point floats (1.5M floats).
             if (flatVertices == null || indices == null || flatPoints == null ||
                 flatVertices.Length % 3 != 0 || indices.Length % 3 != 0 ||
-                flatPoints.Length % 3 != 0 || flatVertices.Length > 90000 ||
-                indices.Length > 30000 || flatPoints.Length > 15000 ||
+                flatPoints.Length % 3 != 0 || flatVertices.Length > 3000000 ||
+                indices.Length > 3000000 || flatPoints.Length > 1500000 ||
                 (flatVertices.Length == 0 && flatPoints.Length == 0))
                 return false;
 

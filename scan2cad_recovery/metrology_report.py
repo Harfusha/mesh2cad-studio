@@ -4,6 +4,7 @@ Generates traceable metrology inspection certificates in JSON and printable HTML
 with surface deviation statistics, GD&T evaluations (flatness, cylindricity, perpendicularity),
 and pass/fail tolerance assessment against nominal CAD B-Rep ground truth.
 """
+
 from __future__ import annotations
 
 import datetime
@@ -30,7 +31,9 @@ class MetrologyReportGenerator:
         self.candidate_sha256 = candidate_sha256
         self.source_sha256 = source_sha256
 
-    def compute_surface_statistics(self, signed_deviations_mm: np.ndarray | list[float]) -> dict[str, Any]:
+    def compute_surface_statistics(
+        self, signed_deviations_mm: np.ndarray | list[float]
+    ) -> dict[str, Any]:
         """Calculates global statistical metrics from per-vertex signed deviations."""
         devs = np.asarray(signed_deviations_mm, dtype=np.float64)
         if len(devs) == 0:
@@ -51,7 +54,7 @@ class MetrologyReportGenerator:
         excess_mask = devs > self.tolerance_mm
         under_mask = devs < -self.tolerance_mm
 
-        rms = float(np.sqrt(np.mean(devs ** 2)))
+        rms = float(np.sqrt(np.mean(devs**2)))
         mean = float(np.mean(devs))
         max_excess = float(np.max(devs)) if np.any(devs > 0) else 0.0
         max_undercut = float(np.min(devs)) if np.any(devs < 0) else 0.0
@@ -65,8 +68,12 @@ class MetrologyReportGenerator:
             "max_undercut_mm": round(max_undercut, 4),
             "in_tolerance_ratio": round(in_tol_ratio, 4),
             "pass_rate_percent": round(in_tol_ratio * 100.0, 2),
-            "excess_points_ratio": round(float(np.count_nonzero(excess_mask) / len(devs)), 4),
-            "undercut_points_ratio": round(float(np.count_nonzero(under_mask) / len(devs)), 4),
+            "excess_points_ratio": round(
+                float(np.count_nonzero(excess_mask) / len(devs)), 4
+            ),
+            "undercut_points_ratio": round(
+                float(np.count_nonzero(under_mask) / len(devs)), 4
+            ),
         }
 
     def evaluate_gdt_features(
@@ -88,14 +95,16 @@ class MetrologyReportGenerator:
                     dists = np.dot(pts - np.mean(pts, axis=0), normal)
                     flatness = float(np.ptp(dists))
                     passed = flatness <= (self.tolerance_mm * 1.5)
-                    results.append({
-                        "feature_id": f"PLANE_{i}",
-                        "characteristic": "FLATNESS",
-                        "datum": "A" if i == 1 else "-",
-                        "measured_value_mm": round(flatness, 4),
-                        "tolerance_limit_mm": round(self.tolerance_mm * 1.5, 4),
-                        "status": "PASS" if passed else "FAIL",
-                    })
+                    results.append(
+                        {
+                            "feature_id": f"PLANE_{i}",
+                            "characteristic": "FLATNESS",
+                            "datum": "A" if i == 1 else "-",
+                            "measured_value_mm": round(flatness, 4),
+                            "tolerance_limit_mm": round(self.tolerance_mm * 1.5, 4),
+                            "status": "PASS" if passed else "FAIL",
+                        }
+                    )
 
         # 2. Evaluate Cylindricity / Bore Diameter
         if cylinders:
@@ -104,16 +113,18 @@ class MetrologyReportGenerator:
                 nominal_dia = float(cyl.get("nominal_diameter_mm", measured_dia))
                 error = abs(measured_dia - nominal_dia)
                 passed = error <= self.tolerance_mm
-                results.append({
-                    "feature_id": f"BORE_{j}",
-                    "characteristic": "DIAMETER",
-                    "datum": "A",
-                    "measured_value_mm": round(measured_dia, 4),
-                    "nominal_value_mm": round(nominal_dia, 4),
-                    "deviation_mm": round(measured_dia - nominal_dia, 4),
-                    "tolerance_limit_mm": round(self.tolerance_mm, 4),
-                    "status": "PASS" if passed else "FAIL",
-                })
+                results.append(
+                    {
+                        "feature_id": f"BORE_{j}",
+                        "characteristic": "DIAMETER",
+                        "datum": "A",
+                        "measured_value_mm": round(measured_dia, 4),
+                        "nominal_value_mm": round(nominal_dia, 4),
+                        "deviation_mm": round(measured_dia - nominal_dia, 4),
+                        "tolerance_limit_mm": round(self.tolerance_mm, 4),
+                        "status": "PASS" if passed else "FAIL",
+                    }
+                )
 
         # 3. Evaluate Perpendicularity between Datum A (Plane 1) and perpendicular planes
         if planes and len(planes) >= 2:
@@ -126,14 +137,16 @@ class MetrologyReportGenerator:
                 if dot < 0.25:
                     perp_error_deg = math.degrees(math.asin(min(1.0, dot)))
                     passed = perp_error_deg <= 0.5
-                    results.append({
-                        "feature_id": f"PLANE_{k+1}",
-                        "characteristic": "PERPENDICULARITY",
-                        "datum": "A",
-                        "measured_value_deg": round(perp_error_deg, 3),
-                        "tolerance_limit_deg": 0.5,
-                        "status": "PASS" if passed else "FAIL",
-                    })
+                    results.append(
+                        {
+                            "feature_id": f"PLANE_{k + 1}",
+                            "characteristic": "PERPENDICULARITY",
+                            "datum": "A",
+                            "measured_value_deg": round(perp_error_deg, 3),
+                            "tolerance_limit_deg": 0.5,
+                            "status": "PASS" if passed else "FAIL",
+                        }
+                    )
 
         # 4. Evaluate Parallelism between Datum A (Plane 1) and parallel planes
         if planes and len(planes) >= 2:
@@ -146,35 +159,45 @@ class MetrologyReportGenerator:
                 if dot > 0.85:
                     para_error_deg = math.degrees(math.acos(min(1.0, dot)))
                     passed = para_error_deg <= 0.5
-                    results.append({
-                        "feature_id": f"PLANE_{k+1}",
-                        "characteristic": "PARALLELISM",
-                        "datum": "A",
-                        "measured_value_deg": round(para_error_deg, 3),
-                        "tolerance_limit_deg": 0.5,
-                        "status": "PASS" if passed else "FAIL",
-                    })
+                    results.append(
+                        {
+                            "feature_id": f"PLANE_{k + 1}",
+                            "characteristic": "PARALLELISM",
+                            "datum": "A",
+                            "measured_value_deg": round(para_error_deg, 3),
+                            "tolerance_limit_deg": 0.5,
+                            "status": "PASS" if passed else "FAIL",
+                        }
+                    )
 
         # 5. Evaluate Coaxiality between Bore 1 (Datum B) and secondary bores
         if cylinders and len(cylinders) >= 2:
-            c1_center = np.asarray(cylinders[0].get("center", [0, 0, 0]), dtype=np.float64)
+            c1_center = np.asarray(
+                cylinders[0].get("center", [0, 0, 0]), dtype=np.float64
+            )
             c1_axis = np.asarray(cylinders[0].get("axis", [0, 0, 1]), dtype=np.float64)
             c1_axis /= max(1e-9, np.linalg.norm(c1_axis))
             for m in range(1, len(cylinders)):
-                c2_center = np.asarray(cylinders[m].get("center", [0, 0, 0]), dtype=np.float64)
-                c2_axis = np.asarray(cylinders[m].get("axis", [0, 0, 1]), dtype=np.float64)
+                c2_center = np.asarray(
+                    cylinders[m].get("center", [0, 0, 0]), dtype=np.float64
+                )
+                c2_axis = np.asarray(
+                    cylinders[m].get("axis", [0, 0, 1]), dtype=np.float64
+                )
                 c2_axis /= max(1e-9, np.linalg.norm(c2_axis))
                 v = c2_center - c1_center
                 radial_dist = float(np.linalg.norm(v - np.dot(v, c1_axis) * c1_axis))
                 passed = radial_dist <= self.tolerance_mm
-                results.append({
-                    "feature_id": f"BORE_{m+1}",
-                    "characteristic": "COAXIALITY",
-                    "datum": "BORE_1",
-                    "measured_value_mm": round(radial_dist, 4),
-                    "tolerance_limit_mm": round(self.tolerance_mm, 4),
-                    "status": "PASS" if passed else "FAIL",
-                })
+                results.append(
+                    {
+                        "feature_id": f"BORE_{m + 1}",
+                        "characteristic": "COAXIALITY",
+                        "datum": "BORE_1",
+                        "measured_value_mm": round(radial_dist, 4),
+                        "tolerance_limit_mm": round(self.tolerance_mm, 4),
+                        "status": "PASS" if passed else "FAIL",
+                    }
+                )
 
         return results
 
@@ -190,8 +213,10 @@ class MetrologyReportGenerator:
 
         gdt_all_pass = all(item["status"] == "PASS" for item in gdt) if gdt else True
         overall_status = (
-            "INSUFFICIENT_DATA" if stats["point_count"] == 0
-            else "PASS" if stats["pass_rate_percent"] >= 95.0 and gdt_all_pass
+            "INSUFFICIENT_DATA"
+            if stats["point_count"] == 0
+            else "PASS"
+            if stats["pass_rate_percent"] >= 95.0 and gdt_all_pass
             else "REVIEW_REQUIRED"
         )
 
@@ -228,7 +253,8 @@ class MetrologyReportGenerator:
 
         status_badge_color = "#10b981" if is_pass else "#f59e0b"
         status_text = (
-            "INSPECTION REVIEW [PASS]" if is_pass
+            "INSPECTION REVIEW [PASS]"
+            if is_pass
             else "INSUFFICIENT DATA [NO MEASUREMENTS]"
             if data["overall_status"] == "INSUFFICIENT_DATA"
             else "REVIEW REQUIRED [TOLERANCE EXCEEDED]"
@@ -239,13 +265,13 @@ class MetrologyReportGenerator:
             row_color = "#ecfdf5" if item["status"] == "PASS" else "#fef2f2"
             gdt_rows += f"""
             <tr style="background-color: {row_color};">
-                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb; font-weight: 600;">{html.escape(item['feature_id'])}</td>
-                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb;">{html.escape(item['characteristic'])}</td>
-                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb;">{html.escape(str(item.get('datum', '-')))}</td>
-                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: right;">{item.get('measured_value_mm', 0.0):.4f} mm</td>
-                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: right;">&plusmn;{item['tolerance_limit_mm']:.4f} mm</td>
-                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: center; font-weight: bold; color: {'#059669' if item['status'] == 'PASS' else '#dc2626'};">
-                    {item['status']}
+                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb; font-weight: 600;">{html.escape(item["feature_id"])}</td>
+                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb;">{html.escape(item["characteristic"])}</td>
+                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb;">{html.escape(str(item.get("datum", "-")))}</td>
+                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: right;">{item.get("measured_value_mm", 0.0):.4f} mm</td>
+                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: right;">&plusmn;{item["tolerance_limit_mm"]:.4f} mm</td>
+                <td style="padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: center; font-weight: bold; color: {"#059669" if item["status"] == "PASS" else "#dc2626"};">
+                    {item["status"]}
                 </td>
             </tr>
             """
@@ -281,26 +307,26 @@ class MetrologyReportGenerator:
             <div>
                 <h1>Engineering Metrology Inspection Report</h1>
                 <p>Part: <strong>{html.escape(self.part_name)}</strong> | Project ID: {html.escape(self.project_id)}</p>
-                <p>Report ID: {data['report_id']} | Date: {data['generated_at'][:10]}</p>
+                <p>Report ID: {data["report_id"]} | Date: {data["generated_at"][:10]}</p>
             </div>
             <div class="badge">{status_text}</div>
         </div>
 
         <div class="metrics-grid">
             <div class="metric-card">
-                <div class="metric-value">{stats['rms_mm']:.4f} mm</div>
+                <div class="metric-value">{stats["rms_mm"]:.4f} mm</div>
                 <div class="metric-label">RMS Deviation</div>
             </div>
             <div class="metric-card">
-                <div class="metric-value" style="color: {'#10b981' if stats['pass_rate_percent'] >= 95 else '#f59e0b'};">{stats['pass_rate_percent']:.1f}%</div>
+                <div class="metric-value" style="color: {"#10b981" if stats["pass_rate_percent"] >= 95 else "#f59e0b"};">{stats["pass_rate_percent"]:.1f}%</div>
                 <div class="metric-label">In-Tolerance (&le; {self.tolerance_mm} mm)</div>
             </div>
             <div class="metric-card">
-                <div class="metric-value" style="color: #ef4444;">+{stats['max_excess_mm']:.4f} mm</div>
+                <div class="metric-value" style="color: #ef4444;">+{stats["max_excess_mm"]:.4f} mm</div>
                 <div class="metric-label">Max Excess</div>
             </div>
             <div class="metric-card">
-                <div class="metric-value" style="color: #3b82f6;">{stats['max_undercut_mm']:.4f} mm</div>
+                <div class="metric-value" style="color: #3b82f6;">{stats["max_undercut_mm"]:.4f} mm</div>
                 <div class="metric-label">Max Undercut</div>
             </div>
         </div>
@@ -326,7 +352,7 @@ class MetrologyReportGenerator:
 
         <div class="footer">
             <div>Verified against CAD Ground Truth (ISO 2768-m) | Algorithm: OpenCASCADE Metrology Kernel</div>
-            <div>Source Hash: {data['provenance']['source_sha256'][:16]}... | Candidate Hash: {data['provenance']['candidate_sha256'][:16]}...</div>
+            <div>Source Hash: {data["provenance"]["source_sha256"][:16]}... | Candidate Hash: {data["provenance"]["candidate_sha256"][:16]}...</div>
         </div>
     </div>
 </body>

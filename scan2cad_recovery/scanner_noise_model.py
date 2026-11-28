@@ -3,6 +3,7 @@
 Simulates non-Gaussian surface jitter, grazing angle degradation,
 specular dropouts, and structured light line-scan striping.
 """
+
 from __future__ import annotations
 
 import math
@@ -40,7 +41,12 @@ def apply_realistic_scanner_noise(
         raise ValueError("points must be (N, 3) array")
     n_pts = len(pts)
     if n_pts == 0:
-        return {"noisy_points": pts, "dropped_indices": [], "applied_sigma_mean": 0.0, "point_count": 0}
+        return {
+            "noisy_points": pts,
+            "dropped_indices": [],
+            "applied_sigma_mean": 0.0,
+            "point_count": 0,
+        }
 
     rng = np.random.default_rng(random_seed)
 
@@ -71,7 +77,9 @@ def apply_realistic_scanner_noise(
         dropout_probs = rng.uniform(0.0, 1.0, size=n_pts)
         if normals is not None:
             # High specular reflection occurs when normal points directly at sensor
-            cos_align = np.abs(np.clip(np.asarray(normals, dtype=np.float64) @ sensor_dir, -1.0, 1.0))
+            cos_align = np.abs(
+                np.clip(np.asarray(normals, dtype=np.float64) @ sensor_dir, -1.0, 1.0)
+            )
             prob_threshold = specular_dropout_rate * (1.0 + 2.0 * (cos_align**4))
             dropped_mask = dropout_probs < prob_threshold
         else:

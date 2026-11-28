@@ -2110,7 +2110,7 @@
       "title": "constraint_solveArguments",
       "type": "object"
     },
-    "description": "Solve HARD, SOFT, RELATIONAL, and TOPOLOGICAL constraints (§21)."
+    "description": "Solve HARD, SOFT, RELATIONAL, and TOPOLOGICAL constraints (\u00a721)."
   },
   {
     "name": "reconstruct_arbitrary_object",
@@ -3134,7 +3134,7 @@
       "title": "confirm_feature_graph_parametersArguments",
       "type": "object"
     },
-    "description": "Confirm, update, and lock feature graph parameters for an observed geometry feature (§24, S2C-051/053)."
+    "description": "Confirm, update, and lock feature graph parameters for an observed geometry feature (\u00a724, S2C-051/053)."
   },
   {
     "name": "s2c_local_ai_status",
@@ -3193,5 +3193,122 @@
       "type": "object"
     },
     "description": "Suggest ISO 286 / ISO 1101 semantic GD&T PMI annotations via local LLM or rule engine."
+  },
+  {
+    "name": "adaptive_workflow_start",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "profile": {
+          "default": "BALANCED",
+          "title": "Profile",
+          "type": "string"
+        },
+        "max_steps": {
+          "default": 6,
+          "title": "Max Steps",
+          "type": "integer"
+        },
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Id"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "title": "adaptive_workflow_startArguments",
+      "type": "object"
+    },
+    "description": "Start project-bound adaptive hybrid reconstruction returning structured status, hashes, and questions (\u00a70.2, F-080)."
+  },
+  {
+    "name": "adaptive_workflow_status",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "workflow_id": {
+          "title": "Workflow Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "workflow_id"
+      ],
+      "title": "adaptive_workflow_statusArguments",
+      "type": "object"
+    },
+    "description": "Read bounded structured status, validation metrics, and pending questions for an adaptive workflow."
+  },
+  {
+    "name": "adaptive_workflow_resolve",
+    "inputSchema": {
+      "properties": {
+        "question_id": {
+          "title": "Question Id",
+          "type": "string"
+        },
+        "answer_json": {
+          "title": "Answer Json",
+          "type": "string"
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Revision"
+        }
+      },
+      "required": [
+        "question_id",
+        "answer_json"
+      ],
+      "title": "adaptive_workflow_resolveArguments",
+      "type": "object"
+    },
+    "description": "Resolve a pending adaptive workflow clarification question with CAS revision check and resume."
+  },
+  {
+    "name": "adaptive_workflow_resume",
+    "inputSchema": {
+      "properties": {
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "workflow_id": {
+          "title": "Workflow Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "workflow_id"
+      ],
+      "title": "adaptive_workflow_resumeArguments",
+      "type": "object"
+    },
+    "description": "Resume an interrupted adaptive reconstruction workflow without losing prior artifacts."
   }
 ]

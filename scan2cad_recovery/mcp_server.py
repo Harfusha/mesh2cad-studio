@@ -3,6 +3,7 @@
 Provides local-first tool exposure for OpenCode, Antigravity, and MCP clients
 to inspect scans, fit primitives, parameterize CAD, and run validated rebuilds.
 """
+
 from __future__ import annotations
 import argparse, hashlib, json, math, os, sys
 from typing import Any
@@ -15,29 +16,50 @@ from mcp.server.fastmcp import FastMCP, Image
 from scan2cad_recovery.store import Conflict, Corrupt, Store, ident, utc
 from scan2cad_recovery.data_paths import default_data_dir, resolve_data_dir
 from scan2cad_recovery.cleaning_proposal import (
-    cleaning_proposal_sha256, validate_cleaning_confirmation,
+    cleaning_proposal_sha256,
+    validate_cleaning_confirmation,
 )
 
-from scan2cad_recovery.importers import MAX_BYTES, ScanError, file_sha256, load_scan, stage_scan_file, scan_intake_metadata
+from scan2cad_recovery.importers import (
+    MAX_BYTES,
+    ScanError,
+    file_sha256,
+    load_scan,
+    stage_scan_file,
+    scan_intake_metadata,
+)
 from scan2cad_recovery.path_policy import open_confined, resolve_approved_path
 from scan2cad_recovery.upload_guard import UploadRejected, validate_scan_signature
-from scan2cad_recovery.reference_photos import ReferencePhotoError, inspect_reference_photo
+from scan2cad_recovery.reference_photos import (
+    ReferencePhotoError,
+    inspect_reference_photo,
+)
 from scan2cad_recovery.candidate_comparison import annotate_candidate_geometry
 from scan2cad_recovery.candidate_change import CandidateChangeService
-from scan2cad_recovery.scale_metadata import detect_declared_units_file, reference_is_estimated
+from scan2cad_recovery.scale_metadata import (
+    detect_declared_units_file,
+    reference_is_estimated,
+)
 from scan2cad_recovery.scale_transfer import SCAN_KINDS, confirmed_scan_scale_source
 from scan2cad_recovery.frame_registration import (
-    RegistrationError, propose_automatic_frame, registered_document, rigid_matrix,
+    RegistrationError,
+    propose_automatic_frame,
+    registered_document,
+    rigid_matrix,
 )
 from scan2cad_recovery.multiscan_workflow import (
-    propose_multiscan, multiscan_status as _multiscan_status,
-    multiscan_preview as _multiscan_preview, multiscan_adjust as _multiscan_adjust,
+    propose_multiscan,
+    multiscan_status as _multiscan_status,
+    multiscan_preview as _multiscan_preview,
+    multiscan_adjust as _multiscan_adjust,
     confirm_multiscan,
 )
 from scan2cad_recovery.geometry import plate_proposal, GeometryError
 from scan2cad_recovery.sleeve_geometry import sleeve_proposal
+
 try:
     from scan2cad_recovery.cad_worker import build, build_sleeve, BuildError
+
     CAD_BUILD_AVAILABLE = True
 except ModuleNotFoundError as exc:
     if exc.name != "cadquery":
@@ -60,7 +82,10 @@ from scan2cad_recovery.orchestrator import WorkflowContext, choose_next_action
 from scan2cad_recovery.worker_environment import sanitized_worker_environment
 from scan2cad_recovery.mcp_preview import bound_mcp_preview
 from scan2cad_recovery.runtime_identity import runtime_identity
-from scan2cad_recovery.services.candidate_source_service import _validate_cleaning_candidate, candidate_to_scan
+from scan2cad_recovery.services.candidate_source_service import (
+    _validate_cleaning_candidate,
+    candidate_to_scan,
+)
 
 mcp = FastMCP(
     "scan2cad-studio",
@@ -84,54 +109,94 @@ _SERVER_IDENTITY = runtime_identity(Path(__file__))
 _MCP_CAPABILITY_TOOLSETS = {
     "project_management": ("project_list", "project_get_context", "project_get_events"),
     "scan_import": ("scan_import", "project_add_scan"),
-    "scale_questions": ("scan_set_scale", "scan_share_scale", "question_get_pending", "question_resolve"),
+    "scale_questions": (
+        "scan_set_scale",
+        "scan_share_scale",
+        "question_get_pending",
+        "question_resolve",
+    ),
     "scan_assessment": ("scan_assess",),
     "scan_reconstruction": (
-        "scan_to_cad", "reconstruct_arbitrary_object", "smart_gpu_reconstruct_scan",
+        "scan_to_cad",
+        "reconstruct_arbitrary_object",
+        "smart_gpu_reconstruct_scan",
     ),
     "multi_scan_registration": (
-        "multiscan_propose", "multiscan_preview", "multiscan_status",
-        "multiscan_adjust", "multiscan_confirm",
+        "multiscan_propose",
+        "multiscan_preview",
+        "multiscan_status",
+        "multiscan_adjust",
+        "multiscan_confirm",
     ),
     "fixture_removal": (
-        "fixture_removal_propose", "manual_fixture_cut_suggest",
-        "manual_fixture_cut_propose", "manual_fixture_region_propose",
+        "fixture_removal_propose",
+        "manual_fixture_cut_suggest",
+        "manual_fixture_cut_propose",
+        "manual_fixture_region_propose",
     ),
     "symmetry_repair_proposals": ("symmetry_repair_propose",),
     "reference_photos": (
-        "project_add_reference_photo", "project_read_reference_photo",
-        "project_list_reference_photos", "project_inspect_reference_photo_markings",
+        "project_add_reference_photo",
+        "project_read_reference_photo",
+        "project_list_reference_photos",
+        "project_inspect_reference_photo_markings",
         "project_annotate_reference_photo",
-        "project_list_photo_annotations", "project_estimate_photo_camera_pose",
+        "project_list_photo_annotations",
+        "project_estimate_photo_camera_pose",
         "project_photo_region_projection",
     ),
     "geometry_observations": (
-        "project_list_observations", "geometry_inspect_region", "geometry_fit_plane",
-        "geometry_fit_cylinder", "geometry_fit_sphere", "geometry_compare_pointcloud_deviation",
-        "metrology_evaluate_gdt", "cad_autotune_parameters",
-        "cad_detect_symmetry_and_patterns", "cad_extract_section_sketch",
-        "geometry_measure_distance", "scan_boundary_preview",
+        "project_list_observations",
+        "geometry_inspect_region",
+        "geometry_fit_plane",
+        "geometry_fit_cylinder",
+        "geometry_fit_sphere",
+        "geometry_compare_pointcloud_deviation",
+        "metrology_evaluate_gdt",
+        "cad_autotune_parameters",
+        "cad_detect_symmetry_and_patterns",
+        "cad_extract_section_sketch",
+        "geometry_measure_distance",
+        "scan_boundary_preview",
     ),
     "frame_registration": ("frame_get", "frame_propose_alignment", "frame_register"),
     "scan_cleaning_review": (
-        "scan_cleaning_status", "scan_cleaning_resume", "scan_cleaning_confirm",
+        "scan_cleaning_status",
+        "scan_cleaning_resume",
+        "scan_cleaning_confirm",
         "scan_cleaning_outliers_preview",
     ),
     "candidate_validation": ("cad_validate", "cad_confirm"),
     "candidate_edits": (
-        "cad_copilot_propose", "cad_repair_propose", "cad_change_preview",
-        "cad_change_confirm", "cad_change_reject", "cad_get_parameters",
-        "cad_set_parameter", "cad_rebuild", "cad_list_candidates",
-        "cad_compile_ir", "cad_candidate_to_scan",
+        "cad_copilot_propose",
+        "cad_repair_propose",
+        "cad_change_preview",
+        "cad_change_confirm",
+        "cad_change_reject",
+        "cad_get_parameters",
+        "cad_set_parameter",
+        "cad_rebuild",
+        "cad_list_candidates",
+        "cad_compile_ir",
+        "cad_candidate_to_scan",
     ),
     "candidate_export": (
-        "cad_get_artifact", "cad_export_bundle", "cad_export_dxf",
+        "cad_get_artifact",
+        "cad_export_bundle",
+        "cad_export_dxf",
         "cad_export_metrology_report",
     ),
-    "constraints": ("project_add_constraint", "project_list_constraints", "constraint_solve"),
+    "constraints": (
+        "project_add_constraint",
+        "project_list_constraints",
+        "constraint_solve",
+    ),
     "workflow_resume": (
-        "workflow_create", "workflow_get_status", "workflow_resume",
-        "workflow_pause", "workflow_cancel",
+        "workflow_create",
+        "workflow_get_status",
+        "workflow_resume",
+        "workflow_pause",
+        "workflow_cancel",
     ),
     "adaptive_reconstruction": (
         "adaptive_workflow_start",
@@ -146,6 +211,7 @@ _MCP_CAPABILITY_TOOLSETS = {
 def scan2cad_server_status() -> dict:
     """Report MCP build identity and release manifest so clients can detect stale server processes."""
     from scan2cad_recovery.release_manifest import get_release_manifest
+
     manifest = get_release_manifest()
     return {
         **_SERVER_IDENTITY,
@@ -167,6 +233,7 @@ def scan2cad_server_status() -> dict:
 
 def _new_smart_gpu_engine():
     from scan2cad_recovery.smart_cad_engine import SmartGPUEngine
+
     return SmartGPUEngine()
 
 
@@ -207,7 +274,11 @@ def _stored_path(store: Store, project_id: str, relative_path: str) -> Path:
 
 def _approved_local_path(path: str | Path, *, must_exist: bool = True) -> Path | None:
     roots = [_data_dir]
-    roots.extend(Path(item) for item in os.environ.get("SCAN2CAD_ALLOWED_FILE_ROOTS", "").split(os.pathsep) if item.strip())
+    roots.extend(
+        Path(item)
+        for item in os.environ.get("SCAN2CAD_ALLOWED_FILE_ROOTS", "").split(os.pathsep)
+        if item.strip()
+    )
     return resolve_approved_path(path, roots, must_exist=must_exist)
 
 
@@ -216,7 +287,11 @@ def _open_approved_local_file(path: str | Path) -> int | None:
     if approved is None:
         return None
     roots = [_data_dir]
-    roots.extend(Path(item) for item in os.environ.get("SCAN2CAD_ALLOWED_FILE_ROOTS", "").split(os.pathsep) if item.strip())
+    roots.extend(
+        Path(item)
+        for item in os.environ.get("SCAN2CAD_ALLOWED_FILE_ROOTS", "").split(os.pathsep)
+        if item.strip()
+    )
     for root in roots:
         try:
             return open_confined(approved, root, os.O_RDONLY)
@@ -247,7 +322,9 @@ def _stage_approved_scan(source: Path, destination: Path) -> int:
         if size == 0:
             raise ScanError("EMPTY_SCAN")
         try:
-            validate_scan_signature(destination, destination.suffix, max_bytes=MAX_BYTES)
+            validate_scan_signature(
+                destination, destination.suffix, max_bytes=MAX_BYTES
+            )
         except UploadRejected as exc:
             raise ScanError(str(exc)) from exc
         return size
@@ -276,7 +353,9 @@ def scan_import(input_path: str, project_name: str = "") -> dict:
             if len(points) == 0:
                 return {"status": "EMPTY_SCAN"}
             unit_metadata = detect_declared_units_file(staged, kind)
-            intake_metadata = scan_intake_metadata(staged, kind, point_count=int(len(points)), unit_metadata=unit_metadata)
+            intake_metadata = scan_intake_metadata(
+                staged, kind, point_count=int(len(points)), unit_metadata=unit_metadata
+            )
             store = get_store()
             project_id, asset_id = ident("project"), ident("asset")
             name = (project_name or source.stem).strip()[:120] or "Nový projekt"
@@ -290,15 +369,22 @@ def scan_import(input_path: str, project_name: str = "") -> dict:
         return {"status": "INVALID_SCAN", "error": str(exc)}
     try:
         with store.transaction() as c:
-            c.execute("INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,1,?)", (project_id, name, utc()))
-            c.execute("INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
-                      (asset_id, project_id, kind, relative, digest, source.name, utc()))
+            c.execute(
+                "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,1,?)",
+                (project_id, name, utc()),
+            )
+            c.execute(
+                "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
+                (asset_id, project_id, kind, relative, digest, source.name, utc()),
+            )
             if unit_metadata:
                 reference = f"{unit_metadata['source']}: {unit_metadata['declaration']}"
                 evidence = {
                     "status": "FILE_METADATA",
                     "method": "EXPLICIT_HEADER_UNITS",
-                    "scale_mm_per_source_unit": unit_metadata["scale_mm_per_source_unit"],
+                    "scale_mm_per_source_unit": unit_metadata[
+                        "scale_mm_per_source_unit"
+                    ],
                     "source_coordinate_unit": unit_metadata["unit"],
                     "calibration_reference": reference,
                     "metadata_source": unit_metadata["source"],
@@ -307,25 +393,55 @@ def scan_import(input_path: str, project_name: str = "") -> dict:
                 }
                 c.execute(
                     "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
-                    (asset_id, project_id, unit_metadata["scale_mm_per_source_unit"], reference, utc(),
-                     json.dumps(evidence, sort_keys=True, allow_nan=False)),
+                    (
+                        asset_id,
+                        project_id,
+                        unit_metadata["scale_mm_per_source_unit"],
+                        reference,
+                        utc(),
+                        json.dumps(evidence, sort_keys=True, allow_nan=False),
+                    ),
                 )
-            store.event(c, project_id, "SCAN_IMPORTED", {"asset_id": asset_id, "sha256": digest,
-                "point_count": int(len(points)), "intake_metadata": intake_metadata})
+            store.event(
+                c,
+                project_id,
+                "SCAN_IMPORTED",
+                {
+                    "asset_id": asset_id,
+                    "sha256": digest,
+                    "point_count": int(len(points)),
+                    "intake_metadata": intake_metadata,
+                },
+            )
             if unit_metadata:
-                store.event(c, project_id, "SCALE_FROM_FILE_METADATA", {"asset_id": asset_id, "unit": unit_metadata["unit"]})
+                store.event(
+                    c,
+                    project_id,
+                    "SCALE_FROM_FILE_METADATA",
+                    {"asset_id": asset_id, "unit": unit_metadata["unit"]},
+                )
     except BaseException:
         store.path(project_id, relative).unlink(missing_ok=True)
         raise
     bounds = np.asarray(points).max(axis=0) - np.asarray(points).min(axis=0)
-    return {"status": "IMPORTED", "project_id": project_id, "asset_id": asset_id,
-            "source_path": str(store.path(project_id, relative)),
-            "revision": 1, "point_count": int(len(points)), "bounds_source_units": bounds.tolist(),
-            "unit_metadata": unit_metadata,
-            "units": unit_metadata["unit"] if unit_metadata else "UNKNOWN",
-            "intake_metadata": intake_metadata,
-            "scale_mm_per_source_unit": unit_metadata["scale_mm_per_source_unit"] if unit_metadata else None,
-            "next_question": None if unit_metadata else "Jaké jednotky nebo ověřené měřítko tento sken používá? Bez fyzické reference nelze rozměry bezpečně převést na mm."}
+    return {
+        "status": "IMPORTED",
+        "project_id": project_id,
+        "asset_id": asset_id,
+        "source_path": str(store.path(project_id, relative)),
+        "revision": 1,
+        "point_count": int(len(points)),
+        "bounds_source_units": bounds.tolist(),
+        "unit_metadata": unit_metadata,
+        "units": unit_metadata["unit"] if unit_metadata else "UNKNOWN",
+        "intake_metadata": intake_metadata,
+        "scale_mm_per_source_unit": unit_metadata["scale_mm_per_source_unit"]
+        if unit_metadata
+        else None,
+        "next_question": None
+        if unit_metadata
+        else "Jaké jednotky nebo ověřené měřítko tento sken používá? Bez fyzické reference nelze rozměry bezpečně převést na mm.",
+    }
 
 
 @mcp.tool()
@@ -347,7 +463,9 @@ def project_add_scan(project_id: str, input_path: str, expected_revision: int) -
             if len(points) == 0:
                 return {"status": "EMPTY_SCAN"}
             unit_metadata = detect_declared_units_file(staged, kind)
-            intake_metadata = scan_intake_metadata(staged, kind, point_count=int(len(points)), unit_metadata=unit_metadata)
+            intake_metadata = scan_intake_metadata(
+                staged, kind, point_count=int(len(points)), unit_metadata=unit_metadata
+            )
             store = get_store()
             with store.connect() as c:
                 store.check(c, project_id, expected_revision)
@@ -362,40 +480,78 @@ def project_add_scan(project_id: str, input_path: str, expected_revision: int) -
                     (asset_id, project_id, kind, relative, digest, source.name, utc()),
                 )
                 if unit_metadata:
-                    reference = f"{unit_metadata['source']}: {unit_metadata['declaration']}"
+                    reference = (
+                        f"{unit_metadata['source']}: {unit_metadata['declaration']}"
+                    )
                     evidence = {
-                        "status": "FILE_METADATA", "method": "EXPLICIT_HEADER_UNITS",
-                        "scale_mm_per_source_unit": unit_metadata["scale_mm_per_source_unit"],
-                        "calibration_reference": reference, "metadata_source": unit_metadata["source"],
+                        "status": "FILE_METADATA",
+                        "method": "EXPLICIT_HEADER_UNITS",
+                        "scale_mm_per_source_unit": unit_metadata[
+                            "scale_mm_per_source_unit"
+                        ],
+                        "calibration_reference": reference,
+                        "metadata_source": unit_metadata["source"],
                         "uncertainty": {"status": "UNKNOWN"},
-                        "warnings": ["FILE_UNIT_DECLARATION_NOT_INDEPENDENTLY_MEASURED"],
+                        "warnings": [
+                            "FILE_UNIT_DECLARATION_NOT_INDEPENDENTLY_MEASURED"
+                        ],
                     }
                     c.execute(
                         "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
-                        (asset_id, project_id, unit_metadata["scale_mm_per_source_unit"], reference, utc(),
-                         json.dumps(evidence, sort_keys=True, allow_nan=False)),
+                        (
+                            asset_id,
+                            project_id,
+                            unit_metadata["scale_mm_per_source_unit"],
+                            reference,
+                            utc(),
+                            json.dumps(evidence, sort_keys=True, allow_nan=False),
+                        ),
                     )
                 revision = store.bump(c, project_id, project["revision"])
-                store.event(c, project_id, "SCAN_IMPORTED", {
-                    "asset_id": asset_id, "sha256": digest, "point_count": int(len(points)),
-                    "added_to_existing_project": True, "intake_metadata": intake_metadata,
-                })
+                store.event(
+                    c,
+                    project_id,
+                    "SCAN_IMPORTED",
+                    {
+                        "asset_id": asset_id,
+                        "sha256": digest,
+                        "point_count": int(len(points)),
+                        "added_to_existing_project": True,
+                        "intake_metadata": intake_metadata,
+                    },
+                )
                 if unit_metadata:
-                    store.event(c, project_id, "SCALE_FROM_FILE_METADATA", {
-                        "asset_id": asset_id, "unit": unit_metadata["unit"],
-                    })
+                    store.event(
+                        c,
+                        project_id,
+                        "SCALE_FROM_FILE_METADATA",
+                        {
+                            "asset_id": asset_id,
+                            "unit": unit_metadata["unit"],
+                        },
+                    )
         except BaseException:
             store.path(project_id, relative).unlink(missing_ok=True)
             raise
         bounds = np.asarray(points).max(axis=0) - np.asarray(points).min(axis=0)
-        return {"status": "IMPORTED", "project_id": project_id, "asset_id": asset_id,
-                "source_path": str(store.path(project_id, relative)), "revision": revision,
-                "point_count": int(len(points)), "bounds_source_units": bounds.tolist(),
-                "units": unit_metadata["unit"] if unit_metadata else "UNKNOWN",
-                "intake_metadata": intake_metadata,
-                "unit_metadata": unit_metadata,
-                "scale_mm_per_source_unit": unit_metadata["scale_mm_per_source_unit"] if unit_metadata else None,
-                "next_question": None if unit_metadata else "Jaké ověřené měřítko tento sken používá?"}
+        return {
+            "status": "IMPORTED",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "source_path": str(store.path(project_id, relative)),
+            "revision": revision,
+            "point_count": int(len(points)),
+            "bounds_source_units": bounds.tolist(),
+            "units": unit_metadata["unit"] if unit_metadata else "UNKNOWN",
+            "intake_metadata": intake_metadata,
+            "unit_metadata": unit_metadata,
+            "scale_mm_per_source_unit": unit_metadata["scale_mm_per_source_unit"]
+            if unit_metadata
+            else None,
+            "next_question": None
+            if unit_metadata
+            else "Jaké ověřené měřítko tento sken používá?",
+        }
     except ScanError as exc:
         if str(exc) == "FILE_SIZE_LIMIT":
             return {"status": "FILE_TOO_LARGE", "limit_bytes": MAX_BYTES}
@@ -405,7 +561,9 @@ def project_add_scan(project_id: str, input_path: str, expected_revision: int) -
 
 
 @mcp.tool()
-def multiscan_propose(project_id: str, asset_ids: list[str], expected_revision: int) -> dict:
+def multiscan_propose(
+    project_id: str, asset_ids: list[str], expected_revision: int
+) -> dict:
     """Align several independent scans and persist a reviewable proposal only."""
     try:
         return propose_multiscan(get_store(), project_id, expected_revision, asset_ids)
@@ -451,41 +609,63 @@ def multiscan_status(project_id: str, workflow_id: str) -> dict:
 def multiscan_preview(project_id: str, workflow_id: str, mode: str = "current") -> dict:
     """Return the current, source-verified bounded point preview for a pending alignment."""
     try:
-        return _bound_multiscan_preview(_multiscan_preview(get_store(), project_id, workflow_id, mode=mode))
+        return _bound_multiscan_preview(
+            _multiscan_preview(get_store(), project_id, workflow_id, mode=mode)
+        )
     except (ValueError, OSError, Conflict, Corrupt, KeyError) as exc:
         return {"status": "REFUSED", "error": str(exc)}
 
 
 @mcp.tool()
-def multiscan_adjust(project_id: str, workflow_id: str, expected_revision: int,
-                     asset_id: str, rotation_delta_deg: list[float] | None = None,
-                     translation_delta: list[float] | None = None,
-                     reset_to_proposal: bool = False) -> dict:
+def multiscan_adjust(
+    project_id: str,
+    workflow_id: str,
+    expected_revision: int,
+    asset_id: str,
+    rotation_delta_deg: list[float] | None = None,
+    translation_delta: list[float] | None = None,
+    reset_to_proposal: bool = False,
+) -> dict:
     """Apply a user-directed rigid correction to one scan in a pending multi-scan alignment."""
     try:
-        result = _multiscan_adjust(get_store(), project_id, workflow_id, expected_revision,
-                                   asset_id, rotation_delta_deg, translation_delta,
-                                   reset_to_proposal=reset_to_proposal)
+        result = _multiscan_adjust(
+            get_store(),
+            project_id,
+            workflow_id,
+            expected_revision,
+            asset_id,
+            rotation_delta_deg,
+            translation_delta,
+            reset_to_proposal=reset_to_proposal,
+        )
         return _bound_multiscan_preview(result)
     except (ValueError, OSError, Conflict, Corrupt, KeyError) as exc:
         return {"status": "REFUSED", "error": str(exc), "candidate_created": False}
 
 
 @mcp.tool()
-def multiscan_confirm(project_id: str, workflow_id: str, expected_revision: int, confirmed: bool) -> dict:
+def multiscan_confirm(
+    project_id: str, workflow_id: str, expected_revision: int, confirmed: bool
+) -> dict:
     """Create a new observed-points scan only after explicit confirmation."""
     store = get_store()
     try:
-        result = confirm_multiscan(store, project_id, workflow_id, expected_revision, confirmed)
+        result = confirm_multiscan(
+            store, project_id, workflow_id, expected_revision, confirmed
+        )
         if result.get("derived_asset_id"):
-            result["source_path"] = str(store.path(project_id, f"raw/{result['derived_asset_id']}.ply"))
+            result["source_path"] = str(
+                store.path(project_id, f"raw/{result['derived_asset_id']}.ply")
+            )
         return result
     except (ValueError, OSError, Conflict, Corrupt, KeyError) as exc:
         return {"status": "REFUSED", "error": str(exc), "candidate_created": False}
 
 
 @mcp.tool()
-def project_add_reference_photo(project_id: str, input_path: str, expected_revision: int) -> dict:
+def project_add_reference_photo(
+    project_id: str, input_path: str, expected_revision: int
+) -> dict:
     """Attach a bounded JPEG, PNG, or WebP as visual reference; it never calibrates scale."""
     source = _approved_local_path(input_path)
     if source is None:
@@ -496,15 +676,22 @@ def project_add_reference_photo(project_id: str, input_path: str, expected_revis
         digest = file_sha256(source).hex()
         with store.connect() as connection:
             existing = connection.execute(
-                "SELECT id FROM reference_photos WHERE project_id=? AND sha256=?", (project_id, digest)
+                "SELECT id FROM reference_photos WHERE project_id=? AND sha256=?",
+                (project_id, digest),
             ).fetchone()
-            project = connection.execute("SELECT revision FROM projects WHERE id=?", (project_id,)).fetchone()
+            project = connection.execute(
+                "SELECT revision FROM projects WHERE id=?", (project_id,)
+            ).fetchone()
         if project is None:
             return {"status": "NOT_FOUND", "project_id": project_id}
         if existing:
-            return {"status": "ALREADY_ATTACHED", "project_id": project_id,
-                    "photo_id": existing["id"], "revision": int(project["revision"]),
-                    "scale_calibrated": False}
+            return {
+                "status": "ALREADY_ATTACHED",
+                "project_id": project_id,
+                "photo_id": existing["id"],
+                "revision": int(project["revision"]),
+                "scale_calibrated": False,
+            }
         photo_id = ident("photo")
         extension = source.suffix.lower().lstrip(".")
         relative = f"reference_photos/{photo_id}.{extension}"
@@ -515,21 +702,44 @@ def project_add_reference_photo(project_id: str, input_path: str, expected_revis
                 connection.execute(
                     "INSERT INTO reference_photos(id,project_id,relative_path,sha256,original_name,media_type,width,height,created_at) "
                     "VALUES(?,?,?,?,?,?,?,?,?)",
-                    (photo_id, project_id, relative, digest, metadata["original_name"],
-                     metadata["media_type"], metadata["width"], metadata["height"], utc()),
+                    (
+                        photo_id,
+                        project_id,
+                        relative,
+                        digest,
+                        metadata["original_name"],
+                        metadata["media_type"],
+                        metadata["width"],
+                        metadata["height"],
+                        utc(),
+                    ),
                 )
                 revision = store.bump(connection, project_id, project["revision"])
-                store.event(connection, project_id, "REFERENCE_PHOTO_ADDED", {
-                    "photo_id": photo_id, "media_type": metadata["media_type"],
-                    "width": metadata["width"], "height": metadata["height"],
-                })
+                store.event(
+                    connection,
+                    project_id,
+                    "REFERENCE_PHOTO_ADDED",
+                    {
+                        "photo_id": photo_id,
+                        "media_type": metadata["media_type"],
+                        "width": metadata["width"],
+                        "height": metadata["height"],
+                    },
+                )
             except BaseException:
                 store.path(project_id, relative).unlink(missing_ok=True)
                 raise
-        return {"status": "ATTACHED", "project_id": project_id, "photo_id": photo_id,
-                "revision": revision, "media_type": metadata["media_type"],
-                "width": metadata["width"], "height": metadata["height"],
-                "original_name": metadata["original_name"], "scale_calibrated": False}
+        return {
+            "status": "ATTACHED",
+            "project_id": project_id,
+            "photo_id": photo_id,
+            "revision": revision,
+            "media_type": metadata["media_type"],
+            "width": metadata["width"],
+            "height": metadata["height"],
+            "original_name": metadata["original_name"],
+            "scale_calibrated": False,
+        }
     except ReferencePhotoError as exc:
         return {"status": str(exc), "project_id": project_id}
     except (ValueError, OSError, Conflict, Corrupt, KeyError) as exc:
@@ -541,19 +751,36 @@ def project_list_reference_photos(project_id: str) -> dict:
     """List attached visual references and their project-scoped preview URLs."""
     store = get_store()
     with store.connect() as connection:
-        project = connection.execute("SELECT revision FROM projects WHERE id=?", (project_id,)).fetchone()
+        project = connection.execute(
+            "SELECT revision FROM projects WHERE id=?", (project_id,)
+        ).fetchone()
         if not project:
             return {"status": "NOT_FOUND", "project_id": project_id}
         rows = connection.execute(
             "SELECT id,relative_path,original_name,media_type,width,height,created_at FROM reference_photos "
-            "WHERE project_id=? ORDER BY created_at,id", (project_id,),
+            "WHERE project_id=? ORDER BY created_at,id",
+            (project_id,),
         ).fetchall()
-    return {"status": "OK", "project_id": project_id, "revision": int(project["revision"]),
-            "reference_photo_count": len(rows), "photos":[
-                {"photo_id": row["id"], "original_name": row["original_name"],
-                 "media_type": row["media_type"], "width": row["width"], "height": row["height"],
-                 "source_path": str(_stored_path(store, project_id, row["relative_path"])),
-                 "created_at": row["created_at"]} for row in rows]}
+    return {
+        "status": "OK",
+        "project_id": project_id,
+        "revision": int(project["revision"]),
+        "reference_photo_count": len(rows),
+        "photos": [
+            {
+                "photo_id": row["id"],
+                "original_name": row["original_name"],
+                "media_type": row["media_type"],
+                "width": row["width"],
+                "height": row["height"],
+                "source_path": str(
+                    _stored_path(store, project_id, row["relative_path"])
+                ),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ],
+    }
 
 
 @mcp.tool()
@@ -561,7 +788,12 @@ def project_read_reference_photo(project_id: str, photo_id: str) -> Image:
     """Read one verified image from this project as MCP image content for visual review."""
     store = get_store()
     with store.connect() as connection:
-        if connection.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone() is None:
+        if (
+            connection.execute(
+                "SELECT 1 FROM projects WHERE id=?", (project_id,)
+            ).fetchone()
+            is None
+        ):
             raise ValueError("PROJECT_NOT_FOUND")
         row = connection.execute(
             "SELECT relative_path,sha256,media_type FROM reference_photos WHERE project_id=? AND id=?",
@@ -569,7 +801,9 @@ def project_read_reference_photo(project_id: str, photo_id: str) -> Image:
         ).fetchone()
     if row is None:
         raise ValueError("REFERENCE_PHOTO_NOT_FOUND")
-    image_format = {"image/jpeg": "jpeg", "image/png": "png", "image/webp": "webp"}.get(row["media_type"])
+    image_format = {"image/jpeg": "jpeg", "image/png": "png", "image/webp": "webp"}.get(
+        row["media_type"]
+    )
     if image_format is None:
         raise ValueError("UNSUPPORTED_REFERENCE_PHOTO_TYPE")
     raw = store.read_checked(project_id, row["relative_path"], row["sha256"])
@@ -587,7 +821,12 @@ def project_inspect_reference_photo_markings(
 
     store = get_store()
     with store.connect() as connection:
-        if connection.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone() is None:
+        if (
+            connection.execute(
+                "SELECT 1 FROM projects WHERE id=?", (project_id,)
+            ).fetchone()
+            is None
+        ):
             raise ValueError("PROJECT_NOT_FOUND")
         row = connection.execute(
             "SELECT relative_path,sha256,original_name FROM reference_photos WHERE project_id=? AND id=?",
@@ -596,7 +835,9 @@ def project_inspect_reference_photo_markings(
     if row is None:
         raise ValueError("REFERENCE_PHOTO_NOT_FOUND")
     raw = store.read_checked(project_id, row["relative_path"], row["sha256"])
-    inspection = inspect_visual_markings(raw, model_id=model_id, image_name=row["original_name"])
+    inspection = inspect_visual_markings(
+        raw, model_id=model_id, image_name=row["original_name"]
+    )
     return {
         "project_id": project_id,
         "photo_id": photo_id,
@@ -619,10 +860,18 @@ def project_annotate_reference_photo(
 ) -> dict:
     """Save an image-only polygon and optional explicit 2D-to-scan ties; no pose is inferred."""
     from .photo_annotations import create_photo_annotation
+
     try:
         result = create_photo_annotation(
-            get_store(), project_id, photo_id, expected_revision, region_type, polygon, note,
-            scan_correspondences=scan_correspondences, asset_id=asset_id,
+            get_store(),
+            project_id,
+            photo_id,
+            expected_revision,
+            region_type,
+            polygon,
+            note,
+            scan_correspondences=scan_correspondences,
+            asset_id=asset_id,
         )
         return {"status": "ANNOTATED", **result, "geometry_changed": False}
     except Conflict as exc:
@@ -639,30 +888,49 @@ def project_annotate_reference_photo(
 def project_list_photo_annotations(project_id: str, photo_id: str) -> dict:
     """List immutable image-space regions with explicit no-projection status."""
     from .photo_annotations import list_photo_annotations
+
     try:
         annotations = list_photo_annotations(get_store(), project_id, photo_id)
     except KeyError as exc:
         return {"status": "NOT_FOUND", "error": str(exc).strip("'")}
-    return {"status": "OK", "project_id": project_id, "photo_id": photo_id,
-            "annotations": annotations, "projection_status": "NOT_REGISTERED", "geometry_changed": False}
+    return {
+        "status": "OK",
+        "project_id": project_id,
+        "photo_id": photo_id,
+        "annotations": annotations,
+        "projection_status": "NOT_REGISTERED",
+        "geometry_changed": False,
+    }
 
 
 @mcp.tool()
 def project_estimate_photo_camera_pose(
-    project_id: str, photo_id: str, expected_revision: int, asset_id: str | None = None,
+    project_id: str,
+    photo_id: str,
+    expected_revision: int,
+    asset_id: str | None = None,
     registration_workflow_id: str | None = None,
 ) -> dict:
     """Propose a review-only camera pose from checked ties and an optional confirmed multi-scan registration."""
     from .photo_pose_review import estimate_photo_pose_for_review
+
     try:
         return estimate_photo_pose_for_review(
-            get_store(), project_id, photo_id, expected_revision=expected_revision, asset_id=asset_id,
+            get_store(),
+            project_id,
+            photo_id,
+            expected_revision=expected_revision,
+            asset_id=asset_id,
             registration_workflow_id=registration_workflow_id,
         )
     except Conflict as exc:
         return {"status": "CONFLICT", "error": str(exc), "geometry_changed": False}
     except KeyError as exc:
-        return {"status": "NOT_FOUND", "error": str(exc).strip("'"), "geometry_changed": False}
+        return {
+            "status": "NOT_FOUND",
+            "error": str(exc).strip("'"),
+            "geometry_changed": False,
+        }
     except ValueError as exc:
         return {"status": "REFUSED", "error": str(exc), "geometry_changed": False}
     except Corrupt as exc:
@@ -671,20 +939,32 @@ def project_estimate_photo_camera_pose(
 
 @mcp.tool()
 def project_get_confirmed_photo_camera_pose(
-    project_id: str, photo_id: str, expected_revision: int,
-    asset_id: str | None = None, registration_workflow_id: str | None = None,
+    project_id: str,
+    photo_id: str,
+    expected_revision: int,
+    asset_id: str | None = None,
+    registration_workflow_id: str | None = None,
 ) -> dict:
     """Return a confirmed photo pose for the current revision; never trust cached IDs."""
     from .photo_pose_review import active_photo_pose_confirmation
+
     try:
         return active_photo_pose_confirmation(
-            get_store(),project_id,photo_id,expected_revision=expected_revision,
-            asset_id=asset_id,registration_workflow_id=registration_workflow_id,
+            get_store(),
+            project_id,
+            photo_id,
+            expected_revision=expected_revision,
+            asset_id=asset_id,
+            registration_workflow_id=registration_workflow_id,
         )
     except Conflict as exc:
         return {"status": "CONFLICT", "error": str(exc), "geometry_changed": False}
     except KeyError as exc:
-        return {"status": "NOT_FOUND", "error": str(exc).strip("'"), "geometry_changed": False}
+        return {
+            "status": "NOT_FOUND",
+            "error": str(exc).strip("'"),
+            "geometry_changed": False,
+        }
     except ValueError as exc:
         return {"status": "REFUSED", "error": str(exc), "geometry_changed": False}
     except Corrupt as exc:
@@ -693,24 +973,36 @@ def project_get_confirmed_photo_camera_pose(
 
 @mcp.tool()
 def project_confirm_photo_camera_pose(
-    project_id: str, photo_id: str, expected_revision: int,
-    pose_review_sha256: str, user_confirmed: bool,
-    asset_id: str | None = None, registration_workflow_id: str | None = None,
+    project_id: str,
+    photo_id: str,
+    expected_revision: int,
+    pose_review_sha256: str,
+    user_confirmed: bool,
+    asset_id: str | None = None,
+    registration_workflow_id: str | None = None,
 ) -> dict:
     """Confirm a specific hash/revision-bound photo camera pose before face projection."""
     from .photo_pose_review import confirm_photo_pose
+
     try:
         return confirm_photo_pose(
-            get_store(), project_id, photo_id,
+            get_store(),
+            project_id,
+            photo_id,
             expected_revision=expected_revision,
             pose_review_sha256=pose_review_sha256,
             user_confirmed=user_confirmed,
-            asset_id=asset_id, registration_workflow_id=registration_workflow_id,
+            asset_id=asset_id,
+            registration_workflow_id=registration_workflow_id,
         )
     except Conflict as exc:
         return {"status": "CONFLICT", "error": str(exc), "geometry_changed": False}
     except KeyError as exc:
-        return {"status": "NOT_FOUND", "error": str(exc).strip("'"), "geometry_changed": False}
+        return {
+            "status": "NOT_FOUND",
+            "error": str(exc).strip("'"),
+            "geometry_changed": False,
+        }
     except ValueError as exc:
         return {"status": "REFUSED", "error": str(exc), "geometry_changed": False}
     except Corrupt as exc:
@@ -719,22 +1011,34 @@ def project_confirm_photo_camera_pose(
 
 @mcp.tool()
 def project_photo_region_projection(
-    project_id: str, photo_id: str, expected_revision: int, asset_id: str | None = None,
+    project_id: str,
+    photo_id: str,
+    expected_revision: int,
+    asset_id: str | None = None,
     registration_workflow_id: str | None = None,
     confirmed_pose_workflow_id: str | None = None,
 ) -> dict:
     """Project annotated photo regions onto verified scan faces for review; never edits geometry."""
     from .photo_projection import propose_project_photo_regions
+
     try:
         return propose_project_photo_regions(
-            get_store(), project_id, photo_id, expected_revision=expected_revision, asset_id=asset_id,
+            get_store(),
+            project_id,
+            photo_id,
+            expected_revision=expected_revision,
+            asset_id=asset_id,
             registration_workflow_id=registration_workflow_id,
             confirmed_pose_workflow_id=confirmed_pose_workflow_id,
         )
     except Conflict as exc:
         return {"status": "CONFLICT", "error": str(exc), "geometry_changed": False}
     except KeyError as exc:
-        return {"status": "NOT_FOUND", "error": str(exc).strip("'"), "geometry_changed": False}
+        return {
+            "status": "NOT_FOUND",
+            "error": str(exc).strip("'"),
+            "geometry_changed": False,
+        }
     except ValueError as exc:
         return {"status": "REFUSED", "error": str(exc), "geometry_changed": False}
     except Corrupt as exc:
@@ -758,25 +1062,42 @@ def _mesh_topology_summary(path: Path, scale_mm_per_source_unit: float | None) -
         diagonal = float(np.linalg.norm(mesh.extents))
         area_epsilon = max(diagonal * diagonal * 1e-14, 1e-18)
         degenerate_face_count = int(np.count_nonzero(mesh.area_faces <= area_epsilon))
-        components = sorted(mesh.split(only_watertight=False), key=lambda item: len(item.faces), reverse=True)
+        components = sorted(
+            mesh.split(only_watertight=False),
+            key=lambda item: len(item.faces),
+            reverse=True,
+        )
         scale = scale_mm_per_source_unit
         units = "mm" if scale is not None else "SOURCE_UNITS"
         reported = []
         for index, component in enumerate(components[:8], start=1):
             component_diagonal = float(np.linalg.norm(component.extents))
-            component_epsilon = max(component_diagonal * component_diagonal * 1e-14, 1e-18)
-            local_degenerate = int(np.count_nonzero(component.area_faces <= component_epsilon))
-            reported.append({
-                "component": index,
-                "triangle_count": int(len(component.faces)),
-                "extent": (component.extents * scale if scale is not None else component.extents).tolist(),
-                "surface_area": float(component.area) * (scale * scale if scale is not None else 1.0),
-                "units": units,
-                "watertight": bool(component.is_watertight),
-                "surface_condition": "DEGENERATE" if local_degenerate == len(component.faces) else "SURFACE",
-                "classification": "UNCLASSIFIED",
-                "automatic_removal": False,
-            })
+            component_epsilon = max(
+                component_diagonal * component_diagonal * 1e-14, 1e-18
+            )
+            local_degenerate = int(
+                np.count_nonzero(component.area_faces <= component_epsilon)
+            )
+            reported.append(
+                {
+                    "component": index,
+                    "triangle_count": int(len(component.faces)),
+                    "extent": (
+                        component.extents * scale
+                        if scale is not None
+                        else component.extents
+                    ).tolist(),
+                    "surface_area": float(component.area)
+                    * (scale * scale if scale is not None else 1.0),
+                    "units": units,
+                    "watertight": bool(component.is_watertight),
+                    "surface_condition": "DEGENERATE"
+                    if local_degenerate == len(component.faces)
+                    else "SURFACE",
+                    "classification": "UNCLASSIFIED",
+                    "automatic_removal": False,
+                }
+            )
         return {
             "status": "ASSESSED",
             "source_face_count": source_face_count,
@@ -803,69 +1124,109 @@ def scan_assess(project_id: str, asset_id: str = "") -> dict:
     """
     store = get_store()
     with store.connect() as c:
-        project = c.execute("SELECT id,revision FROM projects WHERE id=?", (project_id,)).fetchone()
+        project = c.execute(
+            "SELECT id,revision FROM projects WHERE id=?", (project_id,)
+        ).fetchone()
         if not project:
             return {"status": "NOT_FOUND", "project_id": project_id}
         if asset_id:
-            row = c.execute("SELECT * FROM assets WHERE project_id=? AND id=?", (project_id, asset_id)).fetchone()
+            row = c.execute(
+                "SELECT * FROM assets WHERE project_id=? AND id=?",
+                (project_id, asset_id),
+            ).fetchone()
         else:
-            row = c.execute("SELECT * FROM assets WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+            row = c.execute(
+                "SELECT * FROM assets WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
+                (project_id,),
+            ).fetchone()
         if not row:
             return {"status": "NO_SCAN", "project_id": project_id}
         asset = dict(row)
-        calibration = c.execute("SELECT scale,reference_id FROM calibrations WHERE project_id=? AND asset_id=?", (project_id, asset["id"])).fetchone()
+        calibration = c.execute(
+            "SELECT scale,reference_id FROM calibrations WHERE project_id=? AND asset_id=?",
+            (project_id, asset["id"]),
+        ).fetchone()
     source_path = _stored_path(store, project_id, asset["relative_path"])
     raw = load_scan(source_path, asset["kind"])
     points = np.asarray(raw)
-    bounds = ((points.max(axis=0) - points.min(axis=0)) *
-              (float(calibration["scale"]) if calibration else 1.0)).tolist()
-    geometry = project_list_observations(project_id, asset["id"]) if calibration else None
-    mesh_topology = _mesh_topology_summary(
-        source_path, float(calibration["scale"]) if calibration else None,
+    bounds = (
+        (points.max(axis=0) - points.min(axis=0))
+        * (float(calibration["scale"]) if calibration else 1.0)
+    ).tolist()
+    geometry = (
+        project_list_observations(project_id, asset["id"]) if calibration else None
     )
-    detected = [o for o in (geometry or {}).get("observations", []) if o.get("type") == "DETECTED_FAMILY"]
-    geometry_needs_input = (geometry or {}).get("status") in {"NEEDS_USER_INPUT", "NEEDS_CLARIFICATION"}
+    mesh_topology = _mesh_topology_summary(
+        source_path,
+        float(calibration["scale"]) if calibration else None,
+    )
+    detected = [
+        o
+        for o in (geometry or {}).get("observations", [])
+        if o.get("type") == "DETECTED_FAMILY"
+    ]
+    geometry_needs_input = (geometry or {}).get("status") in {
+        "NEEDS_USER_INPUT",
+        "NEEDS_CLARIFICATION",
+    }
     draft_available = bool(calibration and asset["kind"] in {"stl", "obj", "ply"})
     geometry_review = dict(geometry) if isinstance(geometry, dict) else geometry
-    if draft_available and isinstance(geometry_review, dict) and (geometry_needs_input or detected):
+    if (
+        draft_available
+        and isinstance(geometry_review, dict)
+        and (geometry_needs_input or detected)
+    ):
         geometry_review = dict(geometry_review)
         geometry_review["status"] = (
-            "DRAFT_AVAILABLE_WITH_GEOMETRY_REVIEW" if detected
+            "DRAFT_AVAILABLE_WITH_GEOMETRY_REVIEW"
+            if detected
             else "UNCLASSIFIED_MESH_DRAFT_AVAILABLE"
         )
-        geometry_review["optional_question"] = geometry_review.pop("next_question", None)
+        geometry_review["optional_question"] = geometry_review.pop(
+            "next_question", None
+        )
         geometry_review["draft_guidance"] = (
             "Skenovaný povrch lze bezpečně připravit k revizi bez potvrzení parametrického tvaru. "
             "Před parametrickým převodem potvrďte navrženou rodinu. Neznámé a zakryté oblasti "
             "zůstanou neznámé."
-            if detected else
-            "Rodinu nelze spolehlivě pojmenovat; lze pokračovat návrhem ze skenované plochy. "
+            if detected
+            else "Rodinu nelze spolehlivě pojmenovat; lze pokračovat návrhem ze skenované plochy. "
             "Neznámé a zakryté oblasti zůstanou neznámé."
         )
     question = (
         "Zadejte ověřené měřítko v mm na jednotku skenu a identifikátor fyzické reference."
-        if calibration is None else
-        "Nepodařilo se určit podporovanou rodinu. Je to jiné těleso, nebo můžete dodat referenční rozměry?"
-        if geometry_needs_input and not draft_available else None
+        if calibration is None
+        else "Nepodařilo se určit podporovanou rodinu. Je to jiné těleso, nebo můžete dodat referenční rozměry?"
+        if geometry_needs_input and not draft_available
+        else None
     )
-    return {"status": "ASSESSED", "project_id": project_id, "asset_id": asset["id"],
-            "source_path": str(source_path),
-            "point_count": int(len(points)), "bounds": bounds,
-            "units": "mm" if calibration else "UNKNOWN",
-            "scale_mm_per_source_unit": float(calibration["scale"]) if calibration else None,
-            "calibration_reference": calibration["reference_id"] if calibration else None,
-            "needs_user_input": calibration is None or (geometry_needs_input and not draft_available),
-            "draft_available": draft_available,
-            "recommended_action": "scan_to_cad" if draft_available else None,
-            "draft_representation": "SOURCE_DERIVED_MESH" if draft_available else None,
-            "geometry_review": geometry_review,
-            "geometry_question": (
-                "Potvrďte rozpoznanou rodinu geometrie, nebo popište co má model zachovat."
-                if calibration and detected else None
-            ),
-            "mesh_topology": mesh_topology,
-            "needs_geometry_confirmation": bool(calibration and detected),
-            "question": question}
+    return {
+        "status": "ASSESSED",
+        "project_id": project_id,
+        "asset_id": asset["id"],
+        "source_path": str(source_path),
+        "point_count": int(len(points)),
+        "bounds": bounds,
+        "units": "mm" if calibration else "UNKNOWN",
+        "scale_mm_per_source_unit": float(calibration["scale"])
+        if calibration
+        else None,
+        "calibration_reference": calibration["reference_id"] if calibration else None,
+        "needs_user_input": calibration is None
+        or (geometry_needs_input and not draft_available),
+        "draft_available": draft_available,
+        "recommended_action": "scan_to_cad" if draft_available else None,
+        "draft_representation": "SOURCE_DERIVED_MESH" if draft_available else None,
+        "geometry_review": geometry_review,
+        "geometry_question": (
+            "Potvrďte rozpoznanou rodinu geometrie, nebo popište co má model zachovat."
+            if calibration and detected
+            else None
+        ),
+        "mesh_topology": mesh_topology,
+        "needs_geometry_confirmation": bool(calibration and detected),
+        "question": question,
+    }
 
 
 @mcp.tool()
@@ -882,95 +1243,211 @@ def scan_boundary_preview(project_id: str, asset_id: str = "") -> dict:
             ).fetchone()
             raw = _checked_asset_bytes(store, project_id, asset)
         if asset["kind"] not in ("stl", "obj"):
-            return {"status": "BOUNDARY_UNAVAILABLE", "project_id": project_id,
-                    "asset_id": asset["id"], "reason": "MESH_TOPOLOGY_NOT_ANALYZED"}
+            return {
+                "status": "BOUNDARY_UNAVAILABLE",
+                "project_id": project_id,
+                "asset_id": asset["id"],
+                "reason": "MESH_TOPOLOGY_NOT_ANALYZED",
+            }
         scale = float(calibration["scale"]) if calibration else 1.0
         with tempfile.TemporaryDirectory(prefix="scan2cad-mcp-preview-") as tmp:
             source = Path(tmp) / ("scan." + asset["kind"])
             output = Path(tmp) / "preview.json"
             source.write_bytes(raw)
             env = sanitized_worker_environment()
-            cmd = [sys.executable, "-m", "scan2cad_recovery.preview_worker", "--source", str(source),
-                   "--kind", asset["kind"], "--scale", str(scale), "--max-points", "100", "--output", str(output),
-                   "--workspace-root", str(tmp)]
-            proc = subprocess.run(cmd, cwd=str(Path(__file__).resolve().parents[1]), env=env,
-                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=35)
-            if proc.returncode != 0 or not output.is_file() or output.stat().st_size > 600_000:
-                return {"status": "PREVIEW_REFUSED", "project_id": project_id, "asset_id": asset["id"]}
+            cmd = [
+                sys.executable,
+                "-m",
+                "scan2cad_recovery.preview_worker",
+                "--source",
+                str(source),
+                "--kind",
+                asset["kind"],
+                "--scale",
+                str(scale),
+                "--max-points",
+                "100",
+                "--output",
+                str(output),
+                "--workspace-root",
+                str(tmp),
+            ]
+            proc = subprocess.run(
+                cmd,
+                cwd=str(Path(__file__).resolve().parents[1]),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=35,
+            )
+            if (
+                proc.returncode != 0
+                or not output.is_file()
+                or output.stat().st_size > 600_000
+            ):
+                return {
+                    "status": "PREVIEW_REFUSED",
+                    "project_id": project_id,
+                    "asset_id": asset["id"],
+                }
             doc = json.loads(output.read_text(encoding="utf-8"))
         boundary = doc.get("open_boundary")
-        if not isinstance(boundary, dict) or not isinstance(boundary.get("display_points"), list) or len(boundary["display_points"]) > 256:
-            return {"status": "BOUNDARY_UNAVAILABLE", "project_id": project_id, "asset_id": asset["id"]}
-        return {"status": "OPEN_BOUNDARY" if boundary["edge_count"] else "NO_OPEN_BOUNDARY",
-                "project_id": project_id, "asset_id": asset["id"], "revision": project["revision"],
-                "frame_id": "SCAN_CALIBRATED" if calibration else "SCAN_RAW",
-                "units": "mm" if calibration else "source_units", "boundary_edge_count": boundary["edge_count"],
-                "display_points": boundary["display_points"], "source_sha256": asset["sha256"],
-                "note": "Vzorek otevřených hran; zakrytý povrch zůstává neznámý."}
+        if (
+            not isinstance(boundary, dict)
+            or not isinstance(boundary.get("display_points"), list)
+            or len(boundary["display_points"]) > 256
+        ):
+            return {
+                "status": "BOUNDARY_UNAVAILABLE",
+                "project_id": project_id,
+                "asset_id": asset["id"],
+            }
+        return {
+            "status": "OPEN_BOUNDARY" if boundary["edge_count"] else "NO_OPEN_BOUNDARY",
+            "project_id": project_id,
+            "asset_id": asset["id"],
+            "revision": project["revision"],
+            "frame_id": "SCAN_CALIBRATED" if calibration else "SCAN_RAW",
+            "units": "mm" if calibration else "source_units",
+            "boundary_edge_count": boundary["edge_count"],
+            "display_points": boundary["display_points"],
+            "source_sha256": asset["sha256"],
+            "note": "Vzorek otevřených hran; zakrytý povrch zůstává neznámý.",
+        }
     except subprocess.TimeoutExpired:
-        return {"status": "PREVIEW_TIMEOUT", "project_id": project_id, "asset_id": asset_id}
+        return {
+            "status": "PREVIEW_TIMEOUT",
+            "project_id": project_id,
+            "asset_id": asset_id,
+        }
     except (KeyError, Corrupt, OSError, ValueError) as exc:
-        return {"status": "INTEGRITY_ERROR" if isinstance(exc, Corrupt) else "PREVIEW_REFUSED",
-                "project_id": project_id, "asset_id": asset_id, "error": str(exc)}
+        return {
+            "status": "INTEGRITY_ERROR"
+            if isinstance(exc, Corrupt)
+            else "PREVIEW_REFUSED",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "error": str(exc),
+        }
 
 
 @mcp.tool()
-def scan_set_scale(project_id: str, asset_id: str, expected_revision: int,
-                   scale_mm_per_source_unit: float, reference_id: str,
-                   source_coordinate_unit: str = "unknown",
-                   calibration_uncertainty_mm: float | None = None) -> dict:
+def scan_set_scale(
+    project_id: str,
+    asset_id: str,
+    expected_revision: int,
+    scale_mm_per_source_unit: float,
+    reference_id: str,
+    source_coordinate_unit: str = "unknown",
+    calibration_uncertainty_mm: float | None = None,
+) -> dict:
     """Record a measured physical scale reference; estimates are not calibration."""
     if reference_is_estimated(reference_id):
-        return {"status": "ESTIMATE_NOT_CALIBRATION",
-                "message": "Přibližné rozměry nelze uložit jako kalibraci. Zadejte fyzicky změřenou referenci.",
-                "calibration_created": False}
-    if (not math.isfinite(scale_mm_per_source_unit) or scale_mm_per_source_unit <= 0
-            or not reference_id.strip()
-            or source_coordinate_unit not in {"mm", "cm", "m", "inch", "foot", "unknown"}
-            or (calibration_uncertainty_mm is not None and
-                (not math.isfinite(calibration_uncertainty_mm) or calibration_uncertainty_mm < 0))):
-        return {"status": "INVALID_CALIBRATION", "message": "Měřítko musí být kladné a reference musí být uvedena."}
+        return {
+            "status": "ESTIMATE_NOT_CALIBRATION",
+            "message": "Přibližné rozměry nelze uložit jako kalibraci. Zadejte fyzicky změřenou referenci.",
+            "calibration_created": False,
+        }
+    if (
+        not math.isfinite(scale_mm_per_source_unit)
+        or scale_mm_per_source_unit <= 0
+        or not reference_id.strip()
+        or source_coordinate_unit not in {"mm", "cm", "m", "inch", "foot", "unknown"}
+        or (
+            calibration_uncertainty_mm is not None
+            and (
+                not math.isfinite(calibration_uncertainty_mm)
+                or calibration_uncertainty_mm < 0
+            )
+        )
+    ):
+        return {
+            "status": "INVALID_CALIBRATION",
+            "message": "Měřítko musí být kladné a reference musí být uvedena.",
+        }
     store = get_store()
     try:
         with store.transaction() as c:
             project = store.check(c, project_id, expected_revision)
             store.row(c, "assets", asset_id, project_id)
-            existing = c.execute("SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?", (project_id, asset_id)).fetchone()
+            existing = c.execute(
+                "SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?",
+                (project_id, asset_id),
+            ).fetchone()
             if existing:
                 return {"status": "ALREADY_CALIBRATED", "revision": project["revision"]}
-            evidence = {"status": "USER_CONFIRMED", "method": "USER_DIRECT_SCALE",
-                        "scale_mm_per_source_unit": scale_mm_per_source_unit,
-                        "calibration_reference": reference_id.strip(),
-                        "source_coordinate_unit": source_coordinate_unit,
-                        "calibration_uncertainty_mm": calibration_uncertainty_mm,
-                        "uncertainty": ({"status": "KNOWN", "absolute_mm": calibration_uncertainty_mm}
-                                        if calibration_uncertainty_mm is not None else {"status": "UNKNOWN"}),
-                        "warnings": ["SINGLE_SCALE_NO_INDEPENDENT_CONSISTENCY_CHECK"]}
-            c.execute("INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
-                      (asset_id, project_id, scale_mm_per_source_unit, reference_id.strip(), utc(),
-                       json.dumps(evidence, sort_keys=True, allow_nan=False)))
-            revision = store.bump(c, project_id, expected_revision)
-            store.event(c, project_id, "SCAN_CALIBRATED", {"asset_id": asset_id, "reference_id": reference_id.strip()})
-        return {"status": "CALIBRATED", "revision": revision,
+            evidence = {
+                "status": "USER_CONFIRMED",
+                "method": "USER_DIRECT_SCALE",
                 "scale_mm_per_source_unit": scale_mm_per_source_unit,
+                "calibration_reference": reference_id.strip(),
                 "source_coordinate_unit": source_coordinate_unit,
-                "calibration_uncertainty_mm": calibration_uncertainty_mm}
+                "calibration_uncertainty_mm": calibration_uncertainty_mm,
+                "uncertainty": (
+                    {"status": "KNOWN", "absolute_mm": calibration_uncertainty_mm}
+                    if calibration_uncertainty_mm is not None
+                    else {"status": "UNKNOWN"}
+                ),
+                "warnings": ["SINGLE_SCALE_NO_INDEPENDENT_CONSISTENCY_CHECK"],
+            }
+            c.execute(
+                "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
+                (
+                    asset_id,
+                    project_id,
+                    scale_mm_per_source_unit,
+                    reference_id.strip(),
+                    utc(),
+                    json.dumps(evidence, sort_keys=True, allow_nan=False),
+                ),
+            )
+            revision = store.bump(c, project_id, expected_revision)
+            store.event(
+                c,
+                project_id,
+                "SCAN_CALIBRATED",
+                {"asset_id": asset_id, "reference_id": reference_id.strip()},
+            )
+        return {
+            "status": "CALIBRATED",
+            "revision": revision,
+            "scale_mm_per_source_unit": scale_mm_per_source_unit,
+            "source_coordinate_unit": source_coordinate_unit,
+            "calibration_uncertainty_mm": calibration_uncertainty_mm,
+        }
     except Exception as exc:
         return {"status": "REFUSED", "error": str(exc)}
 
 
 @mcp.tool()
-def scan_share_scale(project_id: str, source_asset_id: str, target_asset_ids: list[str],
-                     expected_revision: int, confirmed: bool) -> dict:
+def scan_share_scale(
+    project_id: str,
+    source_asset_id: str,
+    target_asset_ids: list[str],
+    expected_revision: int,
+    confirmed: bool,
+) -> dict:
     """Copy a confirmed scan scale to new scans only after explicit user confirmation."""
     if not confirmed:
-        return {"status": "SHARED_SCALE_CONFIRMATION_REQUIRED", "calibration_created": False}
-    if (not isinstance(target_asset_ids, list) or not 1 <= len(target_asset_ids) <= 8
-            or any(not isinstance(asset_id, str) or not asset_id for asset_id in target_asset_ids)
-            or len(set(target_asset_ids)) != len(target_asset_ids)):
+        return {
+            "status": "SHARED_SCALE_CONFIRMATION_REQUIRED",
+            "calibration_created": False,
+        }
+    if (
+        not isinstance(target_asset_ids, list)
+        or not 1 <= len(target_asset_ids) <= 8
+        or any(
+            not isinstance(asset_id, str) or not asset_id
+            for asset_id in target_asset_ids
+        )
+        or len(set(target_asset_ids)) != len(target_asset_ids)
+    ):
         return {"status": "INVALID_TARGETS", "calibration_created": False}
     if source_asset_id in target_asset_ids:
-        return {"status": "SHARED_SCALE_SOURCE_MUST_BE_DIFFERENT_ASSET", "calibration_created": False}
+        return {
+            "status": "SHARED_SCALE_SOURCE_MUST_BE_DIFFERENT_ASSET",
+            "calibration_created": False,
+        }
     store = get_store()
     try:
         with store.transaction() as c:
@@ -984,17 +1461,26 @@ def scan_share_scale(project_id: str, source_asset_id: str, target_asset_ids: li
             ).fetchone()
             source_scale = confirmed_scan_scale_source(source)
             if source_scale is None:
-                return {"status": "SHARED_SCALE_SOURCE_NOT_CONFIRMED_SCAN", "calibration_created": False}
+                return {
+                    "status": "SHARED_SCALE_SOURCE_NOT_CONFIRMED_SCAN",
+                    "calibration_created": False,
+                }
             targets = []
             for asset_id in target_asset_ids:
                 target = store.row(c, "assets", asset_id, project_id)
                 if str(target["kind"]).lower() not in SCAN_KINDS:
-                    return {"status": "SHARED_SCALE_TARGET_NOT_SCAN", "calibration_created": False}
+                    return {
+                        "status": "SHARED_SCALE_TARGET_NOT_SCAN",
+                        "calibration_created": False,
+                    }
                 if c.execute(
                     "SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?",
                     (project_id, asset_id),
                 ).fetchone():
-                    return {"status": "CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED", "calibration_created": False}
+                    return {
+                        "status": "CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED",
+                        "calibration_created": False,
+                    }
                 targets.append(asset_id)
             scale, reference = source_scale
             evidence = {
@@ -1015,16 +1501,27 @@ def scan_share_scale(project_id: str, source_asset_id: str, target_asset_ids: li
                 c.execute(
                     "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) "
                     "VALUES(?,?,?,?,?,?)",
-                    (asset_id, project_id, scale, reference, utc(),
-                     json.dumps(evidence, sort_keys=True, allow_nan=False)),
+                    (
+                        asset_id,
+                        project_id,
+                        scale,
+                        reference,
+                        utc(),
+                        json.dumps(evidence, sort_keys=True, allow_nan=False),
+                    ),
                 )
-                store.event(c, project_id, "SCALE_CONFIRMED", {
-                    "asset_id": asset_id,
-                    "reference_id": reference,
-                    "scale": scale,
-                    "method": "USER_CONFIRMED_SAME_SCALE_AS",
-                    "same_scale_as_asset_id": source_asset_id,
-                })
+                store.event(
+                    c,
+                    project_id,
+                    "SCALE_CONFIRMED",
+                    {
+                        "asset_id": asset_id,
+                        "reference_id": reference,
+                        "scale": scale,
+                        "method": "USER_CONFIRMED_SAME_SCALE_AS",
+                        "same_scale_as_asset_id": source_asset_id,
+                    },
+                )
             revision = store.bump(c, project_id, expected_revision)
         return {
             "status": "USER_CONFIRMED",
@@ -1051,8 +1548,12 @@ def frame_propose_alignment(project_id: str, asset_id: str = "") -> dict:
                 (project_id, asset["id"]),
             ).fetchone()
             if calibration is None:
-                return {"status": "NEEDS_CALIBRATION", "project_id": project_id,
-                        "asset_id": asset["id"], "question": "Jaké je ověřené měřítko skenu?"}
+                return {
+                    "status": "NEEDS_CALIBRATION",
+                    "project_id": project_id,
+                    "asset_id": asset["id"],
+                    "question": "Jaké je ověřené měřítko skenu?",
+                }
             scale = float(calibration["scale"])
         raw = _checked_asset_bytes(store, project_id, asset)
         with tempfile.TemporaryDirectory(prefix="scan2cad-frame-proposal-") as tmp:
@@ -1060,34 +1561,65 @@ def frame_propose_alignment(project_id: str, asset_id: str = "") -> dict:
             source.write_bytes(raw)
             points_mm = load_scan(source, asset["kind"]) * scale
         proposal = propose_automatic_frame(points_mm)
-        return {"status": proposal["status"], "project_id": project_id,
-                "asset_id": asset["id"], "source_sha256": asset["sha256"],
-                "registration_id": None, "method": proposal["method"],
-                "rotation_deg": proposal["rotation_deg"],
-                "translation_mm": proposal["translation_mm"], "matrix": proposal["matrix"],
-                "centroid_mm": proposal["centroid_mm"],
-                "variance_explained": proposal["variance_explained"],
-                "requires_user_confirmation": True,
-                "message": "Návrh podle rozložení bodů. Osa a znaménko mohou být nejednoznačné; zkontrolujte je vůči fyzické referenci. Návrh nic nemění."}
+        return {
+            "status": proposal["status"],
+            "project_id": project_id,
+            "asset_id": asset["id"],
+            "source_sha256": asset["sha256"],
+            "registration_id": None,
+            "method": proposal["method"],
+            "rotation_deg": proposal["rotation_deg"],
+            "translation_mm": proposal["translation_mm"],
+            "matrix": proposal["matrix"],
+            "centroid_mm": proposal["centroid_mm"],
+            "variance_explained": proposal["variance_explained"],
+            "requires_user_confirmation": True,
+            "message": "Návrh podle rozložení bodů. Osa a znaménko mohou být nejednoznačné; zkontrolujte je vůči fyzické referenci. Návrh nic nemění.",
+        }
     except KeyError as exc:
-        return {"status": "NOT_FOUND", "project_id": project_id, "asset_id": asset_id,
-                "error": str(exc)}
+        return {
+            "status": "NOT_FOUND",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "error": str(exc),
+        }
     except (Corrupt, RegistrationError, ValueError) as exc:
-        return {"status": "REFUSED", "project_id": project_id, "asset_id": asset_id,
-                "error": str(exc)}
+        return {
+            "status": "REFUSED",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "error": str(exc),
+        }
 
 
 @mcp.tool()
-def frame_register(project_id: str, asset_id: str, expected_revision: int,
-                   rotation_deg: list[float], translation_mm: list[float],
-                   reference_id: str, user_confirmed: bool = False) -> dict:
+def frame_register(
+    project_id: str,
+    asset_id: str,
+    expected_revision: int,
+    rotation_deg: list[float],
+    translation_mm: list[float],
+    reference_id: str,
+    user_confirmed: bool = False,
+) -> dict:
     """Persist one immutable scan-to-part frame after explicit user confirmation."""
     if user_confirmed is not True:
-        return {"status": "CONFIRMATION_REQUIRED", "project_id": project_id,
-                "asset_id": asset_id, "message": "Registraci uložím až po výslovném potvrzení uživatele."}
-    if (type(expected_revision) is not int or expected_revision < 0 or
-        not isinstance(reference_id, str) or not 3 <= len(reference_id.strip()) <= 120):
-        return {"status": "INVALID_REGISTRATION", "message": "Ověřte revizi a identifikátor fyzické reference."}
+        return {
+            "status": "CONFIRMATION_REQUIRED",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "message": "Registraci uložím až po výslovném potvrzení uživatele.",
+        }
+    if (
+        type(expected_revision) is not int
+        or expected_revision < 0
+        or not isinstance(reference_id, str)
+        or not 3 <= len(reference_id.strip()) <= 120
+    ):
+        return {
+            "status": "INVALID_REGISTRATION",
+            "message": "Ověřte revizi a identifikátor fyzické reference.",
+        }
     try:
         matrix = rigid_matrix(rotation_deg, translation_mm)
     except (RegistrationError, TypeError) as exc:
@@ -1100,63 +1632,122 @@ def frame_register(project_id: str, asset_id: str, expected_revision: int,
             project = store.check(connection, project_id, expected_revision)
             asset = store.row(connection, "assets", asset_id, project_id)
             calibration = connection.execute(
-                "SELECT * FROM calibrations WHERE project_id=? AND asset_id=?", (project_id, asset_id)
+                "SELECT * FROM calibrations WHERE project_id=? AND asset_id=?",
+                (project_id, asset_id),
             ).fetchone()
             if calibration is None:
-                return {"status": "NEEDS_CALIBRATION", "project_id": project_id, "asset_id": asset_id}
+                return {
+                    "status": "NEEDS_CALIBRATION",
+                    "project_id": project_id,
+                    "asset_id": asset_id,
+                }
             _checked_asset_bytes(store, project_id, asset)
             existing = connection.execute(
                 "SELECT 1 FROM registrations WHERE asset_id=?", (asset_id,)
             ).fetchone()
             if existing:
                 doc, digest = registered_document(
-                    store, connection, project_id, asset_id, asset["sha256"], float(calibration["scale"])
+                    store,
+                    connection,
+                    project_id,
+                    asset_id,
+                    asset["sha256"],
+                    float(calibration["scale"]),
                 )
-                return {"status": "ALREADY_REGISTERED", "revision": project["revision"],
-                        "registration": doc, "sha256": digest}
+                return {
+                    "status": "ALREADY_REGISTERED",
+                    "revision": project["revision"],
+                    "registration": doc,
+                    "sha256": digest,
+                }
             registration_id = ident("reg")
             document = {
-                "registration_id": registration_id, "source_asset_id": asset_id,
-                "source_sha256": asset["sha256"], "source_frame_id": "SCAN_CALIBRATED",
+                "registration_id": registration_id,
+                "source_asset_id": asset_id,
+                "source_sha256": asset["sha256"],
+                "source_frame_id": "SCAN_CALIBRATED",
                 "target_frame_id": "PART_LOCAL",
                 "scale_mm_per_source_unit": float(calibration["scale"]),
-                "method": "USER_SPECIFIED_XYZ_EULER_V1", "rotation_deg": list(rotation_deg),
-                "translation_mm": list(translation_mm), "matrix": matrix,
-                "reference_id": reference_id.strip(), "status": "USER_CONFIRMED",
-                "revision": expected_revision + 1, "source": "USER_DEFINED",
-                "uncertainty": {"status": "UNKNOWN", "reason": "NO_INDEPENDENT_REGISTRATION"},
+                "method": "USER_SPECIFIED_XYZ_EULER_V1",
+                "rotation_deg": list(rotation_deg),
+                "translation_mm": list(translation_mm),
+                "matrix": matrix,
+                "reference_id": reference_id.strip(),
+                "status": "USER_CONFIRMED",
+                "revision": expected_revision + 1,
+                "source": "USER_DEFINED",
+                "uncertainty": {
+                    "status": "UNKNOWN",
+                    "reason": "NO_INDEPENDENT_REGISTRATION",
+                },
                 "warnings": ["NOT_INDEPENDENTLY_REGISTERED", "NO_OBSERVABILITY_MAP"],
             }
-            content = (json.dumps(document, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+            content = (
+                json.dumps(document, sort_keys=True, allow_nan=False) + "\n"
+            ).encode("utf-8")
             relative = f"registrations/{registration_id}.json"
             digest = store.publish(project_id, relative, content)
             connection.execute(
                 "INSERT INTO registrations(asset_id,id,project_id,relative_path,sha256,source_sha256,scale,reference_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                (asset_id, registration_id, project_id, relative, digest,
-                 asset["sha256"], float(calibration["scale"]), reference_id.strip(), utc()),
+                (
+                    asset_id,
+                    registration_id,
+                    project_id,
+                    relative,
+                    digest,
+                    asset["sha256"],
+                    float(calibration["scale"]),
+                    reference_id.strip(),
+                    utc(),
+                ),
             )
             revision = store.bump(connection, project_id, expected_revision)
-            store.event(connection, project_id, "PART_LOCAL_FRAME_USER_CONFIRMED", {
-                "registration_id": registration_id, "asset_id": asset_id,
-                "sha256": digest, "reference_id": reference_id.strip(), "revision": revision,
-            })
-        return {**document, "registration_status": document["status"],
-                "status": "REGISTERED", "sha256": digest, "revision": revision}
+            store.event(
+                connection,
+                project_id,
+                "PART_LOCAL_FRAME_USER_CONFIRMED",
+                {
+                    "registration_id": registration_id,
+                    "asset_id": asset_id,
+                    "sha256": digest,
+                    "reference_id": reference_id.strip(),
+                    "revision": revision,
+                },
+            )
+        return {
+            **document,
+            "registration_status": document["status"],
+            "status": "REGISTERED",
+            "sha256": digest,
+            "revision": revision,
+        }
     except Conflict as exc:
         if relative is not None:
             store.path(project_id, relative).unlink(missing_ok=True)
-        return {"status": "REVISION_CONFLICT", "project_id": project_id,
-                "asset_id": asset_id, "error": str(exc)}
+        return {
+            "status": "REVISION_CONFLICT",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "error": str(exc),
+        }
     except Corrupt as exc:
         if relative is not None:
             store.path(project_id, relative).unlink(missing_ok=True)
-        return {"status": "INTEGRITY_ERROR", "project_id": project_id,
-                "asset_id": asset_id, "error": str(exc)}
+        return {
+            "status": "INTEGRITY_ERROR",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "error": str(exc),
+        }
     except Exception as exc:
         if relative is not None:
             store.path(project_id, relative).unlink(missing_ok=True)
-        return {"status": "REFUSED", "project_id": project_id, "asset_id": asset_id,
-                "error": str(exc)}
+        return {
+            "status": "REFUSED",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "error": str(exc),
+        }
 
 
 @mcp.tool()
@@ -1167,24 +1758,50 @@ def frame_get(project_id: str, asset_id: str) -> dict:
         with store.connect() as connection:
             asset = store.row(connection, "assets", asset_id, project_id)
             calibration = connection.execute(
-                "SELECT scale FROM calibrations WHERE project_id=? AND asset_id=?", (project_id, asset_id)
+                "SELECT scale FROM calibrations WHERE project_id=? AND asset_id=?",
+                (project_id, asset_id),
             ).fetchone()
             if calibration is None:
-                return {"status": "NEEDS_CALIBRATION", "project_id": project_id, "asset_id": asset_id}
+                return {
+                    "status": "NEEDS_CALIBRATION",
+                    "project_id": project_id,
+                    "asset_id": asset_id,
+                }
             _checked_asset_bytes(store, project_id, asset)
             document, digest = registered_document(
-                store, connection, project_id, asset_id, asset["sha256"], float(calibration["scale"])
+                store,
+                connection,
+                project_id,
+                asset_id,
+                asset["sha256"],
+                float(calibration["scale"]),
             )
         if document is None:
-            return {"status": "NOT_REGISTERED", "project_id": project_id, "asset_id": asset_id}
-        return {**document, "registration_status": document["status"],
-                "status": "REGISTERED", "sha256": digest}
+            return {
+                "status": "NOT_REGISTERED",
+                "project_id": project_id,
+                "asset_id": asset_id,
+            }
+        return {
+            **document,
+            "registration_status": document["status"],
+            "status": "REGISTERED",
+            "sha256": digest,
+        }
     except KeyError as exc:
-        return {"status": "NOT_FOUND", "project_id": project_id, "asset_id": asset_id,
-                "error": str(exc)}
+        return {
+            "status": "NOT_FOUND",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "error": str(exc),
+        }
     except Corrupt as exc:
-        return {"status": "INTEGRITY_ERROR", "project_id": project_id, "asset_id": asset_id,
-                "error": str(exc)}
+        return {
+            "status": "INTEGRITY_ERROR",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "error": str(exc),
+        }
 
 
 def _select_asset(store: Store, connection, project_id: str, asset_id: str) -> dict:
@@ -1192,7 +1809,8 @@ def _select_asset(store: Store, connection, project_id: str, asset_id: str) -> d
     if asset_id:
         return store.row(connection, "assets", asset_id, project_id)
     row = connection.execute(
-        "SELECT * FROM assets WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (project_id,)
+        "SELECT * FROM assets WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
+        (project_id,),
     ).fetchone()
     if row is None:
         raise KeyError("NO_ASSET")
@@ -1203,22 +1821,39 @@ def _checked_asset_bytes(store: Store, project_id: str, asset: dict) -> bytes:
     return store.read_checked(project_id, asset["relative_path"], asset["sha256"])
 
 
-def _get_project_asset(store: Store, project_id: str, asset_id: str = "") -> tuple[dict, Path, float]:
+def _get_project_asset(
+    store: Store, project_id: str, asset_id: str = ""
+) -> tuple[dict, Path, float]:
     with store.connect() as c:
-        proj = c.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+        proj = c.execute(
+            "SELECT * FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
         if not proj:
             raise ValueError(f"Project '{project_id}' not found")
         if asset_id:
-            asset = c.execute("SELECT * FROM assets WHERE project_id = ? AND id = ?", (project_id, asset_id)).fetchone()
+            asset = c.execute(
+                "SELECT * FROM assets WHERE project_id = ? AND id = ?",
+                (project_id, asset_id),
+            ).fetchone()
         else:
-            asset = c.execute("SELECT * FROM assets WHERE project_id = ? ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+            asset = c.execute(
+                "SELECT * FROM assets WHERE project_id = ? ORDER BY created_at DESC LIMIT 1",
+                (project_id,),
+            ).fetchone()
         if not asset:
             raise ValueError(f"No asset found for project '{project_id}'")
-        cal = c.execute("SELECT scale,reference_id FROM calibrations WHERE asset_id = ?", (asset["id"],)).fetchone()
+        cal = c.execute(
+            "SELECT scale,reference_id FROM calibrations WHERE asset_id = ?",
+            (asset["id"],),
+        ).fetchone()
         if cal is None:
-            raise ValueError("SCALE_UNKNOWN: call scan_assess, then scan_set_scale with a user-confirmed physical reference before millimetre geometry tools.")
-        if cal['reference_id'] == 'CAD_EXPORT_MM':
-            raise ValueError('DERIVED_SOURCE_NOT_PHYSICAL_SCAN: use the original scan for scan geometry inspection.')
+            raise ValueError(
+                "SCALE_UNKNOWN: call scan_assess, then scan_set_scale with a user-confirmed physical reference before millimetre geometry tools."
+            )
+        if cal["reference_id"] == "CAD_EXPORT_MM":
+            raise ValueError(
+                "DERIVED_SOURCE_NOT_PHYSICAL_SCAN: use the original scan for scan geometry inspection."
+            )
         scale = float(cal["scale"])
         file_path = _stored_path(store, project_id, asset["relative_path"])
         return dict(asset), file_path, scale
@@ -1252,7 +1887,11 @@ def project_get_events(project_id: str, limit: int = 100, offset: int = 0) -> di
             store.project(c, project_id)
         except KeyError:
             return {"status": "NOT_FOUND", "project_id": project_id, "events": []}
-        total = int(c.execute("SELECT COUNT(*) FROM events WHERE project_id=?", (project_id,)).fetchone()[0])
+        total = int(
+            c.execute(
+                "SELECT COUNT(*) FROM events WHERE project_id=?", (project_id,)
+            ).fetchone()[0]
+        )
         rows = c.execute(
             "SELECT sequence, type, payload, created_at FROM events WHERE project_id=? "
             "ORDER BY sequence DESC LIMIT ? OFFSET ?",
@@ -1261,9 +1900,15 @@ def project_get_events(project_id: str, limit: int = 100, offset: int = 0) -> di
     return {
         "status": "OK",
         "project_id": project_id,
-        "events": [{"sequence": row["sequence"], "type": row["type"],
-                    "detail": json.loads(row["payload"]), "created_at": row["created_at"]}
-                   for row in rows],
+        "events": [
+            {
+                "sequence": row["sequence"],
+                "type": row["type"],
+                "detail": json.loads(row["payload"]),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ],
         "total": total,
         "limit": bounded_limit,
         "offset": bounded_offset,
@@ -1279,21 +1924,67 @@ def project_get_context(project_id: str) -> dict:
         p = c.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
         if not p:
             return {"error": f"Project '{project_id}' not found", "status": "NOT_FOUND"}
-        assets = [dict(r) for r in c.execute("SELECT id, kind, original_name, sha256, created_at FROM assets WHERE project_id = ?", (project_id,)).fetchall()]
-        photos = [dict(r) for r in c.execute("SELECT id,original_name,media_type,width,height,relative_path,created_at FROM reference_photos WHERE project_id=?", (project_id,)).fetchall()]
-        cals = [dict(r) for r in c.execute("SELECT * FROM calibrations WHERE project_id = ?", (project_id,)).fetchall()]
-        regs = [dict(r) for r in c.execute("SELECT * FROM registrations WHERE project_id = ?", (project_id,)).fetchall()]
-        props = [dict(r) for r in c.execute("SELECT id, asset_id, scale, created_at FROM proposals WHERE project_id = ?", (project_id,)).fetchall()]
-        arts = [dict(r) for r in c.execute("SELECT id, candidate_id, kind, sha256, created_at FROM artifacts WHERE project_id = ?", (project_id,)).fetchall()]
-        ev_count = c.execute("SELECT COUNT(*) FROM events WHERE project_id = ?", (project_id,)).fetchone()[0]
+        assets = [
+            dict(r)
+            for r in c.execute(
+                "SELECT id, kind, original_name, sha256, created_at FROM assets WHERE project_id = ?",
+                (project_id,),
+            ).fetchall()
+        ]
+        photos = [
+            dict(r)
+            for r in c.execute(
+                "SELECT id,original_name,media_type,width,height,relative_path,created_at FROM reference_photos WHERE project_id=?",
+                (project_id,),
+            ).fetchall()
+        ]
+        cals = [
+            dict(r)
+            for r in c.execute(
+                "SELECT * FROM calibrations WHERE project_id = ?", (project_id,)
+            ).fetchall()
+        ]
+        regs = [
+            dict(r)
+            for r in c.execute(
+                "SELECT * FROM registrations WHERE project_id = ?", (project_id,)
+            ).fetchall()
+        ]
+        props = [
+            dict(r)
+            for r in c.execute(
+                "SELECT id, asset_id, scale, created_at FROM proposals WHERE project_id = ?",
+                (project_id,),
+            ).fetchall()
+        ]
+        arts = [
+            dict(r)
+            for r in c.execute(
+                "SELECT id, candidate_id, kind, sha256, created_at FROM artifacts WHERE project_id = ?",
+                (project_id,),
+            ).fetchall()
+        ]
+        ev_count = c.execute(
+            "SELECT COUNT(*) FROM events WHERE project_id = ?", (project_id,)
+        ).fetchone()[0]
         return {
             "status": "OK",
             "project": dict(p),
             "assets": assets,
-            "reference_photos": [{"photo_id": r["id"], "original_name": r["original_name"],
-                "media_type": r["media_type"], "width": r["width"], "height": r["height"],
-                "source_path": str(_stored_path(store, project_id, r["relative_path"])),
-                "created_at": r["created_at"]} for r in photos],
+            "reference_photos": [
+                {
+                    "photo_id": r["id"],
+                    "original_name": r["original_name"],
+                    "media_type": r["media_type"],
+                    "width": r["width"],
+                    "height": r["height"],
+                    "source_path": str(
+                        _stored_path(store, project_id, r["relative_path"])
+                    ),
+                    "created_at": r["created_at"],
+                }
+                for r in photos
+            ],
             "calibrations": cals,
             "registrations": regs,
             "proposals": props,
@@ -1310,52 +2001,66 @@ def project_list_observations(project_id: str, asset_id: str = "") -> dict:
     raw = load_scan(path, asset["kind"])
     pts = raw * scale
     obs: list[dict] = []
-    
+
     # Bounding extents
     min_b = np.min(pts, axis=0).tolist()
     max_b = np.max(pts, axis=0).tolist()
     extents = (np.max(pts, axis=0) - np.min(pts, axis=0)).tolist()
-    obs.append({
-        "type": "BOUNDING_BOX",
-        "min": min_b, "max": max_b, "extents_mm": extents,
-        "point_count": len(pts),
-    })
+    obs.append(
+        {
+            "type": "BOUNDING_BOX",
+            "min": min_b,
+            "max": max_b,
+            "extents_mm": extents,
+            "point_count": len(pts),
+        }
+    )
 
     failures: dict[str, str] = {}
     # These are candidate detectors, not probabilistic classifiers. Preserve their
     # review status and never present a fabricated confidence score.
     try:
         p_prop = plate_proposal(pts)
-        obs.append({
-            "type": "DETECTED_FAMILY",
-            "family": p_prop.get("family", "PLATE_FOUR_HOLES"),
-            "status": p_prop.get("status", "REVIEW_REQUIRED"),
-            "confidence": None,
-            "details": p_prop.get("parameters", {}),
-            "warnings": p_prop.get("warnings", []),
-        })
+        obs.append(
+            {
+                "type": "DETECTED_FAMILY",
+                "family": p_prop.get("family", "PLATE_FOUR_HOLES"),
+                "status": p_prop.get("status", "REVIEW_REQUIRED"),
+                "confidence": None,
+                "details": p_prop.get("parameters", {}),
+                "warnings": p_prop.get("warnings", []),
+            }
+        )
     except Exception as exc:
         failures["PLATE_FOUR_HOLES"] = str(exc)
 
     # Try sleeve proposal
     try:
         s_prop = sleeve_proposal(pts)
-        obs.append({
-            "type": "DETECTED_FAMILY",
-            "family": s_prop.get("family", "COAXIAL_THROUGH_BORE_SLEEVE"),
-            "status": s_prop.get("status", "REVIEW_REQUIRED"),
-            "confidence": None,
-            "details": s_prop.get("parameters", {}),
-            "warnings": s_prop.get("warnings", []),
-        })
+        obs.append(
+            {
+                "type": "DETECTED_FAMILY",
+                "family": s_prop.get("family", "COAXIAL_THROUGH_BORE_SLEEVE"),
+                "status": s_prop.get("status", "REVIEW_REQUIRED"),
+                "confidence": None,
+                "details": s_prop.get("parameters", {}),
+                "warnings": s_prop.get("warnings", []),
+            }
+        )
     except Exception as exc:
         failures["COAXIAL_THROUGH_BORE_SLEEVE"] = str(exc)
 
     detected = [item for item in obs if item["type"] == "DETECTED_FAMILY"]
-    return {"status": "REVIEW_REQUIRED" if detected else "NEEDS_USER_INPUT",
-            "project_id": project_id, "asset_id": asset["id"], "observations": obs,
-            "detector_rejections": failures,
-            "next_question": None if detected else "Nepodařilo se bezpečně určit podporovanou geometrii. Jde o jiné těleso, nebo máte referenční CAD či rozměry?"}
+    return {
+        "status": "REVIEW_REQUIRED" if detected else "NEEDS_USER_INPUT",
+        "project_id": project_id,
+        "asset_id": asset["id"],
+        "observations": obs,
+        "detector_rejections": failures,
+        "next_question": None
+        if detected
+        else "Nepodařilo se bezpečně určit podporovanou geometrii. Jde o jiné těleso, nebo máte referenční CAD či rozměry?",
+    }
 
 
 @mcp.tool()
@@ -1367,12 +2072,27 @@ def project_list_constraints(project_id: str) -> dict:
             store.project(c, project_id)
         except KeyError:
             return {"status": "NOT_FOUND", "project_id": project_id, "constraints": []}
-        rows = c.execute("SELECT * FROM constraints WHERE project_id=? ORDER BY created_at,id", (project_id,)).fetchall()
-    return {"status": "OK", "project_id": project_id,
-            "constraints": [{"id": r["id"], "type": r["type"], "target": r["target"],
-                             "operator": r["operator"], "value": json.loads(r["value"]) if r["value"] else None,
-                             "source": r["source"], "description": r["description"], "created_at": r["created_at"]}
-                            for r in rows]}
+        rows = c.execute(
+            "SELECT * FROM constraints WHERE project_id=? ORDER BY created_at,id",
+            (project_id,),
+        ).fetchall()
+    return {
+        "status": "OK",
+        "project_id": project_id,
+        "constraints": [
+            {
+                "id": r["id"],
+                "type": r["type"],
+                "target": r["target"],
+                "operator": r["operator"],
+                "value": json.loads(r["value"]) if r["value"] else None,
+                "source": r["source"],
+                "description": r["description"],
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ],
+    }
 
 
 @mcp.tool()
@@ -1391,11 +2111,20 @@ def project_add_constraint(
     if not isinstance(target, str) or not target.strip() or len(target) > 80:
         return {"status": "INVALID", "error": "Target must contain 1 to 80 characters."}
     if not isinstance(operator, str) or len(operator) > 20:
-        return {"status": "INVALID", "error": "Operator must contain at most 20 characters."}
+        return {
+            "status": "INVALID",
+            "error": "Operator must contain at most 20 characters.",
+        }
     if not isinstance(source, str) or len(source) > 80:
-        return {"status": "INVALID", "error": "Source must contain at most 80 characters."}
+        return {
+            "status": "INVALID",
+            "error": "Source must contain at most 80 characters.",
+        }
     if not isinstance(description, str) or len(description) > 200:
-        return {"status": "INVALID", "error": "Description must contain at most 200 characters."}
+        return {
+            "status": "INVALID",
+            "error": "Description must contain at most 200 characters.",
+        }
     try:
         encoded_value = json.dumps(value, allow_nan=False)
     except (TypeError, ValueError):
@@ -1412,34 +2141,55 @@ def project_add_constraint(
         c.execute(
             "INSERT INTO constraints(id, project_id, type, target, operator, value, source, description, created_at) "
             "VALUES(?,?,?,?,?,?,?,?,?)",
-            (constraint_id, project_id, type, target.strip(), operator, encoded_value, source, description, created_at),
+            (
+                constraint_id,
+                project_id,
+                type,
+                target.strip(),
+                operator,
+                encoded_value,
+                source,
+                description,
+                created_at,
+            ),
         )
-        store.event(c, project_id, "CONSTRAINT_ADDED", {
-            "constraint_id": constraint_id,
+        store.event(
+            c,
+            project_id,
+            "CONSTRAINT_ADDED",
+            {
+                "constraint_id": constraint_id,
+                "type": type,
+                "target": target.strip(),
+                "operator": operator,
+            },
+        )
+    return {
+        "status": "CREATED",
+        "constraint": {
+            "id": constraint_id,
+            "project_id": project_id,
             "type": type,
             "target": target.strip(),
             "operator": operator,
-        })
-    return {"status": "CREATED", "constraint": {
-        "id": constraint_id,
-        "project_id": project_id,
-        "type": type,
-        "target": target.strip(),
-        "operator": operator,
-        "value": value,
-        "source": source,
-        "description": description,
-        "created_at": created_at,
-    }}
+            "value": value,
+            "source": source,
+            "description": description,
+            "created_at": created_at,
+        },
+    }
 
 
 @mcp.tool()
 def geometry_inspect_region(
     project_id: str,
     asset_id: str = "",
-    x_min: float | None = None, x_max: float | None = None,
-    y_min: float | None = None, y_max: float | None = None,
-    z_min: float | None = None, z_max: float | None = None,
+    x_min: float | None = None,
+    x_max: float | None = None,
+    y_min: float | None = None,
+    y_max: float | None = None,
+    z_min: float | None = None,
+    z_max: float | None = None,
 ) -> dict:
     """Inspect spatial properties of points inside a coordinate box: count, centroid, covariance, PCA eigenvalues."""
     store = get_store()
@@ -1447,12 +2197,18 @@ def geometry_inspect_region(
     raw = load_scan(path, asset["kind"])
     pts = raw * scale
     mask = np.ones(len(pts), dtype=bool)
-    if x_min is not None: mask &= (pts[:, 0] >= x_min)
-    if x_max is not None: mask &= (pts[:, 0] <= x_max)
-    if y_min is not None: mask &= (pts[:, 1] >= y_min)
-    if y_max is not None: mask &= (pts[:, 1] <= y_max)
-    if z_min is not None: mask &= (pts[:, 2] >= z_min)
-    if z_max is not None: mask &= (pts[:, 2] <= z_max)
+    if x_min is not None:
+        mask &= pts[:, 0] >= x_min
+    if x_max is not None:
+        mask &= pts[:, 0] <= x_max
+    if y_min is not None:
+        mask &= pts[:, 1] >= y_min
+    if y_max is not None:
+        mask &= pts[:, 1] <= y_max
+    if z_min is not None:
+        mask &= pts[:, 2] >= z_min
+    if z_max is not None:
+        mask &= pts[:, 2] <= z_max
     sub = pts[mask]
     if len(sub) < 3:
         return {"status": "EMPTY_REGION", "point_count": len(sub)}
@@ -1471,7 +2227,9 @@ def geometry_inspect_region(
 
 
 @mcp.tool()
-def geometry_fit_plane(project_id: str, asset_id: str = "", distance_threshold_mm: float = 0.2) -> dict:
+def geometry_fit_plane(
+    project_id: str, asset_id: str = "", distance_threshold_mm: float = 0.2
+) -> dict:
     """Fit a dominant planar primitive to points using SVD: normal, d, inlier ratio, and RMS error."""
     store = get_store()
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
@@ -1485,7 +2243,11 @@ def geometry_fit_plane(project_id: str, asset_id: str = "", distance_threshold_m
     dists = np.abs(np.dot(pts, normal) + d)
     inliers = dists <= distance_threshold_mm
     inlier_count = int(np.sum(inliers))
-    rms = float(np.sqrt(np.mean(dists[inliers] ** 2))) if inlier_count > 0 else float(np.sqrt(np.mean(dists ** 2)))
+    rms = (
+        float(np.sqrt(np.mean(dists[inliers] ** 2)))
+        if inlier_count > 0
+        else float(np.sqrt(np.mean(dists**2)))
+    )
     return {
         "status": "OK",
         "normal": normal.tolist(),
@@ -1499,7 +2261,9 @@ def geometry_fit_plane(project_id: str, asset_id: str = "", distance_threshold_m
 
 
 @mcp.tool()
-def geometry_fit_cylinder(project_id: str, asset_id: str = "", radius_hint_mm: float = 15.0) -> dict:
+def geometry_fit_cylinder(
+    project_id: str, asset_id: str = "", radius_hint_mm: float = 15.0
+) -> dict:
     """Fit a cylinder primitive (axis and radius) to the scan geometry."""
     store = get_store()
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
@@ -1507,7 +2271,10 @@ def geometry_fit_cylinder(project_id: str, asset_id: str = "", radius_hint_mm: f
     pts = raw * scale
 
     from scan2cad_recovery.rust_geometry import fit_cylinder_ransac_fast
-    cyl = fit_cylinder_ransac_fast(pts, distance_threshold=max(0.2, radius_hint_mm * 0.05))
+
+    cyl = fit_cylinder_ransac_fast(
+        pts, distance_threshold=max(0.2, radius_hint_mm * 0.05)
+    )
     if cyl is not None:
         return {
             "status": "OK",
@@ -1534,7 +2301,7 @@ def geometry_fit_cylinder(project_id: str, asset_id: str = "", radius_hint_mm: f
         return {"status": "INVALID", "error": "Negative fitted radius squared"}
     radius = float(np.sqrt(r2))
     residual = np.abs(np.hypot(x - cx, y - cy) - radius)
-    rms = float(np.sqrt(np.mean(residual ** 2)))
+    rms = float(np.sqrt(np.mean(residual**2)))
     z_min, z_max = float(np.min(pts[:, 2])), float(np.max(pts[:, 2]))
     return {
         "status": "OK",
@@ -1548,7 +2315,9 @@ def geometry_fit_cylinder(project_id: str, asset_id: str = "", radius_hint_mm: f
 
 
 @mcp.tool()
-def geometry_fit_sphere(project_id: str, asset_id: str = "", distance_threshold_mm: float = 0.2) -> dict:
+def geometry_fit_sphere(
+    project_id: str, asset_id: str = "", distance_threshold_mm: float = 0.2
+) -> dict:
     """Fit a sphere primitive (center and radius) to the scan geometry using native Rust RANSAC."""
     store = get_store()
     asset, path, scale = _get_project_asset(store, project_id, asset_id)
@@ -1556,9 +2325,13 @@ def geometry_fit_sphere(project_id: str, asset_id: str = "", distance_threshold_
     pts = raw * scale
 
     from scan2cad_recovery.rust_geometry import fit_sphere_ransac_fast
+
     res = fit_sphere_ransac_fast(pts, distance_threshold=distance_threshold_mm)
     if res is None:
-        return {"status": "DEGENERATE", "error": "Insufficient inliers or points for sphere fit"}
+        return {
+            "status": "DEGENERATE",
+            "error": "Insufficient inliers or points for sphere fit",
+        }
 
     return {
         "status": "OK",
@@ -1590,10 +2363,14 @@ def geometry_compare_pointcloud_deviation(
             (project_id,),
         ).fetchone()
         if not row:
-            return {"status": "MISSING_CAD", "error": "No compiled CAD mesh (model.stl) found in project"}
+            return {
+                "status": "MISSING_CAD",
+                "error": "No compiled CAD mesh (model.stl) found in project",
+            }
         cad_path = store.path(project_id, row["relative_path"])
 
     import trimesh
+
     mesh = trimesh.load(cad_path, force="mesh")
     ref_vertices = np.asarray(mesh.vertices, dtype=np.float64)
 
@@ -1604,7 +2381,10 @@ def geometry_compare_pointcloud_deviation(
         sample_pts = pts[idx]
 
     from scan2cad_recovery.rust_geometry import batch_nearest_deviations_fast
-    _, stats = batch_nearest_deviations_fast(sample_pts, ref_vertices, tolerance=tolerance_mm)
+
+    _, stats = batch_nearest_deviations_fast(
+        sample_pts, ref_vertices, tolerance=tolerance_mm
+    )
     return {
         "status": "OK",
         "candidate_id": row["candidate_id"],
@@ -1630,12 +2410,35 @@ def metrology_evaluate_gdt(
     pts = raw * scale
 
     with store.connect() as c:
-        cad_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
-        prop_row = c.execute("SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
-        cad_data = json.loads(store.read_checked(project_id, cad_row['relative_path'], cad_row['sha256'])) if cad_row else {}
-        prop_data = json.loads(store.read_checked(project_id, prop_row['relative_path'], prop_row['sha256'])) if prop_row else {}
+        cad_row = c.execute(
+            "SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        prop_row = c.execute(
+            "SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        cad_data = (
+            json.loads(
+                store.read_checked(
+                    project_id, cad_row["relative_path"], cad_row["sha256"]
+                )
+            )
+            if cad_row
+            else {}
+        )
+        prop_data = (
+            json.loads(
+                store.read_checked(
+                    project_id, prop_row["relative_path"], prop_row["sha256"]
+                )
+            )
+            if prop_row
+            else {}
+        )
 
     from scan2cad_recovery.gdt_engine import evaluate_full_gdt
+
     return evaluate_full_gdt(
         scan_points=pts,
         nominal_parameters=cad_data.get("parameters", prop_data.get("parameters", {})),
@@ -1658,21 +2461,36 @@ def cad_autotune_parameters(
     pts = raw * scale
 
     with store.connect() as c:
-        prop_row = c.execute("SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
-        cad_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        prop_row = c.execute(
+            "SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        cad_row = c.execute(
+            "SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
         params = {}
         family = "PLATE_FOUR_HOLES"
         if prop_row:
-            p_data = json.loads(store.read_checked(project_id, prop_row['relative_path'], prop_row['sha256']))
-            params = p_data.get('parameters', {})
-            family = p_data.get('family', family)
+            p_data = json.loads(
+                store.read_checked(
+                    project_id, prop_row["relative_path"], prop_row["sha256"]
+                )
+            )
+            params = p_data.get("parameters", {})
+            family = p_data.get("family", family)
         elif cad_row:
-            c_data = json.loads(store.read_checked(project_id, cad_row['relative_path'], cad_row['sha256']))
-            params = c_data.get('parameters', {})
-            family = c_data.get('family', family)
+            c_data = json.loads(
+                store.read_checked(
+                    project_id, cad_row["relative_path"], cad_row["sha256"]
+                )
+            )
+            params = c_data.get("parameters", {})
+            family = c_data.get("family", family)
 
     if not params:
         from scan2cad_recovery.rust_geometry import compute_bounding_box_fast
+
         bbox = compute_bounding_box_fast(pts)
         ext = bbox.get("extents", [100.0, 80.0, 15.0])
         params = {
@@ -1682,7 +2500,13 @@ def cad_autotune_parameters(
         }
 
     from scan2cad_recovery.autotune import autotune_parameters
-    return autotune_parameters(scan_points=pts, initial_parameters=params, family=family, grid_step_mm=grid_step_mm)
+
+    return autotune_parameters(
+        scan_points=pts,
+        initial_parameters=params,
+        family=family,
+        grid_step_mm=grid_step_mm,
+    )
 
 
 @mcp.tool()
@@ -1698,8 +2522,19 @@ def cad_detect_symmetry_and_patterns(
     pts = raw * scale
 
     with store.connect() as c:
-        prop_row = c.execute("SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
-        prop_data = json.loads(store.read_checked(project_id, prop_row['relative_path'], prop_row['sha256'])) if prop_row else {}
+        prop_row = c.execute(
+            "SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        prop_data = (
+            json.loads(
+                store.read_checked(
+                    project_id, prop_row["relative_path"], prop_row["sha256"]
+                )
+            )
+            if prop_row
+            else {}
+        )
 
     from scan2cad_recovery.symmetry_engine import (
         detect_reflection_symmetry,
@@ -1717,20 +2552,26 @@ def cad_detect_symmetry_and_patterns(
             rad = pcd / 2.0
             n = int(params.get("hole_count", 4))
             feature_centers = [
-                [round(rad * math.cos(i * 2.0 * math.pi / n), 3),
-                 round(rad * math.sin(i * 2.0 * math.pi / n), 3),
-                 10.0]
+                [
+                    round(rad * math.cos(i * 2.0 * math.pi / n), 3),
+                    round(rad * math.sin(i * 2.0 * math.pi / n), 3),
+                    10.0,
+                ]
                 for i in range(n)
             ]
 
-    pat_res = detect_circular_patterns(feature_centers) if feature_centers else {
-        "is_pattern": False,
-        "count": 0,
-        "pitch_circle_diameter_mm": 0.0,
-        "missing_instances_count": 0,
-        "ghost_positions": [],
-        "confidence": 0.0,
-    }
+    pat_res = (
+        detect_circular_patterns(feature_centers)
+        if feature_centers
+        else {
+            "is_pattern": False,
+            "count": 0,
+            "pitch_circle_diameter_mm": 0.0,
+            "missing_instances_count": 0,
+            "ghost_positions": [],
+            "confidence": 0.0,
+        }
+    )
 
     cq_script = synthesize_symmetry_cadquery(sym_res, pat_res)
     return {
@@ -1750,20 +2591,29 @@ def cad_extract_section_sketch(
     """Slice 3D mesh with an arbitrary plane and vectorize 2D contour into lines, circular arcs, SVG, and CadQuery sketch code."""
     store = get_store()
     with store.connect() as c:
-        cad_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.stl' ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
-        asset_row = c.execute("SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1", (project_id,)).fetchone()
+        cad_row = c.execute(
+            "SELECT * FROM artifacts WHERE project_id=? AND kind='model.stl' ORDER BY created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        asset_row = c.execute(
+            "SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
 
     import io
     import trimesh
+
     mesh = None
 
     if cad_row:
-        raw_stl = store.read_checked(project_id, cad_row['relative_path'], cad_row['sha256'])
-        mesh = trimesh.load(io.BytesIO(raw_stl), file_type='stl')
-    elif asset_row and asset_row['kind'] in ('mesh_ply', 'mesh_stl', 'mesh_obj'):
-        mesh_path = store.path(project_id, asset_row['relative_path'])
+        raw_stl = store.read_checked(
+            project_id, cad_row["relative_path"], cad_row["sha256"]
+        )
+        mesh = trimesh.load(io.BytesIO(raw_stl), file_type="stl")
+    elif asset_row and asset_row["kind"] in ("mesh_ply", "mesh_stl", "mesh_obj"):
+        mesh_path = store.path(project_id, asset_row["relative_path"])
         mesh = trimesh.load(mesh_path)
-        scale = float(asset_row['scale'] or 1.0)
+        scale = float(asset_row["scale"] or 1.0)
         if scale != 1.0:
             mesh.apply_scale(scale)
     else:
@@ -1775,7 +2625,13 @@ def cad_extract_section_sketch(
         generate_svg_section,
     )
 
-    seg2d, u_ax, v_ax = slice_mesh_with_plane(mesh.vertices, mesh.faces, normal=normal, offset_d=offset_d, plane_tolerance_mm=tolerance_mm)
+    seg2d, u_ax, v_ax = slice_mesh_with_plane(
+        mesh.vertices,
+        mesh.faces,
+        normal=normal,
+        offset_d=offset_d,
+        plane_tolerance_mm=tolerance_mm,
+    )
     sketch = auto_fit_2d_sketch(seg2d, linear_tolerance_mm=0.2, arc_tolerance_mm=0.3)
     svg_doc = generate_svg_section(sketch["primitives"], sketch.get("extents"))
 
@@ -1812,24 +2668,29 @@ def cad_list_candidates(project_id: str) -> dict:
     with store.connect() as c:
         artifacts = c.execute(
             "SELECT candidate_id, kind, relative_path, sha256, created_at FROM artifacts WHERE project_id = ? ORDER BY created_at DESC",
-            (project_id,)
+            (project_id,),
         ).fetchall()
         groups: dict[str, list[dict]] = {}
         for a in artifacts:
             item = dict(a)
-            item["path"] = str(_stored_path(store, project_id, item.pop("relative_path")))
+            item["path"] = str(
+                _stored_path(store, project_id, item.pop("relative_path"))
+            )
             groups.setdefault(a["candidate_id"], []).append(item)
-        comparisons = annotate_candidate_geometry([
-            {
-                "candidate_id": candidate_id,
-                "created_at": min((item["created_at"] for item in items), default=""),
-                "artifacts": {
-                    item["kind"]: {"sha256": item["sha256"]}
-                    for item in items
-                },
-            }
-            for candidate_id, items in groups.items()
-        ])
+        comparisons = annotate_candidate_geometry(
+            [
+                {
+                    "candidate_id": candidate_id,
+                    "created_at": min(
+                        (item["created_at"] for item in items), default=""
+                    ),
+                    "artifacts": {
+                        item["kind"]: {"sha256": item["sha256"]} for item in items
+                    },
+                }
+                for candidate_id, items in groups.items()
+            ]
+        )
         return {
             "status": "OK",
             "project_id": project_id,
@@ -1850,23 +2711,45 @@ def cad_export_dxf(project_id: str, candidate_id: str) -> dict:
     except KeyError as exc:
         return {"status": "NOT_FOUND", "candidate_id": candidate_id, "error": str(exc)}
     except (Corrupt, ValueError) as exc:
-        return {"status": "INTEGRITY_ERROR", "candidate_id": candidate_id, "error": str(exc)}
+        return {
+            "status": "INTEGRITY_ERROR",
+            "candidate_id": candidate_id,
+            "error": str(exc),
+        }
     validation = cad_validate(project_id, candidate_id)
     if validation.get("status") != "VALID":
-        return {"status": "CANDIDATE_NOT_VALIDATED", "candidate_id": candidate_id,
-                "validation": validation}
+        return {
+            "status": "CANDIDATE_NOT_VALIDATED",
+            "candidate_id": candidate_id,
+            "validation": validation,
+        }
     try:
         from .dxf_exporter import export_cad_to_dxf
+
         with tempfile.TemporaryDirectory(prefix="scan2cad-mcp-dxf-") as tmp:
             out = Path(tmp) / "model.dxf"
-            export_cad_to_dxf(model.get("family", "PLATE_FOUR_HOLES"),
-                              model.get("parameters", {}), out)
+            export_cad_to_dxf(
+                model.get("family", "PLATE_FOUR_HOLES"),
+                model.get("parameters", {}),
+                out,
+            )
             payload = out.read_bytes()
-        return _persist_candidate_export(store, project_id, candidate_id,
-                                         "model.dxf", "model.dxf", payload, validation)
+        return _persist_candidate_export(
+            store,
+            project_id,
+            candidate_id,
+            "model.dxf",
+            "model.dxf",
+            payload,
+            validation,
+        )
     except Exception as exc:
-        return {"status": "EXPORT_FAILED", "candidate_id": candidate_id,
-                "format": "DXF", "error": str(exc)}
+        return {
+            "status": "EXPORT_FAILED",
+            "candidate_id": candidate_id,
+            "format": "DXF",
+            "error": str(exc),
+        }
 
 
 @mcp.tool()
@@ -1878,10 +2761,19 @@ def cad_generate_2d_drawing(project_id: str, candidate_id: str) -> dict:
     except KeyError as exc:
         return {"status": "NOT_FOUND", "candidate_id": candidate_id, "error": str(exc)}
     except (Corrupt, ValueError) as exc:
-        return {"status": "INTEGRITY_ERROR", "candidate_id": candidate_id, "error": str(exc)}
+        return {
+            "status": "INTEGRITY_ERROR",
+            "candidate_id": candidate_id,
+            "error": str(exc),
+        }
     try:
         from .drawing_generator import TechnicalDrawingGenerator
-        gen = TechnicalDrawingGenerator(model, family=model.get("family", "GENERAL_ARBITRARY"), part_name=f"Part {candidate_id[:8]}")
+
+        gen = TechnicalDrawingGenerator(
+            model,
+            family=model.get("family", "GENERAL_ARBITRARY"),
+            part_name=f"Part {candidate_id[:8]}",
+        )
         dwg = gen.generate_json_drawing()
         svg = gen.render_svg()
         return {
@@ -1895,7 +2787,11 @@ def cad_generate_2d_drawing(project_id: str, candidate_id: str) -> dict:
             "svg_preview": svg[:500] + "... (truncated)",
         }
     except Exception as exc:
-        return {"status": "DRAWING_FAILED", "candidate_id": candidate_id, "error": str(exc)}
+        return {
+            "status": "DRAWING_FAILED",
+            "candidate_id": candidate_id,
+            "error": str(exc),
+        }
 
 
 @mcp.tool()
@@ -1906,37 +2802,71 @@ def cad_export_bundle(project_id: str, candidate_id: str) -> dict:
 
     store = get_store()
     try:
-        model, rows = _candidate_export_inputs(store, project_id, candidate_id, include_rows=True)
+        model, rows = _candidate_export_inputs(
+            store, project_id, candidate_id, include_rows=True
+        )
     except KeyError as exc:
         return {"status": "NOT_FOUND", "candidate_id": candidate_id, "error": str(exc)}
     except (Corrupt, ValueError) as exc:
-        return {"status": "INTEGRITY_ERROR", "candidate_id": candidate_id, "error": str(exc)}
+        return {
+            "status": "INTEGRITY_ERROR",
+            "candidate_id": candidate_id,
+            "error": str(exc),
+        }
     validation = cad_validate(project_id, candidate_id)
     if validation.get("status") != "VALID":
-        return {"status": "CANDIDATE_NOT_VALIDATED", "candidate_id": candidate_id,
-                "validation": validation}
+        return {
+            "status": "CANDIDATE_NOT_VALIDATED",
+            "candidate_id": candidate_id,
+            "validation": validation,
+        }
     payloads = {}
-    allowed = {"model.step", "model.stl", "model.cad.json", "model.py",
-               "validation.json", "lineage.json", "deviation_report.json", "deviation_heatmap.ply"}
+    allowed = {
+        "model.step",
+        "model.stl",
+        "model.cad.json",
+        "model.py",
+        "validation.json",
+        "lineage.json",
+        "deviation_report.json",
+        "deviation_heatmap.ply",
+    }
     try:
         for kind, row in rows.items():
             if kind in allowed:
-                payloads[kind] = store.read_checked(project_id, row["relative_path"], row["sha256"])
+                payloads[kind] = store.read_checked(
+                    project_id, row["relative_path"], row["sha256"]
+                )
         from .dxf_exporter import export_cad_to_dxf
+
         with tempfile.TemporaryDirectory(prefix="scan2cad-mcp-bundle-") as tmp:
             dxf_path = Path(tmp) / "model.dxf"
-            export_cad_to_dxf(model.get("family", "PLATE_FOUR_HOLES"),
-                              model.get("parameters", {}), dxf_path)
+            export_cad_to_dxf(
+                model.get("family", "PLATE_FOUR_HOLES"),
+                model.get("parameters", {}),
+                dxf_path,
+            )
             payloads["model.dxf"] = dxf_path.read_bytes()
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for name in sorted(payloads):
                 archive.writestr(name, payloads[name])
-        return _persist_candidate_export(store, project_id, candidate_id,
-                                         "candidate.zip", "candidate.zip", buffer.getvalue(), validation)
+        return _persist_candidate_export(
+            store,
+            project_id,
+            candidate_id,
+            "candidate.zip",
+            "candidate.zip",
+            buffer.getvalue(),
+            validation,
+        )
     except Exception as exc:
-        return {"status": "EXPORT_FAILED", "candidate_id": candidate_id,
-                "format": "ZIP", "error": str(exc)}
+        return {
+            "status": "EXPORT_FAILED",
+            "candidate_id": candidate_id,
+            "format": "ZIP",
+            "error": str(exc),
+        }
 
 
 @mcp.tool()
@@ -1950,24 +2880,47 @@ def cad_export_metrology_report(project_id: str, candidate_id: str) -> dict:
     except KeyError as exc:
         return {"status": "NOT_FOUND", "candidate_id": candidate_id, "error": str(exc)}
     except (Corrupt, ValueError) as exc:
-        return {"status": "INTEGRITY_ERROR", "candidate_id": candidate_id, "error": str(exc)}
+        return {
+            "status": "INTEGRITY_ERROR",
+            "candidate_id": candidate_id,
+            "error": str(exc),
+        }
     metrology = model.get("metrology")
     if not isinstance(metrology, dict) or not any(
-        key in metrology for key in ("rms_deviation_mm", "mean_deviation_mm", "max_deviation_mm", "max_absolute_deviation_mm")
+        key in metrology
+        for key in (
+            "rms_deviation_mm",
+            "mean_deviation_mm",
+            "max_deviation_mm",
+            "max_absolute_deviation_mm",
+        )
     ):
-        return {"status": "NEEDS_METROLOGY_DATA", "candidate_id": candidate_id,
-                "message": "Kandidát neobsahuje uložené měření odchylek ze skenu."}
+        return {
+            "status": "NEEDS_METROLOGY_DATA",
+            "candidate_id": candidate_id,
+            "message": "Kandidát neobsahuje uložené měření odchylek ze skenu.",
+        }
     metrics = []
-    for key in ("rms_deviation_mm", "mean_deviation_mm", "max_deviation_mm",
-                "max_absolute_deviation_mm", "point_count"):
+    for key in (
+        "rms_deviation_mm",
+        "mean_deviation_mm",
+        "max_deviation_mm",
+        "max_absolute_deviation_mm",
+        "point_count",
+    ):
         value = metrology.get(key)
         if isinstance(value, (int, float)) and math.isfinite(float(value)):
-            metrics.append(f"<dt>{escape(key.replace('_', ' '))}</dt><dd>{escape(str(value))}</dd>")
+            metrics.append(
+                f"<dt>{escape(key.replace('_', ' '))}</dt><dd>{escape(str(value))}</dd>"
+            )
     if not metrics:
-        return {"status": "NEEDS_METROLOGY_DATA", "candidate_id": candidate_id,
-                "message": "Měřicí data neobsahují použitelnou číselnou hodnotu."}
+        return {
+            "status": "NEEDS_METROLOGY_DATA",
+            "candidate_id": candidate_id,
+            "message": "Měřicí data neobsahují použitelnou číselnou hodnotu.",
+        }
     html_doc = (
-        "<!doctype html><html lang=\"cs\"><meta charset=\"utf-8\"><title>Odchylky kandidáta</title>"
+        '<!doctype html><html lang="cs"><meta charset="utf-8"><title>Odchylky kandidáta</title>'
         "<style>body{font:16px system-ui;max-width:760px;margin:48px auto;padding:0 20px;color:#17202a}"
         "dl{display:grid;grid-template-columns:1fr 1fr;gap:12px}dd{margin:0;font-weight:600}</style>"
         f"<h1>Kontrolní přehled odchylek</h1><p>Kandidát <code>{escape(candidate_id)}</code></p>"
@@ -1976,32 +2929,60 @@ def cad_export_metrology_report(project_id: str, candidate_id: str) -> dict:
     ).encode("utf-8")
     validation = cad_validate(project_id, candidate_id)
     if validation.get("status") != "VALID":
-        return {"status": "CANDIDATE_NOT_VALIDATED", "candidate_id": candidate_id,
-                "validation": validation}
-    return _persist_candidate_export(store, project_id, candidate_id,
-                                     "metrology-report.html", "metrology-report.html", html_doc, validation)
+        return {
+            "status": "CANDIDATE_NOT_VALIDATED",
+            "candidate_id": candidate_id,
+            "validation": validation,
+        }
+    return _persist_candidate_export(
+        store,
+        project_id,
+        candidate_id,
+        "metrology-report.html",
+        "metrology-report.html",
+        html_doc,
+        validation,
+    )
 
 
-def _candidate_export_inputs(store: Store, project_id: str, candidate_id: str, *, include_rows: bool = False):
+def _candidate_export_inputs(
+    store: Store, project_id: str, candidate_id: str, *, include_rows: bool = False
+):
     import re
+
     if not re.fullmatch(r"cad-[a-f0-9]{24}", candidate_id):
         raise KeyError("CANDIDATE_NOT_FOUND")
     with store.connect() as connection:
         store.project(connection, project_id)
         rows = connection.execute(
-            "SELECT * FROM artifacts WHERE project_id=? AND candidate_id=?", (project_id, candidate_id)
+            "SELECT * FROM artifacts WHERE project_id=? AND candidate_id=?",
+            (project_id, candidate_id),
         ).fetchall()
     by_kind = {row["kind"]: dict(row) for row in rows}
-    if "model.cad.json" not in by_kind or "model.step" not in by_kind or "validation.json" not in by_kind:
+    if (
+        "model.cad.json" not in by_kind
+        or "model.step" not in by_kind
+        or "validation.json" not in by_kind
+    ):
         raise KeyError("CANDIDATE_ARTIFACTS_INCOMPLETE")
-    raw = store.read_checked(project_id, by_kind["model.cad.json"]["relative_path"],
-                             by_kind["model.cad.json"]["sha256"])
+    raw = store.read_checked(
+        project_id,
+        by_kind["model.cad.json"]["relative_path"],
+        by_kind["model.cad.json"]["sha256"],
+    )
     model = json.loads(raw)
     return (model, by_kind) if include_rows else (model, by_kind["model.cad.json"])
 
 
-def _persist_candidate_export(store: Store, project_id: str, candidate_id: str,
-                              kind: str, filename: str, payload: bytes, validation: dict) -> dict:
+def _persist_candidate_export(
+    store: Store,
+    project_id: str,
+    candidate_id: str,
+    kind: str,
+    filename: str,
+    payload: bytes,
+    validation: dict,
+) -> dict:
     relative = f"cad/{candidate_id}/{filename}"
     digest = hashlib.sha256(payload).hexdigest()
     with store.transaction() as connection:
@@ -2011,22 +2992,48 @@ def _persist_candidate_export(store: Store, project_id: str, candidate_id: str,
             (project_id, candidate_id, kind),
         ).fetchone()
         if existing:
-            checked = store.read_checked(project_id, existing["relative_path"], existing["sha256"])
+            checked = store.read_checked(
+                project_id, existing["relative_path"], existing["sha256"]
+            )
             if hashlib.sha256(checked).hexdigest() != digest:
-                return {"status": "IMMUTABLE_EXPORT_CONFLICT", "candidate_id": candidate_id, "kind": kind}
+                return {
+                    "status": "IMMUTABLE_EXPORT_CONFLICT",
+                    "candidate_id": candidate_id,
+                    "kind": kind,
+                }
             artifact = dict(existing)
         else:
             stored_digest = store.publish(project_id, relative, payload)
             artifact_id = ident("artifact")
             connection.execute(
                 "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
-                (artifact_id, project_id, candidate_id, kind, relative, stored_digest, utc()),
+                (
+                    artifact_id,
+                    project_id,
+                    candidate_id,
+                    kind,
+                    relative,
+                    stored_digest,
+                    utc(),
+                ),
             )
-            artifact = {"id": artifact_id, "kind": kind, "relative_path": relative, "sha256": stored_digest}
+            artifact = {
+                "id": artifact_id,
+                "kind": kind,
+                "relative_path": relative,
+                "sha256": stored_digest,
+            }
     path = _stored_path(store, project_id, artifact["relative_path"])
-    return {"status": "READY", "candidate_status": "CANDIDATE", "validation_status": validation["status"],
-            "candidate_id": candidate_id, "artifact_id": artifact["id"], "kind": kind,
-            "path": str(path), "sha256": artifact["sha256"]}
+    return {
+        "status": "READY",
+        "candidate_status": "CANDIDATE",
+        "validation_status": validation["status"],
+        "candidate_id": candidate_id,
+        "artifact_id": artifact["id"],
+        "kind": kind,
+        "path": str(path),
+        "sha256": artifact["sha256"],
+    }
 
 
 @mcp.tool()
@@ -2038,7 +3045,9 @@ def cad_get_artifact(project_id: str, artifact_id: str) -> dict:
             artifact = store.row(c, "artifacts", artifact_id, project_id)
         path = _stored_path(store, project_id, artifact["relative_path"])
         try:
-            payload = store.read_checked(project_id, artifact["relative_path"], artifact["sha256"])
+            payload = store.read_checked(
+                project_id, artifact["relative_path"], artifact["sha256"]
+            )
         except Corrupt as exc:
             if str(exc) == "REFERENCED_FILE_MISSING":
                 return {"status": "NOT_FOUND", "artifact_id": artifact_id}
@@ -2048,9 +3057,14 @@ def cad_get_artifact(project_id: str, artifact_id: str) -> dict:
         digest = hashlib.sha256(payload).hexdigest()
         if digest != artifact["sha256"]:
             return {"status": "INTEGRITY_ERROR", "artifact_id": artifact_id}
-        return {"status": "READY", "artifact_id": artifact_id,
-                "kind": artifact["kind"], "path": str(path),
-                "sha256": artifact["sha256"], "candidate_id": artifact["candidate_id"]}
+        return {
+            "status": "READY",
+            "artifact_id": artifact_id,
+            "kind": artifact["kind"],
+            "path": str(path),
+            "sha256": artifact["sha256"],
+            "candidate_id": artifact["candidate_id"],
+        }
     except Exception as exc:
         return {"status": "REFUSED", "error": str(exc)}
 
@@ -2065,20 +3079,42 @@ def cad_get_parameters(project_id: str, candidate_id: str = "") -> dict:
         except KeyError:
             return {"status": "NOT_FOUND", "project_id": project_id, "parameters": {}}
         if candidate_id:
-            art = c.execute("SELECT relative_path,sha256 FROM artifacts WHERE project_id = ? AND candidate_id = ? AND kind = 'model.cad.json'", (project_id, candidate_id)).fetchone()
+            art = c.execute(
+                "SELECT relative_path,sha256 FROM artifacts WHERE project_id = ? AND candidate_id = ? AND kind = 'model.cad.json'",
+                (project_id, candidate_id),
+            ).fetchone()
             if not art:
-                return {"status": "NOT_FOUND", "project_id": project_id, "candidate_id": candidate_id,
-                        "parameters": {}}
+                return {
+                    "status": "NOT_FOUND",
+                    "project_id": project_id,
+                    "candidate_id": candidate_id,
+                    "parameters": {},
+                }
             try:
-                raw = store.read_checked(project_id, art["relative_path"], art["sha256"])
+                raw = store.read_checked(
+                    project_id, art["relative_path"], art["sha256"]
+                )
                 model = json.loads(raw)
             except (Corrupt, OSError, ValueError, json.JSONDecodeError):
-                return {"status": "CORRUPT_CANDIDATE", "project_id": project_id, "candidate_id": candidate_id}
-            return {"status": "OK", "candidate_id": candidate_id, "parameters": model.get("parameters", {})}
-        prop = c.execute("SELECT relative_path,sha256 FROM proposals WHERE project_id = ? ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+                return {
+                    "status": "CORRUPT_CANDIDATE",
+                    "project_id": project_id,
+                    "candidate_id": candidate_id,
+                }
+            return {
+                "status": "OK",
+                "candidate_id": candidate_id,
+                "parameters": model.get("parameters", {}),
+            }
+        prop = c.execute(
+            "SELECT relative_path,sha256 FROM proposals WHERE project_id = ? ORDER BY created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
         if prop:
             try:
-                raw = store.read_checked(project_id, prop["relative_path"], prop["sha256"])
+                raw = store.read_checked(
+                    project_id, prop["relative_path"], prop["sha256"]
+                )
                 proposal = json.loads(raw)
             except (Corrupt, OSError, ValueError, json.JSONDecodeError):
                 return {"status": "CORRUPT_CANDIDATE", "project_id": project_id}
@@ -2096,7 +3132,10 @@ def cad_copilot_propose(
     """Consult or propose candidate-bound parameter changes; never builds or mutates a candidate."""
     message = message.strip()
     if not message or len(message) > 1000:
-        return {"status": "INVALID_REQUEST", "message": "Zadání musí mít 1 až 1000 znaků."}
+        return {
+            "status": "INVALID_REQUEST",
+            "message": "Zadání musí mít 1 až 1000 znaků.",
+        }
     store = get_store()
     with store.connect() as connection:
         try:
@@ -2108,27 +3147,54 @@ def cad_copilot_propose(
             (project_id, candidate_id),
         ).fetchone()
     if not row:
-        return {"status": "NOT_FOUND", "project_id": project_id, "candidate_id": candidate_id}
+        return {
+            "status": "NOT_FOUND",
+            "project_id": project_id,
+            "candidate_id": candidate_id,
+        }
 
     try:
-        cad_ir = json.loads(store.read_checked(project_id, row["relative_path"], row["sha256"]))
+        cad_ir = json.loads(
+            store.read_checked(project_id, row["relative_path"], row["sha256"])
+        )
     except (Corrupt, OSError, ValueError, json.JSONDecodeError):
         return {"status": "CORRUPT_CANDIDATE", "candidate_id": candidate_id}
 
     if expected_revision is None:
-        return {"status": "NEEDS_REVISION", "candidate_id": candidate_id,
-                "message": "Při návrhu změny pošlete aktuální expected_revision."}
+        return {
+            "status": "NEEDS_REVISION",
+            "candidate_id": candidate_id,
+            "message": "Při návrhu změny pošlete aktuální expected_revision.",
+        }
     if project["revision"] != expected_revision:
         return {"status": "REVISION_CONFLICT", "current_revision": project["revision"]}
 
     family = cad_ir.get("family")
     required = {
-        "FOUR_HOLE_PLATE": {"length", "width", "thickness", "hole_diameter", "pitch_x", "pitch_y"},
-        "PLATE_FOUR_HOLES": {"length", "width", "thickness", "hole_diameter", "pitch_x", "pitch_y"},
+        "FOUR_HOLE_PLATE": {
+            "length",
+            "width",
+            "thickness",
+            "hole_diameter",
+            "pitch_x",
+            "pitch_y",
+        },
+        "PLATE_FOUR_HOLES": {
+            "length",
+            "width",
+            "thickness",
+            "hole_diameter",
+            "pitch_x",
+            "pitch_y",
+        },
         "COAXIAL_THROUGH_BORE_SLEEVE": {"outer_radius", "bore_radius", "height"},
     }
     if family not in required:
-        return {"status": "UNSUPPORTED_FAMILY", "family": family, "candidate_id": candidate_id}
+        return {
+            "status": "UNSUPPORTED_FAMILY",
+            "family": family,
+            "candidate_id": candidate_id,
+        }
 
     from .cad_copilot import CadCopilot
 
@@ -2151,14 +3217,27 @@ def cad_copilot_propose(
         return {
             "status": "NEEDS_REVIEW",
             "candidate_id": candidate_id,
-            "reply": result.get("reply", "Návrh neobsahuje úplnou sadu podporovaných rozměrů."),
+            "reply": result.get(
+                "reply", "Návrh neobsahuje úplnou sadu podporovaných rozměrů."
+            ),
         }
     try:
         parameters = {key: float(parameters[key]) for key in required[family]}
     except (TypeError, ValueError, KeyError):
-        return {"status": "NEEDS_REVIEW", "candidate_id": candidate_id, "reply": "Návrh obsahuje neplatný rozměr."}
-    if any(not math.isfinite(value) or value <= 0 or value > 5000 for value in parameters.values()):
-        return {"status": "NEEDS_REVIEW", "candidate_id": candidate_id, "reply": "Návrh obsahuje rozměr mimo povolený rozsah."}
+        return {
+            "status": "NEEDS_REVIEW",
+            "candidate_id": candidate_id,
+            "reply": "Návrh obsahuje neplatný rozměr.",
+        }
+    if any(
+        not math.isfinite(value) or value <= 0 or value > 5000
+        for value in parameters.values()
+    ):
+        return {
+            "status": "NEEDS_REVIEW",
+            "candidate_id": candidate_id,
+            "reply": "Návrh obsahuje rozměr mimo povolený rozsah.",
+        }
 
     proposal = CandidateChangeService(store).propose_change(
         project_id, candidate_id, expected_revision, message, parameters
@@ -2173,9 +3252,13 @@ def cad_copilot_propose(
 
 
 @mcp.tool()
-def cad_change_preview(project_id: str, proposal_id: str, expected_revision: int) -> dict:
+def cad_change_preview(
+    project_id: str, proposal_id: str, expected_revision: int
+) -> dict:
     """Preview a persisted candidate change at the exact current project revision."""
-    return CandidateChangeService(get_store()).preview_change(project_id, proposal_id, expected_revision)
+    return CandidateChangeService(get_store()).preview_change(
+        project_id, proposal_id, expected_revision
+    )
 
 
 @mcp.tool()
@@ -2189,8 +3272,11 @@ def cad_change_confirm(
     proposal_sha256: str | None = None,
 ) -> dict:
     """Build a new immutable candidate only after explicit hash-bound confirmation."""
-    if (expected_proposal_sha is not None and proposal_sha256 is not None and
-            expected_proposal_sha != proposal_sha256):
+    if (
+        expected_proposal_sha is not None
+        and proposal_sha256 is not None
+        and expected_proposal_sha != proposal_sha256
+    ):
         return {"status": "CANDIDATE_CHANGE_PROPOSAL_STALE", "proposal_id": proposal_id}
     expected_sha = proposal_sha256 or expected_proposal_sha
 
@@ -2204,14 +3290,22 @@ def cad_change_confirm(
         )
 
     return CandidateChangeService(get_store()).confirm_change(
-        project_id, candidate_id, expected_revision, proposal_id,
-        expected_sha, confirmed, builder,
+        project_id,
+        candidate_id,
+        expected_revision,
+        proposal_id,
+        expected_sha,
+        confirmed,
+        builder,
     )
 
 
 @mcp.tool()
 def cad_change_reject(
-    project_id: str, proposal_id: str, expected_proposal_sha: str, expected_revision: int
+    project_id: str,
+    proposal_id: str,
+    expected_proposal_sha: str,
+    expected_revision: int,
 ) -> dict:
     """Persist dismissal of an exact candidate change proposal."""
     return CandidateChangeService(get_store()).reject_change(
@@ -2227,7 +3321,9 @@ def cad_repair_propose(family: str, parameters: dict) -> dict:
     result = RepairLoop.repair_parameters(family, parameters)
     result["candidate_modified"] = False
     if result.get("status") == "PROPOSAL":
-        result["next_action"] = "Zkontrolujte navržené rozměry a potvrďte je před sestavením kandidáta přes cad_rebuild."
+        result["next_action"] = (
+            "Zkontrolujte navržené rozměry a potvrďte je před sestavením kandidáta přes cad_rebuild."
+        )
     return result
 
 
@@ -2241,9 +3337,15 @@ def cad_set_parameter(
 ) -> dict:
     """Deprecated mutation adapter; now persists a candidate-bound proposal only."""
     if not math.isfinite(value) or value <= 0:
-        return {"status": "REJECTED", "error": f"Parameter '{name}' must be positive, got {value}"}
+        return {
+            "status": "REJECTED",
+            "error": f"Parameter '{name}' must be positive, got {value}",
+        }
     if value > 5000:
-        return {"status": "REJECTED", "error": f"Parameter '{name}' exceeds 5000 mm maximum build volume"}
+        return {
+            "status": "REJECTED",
+            "error": f"Parameter '{name}' exceeds 5000 mm maximum build volume",
+        }
     store = get_store()
     if not candidate_id:
         with store.connect() as connection:
@@ -2256,15 +3358,20 @@ def cad_set_parameter(
                 (project_id,),
             ).fetchone()
         if not has_candidate:
-            return {"status": "NO_CANDIDATE", "project_id": project_id,
-                    "message": "Build a model with explicit dimensions first."}
+            return {
+                "status": "NO_CANDIDATE",
+                "project_id": project_id,
+                "message": "Build a model with explicit dimensions first.",
+            }
         return {
-            "status": "PROPOSAL_REQUIRED", "project_id": project_id,
+            "status": "PROPOSAL_REQUIRED",
+            "project_id": project_id,
             "message": "Pošlete candidate_id a expected_revision; přímá změna kandidáta je vypnutá.",
         }
     if expected_revision is None:
         return {
-            "status": "PROPOSAL_REQUIRED", "project_id": project_id,
+            "status": "PROPOSAL_REQUIRED",
+            "project_id": project_id,
             "message": "Pošlete candidate_id a expected_revision; přímá změna kandidáta je vypnutá.",
         }
     with store.connect() as c:
@@ -2277,12 +3384,21 @@ def cad_set_parameter(
             (project_id, candidate_id),
         ).fetchone()
     if not row:
-        return {"status": "NOT_FOUND", "project_id": project_id, "candidate_id": candidate_id}
+        return {
+            "status": "NOT_FOUND",
+            "project_id": project_id,
+            "candidate_id": candidate_id,
+        }
     try:
-        ir = json.loads(store.read_checked(project_id, row["relative_path"], row["sha256"]))
+        ir = json.loads(
+            store.read_checked(project_id, row["relative_path"], row["sha256"])
+        )
         parameters = ir.get("parameters", {})
         if name not in parameters:
-            return {"status": "UNKNOWN_PARAMETER", "available_parameters": sorted(parameters)}
+            return {
+                "status": "UNKNOWN_PARAMETER",
+                "available_parameters": sorted(parameters),
+            }
         proposal = CandidateChangeService(store).propose_change(
             project_id, candidate_id, expected_revision, f"Set {name}", {name: value}
         )
@@ -2305,8 +3421,22 @@ def cad_rebuild(
     if parameters is None:
         return {"status": "NEEDS_PARAMETERS", "family": family}
     required = {
-        "FOUR_HOLE_PLATE": {"length", "width", "thickness", "hole_diameter", "pitch_x", "pitch_y"},
-        "PLATE_FOUR_HOLES": {"length", "width", "thickness", "hole_diameter", "pitch_x", "pitch_y"},
+        "FOUR_HOLE_PLATE": {
+            "length",
+            "width",
+            "thickness",
+            "hole_diameter",
+            "pitch_x",
+            "pitch_y",
+        },
+        "PLATE_FOUR_HOLES": {
+            "length",
+            "width",
+            "thickness",
+            "hole_diameter",
+            "pitch_x",
+            "pitch_y",
+        },
         "COAXIAL_THROUGH_BORE_SLEEVE": {"outer_radius", "bore_radius", "height"},
     }
     if family not in required:
@@ -2318,11 +3448,19 @@ def cad_rebuild(
         doc = {key: float(parameters[key]) for key in required[family]}
     except (TypeError, ValueError, KeyError):
         return {"status": "INVALID_PARAMETERS"}
-    if any(not math.isfinite(value) or value <= 0 or value > 5000 for value in doc.values()):
-        return {"status": "INVALID_PARAMETERS", "message": "Dimensions must be finite, positive, and at most 5000 mm."}
+    if any(
+        not math.isfinite(value) or value <= 0 or value > 5000 for value in doc.values()
+    ):
+        return {
+            "status": "INVALID_PARAMETERS",
+            "message": "Dimensions must be finite, positive, and at most 5000 mm.",
+        }
     store = get_store()
     if expected_revision is None:
-        return {"status": "REVISION_REQUIRED", "message": "Pošlete aktuální expected_revision."}
+        return {
+            "status": "REVISION_REQUIRED",
+            "message": "Pošlete aktuální expected_revision.",
+        }
     try:
         with store.connect() as connection:
             store.check(connection, project_id, expected_revision)
@@ -2331,31 +3469,54 @@ def cad_rebuild(
     except Conflict:
         return {"status": "REVISION_CONFLICT", "project_id": project_id}
     import tempfile
+
     candidate_id = ident("cad")
     with tempfile.TemporaryDirectory() as tmp:
         td = Path(tmp) / "out"
         try:
-            res = build_sleeve(doc, td) if family == "COAXIAL_THROUGH_BORE_SLEEVE" else build(doc, td)
+            res = (
+                build_sleeve(doc, td)
+                if family == "COAXIAL_THROUGH_BORE_SLEEVE"
+                else build(doc, td)
+            )
         except (BuildError, ValueError) as exc:
             return {"status": "BUILD_REFUSED", "error": str(exc), "family": family}
-        names = ("model.step", "model.stl", "model.cad.json", "model.py", "validation.json")
-        blobs = {name: (td / name).read_bytes() for name in names if (td / name).is_file()}
-        if "model.step" not in blobs or "model.cad.json" not in blobs or "validation.json" not in blobs:
+        names = (
+            "model.step",
+            "model.stl",
+            "model.cad.json",
+            "model.py",
+            "validation.json",
+        )
+        blobs = {
+            name: (td / name).read_bytes() for name in names if (td / name).is_file()
+        }
+        if (
+            "model.step" not in blobs
+            or "model.cad.json" not in blobs
+            or "validation.json" not in blobs
+        ):
             return {"status": "BUILD_INCOMPLETE", "family": family}
         ir = json.loads(blobs["model.cad.json"])
         ir["family"] = family
-        blobs["model.cad.json"] = (json.dumps(ir, sort_keys=True, indent=2) + "\n").encode()
+        blobs["model.cad.json"] = (
+            json.dumps(ir, sort_keys=True, indent=2) + "\n"
+        ).encode()
         lineage = dict(candidate_change_lineage or {})
-        lineage.update({
-            "candidate_id": candidate_id,
-            "family": family,
-            "schema_version": 1,
-            "status": "USER_CONFIRMED",
-            "runtime_identity": _SERVER_IDENTITY,
-        })
+        lineage.update(
+            {
+                "candidate_id": candidate_id,
+                "family": family,
+                "schema_version": 1,
+                "status": "USER_CONFIRMED",
+                "runtime_identity": _SERVER_IDENTITY,
+            }
+        )
         lineage.setdefault("engine", "MCP_EXPLICIT_DIMENSION_BUILD_V1")
         lineage.setdefault("source_frame_id", "PARAMETRIC_INPUT")
-        blobs["lineage.json"] = (json.dumps(lineage, sort_keys=True, allow_nan=False, indent=2) + "\n").encode()
+        blobs["lineage.json"] = (
+            json.dumps(lineage, sort_keys=True, allow_nan=False, indent=2) + "\n"
+        ).encode()
         written = []
         artifacts = {}
         try:
@@ -2364,48 +3525,99 @@ def cad_rebuild(
                 if candidate_change_lineage is not None:
                     if expected_revision is None:
                         raise Conflict("PROJECT_REVISION_REQUIRED")
-                    workflow = store.row(c, "workflows", candidate_change_lineage.get("proposal_id", ""), project_id)
+                    workflow = store.row(
+                        c,
+                        "workflows",
+                        candidate_change_lineage.get("proposal_id", ""),
+                        project_id,
+                    )
                     proposal = json.loads(workflow["payload"])
                     proposal_sha = CandidateChangeService._proposal_sha(proposal)
                     if (
                         workflow["type"] != "CANDIDATE_CHANGE"
                         or workflow["status"] != "PROPOSED"
-                        or proposal_sha != candidate_change_lineage.get("proposal_sha256")
-                        or proposal.get("candidate_id") != candidate_change_lineage.get("parent_candidate_id")
+                        or proposal_sha
+                        != candidate_change_lineage.get("proposal_sha256")
+                        or proposal.get("candidate_id")
+                        != candidate_change_lineage.get("parent_candidate_id")
                         or proposal.get("parameters") != doc
                     ):
                         raise Conflict("CANDIDATE_CHANGE_PROPOSAL_STALE")
-                    parent_ir, parent_lineage, parent_lineage_sha = CandidateChangeService(store)._candidate(
-                        c, project_id, candidate_change_lineage["parent_candidate_id"]
+                    parent_ir, parent_lineage, parent_lineage_sha = (
+                        CandidateChangeService(store)._candidate(
+                            c,
+                            project_id,
+                            candidate_change_lineage["parent_candidate_id"],
+                        )
                     )
-                    if parent_lineage_sha != candidate_change_lineage.get("parent_lineage_sha256"):
+                    if parent_lineage_sha != candidate_change_lineage.get(
+                        "parent_lineage_sha256"
+                    ):
                         raise Conflict("CANDIDATE_CHANGE_PARENT_STALE")
-                    if (parent_ir.get("family") or parent_lineage.get("family")) != family:
+                    if (
+                        parent_ir.get("family") or parent_lineage.get("family")
+                    ) != family:
                         raise Conflict("CANDIDATE_CHANGE_FAMILY_MISMATCH")
                 for name, raw in blobs.items():
                     relative = f"cad/{candidate_id}/{name}"
                     digest = store.publish(project_id, relative, raw)
                     written.append(relative)
                     artifact_id = ident("artifact")
-                    c.execute("INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
-                              (artifact_id, project_id, candidate_id, name, relative, digest, utc()))
-                    artifacts[name] = {"id": artifact_id, "sha256": digest,
-                                       "path": str(store.path(project_id, relative))}
+                    c.execute(
+                        "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+                        (
+                            artifact_id,
+                            project_id,
+                            candidate_id,
+                            name,
+                            relative,
+                            digest,
+                            utc(),
+                        ),
+                    )
+                    artifacts[name] = {
+                        "id": artifact_id,
+                        "sha256": digest,
+                        "path": str(store.path(project_id, relative)),
+                    }
                 revision = store.bump(c, project_id, expected_revision)
                 if candidate_change_lineage is not None:
                     c.execute(
                         "UPDATE workflows SET status='CONFIRMED',current_step=?,updated_at=? WHERE id=? AND project_id=? AND status='PROPOSED'",
-                        (candidate_id, utc(), candidate_change_lineage["proposal_id"], project_id),
+                        (
+                            candidate_id,
+                            utc(),
+                            candidate_change_lineage["proposal_id"],
+                            project_id,
+                        ),
                     )
-                    store.event(c, project_id, "CAD_REBUILT", {
-                        "proposal_id": candidate_change_lineage["proposal_id"],
-                        "parent_candidate_id": candidate_change_lineage["parent_candidate_id"],
-                        "candidate_id": candidate_id,
-                        "changed_parameters": candidate_change_lineage["changed_parameters"],
-                        "validation_status": res.get("status"),
-                    })
+                    store.event(
+                        c,
+                        project_id,
+                        "CAD_REBUILT",
+                        {
+                            "proposal_id": candidate_change_lineage["proposal_id"],
+                            "parent_candidate_id": candidate_change_lineage[
+                                "parent_candidate_id"
+                            ],
+                            "candidate_id": candidate_id,
+                            "changed_parameters": candidate_change_lineage[
+                                "changed_parameters"
+                            ],
+                            "validation_status": res.get("status"),
+                        },
+                    )
                 else:
-                    store.event(c, project_id, "MCP_CAD_BUILT", {"candidate_id": candidate_id, "family": family, "validation": res.get("status")})
+                    store.event(
+                        c,
+                        project_id,
+                        "MCP_CAD_BUILT",
+                        {
+                            "candidate_id": candidate_id,
+                            "family": family,
+                            "validation": res.get("status"),
+                        },
+                    )
         except Exception as exc:
             for relative in written:
                 store.path(project_id, relative).unlink(missing_ok=True)
@@ -2444,9 +3656,11 @@ def _candidate_validation_response(
             ).fetchone()
         if lineage_row is not None:
             try:
-                lineage = json.loads(store.read_checked(
-                    project_id, lineage_row["relative_path"], lineage_row["sha256"]
-                ))
+                lineage = json.loads(
+                    store.read_checked(
+                        project_id, lineage_row["relative_path"], lineage_row["sha256"]
+                    )
+                )
             except (ValueError, OSError, TypeError, KeyError, IndexError):
                 lineage = None
 
@@ -2467,19 +3681,33 @@ def _candidate_validation_response(
             else:
                 candidate_sha256 = stored_step_sha256
                 try:
-                    store.verify_checked(project_id, step_relative_path, candidate_sha256)
-                except (AttributeError, ValueError, OSError, TypeError, KeyError, IndexError):
+                    store.verify_checked(
+                        project_id, step_relative_path, candidate_sha256
+                    )
+                except (
+                    AttributeError,
+                    ValueError,
+                    OSError,
+                    TypeError,
+                    KeyError,
+                    IndexError,
+                ):
                     candidate_sha256 = None
     else:
         candidate_sha256 = None
 
-    source_asset_id = lineage.get("source_asset_id") if isinstance(lineage, dict) else None
+    source_asset_id = (
+        lineage.get("source_asset_id") if isinstance(lineage, dict) else None
+    )
     source_sha256 = lineage.get("source_sha256") if isinstance(lineage, dict) else None
     assessment = None
     if (
-        isinstance(source_asset_id, str) and source_asset_id
-        and isinstance(source_sha256, str) and len(source_sha256) == 64
-        and isinstance(candidate_sha256, str) and len(candidate_sha256) == 64
+        isinstance(source_asset_id, str)
+        and source_asset_id
+        and isinstance(source_sha256, str)
+        and len(source_sha256) == 64
+        and isinstance(candidate_sha256, str)
+        and len(candidate_sha256) == 64
         and (lineage.get("candidate_id") in (None, candidate_id))
     ):
         try:
@@ -2489,7 +3717,8 @@ def _candidate_validation_response(
                 source_sha256=source_sha256,
                 candidate_id=candidate_id,
                 candidate_sha256=candidate_sha256,
-                reported_surface=lineage.get("engine") == "VERIFIED_SOURCE_OPEN_SURFACE",
+                reported_surface=lineage.get("engine")
+                == "VERIFIED_SOURCE_OPEN_SURFACE",
             )
         except (ValueError, TypeError):
             assessment = None
@@ -2519,7 +3748,9 @@ def _candidate_validation_response(
     return {
         **validation,
         "result_assessment": assessment,
-        "assessment_status": "AVAILABLE" if assessment is not None else "PROVENANCE_INCOMPLETE",
+        "assessment_status": "AVAILABLE"
+        if assessment is not None
+        else "PROVENANCE_INCOMPLETE",
     }
 
 
@@ -2527,14 +3758,24 @@ def _candidate_assessment_fingerprint(validation: dict, assessment: dict) -> str
     """Hash geometry truth and validator identity, excluding user confirmation."""
     validator_identity = {
         key: validation.get(key)
-        for key in ("status", "validation_method", "validation_engine", "occt_version", "surface_representation")
+        for key in (
+            "status",
+            "validation_method",
+            "validation_engine",
+            "occt_version",
+            "surface_representation",
+        )
         if isinstance(validation.get(key), str)
     }
     payload = {
-        "assessment": {key: value for key, value in assessment.items() if key != "user_confirmed"},
+        "assessment": {
+            key: value for key, value in assessment.items() if key != "user_confirmed"
+        },
         "validator_identity": validator_identity,
     }
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
@@ -2599,8 +3840,17 @@ def _confirm_candidate_impl(
         if step_row is None or step_row["sha256"] != candidate_sha256:
             raise Conflict("CANDIDATE_HASH_MISMATCH")
         try:
-            store.verify_checked(project_id, step_row["relative_path"], candidate_sha256)
-        except (AttributeError, ValueError, OSError, TypeError, KeyError, IndexError) as exc:
+            store.verify_checked(
+                project_id, step_row["relative_path"], candidate_sha256
+            )
+        except (
+            AttributeError,
+            ValueError,
+            OSError,
+            TypeError,
+            KeyError,
+            IndexError,
+        ) as exc:
             raise Conflict("CANDIDATE_HASH_MISMATCH") from exc
         store.event(c, project_id, event_type, detail)
         revision = store.bump(c, project_id, project["revision"])
@@ -2613,7 +3863,10 @@ def _confirm_candidate_impl(
         candidate_sha256=candidate_sha256,
     )
     confirmed_assessment = confirmed.get("result_assessment")
-    if not isinstance(confirmed_assessment, dict) or confirmed_assessment.get("user_confirmed") is not True:
+    if (
+        not isinstance(confirmed_assessment, dict)
+        or confirmed_assessment.get("user_confirmed") is not True
+    ):
         raise Conflict("CANDIDATE_CONFIRMATION_NOT_PERSISTED")
     return {**confirmed, "revision": revision}
 
@@ -2636,51 +3889,90 @@ def cad_confirm(
             candidate_sha256=candidate_sha256,
         )
     except Conflict as exc:
-        return {"status": "CONFIRMATION_REFUSED", "project_id": project_id,
-                "candidate_id": candidate_id, "reason": str(exc)}
+        return {
+            "status": "CONFIRMATION_REFUSED",
+            "project_id": project_id,
+            "candidate_id": candidate_id,
+            "reason": str(exc),
+        }
     except Exception as exc:
-        return {"status": "CONFIRMATION_REFUSED", "project_id": project_id,
-                "candidate_id": candidate_id, "reason": str(exc)[:200]}
+        return {
+            "status": "CONFIRMATION_REFUSED",
+            "project_id": project_id,
+            "candidate_id": candidate_id,
+            "reason": str(exc)[:200],
+        }
 
 
 @mcp.tool()
 def cad_validate(project_id: str, candidate_id: str = "") -> dict:
     """Read a stored STEP candidate and report actual OCCT validity and solid count."""
     import tempfile
+
     store = get_store()
     with store.connect() as c:
         if candidate_id:
-            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.step'", (project_id, candidate_id)).fetchone()
+            row = c.execute(
+                "SELECT * FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.step'",
+                (project_id, candidate_id),
+            ).fetchone()
         else:
-            row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.step' ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+            row = c.execute(
+                "SELECT * FROM artifacts WHERE project_id=? AND kind='model.step' ORDER BY created_at DESC LIMIT 1",
+                (project_id,),
+            ).fetchone()
     if not row:
-        return {"status": "NOT_FOUND", "project_id": project_id, "candidate_id": candidate_id or None}
+        return {
+            "status": "NOT_FOUND",
+            "project_id": project_id,
+            "candidate_id": candidate_id or None,
+        }
     try:
-        validation = _validate_cleaning_candidate(store, project_id, row["candidate_id"])
+        validation = _validate_cleaning_candidate(
+            store, project_id, row["candidate_id"]
+        )
         candidate_sha256 = None
         try:
             candidate_sha256 = row["sha256"]
         except (KeyError, IndexError):
             pass
         validation = _candidate_validation_response(
-            store, project_id, row["candidate_id"], validation,
+            store,
+            project_id,
+            row["candidate_id"],
+            validation,
             candidate_sha256=candidate_sha256,
         )
         unknown_regions = _cad_candidate_unknown_regions(
-            store, project_id, row["candidate_id"], validation.get("unknown_regions"))
-        validation_scope = ("AP242 síťový STEP porovnaný s kandidátním STL; otevřený povrch, bez B-Rep tělesa"
-                            if validation.get("surface_representation") == "TESSELLATED_AP242"
-                            else "STEP B-Rep topologie a objem; bez tvrzení o fyzické metrologii")
-        return {**validation, **unknown_regions, "project_id": project_id, "candidate_id": row["candidate_id"],
-                "solids_count": validation.get("solid_count", validation.get("solids_count")),
-                "validation_scope": validation_scope}
+            store, project_id, row["candidate_id"], validation.get("unknown_regions")
+        )
+        validation_scope = (
+            "AP242 síťový STEP porovnaný s kandidátním STL; otevřený povrch, bez B-Rep tělesa"
+            if validation.get("surface_representation") == "TESSELLATED_AP242"
+            else "STEP B-Rep topologie a objem; bez tvrzení o fyzické metrologii"
+        )
+        return {
+            **validation,
+            **unknown_regions,
+            "project_id": project_id,
+            "candidate_id": row["candidate_id"],
+            "solids_count": validation.get(
+                "solid_count", validation.get("solids_count")
+            ),
+            "validation_scope": validation_scope,
+        }
     except Exception as exc:
-        return {"status": "VALIDATION_ERROR", "project_id": project_id,
-                "candidate_id": row["candidate_id"], "error": str(exc)}
+        return {
+            "status": "VALIDATION_ERROR",
+            "project_id": project_id,
+            "candidate_id": row["candidate_id"],
+            "error": str(exc),
+        }
 
 
-def _cad_candidate_unknown_regions(store, project_id: str, candidate_id: str,
-                                   fallback_regions=None) -> dict:
+def _cad_candidate_unknown_regions(
+    store, project_id: str, candidate_id: str, fallback_regions=None
+) -> dict:
     reason = "LINEAGE_UNAVAILABLE"
     try:
         with store.connect() as c:
@@ -2691,18 +3983,30 @@ def _cad_candidate_unknown_regions(store, project_id: str, candidate_id: str,
         if row is not None:
             raw = store.read_checked(project_id, row["relative_path"], row["sha256"])
             lineage = json.loads(raw)
-            regions = lineage.get("unknown_regions") if isinstance(lineage, dict) else None
+            regions = (
+                lineage.get("unknown_regions") if isinstance(lineage, dict) else None
+            )
             if isinstance(regions, list):
-                return {"unknown_regions": regions, "unknown_regions_status": "AVAILABLE",
-                        "unknown_regions_source": "LINEAGE"}
+                return {
+                    "unknown_regions": regions,
+                    "unknown_regions_status": "AVAILABLE",
+                    "unknown_regions_source": "LINEAGE",
+                }
             reason = "NOT_RECORDED"
     except Exception:
         reason = "LINEAGE_UNAVAILABLE"
     if isinstance(fallback_regions, list):
-        return {"unknown_regions": fallback_regions, "unknown_regions_status": "AVAILABLE",
-                "unknown_regions_source": "VALIDATION"}
-    return {"unknown_regions": None, "unknown_regions_status": "UNKNOWN",
-            "unknown_regions_source": None, "unknown_regions_reason": reason}
+        return {
+            "unknown_regions": fallback_regions,
+            "unknown_regions_status": "AVAILABLE",
+            "unknown_regions_source": "VALIDATION",
+        }
+    return {
+        "unknown_regions": None,
+        "unknown_regions_status": "UNKNOWN",
+        "unknown_regions_source": None,
+        "unknown_regions_reason": reason,
+    }
 
 
 @mcp.tool()
@@ -2715,45 +4019,107 @@ def question_get_pending(project_id: str, asset_id: str = "") -> dict:
         except KeyError:
             return {"status": "NOT_FOUND", "project_id": project_id}
         asset = (
-            c.execute("SELECT id FROM assets WHERE project_id=? AND id=?", (project_id, asset_id)).fetchone()
-            if asset_id else
-            c.execute("SELECT id FROM assets WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+            c.execute(
+                "SELECT id FROM assets WHERE project_id=? AND id=?",
+                (project_id, asset_id),
+            ).fetchone()
+            if asset_id
+            else c.execute(
+                "SELECT id FROM assets WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
+                (project_id,),
+            ).fetchone()
         )
         if not asset:
             status = "NOT_FOUND" if asset_id else "NO_SCAN"
-            return {"status": status, "project_id": project_id, "asset_id": asset_id or None,
-                    "pending_questions": []}
-        calibrated = c.execute("SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?", (project_id, asset["id"])).fetchone()
-        existing_rows = c.execute("SELECT options FROM questions WHERE project_id=? AND status='PENDING' ORDER BY created_at", (project_id,)).fetchall()
+            return {
+                "status": status,
+                "project_id": project_id,
+                "asset_id": asset_id or None,
+                "pending_questions": [],
+            }
+        calibrated = c.execute(
+            "SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?",
+            (project_id, asset["id"]),
+        ).fetchone()
+        existing_rows = c.execute(
+            "SELECT options FROM questions WHERE project_id=? AND status='PENDING' ORDER BY created_at",
+            (project_id,),
+        ).fetchall()
         has_existing_for_asset = any(
-            (json.loads(row["options"]) if row["options"] else {}).get("asset_id") == asset["id"]
+            (json.loads(row["options"]) if row["options"] else {}).get("asset_id")
+            == asset["id"]
             for row in existing_rows
         )
     if not calibrated and not has_existing_for_asset:
         qid = ident("question")
         prompt = "Kolik milimetrů odpovídá jedné jednotce skenu a podle jaké fyzické reference?"
-        options = {"field": "scale_mm_per_source_unit", "asset_id": asset["id"],
-                   "answer_format": {"scale_mm_per_source_unit": "number", "reference_id": "string"}}
+        options = {
+            "field": "scale_mm_per_source_unit",
+            "asset_id": asset["id"],
+            "answer_format": {
+                "scale_mm_per_source_unit": "number",
+                "reference_id": "string",
+            },
+        }
         with store.transaction() as c:
             project = store.project(c, project_id)
-            still_uncalibrated = c.execute("SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?", (project_id, asset["id"])).fetchone() is None
-            prior_rows = c.execute("SELECT options FROM questions WHERE project_id=? AND status='PENDING'", (project_id,)).fetchall()
+            still_uncalibrated = (
+                c.execute(
+                    "SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?",
+                    (project_id, asset["id"]),
+                ).fetchone()
+                is None
+            )
+            prior_rows = c.execute(
+                "SELECT options FROM questions WHERE project_id=? AND status='PENDING'",
+                (project_id,),
+            ).fetchall()
             prior_for_asset = any(
-                (json.loads(row["options"]) if row["options"] else {}).get("asset_id") == asset["id"]
+                (json.loads(row["options"]) if row["options"] else {}).get("asset_id")
+                == asset["id"]
                 for row in prior_rows
             )
             if still_uncalibrated and not prior_for_asset:
-                c.execute("INSERT INTO questions(id,project_id,workflow_id,prompt,status,options,created_at) VALUES(?,?,NULL,?,'PENDING',?,?)",
-                          (qid, project_id, prompt, json.dumps(options, sort_keys=True), utc()))
-                store.event(c, project_id, "CLARIFICATION_REQUESTED", {"question_id": qid, "asset_id": asset["id"]})
+                c.execute(
+                    "INSERT INTO questions(id,project_id,workflow_id,prompt,status,options,created_at) VALUES(?,?,NULL,?,'PENDING',?,?)",
+                    (
+                        qid,
+                        project_id,
+                        prompt,
+                        json.dumps(options, sort_keys=True),
+                        utc(),
+                    ),
+                )
+                store.event(
+                    c,
+                    project_id,
+                    "CLARIFICATION_REQUESTED",
+                    {"question_id": qid, "asset_id": asset["id"]},
+                )
     with store.connect() as c:
-        rows = c.execute("SELECT * FROM questions WHERE project_id=? AND status='PENDING' ORDER BY created_at", (project_id,)).fetchall()
+        rows = c.execute(
+            "SELECT * FROM questions WHERE project_id=? AND status='PENDING' ORDER BY created_at",
+            (project_id,),
+        ).fetchall()
     if asset_id:
-        rows = [row for row in rows if (json.loads(row["options"]) if row["options"] else {}).get("asset_id") == asset_id]
-    return {"status": "OK", "project_id": project_id,
-            "pending_questions": [{"id": r["id"], "prompt": r["prompt"],
-                                   "options": json.loads(r["options"]) if r["options"] else None}
-                                  for r in rows]}
+        rows = [
+            row
+            for row in rows
+            if (json.loads(row["options"]) if row["options"] else {}).get("asset_id")
+            == asset_id
+        ]
+    return {
+        "status": "OK",
+        "project_id": project_id,
+        "pending_questions": [
+            {
+                "id": r["id"],
+                "prompt": r["prompt"],
+                "options": json.loads(r["options"]) if r["options"] else None,
+            }
+            for r in rows
+        ],
+    }
 
 
 @mcp.tool()
@@ -2769,9 +4135,17 @@ def question_resolve(project_id: str, question_id: str, answer: str) -> dict:
             project = store.project(c, project_id)
             question = store.row(c, "questions", question_id, project_id)
         except KeyError:
-            return {"status": "NOT_FOUND", "project_id": project_id, "question_id": question_id}
+            return {
+                "status": "NOT_FOUND",
+                "project_id": project_id,
+                "question_id": question_id,
+            }
         if question["status"] != "PENDING":
-            return {"status": "NOT_PENDING", "project_id": project_id, "question_id": question_id}
+            return {
+                "status": "NOT_PENDING",
+                "project_id": project_id,
+                "question_id": question_id,
+            }
         options = json.loads(question["options"]) if question["options"] else {}
         workflow_id = question["workflow_id"]
         surface_answer = None
@@ -2780,63 +4154,123 @@ def question_resolve(project_id: str, question_id: str, answer: str) -> dict:
         workflow_payload = None
         if options.get("field") == "surface_topology":
             if not workflow_id:
-                return {"status": "QUESTION_WORKFLOW_REQUIRED", "project_id": project_id,
-                        "question_id": question_id}
-            from scan2cad_recovery.question_contracts import validate_surface_question_answer
+                return {
+                    "status": "QUESTION_WORKFLOW_REQUIRED",
+                    "project_id": project_id,
+                    "question_id": question_id,
+                }
+            from scan2cad_recovery.question_contracts import (
+                validate_surface_question_answer,
+            )
+
             try:
                 surface_answer = validate_surface_question_answer(payload)
             except ValueError:
-                return {"status": "INVALID_ANSWER", "required": {
-                    "intent": ["ADD_SCAN", "KNOWN_DIMENSION", "INTENTIONAL_OPEN_BOUNDARY"],
-                    "KNOWN_DIMENSION": {"feature": ["THICKNESS", "HOLE_DIAMETER"], "value_mm": "finite positive number"},
-                    "ADD_SCAN": {"asset_id": "calibrated confirmed merge containing the original scan"},
-                    "INTENTIONAL_OPEN_BOUNDARY": {"details": "non-empty description"},
-                }}
-            workflow = c.execute("SELECT * FROM workflows WHERE id=? AND project_id=?",
-                                 (workflow_id, project_id)).fetchone()
+                return {
+                    "status": "INVALID_ANSWER",
+                    "required": {
+                        "intent": [
+                            "ADD_SCAN",
+                            "KNOWN_DIMENSION",
+                            "INTENTIONAL_OPEN_BOUNDARY",
+                        ],
+                        "KNOWN_DIMENSION": {
+                            "feature": ["THICKNESS", "HOLE_DIAMETER"],
+                            "value_mm": "finite positive number",
+                        },
+                        "ADD_SCAN": {
+                            "asset_id": "calibrated confirmed merge containing the original scan"
+                        },
+                        "INTENTIONAL_OPEN_BOUNDARY": {
+                            "details": "non-empty description"
+                        },
+                    },
+                }
+            workflow = c.execute(
+                "SELECT * FROM workflows WHERE id=? AND project_id=?",
+                (workflow_id, project_id),
+            ).fetchone()
             if not workflow or workflow["status"] != "WAITING_FOR_INPUT":
-                return {"status": "WORKFLOW_NOT_WAITING", "project_id": project_id,
-                        "workflow_id": workflow_id}
+                return {
+                    "status": "WORKFLOW_NOT_WAITING",
+                    "project_id": project_id,
+                    "workflow_id": workflow_id,
+                }
             try:
                 workflow_payload = json.loads(workflow["payload"])
                 source_asset = store.row(c, "assets", options["asset_id"], project_id)
             except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-                return {"status": "WORKFLOW_BINDING_INVALID", "project_id": project_id,
-                        "workflow_id": workflow_id}
+                return {
+                    "status": "WORKFLOW_BINDING_INVALID",
+                    "project_id": project_id,
+                    "workflow_id": workflow_id,
+                }
             source_state = workflow_payload.get("scan_to_cad")
-            if (source_asset["sha256"] != options.get("asset_sha256")
-                    or not isinstance(source_state, dict)
-                    or source_state.get("asset_id") != options["asset_id"]
-                    or source_state.get("asset_sha256") != options.get("asset_sha256")):
-                return {"status": "SOURCE_CHANGED", "project_id": project_id,
-                        "workflow_id": workflow_id, "asset_id": options["asset_id"]}
+            if (
+                source_asset["sha256"] != options.get("asset_sha256")
+                or not isinstance(source_state, dict)
+                or source_state.get("asset_id") != options["asset_id"]
+                or source_state.get("asset_sha256") != options.get("asset_sha256")
+            ):
+                return {
+                    "status": "SOURCE_CHANGED",
+                    "project_id": project_id,
+                    "workflow_id": workflow_id,
+                    "asset_id": options["asset_id"],
+                }
             if surface_answer["intent"] == "ADD_SCAN":
                 try:
-                    scan_asset = store.row(c, "assets", surface_answer["asset_id"], project_id)
+                    scan_asset = store.row(
+                        c, "assets", surface_answer["asset_id"], project_id
+                    )
                 except KeyError:
-                    return {"status": "INVALID_ANSWER", "required": {
-                        "asset_id": "calibrated confirmed merge containing the original scan"}}
-                if not c.execute("SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?",
-                                 (project_id, scan_asset["id"])).fetchone():
-                    return {"status": "INVALID_ANSWER", "required": {
-                        "asset_id": "calibrated confirmed merge containing the original scan"}}
+                    return {
+                        "status": "INVALID_ANSWER",
+                        "required": {
+                            "asset_id": "calibrated confirmed merge containing the original scan"
+                        },
+                    }
+                if not c.execute(
+                    "SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?",
+                    (project_id, scan_asset["id"]),
+                ).fetchone():
+                    return {
+                        "status": "INVALID_ANSWER",
+                        "required": {
+                            "asset_id": "calibrated confirmed merge containing the original scan"
+                        },
+                    }
                 try:
                     prior_registration = _multiscan_asset_provenance(
-                        store, project_id, source_asset,
+                        store,
+                        project_id,
+                        source_asset,
                     )
                     resumed_registration = _multiscan_asset_provenance(
-                        store, project_id, dict(scan_asset),
+                        store,
+                        project_id,
+                        dict(scan_asset),
                     )
                 except Corrupt as exc:
-                    return {"status": "REGISTRATION_INVALID", "reason": str(exc),
-                            "workflow_id": workflow_id, "asset_id": scan_asset["id"]}
+                    return {
+                        "status": "REGISTRATION_INVALID",
+                        "reason": str(exc),
+                        "workflow_id": workflow_id,
+                        "asset_id": scan_asset["id"],
+                    }
                 prior_source_ids = set(
-                    prior_registration["source_asset_ids"] if prior_registration else [source_asset["id"]]
+                    prior_registration["source_asset_ids"]
+                    if prior_registration
+                    else [source_asset["id"]]
                 )
                 registered_source_ids = set(
-                    resumed_registration["source_asset_ids"] if resumed_registration else []
+                    resumed_registration["source_asset_ids"]
+                    if resumed_registration
+                    else []
                 )
-                if not resumed_registration or not prior_source_ids.issubset(registered_source_ids):
+                if not resumed_registration or not prior_source_ids.issubset(
+                    registered_source_ids
+                ):
                     return {
                         "status": "REGISTRATION_REQUIRED",
                         "project_id": project_id,
@@ -2846,27 +4280,54 @@ def question_resolve(project_id: str, question_id: str, answer: str) -> dict:
                         "asset_id": scan_asset["id"],
                         "required": "confirmed calibrated merge containing every source already in this workflow",
                     }
-                resume_scan_asset = {"asset_id": scan_asset["id"], "asset_sha256": scan_asset["sha256"]}
+                resume_scan_asset = {
+                    "asset_id": scan_asset["id"],
+                    "asset_sha256": scan_asset["sha256"],
+                }
             else:
-                resume_scan_asset = {"asset_id": source_asset["id"], "asset_sha256": source_asset["sha256"]}
+                resume_scan_asset = {
+                    "asset_id": source_asset["id"],
+                    "asset_sha256": source_asset["sha256"],
+                }
         if options.get("field") == "scale_mm_per_source_unit":
             if not isinstance(payload, dict):
-                return {"status": "INVALID_ANSWER", "required": options["answer_format"]}
+                return {
+                    "status": "INVALID_ANSWER",
+                    "required": options["answer_format"],
+                }
             try:
                 scale = float(payload["scale_mm_per_source_unit"])
                 reference = str(payload["reference_id"]).strip()
             except (KeyError, TypeError, ValueError):
-                return {"status": "INVALID_ANSWER", "required": options["answer_format"]}
+                return {
+                    "status": "INVALID_ANSWER",
+                    "required": options["answer_format"],
+                }
             if not math.isfinite(scale) or scale <= 0 or not reference:
-                return {"status": "INVALID_ANSWER", "required": options["answer_format"]}
+                return {
+                    "status": "INVALID_ANSWER",
+                    "required": options["answer_format"],
+                }
             aid = options["asset_id"]
             store.row(c, "assets", aid, project_id)
-            if c.execute("SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?", (project_id, aid)).fetchone():
+            if c.execute(
+                "SELECT 1 FROM calibrations WHERE project_id=? AND asset_id=?",
+                (project_id, aid),
+            ).fetchone():
                 return {"status": "ALREADY_CALIBRATED", "question_id": question_id}
-            evidence = json.dumps({"method": "USER_CONFIRMED_REFERENCE", "reference_id": reference,
-                                   "scale_mm_per_source_unit": scale, "uncertainty": "UNKNOWN"}, sort_keys=True)
-            c.execute("INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
-                      (aid, project_id, scale, reference, utc(), evidence))
+            evidence = json.dumps(
+                {
+                    "method": "USER_CONFIRMED_REFERENCE",
+                    "reference_id": reference,
+                    "scale_mm_per_source_unit": scale,
+                    "uncertainty": "UNKNOWN",
+                },
+                sort_keys=True,
+            )
+            c.execute(
+                "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
+                (aid, project_id, scale, reference, utc(), evidence),
+            )
             revision = store.bump(c, project_id, project["revision"])
         else:
             if surface_answer is not None:
@@ -2878,46 +4339,94 @@ def question_resolve(project_id: str, question_id: str, answer: str) -> dict:
                 workflow_payload["resume_scan_asset"] = resume_scan_asset
                 workflow_payload["next_action"] = "RESUME_SCAN_TO_CAD"
                 revision = store.bump(c, project["id"], project["revision"])
-                c.execute("UPDATE workflows SET status='RUNNING',current_step='RESUME_SCAN_TO_CAD',payload=?,updated_at=? "
-                          "WHERE id=? AND project_id=? AND status='WAITING_FOR_INPUT'",
-                          (json.dumps(workflow_payload, sort_keys=True, allow_nan=False), utc(), workflow_id, project_id))
+                c.execute(
+                    "UPDATE workflows SET status='RUNNING',current_step='RESUME_SCAN_TO_CAD',payload=?,updated_at=? "
+                    "WHERE id=? AND project_id=? AND status='WAITING_FOR_INPUT'",
+                    (
+                        json.dumps(workflow_payload, sort_keys=True, allow_nan=False),
+                        utc(),
+                        workflow_id,
+                        project_id,
+                    ),
+                )
             else:
                 revision = project["revision"]
-        stored_answer = json.dumps(surface_answer, sort_keys=True, allow_nan=False) if surface_answer is not None else answer
-        c.execute("UPDATE questions SET status='RESOLVED',answer=?,resolved_at=? WHERE id=? AND status='PENDING'",
-                  (stored_answer, utc(), question_id))
-        event_answer = surface_answer if surface_answer is not None else payload or answer
-        store.event(c, project_id, "QUESTION_RESOLVED", {
-            "question_id": question_id, "answer": event_answer,
-            "answer_provenance": "USER_ASSERTED_NOT_VERIFIED" if surface_answer is not None else None,
-            "workflow_id": workflow_id,
-        })
+        stored_answer = (
+            json.dumps(surface_answer, sort_keys=True, allow_nan=False)
+            if surface_answer is not None
+            else answer
+        )
+        c.execute(
+            "UPDATE questions SET status='RESOLVED',answer=?,resolved_at=? WHERE id=? AND status='PENDING'",
+            (stored_answer, utc(), question_id),
+        )
+        event_answer = (
+            surface_answer if surface_answer is not None else payload or answer
+        )
+        store.event(
+            c,
+            project_id,
+            "QUESTION_RESOLVED",
+            {
+                "question_id": question_id,
+                "answer": event_answer,
+                "answer_provenance": "USER_ASSERTED_NOT_VERIFIED"
+                if surface_answer is not None
+                else None,
+                "workflow_id": workflow_id,
+            },
+        )
         if workflow_id and surface_answer is None:
-            c.execute("UPDATE workflows SET status='RUNNING',updated_at=? WHERE id=? AND status='WAITING_FOR_INPUT'",
-                      (utc(), workflow_id))
-    return {"status": "RESOLVED", "project_id": project_id, "question_id": question_id,
-            "answer": surface_answer if surface_answer is not None else payload or answer,
-            "workflow_id": workflow_id, "next_action": "RESUME_SCAN_TO_CAD" if surface_answer is not None else None,
-            "revision": revision}
+            c.execute(
+                "UPDATE workflows SET status='RUNNING',updated_at=? WHERE id=? AND status='WAITING_FOR_INPUT'",
+                (utc(), workflow_id),
+            )
+    return {
+        "status": "RESOLVED",
+        "project_id": project_id,
+        "question_id": question_id,
+        "answer": surface_answer if surface_answer is not None else payload or answer,
+        "workflow_id": workflow_id,
+        "next_action": "RESUME_SCAN_TO_CAD" if surface_answer is not None else None,
+        "revision": revision,
+    }
 
 
 @mcp.tool()
-def workflow_create(project_id: str, workflow_type: str = "REVERSE_ENGINEERING",
-                    parameters: dict | None = None) -> dict:
+def workflow_create(
+    project_id: str,
+    workflow_type: str = "REVERSE_ENGINEERING",
+    parameters: dict | None = None,
+) -> dict:
     """Create a project-bound workflow and persist the orchestrator's next action."""
     try:
-        request = WorkflowCreateRequest.model_validate({
-            "workflow_type": workflow_type,
-            "parameters": {} if parameters is None else parameters,
-        })
+        request = WorkflowCreateRequest.model_validate(
+            {
+                "workflow_type": workflow_type,
+                "parameters": {} if parameters is None else parameters,
+            }
+        )
         json.dumps(request.parameters, sort_keys=True, allow_nan=False)
     except ValidationError as exc:
-        errors = [{"field": ".".join(str(part) for part in item["loc"]), "code": item["type"]}
-                  for item in exc.errors()]
-        return {"status": "INVALID_REQUEST", "errors": errors,
-                "allowed_workflow_types": ["REVERSE_ENGINEERING", "DESIGN_AROUND", "BATCH_REBUILD", "ADAPTIVE_RECONSTRUCTION"]}
+        errors = [
+            {"field": ".".join(str(part) for part in item["loc"]), "code": item["type"]}
+            for item in exc.errors()
+        ]
+        return {
+            "status": "INVALID_REQUEST",
+            "errors": errors,
+            "allowed_workflow_types": [
+                "REVERSE_ENGINEERING",
+                "DESIGN_AROUND",
+                "BATCH_REBUILD",
+                "ADAPTIVE_RECONSTRUCTION",
+            ],
+        }
     except (TypeError, ValueError):
-        return {"status": "INVALID_REQUEST", "message": "Parameters must contain finite JSON values."}
+        return {
+            "status": "INVALID_REQUEST",
+            "message": "Parameters must contain finite JSON values.",
+        }
 
     store = get_store()
     is_adaptive = (
@@ -2926,8 +4435,14 @@ def workflow_create(project_id: str, workflow_type: str = "REVERSE_ENGINEERING",
         or request.parameters.get("mode") == "ADAPTIVE_RECONSTRUCTION"
     )
     if is_adaptive:
-        from scan2cad_recovery.adaptive.workflow_service import record_mcp_access, start_adaptive_workflow
-        record_mcp_access(store, "workflow_create", project_id, scope="adaptive_workflow_start")
+        from scan2cad_recovery.adaptive.workflow_service import (
+            record_mcp_access,
+            start_adaptive_workflow,
+        )
+
+        record_mcp_access(
+            store, "workflow_create", project_id, scope="adaptive_workflow_start"
+        )
         try:
             res = start_adaptive_workflow(
                 store,
@@ -2955,37 +4470,75 @@ def workflow_create(project_id: str, workflow_type: str = "REVERSE_ENGINEERING",
             store.project(connection, project_id)
         except KeyError:
             return {"status": "NOT_FOUND", "project_id": project_id}
-        calibrated = connection.execute(
-            "SELECT 1 FROM calibrations WHERE project_id=? LIMIT 1", (project_id,)
-        ).fetchone() is not None
-        hypotheses = [dict(row) for row in connection.execute(
-            "SELECT id FROM proposals WHERE project_id=?", (project_id,)
-        ).fetchall()]
-        candidates = [dict(row) for row in connection.execute(
-            "SELECT id, candidate_id, kind FROM artifacts WHERE project_id=?", (project_id,)
-        ).fetchall()]
-        action = choose_next_action(WorkflowContext(
-            project_id=project_id, scale_verified=calibrated,
-            hypotheses=hypotheses, cad_candidates=candidates,
-        ))
+        calibrated = (
+            connection.execute(
+                "SELECT 1 FROM calibrations WHERE project_id=? LIMIT 1", (project_id,)
+            ).fetchone()
+            is not None
+        )
+        hypotheses = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT id FROM proposals WHERE project_id=?", (project_id,)
+            ).fetchall()
+        ]
+        candidates = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT id, candidate_id, kind FROM artifacts WHERE project_id=?",
+                (project_id,),
+            ).fetchall()
+        ]
+        action = choose_next_action(
+            WorkflowContext(
+                project_id=project_id,
+                scale_verified=calibrated,
+                hypotheses=hypotheses,
+                cad_candidates=candidates,
+            )
+        )
         workflow_status = "RUNNING" if action != "ASK_USER" else "WAITING_FOR_INPUT"
         workflow_id = ident("wf")
         now = utc()
-        stored_payload = json.dumps({"parameters": request.parameters, "next_action": action},
-                                    sort_keys=True, allow_nan=False)
+        stored_payload = json.dumps(
+            {"parameters": request.parameters, "next_action": action},
+            sort_keys=True,
+            allow_nan=False,
+        )
         connection.execute(
             "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
             "VALUES(?,?,?,?,?,?,?,?)",
-            (workflow_id, project_id, request.workflow_type, workflow_status, action,
-             stored_payload, now, now),
+            (
+                workflow_id,
+                project_id,
+                request.workflow_type,
+                workflow_status,
+                action,
+                stored_payload,
+                now,
+                now,
+            ),
         )
-        store.event(connection, project_id, "WORKFLOW_CREATED", {
-            "workflow_id": workflow_id, "type": request.workflow_type,
-            "initial_step": action, "status": workflow_status,
-        })
-    return {"status": "CREATED", "workflow_id": workflow_id, "project_id": project_id,
-            "type": request.workflow_type, "workflow_status": workflow_status,
-            "current_step": action, "next_action": action}
+        store.event(
+            connection,
+            project_id,
+            "WORKFLOW_CREATED",
+            {
+                "workflow_id": workflow_id,
+                "type": request.workflow_type,
+                "initial_step": action,
+                "status": workflow_status,
+            },
+        )
+    return {
+        "status": "CREATED",
+        "workflow_id": workflow_id,
+        "project_id": project_id,
+        "type": request.workflow_type,
+        "workflow_status": workflow_status,
+        "current_step": action,
+        "next_action": action,
+    }
 
 
 @mcp.tool()
@@ -2997,22 +4550,32 @@ def workflow_get_status(project_id: str) -> dict:
             store.project(c, project_id)
         except KeyError:
             return {"status": "NOT_FOUND", "project_id": project_id}
-        rows = c.execute("SELECT * FROM workflows WHERE project_id=? ORDER BY created_at DESC", (project_id,)).fetchall()
+        rows = c.execute(
+            "SELECT * FROM workflows WHERE project_id=? ORDER BY created_at DESC",
+            (project_id,),
+        ).fetchall()
     if not rows:
         return {"status": "NO_WORKFLOW", "project_id": project_id, "workflows": []}
+
     def bound_preview(value, parent_key=""):
         """Bound coordinate-heavy preview arrays while preserving review metadata."""
         if isinstance(value, dict):
             result = {}
             for key, item in value.items():
                 result[key] = bound_preview(item, key)
-                if (key == "display_points" or key.endswith("_preview")) and isinstance(item, list):
+                if (key == "display_points" or key.endswith("_preview")) and isinstance(
+                    item, list
+                ):
                     points = item
                     is_xyz = len(points) > 64 and all(
-                        isinstance(point, (list, tuple)) and len(point) == 3
-                        and all(isinstance(coord, (int, float)) and not isinstance(coord, bool)
-                                for coord in point)
-                        for point in points[:min(len(points), 32)]
+                        isinstance(point, (list, tuple))
+                        and len(point) == 3
+                        and all(
+                            isinstance(coord, (int, float))
+                            and not isinstance(coord, bool)
+                            for coord in point
+                        )
+                        for point in points[: min(len(points), 32)]
                     )
                     if is_xyz:
                         indices = np.linspace(0, len(points) - 1, 64, dtype=np.int64)
@@ -3024,11 +4587,22 @@ def workflow_get_status(project_id: str) -> dict:
             return [bound_preview(item, parent_key) for item in value]
         return value
 
-    return {"status": "OK", "project_id": project_id,
-            "workflows": [{"id": r["id"], "type": r["type"], "status": r["status"],
-                           "current_step": r["current_step"], "payload": bound_preview(json.loads(r["payload"])),
-                           "created_at": r["created_at"], "updated_at": r["updated_at"]}
-                          for r in rows]}
+    return {
+        "status": "OK",
+        "project_id": project_id,
+        "workflows": [
+            {
+                "id": r["id"],
+                "type": r["type"],
+                "status": r["status"],
+                "current_step": r["current_step"],
+                "payload": bound_preview(json.loads(r["payload"])),
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ],
+    }
 
 
 @mcp.tool()
@@ -3046,10 +4620,17 @@ def workflow_resume(project_id: str) -> dict:
 @mcp.tool()
 def workflow_cancel(project_id: str) -> dict:
     """Cancel persisted non-terminal workflows for the project."""
-    return _set_workflow_status(project_id, ("RUNNING", "PAUSED", "WAITING_FOR_INPUT"), "CANCELLED", "WORKFLOW_CANCELLED")
+    return _set_workflow_status(
+        project_id,
+        ("RUNNING", "PAUSED", "WAITING_FOR_INPUT"),
+        "CANCELLED",
+        "WORKFLOW_CANCELLED",
+    )
 
 
-def _set_workflow_status(project_id: str, expected: str | tuple[str, ...], target: str, event: str) -> dict:
+def _set_workflow_status(
+    project_id: str, expected: str | tuple[str, ...], target: str, event: str
+) -> dict:
     store = get_store()
     expected_states = (expected,) if isinstance(expected, str) else expected
     with store.transaction() as c:
@@ -3058,12 +4639,21 @@ def _set_workflow_status(project_id: str, expected: str | tuple[str, ...], targe
         except KeyError:
             return {"status": "NOT_FOUND", "project_id": project_id}
         placeholders = ",".join("?" for _ in expected_states)
-        rows = c.execute(f"SELECT id FROM workflows WHERE project_id=? AND status IN ({placeholders})", (project_id, *expected_states)).fetchall()
+        rows = c.execute(
+            f"SELECT id FROM workflows WHERE project_id=? AND status IN ({placeholders})",
+            (project_id, *expected_states),
+        ).fetchall()
         if not rows:
-            return {"status": "NO_MATCHING_WORKFLOW", "project_id": project_id, "expected_status": list(expected_states)}
+            return {
+                "status": "NO_MATCHING_WORKFLOW",
+                "project_id": project_id,
+                "expected_status": list(expected_states),
+            }
         ids = [r["id"] for r in rows]
-        c.execute(f"UPDATE workflows SET status=?,updated_at=? WHERE project_id=? AND status IN ({placeholders})",
-                  (target, utc(), project_id, *expected_states))
+        c.execute(
+            f"UPDATE workflows SET status=?,updated_at=? WHERE project_id=? AND status IN ({placeholders})",
+            (target, utc(), project_id, *expected_states),
+        )
         store.event(c, project_id, event, {"workflow_ids": ids})
     return {"status": target, "project_id": project_id, "workflow_ids": ids}
 
@@ -3073,14 +4663,28 @@ def cad_compile_ir(project_id: str, cad_ir: dict) -> dict:
     """Compile arbitrary CAD IR, persist its STEP/STL candidate, and return verified local artifact paths."""
     from scan2cad_recovery.cad_compiler import CadCompiler, CompilerError
     import tempfile
+
     try:
         compiler = CadCompiler(cad_ir)
         with tempfile.TemporaryDirectory(prefix="scan2cad-mcp-ir-") as tmp:
             report = compiler.export_all(Path(tmp) / "out")
-            names = ("model.step", "model.stl", "model.cad.json", "model.py", "validation.json")
-            blobs = {name: (Path(tmp) / "out" / name).read_bytes()
-                     for name in names if (Path(tmp) / "out" / name).is_file()}
-        if "model.step" not in blobs or "model.cad.json" not in blobs or "validation.json" not in blobs:
+            names = (
+                "model.step",
+                "model.stl",
+                "model.cad.json",
+                "model.py",
+                "validation.json",
+            )
+            blobs = {
+                name: (Path(tmp) / "out" / name).read_bytes()
+                for name in names
+                if (Path(tmp) / "out" / name).is_file()
+            }
+        if (
+            "model.step" not in blobs
+            or "model.cad.json" not in blobs
+            or "validation.json" not in blobs
+        ):
             return {"status": "COMPILE_INCOMPLETE", "project_id": project_id}
         store = get_store()
         candidate_id = ident("cad")
@@ -3093,13 +4697,33 @@ def cad_compile_ir(project_id: str, cad_ir: dict) -> dict:
                 digest = store.publish(project_id, relative, raw)
                 written.append(relative)
                 artifact_id = ident("artifact")
-                c.execute("INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
-                          (artifact_id, project_id, candidate_id, name, relative, digest, utc()))
-                artifacts[name] = {"id": artifact_id, "sha256": digest,
-                                   "path": str(store.path(project_id, relative))}
+                c.execute(
+                    "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+                    (
+                        artifact_id,
+                        project_id,
+                        candidate_id,
+                        name,
+                        relative,
+                        digest,
+                        utc(),
+                    ),
+                )
+                artifacts[name] = {
+                    "id": artifact_id,
+                    "sha256": digest,
+                    "path": str(store.path(project_id, relative)),
+                }
             revision = store.bump(c, project_id, project["revision"])
-            store.event(c, project_id, "MCP_CAD_IR_COMPILED", {"candidate_id": candidate_id,
-                                                                  "validation_status": report.get("status")})
+            store.event(
+                c,
+                project_id,
+                "MCP_CAD_IR_COMPILED",
+                {
+                    "candidate_id": candidate_id,
+                    "validation_status": report.get("status"),
+                },
+            )
         return {
             "status": "COMPILED",
             "project_id": project_id,
@@ -3133,9 +4757,16 @@ def cad_compile_script(project_id: str, script_code: str) -> dict:
 
 
 @mcp.tool()
-def constraint_solve(parameters: dict, constraints: list[dict], cad_ir: dict | None = None) -> dict:
+def constraint_solve(
+    parameters: dict, constraints: list[dict], cad_ir: dict | None = None
+) -> dict:
     """Solve HARD, SOFT, RELATIONAL, and TOPOLOGICAL constraints (§21)."""
-    from scan2cad_recovery.constraint_engine import ConstraintSolver, Constraint, ConstraintConflictError
+    from scan2cad_recovery.constraint_engine import (
+        ConstraintSolver,
+        Constraint,
+        ConstraintConflictError,
+    )
+
     try:
         c_objs = [Constraint.from_dict(c) for c in constraints]
         solver = ConstraintSolver(parameters, c_objs, cad_ir=cad_ir)
@@ -3146,17 +4777,26 @@ def constraint_solve(parameters: dict, constraints: list[dict], cad_ir: dict | N
 
 
 @mcp.tool()
-def reconstruct_arbitrary_object(input_path: str, output_dir: str, scale_mm: float | None = None) -> dict:
+def reconstruct_arbitrary_object(
+    input_path: str, output_dir: str, scale_mm: float | None = None
+) -> dict:
     """Reconstruct a scan when its scale is known; otherwise ask for units or a physical reference first."""
     if scale_mm is None:
-        return {"status": "NEEDS_SCALE", "question": "Jaké je ověřené měřítko v mm na jednotku vstupního scanu?"}
+        return {
+            "status": "NEEDS_SCALE",
+            "question": "Jaké je ověřené měřítko v mm na jednotku vstupního scanu?",
+        }
     if not math.isfinite(scale_mm) or scale_mm <= 0:
         return {"status": "INVALID_SCALE"}
     source = _approved_local_path(input_path)
     destination = _approved_local_path(output_dir, must_exist=False)
     if source is None or destination is None:
         return {"status": "REFUSED", "error": "UNAPPROVED_LOCAL_PATH"}
-    from scan2cad_recovery.general_reconstruction import reconstruct_arbitrary_scan, GeneralReconstructionError
+    from scan2cad_recovery.general_reconstruction import (
+        reconstruct_arbitrary_scan,
+        GeneralReconstructionError,
+    )
+
     try:
         res = _with_gpu_admission(
             reconstruct_arbitrary_scan, source, destination, scale_mm=scale_mm
@@ -3167,10 +4807,18 @@ def reconstruct_arbitrary_object(input_path: str, output_dir: str, scale_mm: flo
 
 
 @mcp.tool()
-def smart_gpu_reconstruct_scan(input_path: str, output_dir: str, scale_mm: float | None = None, enable_design_intent: bool = True) -> dict:
+def smart_gpu_reconstruct_scan(
+    input_path: str,
+    output_dir: str,
+    scale_mm: float | None = None,
+    enable_design_intent: bool = True,
+) -> dict:
     """Run smart scan reconstruction only with a user-confirmed scale in mm per source unit."""
     if scale_mm is None:
-        return {"status": "NEEDS_SCALE", "question": "Jaké je ověřené měřítko v mm na jednotku vstupního scanu?"}
+        return {
+            "status": "NEEDS_SCALE",
+            "question": "Jaké je ověřené měřítko v mm na jednotku vstupního scanu?",
+        }
     if not math.isfinite(scale_mm) or scale_mm <= 0:
         return {"status": "INVALID_SCALE"}
     source = _approved_local_path(input_path)
@@ -3180,7 +4828,9 @@ def smart_gpu_reconstruct_scan(input_path: str, output_dir: str, scale_mm: float
     try:
         res = _with_gpu_admission(
             lambda: _new_smart_gpu_engine().process_and_reconstruct(
-                source, destination, scale_mm=scale_mm,
+                source,
+                destination,
+                scale_mm=scale_mm,
                 enable_design_intent=enable_design_intent,
             )
         )
@@ -3204,7 +4854,10 @@ def _persist_surface_topology_question(
     with store.transaction() as c:
         project = store.project(c, project_id)
         if int(project["revision"]) != expected_revision:
-            return {"status": "STALE_REVISION", "current_revision": int(project["revision"])}
+            return {
+                "status": "STALE_REVISION",
+                "current_revision": int(project["revision"]),
+            }
         try:
             asset = store.row(c, "assets", asset_id, project_id)
         except KeyError:
@@ -3219,72 +4872,123 @@ def _persist_surface_topology_question(
             existing_options = json.loads(row["options"]) if row["options"] else {}
             existing_payload = json.loads(row["payload"])
             existing_source = existing_payload.get("scan_to_cad")
-            if (row["status"] == "WAITING_FOR_INPUT"
-                    and existing_options.get("field") == "surface_topology"
-                    and existing_options.get("asset_id") == asset_id
-                    and existing_options.get("asset_sha256") == asset["sha256"]
-                    and isinstance(existing_source, dict)
-                    and existing_source.get("asset_id") == asset_id
-                    and existing_source.get("asset_sha256") == asset["sha256"]):
-                return {"workflow_id": row["workflow_id"], "question_id": row["id"],
-                        "pending_question": {"id": row["id"], "prompt": row["prompt"],
-                                             "options": existing_options}}
+            if (
+                row["status"] == "WAITING_FOR_INPUT"
+                and existing_options.get("field") == "surface_topology"
+                and existing_options.get("asset_id") == asset_id
+                and existing_options.get("asset_sha256") == asset["sha256"]
+                and isinstance(existing_source, dict)
+                and existing_source.get("asset_id") == asset_id
+                and existing_source.get("asset_sha256") == asset["sha256"]
+            ):
+                return {
+                    "workflow_id": row["workflow_id"],
+                    "question_id": row["id"],
+                    "pending_question": {
+                        "id": row["id"],
+                        "prompt": row["prompt"],
+                        "options": existing_options,
+                    },
+                }
         options = {
             "field": "surface_topology",
             "asset_id": asset_id,
             "asset_sha256": asset["sha256"],
             "answer_format": {
                 "intent": ["ADD_SCAN", "KNOWN_DIMENSION", "INTENTIONAL_OPEN_BOUNDARY"],
-                "KNOWN_DIMENSION": {"feature": ["THICKNESS", "HOLE_DIAMETER"], "value_mm": "finite positive number"},
-                "ADD_SCAN": {"asset_id": "calibrated confirmed merge containing the current scan"},
+                "KNOWN_DIMENSION": {
+                    "feature": ["THICKNESS", "HOLE_DIAMETER"],
+                    "value_mm": "finite positive number",
+                },
+                "ADD_SCAN": {
+                    "asset_id": "calibrated confirmed merge containing the current scan"
+                },
                 "INTENTIONAL_OPEN_BOUNDARY": {"details": "non-empty description"},
             },
         }
         workflow_payload = {"next_action": "ASK_USER", "scan_sources": []}
         now = utc()
         if reuse_workflow:
-            workflow = c.execute("SELECT * FROM workflows WHERE id=? AND project_id=?",
-                                 (workflow_id, project_id)).fetchone()
-            if (not workflow or workflow["status"] != "RUNNING"
-                    or workflow["current_step"] != "RESUME_SCAN_TO_CAD"):
+            workflow = c.execute(
+                "SELECT * FROM workflows WHERE id=? AND project_id=?",
+                (workflow_id, project_id),
+            ).fetchone()
+            if (
+                not workflow
+                or workflow["status"] != "RUNNING"
+                or workflow["current_step"] != "RESUME_SCAN_TO_CAD"
+            ):
                 return {"status": "WORKFLOW_NOT_RESUMABLE", "workflow_id": workflow_id}
             workflow_payload = json.loads(workflow["payload"])
             prior_source = workflow_payload.get("scan_to_cad")
             if isinstance(prior_source, dict):
                 workflow_payload.setdefault("scan_sources", []).append(prior_source)
             workflow_payload["scan_to_cad"] = {
-                "asset_id": asset_id, "asset_sha256": asset["sha256"],
+                "asset_id": asset_id,
+                "asset_sha256": asset["sha256"],
                 "project_revision": expected_revision,
             }
             workflow_payload["next_action"] = "ASK_USER"
             c.execute(
                 "UPDATE workflows SET status='WAITING_FOR_INPUT',current_step='ASK_USER',payload=?,updated_at=? "
                 "WHERE id=? AND project_id=? AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD'",
-                (json.dumps(workflow_payload, sort_keys=True, allow_nan=False), now, workflow_id, project_id),
+                (
+                    json.dumps(workflow_payload, sort_keys=True, allow_nan=False),
+                    now,
+                    workflow_id,
+                    project_id,
+                ),
             )
         else:
-            workflow_payload.update({
-                "scan_to_cad": {"asset_id": asset_id, "asset_sha256": asset["sha256"],
-                                "project_revision": expected_revision},
-            })
+            workflow_payload.update(
+                {
+                    "scan_to_cad": {
+                        "asset_id": asset_id,
+                        "asset_sha256": asset["sha256"],
+                        "project_revision": expected_revision,
+                    },
+                }
+            )
             c.execute(
                 "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
                 "VALUES(?,?,?,'WAITING_FOR_INPUT','ASK_USER',?,?,?)",
-                (workflow_id, project_id, "REVERSE_ENGINEERING",
-                 json.dumps(workflow_payload, sort_keys=True, allow_nan=False), now, now),
+                (
+                    workflow_id,
+                    project_id,
+                    "REVERSE_ENGINEERING",
+                    json.dumps(workflow_payload, sort_keys=True, allow_nan=False),
+                    now,
+                    now,
+                ),
             )
         c.execute(
             "INSERT INTO questions(id,project_id,workflow_id,prompt,status,options,created_at) "
             "VALUES(?,?,?,?,'PENDING',?,?)",
-            (question_id, project_id, workflow_id, prompt,
-             json.dumps(options, sort_keys=True, allow_nan=False), now),
+            (
+                question_id,
+                project_id,
+                workflow_id,
+                prompt,
+                json.dumps(options, sort_keys=True, allow_nan=False),
+                now,
+            ),
         )
-        store.event(c, project_id, "CLARIFICATION_REQUESTED", {
-            "question_id": question_id, "workflow_id": workflow_id,
-            "asset_id": asset_id, "asset_sha256": asset["sha256"],
-        })
-    return {"workflow_id": workflow_id, "question_id": question_id,
-            "pending_question": {"id": question_id, "prompt": prompt, "options": options}}
+        store.event(
+            c,
+            project_id,
+            "CLARIFICATION_REQUESTED",
+            {
+                "question_id": question_id,
+                "workflow_id": workflow_id,
+                "asset_id": asset_id,
+                "asset_sha256": asset["sha256"],
+            },
+        )
+    return {
+        "workflow_id": workflow_id,
+        "question_id": question_id,
+        "pending_question": {"id": question_id, "prompt": prompt, "options": options},
+    }
 
 
 _SCAN_TO_CAD_FINGERPRINT_REVISION = "scan-to-cad-v1"
@@ -3312,11 +5016,15 @@ def _scan_to_cad_fingerprint(
         "review_constraints": review_constraints,
         "multiscan_provenance": multiscan_provenance,
     }
-    canonical = json.dumps(request, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    canonical = json.dumps(
+        request, sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _find_reusable_scan_to_cad_candidate(store, project_id: str, fingerprint: str, connection=None):
+def _find_reusable_scan_to_cad_candidate(
+    store, project_id: str, fingerprint: str, connection=None
+):
     def find(c):
         candidates = c.execute(
             "SELECT id,candidate_id,kind,relative_path,sha256 FROM artifacts "
@@ -3326,13 +5034,17 @@ def _find_reusable_scan_to_cad_candidate(store, project_id: str, fingerprint: st
         for lineage_row in candidates:
             try:
                 lineage_bytes = store.read_checked(
-                    project_id, lineage_row["relative_path"], lineage_row["sha256"],
+                    project_id,
+                    lineage_row["relative_path"],
+                    lineage_row["sha256"],
                 )
                 lineage = json.loads(lineage_bytes)
             except (Corrupt, TypeError, ValueError, json.JSONDecodeError):
                 continue
-            if (lineage.get("candidate_id") != lineage_row["candidate_id"]
-                    or lineage.get("build_fingerprint") != fingerprint):
+            if (
+                lineage.get("candidate_id") != lineage_row["candidate_id"]
+                or lineage.get("build_fingerprint") != fingerprint
+            ):
                 continue
             rows = c.execute(
                 "SELECT id,kind,relative_path,sha256 FROM artifacts "
@@ -3343,25 +5055,44 @@ def _find_reusable_scan_to_cad_candidate(store, project_id: str, fingerprint: st
             corrupt = False
             for row in rows:
                 try:
-                    store.verify_checked(project_id, row["relative_path"], row["sha256"])
+                    store.verify_checked(
+                        project_id, row["relative_path"], row["sha256"]
+                    )
                     path = store.path(project_id, row["relative_path"])
                 except Corrupt:
                     corrupt = True
                     break
                 artifacts[row["kind"]] = {
-                    "id": row["id"], "sha256": row["sha256"], "path": str(path),
+                    "id": row["id"],
+                    "sha256": row["sha256"],
+                    "path": str(path),
                 }
-            if corrupt or not {"model.step", "model.cad.json", "validation.json", "lineage.json"}.issubset(artifacts):
+            if corrupt or not {
+                "model.step",
+                "model.cad.json",
+                "validation.json",
+                "lineage.json",
+            }.issubset(artifacts):
                 continue
             try:
                 validation_relative = next(
-                    row["relative_path"] for row in rows if row["kind"] == "validation.json"
+                    row["relative_path"]
+                    for row in rows
+                    if row["kind"] == "validation.json"
                 )
                 validation_bytes = store.read_checked(
-                    project_id, validation_relative, artifacts["validation.json"]["sha256"],
+                    project_id,
+                    validation_relative,
+                    artifacts["validation.json"]["sha256"],
                 )
                 validation_artifact = json.loads(validation_bytes)
-            except (Corrupt, TypeError, ValueError, json.JSONDecodeError, StopIteration):
+            except (
+                Corrupt,
+                TypeError,
+                ValueError,
+                json.JSONDecodeError,
+                StopIteration,
+            ):
                 continue
             return {
                 "candidate_id": lineage_row["candidate_id"],
@@ -3382,11 +5113,15 @@ class _ReusableScanCandidateFound(Exception):
         self.candidate = candidate
 
 
-def _scan_to_cad_reuse_response(project_id: str, asset_id: str, revision: int, candidate: dict) -> dict:
+def _scan_to_cad_reuse_response(
+    project_id: str, asset_id: str, revision: int, candidate: dict
+) -> dict:
     candidate_id = candidate["candidate_id"]
     validation = cad_validate(project_id, candidate_id)
     return {
-        "status": "REVIEW_REQUIRED" if validation.get("status") in {"VALID", "OPEN_SURFACE"} else "CANDIDATE_INVALID",
+        "status": "REVIEW_REQUIRED"
+        if validation.get("status") in {"VALID", "OPEN_SURFACE"}
+        else "CANDIDATE_INVALID",
         "project_id": project_id,
         "asset_id": asset_id,
         "candidate_id": candidate_id,
@@ -3396,8 +5131,12 @@ def _scan_to_cad_reuse_response(project_id: str, asset_id: str, revision: int, c
         "unknown_regions": candidate["lineage"].get("unknown_regions", []),
         "unknown_region_notes": candidate["lineage"].get("unknown_region_notes", []),
         "multiscan_provenance": candidate["lineage"].get("multiscan_provenance"),
-        "simplification_deviation": candidate["lineage"].get("simplification_deviation"),
-        "simplification_face_budget": candidate["lineage"].get("simplification_face_budget"),
+        "simplification_deviation": candidate["lineage"].get(
+            "simplification_deviation"
+        ),
+        "simplification_face_budget": candidate["lineage"].get(
+            "simplification_face_budget"
+        ),
         "artifacts": candidate["artifacts"],
         "candidate_reused": True,
         "candidate_created": False,
@@ -3419,7 +5158,10 @@ def scan_to_cad(
 ) -> dict:
     """Build a reviewable first CAD draft from a scan; ask only for missing physical scale or other blocking input."""
     if not confirm_reconstruction:
-        return {"status": "NEEDS_CONFIRMATION", "question": "Chcete z tohoto skenu vytvořit CAD kandidáta?"}
+        return {
+            "status": "NEEDS_CONFIRMATION",
+            "question": "Chcete z tohoto skenu vytvořit CAD kandidáta?",
+        }
     if scale_mm_per_source_unit is not None and (
         not math.isfinite(scale_mm_per_source_unit) or scale_mm_per_source_unit <= 0
     ):
@@ -3452,84 +5194,139 @@ def scan_to_cad(
         if expected_revision is None:
             return {"status": "REVISION_REQUIRED", "project_id": project_id}
         with store.connect() as c:
-            project = c.execute("SELECT revision FROM projects WHERE id=?", (project_id,)).fetchone()
+            project = c.execute(
+                "SELECT revision FROM projects WHERE id=?", (project_id,)
+            ).fetchone()
             if not project:
                 return {"status": "NOT_FOUND", "project_id": project_id}
             current_revision = int(project["revision"])
             if current_revision != expected_revision:
-                return {"status": "STALE_REVISION", "project_id": project_id,
-                        "expected_revision": expected_revision, "current_revision": current_revision}
+                return {
+                    "status": "STALE_REVISION",
+                    "project_id": project_id,
+                    "expected_revision": expected_revision,
+                    "current_revision": current_revision,
+                }
             if workflow_id:
-                workflow = c.execute("SELECT * FROM workflows WHERE id=? AND project_id=?",
-                                     (workflow_id, project_id)).fetchone()
-                if (not workflow or workflow["status"] != "RUNNING"
-                        or workflow["current_step"] != "RESUME_SCAN_TO_CAD"):
-                    return {"status": "WORKFLOW_NOT_RESUMABLE", "project_id": project_id,
-                            "workflow_id": workflow_id}
+                workflow = c.execute(
+                    "SELECT * FROM workflows WHERE id=? AND project_id=?",
+                    (workflow_id, project_id),
+                ).fetchone()
+                if (
+                    not workflow
+                    or workflow["status"] != "RUNNING"
+                    or workflow["current_step"] != "RESUME_SCAN_TO_CAD"
+                ):
+                    return {
+                        "status": "WORKFLOW_NOT_RESUMABLE",
+                        "project_id": project_id,
+                        "workflow_id": workflow_id,
+                    }
                 try:
                     workflow_payload = json.loads(workflow["payload"])
                     resume_question_id = workflow_payload["resume_question_id"]
                     resume_answers = workflow_payload["resolved_questions"]
                     resume_asset = workflow_payload["resume_scan_asset"]
                 except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-                    return {"status": "WORKFLOW_CONTEXT_INVALID", "project_id": project_id,
-                            "workflow_id": workflow_id}
-                if (not isinstance(resume_answers, dict) or resume_question_id not in resume_answers
-                        or not isinstance(resume_asset, dict)
-                        or not isinstance(resume_asset.get("asset_id"), str)
-                        or not isinstance(resume_asset.get("asset_sha256"), str)):
-                    return {"status": "WORKFLOW_CONTEXT_INVALID", "project_id": project_id,
-                            "workflow_id": workflow_id}
-                from scan2cad_recovery.question_contracts import validate_surface_question_answer
+                    return {
+                        "status": "WORKFLOW_CONTEXT_INVALID",
+                        "project_id": project_id,
+                        "workflow_id": workflow_id,
+                    }
+                if (
+                    not isinstance(resume_answers, dict)
+                    or resume_question_id not in resume_answers
+                    or not isinstance(resume_asset, dict)
+                    or not isinstance(resume_asset.get("asset_id"), str)
+                    or not isinstance(resume_asset.get("asset_sha256"), str)
+                ):
+                    return {
+                        "status": "WORKFLOW_CONTEXT_INVALID",
+                        "project_id": project_id,
+                        "workflow_id": workflow_id,
+                    }
+                from scan2cad_recovery.question_contracts import (
+                    validate_surface_question_answer,
+                )
+
                 try:
                     for resolved_id, resolved_answer in resume_answers.items():
-                        normalized_answer = validate_surface_question_answer(resolved_answer)
+                        normalized_answer = validate_surface_question_answer(
+                            resolved_answer
+                        )
                         user_assertions[resolved_id] = {
                             "answer": normalized_answer,
                             "provenance": "USER_ASSERTED_NOT_VERIFIED",
                         }
                         if normalized_answer["intent"] == "KNOWN_DIMENSION":
-                            review_constraints.append({
-                                "question_id": resolved_id,
-                                "feature": normalized_answer["feature"],
-                                "value_mm": normalized_answer["value_mm"],
-                                "status": "USER_ASSERTED_NOT_VERIFIED",
-                                "application": "REVIEW_ONLY",
-                            })
+                            review_constraints.append(
+                                {
+                                    "question_id": resolved_id,
+                                    "feature": normalized_answer["feature"],
+                                    "value_mm": normalized_answer["value_mm"],
+                                    "status": "USER_ASSERTED_NOT_VERIFIED",
+                                    "application": "REVIEW_ONLY",
+                                }
+                            )
                     resume_answer = user_assertions[resume_question_id]["answer"]
                 except (TypeError, ValueError, KeyError):
-                    return {"status": "WORKFLOW_CONTEXT_INVALID", "project_id": project_id,
-                            "workflow_id": workflow_id}
+                    return {
+                        "status": "WORKFLOW_CONTEXT_INVALID",
+                        "project_id": project_id,
+                        "workflow_id": workflow_id,
+                    }
                 if asset_id and asset_id != resume_asset["asset_id"]:
-                    return {"status": "WORKFLOW_ASSET_MISMATCH", "project_id": project_id,
-                            "workflow_id": workflow_id}
+                    return {
+                        "status": "WORKFLOW_ASSET_MISMATCH",
+                        "project_id": project_id,
+                        "workflow_id": workflow_id,
+                    }
                 asset_id = resume_asset["asset_id"]
                 resume_asset_sha256 = resume_asset["asset_sha256"]
             if asset_id:
-                row = c.execute("SELECT * FROM assets WHERE project_id=? AND id=?", (project_id, asset_id)).fetchone()
+                row = c.execute(
+                    "SELECT * FROM assets WHERE project_id=? AND id=?",
+                    (project_id, asset_id),
+                ).fetchone()
             else:
-                row = c.execute("SELECT * FROM assets WHERE project_id=? ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+                row = c.execute(
+                    "SELECT * FROM assets WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
+                    (project_id,),
+                ).fetchone()
             if not row:
                 return {"status": "NO_SCAN", "project_id": project_id}
             asset = dict(row)
             if workflow_id and asset["sha256"] != resume_asset_sha256:
-                return {"status": "SOURCE_CHANGED", "project_id": project_id,
-                        "workflow_id": workflow_id, "asset_id": asset_id}
-            calibration = c.execute("SELECT scale,reference_id FROM calibrations WHERE project_id=? AND asset_id=?",
-                                    (project_id, asset["id"])).fetchone()
+                return {
+                    "status": "SOURCE_CHANGED",
+                    "project_id": project_id,
+                    "workflow_id": workflow_id,
+                    "asset_id": asset_id,
+                }
+            calibration = c.execute(
+                "SELECT scale,reference_id FROM calibrations WHERE project_id=? AND asset_id=?",
+                (project_id, asset["id"]),
+            ).fetchone()
         asset_id = asset["id"]
         provenance = _derived_asset_evidence(store, project_id, asset_id)
         if provenance:
-            return {"status": "NEEDS_CLARIFICATION", "reason": "DERIVED_SOURCE_NOT_PHYSICAL_SCAN",
-                    "question": "Použijte pro rekonstrukci původní sken nebo pokračujte úpravou modelu.",
-                    "source_kind": "DERIVED_CAD", "unknown_regions": provenance.get("unknown_regions", []),
-                    "candidate_created": False}
+            return {
+                "status": "NEEDS_CLARIFICATION",
+                "reason": "DERIVED_SOURCE_NOT_PHYSICAL_SCAN",
+                "question": "Použijte pro rekonstrukci původní sken nebo pokračujte úpravou modelu.",
+                "source_kind": "DERIVED_CAD",
+                "unknown_regions": provenance.get("unknown_regions", []),
+                "candidate_created": False,
+            }
         multiscan_provenance = _multiscan_asset_provenance(store, project_id, asset)
         source_path = _stored_path(store, project_id, asset["relative_path"])
         bounds_source_units = None
     else:
         if not input_path:
-            return {"status": "NEEDS_SCAN", "question": "Nahrajte nebo předejte cestu ke skenu."}
+            return {
+                "status": "NEEDS_SCAN",
+                "question": "Nahrajte nebo předejte cestu ke skenu.",
+            }
         imported = scan_import(input_path)
         if imported.get("status") != "IMPORTED":
             return imported
@@ -3546,39 +5343,79 @@ def scan_to_cad(
             ).fetchone()
 
     try:
-        verified_source = store.read_checked(project_id, asset['relative_path'], asset['sha256'])
+        verified_source = store.read_checked(
+            project_id, asset["relative_path"], asset["sha256"]
+        )
     except Corrupt:
-        return {"status": "INTEGRITY_ERROR", "project_id": project_id,
-                "asset_id": asset_id, "revision": expected_revision, "candidate_created": False}
+        return {
+            "status": "INTEGRITY_ERROR",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "revision": expected_revision,
+            "candidate_created": False,
+        }
 
     attached_photos = []
     for photo_path in reference_photo_paths:
-        photo_result = project_add_reference_photo(project_id, photo_path, expected_revision)
+        photo_result = project_add_reference_photo(
+            project_id, photo_path, expected_revision
+        )
         if photo_result.get("status") not in ("ATTACHED", "ALREADY_ATTACHED"):
-            return {**photo_result, "project_id": project_id, "asset_id": asset_id,
-                    "revision": expected_revision, "photos_attached_before_error": attached_photos}
+            return {
+                **photo_result,
+                "project_id": project_id,
+                "asset_id": asset_id,
+                "revision": expected_revision,
+                "photos_attached_before_error": attached_photos,
+            }
         expected_revision = int(photo_result["revision"])
-        attached_photos.append({key: photo_result.get(key) for key in ("photo_id", "original_name", "media_type", "width", "height", "status")})
+        attached_photos.append(
+            {
+                key: photo_result.get(key)
+                for key in (
+                    "photo_id",
+                    "original_name",
+                    "media_type",
+                    "width",
+                    "height",
+                    "status",
+                )
+            }
+        )
     photo_context = project_list_reference_photos(project_id)
-    stored_photos = photo_context.get("photos", []) if photo_context.get("status") == "OK" else []
+    stored_photos = (
+        photo_context.get("photos", []) if photo_context.get("status") == "OK" else []
+    )
 
     if calibration is None:
         if scale_mm_per_source_unit is None:
             if bounds_source_units is None:
-                with tempfile.TemporaryDirectory(prefix='scan2cad-verified-bounds-') as tmp:
-                    verified_path = Path(tmp) / ('source.' + asset['kind'])
+                with tempfile.TemporaryDirectory(
+                    prefix="scan2cad-verified-bounds-"
+                ) as tmp:
+                    verified_path = Path(tmp) / ("source." + asset["kind"])
                     verified_path.write_bytes(verified_source)
                     raw = load_scan(verified_path, asset["kind"])
-                bounds_source_units = (np.asarray(raw).max(axis=0) - np.asarray(raw).min(axis=0)).tolist()
+                bounds_source_units = (
+                    np.asarray(raw).max(axis=0) - np.asarray(raw).min(axis=0)
+                ).tolist()
             question_state = question_get_pending(project_id, asset_id)
             pending_question = next(
-                (question for question in question_state.get("pending_questions", [])
-                 if (question.get("options") or {}).get("field") == "scale_mm_per_source_unit"),
+                (
+                    question
+                    for question in question_state.get("pending_questions", [])
+                    if (question.get("options") or {}).get("field")
+                    == "scale_mm_per_source_unit"
+                ),
                 None,
             )
             if pending_question is None:
-                return {"status": "QUESTION_UNAVAILABLE", "project_id": project_id,
-                        "asset_id": asset_id, "revision": expected_revision}
+                return {
+                    "status": "QUESTION_UNAVAILABLE",
+                    "project_id": project_id,
+                    "asset_id": asset_id,
+                    "revision": expected_revision,
+                }
             return {
                 "status": "NEEDS_USER_INPUT",
                 "question": pending_question["prompt"],
@@ -3594,7 +5431,10 @@ def scan_to_cad(
                 "photo_note": "Fotky jsou vizuální podklady; měřítko nepotvrzují.",
             }
         calibrated = scan_set_scale(
-            project_id, asset_id, expected_revision, scale_mm_per_source_unit,
+            project_id,
+            asset_id,
+            expected_revision,
+            scale_mm_per_source_unit,
             reference_id.strip() or "USER_CONFIRMED_SCALE_VIA_MCP",
         )
         if calibrated.get("status") != "CALIBRATED":
@@ -3603,12 +5443,19 @@ def scan_to_cad(
         scale = scale_mm_per_source_unit
     else:
         scale = float(calibration["scale"])
-        if scale_mm_per_source_unit is not None and not math.isclose(scale, scale_mm_per_source_unit, rel_tol=1e-9):
-            return {"status": "SCALE_CONFLICT", "project_id": project_id, "asset_id": asset_id,
-                    "recorded_scale_mm_per_source_unit": scale}
+        if scale_mm_per_source_unit is not None and not math.isclose(
+            scale, scale_mm_per_source_unit, rel_tol=1e-9
+        ):
+            return {
+                "status": "SCALE_CONFLICT",
+                "project_id": project_id,
+                "asset_id": asset_id,
+                "recorded_scale_mm_per_source_unit": scale,
+            }
 
     calibration_reference_id = (
-        str(calibration["reference_id"]) if calibration is not None
+        str(calibration["reference_id"])
+        if calibration is not None
         else (reference_id.strip() or "USER_CONFIRMED_SCALE_VIA_MCP")
     )
     request_fingerprint = _scan_to_cad_fingerprint(
@@ -3621,18 +5468,25 @@ def scan_to_cad(
         review_constraints=review_constraints,
         multiscan_provenance=multiscan_provenance,
     )
-    reuse_eligible = bool(project_id and imported is None and not workflow_id and not attached_photos)
+    reuse_eligible = bool(
+        project_id and imported is None and not workflow_id and not attached_photos
+    )
     if reuse_eligible:
-        reusable = _find_reusable_scan_to_cad_candidate(store, project_id, request_fingerprint)
+        reusable = _find_reusable_scan_to_cad_candidate(
+            store, project_id, request_fingerprint
+        )
         if reusable is not None:
             return _scan_to_cad_reuse_response(
-                project_id, asset_id, expected_revision, reusable,
+                project_id,
+                asset_id,
+                expected_revision,
+                reusable,
             )
 
     try:
         candidate_id = ident("cad")
         with tempfile.TemporaryDirectory(prefix="scan2cad-mcp-candidate-") as tmp:
-            source_path = Path(tmp) / ('source.' + asset['kind'])
+            source_path = Path(tmp) / ("source." + asset["kind"])
             source_path.write_bytes(verified_source)
             stage = Path(tmp) / "out"
             if resume_answer and resume_answer["intent"] == "INTENTIONAL_OPEN_BOUNDARY":
@@ -3640,9 +5494,13 @@ def scan_to_cad(
                     GeneralReconstructionError,
                     prepare_open_surface_draft,
                 )
+
                 try:
                     open_surface = prepare_open_surface_draft(
-                        verified_source, asset["kind"], scale, stage,
+                        verified_source,
+                        asset["kind"],
+                        scale,
+                        stage,
                     )
                 except GeneralReconstructionError as exc:
                     result = {
@@ -3662,12 +5520,14 @@ def scan_to_cad(
                 if result is None:
                     result = _with_gpu_admission(
                         lambda: _new_smart_gpu_engine().process_and_reconstruct(
-                            source_path, stage, scale_mm=scale,
+                            source_path,
+                            stage,
+                            scale_mm=scale,
                             enable_design_intent=enable_design_intent,
                         )
                     )
             except ModuleNotFoundError as exc:
-                if exc.name != 'torch':
+                if exc.name != "torch":
                     raise
                 from scan2cad_recovery.general_reconstruction import (
                     GeneralReconstructionError,
@@ -3675,89 +5535,142 @@ def scan_to_cad(
                     reconstruct_arbitrary_scan,
                 )
 
-                stage = Path(tmp) / 'cpu-fallback'
+                stage = Path(tmp) / "cpu-fallback"
                 execution_fallback = {
-                    'mode': 'CPU_GENERAL_RECONSTRUCTION_FALLBACK',
-                    'device': 'CPU',
-                    'fallback_reason': 'SMART_ENGINE_TORCH_MISSING',
+                    "mode": "CPU_GENERAL_RECONSTRUCTION_FALLBACK",
+                    "device": "CPU",
+                    "fallback_reason": "SMART_ENGINE_TORCH_MISSING",
                 }
                 try:
                     cpu_result = _with_gpu_admission(
-                        reconstruct_arbitrary_scan, source_path, stage, scale_mm=scale,
+                        reconstruct_arbitrary_scan,
+                        source_path,
+                        stage,
+                        scale_mm=scale,
                     )
                 except GeneralReconstructionError as cpu_exc:
-                    if 'TOPOLOGY_REQUIRED' in str(cpu_exc):
+                    if "TOPOLOGY_REQUIRED" in str(cpu_exc):
                         result = {
-                            'status': 'SURFACE_TOPOLOGY_REQUIRED',
-                            'question': 'Sken zatím nemá povrchovou síť potřebnou pro bezpečný STEP návrh. Můžete dodat mesh se zachovanou topologií?',
-                            'execution': execution_fallback,
+                            "status": "SURFACE_TOPOLOGY_REQUIRED",
+                            "question": "Sken zatím nemá povrchovou síť potřebnou pro bezpečný STEP návrh. Můžete dodat mesh se zachovanou topologií?",
+                            "execution": execution_fallback,
                         }
-                    elif str(cpu_exc) == 'INVALID_CANDIDATE':
+                    elif str(cpu_exc) == "INVALID_CANDIDATE":
                         # The general B-Rep route can reject an open scan even
                         # when its observed mesh is still safe to review. Keep
                         # that source as an explicit surface candidate; never
                         # turn it into a closed solid or discard unknown areas.
-                        stage = Path(tmp) / 'cpu-open-surface-fallback'
+                        stage = Path(tmp) / "cpu-open-surface-fallback"
                         open_surface_result = prepare_open_surface_draft(
-                            verified_source, asset['kind'], scale, stage,
+                            verified_source,
+                            asset["kind"],
+                            scale,
+                            stage,
                         )
                         result = {
                             **open_surface_result,
-                            'status': 'OPEN_SURFACE_DRAFT',
-                            'execution': {
-                                'mode': 'CPU_OPEN_SURFACE_REVIEW_FALLBACK',
-                                'device': 'CPU',
-                                'fallback_reason': 'GENERAL_RECONSTRUCTION_INVALID_CANDIDATE',
+                            "status": "OPEN_SURFACE_DRAFT",
+                            "execution": {
+                                "mode": "CPU_OPEN_SURFACE_REVIEW_FALLBACK",
+                                "device": "CPU",
+                                "fallback_reason": "GENERAL_RECONSTRUCTION_INVALID_CANDIDATE",
                             },
                         }
                     else:
                         raise
                 else:
-                    is_open_surface = cpu_result.get('candidate_kind') == 'OPEN_SURFACE'
+                    is_open_surface = cpu_result.get("candidate_kind") == "OPEN_SURFACE"
                     result = {
                         **cpu_result,
-                        'status': 'OPEN_SURFACE_DRAFT' if is_open_surface else cpu_result.get('status'),
-                        'execution': execution_fallback,
+                        "status": "OPEN_SURFACE_DRAFT"
+                        if is_open_surface
+                        else cpu_result.get("status"),
+                        "execution": execution_fallback,
                     }
-            if result.get('status') == 'OPEN_SURFACE':
-                from scan2cad_recovery.general_reconstruction import prepare_open_surface_draft, GeneralReconstructionError
+            if result.get("status") == "OPEN_SURFACE":
+                from scan2cad_recovery.general_reconstruction import (
+                    prepare_open_surface_draft,
+                    GeneralReconstructionError,
+                )
+
                 try:
-                    stage=Path(tmp)/'open-draft'
-                    draft=prepare_open_surface_draft(verified_source,asset['kind'],scale,stage)
-                    result={'status':'OPEN_SURFACE_DRAFT','metrology':{},'unknown_regions':draft['unknown_regions'],
-                            'observed_open_boundaries':draft.get('observed_open_boundaries',[]),
-                            'surface_representation':draft.get('surface_representation'),
-                            'simplification_deviation':draft['simplification_deviation'],
-                            'simplification_face_budget':draft.get('simplification_face_budget'),
-                            'planar_patch_aggregation':draft.get('planar_patch_aggregation'),
-                            'mesh_preprocessing':draft.get('mesh_preprocessing')}
+                    stage = Path(tmp) / "open-draft"
+                    draft = prepare_open_surface_draft(
+                        verified_source, asset["kind"], scale, stage
+                    )
+                    result = {
+                        "status": "OPEN_SURFACE_DRAFT",
+                        "metrology": {},
+                        "unknown_regions": draft["unknown_regions"],
+                        "observed_open_boundaries": draft.get(
+                            "observed_open_boundaries", []
+                        ),
+                        "surface_representation": draft.get("surface_representation"),
+                        "simplification_deviation": draft["simplification_deviation"],
+                        "simplification_face_budget": draft.get(
+                            "simplification_face_budget"
+                        ),
+                        "planar_patch_aggregation": draft.get(
+                            "planar_patch_aggregation"
+                        ),
+                        "mesh_preprocessing": draft.get("mesh_preprocessing"),
+                    }
                 except GeneralReconstructionError:
-                    stage=Path(tmp)/'out'
-            if result.get("status") in {"OPEN_SURFACE", "INVALID_GEOMETRY", "SURFACE_TOPOLOGY_REQUIRED"}:
+                    stage = Path(tmp) / "out"
+            if result.get("status") in {
+                "OPEN_SURFACE",
+                "INVALID_GEOMETRY",
+                "SURFACE_TOPOLOGY_REQUIRED",
+            }:
                 with store.connect() as c:
-                    project = c.execute("SELECT revision FROM projects WHERE id=?", (project_id,)).fetchone()
+                    project = c.execute(
+                        "SELECT revision FROM projects WHERE id=?", (project_id,)
+                    ).fetchone()
                     current_revision = int(project["revision"]) if project else None
                 if current_revision != expected_revision:
-                    return {"status": "STALE_REVISION", "project_id": project_id,
-                            "expected_revision": expected_revision, "current_revision": current_revision}
+                    return {
+                        "status": "STALE_REVISION",
+                        "project_id": project_id,
+                        "expected_revision": expected_revision,
+                        "current_revision": current_revision,
+                    }
                 report_path = stage / "validation.json"
-                report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
+                report = (
+                    json.loads(report_path.read_text(encoding="utf-8"))
+                    if report_path.is_file()
+                    else {}
+                )
                 is_open = result["status"] == "OPEN_SURFACE"
-                prompt = ("Podklady neukazují souvislou plochu. Doplňte další sken, zadejte známou tloušťku "
-                          "nebo průměr otvoru v mm, případně potvrďte záměrně otevřenou část a popište ji.")
-                response = {"status": result["status"], "project_id": project_id, "asset_id": asset_id,
-                            "revision": expected_revision, "surface_topology": report.get("surface_topology"),
-                            "question": result.get("question") or prompt,
-                            "message": "Povrch nelze bezpečně potvrdit jako uzavřené těleso.",
-                            "reference_photos": stored_photos,
-                            "photo_note": "Fotky jsou uložené, při tomto výpočtu nebyly automaticky vyhodnoceny."}
+                prompt = (
+                    "Podklady neukazují souvislou plochu. Doplňte další sken, zadejte známou tloušťku "
+                    "nebo průměr otvoru v mm, případně potvrďte záměrně otevřenou část a popište ji."
+                )
+                response = {
+                    "status": result["status"],
+                    "project_id": project_id,
+                    "asset_id": asset_id,
+                    "revision": expected_revision,
+                    "surface_topology": report.get("surface_topology"),
+                    "question": result.get("question") or prompt,
+                    "message": "Povrch nelze bezpečně potvrdit jako uzavřené těleso.",
+                    "reference_photos": stored_photos,
+                    "photo_note": "Fotky jsou uložené, při tomto výpočtu nebyly automaticky vyhodnoceny.",
+                }
                 if result["status"] in {"OPEN_SURFACE", "SURFACE_TOPOLOGY_REQUIRED"}:
                     persisted = _persist_surface_topology_question(
-                        project_id, asset_id, expected_revision, prompt, workflow_id,
+                        project_id,
+                        asset_id,
+                        expected_revision,
+                        prompt,
+                        workflow_id,
                     )
                     if persisted.get("status"):
-                        return {**persisted, "project_id": project_id, "asset_id": asset_id,
-                                "revision": expected_revision}
+                        return {
+                            **persisted,
+                            "project_id": project_id,
+                            "asset_id": asset_id,
+                            "revision": expected_revision,
+                        }
                     response.update(persisted)
                     response["question"] = prompt
                     response["next_action"] = "ASK_USER"
@@ -3765,17 +5678,32 @@ def scan_to_cad(
                     response["resolved_questions"] = resume_answers
                     response["review_constraints"] = review_constraints
                 return response
-            names = ("model.step", "model.stl", "model.cad.json", "model.py", "validation.json")
+            names = (
+                "model.step",
+                "model.stl",
+                "model.cad.json",
+                "model.py",
+                "validation.json",
+            )
             blobs = {
-                name: ((stage / name) if name == "model.step" else (stage / name).read_bytes())
-                for name in names if (stage / name).is_file()
+                name: (
+                    (stage / name)
+                    if name == "model.step"
+                    else (stage / name).read_bytes()
+                )
+                for name in names
+                if (stage / name).is_file()
             }
             for name in ("deviation_report.json", "deviation_heatmap.ply"):
                 if (stage / name).is_file():
                     blobs[name] = (stage / name).read_bytes()
             if not {"model.step", "model.cad.json", "validation.json"}.issubset(blobs):
-                return {"status": "BUILD_INCOMPLETE", "project_id": project_id,
-                        "asset_id": asset_id, "candidate_id": candidate_id}
+                return {
+                    "status": "BUILD_INCOMPLETE",
+                    "project_id": project_id,
+                    "asset_id": asset_id,
+                    "candidate_id": candidate_id,
+                }
             candidate_validation = json.loads(blobs["validation.json"])
             candidate_cad_ir = json.loads(blobs["model.cad.json"])
             if user_assertions:
@@ -3817,39 +5745,58 @@ def scan_to_cad(
                 "schema_version": 1,
                 "build_fingerprint": request_fingerprint,
                 "result_assessment": result_assessment,
-                "engine": "VERIFIED_SOURCE_OPEN_SURFACE" if result.get('status')=='OPEN_SURFACE_DRAFT' else "SMART_GPU_ENGINE_V1",
+                "engine": "VERIFIED_SOURCE_OPEN_SURFACE"
+                if result.get("status") == "OPEN_SURFACE_DRAFT"
+                else "SMART_GPU_ENGINE_V1",
                 "source_asset_id": asset_id,
                 "source_sha256": asset["sha256"],
                 "family": candidate_cad_ir.get("family", "GENERAL_ARBITRARY"),
-                "surface_representation": (result.get("surface_representation")
-                                            or candidate_validation.get("surface_representation")),
+                "surface_representation": (
+                    result.get("surface_representation")
+                    or candidate_validation.get("surface_representation")
+                ),
                 "primitives_detected_count": len(result.get("primitives", [])),
                 "metrology": result.get("metrology", {}),
                 "unknown_regions": result.get("unknown_regions", []),
-                "observed_open_boundaries": (result.get("observed_open_boundaries")
-                                             or candidate_validation.get("observed_open_boundaries", [])),
+                "observed_open_boundaries": (
+                    result.get("observed_open_boundaries")
+                    or candidate_validation.get("observed_open_boundaries", [])
+                ),
                 "simplification_deviation": result.get("simplification_deviation"),
-                "simplification_face_budget": (result.get("simplification_face_budget")
-                                                or candidate_validation.get("simplification_face_budget")),
-                "planar_patch_aggregation": (result.get("planar_patch_aggregation")
-                                             or candidate_validation.get("planar_patch_aggregation")),
-                "mesh_preprocessing": (result.get("mesh_preprocessing")
-                                       or candidate_validation.get("mesh_preprocessing")),
+                "simplification_face_budget": (
+                    result.get("simplification_face_budget")
+                    or candidate_validation.get("simplification_face_budget")
+                ),
+                "planar_patch_aggregation": (
+                    result.get("planar_patch_aggregation")
+                    or candidate_validation.get("planar_patch_aggregation")
+                ),
+                "mesh_preprocessing": (
+                    result.get("mesh_preprocessing")
+                    or candidate_validation.get("mesh_preprocessing")
+                ),
                 "execution": result.get("execution", {}),
                 "user_assertions": user_assertions,
                 "review_constraints": review_constraints,
             }
             if multiscan_provenance is not None:
                 lineage["multiscan_provenance"] = multiscan_provenance
-                lineage["unknown_region_notes"] = multiscan_provenance["unknown_regions"]
-            blobs["lineage.json"] = (json.dumps(lineage, indent=2, sort_keys=True) + "\n").encode()
+                lineage["unknown_region_notes"] = multiscan_provenance[
+                    "unknown_regions"
+                ]
+            blobs["lineage.json"] = (
+                json.dumps(lineage, indent=2, sort_keys=True) + "\n"
+            ).encode()
             artifacts: dict[str, dict] = {}
             written: list[str] = []
             try:
                 with store.transaction() as c:
                     if reuse_eligible:
                         concurrent_candidate = _find_reusable_scan_to_cad_candidate(
-                            store, project_id, request_fingerprint, connection=c,
+                            store,
+                            project_id,
+                            request_fingerprint,
+                            connection=c,
                         )
                         if concurrent_candidate is not None:
                             raise _ReusableScanCandidateFound(concurrent_candidate)
@@ -3861,64 +5808,118 @@ def scan_to_cad(
                             "SELECT status,current_step,payload FROM workflows WHERE id=? AND project_id=?",
                             (workflow_id, project_id),
                         ).fetchone()
-                        if (not workflow_row or workflow_row["status"] != "RUNNING"
-                                or workflow_row["current_step"] != "RESUME_SCAN_TO_CAD"):
-                            return {"status": "WORKFLOW_STATE_CHANGED", "project_id": project_id,
-                                    "workflow_id": workflow_id}
+                        if (
+                            not workflow_row
+                            or workflow_row["status"] != "RUNNING"
+                            or workflow_row["current_step"] != "RESUME_SCAN_TO_CAD"
+                        ):
+                            return {
+                                "status": "WORKFLOW_STATE_CHANGED",
+                                "project_id": project_id,
+                                "workflow_id": workflow_id,
+                            }
                         try:
                             workflow_payload = json.loads(workflow_row["payload"])
                         except (TypeError, ValueError, json.JSONDecodeError):
-                            return {"status": "WORKFLOW_CONTEXT_INVALID", "project_id": project_id,
-                                    "workflow_id": workflow_id}
-                        if workflow_payload.get("resume_question_id") != resume_question_id:
-                            return {"status": "WORKFLOW_CONTEXT_CHANGED", "project_id": project_id,
-                                    "workflow_id": workflow_id}
+                            return {
+                                "status": "WORKFLOW_CONTEXT_INVALID",
+                                "project_id": project_id,
+                                "workflow_id": workflow_id,
+                            }
+                        if (
+                            workflow_payload.get("resume_question_id")
+                            != resume_question_id
+                        ):
+                            return {
+                                "status": "WORKFLOW_CONTEXT_CHANGED",
+                                "project_id": project_id,
+                                "workflow_id": workflow_id,
+                            }
                     for name, data in blobs.items():
                         relative = f"cad/{candidate_id}/{name}"
                         digest = store.publish(project_id, relative, data)
                         written.append(relative)
                         artifact_id = ident("artifact")
-                        c.execute("INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
-                                  (artifact_id, project_id, candidate_id, name, relative, digest, utc()))
-                        artifacts[name] = {"id": artifact_id, "sha256": digest,
-                                           "path": str(store.path(project_id, relative))}
+                        c.execute(
+                            "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+                            (
+                                artifact_id,
+                                project_id,
+                                candidate_id,
+                                name,
+                                relative,
+                                digest,
+                                utc(),
+                            ),
+                        )
+                        artifacts[name] = {
+                            "id": artifact_id,
+                            "sha256": digest,
+                            "path": str(store.path(project_id, relative)),
+                        }
                     revision = store.bump(c, project_id, expected_revision)
                     if workflow_id:
-                        workflow_payload.update({
-                            "candidate_id": candidate_id,
-                            "candidate_revision": revision,
-                            "candidate_artifacts": {
-                                name: {"id": item["id"], "sha256": item["sha256"]}
-                                for name, item in artifacts.items()
-                            },
-                            "next_action": "REVIEW_CAD_CANDIDATE",
-                        })
+                        workflow_payload.update(
+                            {
+                                "candidate_id": candidate_id,
+                                "candidate_revision": revision,
+                                "candidate_artifacts": {
+                                    name: {"id": item["id"], "sha256": item["sha256"]}
+                                    for name, item in artifacts.items()
+                                },
+                                "next_action": "REVIEW_CAD_CANDIDATE",
+                            }
+                        )
                         updated = c.execute(
                             "UPDATE workflows SET status='REVIEW_REQUIRED',current_step='candidate_review',payload=?,updated_at=? "
                             "WHERE id=? AND project_id=? AND status='RUNNING' AND current_step='RESUME_SCAN_TO_CAD'",
-                            (json.dumps(workflow_payload, sort_keys=True), utc(), workflow_id, project_id),
+                            (
+                                json.dumps(workflow_payload, sort_keys=True),
+                                utc(),
+                                workflow_id,
+                                project_id,
+                            ),
                         )
                         if updated.rowcount != 1:
                             raise RuntimeError("WORKFLOW_STATE_CHANGED")
-                    store.event(c, project_id, "SMART_GPU_CAD_BUILT", {
-                        "candidate_id": candidate_id, "asset_id": asset_id,
-                        "metrology": result.get("metrology", {}),
-                    })
+                    store.event(
+                        c,
+                        project_id,
+                        "SMART_GPU_CAD_BUILT",
+                        {
+                            "candidate_id": candidate_id,
+                            "asset_id": asset_id,
+                            "metrology": result.get("metrology", {}),
+                        },
+                    )
                     if workflow_id:
-                        store.event(c, project_id, "REVERSE_ENGINEERING_CANDIDATE_READY", {
-                            "workflow_id": workflow_id, "candidate_id": candidate_id,
-                            "next_action": "REVIEW_CAD_CANDIDATE",
-                        })
+                        store.event(
+                            c,
+                            project_id,
+                            "REVERSE_ENGINEERING_CANDIDATE_READY",
+                            {
+                                "workflow_id": workflow_id,
+                                "candidate_id": candidate_id,
+                                "next_action": "REVIEW_CAD_CANDIDATE",
+                            },
+                        )
             except _ReusableScanCandidateFound as reused:
                 return _scan_to_cad_reuse_response(
-                    project_id, asset_id, expected_revision, reused.candidate,
+                    project_id,
+                    asset_id,
+                    expected_revision,
+                    reused.candidate,
                 )
             except BaseException:
                 for relative in written:
                     store.path(project_id, relative).unlink(missing_ok=True)
                 raise
         validation = cad_validate(project_id, candidate_id)
-        status = "REVIEW_REQUIRED" if validation.get("status") in {"VALID", "OPEN_SURFACE"} else "CANDIDATE_INVALID"
+        status = (
+            "REVIEW_REQUIRED"
+            if validation.get("status") in {"VALID", "OPEN_SURFACE"}
+            else "CANDIDATE_INVALID"
+        )
         return {
             "status": status,
             "project_id": project_id,
@@ -3930,17 +5931,27 @@ def scan_to_cad(
             "validation": validation,
             "result_assessment": result_assessment,
             "unknown_regions": result.get("unknown_regions", []),
-            "unknown_region_notes": (multiscan_provenance or {}).get("unknown_regions", []),
+            "unknown_region_notes": (multiscan_provenance or {}).get(
+                "unknown_regions", []
+            ),
             "multiscan_provenance": multiscan_provenance,
             "simplification_deviation": result.get("simplification_deviation"),
-            "simplification_face_budget": (result.get("simplification_face_budget")
-                                            or candidate_validation.get("simplification_face_budget")),
-            "planar_patch_aggregation": (result.get("planar_patch_aggregation")
-                                         or candidate_validation.get("planar_patch_aggregation")),
-            "mesh_preprocessing": (result.get("mesh_preprocessing")
-                                   or candidate_validation.get("mesh_preprocessing")),
-            "surface_representation": (result.get("surface_representation")
-                                       or candidate_validation.get("surface_representation")),
+            "simplification_face_budget": (
+                result.get("simplification_face_budget")
+                or candidate_validation.get("simplification_face_budget")
+            ),
+            "planar_patch_aggregation": (
+                result.get("planar_patch_aggregation")
+                or candidate_validation.get("planar_patch_aggregation")
+            ),
+            "mesh_preprocessing": (
+                result.get("mesh_preprocessing")
+                or candidate_validation.get("mesh_preprocessing")
+            ),
+            "surface_representation": (
+                result.get("surface_representation")
+                or candidate_validation.get("surface_representation")
+            ),
             "execution": result.get("execution", {}),
             "metrology": result.get("metrology", {}),
             "artifacts": artifacts,
@@ -3952,12 +5963,19 @@ def scan_to_cad(
             "message": "Kandidáta zkontrolujte a potvrďte, než jej použijete jako finální model.",
         }
     except Exception as exc:
-        return {"status": "RECONSTRUCTION_ERROR", "project_id": project_id,
-                "asset_id": asset_id, "error": str(exc)}
+        return {
+            "status": "RECONSTRUCTION_ERROR",
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "error": str(exc),
+        }
 
 
-def _cleaning_asset(store, project_id: str, asset_id: str, *, require_calibration: bool = True):
+def _cleaning_asset(
+    store, project_id: str, asset_id: str, *, require_calibration: bool = True
+):
     from scan2cad_recovery.importers import load_scan
+
     with store.connect() as c:
         asset = store.row(c, "assets", asset_id, project_id)
         calibration = c.execute(
@@ -3966,9 +5984,9 @@ def _cleaning_asset(store, project_id: str, asset_id: str, *, require_calibratio
         ).fetchone()
     if calibration is None and require_calibration:
         raise ValueError("CALIBRATION_REQUIRED")
-    raw = store.read_checked(project_id, asset['relative_path'], asset['sha256'])
-    with tempfile.TemporaryDirectory(prefix='scan2cad-cleaning-input-') as tmp:
-        path = Path(tmp) / ('source.' + asset['kind'])
+    raw = store.read_checked(project_id, asset["relative_path"], asset["sha256"])
+    with tempfile.TemporaryDirectory(prefix="scan2cad-cleaning-input-") as tmp:
+        path = Path(tmp) / ("source." + asset["kind"])
         path.write_bytes(raw)
         points = load_scan(path, asset["kind"])
     scale = float(calibration["scale"]) if calibration is not None else None
@@ -3976,13 +5994,23 @@ def _cleaning_asset(store, project_id: str, asset_id: str, *, require_calibratio
 
 
 def _cleaning_integrity_error(exc, project_id):
-    return {'status': 'INTEGRITY_ERROR', 'reason': str(exc), 'project_id': project_id,
-            'candidate_created': False,
-            'question': 'Sken v projektu se změnil nebo chybí. Nahrajte původní soubor znovu.'}
+    return {
+        "status": "INTEGRITY_ERROR",
+        "reason": str(exc),
+        "project_id": project_id,
+        "candidate_created": False,
+        "question": "Sken v projektu se změnil nebo chybí. Nahrajte původní soubor znovu.",
+    }
 
 
-def _save_cleaning_workflow(store, project_id: str, expected_revision: int,
-                            workflow_type: str, payload: dict, status: str) -> dict:
+def _save_cleaning_workflow(
+    store,
+    project_id: str,
+    expected_revision: int,
+    workflow_type: str,
+    payload: dict,
+    status: str,
+) -> dict:
     payload = dict(payload)
     payload["proposal_revision"] = expected_revision + 1
     payload["proposal_sha256"] = cleaning_proposal_sha256(payload)
@@ -3992,13 +6020,28 @@ def _save_cleaning_workflow(store, project_id: str, expected_revision: int,
         c.execute(
             "INSERT INTO workflows(id,project_id,type,status,current_step,payload,created_at,updated_at) "
             "VALUES(?,?,?,?,?,?,?,?)",
-            (workflow_id, project_id, workflow_type, status, "review",
-             json.dumps(payload, sort_keys=True), utc(), utc()),
+            (
+                workflow_id,
+                project_id,
+                workflow_type,
+                status,
+                "review",
+                json.dumps(payload, sort_keys=True),
+                utc(),
+                utc(),
+            ),
         )
         revision = store.bump(c, project_id, expected_revision)
-        store.event(c, project_id, "SCAN_CLEANING_PROPOSED", {
-            "workflow_id": workflow_id, "workflow_type": workflow_type, "status": status,
-        })
+        store.event(
+            c,
+            project_id,
+            "SCAN_CLEANING_PROPOSED",
+            {
+                "workflow_id": workflow_id,
+                "workflow_type": workflow_type,
+                "status": status,
+            },
+        )
     return {
         "workflow_id": workflow_id,
         "revision": revision,
@@ -4009,26 +6052,34 @@ def _save_cleaning_workflow(store, project_id: str, expected_revision: int,
 
 def _derived_asset_evidence(store, project_id, asset_id):
     with store.connect() as c:
-        row = c.execute('SELECT evidence_json FROM calibrations WHERE project_id=? AND asset_id=?',
-                        (project_id, asset_id)).fetchone()
+        row = c.execute(
+            "SELECT evidence_json FROM calibrations WHERE project_id=? AND asset_id=?",
+            (project_id, asset_id),
+        ).fetchone()
     if row is None:
         return None
     try:
-        evidence = json.loads(row['evidence_json'])
+        evidence = json.loads(row["evidence_json"])
     except (TypeError, ValueError):
-        raise Corrupt('INVALID_CALIBRATION_EVIDENCE') from None
+        raise Corrupt("INVALID_CALIBRATION_EVIDENCE") from None
     if not isinstance(evidence, dict):
-        raise Corrupt('INVALID_CALIBRATION_EVIDENCE')
-    if evidence.get('method') != 'DERIVED_CAD':
+        raise Corrupt("INVALID_CALIBRATION_EVIDENCE")
+    if evidence.get("method") != "DERIVED_CAD":
         return None
-    if (not isinstance(evidence.get('unknown_regions'), list) or
-            any(not isinstance(region, dict) for region in evidence['unknown_regions']) or
-            not isinstance(evidence.get('source_candidate_id'), str) or
-            evidence.get('physical_measurement') is not False or evidence.get('unit_basis') != 'CAD_EXPORT_MM' or
-            any(not isinstance(evidence.get(k), str) or len(evidence[k]) != 64 or
-                any(ch not in '0123456789abcdef' for ch in evidence[k])
-                for k in ('source_step_sha256', 'source_stl_sha256'))):
-        raise Corrupt('INVALID_DERIVED_PROVENANCE')
+    if (
+        not isinstance(evidence.get("unknown_regions"), list)
+        or any(not isinstance(region, dict) for region in evidence["unknown_regions"])
+        or not isinstance(evidence.get("source_candidate_id"), str)
+        or evidence.get("physical_measurement") is not False
+        or evidence.get("unit_basis") != "CAD_EXPORT_MM"
+        or any(
+            not isinstance(evidence.get(k), str)
+            or len(evidence[k]) != 64
+            or any(ch not in "0123456789abcdef" for ch in evidence[k])
+            for k in ("source_step_sha256", "source_stl_sha256")
+        )
+    ):
+        raise Corrupt("INVALID_DERIVED_PROVENANCE")
     return evidence
 
 
@@ -4057,10 +6108,15 @@ def _multiscan_asset_provenance(store, project_id, asset):
     sources = payload.get("sources")
     transforms = payload.get("transforms")
     asset_digest = asset.get("sha256")
-    if (workflow["status"] != "CONFIRMED" or payload.get("status") != "CONFIRMED" or
-            payload.get("derived_sha256") != asset_digest or
-            not isinstance(sources, list) or not 2 <= len(sources) <= 8 or
-            not isinstance(transforms, list) or len(transforms) != len(sources)):
+    if (
+        workflow["status"] != "CONFIRMED"
+        or payload.get("status") != "CONFIRMED"
+        or payload.get("derived_sha256") != asset_digest
+        or not isinstance(sources, list)
+        or not 2 <= len(sources) <= 8
+        or not isinstance(transforms, list)
+        or len(transforms) != len(sources)
+    ):
         raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
 
     source_ids = []
@@ -4068,11 +6124,19 @@ def _multiscan_asset_provenance(store, project_id, asset):
     for source in sources:
         if not isinstance(source, dict):
             raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
-        source_id, digest, original_name = (source.get("asset_id"), source.get("sha256"), source.get("original_name"))
-        if (not isinstance(source_id, str) or not source_id or
-                not isinstance(digest, str) or len(digest) != 64 or
-                any(ch not in "0123456789abcdef" for ch in digest) or
-                not isinstance(original_name, str)):
+        source_id, digest, original_name = (
+            source.get("asset_id"),
+            source.get("sha256"),
+            source.get("original_name"),
+        )
+        if (
+            not isinstance(source_id, str)
+            or not source_id
+            or not isinstance(digest, str)
+            or len(digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in digest)
+            or not isinstance(original_name, str)
+        ):
             raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
         with store.connect() as c:
             row = store.row(c, "assets", source_id, project_id)
@@ -4080,7 +6144,9 @@ def _multiscan_asset_provenance(store, project_id, asset):
             raise Corrupt("MULTISCAN_SOURCE_CHANGED")
         store.read_checked(project_id, row["relative_path"], digest)
         source_ids.append(source_id)
-        verified_sources.append({"asset_id": source_id, "sha256": digest, "original_name": original_name})
+        verified_sources.append(
+            {"asset_id": source_id, "sha256": digest, "original_name": original_name}
+        )
     if len(set(source_ids)) != len(source_ids):
         raise Corrupt("INVALID_MULTISCAN_PROVENANCE")
 
@@ -4090,9 +6156,13 @@ def _multiscan_asset_provenance(store, project_id, asset):
         if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
             raise Corrupt("INVALID_MULTISCAN_TRANSFORM")
         rotation = matrix[:3, :3]
-        if (not np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-6) or
-                not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-4) or
-                not math.isclose(float(np.linalg.det(rotation)), 1.0, rel_tol=1e-4, abs_tol=1e-4)):
+        if (
+            not np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-6)
+            or not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-4)
+            or not math.isclose(
+                float(np.linalg.det(rotation)), 1.0, rel_tol=1e-4, abs_tol=1e-4
+            )
+        ):
             raise Corrupt("INVALID_MULTISCAN_TRANSFORM")
         verified_transforms.append(matrix.tolist())
 
@@ -4108,7 +6178,9 @@ def _multiscan_asset_provenance(store, project_id, asset):
         "transforms": verified_transforms,
         "pairwise": payload.get("pairwise", []),
         "confidence_estimate": payload.get("confidence_estimate"),
-        "confidence_label": payload.get("confidence_label", "Orientační odhad registrace, nikoli měření."),
+        "confidence_label": payload.get(
+            "confidence_label", "Orientační odhad registrace, nikoli měření."
+        ),
         "unknown_regions": unknown_regions,
         "derived_asset_id": asset["id"],
         "derived_sha256": asset_digest,
@@ -4116,14 +6188,16 @@ def _multiscan_asset_provenance(store, project_id, asset):
 
 
 def _derived_coverage_block(evidence):
-    if not evidence or not evidence.get('unknown_regions'):
+    if not evidence or not evidence.get("unknown_regions"):
         return None
-    return {'status': 'NEEDS_CLARIFICATION', 'reason': 'DERIVED_SOURCE_COVERAGE_UNKNOWN',
-            'question': 'Můžete dodat další sken dříve zakrytých oblastí?',
-            'source_kind': 'DERIVED_CAD', 'unknown_regions': evidence['unknown_regions'],
-            'candidate_created': False}
-
-
+    return {
+        "status": "NEEDS_CLARIFICATION",
+        "reason": "DERIVED_SOURCE_COVERAGE_UNKNOWN",
+        "question": "Můžete dodat další sken dříve zakrytých oblastí?",
+        "source_kind": "DERIVED_CAD",
+        "unknown_regions": evidence["unknown_regions"],
+        "candidate_created": False,
+    }
 
 
 def _prepare_reviewed_edit_mesh(vertices, faces, *, excluded_regions=None):
@@ -4136,8 +6210,9 @@ def _prepare_reviewed_edit_mesh(vertices, faces, *, excluded_regions=None):
 
     maximum_faces = max(4, min(_OPEN_SURFACE_CANDIDATE_FACE_LIMIT, len(faces)))
     initial_faces = (
-        maximum_faces if maximum_faces < 20_000 else
-        _initial_open_surface_face_budget(len(faces), maximum_faces=maximum_faces)
+        maximum_faces
+        if maximum_faces < 20_000
+        else _initial_open_surface_face_budget(len(faces), maximum_faces=maximum_faces)
     )
     if len(faces) > maximum_faces:
         # Match the first-draft path for dense open scans: preserving the exact
@@ -4202,14 +6277,16 @@ def _deduplicate_review_mesh(vertices, faces):
     """Reuse the bounded CUDA/PyMeshLab path for review-only mesh operations."""
     from time import perf_counter
     from scan2cad_recovery.mesh_acceleration import (
-        deduplicate_mesh, prefer_gpu_mesh_deduplication,
+        deduplicate_mesh,
+        prefer_gpu_mesh_deduplication,
     )
 
     source_vertices = np.asarray(vertices, dtype=np.float64)
     source_faces = np.asarray(faces, dtype=np.int64)
     started = perf_counter()
     prefer_gpu = prefer_gpu_mesh_deduplication(
-        source_vertices, min_gpu_vertices=1_000_000,
+        source_vertices,
+        min_gpu_vertices=1_000_000,
     )
     unique_vertices, unique_faces, backend = deduplicate_mesh(
         source_vertices,
@@ -4218,71 +6295,129 @@ def _deduplicate_review_mesh(vertices, faces):
         min_gpu_vertices=1_000_000,
         min_pymeshlab_vertices=250_000,
     )
-    return unique_vertices, unique_faces, {
-        'vertex_deduplication_backend': backend,
-        'vertex_deduplication_seconds': perf_counter() - started,
-    }
+    return (
+        unique_vertices,
+        unique_faces,
+        {
+            "vertex_deduplication_backend": backend,
+            "vertex_deduplication_seconds": perf_counter() - started,
+        },
+    )
 
 
-def _manual_fixture_mesh_review(store, project_id, asset, scale, payload, *, include_geometry=False):
+def _manual_fixture_mesh_review(
+    store, project_id, asset, scale, payload, *, include_geometry=False
+):
     """Review a user-specified cut, bound to the exact source and plane."""
     import io
     import trimesh
-    from scan2cad_recovery.scan_cleaning import propose_manual_fixture_cut, apply_fixture_mesh_review
-    if asset['kind'] not in ('stl', 'obj'):
-        return {'status': 'NEEDS_CLARIFICATION', 'reason': 'MESH_REQUIRED', 'candidate_created': False}
-    raw = store.read_checked(project_id, asset['relative_path'], asset['sha256'])
-    mesh = trimesh.load(io.BytesIO(raw), file_type=asset['kind'], force='mesh', process=False)
+    from scan2cad_recovery.scan_cleaning import (
+        propose_manual_fixture_cut,
+        apply_fixture_mesh_review,
+    )
+
+    if asset["kind"] not in ("stl", "obj"):
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": "MESH_REQUIRED",
+            "candidate_created": False,
+        }
+    raw = store.read_checked(project_id, asset["relative_path"], asset["sha256"])
+    mesh = trimesh.load(
+        io.BytesIO(raw), file_type=asset["kind"], force="mesh", process=False
+    )
     if not isinstance(mesh, trimesh.Trimesh) or not 0 < len(mesh.faces) <= 2_000_000:
-        return {'status': 'NEEDS_CLARIFICATION', 'reason': 'MESH_FORMAT_UNAVAILABLE', 'candidate_created': False}
-    vertices, faces, mesh_preprocessing = _deduplicate_review_mesh(mesh.vertices, mesh.faces)
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": "MESH_FORMAT_UNAVAILABLE",
+            "candidate_created": False,
+        }
+    vertices, faces, mesh_preprocessing = _deduplicate_review_mesh(
+        mesh.vertices, mesh.faces
+    )
     vertices *= scale
-    cut = propose_manual_fixture_cut(vertices, faces, point=payload['plane_point'], normal=payload['plane_normal'],
-        removed_side=payload['removed_side'], margin=payload.get('margin', 0.), excluded_regions=payload.get('excluded_regions', []))
-    selected, uncertain = cut['proposed_faces'], cut['uncertain_faces']
+    cut = propose_manual_fixture_cut(
+        vertices,
+        faces,
+        point=payload["plane_point"],
+        normal=payload["plane_normal"],
+        removed_side=payload["removed_side"],
+        margin=payload.get("margin", 0.0),
+        excluded_regions=payload.get("excluded_regions", []),
+    )
+    selected, uncertain = cut["proposed_faces"], cut["uncertain_faces"]
+
     def sample(indices):
         if len(indices) > 1024:
             indices = indices[np.linspace(0, len(indices) - 1, 1024, dtype=np.int64)]
         return vertices[faces[indices]].mean(axis=1).tolist()
-    inherited = payload.get('source_provenance') or {}
-    unknown_regions = list(cut['unknown_regions']) + list(inherited.get('unknown_regions') or [])
-    review = {'status': cut['status'], 'reason': cut['reason'], 'candidate_created': False,
-        'confidence': None, 'confidence_status': 'UNKNOWN',
-        'removed_face_count': len(selected), 'uncertain_face_count': len(uncertain),
-        'protected_face_count': len(cut['protected_faces']), 'removed_preview': sample(selected),
-        'uncertain_preview': sample(uncertain), 'unknown_regions': unknown_regions,
-        'source_kind': 'DERIVED_CAD' if inherited else 'SCAN',
-        'uncertainty': cut['uncertainty'] + (['Podklad je odvozený CAD model, ne nové měření.'] if inherited else []),
-        'after_preview': None, 'mask_sha256': None,
-        'mesh_preprocessing': mesh_preprocessing}
-    if cut['status'] != 'REVIEW_REQUIRED':
+
+    inherited = payload.get("source_provenance") or {}
+    unknown_regions = list(cut["unknown_regions"]) + list(
+        inherited.get("unknown_regions") or []
+    )
+    review = {
+        "status": cut["status"],
+        "reason": cut["reason"],
+        "candidate_created": False,
+        "confidence": None,
+        "confidence_status": "UNKNOWN",
+        "removed_face_count": len(selected),
+        "uncertain_face_count": len(uncertain),
+        "protected_face_count": len(cut["protected_faces"]),
+        "removed_preview": sample(selected),
+        "uncertain_preview": sample(uncertain),
+        "unknown_regions": unknown_regions,
+        "source_kind": "DERIVED_CAD" if inherited else "SCAN",
+        "uncertainty": cut["uncertainty"]
+        + (["Podklad je odvozený CAD model, ne nové měření."] if inherited else []),
+        "after_preview": None,
+        "mask_sha256": None,
+        "mesh_preprocessing": mesh_preprocessing,
+    }
+    if cut["status"] != "REVIEW_REQUIRED":
         return review
-    derived = apply_fixture_mesh_review(vertices, faces, cut, selected_faces=selected,
-                                        excluded_regions=payload.get('excluded_regions', []))
-    if derived['nonmanifold_edge_count']:
-        review.update(status='NEEDS_CLARIFICATION', reason='NONMANIFOLD_MESH')
+    derived = apply_fixture_mesh_review(
+        vertices,
+        faces,
+        cut,
+        selected_faces=selected,
+        excluded_regions=payload.get("excluded_regions", []),
+    )
+    if derived["nonmanifold_edge_count"]:
+        review.update(status="NEEDS_CLARIFICATION", reason="NONMANIFOLD_MESH")
         return review
     try:
         prepared = _prepare_reviewed_edit_mesh(
-            derived['vertices'], derived['faces'],
-            excluded_regions=payload.get('excluded_regions', []),
+            derived["vertices"],
+            derived["faces"],
+            excluded_regions=payload.get("excluded_regions", []),
         )
-        if prepared.get('quality_review'):
-            quality_error = ValueError('SIMPLIFICATION_DEVIATION_TOO_HIGH')
+        if prepared.get("quality_review"):
+            quality_error = ValueError("SIMPLIFICATION_DEVIATION_TOO_HIGH")
             quality_error.best_effort = prepared
             raise quality_error
     except ValueError as exc:
-        best_effort = getattr(exc, 'best_effort', None)
-        if str(exc) != 'SIMPLIFICATION_DEVIATION_TOO_HIGH' or not isinstance(best_effort, dict):
+        best_effort = getattr(exc, "best_effort", None)
+        if str(exc) != "SIMPLIFICATION_DEVIATION_TOO_HIGH" or not isinstance(
+            best_effort, dict
+        ):
             raise
-        preview_vertices = np.asarray(best_effort.get('vertices'), dtype=np.float64)
-        preview_faces = np.asarray(best_effort.get('faces'), dtype=np.int64)
-        deviation = best_effort.get('deviation')
-        if (preview_vertices.ndim != 2 or preview_vertices.shape[1:] != (3,) or
-                not np.isfinite(preview_vertices).all() or preview_faces.ndim != 2 or
-                preview_faces.shape[1:] != (3,) or not len(preview_faces) or
-                np.any(preview_faces < 0) or np.any(preview_faces >= len(preview_vertices)) or
-                not isinstance(deviation, dict) or deviation.get('within_limit') is not False):
+        preview_vertices = np.asarray(best_effort.get("vertices"), dtype=np.float64)
+        preview_faces = np.asarray(best_effort.get("faces"), dtype=np.int64)
+        deviation = best_effort.get("deviation")
+        if (
+            preview_vertices.ndim != 2
+            or preview_vertices.shape[1:] != (3,)
+            or not np.isfinite(preview_vertices).all()
+            or preview_faces.ndim != 2
+            or preview_faces.shape[1:] != (3,)
+            or not len(preview_faces)
+            or np.any(preview_faces < 0)
+            or np.any(preview_faces >= len(preview_vertices))
+            or not isinstance(deviation, dict)
+            or deviation.get("within_limit") is not False
+        ):
             raise
         derived.update(
             vertices=preview_vertices,
@@ -4290,234 +6425,412 @@ def _manual_fixture_mesh_review(store, project_id, asset, scale, payload, *, inc
             simplification_deviation=deviation,
         )
         review.update(
-            status='NEEDS_CLARIFICATION',
-            reason='SIMPLIFICATION_DEVIATION_TOO_HIGH',
-            message='Náhled je připravený, ale zjednodušení by mohlo změnit tvar více, než dovoluje bezpečný limit.',
-            question='Chcete upravit rovinu řezu, nebo místo ní označit oblast k odebrání?',
-            next_step='Původní sken zůstává zachovaný; tento návrh nelze potvrdit.',
+            status="NEEDS_CLARIFICATION",
+            reason="SIMPLIFICATION_DEVIATION_TOO_HIGH",
+            message="Náhled je připravený, ale zjednodušení by mohlo změnit tvar více, než dovoluje bezpečný limit.",
+            question="Chcete upravit rovinu řezu, nebo místo ní označit oblast k odebrání?",
+            next_step="Původní sken zůstává zachovaný; tento návrh nelze potvrdit.",
             simplification_quality_review={
-                'status': 'REVIEW_REQUIRED',
-                'reason': 'SIMPLIFICATION_DEVIATION_TOO_HIGH',
-                'deviation': deviation,
-                'candidate_created': False,
+                "status": "REVIEW_REQUIRED",
+                "reason": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+                "deviation": deviation,
+                "candidate_created": False,
             },
         )
-        review['simplification_face_budget'] = best_effort.get('face_budget')
+        review["simplification_face_budget"] = best_effort.get("face_budget")
     else:
-        derived.update(vertices=prepared['vertices'], faces=prepared['faces'],
-                       simplification_deviation=prepared['deviation'],
-                       remaining_geometry_preserved=prepared.get('source_geometry_preserved', False),
-                       simplification_fallback=prepared.get('simplification_fallback'))
-        review['simplification_face_budget'] = prepared.get('face_budget')
-        review['remaining_geometry_preserved'] = prepared.get('source_geometry_preserved', False)
-        if prepared.get('simplification_fallback'):
-            review['simplification_fallback'] = prepared['simplification_fallback']
-            review['message'] = (
-                'Zjednodušení překročilo bezpečný limit, proto zůstaly zachovány '
-                'všechny zbývající naskenované plochy.'
+        derived.update(
+            vertices=prepared["vertices"],
+            faces=prepared["faces"],
+            simplification_deviation=prepared["deviation"],
+            remaining_geometry_preserved=prepared.get(
+                "source_geometry_preserved", False
+            ),
+            simplification_fallback=prepared.get("simplification_fallback"),
+        )
+        review["simplification_face_budget"] = prepared.get("face_budget")
+        review["remaining_geometry_preserved"] = prepared.get(
+            "source_geometry_preserved", False
+        )
+        if prepared.get("simplification_fallback"):
+            review["simplification_fallback"] = prepared["simplification_fallback"]
+            review["message"] = (
+                "Zjednodušení překročilo bezpečný limit, proto zůstaly zachovány "
+                "všechny zbývající naskenované plochy."
             )
-    h = hashlib.sha256(b'SCAN2CAD_MANUAL_CUT_V1\0')
-    bound = {k: payload.get(k) for k in ('asset_sha256', 'scale', 'plane_point', 'plane_normal', 'removed_side', 'margin', 'excluded_regions')}
-    if payload.get('source_provenance'):
-        bound['source_provenance'] = payload['source_provenance']
-    h.update(json.dumps(bound, sort_keys=True, separators=(',', ':')).encode())
-    h.update(np.asarray(selected, dtype='<i8').tobytes())
-    h.update(np.asarray(derived['vertices'], dtype='<f8').tobytes())
-    h.update(np.asarray(derived['faces'], dtype='<i8').tobytes())
-    review['mask_sha256'] = h.hexdigest()
-    remaining = derived['faces']
-    pick = np.linspace(0, len(remaining)-1, min(len(remaining), 1024), dtype=np.int64)
-    review['after_preview'] = {'remaining_face_count': len(remaining), 'removed_face_count': len(selected),
-        'display_points': derived['vertices'][remaining[pick]].mean(axis=1).tolist(),
-        'new_boundary_preview': derived['new_boundary_preview'], 'new_boundary_edge_count': derived['new_boundary_edge_count'],
-        'nonmanifold_edge_count': derived['nonmanifold_edge_count'], 'deviation': derived['simplification_deviation']}
+    h = hashlib.sha256(b"SCAN2CAD_MANUAL_CUT_V1\0")
+    bound = {
+        k: payload.get(k)
+        for k in (
+            "asset_sha256",
+            "scale",
+            "plane_point",
+            "plane_normal",
+            "removed_side",
+            "margin",
+            "excluded_regions",
+        )
+    }
+    if payload.get("source_provenance"):
+        bound["source_provenance"] = payload["source_provenance"]
+    h.update(json.dumps(bound, sort_keys=True, separators=(",", ":")).encode())
+    h.update(np.asarray(selected, dtype="<i8").tobytes())
+    h.update(np.asarray(derived["vertices"], dtype="<f8").tobytes())
+    h.update(np.asarray(derived["faces"], dtype="<i8").tobytes())
+    review["mask_sha256"] = h.hexdigest()
+    remaining = derived["faces"]
+    pick = np.linspace(0, len(remaining) - 1, min(len(remaining), 1024), dtype=np.int64)
+    review["after_preview"] = {
+        "remaining_face_count": len(remaining),
+        "removed_face_count": len(selected),
+        "display_points": derived["vertices"][remaining[pick]].mean(axis=1).tolist(),
+        "new_boundary_preview": derived["new_boundary_preview"],
+        "new_boundary_edge_count": derived["new_boundary_edge_count"],
+        "nonmanifold_edge_count": derived["nonmanifold_edge_count"],
+        "deviation": derived["simplification_deviation"],
+    }
     if include_geometry:
-        review['_derived_mesh'] = derived
+        review["_derived_mesh"] = derived
     return review
 
 
-def _manual_fixture_region_mesh_review(store, project_id, asset, scale, payload, *, include_geometry=False):
+def _manual_fixture_region_mesh_review(
+    store, project_id, asset, scale, payload, *, include_geometry=False
+):
     """Build a revision-bound remove/keep brush preview from an exact mesh source."""
     import io
     import trimesh
     from scan2cad_recovery.scan_cleaning import (
-        propose_manual_region_mask, apply_fixture_mesh_review,
+        propose_manual_region_mask,
+        apply_fixture_mesh_review,
     )
-    if asset['kind'] not in ('stl', 'obj'):
-        return {'status': 'NEEDS_CLARIFICATION', 'reason': 'MESH_REQUIRED', 'candidate_created': False}
-    raw = store.read_checked(project_id, asset['relative_path'], asset['sha256'])
-    mesh = trimesh.load(io.BytesIO(raw), file_type=asset['kind'], force='mesh', process=False)
+
+    if asset["kind"] not in ("stl", "obj"):
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": "MESH_REQUIRED",
+            "candidate_created": False,
+        }
+    raw = store.read_checked(project_id, asset["relative_path"], asset["sha256"])
+    mesh = trimesh.load(
+        io.BytesIO(raw), file_type=asset["kind"], force="mesh", process=False
+    )
     if not isinstance(mesh, trimesh.Trimesh) or not 0 < len(mesh.faces) <= 2_000_000:
-        return {'status': 'NEEDS_CLARIFICATION', 'reason': 'MESH_FORMAT_UNAVAILABLE', 'candidate_created': False}
-    vertices, faces, mesh_preprocessing = _deduplicate_review_mesh(mesh.vertices, mesh.faces)
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": "MESH_FORMAT_UNAVAILABLE",
+            "candidate_created": False,
+        }
+    vertices, faces, mesh_preprocessing = _deduplicate_review_mesh(
+        mesh.vertices, mesh.faces
+    )
     vertices *= scale
-    mask = propose_manual_region_mask(vertices[faces],
-        remove_strokes=payload.get('remove_strokes', []), keep_strokes=payload.get('keep_strokes', []))
-    selected, uncertain, protected = mask['removed_faces'], mask['uncertain_faces'], mask['protected_faces']
+    mask = propose_manual_region_mask(
+        vertices[faces],
+        remove_strokes=payload.get("remove_strokes", []),
+        keep_strokes=payload.get("keep_strokes", []),
+    )
+    selected, uncertain, protected = (
+        mask["removed_faces"],
+        mask["uncertain_faces"],
+        mask["protected_faces"],
+    )
+
     def sample(indices):
         if len(indices) > 1024:
             indices = indices[np.linspace(0, len(indices) - 1, 1024, dtype=np.int64)]
         return vertices[faces[indices]].mean(axis=1).tolist()
-    inherited = payload.get('source_provenance') or {}
-    unknown_regions = list(mask.get('unknown_regions', [])) + list(inherited.get('unknown_regions') or [])
-    review = {'status': mask['status'], 'reason': mask['reason'], 'candidate_created': False,
-        'confidence': None, 'confidence_status': 'UNKNOWN', 'removed_face_count': len(selected),
-        'uncertain_face_count': len(uncertain), 'protected_face_count': len(protected),
-        'removed_preview': sample(selected), 'uncertain_preview': sample(uncertain),
-        'unknown_regions': unknown_regions, 'source_kind': 'DERIVED_CAD' if inherited else 'SCAN',
-        'uncertainty': ['Označená plocha je ruční výběr, ne automatické rozpoznání stojanu.',
-                        'Zakrytý povrch zůstává neznámý a není doplněn.'] +
-                       (['Podklad je odvozený CAD model, ne nové měření.'] if inherited else []),
-        'after_preview': None, 'mask_sha256': None,
-        'mesh_preprocessing': mesh_preprocessing}
-    if mask['status'] != 'REVIEW_REQUIRED':
+
+    inherited = payload.get("source_provenance") or {}
+    unknown_regions = list(mask.get("unknown_regions", [])) + list(
+        inherited.get("unknown_regions") or []
+    )
+    review = {
+        "status": mask["status"],
+        "reason": mask["reason"],
+        "candidate_created": False,
+        "confidence": None,
+        "confidence_status": "UNKNOWN",
+        "removed_face_count": len(selected),
+        "uncertain_face_count": len(uncertain),
+        "protected_face_count": len(protected),
+        "removed_preview": sample(selected),
+        "uncertain_preview": sample(uncertain),
+        "unknown_regions": unknown_regions,
+        "source_kind": "DERIVED_CAD" if inherited else "SCAN",
+        "uncertainty": [
+            "Označená plocha je ruční výběr, ne automatické rozpoznání stojanu.",
+            "Zakrytý povrch zůstává neznámý a není doplněn.",
+        ]
+        + (["Podklad je odvozený CAD model, ne nové měření."] if inherited else []),
+        "after_preview": None,
+        "mask_sha256": None,
+        "mesh_preprocessing": mesh_preprocessing,
+    }
+    if mask["status"] != "REVIEW_REQUIRED":
         return review
-    proposal = {**mask, 'proposed_faces': selected, 'candidate_created': False}
-    derived = apply_fixture_mesh_review(vertices, faces, proposal, selected_faces=selected)
-    if derived['nonmanifold_edge_count']:
-        review.update(status='NEEDS_CLARIFICATION', reason='NONMANIFOLD_MESH')
+    proposal = {**mask, "proposed_faces": selected, "candidate_created": False}
+    derived = apply_fixture_mesh_review(
+        vertices, faces, proposal, selected_faces=selected
+    )
+    if derived["nonmanifold_edge_count"]:
+        review.update(status="NEEDS_CLARIFICATION", reason="NONMANIFOLD_MESH")
         return review
-    if not len(derived['faces']):
-        review.update(status='NEEDS_CLARIFICATION', reason='CUT_REMOVES_ALL_FACES')
+    if not len(derived["faces"]):
+        review.update(status="NEEDS_CLARIFICATION", reason="CUT_REMOVES_ALL_FACES")
         return review
-    if not len(derived['faces']):
-        review.update(status='NEEDS_CLARIFICATION', reason='CUT_REMOVES_ALL_FACES')
+    if not len(derived["faces"]):
+        review.update(status="NEEDS_CLARIFICATION", reason="CUT_REMOVES_ALL_FACES")
         return review
-    prepared = _prepare_reviewed_edit_mesh(derived['vertices'], derived['faces'])
-    derived.update(vertices=prepared['vertices'], faces=prepared['faces'],
-                   simplification_deviation=prepared['deviation'],
-                   remaining_geometry_preserved=prepared.get('source_geometry_preserved', False),
-                   simplification_fallback=prepared.get('simplification_fallback'))
-    review['simplification_face_budget'] = prepared.get('face_budget')
-    review['remaining_geometry_preserved'] = prepared.get('source_geometry_preserved', False)
-    if prepared.get('simplification_fallback'):
-        review['simplification_fallback'] = prepared['simplification_fallback']
-        review['message'] = (
-            'Zjednodušení překročilo bezpečný limit, proto zůstaly zachovány '
-            'všechny zbývající naskenované plochy.'
+    prepared = _prepare_reviewed_edit_mesh(derived["vertices"], derived["faces"])
+    derived.update(
+        vertices=prepared["vertices"],
+        faces=prepared["faces"],
+        simplification_deviation=prepared["deviation"],
+        remaining_geometry_preserved=prepared.get("source_geometry_preserved", False),
+        simplification_fallback=prepared.get("simplification_fallback"),
+    )
+    review["simplification_face_budget"] = prepared.get("face_budget")
+    review["remaining_geometry_preserved"] = prepared.get(
+        "source_geometry_preserved", False
+    )
+    if prepared.get("simplification_fallback"):
+        review["simplification_fallback"] = prepared["simplification_fallback"]
+        review["message"] = (
+            "Zjednodušení překročilo bezpečný limit, proto zůstaly zachovány "
+            "všechny zbývající naskenované plochy."
         )
-    if prepared.get('quality_review'):
-        deviation = prepared.get('deviation')
+    if prepared.get("quality_review"):
+        deviation = prepared.get("deviation")
         review.update(
-            status='NEEDS_CLARIFICATION',
-            reason='SIMPLIFICATION_DEVIATION_TOO_HIGH',
-            message='Náhled zachovává označenou oblast, ale zjednodušení překročilo bezpečný limit odchylky.',
-            question='Chcete upravit označenou oblast, nebo dodat podrobnější sken?',
-            next_step='Původní sken zůstává zachovaný; tento návrh nelze potvrdit.',
+            status="NEEDS_CLARIFICATION",
+            reason="SIMPLIFICATION_DEVIATION_TOO_HIGH",
+            message="Náhled zachovává označenou oblast, ale zjednodušení překročilo bezpečný limit odchylky.",
+            question="Chcete upravit označenou oblast, nebo dodat podrobnější sken?",
+            next_step="Původní sken zůstává zachovaný; tento návrh nelze potvrdit.",
             simplification_quality_review={
-                'status': 'REVIEW_REQUIRED',
-                'reason': 'SIMPLIFICATION_DEVIATION_TOO_HIGH',
-                'deviation': deviation,
-                'candidate_created': False,
+                "status": "REVIEW_REQUIRED",
+                "reason": "SIMPLIFICATION_DEVIATION_TOO_HIGH",
+                "deviation": deviation,
+                "candidate_created": False,
             },
         )
-    h = hashlib.sha256(b'SCAN2CAD_MANUAL_REGION_V1\\0')
-    bound = {k: payload.get(k) for k in ('asset_sha256', 'scale', 'remove_strokes', 'keep_strokes')}
-    if payload.get('source_provenance'):
-        bound['source_provenance'] = payload['source_provenance']
-    h.update(json.dumps(bound, sort_keys=True, separators=(',', ':')).encode())
-    h.update(np.asarray(selected, dtype='<i8').tobytes())
-    h.update(np.asarray(derived['vertices'], dtype='<f8').tobytes())
-    h.update(np.asarray(derived['faces'], dtype='<i8').tobytes())
-    review['mask_sha256'] = h.hexdigest()
-    remaining = derived['faces']
-    pick = np.linspace(0, len(remaining)-1, min(len(remaining), 1024), dtype=np.int64)
-    review['after_preview'] = {'remaining_face_count': len(remaining), 'removed_face_count': len(selected),
-        'display_points': derived['vertices'][remaining[pick]].mean(axis=1).tolist(),
-        'new_boundary_preview': derived['new_boundary_preview'],
-        'new_boundary_edge_count': derived['new_boundary_edge_count'],
-        'nonmanifold_edge_count': derived['nonmanifold_edge_count'],
-        'deviation': derived['simplification_deviation']}
+    h = hashlib.sha256(b"SCAN2CAD_MANUAL_REGION_V1\\0")
+    bound = {
+        k: payload.get(k)
+        for k in ("asset_sha256", "scale", "remove_strokes", "keep_strokes")
+    }
+    if payload.get("source_provenance"):
+        bound["source_provenance"] = payload["source_provenance"]
+    h.update(json.dumps(bound, sort_keys=True, separators=(",", ":")).encode())
+    h.update(np.asarray(selected, dtype="<i8").tobytes())
+    h.update(np.asarray(derived["vertices"], dtype="<f8").tobytes())
+    h.update(np.asarray(derived["faces"], dtype="<i8").tobytes())
+    review["mask_sha256"] = h.hexdigest()
+    remaining = derived["faces"]
+    pick = np.linspace(0, len(remaining) - 1, min(len(remaining), 1024), dtype=np.int64)
+    review["after_preview"] = {
+        "remaining_face_count": len(remaining),
+        "removed_face_count": len(selected),
+        "display_points": derived["vertices"][remaining[pick]].mean(axis=1).tolist(),
+        "new_boundary_preview": derived["new_boundary_preview"],
+        "new_boundary_edge_count": derived["new_boundary_edge_count"],
+        "nonmanifold_edge_count": derived["nonmanifold_edge_count"],
+        "deviation": derived["simplification_deviation"],
+    }
     if include_geometry:
-        review['_derived_mesh'] = derived
+        review["_derived_mesh"] = derived
     return review
 
 
 def _manual_fixture_cut_suggest_impl(store, project_id, asset_id, expected_revision):
     try:
         from scan2cad_recovery.scan_cleaning import suggest_manual_fixture_cut
+
         with store.connect() as c:
             store.check(c, project_id, expected_revision)
         asset, scale, points = _cleaning_asset(store, project_id, asset_id)
         result = suggest_manual_fixture_cut(points * scale)
-        return {**result, 'project_id': project_id, 'asset_id': asset_id,
-                'coordinate_space': 'MM', 'revision': expected_revision}
+        return {
+            **result,
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "coordinate_space": "MM",
+            "revision": expected_revision,
+        }
     except Conflict:
         raise
     except Corrupt as exc:
         return _cleaning_integrity_error(exc, project_id)
     except (KeyError, ValueError) as exc:
-        return {'status': 'NEEDS_CLARIFICATION', 'reason': str(exc), 'candidate_created': False}
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": str(exc),
+            "candidate_created": False,
+        }
 
 
-def _manual_fixture_cut_propose_impl(store, project_id, asset_id, expected_revision, point, normal, removed_side, margin=0., excluded_regions=None):
+def _manual_fixture_cut_propose_impl(
+    store,
+    project_id,
+    asset_id,
+    expected_revision,
+    point,
+    normal,
+    removed_side,
+    margin=0.0,
+    excluded_regions=None,
+):
     try:
         with store.connect() as c:
             store.check(c, project_id, expected_revision)
         asset, scale, _ = _cleaning_asset(store, project_id, asset_id)
-        payload = {'kind': 'MANUAL_FIXTURE_CUT', 'asset_id': asset_id, 'asset_sha256': asset['sha256'],
-            'scale': scale, 'coordinate_space': 'MM', 'calibration_status': 'CONFIRMED',
-            'plane_point': point, 'plane_normal': normal, 'removed_side': removed_side, 'margin': margin,
-            'excluded_regions': excluded_regions or []}
-        payload['source_provenance'] = _derived_asset_evidence(store, project_id, asset_id)
+        payload = {
+            "kind": "MANUAL_FIXTURE_CUT",
+            "asset_id": asset_id,
+            "asset_sha256": asset["sha256"],
+            "scale": scale,
+            "coordinate_space": "MM",
+            "calibration_status": "CONFIRMED",
+            "plane_point": point,
+            "plane_normal": normal,
+            "removed_side": removed_side,
+            "margin": margin,
+            "excluded_regions": excluded_regions or [],
+        }
+        payload["source_provenance"] = _derived_asset_evidence(
+            store, project_id, asset_id
+        )
         review = _manual_fixture_mesh_review(store, project_id, asset, scale, payload)
-        payload.update(proposal_status=review['status'], mesh_review=review, unknown_regions=review.get('unknown_regions', []))
-        saved = _save_cleaning_workflow(store, project_id, expected_revision, payload['kind'], payload, review['status'])
-        compact_review = {key: value for key, value in review.items()
-                          if key not in ('removed_preview', 'uncertain_preview', 'after_preview')}
-        return {**compact_review, 'kind': payload['kind'], 'project_id': project_id, 'asset_id': asset_id,
-                'coordinate_space': 'MM', 'mesh_review': review, **saved}
+        payload.update(
+            proposal_status=review["status"],
+            mesh_review=review,
+            unknown_regions=review.get("unknown_regions", []),
+        )
+        saved = _save_cleaning_workflow(
+            store,
+            project_id,
+            expected_revision,
+            payload["kind"],
+            payload,
+            review["status"],
+        )
+        compact_review = {
+            key: value
+            for key, value in review.items()
+            if key not in ("removed_preview", "uncertain_preview", "after_preview")
+        }
+        return {
+            **compact_review,
+            "kind": payload["kind"],
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "coordinate_space": "MM",
+            "mesh_review": review,
+            **saved,
+        }
     except Conflict:
         raise
     except Corrupt as exc:
         return _cleaning_integrity_error(exc, project_id)
     except (KeyError, ValueError) as exc:
-        return {'status': 'NEEDS_CLARIFICATION', 'reason': str(exc), 'candidate_created': False}
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": str(exc),
+            "candidate_created": False,
+        }
 
 
-def _manual_fixture_region_propose_impl(store, project_id, asset_id, expected_revision,
-                                         remove_strokes, keep_strokes=None):
+def _manual_fixture_region_propose_impl(
+    store, project_id, asset_id, expected_revision, remove_strokes, keep_strokes=None
+):
     try:
         with store.connect() as c:
             store.check(c, project_id, expected_revision)
         asset, scale, _ = _cleaning_asset(store, project_id, asset_id)
-        payload = {'kind': 'MANUAL_FIXTURE_REGION', 'asset_id': asset_id,
-            'asset_sha256': asset['sha256'], 'scale': scale, 'coordinate_space': 'MM',
-            'calibration_status': 'CONFIRMED', 'remove_strokes': remove_strokes,
-            'keep_strokes': keep_strokes or []}
-        payload['source_provenance'] = _derived_asset_evidence(store, project_id, asset_id)
-        review = _manual_fixture_region_mesh_review(store, project_id, asset, scale, payload)
-        payload.update(proposal_status=review['status'], mesh_review=review,
-                       unknown_regions=review.get('unknown_regions', []))
-        saved = _save_cleaning_workflow(store, project_id, expected_revision, payload['kind'], payload, review['status'])
-        return {**review, 'kind': payload['kind'], 'project_id': project_id,
-                'asset_id': asset_id, 'coordinate_space': 'MM', 'mesh_review': review, **saved}
+        payload = {
+            "kind": "MANUAL_FIXTURE_REGION",
+            "asset_id": asset_id,
+            "asset_sha256": asset["sha256"],
+            "scale": scale,
+            "coordinate_space": "MM",
+            "calibration_status": "CONFIRMED",
+            "remove_strokes": remove_strokes,
+            "keep_strokes": keep_strokes or [],
+        }
+        payload["source_provenance"] = _derived_asset_evidence(
+            store, project_id, asset_id
+        )
+        review = _manual_fixture_region_mesh_review(
+            store, project_id, asset, scale, payload
+        )
+        payload.update(
+            proposal_status=review["status"],
+            mesh_review=review,
+            unknown_regions=review.get("unknown_regions", []),
+        )
+        saved = _save_cleaning_workflow(
+            store,
+            project_id,
+            expected_revision,
+            payload["kind"],
+            payload,
+            review["status"],
+        )
+        return {
+            **review,
+            "kind": payload["kind"],
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "coordinate_space": "MM",
+            "mesh_review": review,
+            **saved,
+        }
     except Conflict:
         raise
     except Corrupt as exc:
         return _cleaning_integrity_error(exc, project_id)
     except (KeyError, ValueError) as exc:
-        return {'status': 'NEEDS_CLARIFICATION', 'reason': str(exc), 'candidate_created': False}
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": str(exc),
+            "candidate_created": False,
+        }
 
 
-def _crop_box_propose_impl(store, project_id: str, asset_id: str, expected_revision: int, bounds: dict):
+def _crop_box_propose_impl(
+    store, project_id: str, asset_id: str, expected_revision: int, bounds: dict
+):
     try:
         with store.connect() as c:
             store.check(c, project_id, expected_revision)
         asset, scale, _ = _cleaning_asset(store, project_id, asset_id)
         if not bounds or "min" not in bounds or "max" not in bounds:
-            return {"status": "NEEDS_CLARIFICATION", "reason": "bounds must specify min and max 3D vectors", "candidate_created": False}
+            return {
+                "status": "NEEDS_CLARIFICATION",
+                "reason": "bounds must specify min and max 3D vectors",
+                "candidate_created": False,
+            }
 
         import io
         import trimesh
-        raw = store.read_checked(project_id, asset['relative_path'], asset['sha256'])
-        mesh = trimesh.load(io.BytesIO(raw), file_type=asset['kind'], force='mesh' if asset['kind'] in ('stl', 'obj') else None, process=False)
-        pts = mesh.vertices if hasattr(mesh, 'vertices') else mesh
+
+        raw = store.read_checked(project_id, asset["relative_path"], asset["sha256"])
+        mesh = trimesh.load(
+            io.BytesIO(raw),
+            file_type=asset["kind"],
+            force="mesh" if asset["kind"] in ("stl", "obj") else None,
+            process=False,
+        )
+        pts = mesh.vertices if hasattr(mesh, "vertices") else mesh
         scale_val = scale if scale is not None else 1.0
         pts_mm = np.asarray(pts, dtype=np.float64) * scale_val
 
         from scan2cad_recovery.scan_cleaning import propose_crop_box
-        result = propose_crop_box(pts_mm, min_bounds=bounds["min"], max_bounds=bounds["max"])
+
+        result = propose_crop_box(
+            pts_mm, min_bounds=bounds["min"], max_bounds=bounds["max"]
+        )
 
         payload = {
             "kind": "SPATIAL_CROP_BOX",
@@ -4532,7 +6845,14 @@ def _crop_box_propose_impl(store, project_id: str, asset_id: str, expected_revis
             "kept_count": result["kept_count"],
             "removed_count": result["removed_count"],
         }
-        saved = _save_cleaning_workflow(store, project_id, expected_revision, "SPATIAL_CROP_BOX", payload, result["status"])
+        saved = _save_cleaning_workflow(
+            store,
+            project_id,
+            expected_revision,
+            "SPATIAL_CROP_BOX",
+            payload,
+            result["status"],
+        )
         return {
             **result,
             "kind": "SPATIAL_CROP_BOX",
@@ -4546,117 +6866,214 @@ def _crop_box_propose_impl(store, project_id: str, asset_id: str, expected_revis
     except Corrupt as exc:
         return _cleaning_integrity_error(exc, project_id)
     except (KeyError, ValueError) as exc:
-        return {"status": "NEEDS_CLARIFICATION", "reason": str(exc), "candidate_created": False}
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": str(exc),
+            "candidate_created": False,
+        }
 
 
-def _fixture_mesh_review(store, project_id, part, fixture, part_scale, fixture_scale, proposal, excluded_regions=None, *, include_geometry=False):
+def _fixture_mesh_review(
+    store,
+    project_id,
+    part,
+    fixture,
+    part_scale,
+    fixture_scale,
+    proposal,
+    excluded_regions=None,
+    *,
+    include_geometry=False,
+):
     """Add advisory face-level evidence; this never defines an applied mask."""
-    if part['kind'] not in ('stl', 'obj') or fixture['kind'] not in ('stl', 'obj'):
+    if part["kind"] not in ("stl", "obj") or fixture["kind"] not in ("stl", "obj"):
         return None
-    if proposal.get('status') != 'REVIEW_REQUIRED':
+    if proposal.get("status") != "REVIEW_REQUIRED":
         return None
     import io
     import trimesh
-    from scan2cad_recovery.scan_cleaning import review_fixture_mesh_faces, protected_mesh_face_mask, apply_fixture_mesh_review, prepare_reviewed_mesh
+    from scan2cad_recovery.scan_cleaning import (
+        review_fixture_mesh_faces,
+        protected_mesh_face_mask,
+        apply_fixture_mesh_review,
+        prepare_reviewed_mesh,
+    )
 
     # Verify bytes against the stored digest before interpreting topology.
-    part_bytes = store.read_checked(project_id, part['relative_path'], part['sha256'])
-    fixture_bytes = store.read_checked(project_id, fixture['relative_path'], fixture['sha256'])
+    part_bytes = store.read_checked(project_id, part["relative_path"], part["sha256"])
+    fixture_bytes = store.read_checked(
+        project_id, fixture["relative_path"], fixture["sha256"]
+    )
     try:
-        pm = trimesh.load(io.BytesIO(part_bytes), file_type=part['kind'], force='mesh', process=False)
-        fm = trimesh.load(io.BytesIO(fixture_bytes), file_type=fixture['kind'], force='mesh', process=False)
-        if (not isinstance(pm, trimesh.Trimesh) or not isinstance(fm, trimesh.Trimesh) or
-                not 0 < len(pm.faces) <= 2_000_000 or not 0 < len(fm.faces) <= 100_000):
-            return {'status': 'UNAVAILABLE', 'reason': 'MESH_REVIEW_BUDGET_OR_FORMAT'}
-        transform = proposal['registration']['transform']
-        rotation = np.asarray(transform['rotation'], dtype=np.float64)
-        translation = np.asarray(transform['translation'], dtype=np.float64)
-        if rotation.shape != (3, 3) or translation.shape != (3,) or not np.isfinite(rotation).all() or not np.isfinite(translation).all():
-            raise ValueError('INVALID_REGISTRATION')
+        pm = trimesh.load(
+            io.BytesIO(part_bytes), file_type=part["kind"], force="mesh", process=False
+        )
+        fm = trimesh.load(
+            io.BytesIO(fixture_bytes),
+            file_type=fixture["kind"],
+            force="mesh",
+            process=False,
+        )
+        if (
+            not isinstance(pm, trimesh.Trimesh)
+            or not isinstance(fm, trimesh.Trimesh)
+            or not 0 < len(pm.faces) <= 2_000_000
+            or not 0 < len(fm.faces) <= 100_000
+        ):
+            return {"status": "UNAVAILABLE", "reason": "MESH_REVIEW_BUDGET_OR_FORMAT"}
+        transform = proposal["registration"]["transform"]
+        rotation = np.asarray(transform["rotation"], dtype=np.float64)
+        translation = np.asarray(transform["translation"], dtype=np.float64)
+        if (
+            rotation.shape != (3, 3)
+            or translation.shape != (3,)
+            or not np.isfinite(rotation).all()
+            or not np.isfinite(translation).all()
+        ):
+            raise ValueError("INVALID_REGISTRATION")
         # STL commonly repeats the same vertex per face. Merge only exactly
         # coincident coordinates and keep face order; no surface is generated.
         part_vertices, part_faces, mesh_preprocessing = _deduplicate_review_mesh(
-            pm.vertices, pm.faces,
+            pm.vertices,
+            pm.faces,
         )
         part_vertices *= part_scale
         part_triangles = part_vertices[part_faces]
-        fixture_triangles = np.asarray(fm.triangles, dtype=np.float64) * fixture_scale @ rotation + translation
+        fixture_triangles = (
+            np.asarray(fm.triangles, dtype=np.float64) * fixture_scale @ rotation
+            + translation
+        )
         diagonal = float(np.linalg.norm(np.ptp(part_triangles.reshape(-1, 3), axis=0)))
-        review = review_fixture_mesh_faces(part_triangles, fixture_triangles,
-                                           tolerance=max(diagonal * .003, 1e-5))
-        proposed = review['proposed_faces']
-        uncertain = review['uncertain_faces']
+        review = review_fixture_mesh_faces(
+            part_triangles, fixture_triangles, tolerance=max(diagonal * 0.003, 1e-5)
+        )
+        proposed = review["proposed_faces"]
+        uncertain = review["uncertain_faces"]
         protected = protected_mesh_face_mask(part_triangles[proposed], excluded_regions)
         effective = proposed[~protected]
         after_preview = None
         derived = None
         mask_sha256 = None
         if 0 < len(effective) < len(part_faces):
-            derived = apply_fixture_mesh_review(part_vertices, part_faces, review, selected_faces=effective)
-            original_count = len(derived['faces'])
-            prepared = prepare_reviewed_mesh(derived['vertices'], derived['faces'],
-                                              excluded_regions=excluded_regions)
-            derived['vertices'] = prepared['vertices']
-            derived['faces'] = prepared['faces']
-            derived['simplification_deviation'] = prepared['deviation']
-            digest = hashlib.sha256(b'SCAN2CAD_REVIEWED_MESH_V2\0')
-            digest.update(np.asarray(effective, dtype='<i8').tobytes())
-            digest.update(np.asarray(derived['vertices'], dtype='<f8').tobytes())
-            digest.update(np.asarray(derived['faces'], dtype='<i8').tobytes())
+            derived = apply_fixture_mesh_review(
+                part_vertices, part_faces, review, selected_faces=effective
+            )
+            original_count = len(derived["faces"])
+            prepared = prepare_reviewed_mesh(
+                derived["vertices"], derived["faces"], excluded_regions=excluded_regions
+            )
+            derived["vertices"] = prepared["vertices"]
+            derived["faces"] = prepared["faces"]
+            derived["simplification_deviation"] = prepared["deviation"]
+            digest = hashlib.sha256(b"SCAN2CAD_REVIEWED_MESH_V2\0")
+            digest.update(np.asarray(effective, dtype="<i8").tobytes())
+            digest.update(np.asarray(derived["vertices"], dtype="<f8").tobytes())
+            digest.update(np.asarray(derived["faces"], dtype="<i8").tobytes())
             mask_sha256 = digest.hexdigest()
-            remaining = derived['faces']
-            sample_indices = np.linspace(0, len(remaining) - 1, min(len(remaining), 512), dtype=np.int64)
-            after_preview = {'remaining_face_count': len(remaining), 'removed_face_count': len(effective),
-                             'remaining_before_simplification': original_count,
-                             'deviation': prepared['deviation'],
-                             'display_points': derived['vertices'][remaining[sample_indices]].mean(axis=1).tolist(),
-                             'new_boundary_edge_count': derived['new_boundary_edge_count'],
-                             'new_boundary_preview': derived['new_boundary_preview'],
-                             'nonmanifold_edge_count': derived['nonmanifold_edge_count']}
+            remaining = derived["faces"]
+            sample_indices = np.linspace(
+                0, len(remaining) - 1, min(len(remaining), 512), dtype=np.int64
+            )
+            after_preview = {
+                "remaining_face_count": len(remaining),
+                "removed_face_count": len(effective),
+                "remaining_before_simplification": original_count,
+                "deviation": prepared["deviation"],
+                "display_points": derived["vertices"][remaining[sample_indices]]
+                .mean(axis=1)
+                .tolist(),
+                "new_boundary_edge_count": derived["new_boundary_edge_count"],
+                "new_boundary_preview": derived["new_boundary_preview"],
+                "nonmanifold_edge_count": derived["nonmanifold_edge_count"],
+            }
+
         def sample_centres(indices):
             if len(indices) > 64:
                 indices = indices[np.linspace(0, len(indices) - 1, 64, dtype=np.int64)]
             return part_triangles[indices].mean(axis=1).tolist()
-        summary = {'status': 'REVIEW_ONLY', 'face_count': len(part_triangles),
-                'proposed_face_count': len(proposed), 'uncertain_face_count': len(uncertain),
-                'protected_face_count': int(np.count_nonzero(protected)), 'after_preview': after_preview,
-                'mesh_preprocessing': mesh_preprocessing,
-                'mask_sha256': mask_sha256,
-                'unsupported_face_count': len(review['unsupported_faces']),
-                'proposed_face_centres': sample_centres(proposed),
-                'uncertain_face_centres': sample_centres(uncertain),
-                'search_complete': False, 'face_mask_applied': False,
-                'connectivity': 'EXACT_COINCIDENCE_ASSUMED'}
+
+        summary = {
+            "status": "REVIEW_ONLY",
+            "face_count": len(part_triangles),
+            "proposed_face_count": len(proposed),
+            "uncertain_face_count": len(uncertain),
+            "protected_face_count": int(np.count_nonzero(protected)),
+            "after_preview": after_preview,
+            "mesh_preprocessing": mesh_preprocessing,
+            "mask_sha256": mask_sha256,
+            "unsupported_face_count": len(review["unsupported_faces"]),
+            "proposed_face_centres": sample_centres(proposed),
+            "uncertain_face_centres": sample_centres(uncertain),
+            "search_complete": False,
+            "face_mask_applied": False,
+            "connectivity": "EXACT_COINCIDENCE_ASSUMED",
+        }
         if include_geometry and derived is not None:
-            summary['_derived_mesh'] = derived
+            summary["_derived_mesh"] = derived
         return summary
     except (ValueError, KeyError, TypeError, IndexError) as exc:
-        return {'status': 'UNAVAILABLE', 'reason': str(exc) or 'MESH_REVIEW_UNAVAILABLE'}
+        return {
+            "status": "UNAVAILABLE",
+            "reason": str(exc) or "MESH_REVIEW_UNAVAILABLE",
+        }
 
 
-def _fixture_removal_propose_impl(store, project_id: str, part_asset_id: str, fixture_asset_id: str,
-                                 expected_revision: int, excluded_regions: list[dict] | None = None) -> dict:
+def _fixture_removal_propose_impl(
+    store,
+    project_id: str,
+    part_asset_id: str,
+    fixture_asset_id: str,
+    expected_revision: int,
+    excluded_regions: list[dict] | None = None,
+) -> dict:
     try:
         from scan2cad_recovery.scan_cleaning import propose_fixture_removal
+
         with store.connect() as c:
             store.check(c, project_id, expected_revision)
-        part, part_scale, part_points = _cleaning_asset(store, project_id, part_asset_id)
-        fixture, fixture_scale, fixture_points = _cleaning_asset(store, project_id, fixture_asset_id)
+        part, part_scale, part_points = _cleaning_asset(
+            store, project_id, part_asset_id
+        )
+        fixture, fixture_scale, fixture_points = _cleaning_asset(
+            store, project_id, fixture_asset_id
+        )
         for asset_id in (part_asset_id, fixture_asset_id):
-            blocked = _derived_coverage_block(_derived_asset_evidence(store, project_id, asset_id))
+            blocked = _derived_coverage_block(
+                _derived_asset_evidence(store, project_id, asset_id)
+            )
             if blocked:
-                return {**blocked, 'project_id': project_id, 'asset_id': asset_id}
-        proposal = propose_fixture_removal(part_points, fixture_points,
-                                           part_scale=part_scale, fixture_scale=fixture_scale,
-                                           excluded_regions=excluded_regions)
-        mesh_review = _fixture_mesh_review(store, project_id, part, fixture, part_scale, fixture_scale, proposal, excluded_regions)
+                return {**blocked, "project_id": project_id, "asset_id": asset_id}
+        proposal = propose_fixture_removal(
+            part_points,
+            fixture_points,
+            part_scale=part_scale,
+            fixture_scale=fixture_scale,
+            excluded_regions=excluded_regions,
+        )
+        mesh_review = _fixture_mesh_review(
+            store,
+            project_id,
+            part,
+            fixture,
+            part_scale,
+            fixture_scale,
+            proposal,
+            excluded_regions,
+        )
         payload = {
-            "kind": "FIXTURE_REMOVAL", "part_asset_id": part_asset_id,
-            "fixture_asset_id": fixture_asset_id, "part_sha256": part["sha256"],
-            "fixture_sha256": fixture["sha256"], "part_scale": part_scale,
-            "fixture_scale": fixture_scale, "proposal_status": proposal["status"],
-            "scale": part_scale, "coordinate_space": "MM", "calibration_status": "CONFIRMED",
-            "proposal_reason": proposal.get("reason"), "confidence": proposal.get("confidence"),
+            "kind": "FIXTURE_REMOVAL",
+            "part_asset_id": part_asset_id,
+            "fixture_asset_id": fixture_asset_id,
+            "part_sha256": part["sha256"],
+            "fixture_sha256": fixture["sha256"],
+            "part_scale": part_scale,
+            "fixture_scale": fixture_scale,
+            "proposal_status": proposal["status"],
+            "scale": part_scale,
+            "coordinate_space": "MM",
+            "calibration_status": "CONFIRMED",
+            "proposal_reason": proposal.get("reason"),
+            "confidence": proposal.get("confidence"),
             "unknown_regions": proposal.get("unknown_regions", []),
             "registration": proposal.get("registration"),
             "mesh_review": mesh_review,
@@ -4668,456 +7085,846 @@ def _fixture_removal_propose_impl(store, project_id: str, part_asset_id: str, fi
             {"index": index, "point": removed_points[i]}
             for i, index in enumerate(removed_indices[:50])
         ]
-        saved = _save_cleaning_workflow(store, project_id, expected_revision,
-                                        "FIXTURE_REMOVAL", payload, proposal["status"])
+        saved = _save_cleaning_workflow(
+            store,
+            project_id,
+            expected_revision,
+            "FIXTURE_REMOVAL",
+            payload,
+            proposal["status"],
+        )
         proposal["removed_indices"] = None
-        return {**proposal, "kind": "FIXTURE_REMOVAL", "removed_points": None,
-                "mesh_review": mesh_review,
-                "removed_preview": payload["removed_preview"],
-                "scale_mm_per_source_unit": part_scale, "coordinate_space": "MM",
-                "calibration_status": "CONFIRMED",
-                "removed_count": len(removed_points), "project_id": project_id,
-                "part_asset_id": part_asset_id, "fixture_asset_id": fixture_asset_id,
-                **saved,
-                "workflow_id": saved["workflow_id"], "revision": saved["revision"],
-                "question": proposal.get("uncertainty", [None])[0] if proposal["status"] != "REVIEW_REQUIRED" else None}
+        return {
+            **proposal,
+            "kind": "FIXTURE_REMOVAL",
+            "removed_points": None,
+            "mesh_review": mesh_review,
+            "removed_preview": payload["removed_preview"],
+            "scale_mm_per_source_unit": part_scale,
+            "coordinate_space": "MM",
+            "calibration_status": "CONFIRMED",
+            "removed_count": len(removed_points),
+            "project_id": project_id,
+            "part_asset_id": part_asset_id,
+            "fixture_asset_id": fixture_asset_id,
+            **saved,
+            "workflow_id": saved["workflow_id"],
+            "revision": saved["revision"],
+            "question": proposal.get("uncertainty", [None])[0]
+            if proposal["status"] != "REVIEW_REQUIRED"
+            else None,
+        }
     except Conflict:
         raise
     except Corrupt as exc:
         return _cleaning_integrity_error(exc, project_id)
     except (KeyError, ValueError) as exc:
-        return {"status": "NEEDS_CLARIFICATION", "reason": str(exc),
-                "project_id": project_id, "candidate_created": False}
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": str(exc),
+            "project_id": project_id,
+            "candidate_created": False,
+        }
 
 
-def _cross_mesh_review(store, project_id, asset, scale, proposal, exclusions, *, include_geometry=False):
+def _cross_mesh_review(
+    store, project_id, asset, scale, proposal, exclusions, *, include_geometry=False
+):
     """Bind conservative cross or rotational face evidence to a review."""
-    if asset['kind'] not in ('stl', 'obj') or proposal.get('status') != 'REVIEW_REQUIRED':
+    if (
+        asset["kind"] not in ("stl", "obj")
+        or proposal.get("status") != "REVIEW_REQUIRED"
+    ):
         return None
     import io
     import trimesh
-    from scan2cad_recovery.scan_cleaning import propose_cross_mesh, propose_rotational_mesh, prepare_reviewed_mesh, validate_cross_against_original
-    raw = store.read_checked(project_id, asset['relative_path'], asset['sha256'])
+    from scan2cad_recovery.scan_cleaning import (
+        propose_cross_mesh,
+        propose_rotational_mesh,
+        prepare_reviewed_mesh,
+        validate_cross_against_original,
+    )
+
+    raw = store.read_checked(project_id, asset["relative_path"], asset["sha256"])
     try:
-        mesh = trimesh.load(io.BytesIO(raw), file_type=asset['kind'], force='mesh', process=False)
-        if not isinstance(mesh, trimesh.Trimesh) or not 0 < len(mesh.faces) <= 2_000_000:
-            return {'status': 'UNAVAILABLE', 'reason': 'MESH_REVIEW_TOO_COMPLEX', 'candidate_created': False}
-        original_vertices,inverse=np.unique(np.asarray(mesh.vertices,dtype=np.float64),axis=0,return_inverse=True)
-        original_vertices *= scale if scale is not None else 1.
-        original_faces=inverse[np.asarray(mesh.faces,dtype=np.int64)]
-        prepared=prepare_reviewed_mesh(original_vertices,original_faces,max_faces=20_000,excluded_regions=exclusions)
-        vertices,faces=prepared['vertices'],prepared['faces']
-        rotational = 'axis' in proposal and 'cross' not in proposal
-        tolerance = max(float(np.linalg.norm(np.ptp(vertices,axis=0)))*.0015,1e-6) if rotational else proposal['tolerance']
+        mesh = trimesh.load(
+            io.BytesIO(raw), file_type=asset["kind"], force="mesh", process=False
+        )
+        if (
+            not isinstance(mesh, trimesh.Trimesh)
+            or not 0 < len(mesh.faces) <= 2_000_000
+        ):
+            return {
+                "status": "UNAVAILABLE",
+                "reason": "MESH_REVIEW_TOO_COMPLEX",
+                "candidate_created": False,
+            }
+        original_vertices, inverse = np.unique(
+            np.asarray(mesh.vertices, dtype=np.float64), axis=0, return_inverse=True
+        )
+        original_vertices *= scale if scale is not None else 1.0
+        original_faces = inverse[np.asarray(mesh.faces, dtype=np.int64)]
+        prepared = prepare_reviewed_mesh(
+            original_vertices,
+            original_faces,
+            max_faces=20_000,
+            excluded_regions=exclusions,
+        )
+        vertices, faces = prepared["vertices"], prepared["faces"]
+        rotational = "axis" in proposal and "cross" not in proposal
+        tolerance = (
+            max(float(np.linalg.norm(np.ptp(vertices, axis=0))) * 0.0015, 1e-6)
+            if rotational
+            else proposal["tolerance"]
+        )
         if rotational:
-            axis = proposal['axis']
-            review = propose_rotational_mesh(vertices, faces, axis_origin=axis['origin'],
-                axis_direction=axis['direction'], tolerance=tolerance, excluded_regions=exclusions)
+            axis = proposal["axis"]
+            review = propose_rotational_mesh(
+                vertices,
+                faces,
+                axis_origin=axis["origin"],
+                axis_direction=axis["direction"],
+                tolerance=tolerance,
+                excluded_regions=exclusions,
+            )
         else:
-            cross = proposal['cross']
-            review = propose_cross_mesh(vertices, faces,
-                cross_origin=cross['origin'], normal_u=cross['normals'][0], normal_v=cross['normals'][1],
-                tolerance=tolerance, excluded_regions=exclusions)
-        added = review.pop('added_triangles')
-        source_indices = review.pop('source_face_indices')
-        original_check=None
-        needs_full_resolution=bool(review.get('requires_full_resolution'))
-        if prepared['deviation'] is not None and len(added) and not needs_full_resolution:
-            original_check=validate_cross_against_original(original_vertices,original_faces,vertices,faces,
-                added,source_indices,excluded_regions=exclusions)
-            safe=original_check['safe_added_indices']
-            added,source_indices=added[safe],source_indices[safe]
-            if not len(added):review['reason']='ORIGINAL_SUPPORT_NOT_CONFIRMED'
-        sample = np.linspace(0, len(added)-1, min(len(added), 128), dtype=np.int64) if len(added) else []
-        deviation=prepared['deviation']
+            cross = proposal["cross"]
+            review = propose_cross_mesh(
+                vertices,
+                faces,
+                cross_origin=cross["origin"],
+                normal_u=cross["normals"][0],
+                normal_v=cross["normals"][1],
+                tolerance=tolerance,
+                excluded_regions=exclusions,
+            )
+        added = review.pop("added_triangles")
+        source_indices = review.pop("source_face_indices")
+        original_check = None
+        needs_full_resolution = bool(review.get("requires_full_resolution"))
+        if (
+            prepared["deviation"] is not None
+            and len(added)
+            and not needs_full_resolution
+        ):
+            original_check = validate_cross_against_original(
+                original_vertices,
+                original_faces,
+                vertices,
+                faces,
+                added,
+                source_indices,
+                excluded_regions=exclusions,
+            )
+            safe = original_check["safe_added_indices"]
+            added, source_indices = added[safe], source_indices[safe]
+            if not len(added):
+                review["reason"] = "ORIGINAL_SUPPORT_NOT_CONFIRMED"
+        sample = (
+            np.linspace(0, len(added) - 1, min(len(added), 128), dtype=np.int64)
+            if len(added)
+            else []
+        )
+        deviation = prepared["deviation"]
         if deviation is not None and scale is None:
-            deviation=dict(deviation);deviation['max_source_units']=deviation.pop('max_mm')
-        summary = {**review, 'added_face_count': len(added),
-                'added_preview': added[sample].mean(axis=1).tolist() if len(added) else [],
-                'original_face_count':len(original_faces),'simplification_deviation':deviation,
-                'original_support_complete':False,
-                'original_unsupported_count':original_check['unsupported_count'] if original_check else 0,
-                'original_overlap_count':original_check['overlap_count'] if original_check else 0,
-                'mask_sha256': None, 'after_preview': None,
-                'unknown_regions': [{'reason':'UNOBSERVED_SOURCE_SURFACE','status':'UNKNOWN'}],
-                'uncertainty': 'Odpovídající plochy jsou pouze odhad; chybějící povrch zůstává neznámý.'}
+            deviation = dict(deviation)
+            deviation["max_source_units"] = deviation.pop("max_mm")
+        summary = {
+            **review,
+            "added_face_count": len(added),
+            "added_preview": added[sample].mean(axis=1).tolist() if len(added) else [],
+            "original_face_count": len(original_faces),
+            "simplification_deviation": deviation,
+            "original_support_complete": False,
+            "original_unsupported_count": original_check["unsupported_count"]
+            if original_check
+            else 0,
+            "original_overlap_count": original_check["overlap_count"]
+            if original_check
+            else 0,
+            "mask_sha256": None,
+            "after_preview": None,
+            "unknown_regions": [
+                {"reason": "UNOBSERVED_SOURCE_SURFACE", "status": "UNKNOWN"}
+            ],
+            "uncertainty": "Odpovídající plochy jsou pouze odhad; chybějící povrch zůstává neznámý.",
+        }
         if len(added):
-            summary['unknown_regions'].append({'reason':'INFERRED_ROTATIONAL_SURFACE' if rotational else 'INFERRED_CROSS_SURFACE','status':'ESTIMATED',
-                'min':added.reshape(-1,3).min(axis=0).tolist(),'max':added.reshape(-1,3).max(axis=0).tolist()})
-        if needs_full_resolution and prepared['deviation'] is not None:
-            summary['reason']='FULL_RESOLUTION_SUPPORT_REQUIRED'
+            summary["unknown_regions"].append(
+                {
+                    "reason": "INFERRED_ROTATIONAL_SURFACE"
+                    if rotational
+                    else "INFERRED_CROSS_SURFACE",
+                    "status": "ESTIMATED",
+                    "min": added.reshape(-1, 3).min(axis=0).tolist(),
+                    "max": added.reshape(-1, 3).max(axis=0).tolist(),
+                }
+            )
+        if needs_full_resolution and prepared["deviation"] is not None:
+            summary["reason"] = "FULL_RESOLUTION_SUPPORT_REQUIRED"
             return summary
-        if not len(added) or scale is None or float(proposal.get('confidence') or 0) < .8:
-            if scale is None:summary['reason']='CALIBRATION_REQUIRED'
-            elif len(added):summary['reason']='ROTATIONAL_SYMMETRY_WEAK' if rotational else 'CROSS_SYMMETRY_WEAK'
+        if (
+            not len(added)
+            or scale is None
+            or float(proposal.get("confidence") or 0) < 0.8
+        ):
+            if scale is None:
+                summary["reason"] = "CALIBRATION_REQUIRED"
+            elif len(added):
+                summary["reason"] = (
+                    "ROTATIONAL_SYMMETRY_WEAK" if rotational else "CROSS_SYMMETRY_WEAK"
+                )
             return summary
         # No inferred triangle may overlap another inferred triangle's box.
         # This can reject adjacent safe patches; it never asserts they are clear.
         if len(added) > 1:
             from scipy.spatial import cKDTree
-            lower,upper=added.min(axis=1),added.max(axis=1)
-            centers=(lower+upper)*.5;radii=np.linalg.norm((upper-lower)*.5,axis=1)
-            tree=cKDTree(centers);max_radius=float(radii.max())
-            epsilon=max(float(np.linalg.norm(np.ptp(vertices,axis=0)))*1e-8,1e-10)
+
+            lower, upper = added.min(axis=1), added.max(axis=1)
+            centers = (lower + upper) * 0.5
+            radii = np.linalg.norm((upper - lower) * 0.5, axis=1)
+            tree = cKDTree(centers)
+            max_radius = float(radii.max())
+            epsilon = max(float(np.linalg.norm(np.ptp(vertices, axis=0))) * 1e-8, 1e-10)
             for i in range(len(added)):
-                neighbors=tree.query_ball_point(centers[i],float(radii[i])+max_radius+epsilon)
-                if len(neighbors)>5000:
-                    summary['reason']='ADDED_FACE_OVERLAP_AMBIGUOUS';return summary
-                neighbors=[j for j in neighbors if j>i]
-                if neighbors and np.any(np.all(lower[neighbors]<=upper[i]+epsilon,axis=1)&np.all(upper[neighbors]>=lower[i]-epsilon,axis=1)):
-                    summary['reason']='ADDED_FACE_OVERLAP_AMBIGUOUS';return summary
-        original=vertices[faces]
-        all_triangles=np.concatenate((original,added),axis=0)
-        combined_vertices,inverse=np.unique(all_triangles.reshape(-1,3),axis=0,return_inverse=True)
-        combined_faces=inverse.reshape(-1,3)
-        if len(combined_faces)>25_000 or len(np.unique(np.sort(combined_faces,axis=1),axis=0))!=len(combined_faces):
-            summary['reason']='MESH_TOPOLOGY_AMBIGUOUS';return summary
-        combined=trimesh.Trimesh(vertices=combined_vertices,faces=combined_faces,process=False)
-        counts=np.bincount(combined.edges_unique_inverse)
-        if np.any(counts>2):summary['reason']='NONMANIFOLD_MESH';return summary
-        boundary=combined.edges_unique[counts==1]
-        digest=hashlib.sha256(b'SCAN2CAD_REVIEWED_ROTATIONAL_MESH_V1\0' if rotational else b'SCAN2CAD_REVIEWED_CROSS_MESH_V1\0')
-        bound={'asset_sha256':asset['sha256'],'scale':scale,
-               'tolerance':tolerance,'excluded_regions':exclusions}
-        if rotational:bound['axis']={'origin':axis['origin'],'direction':axis['direction']}
-        else:bound['cross']={'origin':cross['origin'],'normals':cross['normals']}
-        digest.update(json.dumps(bound,sort_keys=True,separators=(',',':'),allow_nan=False).encode())
-        digest.update(np.asarray(source_indices,dtype='<i8').tobytes())
-        digest.update(np.asarray(combined_vertices,dtype='<f8').tobytes())
-        digest.update(np.asarray(combined_faces,dtype='<i8').tobytes())
-        selected=np.linspace(0,len(combined_faces)-1,min(len(combined_faces),512),dtype=np.int64)
-        boundary_sample=boundary[np.linspace(0,len(boundary)-1,min(len(boundary),128),dtype=np.int64)] if len(boundary) else boundary
-        summary.update({'status':'REVIEW_REQUIRED','reason':'USER_CONFIRMATION_REQUIRED','mask_sha256':digest.hexdigest(),
-            'after_preview':{'remaining_face_count':len(combined_faces),'added_face_count':len(added),
-                'original_face_count':len(original_faces),'deviation':deviation,
-                'display_points':combined_vertices[combined_faces[selected]].mean(axis=1).tolist(),
-                'added_preview':summary['added_preview'],
-                'new_boundary_preview':combined_vertices[boundary_sample].mean(axis=1).tolist(),
-                'boundary_edge_count':len(boundary)}})
+                neighbors = tree.query_ball_point(
+                    centers[i], float(radii[i]) + max_radius + epsilon
+                )
+                if len(neighbors) > 5000:
+                    summary["reason"] = "ADDED_FACE_OVERLAP_AMBIGUOUS"
+                    return summary
+                neighbors = [j for j in neighbors if j > i]
+                if neighbors and np.any(
+                    np.all(lower[neighbors] <= upper[i] + epsilon, axis=1)
+                    & np.all(upper[neighbors] >= lower[i] - epsilon, axis=1)
+                ):
+                    summary["reason"] = "ADDED_FACE_OVERLAP_AMBIGUOUS"
+                    return summary
+        original = vertices[faces]
+        all_triangles = np.concatenate((original, added), axis=0)
+        combined_vertices, inverse = np.unique(
+            all_triangles.reshape(-1, 3), axis=0, return_inverse=True
+        )
+        combined_faces = inverse.reshape(-1, 3)
+        if len(combined_faces) > 25_000 or len(
+            np.unique(np.sort(combined_faces, axis=1), axis=0)
+        ) != len(combined_faces):
+            summary["reason"] = "MESH_TOPOLOGY_AMBIGUOUS"
+            return summary
+        combined = trimesh.Trimesh(
+            vertices=combined_vertices, faces=combined_faces, process=False
+        )
+        counts = np.bincount(combined.edges_unique_inverse)
+        if np.any(counts > 2):
+            summary["reason"] = "NONMANIFOLD_MESH"
+            return summary
+        boundary = combined.edges_unique[counts == 1]
+        digest = hashlib.sha256(
+            b"SCAN2CAD_REVIEWED_ROTATIONAL_MESH_V1\0"
+            if rotational
+            else b"SCAN2CAD_REVIEWED_CROSS_MESH_V1\0"
+        )
+        bound = {
+            "asset_sha256": asset["sha256"],
+            "scale": scale,
+            "tolerance": tolerance,
+            "excluded_regions": exclusions,
+        }
+        if rotational:
+            bound["axis"] = {"origin": axis["origin"], "direction": axis["direction"]}
+        else:
+            bound["cross"] = {"origin": cross["origin"], "normals": cross["normals"]}
+        digest.update(
+            json.dumps(
+                bound, sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode()
+        )
+        digest.update(np.asarray(source_indices, dtype="<i8").tobytes())
+        digest.update(np.asarray(combined_vertices, dtype="<f8").tobytes())
+        digest.update(np.asarray(combined_faces, dtype="<i8").tobytes())
+        selected = np.linspace(
+            0, len(combined_faces) - 1, min(len(combined_faces), 512), dtype=np.int64
+        )
+        boundary_sample = (
+            boundary[
+                np.linspace(
+                    0, len(boundary) - 1, min(len(boundary), 128), dtype=np.int64
+                )
+            ]
+            if len(boundary)
+            else boundary
+        )
+        summary.update(
+            {
+                "status": "REVIEW_REQUIRED",
+                "reason": "USER_CONFIRMATION_REQUIRED",
+                "mask_sha256": digest.hexdigest(),
+                "after_preview": {
+                    "remaining_face_count": len(combined_faces),
+                    "added_face_count": len(added),
+                    "original_face_count": len(original_faces),
+                    "deviation": deviation,
+                    "display_points": combined_vertices[combined_faces[selected]]
+                    .mean(axis=1)
+                    .tolist(),
+                    "added_preview": summary["added_preview"],
+                    "new_boundary_preview": combined_vertices[boundary_sample]
+                    .mean(axis=1)
+                    .tolist(),
+                    "boundary_edge_count": len(boundary),
+                },
+            }
+        )
         if include_geometry:
-            summary['_derived_mesh']={'vertices':combined_vertices,'faces':combined_faces,
-                'boundary_edge_count':len(boundary),'nonmanifold_edge_count':0,
-                'new_boundary_edge_count':None,'added_face_count':len(added),'simplification_deviation':deviation}
+            summary["_derived_mesh"] = {
+                "vertices": combined_vertices,
+                "faces": combined_faces,
+                "boundary_edge_count": len(boundary),
+                "nonmanifold_edge_count": 0,
+                "new_boundary_edge_count": None,
+                "added_face_count": len(added),
+                "simplification_deviation": deviation,
+            }
         return summary
     except (ValueError, KeyError, TypeError, IndexError) as exc:
-        return {'status': 'UNAVAILABLE', 'reason': str(exc), 'candidate_created': False}
+        return {"status": "UNAVAILABLE", "reason": str(exc), "candidate_created": False}
 
 
-def _mirror_mesh_review(store, project_id, asset, scale, proposal, exclusions, *, include_geometry=False):
+def _mirror_mesh_review(
+    store, project_id, asset, scale, proposal, exclusions, *, include_geometry=False
+):
     """Build a bounded review of inferred faces, tied to exact geometry."""
-    if asset['kind'] not in ('stl', 'obj') or proposal.get('status') != 'REVIEW_REQUIRED':
+    if (
+        asset["kind"] not in ("stl", "obj")
+        or proposal.get("status") != "REVIEW_REQUIRED"
+    ):
         return None
     import io
     import trimesh
     from scan2cad_recovery.scan_cleaning import (
-        propose_mirror_mesh, prepare_reviewed_mesh, validate_mirror_against_original,
+        propose_mirror_mesh,
+        prepare_reviewed_mesh,
+        validate_mirror_against_original,
     )
-    raw = store.read_checked(project_id, asset['relative_path'], asset['sha256'])
+
+    raw = store.read_checked(project_id, asset["relative_path"], asset["sha256"])
     try:
-        mesh = trimesh.load(io.BytesIO(raw), file_type=asset['kind'], force='mesh', process=False)
-        if not isinstance(mesh, trimesh.Trimesh) or not 0 < len(mesh.faces) <= 2_000_000:
-            return {'status': 'UNAVAILABLE', 'reason': 'MESH_FORMAT_UNAVAILABLE'}
-        vertices, inverse = np.unique(np.asarray(mesh.vertices, dtype=np.float64), axis=0, return_inverse=True)
+        mesh = trimesh.load(
+            io.BytesIO(raw), file_type=asset["kind"], force="mesh", process=False
+        )
+        if (
+            not isinstance(mesh, trimesh.Trimesh)
+            or not 0 < len(mesh.faces) <= 2_000_000
+        ):
+            return {"status": "UNAVAILABLE", "reason": "MESH_FORMAT_UNAVAILABLE"}
+        vertices, inverse = np.unique(
+            np.asarray(mesh.vertices, dtype=np.float64), axis=0, return_inverse=True
+        )
         vertices *= scale if scale is not None else 1.0
         faces = inverse[np.asarray(mesh.faces, dtype=np.int64)]
         original_vertices, original_faces = vertices, faces
         original_face_count = len(faces)
-        prepared = prepare_reviewed_mesh(vertices, faces, max_faces=20_000, excluded_regions=exclusions)
-        vertices, faces = prepared['vertices'], prepared['faces']
-        plane = proposal['plane']
-        review = propose_mirror_mesh(vertices, faces, plane_point=plane['point'],
-                                     plane_normal=plane['normal'], excluded_regions=exclusions)
-        added = review.pop('added_triangles', np.empty((0, 3, 3)))
-        source_indices = review.pop('source_face_indices', np.empty(0, dtype=np.int64))
-        original_support = review.get('support_ratio', 0.0)
-        if prepared['deviation'] is not None and len(added):
-            checked = validate_mirror_against_original(original_vertices, original_faces, vertices, faces,
-                added, plane_point=plane['point'], plane_normal=plane['normal'], excluded_regions=exclusions)
-            added = added[checked['safe_added_indices']]
-            source_indices = source_indices[checked['safe_added_indices']]
-            original_support = checked['support_ratio']
-            review['original_overlap_face_count'] = checked['overlap_face_count']
+        prepared = prepare_reviewed_mesh(
+            vertices, faces, max_faces=20_000, excluded_regions=exclusions
+        )
+        vertices, faces = prepared["vertices"], prepared["faces"]
+        plane = proposal["plane"]
+        review = propose_mirror_mesh(
+            vertices,
+            faces,
+            plane_point=plane["point"],
+            plane_normal=plane["normal"],
+            excluded_regions=exclusions,
+        )
+        added = review.pop("added_triangles", np.empty((0, 3, 3)))
+        source_indices = review.pop("source_face_indices", np.empty(0, dtype=np.int64))
+        original_support = review.get("support_ratio", 0.0)
+        if prepared["deviation"] is not None and len(added):
+            checked = validate_mirror_against_original(
+                original_vertices,
+                original_faces,
+                vertices,
+                faces,
+                added,
+                plane_point=plane["point"],
+                plane_normal=plane["normal"],
+                excluded_regions=exclusions,
+            )
+            added = added[checked["safe_added_indices"]]
+            source_indices = source_indices[checked["safe_added_indices"]]
+            original_support = checked["support_ratio"]
+            review["original_overlap_face_count"] = checked["overlap_face_count"]
             if not len(added):
-                review.update({'status': 'NEEDS_REVIEW', 'reason': 'NO_UNAMBIGUOUS_MISSING_FACES'})
-            elif original_support < .7 or checked['supported_face_count'] < 2:
-                review.update({'status': 'PREVIEW_ONLY', 'reason': 'SYMMETRY_EVIDENCE_WEAK_ON_ORIGINAL'})
+                review.update(
+                    {"status": "NEEDS_REVIEW", "reason": "NO_UNAMBIGUOUS_MISSING_FACES"}
+                )
+            elif original_support < 0.7 or checked["supported_face_count"] < 2:
+                review.update(
+                    {
+                        "status": "PREVIEW_ONLY",
+                        "reason": "SYMMETRY_EVIDENCE_WEAK_ON_ORIGINAL",
+                    }
+                )
         count = len(added)
-        sample = np.linspace(0, count - 1, min(count, 128), dtype=np.int64) if count else []
-        deviation = prepared['deviation']
+        sample = (
+            np.linspace(0, count - 1, min(count, 128), dtype=np.int64) if count else []
+        )
+        deviation = prepared["deviation"]
         if deviation is not None and scale is None:
             deviation = dict(deviation)
-            deviation['max_source_units'] = deviation.pop('max_mm')
-        summary = {**review, 'added_face_count': count,
-                'added_preview': added[sample].mean(axis=1).tolist() if count else [],
-                'original_face_count': original_face_count, 'simplification_deviation': deviation,
-                'original_support_ratio': original_support,
-                'connectivity': 'EXACT_COINCIDENCE_ASSUMED', 'after_preview': None, 'mask_sha256': None}
-        if review['status'] == 'REVIEW_REQUIRED' and scale is None:
-            summary.update({'status': 'PREVIEW_ONLY', 'reason': 'CALIBRATION_REQUIRED'})
-        elif review['status'] == 'REVIEW_REQUIRED' and len(faces) + count > 25_000:
-            summary.update({'status': 'PREVIEW_ONLY', 'reason': 'MESH_TOO_COMPLEX'})
-        elif review['status'] == 'REVIEW_REQUIRED':
+            deviation["max_source_units"] = deviation.pop("max_mm")
+        summary = {
+            **review,
+            "added_face_count": count,
+            "added_preview": added[sample].mean(axis=1).tolist() if count else [],
+            "original_face_count": original_face_count,
+            "simplification_deviation": deviation,
+            "original_support_ratio": original_support,
+            "connectivity": "EXACT_COINCIDENCE_ASSUMED",
+            "after_preview": None,
+            "mask_sha256": None,
+        }
+        if review["status"] == "REVIEW_REQUIRED" and scale is None:
+            summary.update({"status": "PREVIEW_ONLY", "reason": "CALIBRATION_REQUIRED"})
+        elif review["status"] == "REVIEW_REQUIRED" and len(faces) + count > 25_000:
+            summary.update({"status": "PREVIEW_ONLY", "reason": "MESH_TOO_COMPLEX"})
+        elif review["status"] == "REVIEW_REQUIRED":
             all_triangles = np.concatenate((vertices[faces], added), axis=0)
-            combined_vertices, combined_inverse = np.unique(all_triangles.reshape(-1, 3), axis=0, return_inverse=True)
+            combined_vertices, combined_inverse = np.unique(
+                all_triangles.reshape(-1, 3), axis=0, return_inverse=True
+            )
             combined_faces = combined_inverse.reshape(-1, 3)
-            combined = trimesh.Trimesh(vertices=combined_vertices, faces=combined_faces, process=False)
+            combined = trimesh.Trimesh(
+                vertices=combined_vertices, faces=combined_faces, process=False
+            )
             edge_counts = np.bincount(combined.edges_unique_inverse)
             boundary = combined.edges_unique[edge_counts == 1]
             nonmanifold = int(np.count_nonzero(edge_counts > 2))
             if nonmanifold:
-                summary.update({'status': 'PREVIEW_ONLY', 'reason': 'NONMANIFOLD_MESH'})
+                summary.update({"status": "PREVIEW_ONLY", "reason": "NONMANIFOLD_MESH"})
             else:
-                digest = hashlib.sha256(b'SCAN2CAD_REVIEWED_MIRROR_MESH_V1\0')
-                digest.update(np.asarray(source_indices, dtype='<i8').tobytes())
-                digest.update(np.asarray(combined_vertices, dtype='<f8').tobytes())
-                digest.update(np.asarray(combined_faces, dtype='<i8').tobytes())
-                sampled = np.linspace(0, len(combined_faces) - 1, min(len(combined_faces), 512), dtype=np.int64)
-                boundary_sample = boundary[np.linspace(0, len(boundary)-1, min(len(boundary), 128), dtype=np.int64)] if len(boundary) else boundary
-                summary['mask_sha256'] = digest.hexdigest()
-                summary['after_preview'] = {'remaining_face_count': len(combined_faces),
-                    'added_face_count': count,
-                    'original_face_count': original_face_count, 'deviation': deviation,
-                    'display_points': combined_vertices[combined_faces[sampled]].mean(axis=1).tolist(),
-                    'added_preview': summary['added_preview'],
-                    'new_boundary_preview': combined_vertices[boundary_sample].mean(axis=1).tolist(),
-                    'boundary_edge_count': len(boundary)}
+                digest = hashlib.sha256(b"SCAN2CAD_REVIEWED_MIRROR_MESH_V1\0")
+                digest.update(np.asarray(source_indices, dtype="<i8").tobytes())
+                digest.update(np.asarray(combined_vertices, dtype="<f8").tobytes())
+                digest.update(np.asarray(combined_faces, dtype="<i8").tobytes())
+                sampled = np.linspace(
+                    0,
+                    len(combined_faces) - 1,
+                    min(len(combined_faces), 512),
+                    dtype=np.int64,
+                )
+                boundary_sample = (
+                    boundary[
+                        np.linspace(
+                            0,
+                            len(boundary) - 1,
+                            min(len(boundary), 128),
+                            dtype=np.int64,
+                        )
+                    ]
+                    if len(boundary)
+                    else boundary
+                )
+                summary["mask_sha256"] = digest.hexdigest()
+                summary["after_preview"] = {
+                    "remaining_face_count": len(combined_faces),
+                    "added_face_count": count,
+                    "original_face_count": original_face_count,
+                    "deviation": deviation,
+                    "display_points": combined_vertices[combined_faces[sampled]]
+                    .mean(axis=1)
+                    .tolist(),
+                    "added_preview": summary["added_preview"],
+                    "new_boundary_preview": combined_vertices[boundary_sample]
+                    .mean(axis=1)
+                    .tolist(),
+                    "boundary_edge_count": len(boundary),
+                }
                 if include_geometry:
-                    summary['_derived_mesh'] = {'vertices': combined_vertices, 'faces': combined_faces,
-                        'boundary_edge_count': len(boundary), 'nonmanifold_edge_count': nonmanifold,
-                        'new_boundary_edge_count': None, 'added_face_count': count,
-                        'simplification_deviation': deviation}
+                    summary["_derived_mesh"] = {
+                        "vertices": combined_vertices,
+                        "faces": combined_faces,
+                        "boundary_edge_count": len(boundary),
+                        "nonmanifold_edge_count": nonmanifold,
+                        "new_boundary_edge_count": None,
+                        "added_face_count": count,
+                        "simplification_deviation": deviation,
+                    }
         return summary
     except (ValueError, KeyError, TypeError, IndexError) as exc:
-        return {'status': 'UNAVAILABLE', 'reason': str(exc) or 'MESH_REVIEW_UNAVAILABLE'}
+        return {
+            "status": "UNAVAILABLE",
+            "reason": str(exc) or "MESH_REVIEW_UNAVAILABLE",
+        }
 
 
-def _symmetry_repair_propose_impl(store, project_id: str, asset_id: str, mode: str,
-                                  expected_revision: int, gizmo: str = "cross",
-                                  plane_point: list[float] | None = None,
-                                  plane_normal: list[float] | None = None,
-                                  axis_origin: list[float] | None = None,
-                                  axis_direction: list[float] | None = None,
-                                  excluded_regions: list[dict] | None = None,
-                                  cross_origin: list[float] | None = None,
-                                  normal_u: list[float] | None = None,
-                                  normal_v: list[float] | None = None) -> dict:
+def _symmetry_repair_propose_impl(
+    store,
+    project_id: str,
+    asset_id: str,
+    mode: str,
+    expected_revision: int,
+    gizmo: str = "cross",
+    plane_point: list[float] | None = None,
+    plane_normal: list[float] | None = None,
+    axis_origin: list[float] | None = None,
+    axis_direction: list[float] | None = None,
+    excluded_regions: list[dict] | None = None,
+    cross_origin: list[float] | None = None,
+    normal_u: list[float] | None = None,
+    normal_v: list[float] | None = None,
+) -> dict:
     try:
         from scan2cad_recovery.scan_cleaning import (
-            propose_mirror_completion, propose_rotational_symmetry, propose_mirror_cross,
+            propose_mirror_completion,
+            propose_rotational_symmetry,
+            propose_mirror_cross,
         )
+
         with store.connect() as c:
             store.check(c, project_id, expected_revision)
         asset, scale, raw_points = _cleaning_asset(
-            store, project_id, asset_id, require_calibration=False,
+            store,
+            project_id,
+            asset_id,
+            require_calibration=False,
         )
         provenance = _derived_asset_evidence(store, project_id, asset_id)
         blocked = _derived_coverage_block(provenance)
         if blocked:
-            return {**blocked, 'project_id': project_id, 'asset_id': asset_id}
+            return {**blocked, "project_id": project_id, "asset_id": asset_id}
         points = raw_points * (scale if scale is not None else 1.0)
         exclusions = list(excluded_regions or [])
         if mode == "MIRROR_PLANE":
             proposal = propose_mirror_completion(
-                points, plane_point=plane_point, plane_normal=plane_normal,
+                points,
+                plane_point=plane_point,
+                plane_normal=plane_normal,
                 excluded_regions=exclusions,
             )
-            payload = {"kind": mode, "plane_point": proposal.get("plane", {}).get("point"),
-                       "plane_normal": proposal.get("plane", {}).get("normal"),
-                       "excluded_regions": exclusions}
+            payload = {
+                "kind": mode,
+                "plane_point": proposal.get("plane", {}).get("point"),
+                "plane_normal": proposal.get("plane", {}).get("normal"),
+                "excluded_regions": exclusions,
+            }
             samples = proposal.get("added_points", [])
             proposal["added_points"] = None
             proposal["added_count"] = len(samples)
-            mesh_review = _mirror_mesh_review(store, project_id, asset, scale, proposal, exclusions)
+            mesh_review = _mirror_mesh_review(
+                store, project_id, asset, scale, proposal, exclusions
+            )
             if mesh_review is not None:
-                proposal['mesh_review'] = mesh_review
-                payload['mesh_review'] = mesh_review
+                proposal["mesh_review"] = mesh_review
+                payload["mesh_review"] = mesh_review
         elif mode == "MIRROR_CROSS":
-            proposal = propose_mirror_cross(points, cross_origin=cross_origin, normal_u=normal_u,
-                                            normal_v=normal_v, excluded_regions=exclusions)
-            cross = proposal['cross']
-            payload = {'kind': mode, 'cross_origin': cross['origin'],
-                       'normal_u': cross['normals'][0], 'normal_v': cross['normals'][1],
-                       'excluded_regions': exclusions}
-            mesh_review = _cross_mesh_review(store, project_id, asset, scale, proposal, exclusions)
+            proposal = propose_mirror_cross(
+                points,
+                cross_origin=cross_origin,
+                normal_u=normal_u,
+                normal_v=normal_v,
+                excluded_regions=exclusions,
+            )
+            cross = proposal["cross"]
+            payload = {
+                "kind": mode,
+                "cross_origin": cross["origin"],
+                "normal_u": cross["normals"][0],
+                "normal_v": cross["normals"][1],
+                "excluded_regions": exclusions,
+            }
+            mesh_review = _cross_mesh_review(
+                store, project_id, asset, scale, proposal, exclusions
+            )
             if mesh_review is not None:
-                proposal['mesh_review'] = mesh_review
-                payload['mesh_review'] = mesh_review
-                proposal['unknown_regions'] = mesh_review.get('unknown_regions', proposal.get('unknown_regions', []))
+                proposal["mesh_review"] = mesh_review
+                payload["mesh_review"] = mesh_review
+                proposal["unknown_regions"] = mesh_review.get(
+                    "unknown_regions", proposal.get("unknown_regions", [])
+                )
         elif mode == "ROTATIONAL_AXIS":
             proposal = propose_rotational_symmetry(
-                points, gizmo=gizmo, axis_origin=axis_origin, axis_direction=axis_direction,
-                excluded_regions=exclusions, auto_adjust=axis_origin is None and axis_direction is None,
+                points,
+                gizmo=gizmo,
+                axis_origin=axis_origin,
+                axis_direction=axis_direction,
+                excluded_regions=exclusions,
+                auto_adjust=axis_origin is None and axis_direction is None,
             )
-            payload = {"kind": mode, "gizmo": gizmo,
-                       "axis_origin": proposal.get("axis", {}).get("origin", axis_origin),
-                       "axis_direction": proposal.get("axis", {}).get("direction", axis_direction),
-                       "excluded_regions": exclusions}
-            mesh_review = _cross_mesh_review(store, project_id, asset, scale, proposal, exclusions)
+            payload = {
+                "kind": mode,
+                "gizmo": gizmo,
+                "axis_origin": proposal.get("axis", {}).get("origin", axis_origin),
+                "axis_direction": proposal.get("axis", {}).get(
+                    "direction", axis_direction
+                ),
+                "excluded_regions": exclusions,
+            }
+            mesh_review = _cross_mesh_review(
+                store, project_id, asset, scale, proposal, exclusions
+            )
             if mesh_review is not None:
-                proposal['mesh_review'] = mesh_review
-                payload['mesh_review'] = mesh_review
-                proposal['unknown_regions'] = mesh_review.get('unknown_regions', proposal.get('unknown_regions', []))
+                proposal["mesh_review"] = mesh_review
+                payload["mesh_review"] = mesh_review
+                proposal["unknown_regions"] = mesh_review.get(
+                    "unknown_regions", proposal.get("unknown_regions", [])
+                )
         else:
-            return {"status": "INVALID_MODE", "allowed_modes": ["MIRROR_PLANE", "MIRROR_CROSS", "ROTATIONAL_AXIS"]}
-        payload.update({"asset_id": asset_id, "asset_sha256": asset["sha256"],
-                        "scale": scale,
-                        "coordinate_space": "MM" if scale is not None else "SOURCE_UNITS",
-                        "calibration_status": "CONFIRMED" if scale is not None else "UNCONFIRMED",
-                        "proposal_status": proposal["status"],
-                        "confidence": proposal.get("confidence"),
-                        "unknown_regions": proposal.get("unknown_regions", [])})
+            return {
+                "status": "INVALID_MODE",
+                "allowed_modes": ["MIRROR_PLANE", "MIRROR_CROSS", "ROTATIONAL_AXIS"],
+            }
+        payload.update(
+            {
+                "asset_id": asset_id,
+                "asset_sha256": asset["sha256"],
+                "scale": scale,
+                "coordinate_space": "MM" if scale is not None else "SOURCE_UNITS",
+                "calibration_status": "CONFIRMED"
+                if scale is not None
+                else "UNCONFIRMED",
+                "proposal_status": proposal["status"],
+                "confidence": proposal.get("confidence"),
+                "unknown_regions": proposal.get("unknown_regions", []),
+            }
+        )
         if proposal.get("question"):
             payload["question"] = proposal["question"]
-        saved = _save_cleaning_workflow(store, project_id, expected_revision,
-                                        "SYMMETRY_REPAIR", payload, proposal["status"])
-        return {**proposal, "kind": mode, "project_id": project_id, "asset_id": asset_id,
-                **saved,
-                "workflow_id": saved["workflow_id"], "revision": saved["revision"],
-                "scale_mm_per_source_unit": scale,
-                "coordinate_space": payload["coordinate_space"],
-                "calibration_status": payload["calibration_status"],
-                "candidate_created": False, "question": proposal.get("question")}
+        saved = _save_cleaning_workflow(
+            store,
+            project_id,
+            expected_revision,
+            "SYMMETRY_REPAIR",
+            payload,
+            proposal["status"],
+        )
+        return {
+            **proposal,
+            "kind": mode,
+            "project_id": project_id,
+            "asset_id": asset_id,
+            **saved,
+            "workflow_id": saved["workflow_id"],
+            "revision": saved["revision"],
+            "scale_mm_per_source_unit": scale,
+            "coordinate_space": payload["coordinate_space"],
+            "calibration_status": payload["calibration_status"],
+            "candidate_created": False,
+            "question": proposal.get("question"),
+        }
     except Conflict:
         raise
     except Corrupt as exc:
         return _cleaning_integrity_error(exc, project_id)
     except (KeyError, ValueError) as exc:
-        return {"status": "NEEDS_CLARIFICATION", "reason": str(exc),
-                "project_id": project_id, "candidate_created": False}
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": str(exc),
+            "project_id": project_id,
+            "candidate_created": False,
+        }
 
 
 def _scan_cleaning_status_impl(store, project_id: str, workflow_id: str) -> dict:
     with store.connect() as c:
-        project = c.execute("SELECT revision FROM projects WHERE id=?", (project_id,)).fetchone()
+        project = c.execute(
+            "SELECT revision FROM projects WHERE id=?", (project_id,)
+        ).fetchone()
         if project is None:
             return {"status": "NOT_FOUND", "project_id": project_id}
-        row = c.execute("SELECT * FROM workflows WHERE id=? AND project_id=?",
-                        (workflow_id, project_id)).fetchone()
+        row = c.execute(
+            "SELECT * FROM workflows WHERE id=? AND project_id=?",
+            (workflow_id, project_id),
+        ).fetchone()
         if row is None:
             return {"status": "NOT_FOUND", "project_id": project_id}
         payload = json.loads(row["payload"])
-        if payload.get("kind") == "FIXTURE_REMOVAL" and payload.get("part_scale") is not None:
+        if (
+            payload.get("kind") == "FIXTURE_REMOVAL"
+            and payload.get("part_scale") is not None
+        ):
             payload.setdefault("scale", payload["part_scale"])
             payload.setdefault("coordinate_space", "MM")
             payload.setdefault("calibration_status", "CONFIRMED")
         artifacts = []
         if payload.get("candidate_id"):
-            artifacts = [dict(item) for item in c.execute(
-                "SELECT id,kind,relative_path,sha256 FROM artifacts WHERE project_id=? AND candidate_id=?",
-                (project_id, payload["candidate_id"]),
-            )]
+            artifacts = [
+                dict(item)
+                for item in c.execute(
+                    "SELECT id,kind,relative_path,sha256 FROM artifacts WHERE project_id=? AND candidate_id=?",
+                    (project_id, payload["candidate_id"]),
+                )
+            ]
             for item in artifacts:
                 item["path"] = str(store.path(project_id, item["relative_path"]))
-    return {"status": row["status"], "workflow_id": workflow_id,
-            "project_id": project_id, "revision": int(project["revision"]),
-            "proposal": payload, "artifacts": artifacts}
+    return {
+        "status": row["status"],
+        "workflow_id": workflow_id,
+        "project_id": project_id,
+        "revision": int(project["revision"]),
+        "proposal": payload,
+        "artifacts": artifacts,
+    }
 
 
 def _symmetry_calibration_changed(payload: dict, scale: float | None) -> bool:
     # Plane points, axis origins and exclusions are stored in the coordinate
     # space of the reviewed proposal. A new calibration changes that space.
-    if 'scale' not in payload:
+    if "scale" not in payload:
         return True
-    reviewed = payload['scale']
+    reviewed = payload["scale"]
     if reviewed is None or scale is None:
         return reviewed is not None or scale is not None
     return not math.isclose(reviewed, scale, rel_tol=1e-12, abs_tol=0.0)
 
 
-def _symmetry_calibration_review(workflow_id: str, project_id: str, revision: int) -> dict:
-    return {'status': 'NEEDS_REVIEW', 'reason': 'CALIBRATION_CHANGED',
-            'workflow_id': workflow_id, 'project_id': project_id, 'revision': revision,
-            'candidate_created': False,
-            'question': 'Měřítko se změnilo. Vytvořte nový návrh a znovu zkontrolujte osu nebo rovinu i chráněné oblasti.'}
+def _symmetry_calibration_review(
+    workflow_id: str, project_id: str, revision: int
+) -> dict:
+    return {
+        "status": "NEEDS_REVIEW",
+        "reason": "CALIBRATION_CHANGED",
+        "workflow_id": workflow_id,
+        "project_id": project_id,
+        "revision": revision,
+        "candidate_created": False,
+        "question": "Měřítko se změnilo. Vytvořte nový návrh a znovu zkontrolujte osu nebo rovinu i chráněné oblasti.",
+    }
 
 
-def _cached_manual_fixture_resume(store, project_id: str, workflow_id: str,
-                                 expected_revision: int, payload: dict) -> dict | None:
+def _cached_manual_fixture_resume(
+    store, project_id: str, workflow_id: str, expected_revision: int, payload: dict
+) -> dict | None:
     """Reuse an unchanged manual mesh review after cheap source checks."""
-    if payload.get('kind') not in ('MANUAL_FIXTURE_CUT', 'MANUAL_FIXTURE_REGION'):
+    if payload.get("kind") not in ("MANUAL_FIXTURE_CUT", "MANUAL_FIXTURE_REGION"):
         return None
-    if (not payload.get('proposal_sha256') or
-            payload.get('proposal_revision') != expected_revision or
-            cleaning_proposal_sha256(payload) != payload.get('proposal_sha256')):
+    if (
+        not payload.get("proposal_sha256")
+        or payload.get("proposal_revision") != expected_revision
+        or cleaning_proposal_sha256(payload) != payload.get("proposal_sha256")
+    ):
         return None
-    review = payload.get('mesh_review')
-    if not isinstance(review, dict) or review.get('status') != payload.get('proposal_status'):
+    review = payload.get("mesh_review")
+    if not isinstance(review, dict) or review.get("status") != payload.get(
+        "proposal_status"
+    ):
         return None
-    asset_id = payload.get('asset_id')
+    asset_id = payload.get("asset_id")
     try:
         with store.connect() as c:
-            asset = store.row(c, 'assets', asset_id, project_id)
+            asset = store.row(c, "assets", asset_id, project_id)
             calibration = c.execute(
-                'SELECT scale FROM calibrations WHERE project_id=? AND asset_id=?',
+                "SELECT scale FROM calibrations WHERE project_id=? AND asset_id=?",
                 (project_id, asset_id),
             ).fetchone()
-            store.read_checked(project_id, asset['relative_path'], asset['sha256'])
+            store.read_checked(project_id, asset["relative_path"], asset["sha256"])
     except (Corrupt, KeyError, OSError, ValueError) as exc:
         result = _cleaning_integrity_error(exc, project_id)
         result.update(workflow_id=workflow_id, asset_id=asset_id)
         return result
-    if asset['sha256'] != payload.get('asset_sha256'):
-        return {'status': 'STALE_SOURCE', 'workflow_id': workflow_id,
-                'asset_id': asset_id, 'candidate_created': False}
+    if asset["sha256"] != payload.get("asset_sha256"):
+        return {
+            "status": "STALE_SOURCE",
+            "workflow_id": workflow_id,
+            "asset_id": asset_id,
+            "candidate_created": False,
+        }
     if calibration is None:
-        return {'status': 'NEEDS_CLARIFICATION', 'reason': 'CALIBRATION_REQUIRED',
-                'workflow_id': workflow_id, 'asset_id': asset_id, 'candidate_created': False}
-    scale = float(calibration['scale'])
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": "CALIBRATION_REQUIRED",
+            "workflow_id": workflow_id,
+            "asset_id": asset_id,
+            "candidate_created": False,
+        }
+    scale = float(calibration["scale"])
     if _symmetry_calibration_changed(payload, scale):
         return _symmetry_calibration_review(workflow_id, project_id, expected_revision)
-    if _derived_asset_evidence(store, project_id, asset_id) != payload.get('source_provenance'):
-        return {'status': 'NEEDS_REVIEW', 'reason': 'SOURCE_PROVENANCE_CHANGED',
-                'workflow_id': workflow_id, 'asset_id': asset_id, 'candidate_created': False}
+    if _derived_asset_evidence(store, project_id, asset_id) != payload.get(
+        "source_provenance"
+    ):
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "SOURCE_PROVENANCE_CHANGED",
+            "workflow_id": workflow_id,
+            "asset_id": asset_id,
+            "candidate_created": False,
+        }
     return {
         **review,
-        'mesh_review': review,
-        'kind': payload['kind'],
-        'workflow_id': workflow_id,
-        'project_id': project_id,
-        'asset_id': asset_id,
-        'revision': expected_revision,
-        'proposal_revision': payload['proposal_revision'],
-        'proposal_sha256': payload['proposal_sha256'],
-        'scale_mm_per_source_unit': scale,
-        'coordinate_space': payload.get('coordinate_space', 'MM'),
-        'calibration_status': payload.get('calibration_status', 'CONFIRMED'),
-        'candidate_created': False,
-        'question': payload.get('question'),
-        'clarification_answer': payload.get('clarification_answer'),
+        "mesh_review": review,
+        "kind": payload["kind"],
+        "workflow_id": workflow_id,
+        "project_id": project_id,
+        "asset_id": asset_id,
+        "revision": expected_revision,
+        "proposal_revision": payload["proposal_revision"],
+        "proposal_sha256": payload["proposal_sha256"],
+        "scale_mm_per_source_unit": scale,
+        "coordinate_space": payload.get("coordinate_space", "MM"),
+        "calibration_status": payload.get("calibration_status", "CONFIRMED"),
+        "candidate_created": False,
+        "question": payload.get("question"),
+        "clarification_answer": payload.get("clarification_answer"),
     }
 
 
-def _scan_cleaning_resume_impl(store, project_id: str, workflow_id: str, expected_revision: int,
-                               plane_point: list[float] | None = None,
-                               plane_normal: list[float] | None = None,
-                               axis_origin: list[float] | None = None,
-                               axis_direction: list[float] | None = None,
-                               excluded_regions: list[dict] | None = None,
-                               cross_origin: list[float] | None = None,
-                               normal_u: list[float] | None = None,
-                               normal_v: list[float] | None = None,
-                               clarification_answer: str | None = None,
-                               remove_strokes: list[dict] | None = None,
-                               keep_strokes: list[dict] | None = None) -> dict:
+def _scan_cleaning_resume_impl(
+    store,
+    project_id: str,
+    workflow_id: str,
+    expected_revision: int,
+    plane_point: list[float] | None = None,
+    plane_normal: list[float] | None = None,
+    axis_origin: list[float] | None = None,
+    axis_direction: list[float] | None = None,
+    excluded_regions: list[dict] | None = None,
+    cross_origin: list[float] | None = None,
+    normal_u: list[float] | None = None,
+    normal_v: list[float] | None = None,
+    clarification_answer: str | None = None,
+    remove_strokes: list[dict] | None = None,
+    keep_strokes: list[dict] | None = None,
+) -> dict:
     with store.connect() as c:
         store.check(c, project_id, expected_revision)
-        row = c.execute("SELECT * FROM workflows WHERE id=? AND project_id=?",
-                        (workflow_id, project_id)).fetchone()
+        row = c.execute(
+            "SELECT * FROM workflows WHERE id=? AND project_id=?",
+            (workflow_id, project_id),
+        ).fetchone()
         if row is None:
             return {"status": "NOT_FOUND", "workflow_id": workflow_id}
         payload = json.loads(row["payload"])
-        if row["status"] not in ("REVIEW_REQUIRED", "NEEDS_CLARIFICATION", "NEEDS_REVIEW"):
-            return {"status": row["status"], "kind": payload.get("kind"),
-                    "workflow_id": workflow_id, "asset_id": payload.get("asset_id"),
-                    "revision": expected_revision}
+        if row["status"] not in (
+            "REVIEW_REQUIRED",
+            "NEEDS_CLARIFICATION",
+            "NEEDS_REVIEW",
+        ):
+            return {
+                "status": row["status"],
+                "kind": payload.get("kind"),
+                "workflow_id": workflow_id,
+                "asset_id": payload.get("asset_id"),
+                "revision": expected_revision,
+            }
     if clarification_answer is not None:
-        if not isinstance(clarification_answer, str) or not clarification_answer.strip():
-            return {"status": "INVALID_ANSWER", "workflow_id": workflow_id,
-                    "candidate_created": False}
+        if (
+            not isinstance(clarification_answer, str)
+            or not clarification_answer.strip()
+        ):
+            return {
+                "status": "INVALID_ANSWER",
+                "workflow_id": workflow_id,
+                "candidate_created": False,
+            }
         clarification_answer = clarification_answer.strip()
         if len(clarification_answer) > 2000:
-            return {"status": "INVALID_ANSWER", "reason": "ANSWER_TOO_LONG",
-                    "workflow_id": workflow_id, "candidate_created": False}
+            return {
+                "status": "INVALID_ANSWER",
+                "reason": "ANSWER_TOO_LONG",
+                "workflow_id": workflow_id,
+                "candidate_created": False,
+            }
         payload["clarification_answer"] = clarification_answer
     if plane_point is not None:
         payload["plane_point"] = plane_point
@@ -5129,366 +7936,817 @@ def _scan_cleaning_resume_impl(store, project_id: str, workflow_id: str, expecte
         payload["axis_direction"] = axis_direction
     if excluded_regions is not None:
         payload["excluded_regions"] = excluded_regions
-    if all(value is None for value in (plane_point, plane_normal, axis_origin, axis_direction,
-                                       excluded_regions, cross_origin, normal_u, normal_v,
-                                       clarification_answer, remove_strokes, keep_strokes)):
+    if all(
+        value is None
+        for value in (
+            plane_point,
+            plane_normal,
+            axis_origin,
+            axis_direction,
+            excluded_regions,
+            cross_origin,
+            normal_u,
+            normal_v,
+            clarification_answer,
+            remove_strokes,
+            keep_strokes,
+        )
+    ):
         cached = _cached_manual_fixture_resume(
-            store, project_id, workflow_id, expected_revision, payload,
+            store,
+            project_id,
+            workflow_id,
+            expected_revision,
+            payload,
         )
         if cached is not None:
             return cached
     try:
-        if payload['kind'] not in ('MANUAL_FIXTURE_CUT', 'MANUAL_FIXTURE_REGION'):
-            source_ids = ([payload.get('part_asset_id'), payload.get('fixture_asset_id')]
-                          if payload['kind'] == 'FIXTURE_REMOVAL' else [payload.get('asset_id')])
+        if payload["kind"] not in ("MANUAL_FIXTURE_CUT", "MANUAL_FIXTURE_REGION"):
+            source_ids = (
+                [payload.get("part_asset_id"), payload.get("fixture_asset_id")]
+                if payload["kind"] == "FIXTURE_REMOVAL"
+                else [payload.get("asset_id")]
+            )
             for source_id in filter(None, source_ids):
-                blocked = _derived_coverage_block(_derived_asset_evidence(store, project_id, source_id))
+                blocked = _derived_coverage_block(
+                    _derived_asset_evidence(store, project_id, source_id)
+                )
                 if blocked:
-                    return {**blocked, 'workflow_id': workflow_id, 'asset_id': source_id}
+                    return {
+                        **blocked,
+                        "workflow_id": workflow_id,
+                        "asset_id": source_id,
+                    }
         if payload["kind"] == "MANUAL_FIXTURE_CUT":
-            asset, scale, _ = _cleaning_asset(store, project_id, payload['asset_id'])
-            if asset['sha256'] != payload['asset_sha256']:
-                return {'status': 'STALE_SOURCE', 'workflow_id': workflow_id}
+            asset, scale, _ = _cleaning_asset(store, project_id, payload["asset_id"])
+            if asset["sha256"] != payload["asset_sha256"]:
+                return {"status": "STALE_SOURCE", "workflow_id": workflow_id}
             if _symmetry_calibration_changed(payload, scale):
-                return _symmetry_calibration_review(workflow_id, project_id, expected_revision)
-            if _derived_asset_evidence(store, project_id, asset['id']) != payload.get('source_provenance'):
-                return {'status': 'NEEDS_REVIEW', 'reason': 'SOURCE_PROVENANCE_CHANGED', 'workflow_id': workflow_id, 'candidate_created': False}
-            review = _manual_fixture_mesh_review(store, project_id, asset, scale, payload)
-            payload.update(proposal_status=review['status'], mesh_review=review, unknown_regions=review.get('unknown_regions', []))
-            proposal = {**review, 'mesh_review': review}
+                return _symmetry_calibration_review(
+                    workflow_id, project_id, expected_revision
+                )
+            if _derived_asset_evidence(store, project_id, asset["id"]) != payload.get(
+                "source_provenance"
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "SOURCE_PROVENANCE_CHANGED",
+                    "workflow_id": workflow_id,
+                    "candidate_created": False,
+                }
+            review = _manual_fixture_mesh_review(
+                store, project_id, asset, scale, payload
+            )
+            payload.update(
+                proposal_status=review["status"],
+                mesh_review=review,
+                unknown_regions=review.get("unknown_regions", []),
+            )
+            proposal = {**review, "mesh_review": review}
         elif payload["kind"] == "MANUAL_FIXTURE_REGION":
-            asset, scale, _ = _cleaning_asset(store, project_id, payload['asset_id'])
-            if asset['sha256'] != payload['asset_sha256']:
-                return {'status': 'STALE_SOURCE', 'workflow_id': workflow_id, 'candidate_created': False}
+            asset, scale, _ = _cleaning_asset(store, project_id, payload["asset_id"])
+            if asset["sha256"] != payload["asset_sha256"]:
+                return {
+                    "status": "STALE_SOURCE",
+                    "workflow_id": workflow_id,
+                    "candidate_created": False,
+                }
             if _symmetry_calibration_changed(payload, scale):
-                return _symmetry_calibration_review(workflow_id, project_id, expected_revision)
-            if _derived_asset_evidence(store, project_id, asset['id']) != payload.get('source_provenance'):
-                return {'status': 'NEEDS_REVIEW', 'reason': 'SOURCE_PROVENANCE_CHANGED',
-                        'workflow_id': workflow_id, 'candidate_created': False}
+                return _symmetry_calibration_review(
+                    workflow_id, project_id, expected_revision
+                )
+            if _derived_asset_evidence(store, project_id, asset["id"]) != payload.get(
+                "source_provenance"
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "SOURCE_PROVENANCE_CHANGED",
+                    "workflow_id": workflow_id,
+                    "candidate_created": False,
+                }
             if remove_strokes is not None:
-                payload['remove_strokes'] = remove_strokes
+                payload["remove_strokes"] = remove_strokes
             if keep_strokes is not None:
-                payload['keep_strokes'] = keep_strokes
-            review = _manual_fixture_region_mesh_review(store, project_id, asset, scale, payload)
-            payload.update(proposal_status=review['status'], mesh_review=review,
-                           unknown_regions=review.get('unknown_regions', []))
-            proposal = {**review, 'mesh_review': review}
+                payload["keep_strokes"] = keep_strokes
+            review = _manual_fixture_region_mesh_review(
+                store, project_id, asset, scale, payload
+            )
+            payload.update(
+                proposal_status=review["status"],
+                mesh_review=review,
+                unknown_regions=review.get("unknown_regions", []),
+            )
+            proposal = {**review, "mesh_review": review}
         elif payload["kind"] == "FIXTURE_REMOVAL":
-            part, part_scale, part_points = _cleaning_asset(store, project_id, payload["part_asset_id"])
-            fixture, fixture_scale, fixture_points = _cleaning_asset(store, project_id, payload["fixture_asset_id"])
-            if part["sha256"] != payload["part_sha256"] or fixture["sha256"] != payload["fixture_sha256"]:
+            part, part_scale, part_points = _cleaning_asset(
+                store, project_id, payload["part_asset_id"]
+            )
+            fixture, fixture_scale, fixture_points = _cleaning_asset(
+                store, project_id, payload["fixture_asset_id"]
+            )
+            if (
+                part["sha256"] != payload["part_sha256"]
+                or fixture["sha256"] != payload["fixture_sha256"]
+            ):
                 return {"status": "STALE_SOURCE", "workflow_id": workflow_id}
             from scan2cad_recovery.scan_cleaning import propose_fixture_removal
-            proposal = propose_fixture_removal(part_points, fixture_points,
-                                               part_scale=part_scale, fixture_scale=fixture_scale,
-                                               excluded_regions=payload.get('excluded_regions', []))
-            mesh_review = _fixture_mesh_review(store, project_id, part, fixture, part_scale, fixture_scale, proposal,
-                                               payload.get('excluded_regions', []))
+
+            proposal = propose_fixture_removal(
+                part_points,
+                fixture_points,
+                part_scale=part_scale,
+                fixture_scale=fixture_scale,
+                excluded_regions=payload.get("excluded_regions", []),
+            )
+            mesh_review = _fixture_mesh_review(
+                store,
+                project_id,
+                part,
+                fixture,
+                part_scale,
+                fixture_scale,
+                proposal,
+                payload.get("excluded_regions", []),
+            )
             removed_points = proposal.get("removed_points", [])
             removed_indices = proposal.get("removed_indices", [])
-            preview = [{"index": index, "point": removed_points[i]}
-                       for i, index in enumerate(removed_indices[:50])]
-            payload.update({"part_scale": part_scale, "fixture_scale": fixture_scale,
-                            "proposal_status": proposal["status"],
-                            "confidence": proposal.get("confidence"),
-                            "unknown_regions": proposal.get("unknown_regions", []),
-                            "registration": proposal.get("registration"),
-                            "removed_preview": preview, "mesh_review": mesh_review})
+            preview = [
+                {"index": index, "point": removed_points[i]}
+                for i, index in enumerate(removed_indices[:50])
+            ]
+            payload.update(
+                {
+                    "part_scale": part_scale,
+                    "fixture_scale": fixture_scale,
+                    "proposal_status": proposal["status"],
+                    "confidence": proposal.get("confidence"),
+                    "unknown_regions": proposal.get("unknown_regions", []),
+                    "registration": proposal.get("registration"),
+                    "removed_preview": preview,
+                    "mesh_review": mesh_review,
+                }
+            )
             removed_count = len(removed_points)
             proposal["removed_indices"] = None
-            proposal.update({"removed_points": None, "removed_points_preview": preview, "mesh_review": mesh_review,
-                             "removed_preview": preview, "removed_count": removed_count})
+            proposal.update(
+                {
+                    "removed_points": None,
+                    "removed_points_preview": preview,
+                    "mesh_review": mesh_review,
+                    "removed_preview": preview,
+                    "removed_count": removed_count,
+                }
+            )
         elif payload["kind"] == "MIRROR_PLANE":
             asset, scale, raw = _cleaning_asset(
-                store, project_id, payload["asset_id"], require_calibration=False,
+                store,
+                project_id,
+                payload["asset_id"],
+                require_calibration=False,
             )
             if asset["sha256"] != payload["asset_sha256"]:
                 return {"status": "STALE_SOURCE", "workflow_id": workflow_id}
             if _symmetry_calibration_changed(payload, scale):
-                return _symmetry_calibration_review(workflow_id, project_id, expected_revision)
-            payload.update({"plane_point": plane_point or payload.get("plane_point"),
-                            "plane_normal": plane_normal or payload.get("plane_normal")})
-            payload["excluded_regions"] = excluded_regions if excluded_regions is not None else payload.get("excluded_regions", [])
+                return _symmetry_calibration_review(
+                    workflow_id, project_id, expected_revision
+                )
+            payload.update(
+                {
+                    "plane_point": plane_point or payload.get("plane_point"),
+                    "plane_normal": plane_normal or payload.get("plane_normal"),
+                }
+            )
+            payload["excluded_regions"] = (
+                excluded_regions
+                if excluded_regions is not None
+                else payload.get("excluded_regions", [])
+            )
             from scan2cad_recovery.scan_cleaning import propose_mirror_completion
-            proposal = propose_mirror_completion(raw * (scale if scale is not None else 1.0),
-                plane_point=payload.get("plane_point"), plane_normal=payload.get("plane_normal"),
-                excluded_regions=payload["excluded_regions"])
+
+            proposal = propose_mirror_completion(
+                raw * (scale if scale is not None else 1.0),
+                plane_point=payload.get("plane_point"),
+                plane_normal=payload.get("plane_normal"),
+                excluded_regions=payload["excluded_regions"],
+            )
             added = proposal.get("added_points", [])
             proposal.update({"added_points": None, "added_count": len(added)})
-            mesh_review = _mirror_mesh_review(store, project_id, asset, scale, proposal, payload['excluded_regions'])
+            mesh_review = _mirror_mesh_review(
+                store, project_id, asset, scale, proposal, payload["excluded_regions"]
+            )
             if mesh_review is not None:
-                proposal['mesh_review'] = mesh_review
-                payload['mesh_review'] = mesh_review
+                proposal["mesh_review"] = mesh_review
+                payload["mesh_review"] = mesh_review
             else:
-                payload.pop('mesh_review', None)
-            payload.update({"proposal_status": proposal["status"], "confidence": proposal.get("confidence"),
-                            "plane_point": proposal.get("plane", {}).get("point"),
-                            "plane_normal": proposal.get("plane", {}).get("normal")})
+                payload.pop("mesh_review", None)
+            payload.update(
+                {
+                    "proposal_status": proposal["status"],
+                    "confidence": proposal.get("confidence"),
+                    "plane_point": proposal.get("plane", {}).get("point"),
+                    "plane_normal": proposal.get("plane", {}).get("normal"),
+                }
+            )
         elif payload["kind"] == "MIRROR_CROSS":
-            asset, scale, raw = _cleaning_asset(store, project_id, payload['asset_id'], require_calibration=False)
-            if asset['sha256'] != payload['asset_sha256']:
-                return {'status': 'STALE_SOURCE', 'workflow_id': workflow_id}
-            if _symmetry_calibration_changed(payload, scale):
-                return _symmetry_calibration_review(workflow_id, project_id, expected_revision)
-            for key, value in (('cross_origin', cross_origin), ('normal_u', normal_u), ('normal_v', normal_v)):
-                if value is not None:
-                    payload[key] = value
-            payload['excluded_regions'] = excluded_regions if excluded_regions is not None else payload.get('excluded_regions', [])
-            from scan2cad_recovery.scan_cleaning import propose_mirror_cross
-            proposal = propose_mirror_cross(raw * (scale if scale is not None else 1.0),
-                cross_origin=payload['cross_origin'], normal_u=payload['normal_u'], normal_v=payload['normal_v'],
-                excluded_regions=payload['excluded_regions'])
-            mesh_review = _cross_mesh_review(store, project_id, asset, scale, proposal, payload['excluded_regions'])
-            if mesh_review is not None:
-                proposal['mesh_review'] = mesh_review
-                payload['mesh_review'] = mesh_review
-                proposal['unknown_regions'] = mesh_review.get('unknown_regions', proposal.get('unknown_regions', []))
-            else:
-                payload.pop('mesh_review', None)
-            cross = proposal['cross']
-            payload.update({'proposal_status': proposal['status'], 'confidence': proposal.get('confidence'),
-                            'cross_origin': cross['origin'], 'normal_u': cross['normals'][0],
-                            'normal_v': cross['normals'][1], 'unknown_regions': proposal.get('unknown_regions', [])})
-        else:
             asset, scale, raw = _cleaning_asset(
-                store, project_id, payload["asset_id"], require_calibration=False,
+                store, project_id, payload["asset_id"], require_calibration=False
             )
             if asset["sha256"] != payload["asset_sha256"]:
                 return {"status": "STALE_SOURCE", "workflow_id": workflow_id}
             if _symmetry_calibration_changed(payload, scale):
-                return _symmetry_calibration_review(workflow_id, project_id, expected_revision)
-            payload.update({"axis_origin": axis_origin or payload.get("axis_origin"),
-                            "axis_direction": axis_direction or payload.get("axis_direction"),
-                            "excluded_regions": excluded_regions if excluded_regions is not None else payload.get("excluded_regions", [])})
-            from scan2cad_recovery.scan_cleaning import propose_rotational_symmetry
-            proposal = propose_rotational_symmetry(
-                raw * (scale if scale is not None else 1.0), gizmo=payload.get("gizmo", "cross"),
-                axis_origin=payload.get("axis_origin"), axis_direction=payload.get("axis_direction"),
-                excluded_regions=payload["excluded_regions"], auto_adjust=False)
-            mesh_review = _cross_mesh_review(store, project_id, asset, scale, proposal, payload['excluded_regions'])
+                return _symmetry_calibration_review(
+                    workflow_id, project_id, expected_revision
+                )
+            for key, value in (
+                ("cross_origin", cross_origin),
+                ("normal_u", normal_u),
+                ("normal_v", normal_v),
+            ):
+                if value is not None:
+                    payload[key] = value
+            payload["excluded_regions"] = (
+                excluded_regions
+                if excluded_regions is not None
+                else payload.get("excluded_regions", [])
+            )
+            from scan2cad_recovery.scan_cleaning import propose_mirror_cross
+
+            proposal = propose_mirror_cross(
+                raw * (scale if scale is not None else 1.0),
+                cross_origin=payload["cross_origin"],
+                normal_u=payload["normal_u"],
+                normal_v=payload["normal_v"],
+                excluded_regions=payload["excluded_regions"],
+            )
+            mesh_review = _cross_mesh_review(
+                store, project_id, asset, scale, proposal, payload["excluded_regions"]
+            )
             if mesh_review is not None:
-                proposal['mesh_review'] = mesh_review
-                payload['mesh_review'] = mesh_review
-                proposal['unknown_regions'] = mesh_review.get('unknown_regions', proposal.get('unknown_regions', []))
+                proposal["mesh_review"] = mesh_review
+                payload["mesh_review"] = mesh_review
+                proposal["unknown_regions"] = mesh_review.get(
+                    "unknown_regions", proposal.get("unknown_regions", [])
+                )
             else:
-                payload.pop('mesh_review', None)
-            payload.update({"proposal_status": proposal["status"], "confidence": proposal.get("confidence"),
-                            "axis_origin": proposal.get("axis", {}).get("origin", payload.get("axis_origin")),
-                            "axis_direction": proposal.get("axis", {}).get("direction", payload.get("axis_direction")),
-                            "unknown_regions": proposal.get('unknown_regions', [])})
+                payload.pop("mesh_review", None)
+            cross = proposal["cross"]
+            payload.update(
+                {
+                    "proposal_status": proposal["status"],
+                    "confidence": proposal.get("confidence"),
+                    "cross_origin": cross["origin"],
+                    "normal_u": cross["normals"][0],
+                    "normal_v": cross["normals"][1],
+                    "unknown_regions": proposal.get("unknown_regions", []),
+                }
+            )
+        else:
+            asset, scale, raw = _cleaning_asset(
+                store,
+                project_id,
+                payload["asset_id"],
+                require_calibration=False,
+            )
+            if asset["sha256"] != payload["asset_sha256"]:
+                return {"status": "STALE_SOURCE", "workflow_id": workflow_id}
+            if _symmetry_calibration_changed(payload, scale):
+                return _symmetry_calibration_review(
+                    workflow_id, project_id, expected_revision
+                )
+            payload.update(
+                {
+                    "axis_origin": axis_origin or payload.get("axis_origin"),
+                    "axis_direction": axis_direction or payload.get("axis_direction"),
+                    "excluded_regions": excluded_regions
+                    if excluded_regions is not None
+                    else payload.get("excluded_regions", []),
+                }
+            )
+            from scan2cad_recovery.scan_cleaning import propose_rotational_symmetry
+
+            proposal = propose_rotational_symmetry(
+                raw * (scale if scale is not None else 1.0),
+                gizmo=payload.get("gizmo", "cross"),
+                axis_origin=payload.get("axis_origin"),
+                axis_direction=payload.get("axis_direction"),
+                excluded_regions=payload["excluded_regions"],
+                auto_adjust=False,
+            )
+            mesh_review = _cross_mesh_review(
+                store, project_id, asset, scale, proposal, payload["excluded_regions"]
+            )
+            if mesh_review is not None:
+                proposal["mesh_review"] = mesh_review
+                payload["mesh_review"] = mesh_review
+                proposal["unknown_regions"] = mesh_review.get(
+                    "unknown_regions", proposal.get("unknown_regions", [])
+                )
+            else:
+                payload.pop("mesh_review", None)
+            payload.update(
+                {
+                    "proposal_status": proposal["status"],
+                    "confidence": proposal.get("confidence"),
+                    "axis_origin": proposal.get("axis", {}).get(
+                        "origin", payload.get("axis_origin")
+                    ),
+                    "axis_direction": proposal.get("axis", {}).get(
+                        "direction", payload.get("axis_direction")
+                    ),
+                    "unknown_regions": proposal.get("unknown_regions", []),
+                }
+            )
         if proposal.get("question"):
             payload["question"] = proposal["question"]
         else:
             payload.pop("question", None)
-        payload['proposal_revision'] = expected_revision + 1
-        payload['proposal_sha256'] = cleaning_proposal_sha256(payload)
+        payload["proposal_revision"] = expected_revision + 1
+        payload["proposal_sha256"] = cleaning_proposal_sha256(payload)
         with store.transaction() as c:
             store.check(c, project_id, expected_revision)
-            c.execute("UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=? AND project_id=?",
-                      (payload["proposal_status"], json.dumps(payload, sort_keys=True), utc(), workflow_id, project_id))
+            c.execute(
+                "UPDATE workflows SET status=?,payload=?,updated_at=? WHERE id=? AND project_id=?",
+                (
+                    payload["proposal_status"],
+                    json.dumps(payload, sort_keys=True),
+                    utc(),
+                    workflow_id,
+                    project_id,
+                ),
+            )
             revision = store.bump(c, project_id, expected_revision)
-            store.event(c, project_id, "SCAN_CLEANING_RESUMED", {"workflow_id": workflow_id,
-                "status": payload["proposal_status"]})
-        return {**proposal, "kind": payload["kind"], "workflow_id": workflow_id,
-                "project_id": project_id, "asset_id": payload.get("asset_id"),
-                "revision": revision, "proposal_revision": payload['proposal_revision'],
-                "proposal_sha256": payload['proposal_sha256'],
-                "scale_mm_per_source_unit": payload.get("scale", payload.get("part_scale")),
-                "coordinate_space": payload.get("coordinate_space", "MM" if payload["kind"] == "FIXTURE_REMOVAL" else "SOURCE_UNITS"),
-                "calibration_status": payload.get("calibration_status", "CONFIRMED" if payload["kind"] == "FIXTURE_REMOVAL" else "UNCONFIRMED"),
-                "candidate_created": False, "question": proposal.get("question"),
-                "clarification_answer": payload.get("clarification_answer")}
+            store.event(
+                c,
+                project_id,
+                "SCAN_CLEANING_RESUMED",
+                {"workflow_id": workflow_id, "status": payload["proposal_status"]},
+            )
+        return {
+            **proposal,
+            "kind": payload["kind"],
+            "workflow_id": workflow_id,
+            "project_id": project_id,
+            "asset_id": payload.get("asset_id"),
+            "revision": revision,
+            "proposal_revision": payload["proposal_revision"],
+            "proposal_sha256": payload["proposal_sha256"],
+            "scale_mm_per_source_unit": payload.get("scale", payload.get("part_scale")),
+            "coordinate_space": payload.get(
+                "coordinate_space",
+                "MM" if payload["kind"] == "FIXTURE_REMOVAL" else "SOURCE_UNITS",
+            ),
+            "calibration_status": payload.get(
+                "calibration_status",
+                "CONFIRMED" if payload["kind"] == "FIXTURE_REMOVAL" else "UNCONFIRMED",
+            ),
+            "candidate_created": False,
+            "question": proposal.get("question"),
+            "clarification_answer": payload.get("clarification_answer"),
+        }
     except Conflict:
         raise
     except (KeyError, ValueError) as exc:
-        return {"status": "NEEDS_CLARIFICATION", "workflow_id": workflow_id, "reason": str(exc)}
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "workflow_id": workflow_id,
+            "reason": str(exc),
+        }
 
 
-def _build_reviewed_fixture_mesh_candidate(store, project_id, workflow_id, expected_revision,
-                                            payload, part, fixture, part_scale, fixture_scale,
-                                            proposal, mesh_mask_sha256):
-    saved_review = payload.get('mesh_review') or {}
-    if not saved_review.get('mask_sha256') or mesh_mask_sha256 != saved_review['mask_sha256']:
-        return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_REVIEW_MISMATCH', 'candidate_created': False}
-    review = _fixture_mesh_review(store, project_id, part, fixture, part_scale, fixture_scale, proposal,
-                                  payload.get('excluded_regions', []), include_geometry=True) or {}
-    if review.get('mask_sha256') != mesh_mask_sha256 or '_derived_mesh' not in review:
-        return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_REVIEW_CHANGED', 'candidate_created': False}
-    derived = review['_derived_mesh']
-    return _build_reviewed_mesh_candidate(store, project_id, workflow_id, expected_revision,
-        payload, proposal, mesh_mask_sha256, derived, 'FIXTURE_REMOVAL',
-        [{'asset_id': part['id'], 'sha256': part['sha256']},
-         {'asset_id': fixture['id'], 'sha256': fixture['sha256']}],
-        {'removed_face_count': len(derived['removed_face_indices'])})
+def _build_reviewed_fixture_mesh_candidate(
+    store,
+    project_id,
+    workflow_id,
+    expected_revision,
+    payload,
+    part,
+    fixture,
+    part_scale,
+    fixture_scale,
+    proposal,
+    mesh_mask_sha256,
+):
+    saved_review = payload.get("mesh_review") or {}
+    if (
+        not saved_review.get("mask_sha256")
+        or mesh_mask_sha256 != saved_review["mask_sha256"]
+    ):
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "MESH_REVIEW_MISMATCH",
+            "candidate_created": False,
+        }
+    review = (
+        _fixture_mesh_review(
+            store,
+            project_id,
+            part,
+            fixture,
+            part_scale,
+            fixture_scale,
+            proposal,
+            payload.get("excluded_regions", []),
+            include_geometry=True,
+        )
+        or {}
+    )
+    if review.get("mask_sha256") != mesh_mask_sha256 or "_derived_mesh" not in review:
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "MESH_REVIEW_CHANGED",
+            "candidate_created": False,
+        }
+    derived = review["_derived_mesh"]
+    return _build_reviewed_mesh_candidate(
+        store,
+        project_id,
+        workflow_id,
+        expected_revision,
+        payload,
+        proposal,
+        mesh_mask_sha256,
+        derived,
+        "FIXTURE_REMOVAL",
+        [
+            {"asset_id": part["id"], "sha256": part["sha256"]},
+            {"asset_id": fixture["id"], "sha256": fixture["sha256"]},
+        ],
+        {"removed_face_count": len(derived["removed_face_indices"])},
+    )
 
 
-def _build_reviewed_mesh_candidate(store, project_id, workflow_id, expected_revision,
-                                   payload, proposal, mesh_mask_sha256, derived,
-                                   operation, source_assets, operation_details):
+def _build_reviewed_mesh_candidate(
+    store,
+    project_id,
+    workflow_id,
+    expected_revision,
+    payload,
+    proposal,
+    mesh_mask_sha256,
+    derived,
+    operation,
+    source_assets,
+    operation_details,
+):
     import trimesh
     from scan2cad_recovery.general_reconstruction import reconstruct_arbitrary_scan
-    if derived['nonmanifold_edge_count']:
-        return {'status': 'NEEDS_CLARIFICATION', 'reason': 'NONMANIFOLD_MESH',
-                'question': 'Síť má nejednoznačné spoje. Můžete dodat opravený sken těchto míst?',
-                'candidate_created': False}
-    if len(derived['faces']) > 25_000 and not derived.get('remaining_geometry_preserved'):
-        return {'status': 'NEEDS_CLARIFICATION', 'reason': 'MESH_TOO_COMPLEX',
-                'question': 'Tento export zatím zvládne nejvýše 25 000 ploch. Můžete dodat jednodušší síť se zachovanými detaily?',
-                'candidate_created': False}
-    if len(derived['faces']) > 2_000_000:
-        return {'status': 'NEEDS_CLARIFICATION', 'reason': 'MESH_TOO_COMPLEX',
-                'question': 'Tento export zvládne nejvýše 2 000 000 ploch. Můžete dodat jednodušší síť se zachovanými detaily?',
-                'candidate_created': False}
-    candidate_id = ident('cad')
-    with tempfile.TemporaryDirectory(prefix='scan2cad-mesh-candidate-') as tmp:
-        source = Path(tmp) / 'reviewed.stl'
-        reviewed_mesh = trimesh.Trimesh(vertices=derived['vertices'], faces=derived['faces'], process=False)
+
+    if derived["nonmanifold_edge_count"]:
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": "NONMANIFOLD_MESH",
+            "question": "Síť má nejednoznačné spoje. Můžete dodat opravený sken těchto míst?",
+            "candidate_created": False,
+        }
+    if len(derived["faces"]) > 25_000 and not derived.get(
+        "remaining_geometry_preserved"
+    ):
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": "MESH_TOO_COMPLEX",
+            "question": "Tento export zatím zvládne nejvýše 25 000 ploch. Můžete dodat jednodušší síť se zachovanými detaily?",
+            "candidate_created": False,
+        }
+    if len(derived["faces"]) > 2_000_000:
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "reason": "MESH_TOO_COMPLEX",
+            "question": "Tento export zvládne nejvýše 2 000 000 ploch. Můžete dodat jednodušší síť se zachovanými detaily?",
+            "candidate_created": False,
+        }
+    candidate_id = ident("cad")
+    with tempfile.TemporaryDirectory(prefix="scan2cad-mesh-candidate-") as tmp:
+        source = Path(tmp) / "reviewed.stl"
+        reviewed_mesh = trimesh.Trimesh(
+            vertices=derived["vertices"], faces=derived["faces"], process=False
+        )
         reviewed_mesh.export(source)
-        reloaded = trimesh.load(source, file_type='stl', force='mesh', process=True)
-        if len(reloaded.faces) != len(reviewed_mesh.faces) or reloaded.euler_number != reviewed_mesh.euler_number:
-            return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_EXPORT_CHANGED_TOPOLOGY', 'candidate_created': False}
+        reloaded = trimesh.load(source, file_type="stl", force="mesh", process=True)
+        if (
+            len(reloaded.faces) != len(reviewed_mesh.faces)
+            or reloaded.euler_number != reviewed_mesh.euler_number
+        ):
+            return {
+                "status": "NEEDS_REVIEW",
+                "reason": "MESH_EXPORT_CHANGED_TOPOLOGY",
+                "candidate_created": False,
+            }
         reloaded_edges = np.bincount(reloaded.edges_unique_inverse)
-        if (int(np.count_nonzero(reloaded_edges == 1)) != derived['boundary_edge_count'] or
-                int(np.count_nonzero(reloaded_edges > 2)) != derived['nonmanifold_edge_count']):
-            return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_EXPORT_CHANGED_TOPOLOGY', 'candidate_created': False}
-        displacement = float(np.max(np.abs(reloaded.triangles - reviewed_mesh.triangles)))
+        if (
+            int(np.count_nonzero(reloaded_edges == 1)) != derived["boundary_edge_count"]
+            or int(np.count_nonzero(reloaded_edges > 2))
+            != derived["nonmanifold_edge_count"]
+        ):
+            return {
+                "status": "NEEDS_REVIEW",
+                "reason": "MESH_EXPORT_CHANGED_TOPOLOGY",
+                "candidate_created": False,
+            }
+        displacement = float(
+            np.max(np.abs(reloaded.triangles - reviewed_mesh.triangles))
+        )
         diagonal = float(np.linalg.norm(np.ptp(reviewed_mesh.vertices, axis=0)))
         if not math.isfinite(displacement) or displacement > max(1e-8, diagonal * 1e-7):
-            return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_EXPORT_CHANGED_GEOMETRY', 'candidate_created': False}
-        stage = Path(tmp) / 'out'
-        max_faces_reconstruct = max(25_000, min(len(derived['faces']), 320_000))
+            return {
+                "status": "NEEDS_REVIEW",
+                "reason": "MESH_EXPORT_CHANGED_GEOMETRY",
+                "candidate_created": False,
+            }
+        stage = Path(tmp) / "out"
+        max_faces_reconstruct = max(25_000, min(len(derived["faces"]), 320_000))
         result = _with_gpu_admission(
-            reconstruct_arbitrary_scan, source, stage, scale_mm=1., sewing_tolerance=1e-6,
+            reconstruct_arbitrary_scan,
+            source,
+            stage,
+            scale_mm=1.0,
+            sewing_tolerance=1e-6,
             max_faces=max_faces_reconstruct,
-            planar_patch_tolerance_mm=0.0 if derived.get('remaining_geometry_preserved') else None,
+            planar_patch_tolerance_mm=0.0
+            if derived.get("remaining_geometry_preserved")
+            else None,
         )
-        if result.get('status') != 'SUCCESS' or result.get('candidate_kind') not in ('SOLID', 'OPEN_SURFACE'):
-            return {'status': 'CANDIDATE_INVALID', 'candidate_created': False}
-        names = ('model.step', 'model.stl', 'model.cad.json', 'model.py', 'validation.json')
-        blobs = {name: (stage / name).read_bytes() for name in names if (stage / name).is_file()}
+        if result.get("status") != "SUCCESS" or result.get("candidate_kind") not in (
+            "SOLID",
+            "OPEN_SURFACE",
+        ):
+            return {"status": "CANDIDATE_INVALID", "candidate_created": False}
+        names = (
+            "model.step",
+            "model.stl",
+            "model.cad.json",
+            "model.py",
+            "validation.json",
+        )
+        blobs = {
+            name: (stage / name).read_bytes()
+            for name in names
+            if (stage / name).is_file()
+        }
         if not set(names).issubset(blobs):
-            return {'status': 'BUILD_INCOMPLETE', 'candidate_created': False}
-        validation_document = json.loads(blobs['validation.json'])
-        if result['candidate_kind'] == 'OPEN_SURFACE':
-            validation_document['status'] = 'OPEN_SURFACE'
-        validation_document['certified'] = False
-        blobs['validation.json'] = (json.dumps(validation_document, indent=2, sort_keys=True) + '\n').encode()
-        cad_family = json.loads(blobs['model.cad.json']).get('family', 'GENERAL_ARBITRARY_BREP')
-        lineage = {'candidate_id': candidate_id, 'schema_version': 1,
-                   'engine': {'FIXTURE_REMOVAL': 'REVIEWED_FIXTURE_MESH', 'MANUAL_FIXTURE_CUT': 'REVIEWED_MANUAL_CUT', 'MIRROR_CROSS':'REVIEWED_CROSS_MESH', 'ROTATIONAL_AXIS':'REVIEWED_ROTATIONAL_MESH'}.get(operation, 'REVIEWED_MIRROR_MESH'),
-                   'family': cad_family,
-                   'status': 'USER_CONFIRMED',
-                   'repair_workflow_id': workflow_id, 'source_assets': source_assets,
-                   'mesh_mask_sha256': mesh_mask_sha256, 'excluded_regions': payload.get('excluded_regions', []),
-                   **operation_details,
-                   'new_boundary_edge_count': derived['new_boundary_edge_count'],
-                   'simplification_deviation': derived.get('simplification_deviation'),
-                   'stl_coordinate_rounding_max_mm': displacement,
-                   'unknown_regions': proposal.get('unknown_regions', []),
-                   'user_confirmed': True, 'deviation_note': 'No calibrated deviation or certification.'}
-        if payload.get('source_provenance'):
-            lineage['upstream_provenance'] = payload['source_provenance']
-        blobs['lineage.json'] = (json.dumps(lineage, sort_keys=True, indent=2) + '\n').encode()
+            return {"status": "BUILD_INCOMPLETE", "candidate_created": False}
+        validation_document = json.loads(blobs["validation.json"])
+        if result["candidate_kind"] == "OPEN_SURFACE":
+            validation_document["status"] = "OPEN_SURFACE"
+        validation_document["certified"] = False
+        blobs["validation.json"] = (
+            json.dumps(validation_document, indent=2, sort_keys=True) + "\n"
+        ).encode()
+        cad_family = json.loads(blobs["model.cad.json"]).get(
+            "family", "GENERAL_ARBITRARY_BREP"
+        )
+        lineage = {
+            "candidate_id": candidate_id,
+            "schema_version": 1,
+            "engine": {
+                "FIXTURE_REMOVAL": "REVIEWED_FIXTURE_MESH",
+                "MANUAL_FIXTURE_CUT": "REVIEWED_MANUAL_CUT",
+                "MIRROR_CROSS": "REVIEWED_CROSS_MESH",
+                "ROTATIONAL_AXIS": "REVIEWED_ROTATIONAL_MESH",
+            }.get(operation, "REVIEWED_MIRROR_MESH"),
+            "family": cad_family,
+            "status": "USER_CONFIRMED",
+            "repair_workflow_id": workflow_id,
+            "source_assets": source_assets,
+            "mesh_mask_sha256": mesh_mask_sha256,
+            "excluded_regions": payload.get("excluded_regions", []),
+            **operation_details,
+            "new_boundary_edge_count": derived["new_boundary_edge_count"],
+            "simplification_deviation": derived.get("simplification_deviation"),
+            "stl_coordinate_rounding_max_mm": displacement,
+            "unknown_regions": proposal.get("unknown_regions", []),
+            "user_confirmed": True,
+            "deviation_note": "No calibrated deviation or certification.",
+        }
+        if payload.get("source_provenance"):
+            lineage["upstream_provenance"] = payload["source_provenance"]
+        blobs["lineage.json"] = (
+            json.dumps(lineage, sort_keys=True, indent=2) + "\n"
+        ).encode()
         written, artifacts = [], {}
         try:
             with store.transaction() as c:
                 store.check(c, project_id, expected_revision)
-                row = c.execute('SELECT status,payload FROM workflows WHERE id=? AND project_id=?',
-                                (workflow_id, project_id)).fetchone()
-                current = json.loads(row['payload']) if row else {}
-                if not row or row['status'] != 'REVIEW_REQUIRED' or current.get('candidate_id') or (current.get('mesh_review') or {}).get('mask_sha256') != mesh_mask_sha256:
-                    raise ValueError('MESH_REVIEW_CHANGED')
+                row = c.execute(
+                    "SELECT status,payload FROM workflows WHERE id=? AND project_id=?",
+                    (workflow_id, project_id),
+                ).fetchone()
+                current = json.loads(row["payload"]) if row else {}
+                if (
+                    not row
+                    or row["status"] != "REVIEW_REQUIRED"
+                    or current.get("candidate_id")
+                    or (current.get("mesh_review") or {}).get("mask_sha256")
+                    != mesh_mask_sha256
+                ):
+                    raise ValueError("MESH_REVIEW_CHANGED")
                 for name, data in blobs.items():
-                    relative = f'cad/{candidate_id}/{name}'
-                    digest = store.publish(project_id, relative, data); written.append(relative)
-                    artifact_id = ident('artifact')
-                    c.execute('INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)',
-                              (artifact_id, project_id, candidate_id, name, relative, digest, utc()))
-                    artifacts[name] = {'id': artifact_id, 'path': str(store.path(project_id, relative)), 'sha256': digest}
+                    relative = f"cad/{candidate_id}/{name}"
+                    digest = store.publish(project_id, relative, data)
+                    written.append(relative)
+                    artifact_id = ident("artifact")
+                    c.execute(
+                        "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) VALUES(?,?,?,?,?,?,?)",
+                        (
+                            artifact_id,
+                            project_id,
+                            candidate_id,
+                            name,
+                            relative,
+                            digest,
+                            utc(),
+                        ),
+                    )
+                    artifacts[name] = {
+                        "id": artifact_id,
+                        "path": str(store.path(project_id, relative)),
+                        "sha256": digest,
+                    }
                 revision = store.bump(c, project_id, expected_revision)
-                current.update({'candidate_id': candidate_id, 'candidate_revision': revision, 'artifacts': artifacts})
-                c.execute('UPDATE workflows SET status=?,current_step=?,payload=?,updated_at=? WHERE id=? AND project_id=?',
-                          ('REVIEW_REQUIRED', 'candidate_review', json.dumps(current, sort_keys=True), utc(), workflow_id, project_id))
-                store.event(c, project_id, 'SCAN_CLEANING_CANDIDATE_BUILT',
-                            {'workflow_id': workflow_id, 'candidate_id': candidate_id, 'operation': operation})
+                current.update(
+                    {
+                        "candidate_id": candidate_id,
+                        "candidate_revision": revision,
+                        "artifacts": artifacts,
+                    }
+                )
+                c.execute(
+                    "UPDATE workflows SET status=?,current_step=?,payload=?,updated_at=? WHERE id=? AND project_id=?",
+                    (
+                        "REVIEW_REQUIRED",
+                        "candidate_review",
+                        json.dumps(current, sort_keys=True),
+                        utc(),
+                        workflow_id,
+                        project_id,
+                    ),
+                )
+                store.event(
+                    c,
+                    project_id,
+                    "SCAN_CLEANING_CANDIDATE_BUILT",
+                    {
+                        "workflow_id": workflow_id,
+                        "candidate_id": candidate_id,
+                        "operation": operation,
+                    },
+                )
         except BaseException:
             for relative in written:
                 store.path(project_id, relative).unlink(missing_ok=True)
             raise
     validation = _validate_cleaning_candidate(store, project_id, candidate_id)
-    usable = validation.get('status') in ('VALID', 'OPEN_SURFACE')
-    return {'status': 'REVIEW_REQUIRED' if usable else 'CANDIDATE_INVALID',
-            'project_id': project_id, 'workflow_id': workflow_id, 'candidate_id': candidate_id,
-            'revision': revision, 'candidate_created': True, 'validation': validation,
-            'artifacts': artifacts if usable else {},
-            'unknown_regions': proposal.get('unknown_regions', []),
-            'simplification_deviation': derived.get('simplification_deviation'), 'deviation_status': 'NOT_COMPUTED',
-            'step_path': artifacts['model.step']['path'] if usable else None,
-            'message': 'Otevřený povrch zůstává neznámý.' if validation.get('status') == 'OPEN_SURFACE'
-                       else 'Model vyžaduje kontrolu; nejedná se o certifikované měření.'}
+    usable = validation.get("status") in ("VALID", "OPEN_SURFACE")
+    return {
+        "status": "REVIEW_REQUIRED" if usable else "CANDIDATE_INVALID",
+        "project_id": project_id,
+        "workflow_id": workflow_id,
+        "candidate_id": candidate_id,
+        "revision": revision,
+        "candidate_created": True,
+        "validation": validation,
+        "artifacts": artifacts if usable else {},
+        "unknown_regions": proposal.get("unknown_regions", []),
+        "simplification_deviation": derived.get("simplification_deviation"),
+        "deviation_status": "NOT_COMPUTED",
+        "step_path": artifacts["model.step"]["path"] if usable else None,
+        "message": "Otevřený povrch zůstává neznámý."
+        if validation.get("status") == "OPEN_SURFACE"
+        else "Model vyžaduje kontrolu; nejedná se o certifikované měření.",
+    }
 
 
-def _confirm_statistical_outlier_cleaning(store, project_id: str, workflow_id: str,
-                                         expected_revision: int, payload: dict,
-                                         retained_indices: list[int] | None = None) -> dict:
+def _confirm_statistical_outlier_cleaning(
+    store,
+    project_id: str,
+    workflow_id: str,
+    expected_revision: int,
+    payload: dict,
+    retained_indices: list[int] | None = None,
+) -> dict:
     from scan2cad_recovery.importers import write_binary_ply
-    from scan2cad_recovery.scan_cleaning import protected_point_mask, propose_statistical_outlier_removal
+    from scan2cad_recovery.scan_cleaning import (
+        protected_point_mask,
+        propose_statistical_outlier_removal,
+    )
 
-    asset, scale, raw = _cleaning_asset(store, project_id, payload["asset_id"], require_calibration=False)
+    asset, scale, raw = _cleaning_asset(
+        store, project_id, payload["asset_id"], require_calibration=False
+    )
     if asset["sha256"] != payload.get("asset_sha256"):
-        return {"status": "STALE_SOURCE", "workflow_id": workflow_id, "candidate_created": False}
-    if _derived_asset_evidence(store, project_id, asset["id"]) != payload.get("source_provenance"):
-        return {"status": "NEEDS_REVIEW", "reason": "SOURCE_PROVENANCE_CHANGED",
-                "workflow_id": workflow_id, "candidate_created": False}
+        return {
+            "status": "STALE_SOURCE",
+            "workflow_id": workflow_id,
+            "candidate_created": False,
+        }
+    if _derived_asset_evidence(store, project_id, asset["id"]) != payload.get(
+        "source_provenance"
+    ):
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "SOURCE_PROVENANCE_CHANGED",
+            "workflow_id": workflow_id,
+            "candidate_created": False,
+        }
     if scale != payload.get("scale"):
-        return {"status": "NEEDS_REVIEW", "reason": "CALIBRATION_CHANGED",
-                "workflow_id": workflow_id, "candidate_created": False}
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "CALIBRATION_CHANGED",
+            "workflow_id": workflow_id,
+            "candidate_created": False,
+        }
 
     protected_indices = payload.get("protected_indices", [])
-    if (not isinstance(protected_indices, list) or len(protected_indices) > 50_000
-            or any(isinstance(index, bool) or not isinstance(index, int)
-                   or index < 0 or index >= len(raw) for index in protected_indices)):
-        return {"status": "NEEDS_REVIEW", "reason": "PROTECTED_INDICES_CHANGED",
-                "workflow_id": workflow_id, "candidate_created": False}
+    if (
+        not isinstance(protected_indices, list)
+        or len(protected_indices) > 50_000
+        or any(
+            isinstance(index, bool)
+            or not isinstance(index, int)
+            or index < 0
+            or index >= len(raw)
+            for index in protected_indices
+        )
+    ):
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "PROTECTED_INDICES_CHANGED",
+            "workflow_id": workflow_id,
+            "candidate_created": False,
+        }
     protected = np.zeros(len(raw), dtype=bool)
     if protected_indices:
         protected[np.asarray(protected_indices, dtype=np.int64)] = True
     factor = float(scale) if scale is not None else 1.0
     try:
-        protected |= protected_point_mask(raw * factor, payload.get("protected_regions", []))
+        protected |= protected_point_mask(
+            raw * factor, payload.get("protected_regions", [])
+        )
     except ValueError:
-        return {"status": "NEEDS_REVIEW", "reason": "PROTECTED_REGIONS_CHANGED",
-                "workflow_id": workflow_id, "candidate_created": False}
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "PROTECTED_REGIONS_CHANGED",
+            "workflow_id": workflow_id,
+            "candidate_created": False,
+        }
     proposal = propose_statistical_outlier_removal(
-        raw * factor, nb_neighbors=payload["nb_neighbors"], std_ratio=payload["std_ratio"],
+        raw * factor,
+        nb_neighbors=payload["nb_neighbors"],
+        std_ratio=payload["std_ratio"],
         protected_mask=protected,
     )
     proposed_removed = np.asarray(proposal.get("removed_indices", []), dtype=np.int64)
     proposed_mask = np.zeros(len(raw), dtype=bool)
     proposed_mask[proposed_removed] = True
     mask_digest = hashlib.sha256(np.packbits(proposed_mask).tobytes()).hexdigest()
-    if (proposal.get("status") != "REVIEW_REQUIRED" or not len(proposed_removed)
-            or mask_digest != payload.get("removal_mask_sha256")
-            or len(proposed_removed) != payload.get("removed_count")):
-        return {"status": "NEEDS_REVIEW", "reason": "PROPOSAL_CHANGED",
-                "workflow_id": workflow_id, "candidate_created": False}
+    if (
+        proposal.get("status") != "REVIEW_REQUIRED"
+        or not len(proposed_removed)
+        or mask_digest != payload.get("removal_mask_sha256")
+        or len(proposed_removed) != payload.get("removed_count")
+    ):
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "PROPOSAL_CHANGED",
+            "workflow_id": workflow_id,
+            "candidate_created": False,
+        }
     retained_indices = retained_indices or []
-    previewed = {item["index"] for item in payload.get("removed_preview", [])
-                 if isinstance(item, dict) and isinstance(item.get("index"), int)}
-    if (not isinstance(retained_indices, list)
-            or any(isinstance(index, bool) or not isinstance(index, int) for index in retained_indices)
-            or not set(retained_indices).issubset(previewed)):
-        return {"status": "INVALID_MASK_EDIT", "workflow_id": workflow_id,
-                "candidate_created": False}
-    removed = proposed_removed[~np.isin(proposed_removed, np.asarray(retained_indices, dtype=np.int64))]
+    previewed = {
+        item["index"]
+        for item in payload.get("removed_preview", [])
+        if isinstance(item, dict) and isinstance(item.get("index"), int)
+    }
+    if (
+        not isinstance(retained_indices, list)
+        or any(
+            isinstance(index, bool) or not isinstance(index, int)
+            for index in retained_indices
+        )
+        or not set(retained_indices).issubset(previewed)
+    ):
+        return {
+            "status": "INVALID_MASK_EDIT",
+            "workflow_id": workflow_id,
+            "candidate_created": False,
+        }
+    removed = proposed_removed[
+        ~np.isin(proposed_removed, np.asarray(retained_indices, dtype=np.int64))
+    ]
     if not len(removed):
-        return {"status": "NEEDS_REVIEW", "reason": "EMPTY_REMOVAL_MASK",
-                "workflow_id": workflow_id, "candidate_created": False}
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "EMPTY_REMOVAL_MASK",
+            "workflow_id": workflow_id,
+            "candidate_created": False,
+        }
     keep = np.ones(len(raw), dtype=bool)
     keep[removed] = False
     applied_mask = np.zeros(len(raw), dtype=bool)
     applied_mask[removed] = True
-    applied_mask_digest = hashlib.sha256(np.packbits(applied_mask).tobytes()).hexdigest()
+    applied_mask_digest = hashlib.sha256(
+        np.packbits(applied_mask).tobytes()
+    ).hexdigest()
 
     with store.connect() as c:
         source_row = store.row(c, "assets", asset["id"], project_id)
@@ -5502,325 +8760,716 @@ def _confirm_statistical_outlier_cleaning(store, project_id: str, workflow_id: s
     try:
         with tempfile.TemporaryDirectory(prefix="scan2cad-cleaned-source-") as temp_dir:
             staged = Path(temp_dir) / "cleaned.ply"
-            write_binary_ply(staged, raw[keep], [
-                f"derived cleaning workflow {workflow_id}",
-                f"source asset {asset['id']} sha256 {asset['sha256']}",
-                f"removed points {len(removed)}",
-            ])
+            write_binary_ply(
+                staged,
+                raw[keep],
+                [
+                    f"derived cleaning workflow {workflow_id}",
+                    f"source asset {asset['id']} sha256 {asset['sha256']}",
+                    f"removed points {len(removed)}",
+                ],
+            )
             data = staged.read_bytes()
         source_calibration = None
         if calibration is not None:
             try:
-                source_calibration = json.loads(calibration["evidence_json"]) if calibration["evidence_json"] else None
+                source_calibration = (
+                    json.loads(calibration["evidence_json"])
+                    if calibration["evidence_json"]
+                    else None
+                )
             except (TypeError, ValueError):
-                return {"status": "NEEDS_REVIEW", "reason": "CALIBRATION_EVIDENCE_INVALID",
-                        "workflow_id": workflow_id, "candidate_created": False}
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "CALIBRATION_EVIDENCE_INVALID",
+                    "workflow_id": workflow_id,
+                    "candidate_created": False,
+                }
         lineage = {
-            "method": "DERIVED_CLEANING", "operation": "STATISTICAL_OUTLIER_REMOVAL",
-            "workflow_id": workflow_id, "source_asset_id": asset["id"],
-            "source_sha256": asset["sha256"], "proposal_sha256": payload["proposal_sha256"],
-            "removal_mask_sha256": mask_digest, "applied_mask_sha256": applied_mask_digest,
-            "retained_indices": retained_indices, "removed_count": int(len(removed)),
+            "method": "DERIVED_CLEANING",
+            "operation": "STATISTICAL_OUTLIER_REMOVAL",
+            "workflow_id": workflow_id,
+            "source_asset_id": asset["id"],
+            "source_sha256": asset["sha256"],
+            "proposal_sha256": payload["proposal_sha256"],
+            "removal_mask_sha256": mask_digest,
+            "applied_mask_sha256": applied_mask_digest,
+            "retained_indices": retained_indices,
+            "removed_count": int(len(removed)),
             "physical_measurement": False,
         }
         if calibration is not None:
             lineage["source_calibration_evidence"] = source_calibration
         with store.transaction() as c:
             store.check(c, project_id, expected_revision)
-            current = c.execute("SELECT status,payload FROM workflows WHERE id=? AND project_id=?",
-                                (workflow_id, project_id)).fetchone()
+            current = c.execute(
+                "SELECT status,payload FROM workflows WHERE id=? AND project_id=?",
+                (workflow_id, project_id),
+            ).fetchone()
             if current is None or current["status"] != "REVIEW_REQUIRED":
-                return {"status": "NEEDS_REVIEW", "reason": "WORKFLOW_CHANGED",
-                        "workflow_id": workflow_id, "candidate_created": False}
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "WORKFLOW_CHANGED",
+                    "workflow_id": workflow_id,
+                    "candidate_created": False,
+                }
             current_payload = json.loads(current["payload"])
             if current_payload.get("proposal_sha256") != payload.get("proposal_sha256"):
-                return {"status": "NEEDS_REVIEW", "reason": "PROPOSAL_CHANGED",
-                        "workflow_id": workflow_id, "candidate_created": False}
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "PROPOSAL_CHANGED",
+                    "workflow_id": workflow_id,
+                    "candidate_created": False,
+                }
             digest = store.publish(project_id, relative_path, data)
             published = True
             c.execute(
                 "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) "
                 "VALUES(?,?,?,?,?,?,?)",
-                (derived_id, project_id, "ply", relative_path, digest,
-                 f"{source_row['original_name']} (cleaned)", utc()),
+                (
+                    derived_id,
+                    project_id,
+                    "ply",
+                    relative_path,
+                    digest,
+                    f"{source_row['original_name']} (cleaned)",
+                    utc(),
+                ),
             )
             if calibration is not None:
-                derived_calibration = json.dumps(lineage, sort_keys=True, allow_nan=False)
+                derived_calibration = json.dumps(
+                    lineage, sort_keys=True, allow_nan=False
+                )
                 c.execute(
                     "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) "
                     "VALUES(?,?,?,?,?,?)",
-                    (derived_id, project_id, calibration["scale"], calibration["reference_id"], utc(),
-                     derived_calibration),
+                    (
+                        derived_id,
+                        project_id,
+                        calibration["scale"],
+                        calibration["reference_id"],
+                        utc(),
+                        derived_calibration,
+                    ),
                 )
             revision = store.bump(c, project_id, expected_revision)
-            payload.update({"derived_asset_id": derived_id, "derived_sha256": digest,
-                            "confirmation_revision": revision, "removed_count": int(len(removed))})
-            c.execute("UPDATE workflows SET status='CONFIRMED',current_step='complete',payload=?,updated_at=? "
-                      "WHERE id=? AND project_id=?",
-                      (json.dumps(payload, sort_keys=True), utc(), workflow_id, project_id))
-            store.event(c, project_id, "SCAN_CLEANING_SOURCE_CREATED", {
-                "workflow_id": workflow_id, "asset_id": derived_id,
-                "source_asset_id": asset["id"], "source_sha256": asset["sha256"],
-                "derived_sha256": digest, "removed_count": int(len(removed)),
-                "removal_mask_sha256": mask_digest, "applied_mask_sha256": applied_mask_digest,
-                "retained_indices": retained_indices,
-            })
+            payload.update(
+                {
+                    "derived_asset_id": derived_id,
+                    "derived_sha256": digest,
+                    "confirmation_revision": revision,
+                    "removed_count": int(len(removed)),
+                }
+            )
+            c.execute(
+                "UPDATE workflows SET status='CONFIRMED',current_step='complete',payload=?,updated_at=? "
+                "WHERE id=? AND project_id=?",
+                (json.dumps(payload, sort_keys=True), utc(), workflow_id, project_id),
+            )
+            store.event(
+                c,
+                project_id,
+                "SCAN_CLEANING_SOURCE_CREATED",
+                {
+                    "workflow_id": workflow_id,
+                    "asset_id": derived_id,
+                    "source_asset_id": asset["id"],
+                    "source_sha256": asset["sha256"],
+                    "derived_sha256": digest,
+                    "removed_count": int(len(removed)),
+                    "removal_mask_sha256": mask_digest,
+                    "applied_mask_sha256": applied_mask_digest,
+                    "retained_indices": retained_indices,
+                },
+            )
     except BaseException:
         if published:
             store.path(project_id, relative_path).unlink(missing_ok=True)
         raise
-    return {"status": "DERIVED_SOURCE_CREATED", "project_id": project_id,
-            "workflow_id": workflow_id, "source_asset_id": asset["id"],
-            "derived_asset_id": derived_id, "relative_path": relative_path,
-            "sha256": digest, "removed_count": int(len(removed)),
-            "revision": revision, "candidate_created": False}
+    return {
+        "status": "DERIVED_SOURCE_CREATED",
+        "project_id": project_id,
+        "workflow_id": workflow_id,
+        "source_asset_id": asset["id"],
+        "derived_asset_id": derived_id,
+        "relative_path": relative_path,
+        "sha256": digest,
+        "removed_count": int(len(removed)),
+        "revision": revision,
+        "candidate_created": False,
+    }
 
 
-def _scan_cleaning_confirm_impl(store, project_id: str, workflow_id: str, expected_revision: int,
-                                confirmed: bool, retained_indices: list[int] | None = None,
-                                axis_origin: list[float] | None = None,
-                                axis_direction: list[float] | None = None,
-                                mesh_mask_sha256: str | None = None,
-                                proposal_sha256: str | None = None) -> dict:
+def _scan_cleaning_confirm_impl(
+    store,
+    project_id: str,
+    workflow_id: str,
+    expected_revision: int,
+    confirmed: bool,
+    retained_indices: list[int] | None = None,
+    axis_origin: list[float] | None = None,
+    axis_direction: list[float] | None = None,
+    mesh_mask_sha256: str | None = None,
+    proposal_sha256: str | None = None,
+) -> dict:
     if not confirmed:
-        return {"status": "NEEDS_CONFIRMATION", "workflow_id": workflow_id,
-                "project_id": project_id, "candidate_created": False}
+        return {
+            "status": "NEEDS_CONFIRMATION",
+            "workflow_id": workflow_id,
+            "project_id": project_id,
+            "candidate_created": False,
+        }
     with store.connect() as c:
         project = store.check(c, project_id, expected_revision)
-        row = c.execute("SELECT * FROM workflows WHERE id=? AND project_id=?",
-                        (workflow_id, project_id)).fetchone()
+        row = c.execute(
+            "SELECT * FROM workflows WHERE id=? AND project_id=?",
+            (workflow_id, project_id),
+        ).fetchone()
         if row is None:
             return {"status": "NOT_FOUND", "workflow_id": workflow_id}
         payload = json.loads(row["payload"])
         confirmation_error = validate_cleaning_confirmation(
-            payload, proposal_sha256, expected_revision,
+            payload,
+            proposal_sha256,
+            expected_revision,
         )
         if confirmation_error:
-            return {**confirmation_error, 'workflow_id': workflow_id}
+            return {**confirmation_error, "workflow_id": workflow_id}
         if row["status"] != "REVIEW_REQUIRED":
-            return {"status": row["status"], "workflow_id": workflow_id,
-                    "question": "Nejprve vyřešte zobrazenou nejistotu.", "candidate_created": False}
+            return {
+                "status": row["status"],
+                "workflow_id": workflow_id,
+                "question": "Nejprve vyřešte zobrazenou nejistotu.",
+                "candidate_created": False,
+            }
         if payload.get("kind") == "STATISTICAL_OUTLIER_REMOVAL":
             return _confirm_statistical_outlier_cleaning(
-                store, project_id, workflow_id, expected_revision, payload,
+                store,
+                project_id,
+                workflow_id,
+                expected_revision,
+                payload,
                 retained_indices or [],
             )
     try:
         from scan2cad_recovery.importers import write_binary_ply
         from scan2cad_recovery.scan_cleaning import (
-            apply_fixture_removal, apply_mirror_completion, apply_rotational_completion,
-            propose_fixture_removal, propose_mirror_completion, propose_rotational_symmetry,
+            apply_fixture_removal,
+            apply_mirror_completion,
+            apply_rotational_completion,
+            propose_fixture_removal,
+            propose_mirror_completion,
+            propose_rotational_symmetry,
         )
-        if payload['kind'] not in ('MANUAL_FIXTURE_CUT', 'MANUAL_FIXTURE_REGION'):
-            source_ids = ([payload.get('part_asset_id'), payload.get('fixture_asset_id')]
-                          if payload['kind'] == 'FIXTURE_REMOVAL' else [payload.get('asset_id')])
+
+        if payload["kind"] not in ("MANUAL_FIXTURE_CUT", "MANUAL_FIXTURE_REGION"):
+            source_ids = (
+                [payload.get("part_asset_id"), payload.get("fixture_asset_id")]
+                if payload["kind"] == "FIXTURE_REMOVAL"
+                else [payload.get("asset_id")]
+            )
             for source_id in filter(None, source_ids):
-                blocked = _derived_coverage_block(_derived_asset_evidence(store, project_id, source_id))
+                blocked = _derived_coverage_block(
+                    _derived_asset_evidence(store, project_id, source_id)
+                )
                 if blocked:
-                    return {**blocked, 'workflow_id': workflow_id, 'asset_id': source_id}
+                    return {
+                        **blocked,
+                        "workflow_id": workflow_id,
+                        "asset_id": source_id,
+                    }
         if payload["kind"] == "MANUAL_FIXTURE_CUT":
-            asset, scale, _ = _cleaning_asset(store, project_id, payload['asset_id'])
-            if asset['sha256'] != payload['asset_sha256']:
-                return {'status': 'STALE_SOURCE', 'candidate_created': False}
-            if _symmetry_calibration_changed(payload, scale):
-                return _symmetry_calibration_review(workflow_id, project_id, expected_revision)
-            if _derived_asset_evidence(store, project_id, asset['id']) != payload.get('source_provenance'):
-                return {'status': 'NEEDS_REVIEW', 'reason': 'SOURCE_PROVENANCE_CHANGED', 'candidate_created': False}
-            saved = payload.get('mesh_review') or {}
-            if retained_indices or not mesh_mask_sha256 or mesh_mask_sha256 != saved.get('mask_sha256'):
-                return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_REVIEW_MISMATCH', 'candidate_created': False}
-            review = _manual_fixture_mesh_review(store, project_id, asset, scale, payload, include_geometry=True)
-            if review.get('mask_sha256') != mesh_mask_sha256 or '_derived_mesh' not in review:
-                return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_REVIEW_CHANGED', 'candidate_created': False}
-            derived = review.pop('_derived_mesh')
-            return _build_reviewed_mesh_candidate(store, project_id, workflow_id, expected_revision, payload,
-                review, mesh_mask_sha256, derived, 'MANUAL_FIXTURE_CUT',
-                [{'asset_id': asset['id'], 'sha256': asset['sha256']}],
-                {'removed_face_count': review['removed_face_count'], 'plane_point': payload['plane_point'],
-                 'plane_normal': payload['plane_normal'], 'removed_side': payload['removed_side'], 'margin': payload['margin']})
-        elif payload["kind"] == "MANUAL_FIXTURE_REGION":
-            asset, scale, _ = _cleaning_asset(store, project_id, payload['asset_id'])
-            if asset['sha256'] != payload['asset_sha256']:
-                return {'status': 'STALE_SOURCE', 'candidate_created': False}
-            if _symmetry_calibration_changed(payload, scale):
-                return _symmetry_calibration_review(workflow_id, project_id, expected_revision)
-            if _derived_asset_evidence(store, project_id, asset['id']) != payload.get('source_provenance'):
-                return {'status': 'NEEDS_REVIEW', 'reason': 'SOURCE_PROVENANCE_CHANGED', 'candidate_created': False}
-            saved = payload.get('mesh_review') or {}
-            if retained_indices or not mesh_mask_sha256 or mesh_mask_sha256 != saved.get('mask_sha256'):
-                return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_REVIEW_MISMATCH', 'candidate_created': False}
-            review = _manual_fixture_region_mesh_review(store, project_id, asset, scale, payload, include_geometry=True)
-            if review.get('mask_sha256') != mesh_mask_sha256 or '_derived_mesh' not in review:
-                return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_REVIEW_CHANGED', 'candidate_created': False}
-            derived = review.pop('_derived_mesh')
-            return _build_reviewed_mesh_candidate(store, project_id, workflow_id, expected_revision, payload,
-                review, mesh_mask_sha256, derived, 'MANUAL_FIXTURE_REGION',
-                [{'asset_id': asset['id'], 'sha256': asset['sha256']}],
-                {'removed_face_count': review['removed_face_count'],
-                 'remove_strokes': payload['remove_strokes'], 'keep_strokes': payload['keep_strokes']})
-        elif payload["kind"] == "FIXTURE_REMOVAL":
-            part, part_scale, raw = _cleaning_asset(store, project_id, payload["part_asset_id"])
-            fixture, fixture_scale, fixture_raw = _cleaning_asset(store, project_id, payload["fixture_asset_id"])
-            if part["sha256"] != payload["part_sha256"] or fixture["sha256"] != payload["fixture_sha256"]:
+            asset, scale, _ = _cleaning_asset(store, project_id, payload["asset_id"])
+            if asset["sha256"] != payload["asset_sha256"]:
                 return {"status": "STALE_SOURCE", "candidate_created": False}
-            if not (math.isclose(part_scale, payload['part_scale'], rel_tol=1e-12) and
-                    math.isclose(fixture_scale, payload['fixture_scale'], rel_tol=1e-12)):
-                return {'status': 'NEEDS_REVIEW', 'reason': 'CALIBRATION_CHANGED', 'candidate_created': False}
-            proposal = propose_fixture_removal(raw, fixture_raw, part_scale=part_scale,
-                                               fixture_scale=fixture_scale,
-                                               excluded_regions=payload.get('excluded_regions', []))
+            if _symmetry_calibration_changed(payload, scale):
+                return _symmetry_calibration_review(
+                    workflow_id, project_id, expected_revision
+                )
+            if _derived_asset_evidence(store, project_id, asset["id"]) != payload.get(
+                "source_provenance"
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "SOURCE_PROVENANCE_CHANGED",
+                    "candidate_created": False,
+                }
+            saved = payload.get("mesh_review") or {}
+            if (
+                retained_indices
+                or not mesh_mask_sha256
+                or mesh_mask_sha256 != saved.get("mask_sha256")
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "MESH_REVIEW_MISMATCH",
+                    "candidate_created": False,
+                }
+            review = _manual_fixture_mesh_review(
+                store, project_id, asset, scale, payload, include_geometry=True
+            )
+            if (
+                review.get("mask_sha256") != mesh_mask_sha256
+                or "_derived_mesh" not in review
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "MESH_REVIEW_CHANGED",
+                    "candidate_created": False,
+                }
+            derived = review.pop("_derived_mesh")
+            return _build_reviewed_mesh_candidate(
+                store,
+                project_id,
+                workflow_id,
+                expected_revision,
+                payload,
+                review,
+                mesh_mask_sha256,
+                derived,
+                "MANUAL_FIXTURE_CUT",
+                [{"asset_id": asset["id"], "sha256": asset["sha256"]}],
+                {
+                    "removed_face_count": review["removed_face_count"],
+                    "plane_point": payload["plane_point"],
+                    "plane_normal": payload["plane_normal"],
+                    "removed_side": payload["removed_side"],
+                    "margin": payload["margin"],
+                },
+            )
+        elif payload["kind"] == "MANUAL_FIXTURE_REGION":
+            asset, scale, _ = _cleaning_asset(store, project_id, payload["asset_id"])
+            if asset["sha256"] != payload["asset_sha256"]:
+                return {"status": "STALE_SOURCE", "candidate_created": False}
+            if _symmetry_calibration_changed(payload, scale):
+                return _symmetry_calibration_review(
+                    workflow_id, project_id, expected_revision
+                )
+            if _derived_asset_evidence(store, project_id, asset["id"]) != payload.get(
+                "source_provenance"
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "SOURCE_PROVENANCE_CHANGED",
+                    "candidate_created": False,
+                }
+            saved = payload.get("mesh_review") or {}
+            if (
+                retained_indices
+                or not mesh_mask_sha256
+                or mesh_mask_sha256 != saved.get("mask_sha256")
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "MESH_REVIEW_MISMATCH",
+                    "candidate_created": False,
+                }
+            review = _manual_fixture_region_mesh_review(
+                store, project_id, asset, scale, payload, include_geometry=True
+            )
+            if (
+                review.get("mask_sha256") != mesh_mask_sha256
+                or "_derived_mesh" not in review
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "MESH_REVIEW_CHANGED",
+                    "candidate_created": False,
+                }
+            derived = review.pop("_derived_mesh")
+            return _build_reviewed_mesh_candidate(
+                store,
+                project_id,
+                workflow_id,
+                expected_revision,
+                payload,
+                review,
+                mesh_mask_sha256,
+                derived,
+                "MANUAL_FIXTURE_REGION",
+                [{"asset_id": asset["id"], "sha256": asset["sha256"]}],
+                {
+                    "removed_face_count": review["removed_face_count"],
+                    "remove_strokes": payload["remove_strokes"],
+                    "keep_strokes": payload["keep_strokes"],
+                },
+            )
+        elif payload["kind"] == "FIXTURE_REMOVAL":
+            part, part_scale, raw = _cleaning_asset(
+                store, project_id, payload["part_asset_id"]
+            )
+            fixture, fixture_scale, fixture_raw = _cleaning_asset(
+                store, project_id, payload["fixture_asset_id"]
+            )
+            if (
+                part["sha256"] != payload["part_sha256"]
+                or fixture["sha256"] != payload["fixture_sha256"]
+            ):
+                return {"status": "STALE_SOURCE", "candidate_created": False}
+            if not (
+                math.isclose(part_scale, payload["part_scale"], rel_tol=1e-12)
+                and math.isclose(fixture_scale, payload["fixture_scale"], rel_tol=1e-12)
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "CALIBRATION_CHANGED",
+                    "candidate_created": False,
+                }
+            proposal = propose_fixture_removal(
+                raw,
+                fixture_raw,
+                part_scale=part_scale,
+                fixture_scale=fixture_scale,
+                excluded_regions=payload.get("excluded_regions", []),
+            )
             if proposal["status"] != "REVIEW_REQUIRED":
-                return {"status": proposal["status"], "reason": proposal.get("reason"),
-                        "candidate_created": False}
+                return {
+                    "status": proposal["status"],
+                    "reason": proposal.get("reason"),
+                    "candidate_created": False,
+                }
             if mesh_mask_sha256 is not None:
                 if retained_indices:
-                    return {'status': 'NEEDS_REVIEW', 'reason': 'POINT_AND_FACE_MASK_CONFLICT', 'candidate_created': False}
-                return _build_reviewed_fixture_mesh_candidate(store, project_id, workflow_id, expected_revision,
-                                                               payload, part, fixture, part_scale, fixture_scale,
-                                                               proposal, mesh_mask_sha256)
+                    return {
+                        "status": "NEEDS_REVIEW",
+                        "reason": "POINT_AND_FACE_MASK_CONFLICT",
+                        "candidate_created": False,
+                    }
+                return _build_reviewed_fixture_mesh_candidate(
+                    store,
+                    project_id,
+                    workflow_id,
+                    expected_revision,
+                    payload,
+                    part,
+                    fixture,
+                    part_scale,
+                    fixture_scale,
+                    proposal,
+                    mesh_mask_sha256,
+                )
             retained = set(retained_indices or ())
             previewed = {item["index"] for item in payload.get("removed_preview", [])}
             if not retained.issubset(previewed):
                 return {"status": "INVALID_MASK_EDIT", "candidate_created": False}
-            selected = [index for index in proposal["removed_indices"] if index not in retained]
+            selected = [
+                index for index in proposal["removed_indices"] if index not in retained
+            ]
             if not selected:
-                return {"status": "NEEDS_REVIEW", "reason": "EMPTY_REMOVAL_MASK",
-                        "candidate_created": False}
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "EMPTY_REMOVAL_MASK",
+                    "candidate_created": False,
+                }
             derived, removed = apply_fixture_removal(raw, proposal, selected)
             derived *= part_scale
             operation = "FIXTURE_REMOVAL"
-            sources = [{"asset_id": part["id"], "sha256": part["sha256"]},
-                       {"asset_id": fixture["id"], "sha256": fixture["sha256"]}]
-            operation_details = {"removed_points": len(removed),
-                                 "excluded_regions": payload.get('excluded_regions', []),
-                                 "unknown_regions": proposal.get("unknown_regions", []),
-                                 "registration": proposal.get("registration")}
+            sources = [
+                {"asset_id": part["id"], "sha256": part["sha256"]},
+                {"asset_id": fixture["id"], "sha256": fixture["sha256"]},
+            ]
+            operation_details = {
+                "removed_points": len(removed),
+                "excluded_regions": payload.get("excluded_regions", []),
+                "unknown_regions": proposal.get("unknown_regions", []),
+                "registration": proposal.get("registration"),
+            }
         elif payload["kind"] == "MIRROR_PLANE":
             asset, scale, raw = _cleaning_asset(store, project_id, payload["asset_id"])
             if asset["sha256"] != payload["asset_sha256"]:
                 return {"status": "STALE_SOURCE", "candidate_created": False}
             if _symmetry_calibration_changed(payload, scale):
-                return _symmetry_calibration_review(workflow_id, project_id, expected_revision)
+                return _symmetry_calibration_review(
+                    workflow_id, project_id, expected_revision
+                )
             source = raw * scale
             proposal = propose_mirror_completion(
-                source, plane_point=payload.get("plane_point"),
+                source,
+                plane_point=payload.get("plane_point"),
                 plane_normal=payload.get("plane_normal"),
                 excluded_regions=payload.get("excluded_regions", []),
             )
             if proposal["status"] != "REVIEW_REQUIRED":
-                return {"status": proposal["status"], "question": proposal.get("question"),
-                        "candidate_created": False}
+                return {
+                    "status": proposal["status"],
+                    "question": proposal.get("question"),
+                    "candidate_created": False,
+                }
             if mesh_mask_sha256 is not None:
-                saved = payload.get('mesh_review') or {}
-                if not saved.get('mask_sha256') or mesh_mask_sha256 != saved['mask_sha256']:
-                    return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_REVIEW_MISMATCH', 'candidate_created': False}
-                review = _mirror_mesh_review(store, project_id, asset, scale, proposal,
-                    payload.get('excluded_regions', []), include_geometry=True) or {}
-                if review.get('mask_sha256') != mesh_mask_sha256 or '_derived_mesh' not in review:
-                    return {'status': 'NEEDS_REVIEW', 'reason': 'MESH_REVIEW_CHANGED', 'candidate_created': False}
-                return _build_reviewed_mesh_candidate(store, project_id, workflow_id, expected_revision,
-                    payload, proposal, mesh_mask_sha256, review['_derived_mesh'], 'MIRROR_PLANE',
-                    [{'asset_id': asset['id'], 'sha256': asset['sha256']}],
-                    {'added_face_count': review['added_face_count'], 'plane': proposal['plane'],
-                     'symmetry_support_ratio': review['support_ratio'],
-                     'original_symmetry_support_ratio': review['original_support_ratio'],
-                     'support_search_complete': False})
+                saved = payload.get("mesh_review") or {}
+                if (
+                    not saved.get("mask_sha256")
+                    or mesh_mask_sha256 != saved["mask_sha256"]
+                ):
+                    return {
+                        "status": "NEEDS_REVIEW",
+                        "reason": "MESH_REVIEW_MISMATCH",
+                        "candidate_created": False,
+                    }
+                review = (
+                    _mirror_mesh_review(
+                        store,
+                        project_id,
+                        asset,
+                        scale,
+                        proposal,
+                        payload.get("excluded_regions", []),
+                        include_geometry=True,
+                    )
+                    or {}
+                )
+                if (
+                    review.get("mask_sha256") != mesh_mask_sha256
+                    or "_derived_mesh" not in review
+                ):
+                    return {
+                        "status": "NEEDS_REVIEW",
+                        "reason": "MESH_REVIEW_CHANGED",
+                        "candidate_created": False,
+                    }
+                return _build_reviewed_mesh_candidate(
+                    store,
+                    project_id,
+                    workflow_id,
+                    expected_revision,
+                    payload,
+                    proposal,
+                    mesh_mask_sha256,
+                    review["_derived_mesh"],
+                    "MIRROR_PLANE",
+                    [{"asset_id": asset["id"], "sha256": asset["sha256"]}],
+                    {
+                        "added_face_count": review["added_face_count"],
+                        "plane": proposal["plane"],
+                        "symmetry_support_ratio": review["support_ratio"],
+                        "original_symmetry_support_ratio": review[
+                            "original_support_ratio"
+                        ],
+                        "support_search_complete": False,
+                    },
+                )
             derived = apply_mirror_completion(source, proposal, confirmed=True)
             operation = "MIRROR_PLANE"
             sources = [{"asset_id": asset["id"], "sha256": asset["sha256"]}]
-            operation_details = {"plane": proposal["plane"],
-                                 "excluded_regions": payload.get("excluded_regions", []),
-                                 "added_points": len(derived) - len(source)}
+            operation_details = {
+                "plane": proposal["plane"],
+                "excluded_regions": payload.get("excluded_regions", []),
+                "added_points": len(derived) - len(source),
+            }
         elif payload["kind"] == "MIRROR_CROSS":
-            asset, scale, raw = _cleaning_asset(store, project_id, payload['asset_id'])
-            if asset['sha256'] != payload['asset_sha256']:
-                return {'status': 'STALE_SOURCE', 'candidate_created': False}
+            asset, scale, raw = _cleaning_asset(store, project_id, payload["asset_id"])
+            if asset["sha256"] != payload["asset_sha256"]:
+                return {"status": "STALE_SOURCE", "candidate_created": False}
             if _symmetry_calibration_changed(payload, scale):
-                return _symmetry_calibration_review(workflow_id, project_id, expected_revision)
-            saved = payload.get('mesh_review') or {}
-            if not saved.get('mask_sha256'):
-                return {'status':'NEEDS_CLARIFICATION','reason':'CROSS_MESH_REVIEW_REQUIRED',
-                        'question':'Můžete dodat síťový sken s dostatečně zachycenými souměrnými částmi?',
-                        'candidate_created':False}
-            if retained_indices or not mesh_mask_sha256 or mesh_mask_sha256 != saved.get('mask_sha256'):
-                return {'status':'NEEDS_REVIEW','reason':'MESH_REVIEW_MISMATCH','candidate_created':False}
+                return _symmetry_calibration_review(
+                    workflow_id, project_id, expected_revision
+                )
+            saved = payload.get("mesh_review") or {}
+            if not saved.get("mask_sha256"):
+                return {
+                    "status": "NEEDS_CLARIFICATION",
+                    "reason": "CROSS_MESH_REVIEW_REQUIRED",
+                    "question": "Můžete dodat síťový sken s dostatečně zachycenými souměrnými částmi?",
+                    "candidate_created": False,
+                }
+            if (
+                retained_indices
+                or not mesh_mask_sha256
+                or mesh_mask_sha256 != saved.get("mask_sha256")
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "MESH_REVIEW_MISMATCH",
+                    "candidate_created": False,
+                }
             from scan2cad_recovery.scan_cleaning import propose_mirror_cross
-            proposal = propose_mirror_cross(raw*scale,cross_origin=payload['cross_origin'],
-                normal_u=payload['normal_u'],normal_v=payload['normal_v'],excluded_regions=payload.get('excluded_regions',[]))
-            if proposal['status']!='REVIEW_REQUIRED':
-                return {'status':proposal['status'],'question':proposal.get('question'),'candidate_created':False}
-            review=_cross_mesh_review(store,project_id,asset,scale,proposal,payload.get('excluded_regions',[]),include_geometry=True) or {}
-            if review.get('mask_sha256')!=mesh_mask_sha256 or '_derived_mesh' not in review:
-                return {'status':'NEEDS_REVIEW','reason':'MESH_REVIEW_CHANGED','candidate_created':False}
-            proposal['unknown_regions']=review['unknown_regions']
-            return _build_reviewed_mesh_candidate(store,project_id,workflow_id,expected_revision,payload,proposal,
-                mesh_mask_sha256,review['_derived_mesh'],'MIRROR_CROSS',
-                [{'asset_id':asset['id'],'sha256':asset['sha256']}],
-                {'added_face_count':review['added_face_count'],'cross':proposal['cross'],
-                 'confidence_estimate':proposal.get('confidence'),'support_search_complete':False})
+
+            proposal = propose_mirror_cross(
+                raw * scale,
+                cross_origin=payload["cross_origin"],
+                normal_u=payload["normal_u"],
+                normal_v=payload["normal_v"],
+                excluded_regions=payload.get("excluded_regions", []),
+            )
+            if proposal["status"] != "REVIEW_REQUIRED":
+                return {
+                    "status": proposal["status"],
+                    "question": proposal.get("question"),
+                    "candidate_created": False,
+                }
+            review = (
+                _cross_mesh_review(
+                    store,
+                    project_id,
+                    asset,
+                    scale,
+                    proposal,
+                    payload.get("excluded_regions", []),
+                    include_geometry=True,
+                )
+                or {}
+            )
+            if (
+                review.get("mask_sha256") != mesh_mask_sha256
+                or "_derived_mesh" not in review
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "MESH_REVIEW_CHANGED",
+                    "candidate_created": False,
+                }
+            proposal["unknown_regions"] = review["unknown_regions"]
+            return _build_reviewed_mesh_candidate(
+                store,
+                project_id,
+                workflow_id,
+                expected_revision,
+                payload,
+                proposal,
+                mesh_mask_sha256,
+                review["_derived_mesh"],
+                "MIRROR_CROSS",
+                [{"asset_id": asset["id"], "sha256": asset["sha256"]}],
+                {
+                    "added_face_count": review["added_face_count"],
+                    "cross": proposal["cross"],
+                    "confidence_estimate": proposal.get("confidence"),
+                    "support_search_complete": False,
+                },
+            )
         else:
             asset, scale, raw = _cleaning_asset(store, project_id, payload["asset_id"])
             if asset["sha256"] != payload["asset_sha256"]:
                 return {"status": "STALE_SOURCE", "candidate_created": False}
             if _symmetry_calibration_changed(payload, scale):
-                return _symmetry_calibration_review(workflow_id, project_id, expected_revision)
+                return _symmetry_calibration_review(
+                    workflow_id, project_id, expected_revision
+                )
             source = raw * scale
             origin = payload.get("axis_origin")
             direction = payload.get("axis_direction")
-            if axis_origin is not None and not np.allclose(axis_origin, origin, atol=1e-8, rtol=0):
-                return {"status": "NEEDS_REVIEW", "reason": "AXIS_CHANGE_REQUIRES_NEW_PREVIEW",
-                        "candidate_created": False}
-            if axis_direction is not None and not np.allclose(axis_direction, direction, atol=1e-8, rtol=0):
-                return {"status": "NEEDS_REVIEW", "reason": "AXIS_CHANGE_REQUIRES_NEW_PREVIEW",
-                        "candidate_created": False}
+            if axis_origin is not None and not np.allclose(
+                axis_origin, origin, atol=1e-8, rtol=0
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "AXIS_CHANGE_REQUIRES_NEW_PREVIEW",
+                    "candidate_created": False,
+                }
+            if axis_direction is not None and not np.allclose(
+                axis_direction, direction, atol=1e-8, rtol=0
+            ):
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "AXIS_CHANGE_REQUIRES_NEW_PREVIEW",
+                    "candidate_created": False,
+                }
             proposal = propose_rotational_symmetry(
-                source, gizmo=payload.get("gizmo", "cross"), axis_origin=origin,
-                axis_direction=direction, excluded_regions=payload.get("excluded_regions", []), auto_adjust=False,
+                source,
+                gizmo=payload.get("gizmo", "cross"),
+                axis_origin=origin,
+                axis_direction=direction,
+                excluded_regions=payload.get("excluded_regions", []),
+                auto_adjust=False,
             )
             if proposal["status"] != "REVIEW_REQUIRED":
-                return {"status": proposal["status"], "question": proposal.get("question"),
-                        "candidate_created": False}
-            saved = payload.get('mesh_review') or {}
-            if saved.get('mask_sha256'):
-                if retained_indices or not mesh_mask_sha256 or mesh_mask_sha256 != saved['mask_sha256']:
-                    return {'status':'NEEDS_REVIEW','reason':'MESH_REVIEW_MISMATCH','candidate_created':False}
-                review = _cross_mesh_review(store,project_id,asset,scale,proposal,
-                    payload.get('excluded_regions',[]),include_geometry=True) or {}
-                if review.get('mask_sha256') != mesh_mask_sha256 or '_derived_mesh' not in review:
-                    return {'status':'NEEDS_REVIEW','reason':'MESH_REVIEW_CHANGED','candidate_created':False}
-                proposal['unknown_regions'] = review['unknown_regions']
-                return _build_reviewed_mesh_candidate(store,project_id,workflow_id,expected_revision,payload,proposal,
-                    mesh_mask_sha256,review['_derived_mesh'],'ROTATIONAL_AXIS',
-                    [{'asset_id':asset['id'],'sha256':asset['sha256']}],
-                    {'added_face_count':review['added_face_count'],'axis':proposal['axis'],
-                     'confidence_estimate':proposal.get('confidence'),'support_search_complete':False})
+                return {
+                    "status": proposal["status"],
+                    "question": proposal.get("question"),
+                    "candidate_created": False,
+                }
+            saved = payload.get("mesh_review") or {}
+            if saved.get("mask_sha256"):
+                if (
+                    retained_indices
+                    or not mesh_mask_sha256
+                    or mesh_mask_sha256 != saved["mask_sha256"]
+                ):
+                    return {
+                        "status": "NEEDS_REVIEW",
+                        "reason": "MESH_REVIEW_MISMATCH",
+                        "candidate_created": False,
+                    }
+                review = (
+                    _cross_mesh_review(
+                        store,
+                        project_id,
+                        asset,
+                        scale,
+                        proposal,
+                        payload.get("excluded_regions", []),
+                        include_geometry=True,
+                    )
+                    or {}
+                )
+                if (
+                    review.get("mask_sha256") != mesh_mask_sha256
+                    or "_derived_mesh" not in review
+                ):
+                    return {
+                        "status": "NEEDS_REVIEW",
+                        "reason": "MESH_REVIEW_CHANGED",
+                        "candidate_created": False,
+                    }
+                proposal["unknown_regions"] = review["unknown_regions"]
+                return _build_reviewed_mesh_candidate(
+                    store,
+                    project_id,
+                    workflow_id,
+                    expected_revision,
+                    payload,
+                    proposal,
+                    mesh_mask_sha256,
+                    review["_derived_mesh"],
+                    "ROTATIONAL_AXIS",
+                    [{"asset_id": asset["id"], "sha256": asset["sha256"]}],
+                    {
+                        "added_face_count": review["added_face_count"],
+                        "axis": proposal["axis"],
+                        "confidence_estimate": proposal.get("confidence"),
+                        "support_search_complete": False,
+                    },
+                )
             if not proposal.get("repair_available"):
-                return {"status": "NEEDS_REVIEW", "reason": "NO_SUPPORTED_MISSING_SECTORS",
-                        "question": "Osa je nastavena, ale sken neukazuje chybějící části k doplnění.",
-                        "candidate_created": False}
+                return {
+                    "status": "NEEDS_REVIEW",
+                    "reason": "NO_SUPPORTED_MISSING_SECTORS",
+                    "question": "Osa je nastavena, ale sken neukazuje chybějící části k doplnění.",
+                    "candidate_created": False,
+                }
             origin = axis_origin or proposal["axis"]["origin"]
             direction = axis_direction or proposal["axis"]["direction"]
             derived, added = apply_rotational_completion(
-                source, axis_origin=origin, axis_direction=direction,
-                excluded_regions=payload.get("excluded_regions", []), confirmed=True,
+                source,
+                axis_origin=origin,
+                axis_direction=direction,
+                excluded_regions=payload.get("excluded_regions", []),
+                confirmed=True,
             )
             operation = "ROTATIONAL_AXIS"
             sources = [{"asset_id": asset["id"], "sha256": asset["sha256"]}]
-            operation_details = {"axis": {"origin": origin, "direction": direction},
-                                 "gizmo": payload.get("gizmo", "cross"),
-                                 "excluded_regions": payload.get("excluded_regions", []),
-                                 "added_points": added}
+            operation_details = {
+                "axis": {"origin": origin, "direction": direction},
+                "gizmo": payload.get("gizmo", "cross"),
+                "excluded_regions": payload.get("excluded_regions", []),
+                "added_points": added,
+            }
 
         # The derived cloud has no faces or observability mask. The current
         # point-cloud reconstruction builds a convex hull, which can fill
         # openings and surfaces hidden by a fixture without supporting evidence.
         # Do not publish that shape as a confirmed repair.
         if isinstance(derived, np.ndarray):
-            return {"status": "NEEDS_CLARIFICATION", "reason": "SURFACE_TOPOLOGY_REQUIRED",
-                    "workflow_id": workflow_id, "project_id": project_id,
-                    "revision": expected_revision, "candidate_created": False,
-                    "unknown_regions": proposal.get("unknown_regions", []),
-                    "question": "Můžete dodat další sken chybějícího povrchu pro bezpečné vytvoření modelu?"}
+            return {
+                "status": "NEEDS_CLARIFICATION",
+                "reason": "SURFACE_TOPOLOGY_REQUIRED",
+                "workflow_id": workflow_id,
+                "project_id": project_id,
+                "revision": expected_revision,
+                "candidate_created": False,
+                "unknown_regions": proposal.get("unknown_regions", []),
+                "question": "Můžete dodat další sken chybějícího povrchu pro bezpečné vytvoření modelu?",
+            }
 
         # Keep the reconstruction bounded. The validation applies to the CAD
         # candidate, while scan deviation remains an estimate only.
@@ -5828,29 +9477,56 @@ def _scan_cleaning_confirm_impl(store, project_id: str, workflow_id: str, expect
             derived = derived[np.linspace(0, len(derived) - 1, 5_000, dtype=np.int64)]
         with tempfile.TemporaryDirectory(prefix="scan2cad-cleaning-") as tmp:
             source_path = Path(tmp) / "cleaned.ply"
-            write_binary_ply(source_path, np.asarray(derived, dtype=np.float64),
-                             [f"derived operation {operation}; source scan unchanged"])
+            write_binary_ply(
+                source_path,
+                np.asarray(derived, dtype=np.float64),
+                [f"derived operation {operation}; source scan unchanged"],
+            )
             result = _with_gpu_admission(
                 lambda: _new_smart_gpu_engine().process_and_reconstruct(
-                    source_path, Path(tmp) / "out", scale_mm=1.0,
+                    source_path,
+                    Path(tmp) / "out",
+                    scale_mm=1.0,
                     enable_design_intent=False,
                 )
             )
             stage = Path(tmp) / "out"
-            names = ("model.step", "model.stl", "model.cad.json", "model.py", "validation.json")
-            blobs = {name: (stage / name).read_bytes() for name in names if (stage / name).is_file()}
+            names = (
+                "model.step",
+                "model.stl",
+                "model.cad.json",
+                "model.py",
+                "validation.json",
+            )
+            blobs = {
+                name: (stage / name).read_bytes()
+                for name in names
+                if (stage / name).is_file()
+            }
             if not {"model.step", "model.cad.json", "validation.json"}.issubset(blobs):
-                return {"status": "BUILD_INCOMPLETE", "workflow_id": workflow_id,
-                        "candidate_created": False}
+                return {
+                    "status": "BUILD_INCOMPLETE",
+                    "workflow_id": workflow_id,
+                    "candidate_created": False,
+                }
             candidate_id = ident("cad")
-            lineage = {"candidate_id": candidate_id, "status": "CANDIDATE_REQUIRES_REVIEW",
-                       "schema_version": 1, "engine": "SMART_GPU_ENGINE_V1",
-                       "repair_operation": operation, "repair_workflow_id": workflow_id,
-                       "source_assets": sources, "operation_details": operation_details,
-                       "user_confirmed": True, "confidence": payload.get("confidence"),
-                       "metrology": result.get("metrology", {}),
-                       "deviation_note": "Numerical estimate only; no calibration or certification."}
-            blobs["lineage.json"] = (json.dumps(lineage, indent=2, sort_keys=True) + "\n").encode()
+            lineage = {
+                "candidate_id": candidate_id,
+                "status": "CANDIDATE_REQUIRES_REVIEW",
+                "schema_version": 1,
+                "engine": "SMART_GPU_ENGINE_V1",
+                "repair_operation": operation,
+                "repair_workflow_id": workflow_id,
+                "source_assets": sources,
+                "operation_details": operation_details,
+                "user_confirmed": True,
+                "confidence": payload.get("confidence"),
+                "metrology": result.get("metrology", {}),
+                "deviation_note": "Numerical estimate only; no calibration or certification.",
+            }
+            blobs["lineage.json"] = (
+                json.dumps(lineage, indent=2, sort_keys=True) + "\n"
+            ).encode()
             written, artifacts = [], {}
             try:
                 with store.transaction() as c:
@@ -5860,21 +9536,54 @@ def _scan_cleaning_confirm_impl(store, project_id: str, workflow_id: str, expect
                         digest = store.publish(project_id, relative, data)
                         written.append(relative)
                         artifact_id = ident("artifact")
-                        c.execute("INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) "
-                                  "VALUES(?,?,?,?,?,?,?)",
-                                  (artifact_id, project_id, candidate_id, name, relative, digest, utc()))
-                        artifacts[name] = {"id": artifact_id,
-                                           "path": str(store.path(project_id, relative)), "sha256": digest}
+                        c.execute(
+                            "INSERT INTO artifacts(id,project_id,candidate_id,kind,relative_path,sha256,created_at) "
+                            "VALUES(?,?,?,?,?,?,?)",
+                            (
+                                artifact_id,
+                                project_id,
+                                candidate_id,
+                                name,
+                                relative,
+                                digest,
+                                utc(),
+                            ),
+                        )
+                        artifacts[name] = {
+                            "id": artifact_id,
+                            "path": str(store.path(project_id, relative)),
+                            "sha256": digest,
+                        }
                     revision = store.bump(c, project_id, expected_revision)
-                    payload.update({"candidate_id": candidate_id, "candidate_revision": revision,
-                                    "artifacts": artifacts})
-                    c.execute("UPDATE workflows SET status=?,current_step=?,payload=?,updated_at=? WHERE id=? AND project_id=?",
-                              ("REVIEW_REQUIRED", "candidate_review", json.dumps(payload, sort_keys=True),
-                               utc(), workflow_id, project_id))
-                    store.event(c, project_id, "SCAN_CLEANING_CANDIDATE_BUILT", {
-                        "workflow_id": workflow_id, "candidate_id": candidate_id,
-                        "operation": operation, "source_assets": [x["asset_id"] for x in sources],
-                    })
+                    payload.update(
+                        {
+                            "candidate_id": candidate_id,
+                            "candidate_revision": revision,
+                            "artifacts": artifacts,
+                        }
+                    )
+                    c.execute(
+                        "UPDATE workflows SET status=?,current_step=?,payload=?,updated_at=? WHERE id=? AND project_id=?",
+                        (
+                            "REVIEW_REQUIRED",
+                            "candidate_review",
+                            json.dumps(payload, sort_keys=True),
+                            utc(),
+                            workflow_id,
+                            project_id,
+                        ),
+                    )
+                    store.event(
+                        c,
+                        project_id,
+                        "SCAN_CLEANING_CANDIDATE_BUILT",
+                        {
+                            "workflow_id": workflow_id,
+                            "candidate_id": candidate_id,
+                            "operation": operation,
+                            "source_assets": [x["asset_id"] for x in sources],
+                        },
+                    )
             except BaseException:
                 for relative in written:
                     store.path(project_id, relative).unlink(missing_ok=True)
@@ -5883,65 +9592,120 @@ def _scan_cleaning_confirm_impl(store, project_id: str, workflow_id: str, expect
         with store.connect() as c:
             current = store.project(c, project_id)["revision"]
         valid = validation.get("status") == "VALID"
-        return {"status": "REVIEW_REQUIRED" if valid else "CANDIDATE_INVALID",
-                "project_id": project_id, "workflow_id": workflow_id,
-                "candidate_id": candidate_id, "revision": current,
-                "validation": validation, "artifacts": artifacts,
-                "step_path": artifacts.get("model.step", {}).get("path") if valid else None,
-                "message": "Odchylka od skenu je pouze číselný odhad, bez kalibrace."}
+        return {
+            "status": "REVIEW_REQUIRED" if valid else "CANDIDATE_INVALID",
+            "project_id": project_id,
+            "workflow_id": workflow_id,
+            "candidate_id": candidate_id,
+            "revision": current,
+            "validation": validation,
+            "artifacts": artifacts,
+            "step_path": artifacts.get("model.step", {}).get("path") if valid else None,
+            "message": "Odchylka od skenu je pouze číselný odhad, bez kalibrace.",
+        }
     except Conflict:
         raise
     except Corrupt as exc:
-        return {**_cleaning_integrity_error(exc, project_id), 'workflow_id': workflow_id}
+        return {
+            **_cleaning_integrity_error(exc, project_id),
+            "workflow_id": workflow_id,
+        }
     except (KeyError, ValueError) as exc:
-        return {"status": "NEEDS_CLARIFICATION", "workflow_id": workflow_id,
-                "reason": str(exc), "candidate_created": False}
+        return {
+            "status": "NEEDS_CLARIFICATION",
+            "workflow_id": workflow_id,
+            "reason": str(exc),
+            "candidate_created": False,
+        }
     except Exception as exc:
-        return {"status": "RECONSTRUCTION_ERROR", "workflow_id": workflow_id,
-                "error": str(exc), "candidate_created": False}
-
-
+        return {
+            "status": "RECONSTRUCTION_ERROR",
+            "workflow_id": workflow_id,
+            "error": str(exc),
+            "candidate_created": False,
+        }
 
 
 @mcp.tool()
-def cad_candidate_to_scan(project_id: str, candidate_id: str, expected_revision: int) -> dict:
+def cad_candidate_to_scan(
+    project_id: str, candidate_id: str, expected_revision: int
+) -> dict:
     """Use a validated CAD candidate as a provenance-bound source for further editing."""
     return candidate_to_scan(get_store(), project_id, candidate_id, expected_revision)
 
 
 @mcp.tool()
-def manual_fixture_cut_suggest(project_id: str, asset_id: str, expected_revision: int) -> dict:
+def manual_fixture_cut_suggest(
+    project_id: str, asset_id: str, expected_revision: int
+) -> dict:
     """Suggest a geometric thick-end boundary; it does not identify fixture and may include part."""
-    return _manual_fixture_cut_suggest_impl(get_store(), project_id, asset_id, expected_revision)
+    return _manual_fixture_cut_suggest_impl(
+        get_store(), project_id, asset_id, expected_revision
+    )
 
 
 @mcp.tool()
-def manual_fixture_cut_propose(project_id: str, asset_id: str, expected_revision: int,
-                               point: list[float], normal: list[float], removed_side: int,
-                               margin: float = 0., excluded_regions: list[dict] | None = None) -> dict:
+def manual_fixture_cut_propose(
+    project_id: str,
+    asset_id: str,
+    expected_revision: int,
+    point: list[float],
+    normal: list[float],
+    removed_side: int,
+    margin: float = 0.0,
+    excluded_regions: list[dict] | None = None,
+) -> dict:
     """Preview a user-defined cut; removed geometry may contain part and remains unknown."""
-    return bound_mcp_preview(_manual_fixture_cut_propose_impl(
-        get_store(), project_id, asset_id, expected_revision,
-        point, normal, removed_side, margin, excluded_regions,
-    ))
+    return bound_mcp_preview(
+        _manual_fixture_cut_propose_impl(
+            get_store(),
+            project_id,
+            asset_id,
+            expected_revision,
+            point,
+            normal,
+            removed_side,
+            margin,
+            excluded_regions,
+        )
+    )
 
 
 @mcp.tool()
-def manual_fixture_region_propose(project_id: str, asset_id: str, expected_revision: int,
-                                  remove_strokes: list[dict], keep_strokes: list[dict] | None = None) -> dict:
+def manual_fixture_region_propose(
+    project_id: str,
+    asset_id: str,
+    expected_revision: int,
+    remove_strokes: list[dict],
+    keep_strokes: list[dict] | None = None,
+) -> dict:
     """Preview user-painted removal and protected regions; preserves unknown occluded surfaces."""
-    return bound_mcp_preview(_manual_fixture_region_propose_impl(
-        get_store(), project_id, asset_id, expected_revision, remove_strokes, keep_strokes,
-    ))
+    return bound_mcp_preview(
+        _manual_fixture_region_propose_impl(
+            get_store(),
+            project_id,
+            asset_id,
+            expected_revision,
+            remove_strokes,
+            keep_strokes,
+        )
+    )
 
 
 @mcp.tool()
-def crop_box_cleaning_propose(project_id: str, asset_id: str, expected_revision: int,
-                              bounds: dict) -> dict:
+def crop_box_cleaning_propose(
+    project_id: str, asset_id: str, expected_revision: int, bounds: dict
+) -> dict:
     """Propose 3D spatial bounding box crop to isolate parts from table or background noise."""
-    return bound_mcp_preview(_crop_box_propose_impl(
-        get_store(), project_id, asset_id, expected_revision, bounds,
-    ))
+    return bound_mcp_preview(
+        _crop_box_propose_impl(
+            get_store(),
+            project_id,
+            asset_id,
+            expected_revision,
+            bounds,
+        )
+    )
 
 
 @mcp.tool()
@@ -5950,20 +9714,36 @@ def generate_metrology_report(project_id: str, tolerance_mm: float = 0.05) -> di
     store = get_store()
     with store.connect() as c:
         store.project(c, project_id)
-        row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        row = c.execute(
+            "SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
         if not row:
             return {"status": "UNAVAILABLE", "reason": "NO_CAD_MODEL_FOUND"}
-        val_row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND kind='validation.json' ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        val_row = c.execute(
+            "SELECT * FROM artifacts WHERE project_id=? AND kind='validation.json' ORDER BY created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
         deviations = []
         if val_row:
             try:
-                val_data = json.loads(store.read_checked(project_id, val_row['relative_path'], val_row['sha256']).decode('utf-8'))
-                deviations = val_data.get('surface_deviations_mm', [])
+                val_data = json.loads(
+                    store.read_checked(
+                        project_id, val_row["relative_path"], val_row["sha256"]
+                    ).decode("utf-8")
+                )
+                deviations = val_data.get("surface_deviations_mm", [])
             except Exception:
                 pass
 
     from scan2cad_recovery.metrology_report import MetrologyReportGenerator
-    gen = MetrologyReportGenerator(part_name=f"Part {project_id}", project_id=project_id, tolerance_mm=tolerance_mm, candidate_sha256=row['sha256'])
+
+    gen = MetrologyReportGenerator(
+        part_name=f"Part {project_id}",
+        project_id=project_id,
+        tolerance_mm=tolerance_mm,
+        candidate_sha256=row["sha256"],
+    )
     return gen.generate_report_json(deviations)
 
 
@@ -5973,84 +9753,146 @@ def extract_cad_feature_edges(project_id: str, threshold_deg: float = 35.0) -> d
     store = get_store()
     with store.connect() as c:
         store.project(c, project_id)
-        row = c.execute("SELECT * FROM artifacts WHERE project_id=? AND (kind='model.stl' OR kind='model.obj') ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+        row = c.execute(
+            "SELECT * FROM artifacts WHERE project_id=? AND (kind='model.stl' OR kind='model.obj') ORDER BY created_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
         if not row:
-            asset = c.execute("SELECT * FROM assets WHERE project_id=? AND (kind='stl' OR kind='obj' OR kind='ply') ORDER BY created_at DESC LIMIT 1", (project_id,)).fetchone()
+            asset = c.execute(
+                "SELECT * FROM assets WHERE project_id=? AND (kind='stl' OR kind='obj' OR kind='ply') ORDER BY created_at DESC LIMIT 1",
+                (project_id,),
+            ).fetchone()
             if not asset:
                 return {"status": "UNAVAILABLE", "reason": "NO_SURFACE_MESH_FOUND"}
             row = asset
-        raw = store.read_checked(project_id, row['relative_path'], row['sha256'])
+        raw = store.read_checked(project_id, row["relative_path"], row["sha256"])
 
     import io
     import trimesh
-    mesh = trimesh.load(io.BytesIO(raw), file_type=row['kind'].split('.')[-1], force='mesh', process=False)
-    if not hasattr(mesh, 'faces') or len(mesh.faces) == 0:
+
+    mesh = trimesh.load(
+        io.BytesIO(raw),
+        file_type=row["kind"].split(".")[-1],
+        force="mesh",
+        process=False,
+    )
+    if not hasattr(mesh, "faces") or len(mesh.faces) == 0:
         return {"status": "UNAVAILABLE", "reason": "NO_FACES_IN_GEOMETRY"}
 
     from scan2cad_recovery.feature_extractor import FeatureEdgeExtractor
+
     extractor = FeatureEdgeExtractor(threshold_deg=threshold_deg)
     return extractor.extract_features(mesh.vertices, mesh.faces)
 
 
 @mcp.tool()
-def fixture_removal_propose(project_id: str, part_asset_id: str, fixture_asset_id: str,
-                            expected_revision: int, excluded_regions: list[dict] | None = None) -> dict:
+def fixture_removal_propose(
+    project_id: str,
+    part_asset_id: str,
+    fixture_asset_id: str,
+    expected_revision: int,
+    excluded_regions: list[dict] | None = None,
+) -> dict:
     """Align fixture-only and combined-part scans and return a removal preview."""
-    return bound_mcp_preview(_fixture_removal_propose_impl(
-        get_store(), project_id, part_asset_id, fixture_asset_id, expected_revision, excluded_regions,
-    ))
+    return bound_mcp_preview(
+        _fixture_removal_propose_impl(
+            get_store(),
+            project_id,
+            part_asset_id,
+            fixture_asset_id,
+            expected_revision,
+            excluded_regions,
+        )
+    )
 
 
 @mcp.tool()
-def symmetry_repair_propose(project_id: str, asset_id: str, mode: str,
-                            expected_revision: int, gizmo: str = "cross",
-                            plane_point: list[float] | None = None,
-                            plane_normal: list[float] | None = None,
-                            axis_origin: list[float] | None = None,
-                            axis_direction: list[float] | None = None,
-                            excluded_regions: list[dict] | None = None,
-                            cross_origin: list[float] | None = None,
-                            normal_u: list[float] | None = None,
-                            normal_v: list[float] | None = None) -> dict:
+def symmetry_repair_propose(
+    project_id: str,
+    asset_id: str,
+    mode: str,
+    expected_revision: int,
+    gizmo: str = "cross",
+    plane_point: list[float] | None = None,
+    plane_normal: list[float] | None = None,
+    axis_origin: list[float] | None = None,
+    axis_direction: list[float] | None = None,
+    excluded_regions: list[dict] | None = None,
+    cross_origin: list[float] | None = None,
+    normal_u: list[float] | None = None,
+    normal_v: list[float] | None = None,
+) -> dict:
     """Propose a mirror plane, two perpendicular mirror planes, or rotational axis.
 
     MIRROR_CROSS compares four quadrants by reflections, distinct from rotational
     sectors. A sufficiently supported mesh proposal requires explicit review.
     """
-    return bound_mcp_preview(_symmetry_repair_propose_impl(
-        get_store(), project_id, asset_id, mode, expected_revision, gizmo,
-        plane_point, plane_normal, axis_origin, axis_direction, excluded_regions,
-        cross_origin, normal_u, normal_v,
-    ))
+    return bound_mcp_preview(
+        _symmetry_repair_propose_impl(
+            get_store(),
+            project_id,
+            asset_id,
+            mode,
+            expected_revision,
+            gizmo,
+            plane_point,
+            plane_normal,
+            axis_origin,
+            axis_direction,
+            excluded_regions,
+            cross_origin,
+            normal_u,
+            normal_v,
+        )
+    )
 
 
 def _statistical_outlier_preview_impl(
-    store, project_id: str, asset_id: str, expected_revision: int,
-    nb_neighbors: int = 20, std_ratio: float = 2.0,
+    store,
+    project_id: str,
+    asset_id: str,
+    expected_revision: int,
+    nb_neighbors: int = 20,
+    std_ratio: float = 2.0,
     protected_indices: list[int] | None = None,
     protected_regions: list[dict] | None = None,
 ) -> dict:
     try:
         with store.connect() as c:
             project = store.check(c, project_id, expected_revision)
-        asset, scale, raw = _cleaning_asset(store, project_id, asset_id, require_calibration=False)
+        asset, scale, raw = _cleaning_asset(
+            store, project_id, asset_id, require_calibration=False
+        )
         evidence = _derived_asset_evidence(store, project_id, asset_id)
         blocked = _derived_coverage_block(evidence)
         if blocked:
             return {**blocked, "asset_id": asset_id, "candidate_created": False}
         if protected_indices is None:
             protected_indices = []
-        if (not isinstance(protected_indices, list) or len(protected_indices) > 50_000
-                or any(isinstance(index, bool) or not isinstance(index, int)
-                       or index < 0 or index >= len(raw) for index in protected_indices)):
-            return {"status": "INVALID_REQUEST", "reason": "PROTECTED_INDICES_INVALID",
-                    "candidate_created": False}
+        if (
+            not isinstance(protected_indices, list)
+            or len(protected_indices) > 50_000
+            or any(
+                isinstance(index, bool)
+                or not isinstance(index, int)
+                or index < 0
+                or index >= len(raw)
+                for index in protected_indices
+            )
+        ):
+            return {
+                "status": "INVALID_REQUEST",
+                "reason": "PROTECTED_INDICES_INVALID",
+                "candidate_created": False,
+            }
         if protected_regions is None:
             protected_regions = []
         from scan2cad_recovery.scan_cleaning import (
-            _validated_protected_regions, protected_point_mask,
+            _validated_protected_regions,
+            protected_point_mask,
             propose_statistical_outlier_removal,
         )
+
         normalized_regions = [
             {"center": center.tolist(), "radius": radius}
             for center, radius in _validated_protected_regions(protected_regions)
@@ -6062,7 +9904,9 @@ def _statistical_outlier_preview_impl(
         protected |= protected_point_mask(raw * factor, normalized_regions)
         protected_point_count = int(np.count_nonzero(protected))
         proposal = propose_statistical_outlier_removal(
-            raw * factor, nb_neighbors=nb_neighbors, std_ratio=std_ratio,
+            raw * factor,
+            nb_neighbors=nb_neighbors,
+            std_ratio=std_ratio,
             protected_mask=protected,
         )
         removed_indices = proposal.pop("removed_indices", [])
@@ -6070,37 +9914,51 @@ def _statistical_outlier_preview_impl(
         removal_mask = np.zeros(len(raw), dtype=bool)
         if removed_indices:
             removal_mask[np.asarray(removed_indices, dtype=np.int64)] = True
-        removal_mask_sha256 = hashlib.sha256(np.packbits(removal_mask).tobytes()).hexdigest()
+        removal_mask_sha256 = hashlib.sha256(
+            np.packbits(removal_mask).tobytes()
+        ).hexdigest()
         if len(removed_indices) > 256:
             preview_indices = np.asarray(removed_indices, dtype=np.int64)[
                 np.linspace(0, len(removed_indices) - 1, 256, dtype=np.int64)
             ].tolist()
         else:
             preview_indices = removed_indices
-        removed_preview = [{"index": int(index), "point": point}
-                           for index, point in zip(preview_indices, removed_points)]
+        removed_preview = [
+            {"index": int(index), "point": point}
+            for index, point in zip(preview_indices, removed_points)
+        ]
         result = {
             **proposal,
             "kind": "STATISTICAL_OUTLIER_REMOVAL",
-            "asset_id": asset["id"], "asset_sha256": asset["sha256"],
-            "revision": project["revision"], "coordinate_space": "MM" if scale is not None else "SOURCE_UNITS",
-            "scale": scale, "candidate_created": False,
+            "asset_id": asset["id"],
+            "asset_sha256": asset["sha256"],
+            "revision": project["revision"],
+            "coordinate_space": "MM" if scale is not None else "SOURCE_UNITS",
+            "scale": scale,
+            "candidate_created": False,
             "protected_point_count": protected_point_count,
-            "removed_indices": None, "removed_preview": removed_preview,
+            "removed_indices": None,
+            "removed_preview": removed_preview,
             "project_id": project_id,
         }
         if proposal["status"] != "REVIEW_REQUIRED":
             return result
         payload = {
-            "kind": "STATISTICAL_OUTLIER_REMOVAL", "asset_id": asset["id"],
-            "asset_sha256": asset["sha256"], "source_provenance": evidence,
-            "scale": scale, "coordinate_space": result["coordinate_space"],
+            "kind": "STATISTICAL_OUTLIER_REMOVAL",
+            "asset_id": asset["id"],
+            "asset_sha256": asset["sha256"],
+            "source_provenance": evidence,
+            "scale": scale,
+            "coordinate_space": result["coordinate_space"],
             "calibration_status": "CONFIRMED" if scale is not None else "UNKNOWN",
-            "nb_neighbors": int(nb_neighbors), "std_ratio": float(std_ratio),
+            "nb_neighbors": int(nb_neighbors),
+            "std_ratio": float(std_ratio),
             "protected_indices": protected_indices,
             "protected_regions": normalized_regions,
             "protected_point_count": protected_point_count,
-            "thin_feature_protected_count": proposal.get("thin_feature_protected_count", 0),
+            "thin_feature_protected_count": proposal.get(
+                "thin_feature_protected_count", 0
+            ),
             "removal_mask_sha256": removal_mask_sha256,
             "proposal_status": proposal["status"],
             "removed_count": proposal["removed_count"],
@@ -6112,30 +9970,50 @@ def _statistical_outlier_preview_impl(
             "std_neighbor_distance": proposal["std_neighbor_distance"],
         }
         saved = _save_cleaning_workflow(
-            store, project_id, expected_revision, "STATISTICAL_OUTLIER_REMOVAL",
-            payload, proposal["status"],
+            store,
+            project_id,
+            expected_revision,
+            "STATISTICAL_OUTLIER_REMOVAL",
+            payload,
+            proposal["status"],
         )
         return {
-            **result, **saved, "revision": saved["revision"],
+            **result,
+            **saved,
+            "revision": saved["revision"],
         }
     except ValueError as exc:
-        return {"status": "INVALID_REQUEST", "reason": str(exc),
-                "project_id": project_id, "asset_id": asset_id, "candidate_created": False}
+        return {
+            "status": "INVALID_REQUEST",
+            "reason": str(exc),
+            "project_id": project_id,
+            "asset_id": asset_id,
+            "candidate_created": False,
+        }
     except (Conflict, Corrupt) as exc:
         return _cleaning_integrity_error(exc, project_id)
 
 
 @mcp.tool()
 def scan_cleaning_outliers_preview(
-    project_id: str, asset_id: str, expected_revision: int,
-    nb_neighbors: int = 20, std_ratio: float = 2.0,
+    project_id: str,
+    asset_id: str,
+    expected_revision: int,
+    nb_neighbors: int = 20,
+    std_ratio: float = 2.0,
     protected_indices: list[int] | None = None,
     protected_regions: list[dict] | None = None,
 ) -> dict:
     """Preview statistical point outliers without mutating the source scan."""
     result = _statistical_outlier_preview_impl(
-        get_store(), project_id, asset_id, expected_revision,
-        nb_neighbors, std_ratio, protected_indices, protected_regions,
+        get_store(),
+        project_id,
+        asset_id,
+        expected_revision,
+        nb_neighbors,
+        std_ratio,
+        protected_indices,
+        protected_regions,
     )
     return bound_mcp_preview(result)
 
@@ -6143,41 +10021,74 @@ def scan_cleaning_outliers_preview(
 @mcp.tool()
 def scan_cleaning_status(project_id: str, workflow_id: str) -> dict:
     """Return proposal state, candidate validation and exact artifact paths."""
-    return bound_mcp_preview(_scan_cleaning_status_impl(get_store(), project_id, workflow_id))
+    return bound_mcp_preview(
+        _scan_cleaning_status_impl(get_store(), project_id, workflow_id)
+    )
 
 
 @mcp.tool()
-def scan_cleaning_resume(project_id: str, workflow_id: str, expected_revision: int,
-                         plane_point: list[float] | None = None,
-                         plane_normal: list[float] | None = None,
-                         axis_origin: list[float] | None = None,
-                         axis_direction: list[float] | None = None,
-                         excluded_regions: list[dict] | None = None,
-                         cross_origin: list[float] | None = None,
-                         normal_u: list[float] | None = None,
-                         normal_v: list[float] | None = None,
-                         clarification_answer: str | None = None,
-                         remove_strokes: list[dict] | None = None,
-                         keep_strokes: list[dict] | None = None) -> dict:
+def scan_cleaning_resume(
+    project_id: str,
+    workflow_id: str,
+    expected_revision: int,
+    plane_point: list[float] | None = None,
+    plane_normal: list[float] | None = None,
+    axis_origin: list[float] | None = None,
+    axis_direction: list[float] | None = None,
+    excluded_regions: list[dict] | None = None,
+    cross_origin: list[float] | None = None,
+    normal_u: list[float] | None = None,
+    normal_v: list[float] | None = None,
+    clarification_answer: str | None = None,
+    remove_strokes: list[dict] | None = None,
+    keep_strokes: list[dict] | None = None,
+) -> dict:
     """Resume the same cleaning proposal after an answer or axis adjustment."""
-    return bound_mcp_preview(_scan_cleaning_resume_impl(
-        get_store(), project_id, workflow_id, expected_revision,
-        plane_point, plane_normal, axis_origin, axis_direction, excluded_regions,
-        cross_origin, normal_u, normal_v, clarification_answer, remove_strokes, keep_strokes,
-    ))
+    return bound_mcp_preview(
+        _scan_cleaning_resume_impl(
+            get_store(),
+            project_id,
+            workflow_id,
+            expected_revision,
+            plane_point,
+            plane_normal,
+            axis_origin,
+            axis_direction,
+            excluded_regions,
+            cross_origin,
+            normal_u,
+            normal_v,
+            clarification_answer,
+            remove_strokes,
+            keep_strokes,
+        )
+    )
 
 
 @mcp.tool()
-def scan_cleaning_confirm(project_id: str, workflow_id: str, expected_revision: int,
-                          confirmed: bool, proposal_sha256: str,
-                          retained_indices: list[int] | None = None,
-                          axis_origin: list[float] | None = None,
-                          axis_direction: list[float] | None = None,
-                          mesh_mask_sha256: str | None = None) -> dict:
+def scan_cleaning_confirm(
+    project_id: str,
+    workflow_id: str,
+    expected_revision: int,
+    confirmed: bool,
+    proposal_sha256: str,
+    retained_indices: list[int] | None = None,
+    axis_origin: list[float] | None = None,
+    axis_direction: list[float] | None = None,
+    mesh_mask_sha256: str | None = None,
+) -> dict:
     """Confirm the exact reviewed proposal and revision before building a candidate."""
     return _scan_cleaning_confirm_impl(
-        get_store(), project_id, workflow_id, expected_revision, confirmed,
-        retained_indices, axis_origin, axis_direction, mesh_mask_sha256, proposal_sha256,
+        get_store(),
+        project_id,
+        workflow_id,
+        expected_revision,
+        confirmed,
+        retained_indices,
+        axis_origin,
+        axis_direction,
+        mesh_mask_sha256,
+        proposal_sha256,
     )
 
 
@@ -6217,6 +10128,7 @@ def s2c_local_ai_status() -> dict[str, Any]:
     """Query offline local AI and GPU hardware readiness (Ollama models, VRAM, CUDA)."""
     from scan2cad_recovery.gpu_runtime import cuda_is_usable
     from scan2cad_recovery.model_manager import ModelRegistry, VramBudget
+
     reg = ModelRegistry()
     vram = VramBudget.query_hardware()
     cuda_ok = bool(cuda_is_usable())
@@ -6244,6 +10156,7 @@ def s2c_classify_scan_neural(
     """Classify a scan with deterministic geometry evidence; no trained weights are installed."""
     from scan2cad_recovery.importers import load_scan
     from scan2cad_recovery.neural_family_classifier import classify_family_neural
+
     approved = _approved_local_path(file_path)
     path = approved if approved is not None else Path(file_path)
     kind = path.suffix.lstrip(".").lower() or "ply"
@@ -6269,6 +10182,7 @@ def s2c_suggest_pmi(
 ) -> dict[str, Any]:
     """Suggest ISO 286 / ISO 1101 semantic GD&T PMI annotations via local LLM or rule engine."""
     from scan2cad_recovery.step_pmi_exporter import suggest_pmi_from_geometry
+
     try:
         params = json.loads(parameters_json)
     except Exception:
@@ -6290,7 +10204,11 @@ def adaptive_workflow_start(
     asset_id: str | None = None,
 ) -> dict[str, Any]:
     """Start project-bound adaptive hybrid reconstruction returning structured status, hashes, and questions (§0.2, F-080)."""
-    from scan2cad_recovery.adaptive.workflow_service import record_mcp_access, start_adaptive_workflow
+    from scan2cad_recovery.adaptive.workflow_service import (
+        record_mcp_access,
+        start_adaptive_workflow,
+    )
+
     store = get_store()
     record_mcp_access(
         store,
@@ -6299,7 +10217,11 @@ def adaptive_workflow_start(
         scope="structured_metadata",
         details={"profile": profile, "max_steps": max_steps},
     )
-    params: dict[str, Any] = {"adaptive": True, "profile": profile, "max_steps": max_steps}
+    params: dict[str, Any] = {
+        "adaptive": True,
+        "profile": profile,
+        "max_steps": max_steps,
+    }
     if asset_id:
         params["asset_id"] = asset_id
     try:
@@ -6317,9 +10239,18 @@ def adaptive_workflow_start(
 @mcp.tool()
 def adaptive_workflow_status(project_id: str, workflow_id: str) -> dict[str, Any]:
     """Read bounded structured status, validation metrics, and pending questions for an adaptive workflow."""
-    from scan2cad_recovery.adaptive.workflow_service import get_adaptive_workflow_status, record_mcp_access
+    from scan2cad_recovery.adaptive.workflow_service import (
+        get_adaptive_workflow_status,
+        record_mcp_access,
+    )
+
     store = get_store()
-    record_mcp_access(store, "adaptive_workflow_status", project_id, details={"workflow_id": workflow_id})
+    record_mcp_access(
+        store,
+        "adaptive_workflow_status",
+        project_id,
+        details={"workflow_id": workflow_id},
+    )
     try:
         return get_adaptive_workflow_status(store, project_id, workflow_id)
     except KeyError as exc:
@@ -6333,9 +10264,15 @@ def adaptive_workflow_resolve(
     expected_revision: int | None = None,
 ) -> dict[str, Any]:
     """Resolve a pending adaptive workflow clarification question with CAS revision check and resume."""
-    from scan2cad_recovery.adaptive.workflow_service import record_mcp_access, resolve_adaptive_question
+    from scan2cad_recovery.adaptive.workflow_service import (
+        record_mcp_access,
+        resolve_adaptive_question,
+    )
+
     store = get_store()
-    record_mcp_access(store, "adaptive_workflow_resolve", details={"question_id": question_id})
+    record_mcp_access(
+        store, "adaptive_workflow_resolve", details={"question_id": question_id}
+    )
     try:
         return resolve_adaptive_question(
             store,
@@ -6351,9 +10288,18 @@ def adaptive_workflow_resolve(
 @mcp.tool()
 def adaptive_workflow_resume(project_id: str, workflow_id: str) -> dict[str, Any]:
     """Resume an interrupted adaptive reconstruction workflow without losing prior artifacts."""
-    from scan2cad_recovery.adaptive.workflow_service import record_mcp_access, resume_adaptive_workflow
+    from scan2cad_recovery.adaptive.workflow_service import (
+        record_mcp_access,
+        resume_adaptive_workflow,
+    )
+
     store = get_store()
-    record_mcp_access(store, "adaptive_workflow_resume", project_id, details={"workflow_id": workflow_id})
+    record_mcp_access(
+        store,
+        "adaptive_workflow_resume",
+        project_id,
+        details={"workflow_id": workflow_id},
+    )
     try:
         return resume_adaptive_workflow(store, project_id, workflow_id, run_async=False)
     except (Conflict, KeyError) as exc:

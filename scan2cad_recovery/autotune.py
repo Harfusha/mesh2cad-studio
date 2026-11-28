@@ -4,6 +4,7 @@ Iteratively optimizes parametric CAD dimensions (lengths, thicknesses, hole radi
 directly against scan point clouds to minimize RMS deviation while snapping to standardized
 engineering manufacturing increments (Design Intent Regularization).
 """
+
 from __future__ import annotations
 
 import math
@@ -84,15 +85,24 @@ def autotune_parameters(
                     err_in = np.abs(rad_xy[inner_mask] - r_in)
                     residuals.append(float(np.mean(err_in**2)))
 
-            z_err = np.maximum(0.0, np.maximum(-eval_pts[:, 2], eval_pts[:, 2] - length))
+            z_err = np.maximum(
+                0.0, np.maximum(-eval_pts[:, 2], eval_pts[:, 2] - length)
+            )
             residuals.append(float(np.mean(z_err**2)))
 
         else:
             # General bounding box alignment
-            for dim_key, axis in [("width", 0), ("height", 1), ("length", 2), ("thickness", 2)]:
+            for dim_key, axis in [
+                ("width", 0),
+                ("height", 1),
+                ("length", 2),
+                ("thickness", 2),
+            ]:
                 if dim_key in current_p:
                     target_sz = current_p[dim_key]
-                    actual_span = float(np.max(eval_pts[:, axis]) - np.min(eval_pts[:, axis]))
+                    actual_span = float(
+                        np.max(eval_pts[:, axis]) - np.min(eval_pts[:, axis])
+                    )
                     residuals.append((actual_span - target_sz) ** 2)
 
         if not residuals:
@@ -120,7 +130,13 @@ def autotune_parameters(
             best_cost = compute_cost(tuned)
 
             for cand in candidates:
-                if cand <= 0.0 and ("radius" in k or "width" in k or "height" in k or "thickness" in k or "length" in k):
+                if cand <= 0.0 and (
+                    "radius" in k
+                    or "width" in k
+                    or "height" in k
+                    or "thickness" in k
+                    or "length" in k
+                ):
                     continue
                 test_p = dict(tuned)
                 test_p[k] = cand
@@ -141,7 +157,9 @@ def autotune_parameters(
             snapped_tuned[k] = snapped
 
     optimized_rms = compute_cost(snapped_tuned)
-    improvement_pct = max(0.0, round(100.0 * (initial_rms - optimized_rms) / max(1e-4, initial_rms), 1))
+    improvement_pct = max(
+        0.0, round(100.0 * (initial_rms - optimized_rms) / max(1e-4, initial_rms), 1)
+    )
 
     # Delta report
     deltas = {}
@@ -186,7 +204,7 @@ def _generate_tuned_script(family: str, p: dict[str, float]) -> str:
             holes_code += f"    .moveTo({hx:.2f}, {hy:.2f}).circle({hr:.2f})\n"
 
         if holes_code:
-            return f'''import cadquery as cq
+            return f"""import cadquery as cq
 
 # Parametry optimalizované Auto-Tunerem na výrobní tolerance
 width = {w:.2f}
@@ -199,21 +217,21 @@ model = (
     .workplane()
 {holes_code}    .cutThruAll()
 )
-'''
-        return f'''import cadquery as cq
+"""
+        return f"""import cadquery as cq
 
 width = {w:.2f}
 height = {h:.2f}
 thickness = {t:.2f}
 
 model = cq.Workplane("XY").box(width, height, thickness)
-'''
+"""
 
     if "SLEEVE" in family.upper() or "SHAFT" in family.upper():
         r_out = p.get("outer_radius", p.get("radius", 25.0))
         r_in = p.get("inner_radius", 15.0)
         length = p.get("length", p.get("height", 60.0))
-        return f'''import cadquery as cq
+        return f"""import cadquery as cq
 
 outer_r = {r_out:.2f}
 inner_r = {r_in:.2f}
@@ -222,13 +240,13 @@ length = {length:.2f}
 outer_cyl = cq.Workplane("XY").circle(outer_r).extrude(length)
 bore = cq.Workplane("XY").circle(inner_r).extrude(length)
 model = outer_cyl.cut(bore)
-'''
+"""
 
     # Generic box fallback
     w = p.get("width", 100.0)
     h = p.get("height", 100.0)
     t = p.get("thickness", p.get("length", 20.0))
-    return f'''import cadquery as cq
+    return f"""import cadquery as cq
 
 model = cq.Workplane("XY").box({w:.2f}, {h:.2f}, {t:.2f})
-'''
+"""

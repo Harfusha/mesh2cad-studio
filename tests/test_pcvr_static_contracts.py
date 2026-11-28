@@ -4,6 +4,7 @@ Fast dependency-free checks run with the normal Python CI and catch accidental
 scene builder/UI drift, malformed C# source and security regressions. Device and
 SDK symbol availability still require Unity + Quest hardware.
 """
+
 from __future__ import annotations
 
 import json
@@ -20,6 +21,14 @@ BUILDER = UNITY / "Editor" / "QuestPcvrSceneBuilder.cs"
 
 def _cs_source(name: str) -> str:
     return (UNITY / name).read_text(encoding="utf-8")
+
+
+def test_meta_xr_humanoid_dependencies_enable_unity_animation_module():
+    manifest_path = ROOT / "pcvr" / "Packages" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    for module in ("animation", "physics2d"):
+        assert manifest["dependencies"].get(f"com.unity.modules.{module}") == "1.0.0"
 
 
 def _balanced_csharp(source: str) -> None:
@@ -78,42 +87,46 @@ def test_all_quest_pcvr_csharp_sources_have_balanced_literals_and_braces():
         _balanced_csharp(path.read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize(("component", "file"), [
-    ("bridge", "QuestCaptureBridge.cs"),
-    ("realtime", "QuestRealtimeStreamer.cs"),
-    ("inHand", "QuestInHandCapture.cs"),
-    ("overlay", "QuestSourceScanOverlay.cs"),
-    ("align", "QuestAlignmentControls.cs"),
-    ("marker", "QuestMarkerConfig.cs"),
-    ("bootstrap", "QuestSessionBootstrap.cs"),
-    ("viewport", "QuestVrModelViewport.cs"),
-    ("workspace", "QuestVrWorkspace.cs"),
-    ("hud", "QuestCaptureHud.cs"),
-    ("pointer", "QuestVrHudPointer.cs"),
-    ("featureLines", "QuestFeatureLineOverlay.cs"),
-    ("modeler", "QuestDirectModeler.cs"),
-    ("tagless", "QuestTaglessAnchor.cs"),
-    ("occlusion", "QuestPassthroughOcclusion.cs"),
-    ("caliper", "QuestVirtualCaliper.cs"),
-    ("radiusGauge", "QuestRadiusGauge.cs"),
-    ("cropBox", "Quest3DCropBox.cs"),
-    ("pointBrush", "QuestPointBrush.cs"),
-    ("heatmap", "QuestHeatmapViewer.cs"),
-    ("wristMenu", "QuestWristMenu.cs"),
-    ("undo", "QuestUndoManager.cs"),
-    ("orchestrator", "QuestStudioOrchestrator.cs"),
-])
+@pytest.mark.parametrize(
+    ("component", "file"),
+    [
+        ("bridge", "QuestCaptureBridge.cs"),
+        ("realtime", "QuestRealtimeStreamer.cs"),
+        ("inHand", "QuestInHandCapture.cs"),
+        ("overlay", "QuestSourceScanOverlay.cs"),
+        ("align", "QuestAlignmentControls.cs"),
+        ("marker", "QuestMarkerConfig.cs"),
+        ("bootstrap", "QuestSessionBootstrap.cs"),
+        ("viewport", "QuestVrModelViewport.cs"),
+        ("workspace", "QuestVrWorkspace.cs"),
+        ("hud", "QuestCaptureHud.cs"),
+        ("pointer", "QuestVrHudPointer.cs"),
+        ("featureLines", "QuestFeatureLineOverlay.cs"),
+        ("modeler", "QuestDirectModeler.cs"),
+        ("tagless", "QuestTaglessAnchor.cs"),
+        ("occlusion", "QuestPassthroughOcclusion.cs"),
+        ("caliper", "QuestVirtualCaliper.cs"),
+        ("radiusGauge", "QuestRadiusGauge.cs"),
+        ("cropBox", "Quest3DCropBox.cs"),
+        ("pointBrush", "QuestPointBrush.cs"),
+        ("heatmap", "QuestHeatmapViewer.cs"),
+        ("wristMenu", "QuestWristMenu.cs"),
+        ("undo", "QuestUndoManager.cs"),
+        ("orchestrator", "QuestStudioOrchestrator.cs"),
+    ],
+)
 def test_scene_builder_assigns_only_existing_serialized_fields(component, file):
     source = BUILDER.read_text(encoding="utf-8")
     fields = re.findall(
-        r'Assign\(\s*' + re.escape(component) + r'\s*,\s*"([a-zA-Z_]\w*)"',
+        r"Assign\(\s*" + re.escape(component) + r'\s*,\s*"([a-zA-Z_]\w*)"',
         source,
     )
     assert fields, f"No scene builder wiring found for {component}"
     target = _cs_source(file)
     for field in fields:
         assert re.search(
-            r"\b" + re.escape(field) + r"\s*[;=]", target,
+            r"\b" + re.escape(field) + r"\s*[;=]",
+            target,
         ), f"{component}.{field} missing in {file}"
 
 
@@ -146,9 +159,13 @@ def test_workspace_has_independent_inspection_and_capture_transforms():
 
 
 def test_unity_manifest_and_generated_scene_path_are_consistent():
-    manifest = json.loads((ROOT / "pcvr" / "Packages" / "manifest.json").read_text("utf-8"))
+    manifest = json.loads(
+        (ROOT / "pcvr" / "Packages" / "manifest.json").read_text("utf-8")
+    )
     assert manifest["dependencies"]["com.meta.xr.mrutilitykit"] == "209.0.0"
     assert manifest["dependencies"]["com.unity.xr.openxr"]
+    assert manifest["dependencies"]["com.unity.modules.assetbundle"] == "1.0.0"
+    assert manifest["dependencies"]["com.unity.modules.particlesystem"] == "1.0.0"
     builder = BUILDER.read_text("utf-8")
     build = (UNITY / "Editor" / "QuestPcvrBuild.cs").read_text("utf-8")
     assert "Assets/Scenes/Scan2CADQuestPCVR.unity" in builder
@@ -168,7 +185,9 @@ def test_two_cameras_are_snapshotted_before_jpeg_encoding():
     assert left < right < encode_first < encode_second
     assert "leftReadTs != leftTs || rightReadTs != rightTs" in bridge
     assert "texture.SetPixels32(pixelSnapshot)" in bridge
-    assert "camera.GetColors()" not in bridge[bridge.index("private Frame CaptureEye("):]
+    assert (
+        "camera.GetColors()" not in bridge[bridge.index("private Frame CaptureEye(") :]
+    )
 
 
 def test_overlay_discards_stale_asynchronous_project_results():
@@ -182,7 +201,7 @@ def test_overlay_discards_stale_asynchronous_project_results():
 def test_live_server_checks_replayed_camera_timestamps():
     server = (ROOT / "scan2cad_recovery" / "quest_live.py").read_text(encoding="utf-8")
     assert 'last_accepted_timestamp_us = {"left": 0, "right": 0}' in server
-    assert 'QUEST_STEREO_FRAME_REPLAYED' in server
+    assert "QUEST_STEREO_FRAME_REPLAYED" in server
     assert 'last_accepted_timestamp_us[frame["eye"]] = frame["timestamp_us"]' in server
 
 
@@ -226,8 +245,8 @@ def test_passthrough_hud_defaults_to_compact_and_expands_on_demand():
     assert "compactPanel.SetActive(!hidden && compact);" in hud
     assert "panel.SetActive(!hidden && !compact);" in hud
     assert 'Assign(hud, "compactPanel", compactPanel);' in builder
-    assert 'Button(compactPanel.transform, "Tools"' in builder
-    assert 'Button(panel.transform, "Minimize"' in builder
+    assert 'Button(compactPanel.transform, "OTEVŘÍT STUDIO"' in builder
+    assert 'Button(panel.transform, "ZAVŘÍT STUDIO"' in builder
 
 
 def test_exactly_one_capture_controller_input_owner_and_offline_save_button():
@@ -242,23 +261,26 @@ def test_exactly_one_capture_controller_input_owner_and_offline_save_button():
     assert "capture?.UploadCapturedSession();" in hud
     assert "capture?.CaptureStereoPair();" in hud
     assert 'Assign(align, "capture"' not in builder
-    assert 'Button(panel.transform, "Upload offline (B)"' in builder
+    assert 'Button(panel.transform, "NAHRÁT OFFLINE (B)"' in builder
 
 
 def test_compact_hud_exposes_offline_pair_count_and_upload_state():
     hud = _cs_source("QuestCaptureHud.cs")
     assert "capture.FrameCount / 2" in hud
     assert "capture.IsOfflineUploading" in hud
-    assert "pairs | B: Upload" in hud
+    assert 'FrameCount / 2) + " párů' in hud
+    assert "B = nahrát" in hud
     assert "public void UploadOffline()" in hud
 
 
 def test_evidence_point_budgets_agree_across_server_unity_and_immutable_ply():
     backend = (ROOT / "scan2cad_recovery" / "quest_live.py").read_text(encoding="utf-8")
-    fusion = (ROOT / "scan2cad_recovery" / "quest_fusion.py").read_text(encoding="utf-8")
-    observations = (
-        ROOT / "scan2cad_recovery" / "quest_observations.py"
-    ).read_text(encoding="utf-8")
+    fusion = (ROOT / "scan2cad_recovery" / "quest_fusion.py").read_text(
+        encoding="utf-8"
+    )
+    observations = (ROOT / "scan2cad_recovery" / "quest_observations.py").read_text(
+        encoding="utf-8"
+    )
     streamer = _cs_source("QuestRealtimeStreamer.cs")
     assert "limit: int = 1800" in backend
     assert "fusion = BoundedReviewFusion(max_points=25_000" in backend
@@ -317,10 +339,10 @@ def test_realtime_preview_voxel_index_respects_display_memory_budget():
 def test_workspace_catalog_rejects_malformed_or_cross_project_json():
     workspace = _cs_source("QuestVrWorkspace.cs")
     assert "catch (ArgumentException) { }" in workspace
-    assert 'parsed.project_id == bridge.ProjectId' in workspace
-    assert 'parsed.observations != null && parsed.workflows != null' in workspace
-    assert 'parsed.proposals != null' in workspace
-    assert 'parsed.assets != null && parsed.candidates != null' in workspace
+    assert "parsed.project_id == bridge.ProjectId" in workspace
+    assert "parsed.observations != null && parsed.workflows != null" in workspace
+    assert "parsed.proposals != null" in workspace
+    assert "parsed.assets != null && parsed.candidates != null" in workspace
     assert "runningCatalog = false;" in workspace
 
 
@@ -345,7 +367,9 @@ def test_optical_calibration_and_auto_snap_static_contracts():
     assert "clipTablePlane" in calib
     assert "greenToleranceMm" in calib
 
-    shader = (ROOT / "pcvr" / "Assets" / "Scan2CAD" / "Shaders" / "PointCloud.shader").read_text(encoding="utf-8")
+    shader = (
+        ROOT / "pcvr" / "Assets" / "Scan2CAD" / "Shaders" / "PointCloud.shader"
+    ).read_text(encoding="utf-8")
     assert "float4 color : COLOR;" in shader
     assert "o.color = hasColor > 0.01 ? v.color : _Color;" in shader
 
@@ -456,7 +480,9 @@ def test_quest_heatmap_viewer_and_shader_contracts():
     assert "cachedDeviations" in heatmap
     assert "barycentricCoordinate" in heatmap
 
-    shader = (ROOT / "pcvr" / "Assets" / "Scan2CAD" / "Shaders" / "DeviationHeatmap.shader").read_text(encoding="utf-8")
+    shader = (
+        ROOT / "pcvr" / "Assets" / "Scan2CAD" / "Shaders" / "DeviationHeatmap.shader"
+    ).read_text(encoding="utf-8")
     assert 'Shader "Scan2CAD/DeviationHeatmap"' in shader
     assert "_ToleranceMm" in shader
     assert "_InTolColor" in shader
@@ -509,10 +535,97 @@ def test_quest_studio_orchestrator_and_stepper_ribbon_contracts():
     assert "orchestrator" in wrist
 
     builder = BUILDER.read_text(encoding="utf-8")
-    assert 'Button(panel.transform, "1. SCAN"' in builder
-    assert 'Button(panel.transform, "2. CLEAN"' in builder
+    assert 'Button(panel.transform, "1. SNÍMÁNÍ"' in builder
+    assert 'Button(panel.transform, "2. ČIŠTĚNÍ"' in builder
     assert 'Button(panel.transform, "3. CAD"' in builder
-    assert 'Button(panel.transform, "4. INSPECT"' in builder
-    assert 'Button(panel.transform, "Prev Stage"' in builder
-    assert 'Button(panel.transform, "Next Stage"' in builder
+    assert 'Button(panel.transform, "4. KONTROLA"' in builder
+    assert 'Button(panel.transform, "PŘEDCHOZÍ KROK"' in builder
+    assert 'Button(panel.transform, "DALŠÍ KROK"' in builder
 
+
+def test_passthrough_empty_and_black_frames_show_link_setup_advice():
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    hud = _cs_source("QuestCaptureHud.cs")
+
+    assert "leftPixels.Length == 0" in bridge
+    assert "rightPixels.Length == 0" in bridge
+    assert "IsBlackFrame(leftSnapshot)" in bridge
+    assert "IsBlackFrame(rightSnapshot)" in bridge
+    assert '"PASSTHROUGH_LEFT_FRAME_EMPTY"' in bridge
+    assert '"PASSTHROUGH_RIGHT_FRAME_EMPTY"' in bridge
+    assert '"PASSTHROUGH_LEFT_FRAME_BLACK"' in bridge
+    assert '"PASSTHROUGH_RIGHT_FRAME_BLACK"' in bridge
+    assert "exc.Message" in bridge
+    assert "Beta -> Passthrough over Link" in hud
+    assert "Meta Quest Link PC" in hud
+
+
+def test_quest_capture_hud_serialized_fields_are_unique():
+    hud = _cs_source("QuestCaptureHud.cs")
+    assert hud.count("private QuestCalibrationSettings calibrationSettings;") == 1
+    assert hud.count("private QuestJigCalibrationGuide jigGuide;") == 1
+
+
+def test_quest_wrist_menu_imports_pcvr_types_and_has_unique_exports():
+    wrist = _cs_source("QuestWristMenu.cs")
+    assert "using Scan2CAD.PCVR;" in wrist
+    assert (
+        len(re.findall(r"private static readonly string\[\] AvailableFamilies", wrist))
+        == 1
+    )
+    assert len(re.findall(r"private int familyIndex", wrist)) == 1
+    for member in ("CycleFamily", "ExportStep", "ExportStl", "ExportDxf", "Export3mf"):
+        assert len(re.findall(rf"public void {member}\b", wrist)) == 1
+
+
+def test_scan2cad_adapters_import_pcvr_namespace():
+    for file in (
+        "Quest3DCropBox.cs",
+        "QuestVirtualCaliper.cs",
+        "QuestDirectModeler.cs",
+        "QuestStudioOrchestrator.cs",
+        "QuestWristMenu.cs",
+    ):
+        assert "using Scan2CAD.PCVR;" in _cs_source(file)
+    assert "public void RefreshWorkspace() => RefreshCatalog();" in _cs_source(
+        "QuestVrWorkspace.cs"
+    )
+    assert "System.IO.Compression.CompressionLevel.Fastest" in _cs_source(
+        "QuestCaptureBridge.cs"
+    )
+
+
+def test_windows_pcvr_build_targets_distribution_path_and_sets_metadata():
+    build = _cs_source("Editor/QuestPcvrBuild.cs")
+    scene_builder = _cs_source("Editor/QuestPcvrSceneBuilder.cs")
+    script = (ROOT / "scripts" / "build_pcvr_windows.ps1").read_text(encoding="utf-8")
+
+    assert 'DistributionRelativePath = "dist/pcvr/Scan2CAD_VR.exe"' in build
+    assert "PlayerSettings.companyName = CompanyName;" in build
+    assert "PlayerSettings.productName = ProductName;" in build
+    assert "PlayerSettings.bundleVersion = version;" in build
+    assert "SCAN2CAD_PCVR_VERSION" in build
+    assert "dist\\pcvr" in script and "Scan2CAD_VR.exe" in script
+    assert "Scan2CAD_VR_Data" in script
+    assert "FileVersionInfo" in script
+    assert "company_name" in script and "product_name" in script
+    assert "unity_project_version = $version" in script
+    assert "unity_editor_version = $editorVersion" in script
+    assert "Scan2CAD_VR.build-manifest.json" in script
+    assert "GetVersionInfo($UnityEditorPath).ProductVersion" in script
+    assert 'Join-Path $env:ProgramFiles "Unity\\Editor\\Unity.exe"' in script
+    assert 'Join-Path $env:ProgramFiles "Unity$version\\Editor\\Unity.exe"' in script
+    assert (
+        'Join-Path $env:LOCALAPPDATA "Unity\\Editors\\$version\\Editor\\Unity.exe"'
+        in script
+    )
+    assert "-AllowEditorVersionMismatch" in script
+    assert "Start-Process -FilePath $UnityEditorPath" in script
+    assert "$process.ExitCode" in script
+    assert "GetComponentInChildren<OVRPassthroughLayer>(true)" in build
+    assert "overlayType" not in build
+    assert "overlayType" not in scene_builder
+    assert "EnsureWindowsOpenXR();" in build
+    assert "XRPackageMetadataStore.AssignLoader" in build
+    assert "OpenXRLoaderType" in build
+    assert "using UnityEngine.XR.Management;" in build

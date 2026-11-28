@@ -14,6 +14,7 @@ from scipy.spatial import cKDTree
 
 class MetrologyError(ValueError):
     """Raised when metrology inspection inputs are invalid."""
+
     pass
 
 
@@ -145,7 +146,9 @@ def inject_synthetic_scanning_defects(
     """Simulates realistic consumer 3D scanner noise and floating sensor dust/outliers."""
     pts = np.asarray(ground_truth_points, dtype=np.float64)
     if len(pts) < 10:
-        raise MetrologyError("At least 10 ground truth points required to simulate scan")
+        raise MetrologyError(
+            "At least 10 ground truth points required to simulate scan"
+        )
 
     rng = np.random.default_rng(seed)
     n = len(pts)
@@ -189,20 +192,30 @@ def benchmark_cleaning_accuracy(
     raw_chamfer = compute_symmetric_chamfer_distance(raw, gt)
     clean_chamfer = compute_symmetric_chamfer_distance(clean, gt)
 
-    raw_bidi = compute_bidirectional_metrology_analysis(raw, gt, tolerance_mm=tolerance_mm)
-    clean_bidi = compute_bidirectional_metrology_analysis(clean, gt, tolerance_mm=tolerance_mm)
+    raw_bidi = compute_bidirectional_metrology_analysis(
+        raw, gt, tolerance_mm=tolerance_mm
+    )
+    clean_bidi = compute_bidirectional_metrology_analysis(
+        clean, gt, tolerance_mm=tolerance_mm
+    )
 
     raw_rms = raw_metrics["rms_distance_mm"]
     clean_rms = clean_metrics["rms_distance_mm"]
-    rms_reduction_pct = float(max(0.0, (raw_rms - clean_rms) / (raw_rms + 1e-9) * 100.0))
+    rms_reduction_pct = float(
+        max(0.0, (raw_rms - clean_rms) / (raw_rms + 1e-9) * 100.0)
+    )
 
     raw_max = raw_metrics["max_distance_mm"]
     clean_max = clean_metrics["max_distance_mm"]
-    hausdorff_reduction_pct = float(max(0.0, (raw_max - clean_max) / (raw_max + 1e-9) * 100.0))
+    hausdorff_reduction_pct = float(
+        max(0.0, (raw_max - clean_max) / (raw_max + 1e-9) * 100.0)
+    )
 
     raw_mean = raw_metrics["mean_distance_mm"]
     clean_mean = clean_metrics["mean_distance_mm"]
-    mean_reduction_pct = float(max(0.0, (raw_mean - clean_mean) / (raw_mean + 1e-9) * 100.0))
+    mean_reduction_pct = float(
+        max(0.0, (raw_mean - clean_mean) / (raw_mean + 1e-9) * 100.0)
+    )
 
     return {
         "raw_metrics": raw_metrics,
@@ -245,7 +258,9 @@ def inject_aggressive_scanning_defects(
     """
     pts = np.asarray(ground_truth_points, dtype=np.float64)
     if len(pts) < 10:
-        raise MetrologyError("At least 10 ground truth points required to simulate scan")
+        raise MetrologyError(
+            "At least 10 ground truth points required to simulate scan"
+        )
 
     rng = np.random.default_rng(seed)
     n = len(pts)
@@ -342,7 +357,9 @@ def benchmark_cad_reconstruction_accuracy(
         if isinstance(target, np.ndarray):
             pts = np.asarray(target, dtype=np.float64)
             if len(pts) > sample_count:
-                idx = np.random.default_rng(seed).choice(len(pts), size=sample_count, replace=False)
+                idx = np.random.default_rng(seed).choice(
+                    len(pts), size=sample_count, replace=False
+                )
                 return pts[idx]
             return pts
         if hasattr(target, "faces") and len(target.faces) > 0:
@@ -351,10 +368,14 @@ def benchmark_cad_reconstruction_accuracy(
         if hasattr(target, "vertices") and len(target.vertices) > 0:
             pts = np.asarray(target.vertices, dtype=np.float64)
             if len(pts) > sample_count:
-                idx = np.random.default_rng(seed).choice(len(pts), size=sample_count, replace=False)
+                idx = np.random.default_rng(seed).choice(
+                    len(pts), size=sample_count, replace=False
+                )
                 return pts[idx]
             return pts
-        raise MetrologyError(f"Unsupported geometry type for CAD benchmark: {type(target)}")
+        raise MetrologyError(
+            f"Unsupported geometry type for CAD benchmark: {type(target)}"
+        )
 
     rec_pts = _to_points(reconstructed_mesh_or_points)
     gt_pts = _to_points(ground_truth_mesh_or_points)
@@ -363,10 +384,18 @@ def benchmark_cad_reconstruction_accuracy(
     if custom_tolerance_mm is not None:
         strict_tol = float(custom_tolerance_mm)
     else:
-        strict_tol = float(get_iso_tolerance(max_extent, tolerance_class=tolerance_class))
+        strict_tol = float(
+            get_iso_tolerance(max_extent, tolerance_class=tolerance_class)
+        )
 
-    has_gt_mesh = hasattr(ground_truth_mesh_or_points, "faces") and len(ground_truth_mesh_or_points.faces) > 0
-    has_rec_mesh = hasattr(reconstructed_mesh_or_points, "faces") and len(reconstructed_mesh_or_points.faces) > 0
+    has_gt_mesh = (
+        hasattr(ground_truth_mesh_or_points, "faces")
+        and len(ground_truth_mesh_or_points.faces) > 0
+    )
+    has_rec_mesh = (
+        hasattr(reconstructed_mesh_or_points, "faces")
+        and len(reconstructed_mesh_or_points.faces) > 0
+    )
 
     if has_gt_mesh or has_rec_mesh:
         dists_fwd = compute_point_to_mesh_distance(rec_pts, ground_truth_mesh_or_points)
@@ -432,7 +461,9 @@ def benchmark_cad_reconstruction_accuracy(
             },
         }
 
-    bidi = compute_bidirectional_metrology_analysis(rec_pts, gt_pts, tolerance_mm=strict_tol)
+    bidi = compute_bidirectional_metrology_analysis(
+        rec_pts, gt_pts, tolerance_mm=strict_tol
+    )
     metrics_fwd = compute_pointcloud_deviation_metrics(rec_pts, gt_pts)
     metrics_rev = compute_pointcloud_deviation_metrics(gt_pts, rec_pts)
 
@@ -451,4 +482,3 @@ def benchmark_cad_reconstruction_accuracy(
         "eval_metrics_forward": metrics_fwd,
         "eval_metrics_reverse": metrics_rev,
     }
-

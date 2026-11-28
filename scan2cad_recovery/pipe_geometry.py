@@ -6,6 +6,7 @@ Supports industrial pipe elbows (DIN 2605, ASME B16.9, ISO 3419):
 - Pipe outer diameter D_outer and inner bore diameter D_inner (wall thickness T_wall)
 - Deterministic B-Rep CAD compilation via CadQuery TORUS_SEGMENT
 """
+
 from __future__ import annotations
 import math
 from typing import Any

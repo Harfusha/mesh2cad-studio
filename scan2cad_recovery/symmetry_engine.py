@@ -3,6 +3,7 @@
 Detects planar reflection symmetries, rotational symmetries (C_n), and circular bolt/hole patterns.
 Synthesizes missing / occluded features ("ghost features") and generates parametric CadQuery array code.
 """
+
 from __future__ import annotations
 
 import math
@@ -59,7 +60,9 @@ def detect_reflection_symmetry(
         # Plane passing through centroid: n · x = n · centroid
         d = float(n @ centroid)
 
-        eval_res = evaluate_reflection_symmetry_fast(sample_pts, n, d, tolerance=tolerance_mm)
+        eval_res = evaluate_reflection_symmetry_fast(
+            sample_pts, n, d, tolerance=tolerance_mm
+        )
         if not eval_res:
             continue
 
@@ -139,6 +142,7 @@ def detect_circular_patterns(
     # Default axis point from algebraic circle fit to locate center even when instances are missing
     if axis_point is None:
         from .rust_geometry import fit_circle_2d_fast
+
         c_fit = fit_circle_2d_fast(c2d, distance_threshold=2.0)
         if c_fit and c_fit["radius"] > 1.0:
             ax_pt = c_fit["center_x"] * u + c_fit["center_y"] * v
@@ -147,7 +151,9 @@ def detect_circular_patterns(
             ax_pt = np.mean(centers, axis=0)
             ax_pt = ax_pt - (ax_pt @ ax_dir) * ax_dir
             radial_vecs = centers - ax_pt
-            radial_proj = radial_vecs - (radial_vecs @ ax_dir)[:, None] * ax_dir[None, :]
+            radial_proj = (
+                radial_vecs - (radial_vecs @ ax_dir)[:, None] * ax_dir[None, :]
+            )
             median_r = float(np.median(np.linalg.norm(radial_proj, axis=1)))
     else:
         ax_pt = np.asarray(axis_point, dtype=np.float64)
@@ -234,8 +240,12 @@ def detect_circular_patterns(
 
     if is_pattern and best_missing_angles:
         for ang in best_missing_angles:
-            gx = float(ax_pt[0] + median_r * (math.cos(ang) * u[0] + math.sin(ang) * v[0]))
-            gy = float(ax_pt[1] + median_r * (math.cos(ang) * u[1] + math.sin(ang) * v[1]))
+            gx = float(
+                ax_pt[0] + median_r * (math.cos(ang) * u[0] + math.sin(ang) * v[0])
+            )
+            gy = float(
+                ax_pt[1] + median_r * (math.cos(ang) * u[1] + math.sin(ang) * v[1])
+            )
             gz = float(mean_z)
             ghost_positions.append([round(gx, 3), round(gy, 3), round(gz, 3)])
 
@@ -276,36 +286,42 @@ def synthesize_symmetry_cadquery(
         radius = round(pcd / 2.0, 2)
         flange_r = round(radius * 1.35, 1)
         hole_d = 8.0
-        lines.extend([
-            f"# Circular Pattern: {count} holes on PCD {pcd} mm",
-            f"# (Synthesized {pattern_info.get('missing_instances_count', 0)} occluded ghost holes)",
-            f"model = (",
-            f"    cq.Workplane('XY')",
-            f"    .circle({flange_r})",
-            f"    .extrude(15.0)",
-            f"    .faces('>Z')",
-            f"    .workplane()",
-            f"    .polarArray(radius={radius}, startAngle=0.0, angle=360.0, count={count})",
-            f"    .hole({hole_d})",
-            f")",
-        ])
+        lines.extend(
+            [
+                f"# Circular Pattern: {count} holes on PCD {pcd} mm",
+                f"# (Synthesized {pattern_info.get('missing_instances_count', 0)} occluded ghost holes)",
+                f"model = (",
+                f"    cq.Workplane('XY')",
+                f"    .circle({flange_r})",
+                f"    .extrude(15.0)",
+                f"    .faces('>Z')",
+                f"    .workplane()",
+                f"    .polarArray(radius={radius}, startAngle=0.0, angle=360.0, count={count})",
+                f"    .hole({hole_d})",
+                f")",
+            ]
+        )
     elif symmetry_info.get("is_symmetric", False):
         plane = symmetry_info.get("plane_name", "YZ")
-        lines.extend([
-            f"# Planar Symmetry across {plane} plane (Confidence: {symmetry_info.get('confidence', 0.0) * 100:.1f}%)",
-            "half_model = (",
-            "    cq.Workplane('XY')",
-            "    .box(60.0, 40.0, 20.0, centered=(False, True, True))",
-            "    .faces('>Z')",
-            "    .workplane()",
-            "    .hole(10.0)",
-            ")",
-            f"model = half_model.mirror('{plane}', union=True)",
-        ])
+        lines.extend(
+            [
+                f"# Planar Symmetry across {plane} plane (Confidence: {symmetry_info.get('confidence', 0.0) * 100:.1f}%)",
+                "half_model = (",
+                "    cq.Workplane('XY')",
+                "    .box(60.0, 40.0, 20.0, centered=(False, True, True))",
+                "    .faces('>Z')",
+                "    .workplane()",
+                "    .hole(10.0)",
+                ")",
+                f"model = half_model.mirror('{plane}', union=True)",
+            ]
+        )
     else:
-        lines.extend([
-            "# General Model",
-            "model = cq.Workplane('XY').box(100.0, 60.0, 20.0).faces('>Z').workplane().hole(12.0)",
-        ])
+        lines.extend(
+            [
+                "# General Model",
+                "model = cq.Workplane('XY').box(100.0, 60.0, 20.0).faces('>Z').workplane().hole(12.0)",
+            ]
+        )
 
     return "\n".join(lines)

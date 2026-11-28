@@ -3,6 +3,7 @@
 Implements multi-step cylindrical shaft segmentation with REVOLVE CAD IR synthesis
 and planar symmetry reconstruction for damaged mechanical parts.
 """
+
 from __future__ import annotations
 import math
 from typing import Any
@@ -78,7 +79,7 @@ def shaft_proposal(
     grad = np.abs(np.diff(bin_radii))
     if num_steps is not None and num_steps > 1:
         # Find top (num_steps - 1) peaks in gradient
-        peak_indices = np.argsort(grad)[-(num_steps - 1):]
+        peak_indices = np.argsort(grad)[-(num_steps - 1) :]
         split_indices = sorted(int(idx + 1) for idx in peak_indices)
     else:
         # Automatic split threshold
@@ -87,7 +88,10 @@ def shaft_proposal(
         # Filter splits that are too close
         filtered_splits: list[int] = []
         for s in split_indices:
-            if not filtered_splits or (s - filtered_splits[-1]) * (total_len / n_bins) >= min_step_len:
+            if (
+                not filtered_splits
+                or (s - filtered_splits[-1]) * (total_len / n_bins) >= min_step_len
+            ):
                 filtered_splits.append(s)
         split_indices = filtered_splits
 
@@ -107,15 +111,17 @@ def shaft_proposal(
         fit_evidence = build_radial_fit_evidence(
             r_vals[step_mask], theta_vals[step_mask], step_r
         )
-        steps.append({
-            "step_index": s_idx + 1,
-            "radius": round(step_r, 4),
-            "diameter": round(step_r * 2.0, 4),
-            "length": round(step_len, 4),
-            "z_start": round(z_start, 4),
-            "z_end": round(z_end, 4),
-            **fit_evidence,
-        })
+        steps.append(
+            {
+                "step_index": s_idx + 1,
+                "radius": round(step_r, 4),
+                "diameter": round(step_r * 2.0, 4),
+                "length": round(step_len, 4),
+                "z_start": round(z_start, 4),
+                "z_end": round(z_end, 4),
+                **fit_evidence,
+            }
+        )
 
     # Construct REVOLVE profile in XZ plane (X = radius, Z = axial height)
     # Profile starts at axis (0, z_min), traces steps, and closes at (0, z_max) -> (0, z_min)
@@ -153,7 +159,9 @@ def shaft_proposal(
         "version": "1.0",
         "units": "mm",
         "family": "STEPPED_ROTARY_SHAFT",
-        "parameters": {k: v for k, v in parameters.items() if isinstance(v, (int, float))},
+        "parameters": {
+            k: v for k, v in parameters.items() if isinstance(v, (int, float))
+        },
         "features": [feature],
         "result_feature_id": "shaft_revolve_body",
     }
@@ -200,7 +208,9 @@ def reconstruct_damaged_symmetric_part(
 
     intact_pts = pts[intact_mask]
     if len(intact_pts) < 5:
-        raise ShaftGeometryError("INSUFFICIENT_INTACT_POINTS_FOR_SYMMETRY_RECONSTRUCTION")
+        raise ShaftGeometryError(
+            "INSUFFICIENT_INTACT_POINTS_FOR_SYMMETRY_RECONSTRUCTION"
+        )
 
     # Mirror intact points across symmetry plane
     mirrored_pts = intact_pts.copy()
@@ -236,7 +246,11 @@ def reconstruct_damaged_symmetric_part(
                     "length": "half_length",
                     "width": "width",
                     "thickness": "thickness",
-                    "position": [round(length_half / 2.0, 4), 0.0, round(thickness / 2.0, 4)],
+                    "position": [
+                        round(length_half / 2.0, 4),
+                        0.0,
+                        round(thickness / 2.0, 4),
+                    ],
                 },
             },
             {

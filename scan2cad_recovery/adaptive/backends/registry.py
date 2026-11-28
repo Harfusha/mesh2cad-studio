@@ -1,4 +1,5 @@
 """Backend registry, capability probing, GPU scheduler lease, and measured memory execution (F-020, F-021, F-025, F-066)."""
+
 from __future__ import annotations
 
 import contextlib
@@ -43,7 +44,9 @@ def _measure_process_rss_mb() -> float:
             counters = PROCESS_MEMORY_COUNTERS()
             counters.cb = ctypes.sizeof(counters)
             hproc = ctypes.windll.kernel32.GetCurrentProcess()
-            if ctypes.windll.psapi.GetProcessMemoryInfo(hproc, ctypes.byref(counters), counters.cb):
+            if ctypes.windll.psapi.GetProcessMemoryInfo(
+                hproc, ctypes.byref(counters), counters.cb
+            ):
                 return float(counters.WorkingSetSize) / (1024.0 * 1024.0)
         except Exception:
             pass
@@ -63,7 +66,9 @@ class ReconstructionBackend(Protocol):
 class BackendRegistry:
     """Central registry and execution manager integrating GPUScheduler & input validation."""
 
-    def __init__(self, vram_limit_mb: float = 14000.0, ram_limit_mb: float = 14000.0) -> None:
+    def __init__(
+        self, vram_limit_mb: float = 14000.0, ram_limit_mb: float = 14000.0
+    ) -> None:
         self.vram_limit_mb = float(vram_limit_mb)
         self.ram_limit_mb = float(ram_limit_mb)
         self._backends: dict[str, ReconstructionBackend] = {}
@@ -86,7 +91,9 @@ class BackendRegistry:
             )
         self._backends[report.backend_id] = backend
         self._capabilities[report.backend_id] = report
-        logger.info("Registered backend %s (available: %s)", report.backend_id, report.available)
+        logger.info(
+            "Registered backend %s (available: %s)", report.backend_id, report.available
+        )
 
     def get_backend(self, backend_id: str) -> ReconstructionBackend | None:
         return self._backends.get(backend_id)
@@ -97,7 +104,9 @@ class BackendRegistry:
     def available_backend_ids(self) -> set[str]:
         return {bid for bid, cap in self._capabilities.items() if cap.available}
 
-    def get_applicable_backends(self, request: ReconstructionRequest, region: Region) -> list[str]:
+    def get_applicable_backends(
+        self, request: ReconstructionRequest, region: Region
+    ) -> list[str]:
         """Find available backends whose supported evidence kinds & applicability match (F-025)."""
         applicable: list[str] = []
         obs_kinds = {obs.evidence_kind for obs in request.observations}
@@ -105,16 +114,22 @@ class BackendRegistry:
             report = self._capabilities.get(backend_id)
             if not report or not report.available:
                 continue
-            if report.supported_evidence_kinds and not (obs_kinds & set(report.supported_evidence_kinds)):
+            if report.supported_evidence_kinds and not (
+                obs_kinds & set(report.supported_evidence_kinds)
+            ):
                 continue
             try:
                 if backend.applicable(request, region):
                     applicable.append(backend_id)
             except Exception as exc:
-                logger.warning("Error checking applicability for %s: %s", backend_id, exc)
+                logger.warning(
+                    "Error checking applicability for %s: %s", backend_id, exc
+                )
         return applicable
 
-    def execute_backend(self, backend_id: str, request: ReconstructionRequest) -> BackendResult:
+    def execute_backend(
+        self, backend_id: str, request: ReconstructionRequest
+    ) -> BackendResult:
         """Execute backend with GPUScheduler lease, evidence compatibility gate, and real peak measurement."""
         backend = self._backends.get(backend_id)
         report = self._capabilities.get(backend_id)
@@ -130,7 +145,9 @@ class BackendRegistry:
                 backend_id=backend_id,
                 status="UNAVAILABLE",
                 failure_code=report.reason_unavailable or "BACKEND_UNAVAILABLE",
-                warnings=[f"Backend '{backend_id}' unavailable: {report.reason_unavailable}"],
+                warnings=[
+                    f"Backend '{backend_id}' unavailable: {report.reason_unavailable}"
+                ],
             )
 
         # F-025: Reject calls when no observation evidence kind matches backend's declared support
@@ -141,7 +158,9 @@ class BackendRegistry:
                     backend_id=backend_id,
                     status="FAILED",
                     failure_code="UNSUPPORTED_INPUT_EVIDENCE_KIND",
-                    warnings=[f"Backend '{backend_id}' requires {[k.value for k in report.supported_evidence_kinds]}"],
+                    warnings=[
+                        f"Backend '{backend_id}' requires {[k.value for k in report.supported_evidence_kinds]}"
+                    ],
                 )
 
         # F-020: Enforce registry VRAM/RAM limits & integrate existing GPUScheduler lease
@@ -162,7 +181,9 @@ class BackendRegistry:
                 backend_id=backend_id,
                 status="FAILED",
                 failure_code="RAM_BUDGET_EXCEEDED",
-                warnings=[f"Required RAM {estimate.estimated_ram_mb} MB exceeds budget {self.ram_limit_mb} MB."],
+                warnings=[
+                    f"Required RAM {estimate.estimated_ram_mb} MB exceeds budget {self.ram_limit_mb} MB."
+                ],
             )
         if estimate.gpu_required and estimate.estimated_vram_mb > effective_vram_budget:
             if not estimate.cpu_fallback_available:
@@ -170,7 +191,9 @@ class BackendRegistry:
                     backend_id=backend_id,
                     status="FAILED",
                     failure_code="VRAM_BUDGET_EXCEEDED",
-                    warnings=[f"Required VRAM {estimate.estimated_vram_mb} MB exceeds budget {effective_vram_budget} MB."],
+                    warnings=[
+                        f"Required VRAM {estimate.estimated_vram_mb} MB exceeds budget {effective_vram_budget} MB."
+                    ],
                 )
             req_exec.vram_budget_mb = 0.0
 
@@ -179,13 +202,17 @@ class BackendRegistry:
         if effective_vram_budget > 0 and estimate.estimated_vram_mb > 0:
             try:
                 from ...gpu_scheduler import lease_vram
+
                 lease_ctx = lease_vram(
                     int(estimate.estimated_vram_mb),
-                    prefer_gpu=not estimate.gpu_required or effective_vram_budget >= estimate.estimated_vram_mb,
+                    prefer_gpu=not estimate.gpu_required
+                    or effective_vram_budget >= estimate.estimated_vram_mb,
                     allow_cpu_fallback=estimate.cpu_fallback_available,
                 )
             except Exception as exc:
-                logger.debug("GPUScheduler lease unavailable (%s), constraining to CPU.", exc)
+                logger.debug(
+                    "GPUScheduler lease unavailable (%s), constraining to CPU.", exc
+                )
                 req_exec.vram_budget_mb = 0.0
                 lease_ctx = contextlib.nullcontext("cpu")
 
@@ -198,6 +225,7 @@ class BackendRegistry:
         vram_before = 0.0
         try:
             import torch
+
             if torch.cuda.is_available() and req_exec.vram_budget_mb > 0:
                 torch_mod = torch
                 torch.cuda.reset_peak_memory_stats()
@@ -215,7 +243,9 @@ class BackendRegistry:
             result.elapsed_seconds = elapsed
             if result.diagnostic_details is None:
                 result.diagnostic_details = {}
-            result.diagnostic_details["scheduler_assigned_device"] = assigned_device or ("cuda" if req_exec.vram_budget_mb > 0 else "cpu")
+            result.diagnostic_details["scheduler_assigned_device"] = (
+                assigned_device or ("cuda" if req_exec.vram_budget_mb > 0 else "cpu")
+            )
         except Exception as exc:
             elapsed = time.perf_counter() - start_time
             logger.exception("Backend %s execution failed: %s", backend_id, exc)
@@ -231,11 +261,17 @@ class BackendRegistry:
             if not was_tracing:
                 tracemalloc.stop()
             rss_after = _measure_process_rss_mb()
-            measured_ram = max(float(peak_alloc_bytes) / (1024.0 * 1024.0), max(0.0, rss_after - rss_before), rss_after)
+            measured_ram = max(
+                float(peak_alloc_bytes) / (1024.0 * 1024.0),
+                max(0.0, rss_after - rss_before),
+                rss_after,
+            )
             measured_vram = 0.0
             if torch_mod is not None:
                 try:
-                    peak_b = float(torch_mod.cuda.max_memory_allocated() / (1024.0 * 1024.0))
+                    peak_b = float(
+                        torch_mod.cuda.max_memory_allocated() / (1024.0 * 1024.0)
+                    )
                     measured_vram = max(0.0, peak_b - vram_before)
                 except Exception:
                     pass

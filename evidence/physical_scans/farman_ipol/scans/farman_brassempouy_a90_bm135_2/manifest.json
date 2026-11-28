@@ -1,0 +1,34 @@
+{
+  "acceptance": {
+    "passed": false,
+    "reason": "Intake archives evidence; external CMM verification and geometry comparison remain required.",
+    "status": "NOT_RUN"
+  },
+  "cmm": {
+    "status": "NOT_SUPPLIED"
+  },
+  "dataset_class": "real-unmeasured",
+  "dataset_id": "farman_brassempouy_a90_bm135_2",
+  "files": {
+    "scale_reference": {
+      "bytes": 2225,
+      "path": "scale_reference.md",
+      "sha256": "90a2b5c02ea51344bfb67ff31b0ff9f48b878db5261b0f122150381add4b27f5"
+    },
+    "scan": {
+      "bytes": 787544,
+      "format": "asc",
+      "path": "scan.asc",
+      "point_count": 25934,
+      "sha256": "2fbb360760e84737e08d10b46aab1b12bcb86c7513ad31b8f14a2ca91f974405"
+    }
+  },
+  "scale": {
+    "mm_per_source_unit": 1.0,
+    "reference_id": "FARMAN_KREON_SPHERE_PUBLISHED",
+    "reference_length_mm": 15.993,
+    "scan_reference_length_units": 15.993,
+    "uncertainty_mm": 0.001
+  },
+  "schema_version": 1
+}

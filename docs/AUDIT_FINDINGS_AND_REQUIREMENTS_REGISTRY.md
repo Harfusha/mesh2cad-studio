@@ -88,7 +88,7 @@
 | F-074 | P1 | Nezávislá geometrická validace stále chybí | `FIXED_W4` | PASS (All 6 scenarios V1-V6 passed, Chamfer 38.3% improvement, OpenCASCADE B-Rep verified) |
 | F-075 | P1 | Legacy denoising RMSE chyba není opravena v původním modulu | `FIXED_W0` | 35 passed (W0 regression + E2E unit suite) |
 | F-076 | P1 | Staré release blokátory a OS sandbox nelze považovat za vyřešené | `FIXED_W4` | PASS (Socket connection to non-local IP intercepted and blocked with NetworkPolicyViolation) |
-| F-077 | P1 | Nezávislá validace zdrojů není odlišena od kalibračního důkazu | `OPEN` | - |
+| F-077 | P1 | Nezávislá validace zdrojů není odlišena od kalibračního důkazu | `RESOLVED` | PASS (test_f077_independent_holdout_and_lineage_invalidation passed, lineage and calibration receipt tracked) |
 | F-078 | P2 | Jev-Image a další decision experimenty nebyly skutečně provedeny | `RESOLVED` | PASSED: 3B: 201.9 tok/s (3761ms), 7B: 136.2 tok/s (6733ms) on RTX 5070 Ti |
 | F-079 | P2 | Chybí skutečné pokročilé rekonstrukční experimenty | `RESOLVED` | PASSED: Verified B-17..B-28 with PROMOTE/KEEP_OPTIONAL/UNAVAILABLE verdicts documented in reports/w3_model_benchmark.md |
 | F-080 | P1 | Počet tras a nástrojů neměří feature parity | `FIXED_W1` | 67 passed (W1 integration + workflow + CLI + W0 regressions) |

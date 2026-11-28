@@ -1,4 +1,5 @@
 """Project lifecycle and event sourcing service (S2C-424)."""
+
 from __future__ import annotations
 
 from ..store import ident, utc
@@ -30,7 +31,9 @@ class ProjectService:
 
     def list_projects(self) -> list[dict]:
         with self.store.connect() as c:
-            return [dict(r) for r in c.execute("SELECT * FROM projects ORDER BY created_at")]
+            return [
+                dict(r) for r in c.execute("SELECT * FROM projects ORDER BY created_at")
+            ]
 
     def get_project(self, project_id: str) -> dict:
         with self.store.connect() as c:

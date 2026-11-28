@@ -1,4 +1,5 @@
 """Data contracts, entities, and enums for adaptive reconstruction."""
+
 from __future__ import annotations
 
 import hashlib
@@ -45,22 +46,39 @@ def compute_geometry_hash(geom: Any) -> str:
             pass
     v_attr = getattr(geom, "vertices", None)
     f_attr = getattr(geom, "faces", None)
-    if v_attr is not None and f_attr is not None and not callable(v_attr) and not callable(f_attr):
+    if (
+        v_attr is not None
+        and f_attr is not None
+        and not callable(v_attr)
+        and not callable(f_attr)
+    ):
         h = hashlib.sha256()
         h.update(sha256_of_array(np.asarray(v_attr, dtype=np.float64)).encode("ascii"))
         h.update(sha256_of_array(np.asarray(f_attr, dtype=np.int64)).encode("ascii"))
         return h.hexdigest()
     if isinstance(geom, (dict, list, tuple)):
-        return sha256_of_bytes(json.dumps(geom, sort_keys=True, default=str).encode("utf-8"))
+        return sha256_of_bytes(
+            json.dumps(geom, sort_keys=True, default=str).encode("utf-8")
+        )
     return sha256_of_bytes(repr(geom).encode("utf-8"))
 
 
-MEASURED_EVIDENCE_KINDS = frozenset({"RAW_MEASURED", "REGISTERED_MEASURED", "MULTIVIEW_TRIANGULATED"})
-PRIOR_EVIDENCE_KINDS = frozenset({"AI_DEPTH_PRIOR", "ANALYTIC_INFERRED", "GENERATIVE_HYPOTHESIS", "IMAGE_CONSTRAINED"})
+MEASURED_EVIDENCE_KINDS = frozenset(
+    {"RAW_MEASURED", "REGISTERED_MEASURED", "MULTIVIEW_TRIANGULATED"}
+)
+PRIOR_EVIDENCE_KINDS = frozenset(
+    {
+        "AI_DEPTH_PRIOR",
+        "ANALYTIC_INFERRED",
+        "GENERATIVE_HYPOTHESIS",
+        "IMAGE_CONSTRAINED",
+    }
+)
 
 
 class EvidenceKind(str, Enum):
     """Categorized source evidence types conforming to spec §3 A-02."""
+
     RAW_MEASURED = "RAW_MEASURED"
     REGISTERED_MEASURED = "REGISTERED_MEASURED"
     MULTIVIEW_TRIANGULATED = "MULTIVIEW_TRIANGULATED"
@@ -73,6 +91,7 @@ class EvidenceKind(str, Enum):
 
 class FailureCause(str, Enum):
     """Diagnosed failure or defect root causes for decision making (§6.1)."""
+
     OCCLUSION = "OCCLUSION"
     SCAN_GAP = "SCAN_GAP"
     REAL_HOLE = "REAL_HOLE"
@@ -84,6 +103,7 @@ class FailureCause(str, Enum):
 
 class ActionKind(str, Enum):
     """Executable action types for the Next Best Action engine (§3 A-05)."""
+
     RETRY_REGISTER = "RETRY_REGISTER"
     REFINE_LOCAL = "REFINE_LOCAL"
     RUN_BACKEND = "RUN_BACKEND"
@@ -106,6 +126,7 @@ class ActionKind(str, Enum):
 
 class TargetProfile(str, Enum):
     """Optimization and budget profiles conforming to §8."""
+
     QUICK = "QUICK"
     BALANCED = "BALANCED"
     MAX_QUALITY = "MAX_QUALITY"
@@ -114,6 +135,7 @@ class TargetProfile(str, Enum):
 
 class CandidateRepresentation(str, Enum):
     """Geometric representation format of reconstruction candidates."""
+
     BREP_SOLID = "BREP_SOLID"
     BREP_SHEET = "BREP_SHEET"
     ORGANIC_MESH = "ORGANIC_MESH"
@@ -125,13 +147,18 @@ class CandidateRepresentation(str, Enum):
 @dataclass
 class Observation:
     """Individual captured or derived sensory observation."""
+
     id: str
     asset_hash: str
-    source_kind: str  # "FERRET_SCAN", "REFERENCE_PHOTO", "QUEST_STEREO", "MANUAL_MEASURE"
+    source_kind: (
+        str  # "FERRET_SCAN", "REFERENCE_PHOTO", "QUEST_STEREO", "MANUAL_MEASURE"
+    )
     sensor_calibration_id: str | None = None
     frame_id: str = "world"
     transform_revision: int = 1
-    samples: np.ndarray = field(default_factory=lambda: np.zeros((0, 3), dtype=np.float32))
+    samples: np.ndarray = field(
+        default_factory=lambda: np.zeros((0, 3), dtype=np.float32)
+    )
     normals: np.ndarray | None = None
     colors: np.ndarray | None = None
     covariance: np.ndarray | None = None  # (N, 3, 3) or scalar variance
@@ -147,8 +174,11 @@ class Observation:
 @dataclass
 class Region:
     """Spatially and functionally bounded zone of an object."""
+
     id: str
-    bounds: tuple[tuple[float, float, float], tuple[float, float, float]]  # (min_pt, max_pt)
+    bounds: tuple[
+        tuple[float, float, float], tuple[float, float, float]
+    ]  # (min_pt, max_pt)
     feature_ids: list[str] = field(default_factory=list)
     observability: float = 1.0  # 0.0 (unseen) to 1.0 (well-observed)
     evidence_ids: list[str] = field(default_factory=list)
@@ -158,13 +188,16 @@ class Region:
     residuals_rms_mm: float = 0.0
     topology_hypotheses: list[str] = field(default_factory=list)
     uncertainty: float = 0.0
-    flags: set[str] = field(default_factory=set)  # "OPEN_SHELL", "THIN_WALL", "HOLE", "HIGH_CURVATURE", "FLAT"
+    flags: set[str] = field(
+        default_factory=set
+    )  # "OPEN_SHELL", "THIN_WALL", "HOLE", "HIGH_CURVATURE", "FLAT"
     target_family: str | None = None  # "plate", "cylinder", "freeform", etc.
 
 
 @dataclass
 class Candidate:
     """A reconstruction hypothesis or resulting geometry."""
+
     id: str
     parent_ids: list[str] = field(default_factory=list)
     region_ids: list[str] = field(default_factory=list)
@@ -179,9 +212,14 @@ class Candidate:
     is_solid: bool = False
     open_boundary_count: int = 0
     confidence: float = 0.0
-    validation_status: str = "UNVALIDATED"  # UNVALIDATED, REVIEW_REQUIRED, VALIDATED, REJECTED
+    validation_status: str = (
+        "UNVALIDATED"  # UNVALIDATED, REVIEW_REQUIRED, VALIDATED, REJECTED
+    )
     export_approved: bool = False
     geometry_hash: str = ""
+    sensor_calibration_ids: list[str] = field(default_factory=list)
+    source_lineage: dict[str, int] = field(default_factory=dict)
+    correlation_groups: set[str] = field(default_factory=set)
     metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -197,9 +235,13 @@ class Candidate:
 
     def validate_geometry_contract(self) -> tuple[bool, str]:
         """Verify candidate geometry matches its declared representation and bounds."""
-        if not isinstance(self.confidence, (int, float)) or isinstance(self.confidence, bool):
+        if not isinstance(self.confidence, (int, float)) or isinstance(
+            self.confidence, bool
+        ):
             return False, "INVALID_CONFIDENCE_TYPE"
-        if not math.isfinite(self.confidence) or not (0.0 <= float(self.confidence) <= 1.0):
+        if not math.isfinite(self.confidence) or not (
+            0.0 <= float(self.confidence) <= 1.0
+        ):
             return False, "NONFINITE_OR_OUT_OF_RANGE_CONFIDENCE"
         if self.geometry_ref is None:
             return False, "MISSING_GEOMETRY_REF"
@@ -208,21 +250,36 @@ class Candidate:
         if rep == CandidateRepresentation.POINT_CLOUD:
             if self.is_solid:
                 return False, "POINT_CLOUD_CANNOT_BE_SOLID"
-            if not isinstance(g, np.ndarray) or g.ndim != 2 or g.shape[1] != 3 or len(g) == 0:
+            if (
+                not isinstance(g, np.ndarray)
+                or g.ndim != 2
+                or g.shape[1] != 3
+                or len(g) == 0
+            ):
                 return False, "INVALID_POINT_CLOUD_ARRAY"
             if not np.isfinite(g).all():
                 return False, "NONFINITE_POINT_CLOUD"
-        elif rep in (CandidateRepresentation.ORGANIC_MESH, CandidateRepresentation.IMPLICIT_SURFACE):
+        elif rep in (
+            CandidateRepresentation.ORGANIC_MESH,
+            CandidateRepresentation.IMPLICIT_SURFACE,
+        ):
             v_attr = getattr(g, "vertices", None)
             f_attr = getattr(g, "faces", None)
-            has_mesh = v_attr is not None and f_attr is not None and not callable(v_attr) and not callable(f_attr)
+            has_mesh = (
+                v_attr is not None
+                and f_attr is not None
+                and not callable(v_attr)
+                and not callable(f_attr)
+            )
             if not has_mesh:
                 return False, "REPRESENTATION_REQUIRES_MESH"
             if len(v_attr) == 0 or len(f_attr) == 0:
                 return False, "EMPTY_MESH_GEOMETRY"
         elif rep == CandidateRepresentation.BREP_SOLID:
             has_solid = hasattr(g, "Volume") and hasattr(g, "tessellate")
-            has_mesh_solid = hasattr(g, "is_watertight") and bool(getattr(g, "is_watertight", False))
+            has_mesh_solid = hasattr(g, "is_watertight") and bool(
+                getattr(g, "is_watertight", False)
+            )
             if not (has_solid or has_mesh_solid):
                 return False, "REPRESENTATION_REQUIRES_BREP_OR_WATERTIGHT_SOLID"
         elif rep == CandidateRepresentation.BREP_SHEET:
@@ -230,14 +287,24 @@ class Candidate:
                 return False, "BREP_SHEET_CANNOT_BE_SOLID"
             v_attr = getattr(g, "vertices", None)
             f_attr = getattr(g, "faces", None)
-            has_mesh = v_attr is not None and f_attr is not None and not callable(v_attr) and not callable(f_attr)
+            has_mesh = (
+                v_attr is not None
+                and f_attr is not None
+                and not callable(v_attr)
+                and not callable(f_attr)
+            )
             has_shape = hasattr(g, "tessellate") or has_mesh
             if not has_shape:
                 return False, "REPRESENTATION_REQUIRES_SURFACE"
         elif rep == CandidateRepresentation.HYBRID_CAD_MESH:
             v_attr = getattr(g, "vertices", None)
             f_attr = getattr(g, "faces", None)
-            has_mesh = v_attr is not None and f_attr is not None and not callable(v_attr) and not callable(f_attr)
+            has_mesh = (
+                v_attr is not None
+                and f_attr is not None
+                and not callable(v_attr)
+                and not callable(f_attr)
+            )
             has_shape = (
                 (hasattr(g, "tessellate") and hasattr(g, "Volume"))
                 or (isinstance(g, dict) and ("cad_part" in g or "organic_part" in g))
@@ -251,6 +318,7 @@ class Candidate:
 @dataclass
 class Action:
     """An executable or proposed operation in the adaptive graph."""
+
     id: str
     backend_id: str
     operation: ActionKind
@@ -268,6 +336,7 @@ class Action:
 @dataclass
 class ClarificationRequest:
     """Actionable, human-understandable request for additional data conforming to §3 A-06."""
+
     request_id: str
     region_ids: list[str]
     hypothesis_ids: list[str]
@@ -275,8 +344,12 @@ class ClarificationRequest:
     accepted_input_kind: str  # "PHOTO", "PHOTO_PAIR", "QUEST_VIEW", "FERRET_PATCH", "DIMENSION", "INTENT"
     why: str  # Specific natural language explanation of necessity
     expected_gain: float
-    capture_pose_hint: dict[str, Any] | None = None  # e.g. {"recommended_angle_deg": 45.0, "position": [x,y,z], "look_at": [x,y,z]}
-    roi_overlay: dict[str, Any] | None = None  # Bounding box or mesh zone in object coordinates
+    capture_pose_hint: dict[str, Any] | None = (
+        None  # e.g. {"recommended_angle_deg": 45.0, "position": [x,y,z], "look_at": [x,y,z]}
+    )
+    roi_overlay: dict[str, Any] | None = (
+        None  # Bounding box or mesh zone in object coordinates
+    )
     quality_thresholds: dict[str, float] = field(default_factory=dict)
     alternatives: list[str] = field(default_factory=list)
     can_skip: bool = True
@@ -290,6 +363,7 @@ class ClarificationRequest:
 @dataclass
 class ResourceEstimate:
     """Resource estimation for executing a backend."""
+
     estimated_ram_mb: float = 256.0
     estimated_vram_mb: float = 0.0
     estimated_duration_s: float = 1.0
@@ -300,6 +374,7 @@ class ResourceEstimate:
 @dataclass
 class CapabilityReport:
     """Runtime availability and capabilities of a reconstruction backend."""
+
     backend_id: str
     available: bool
     version: str
@@ -317,7 +392,9 @@ class CapabilityReport:
 
 
 _VALID_LENGTH_UNITS = frozenset({"mm", "cm", "m"})
-_CONFIRMED_SCALE_STATUSES = frozenset({"USER_CONFIRMED", "CALIBRATED_MARKER", "CMM_CERTIFIED"})
+_CONFIRMED_SCALE_STATUSES = frozenset(
+    {"USER_CONFIRMED", "CALIBRATED_MARKER", "CMM_CERTIFIED"}
+)
 _UNIT_TO_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
 
 
@@ -339,7 +416,9 @@ def validate_scale_receipt(
     units = str(receipt.get("units", "")).lower().strip()
     if units not in _VALID_LENGTH_UNITS:
         return False, 1.0, "MISSING_OR_INVALID_UNITS"
-    raw_scale = receipt.get("scale_mm_per_unit", receipt.get("scale", 1.0 if units == "mm" else None))
+    raw_scale = receipt.get(
+        "scale_mm_per_unit", receipt.get("scale", 1.0 if units == "mm" else None)
+    )
     if isinstance(raw_scale, bool) or not isinstance(raw_scale, (int, float)):
         return False, 1.0, "INVALID_SCALE_FACTOR"
     scale_val = float(raw_scale)
@@ -349,15 +428,24 @@ def validate_scale_receipt(
     if not reference_id:
         return False, 1.0, "MISSING_SCALE_REFERENCE_ID"
     receipt_hash = receipt.get("asset_hash")
-    if expected_asset_hash and receipt_hash and str(receipt_hash) != str(expected_asset_hash):
+    if (
+        expected_asset_hash
+        and receipt_hash
+        and str(receipt_hash) != str(expected_asset_hash)
+    ):
         return False, 1.0, "SCALE_RECEIPT_ASSET_HASH_MISMATCH"
-    effective_scale = scale_val * _UNIT_TO_MM[units] if "scale_mm_per_unit" not in receipt else scale_val
+    effective_scale = (
+        scale_val * _UNIT_TO_MM[units]
+        if "scale_mm_per_unit" not in receipt
+        else scale_val
+    )
     return True, float(effective_scale), "OK"
 
 
 @dataclass
 class ExecutionReceipt:
     """Measured execution provenance for a dispatched backend action (§9.2)."""
+
     action_id: str
     backend_id: str
     actual_backend: str
@@ -379,6 +467,7 @@ class ExecutionReceipt:
 @dataclass
 class ValidationReceipt:
     """Independent geometric, topological, and evidence-consistency report (§9.2)."""
+
     receipt_id: str
     candidate_id: str
     candidate_hash: str
@@ -400,6 +489,7 @@ class ValidationReceipt:
 @dataclass
 class ReconstructionRequest:
     """Parameters passed to an individual reconstruction backend."""
+
     request_id: str
     observations: list[Observation]
     target_regions: list[Region]
@@ -412,6 +502,7 @@ class ReconstructionRequest:
 @dataclass
 class BackendResult:
     """Execution output from a reconstruction backend conforming to §3 A-03."""
+
     backend_id: str
     status: str  # "SUCCESS", "FAILED", "PARTIAL", "UNAVAILABLE"
     candidates: list[Candidate] = field(default_factory=list)
@@ -427,3 +518,16 @@ class BackendResult:
     warnings: list[str] = field(default_factory=list)
     failure_code: str | None = None
     diagnostic_details: dict[str, Any] = field(default_factory=dict)
+
+
+def is_independent_holdout(obs_a: Observation, obs_b: Observation) -> bool:
+    """Determine whether two observations can serve as mutually independent holdouts (F-077)."""
+    if obs_a.id == obs_b.id:
+        return False
+    if obs_a.asset_hash and obs_b.asset_hash and obs_a.asset_hash == obs_b.asset_hash:
+        return False
+    grp_a = obs_a.correlation_group or obs_a.asset_hash or obs_a.id
+    grp_b = obs_b.correlation_group or obs_b.asset_hash or obs_b.id
+    if grp_a == grp_b:
+        return False
+    return True

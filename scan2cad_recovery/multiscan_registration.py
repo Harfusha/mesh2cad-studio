@@ -3,6 +3,7 @@
 Registration only proposes transforms. It never changes source scans or fits a
 scale factor. Confidence values are screening heuristics, not metrology.
 """
+
 from __future__ import annotations
 
 from itertools import product
@@ -47,7 +48,9 @@ def _points(value) -> np.ndarray:
                 raise ValueError("INSUFFICIENT_GEOMETRY")
             # Scan clouds mostly occupy thin surfaces, not the volume of their
             # bounding box. A 2x cube-root grid under-samples those surfaces.
-            cells_per_axis = max(2, int(math.ceil(MAX_REGISTRATION_POINTS ** (1.0 / 3.0) * 5)))
+            cells_per_axis = max(
+                2, int(math.ceil(MAX_REGISTRATION_POINTS ** (1.0 / 3.0) * 5))
+            )
             cell_size = diagonal / cells_per_axis
             points, _ = _voxel_grid_representatives(
                 points, minimum, diagonal, cells_per_axis
@@ -88,13 +91,19 @@ def _voxel_grid_representatives(
             import torch
 
             if cuda_is_usable(torch):
-                normalized = np.ascontiguousarray((points - minimum) / diagonal, dtype=np.float32)
+                normalized = np.ascontiguousarray(
+                    (points - minimum) / diagonal, dtype=np.float32
+                )
                 cloud = torch.from_numpy(normalized).to("cuda")
                 coords = torch.floor(cloud * cells_per_axis).to(torch.int32)
                 coords.clamp_(min=0, max=cells_per_axis - 1)
-                keys = (coords[:, 0].to(torch.int64) * cells_per_axis + coords[:, 1].to(torch.int64))
+                keys = coords[:, 0].to(torch.int64) * cells_per_axis + coords[:, 1].to(
+                    torch.int64
+                )
                 keys = keys * cells_per_axis + coords[:, 2].to(torch.int64)
-                unique_keys, inverse = torch.unique(keys, sorted=True, return_inverse=True)
+                unique_keys, inverse = torch.unique(
+                    keys, sorted=True, return_inverse=True
+                )
                 first = torch.full(
                     (len(unique_keys),),
                     len(points),
@@ -150,13 +159,18 @@ def _rigid_fit(source: np.ndarray, target: np.ndarray) -> tuple[np.ndarray, np.n
     return rotation, translation
 
 
-def _refine(reference: np.ndarray, moving: np.ndarray, rotation: np.ndarray,
-            translation: np.ndarray, gate: float) -> tuple[np.ndarray, np.ndarray]:
+def _refine(
+    reference: np.ndarray,
+    moving: np.ndarray,
+    rotation: np.ndarray,
+    translation: np.ndarray,
+    gate: float,
+) -> tuple[np.ndarray, np.ndarray]:
     tree = cKDTree(reference)
     for iteration in range(24):
         transformed = moving @ rotation.T + translation
         distances, nearest = tree.query(transformed, k=1, workers=1)
-        threshold = max(gate * (0.88 ** iteration), gate * 0.16)
+        threshold = max(gate * (0.88**iteration), gate * 0.16)
         matched = np.flatnonzero(distances <= threshold)
         if len(matched) < MIN_REGISTRATION_POINTS:
             break
@@ -171,11 +185,17 @@ def _refine(reference: np.ndarray, moving: np.ndarray, rotation: np.ndarray,
 
 def _same_pose(left: np.ndarray, right: np.ndarray, scale: float) -> bool:
     relative = left[:3, :3] @ right[:3, :3].T
-    angle = math.degrees(math.acos(float(np.clip((np.trace(relative) - 1.0) / 2.0, -1.0, 1.0))))
-    return angle < 3.0 and np.linalg.norm(left[:3, 3] - right[:3, 3]) < max(scale * 0.03, 1e-4)
+    angle = math.degrees(
+        math.acos(float(np.clip((np.trace(relative) - 1.0) / 2.0, -1.0, 1.0)))
+    )
+    return angle < 3.0 and np.linalg.norm(left[:3, 3] - right[:3, 3]) < max(
+        scale * 0.03, 1e-4
+    )
 
 
-def propose_pairwise_alignment(reference_points, moving_points, min_overlap: float = MIN_ACCEPTED_OVERLAP_FRACTION) -> dict:
+def propose_pairwise_alignment(
+    reference_points, moving_points, min_overlap: float = MIN_ACCEPTED_OVERLAP_FRACTION
+) -> dict:
     """Propose a proper rigid transform from `moving` into `reference` frame.
 
     Returns `NEEDS_REVIEW` with a reason when overlap is weak, the data is
@@ -186,28 +206,48 @@ def propose_pairwise_alignment(reference_points, moving_points, min_overlap: flo
         reference = _points(reference_points)
         moving = _points(moving_points)
     except ValueError as exc:
-        return {"status": "NEEDS_REVIEW", "reason": str(exc), "matrix": None,
-                "scale_applied": False, "confidence": 0.0}
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": str(exc),
+            "matrix": None,
+            "scale_applied": False,
+            "confidence": 0.0,
+        }
 
     all_points = np.vstack((reference, moving))
     diagonal = float(np.linalg.norm(np.ptp(all_points, axis=0)))
     if not math.isfinite(diagonal) or diagonal <= 1e-9:
-        return {"status": "NEEDS_REVIEW", "reason": "INSUFFICIENT_GEOMETRY", "matrix": None,
-                "scale_applied": False, "confidence": 0.0}
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "INSUFFICIENT_GEOMETRY",
+            "matrix": None,
+            "scale_applied": False,
+            "confidence": 0.0,
+        }
 
     reference_center, reference_axes, reference_values = _principal_axes(reference)
     moving_center, moving_axes, moving_values = _principal_axes(moving)
     for values in (reference_values, moving_values):
         normalized = values / max(float(values[0]), 1e-12)
-        if float(normalized[0] - normalized[1]) < 0.06 and float(normalized[1] - normalized[2]) < 0.06:
-            return {"status": "NEEDS_REVIEW", "reason": "AMBIGUOUS_ALIGNMENT", "matrix": None,
-                    "scale_applied": False, "confidence": 0.0,
-                    "detail": "GEOMETRY_HAS_NO_STABLE_PRINCIPAL_ORIENTATION"}
+        if (
+            float(normalized[0] - normalized[1]) < 0.06
+            and float(normalized[1] - normalized[2]) < 0.06
+        ):
+            return {
+                "status": "NEEDS_REVIEW",
+                "reason": "AMBIGUOUS_ALIGNMENT",
+                "matrix": None,
+                "scale_applied": False,
+                "confidence": 0.0,
+                "detail": "GEOMETRY_HAS_NO_STABLE_PRINCIPAL_ORIENTATION",
+            }
     gate = max(diagonal * INITIAL_SEARCH_GATE_FRACTION, 1e-5)
     hypotheses: list[dict[str, Any]] = []
     for initial_rotation in _initial_rotations(reference_axes, moving_axes):
         initial_translation = reference_center - initial_rotation @ moving_center
-        rotation, translation = _refine(reference, moving, initial_rotation, initial_translation, gate)
+        rotation, translation = _refine(
+            reference, moving, initial_rotation, initial_translation, gate
+        )
         transformed = moving @ rotation.T + translation
         ref_tree = cKDTree(reference)
         moving_tree = cKDTree(transformed)
@@ -221,12 +261,20 @@ def propose_pairwise_alignment(reference_points, moving_points, min_overlap: flo
         mutual_reference_indices = reference_indices[mutual]
         mutual_moving_distances = to_ref[mutual_moving_indices]
         mutual_reference_distances = to_moving[mutual_reference_indices]
-        inlier = (mutual_moving_distances <= tolerance) & (mutual_reference_distances <= tolerance)
-        residual_values = np.concatenate((mutual_moving_distances[inlier], mutual_reference_distances[inlier]))
+        inlier = (mutual_moving_distances <= tolerance) & (
+            mutual_reference_distances <= tolerance
+        )
+        residual_values = np.concatenate(
+            (mutual_moving_distances[inlier], mutual_reference_distances[inlier])
+        )
         moving_fraction = float(np.count_nonzero(inlier) / max(len(transformed), 1))
         reference_fraction = float(np.count_nonzero(inlier) / max(len(reference), 1))
         overlap = min(moving_fraction, reference_fraction)
-        rms = float(np.sqrt(np.mean(residual_values ** 2))) if len(residual_values) else float("inf")
+        rms = (
+            float(np.sqrt(np.mean(residual_values**2)))
+            if len(residual_values)
+            else float("inf")
+        )
         similarity_scale = None
         similarity_residual_fraction = None
         if np.count_nonzero(inlier) >= MIN_REGISTRATION_POINTS:
@@ -237,13 +285,18 @@ def propose_pairwise_alignment(reference_points, moving_points, min_overlap: flo
             denominator = float(np.einsum("ij,ij->", moving_centered, moving_centered))
             if math.isfinite(denominator) and denominator > 1e-12:
                 similarity_scale = float(
-                    np.einsum("ij,ij->", moving_centered, reference_centered) / denominator
+                    np.einsum("ij,ij->", moving_centered, reference_centered)
+                    / denominator
                 )
-                similarity_residual = reference_centered - similarity_scale * moving_centered
+                similarity_residual = (
+                    reference_centered - similarity_scale * moving_centered
+                )
                 similarity_residual_fraction = float(
-                    np.sqrt(np.mean(np.sum(similarity_residual ** 2, axis=1))) / diagonal
+                    np.sqrt(np.mean(np.sum(similarity_residual**2, axis=1))) / diagonal
                 )
-                if not math.isfinite(similarity_scale) or not math.isfinite(similarity_residual_fraction):
+                if not math.isfinite(similarity_scale) or not math.isfinite(
+                    similarity_residual_fraction
+                ):
                     similarity_scale = None
                     similarity_residual_fraction = None
         matrix = np.eye(4)
@@ -251,53 +304,121 @@ def propose_pairwise_alignment(reference_points, moving_points, min_overlap: flo
         matrix[:3, 3] = translation
         score = overlap - (rms / diagonal if math.isfinite(rms) else 1.0)
         if not any(_same_pose(matrix, item["matrix"], diagonal) for item in hypotheses):
-            hypotheses.append({"matrix": matrix, "overlap": overlap, "rms": rms, "score": score,
-                               "moving_fraction": moving_fraction, "reference_fraction": reference_fraction,
-                               "similarity_scale": similarity_scale,
-                               "similarity_residual_fraction": similarity_residual_fraction})
+            hypotheses.append(
+                {
+                    "matrix": matrix,
+                    "overlap": overlap,
+                    "rms": rms,
+                    "score": score,
+                    "moving_fraction": moving_fraction,
+                    "reference_fraction": reference_fraction,
+                    "similarity_scale": similarity_scale,
+                    "similarity_residual_fraction": similarity_residual_fraction,
+                }
+            )
 
     if not hypotheses:
-        return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "matrix": None,
-                "scale_applied": False, "confidence": 0.0}
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "LOW_OVERLAP",
+            "matrix": None,
+            "scale_applied": False,
+            "confidence": 0.0,
+        }
     hypotheses.sort(key=lambda item: item["score"], reverse=True)
     best = hypotheses[0]
     second = hypotheses[1] if len(hypotheses) > 1 else None
     if best["overlap"] < min_overlap:
-        return {"status": "NEEDS_REVIEW", "reason": "LOW_OVERLAP", "matrix": None,
-                "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
-                "scale_applied": False, "confidence": 0.0}
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "LOW_OVERLAP",
+            "matrix": None,
+            "overlap_fraction": best["overlap"],
+            "rms_source_units_estimate": best["rms"],
+            "scale_applied": False,
+            "confidence": 0.0,
+        }
     scale = best["similarity_scale"]
     scale_residual = best["similarity_residual_fraction"]
-    if (scale is not None and scale_residual is not None
-            and abs(scale - 1.0) > 0.005 and scale_residual <= 0.003):
-        return {"status": "NEEDS_REVIEW", "reason": "SCALE_CONFLICT", "matrix": None,
-                "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
-                "estimated_similarity_scale": scale,
-                "similarity_residual_fraction": scale_residual,
-                "scale_applied": False, "confidence": 0.0,
-                "detail": "INDEPENDENT_CANONICAL_MM_GEOMETRY_SUGGESTS_SCALE_MISMATCH"}
-    if not math.isfinite(best["rms"]) or best["rms"] > diagonal * MAX_ACCEPTED_RMS_FRACTION:
-        return {"status": "NEEDS_REVIEW", "reason": "ALIGNMENT_RESIDUAL_HIGH", "matrix": None,
-                "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
-                "scale_applied": False, "confidence": 0.0,
-                "possible_causes": ["SCALE_CONFLICT", "WEAK_OVERLAP", "INCOMPATIBLE_GEOMETRY"]}
-    if second and second["score"] >= best["score"] - max(0.015, abs(best["score"]) * 0.04):
-        return {"status": "NEEDS_REVIEW", "reason": "AMBIGUOUS_ALIGNMENT", "matrix": None,
-                "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
-                "scale_applied": False, "confidence": 0.0,
-                "competing_transforms": 2}
+    if (
+        scale is not None
+        and scale_residual is not None
+        and abs(scale - 1.0) > 0.005
+        and scale_residual <= 0.003
+    ):
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "SCALE_CONFLICT",
+            "matrix": None,
+            "overlap_fraction": best["overlap"],
+            "rms_source_units_estimate": best["rms"],
+            "estimated_similarity_scale": scale,
+            "similarity_residual_fraction": scale_residual,
+            "scale_applied": False,
+            "confidence": 0.0,
+            "detail": "INDEPENDENT_CANONICAL_MM_GEOMETRY_SUGGESTS_SCALE_MISMATCH",
+        }
+    if (
+        not math.isfinite(best["rms"])
+        or best["rms"] > diagonal * MAX_ACCEPTED_RMS_FRACTION
+    ):
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "ALIGNMENT_RESIDUAL_HIGH",
+            "matrix": None,
+            "overlap_fraction": best["overlap"],
+            "rms_source_units_estimate": best["rms"],
+            "scale_applied": False,
+            "confidence": 0.0,
+            "possible_causes": [
+                "SCALE_CONFLICT",
+                "WEAK_OVERLAP",
+                "INCOMPATIBLE_GEOMETRY",
+            ],
+        }
+    if second and second["score"] >= best["score"] - max(
+        0.015, abs(best["score"]) * 0.04
+    ):
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "AMBIGUOUS_ALIGNMENT",
+            "matrix": None,
+            "overlap_fraction": best["overlap"],
+            "rms_source_units_estimate": best["rms"],
+            "scale_applied": False,
+            "confidence": 0.0,
+            "competing_transforms": 2,
+        }
 
-    margin = 1.0 if second is None else max(0.0, min(1.0, (best["score"] - second["score"]) / 0.08))
+    margin = (
+        1.0
+        if second is None
+        else max(0.0, min(1.0, (best["score"] - second["score"]) / 0.08))
+    )
     residual_factor = math.exp(-best["rms"] / max(diagonal * 0.01, 1e-5))
-    confidence = float(np.clip(best["overlap"] * residual_factor * (0.45 + 0.55 * margin), 0.0, 1.0))
+    confidence = float(
+        np.clip(best["overlap"] * residual_factor * (0.45 + 0.55 * margin), 0.0, 1.0)
+    )
     if confidence < 0.35:
-        return {"status": "NEEDS_REVIEW", "reason": "LOW_CONFIDENCE", "matrix": None,
-                "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
-                "scale_applied": False, "confidence": confidence}
-    return {"status": "ALIGNED", "reason": None, "matrix": best["matrix"].tolist(),
-            "overlap_fraction": best["overlap"], "rms_source_units_estimate": best["rms"],
-            "scale_applied": False, "confidence": confidence,
-            "confidence_kind": "heuristic_not_metrology"}
+        return {
+            "status": "NEEDS_REVIEW",
+            "reason": "LOW_CONFIDENCE",
+            "matrix": None,
+            "overlap_fraction": best["overlap"],
+            "rms_source_units_estimate": best["rms"],
+            "scale_applied": False,
+            "confidence": confidence,
+        }
+    return {
+        "status": "ALIGNED",
+        "reason": None,
+        "matrix": best["matrix"].tolist(),
+        "overlap_fraction": best["overlap"],
+        "rms_source_units_estimate": best["rms"],
+        "scale_applied": False,
+        "confidence": confidence,
+        "confidence_kind": "heuristic_not_metrology",
+    }
 
 
 def optimize_pose_graph(
@@ -311,15 +432,21 @@ def optimize_pose_graph(
     Minimizes loop closure drift across SE(3) relative pose constraints.
     Anchor view (index 0) remains fixed at its initial coordinate frame.
     """
+
     def rigid_matrix(value) -> np.ndarray:
         try:
             matrix = np.asarray(value, dtype=np.float64)
         except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError("INVALID_POSE_GRAPH_INPUT") from exc
-        if (matrix.shape != (4, 4) or not np.isfinite(matrix).all()
-                or not np.allclose(matrix[:3, :3].T @ matrix[:3, :3], np.eye(3), atol=1e-5, rtol=0)
-                or not np.isclose(np.linalg.det(matrix[:3, :3]), 1.0, atol=1e-5, rtol=0)
-                or not np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-8, rtol=0)):
+        if (
+            matrix.shape != (4, 4)
+            or not np.isfinite(matrix).all()
+            or not np.allclose(
+                matrix[:3, :3].T @ matrix[:3, :3], np.eye(3), atol=1e-5, rtol=0
+            )
+            or not np.isclose(np.linalg.det(matrix[:3, :3]), 1.0, atol=1e-5, rtol=0)
+            or not np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-8, rtol=0)
+        ):
             raise ValueError("INVALID_POSE_GRAPH_INPUT")
         return matrix
 
@@ -329,16 +456,25 @@ def optimize_pose_graph(
         for edge in relative_edges:
             source, target = edge["from_idx"], edge["to_idx"]
             weight = float(edge.get("weight", edge.get("confidence", 1.0)))
-            if (isinstance(source, bool) or isinstance(target, bool)
-                    or not isinstance(source, (int, np.integer))
-                    or not isinstance(target, (int, np.integer))
-                    or not 0 <= source < len(poses_np) or not 0 <= target < len(poses_np)
-                    or source == target or not math.isfinite(weight)):
+            if (
+                isinstance(source, bool)
+                or isinstance(target, bool)
+                or not isinstance(source, (int, np.integer))
+                or not isinstance(target, (int, np.integer))
+                or not 0 <= source < len(poses_np)
+                or not 0 <= target < len(poses_np)
+                or source == target
+                or not math.isfinite(weight)
+            ):
                 raise ValueError("INVALID_POSE_GRAPH_INPUT")
-            normalized_edges.append({
-                "from_idx": int(source), "to_idx": int(target),
-                "relative_matrix": rigid_matrix(edge["relative_matrix"]), "weight": weight,
-            })
+            normalized_edges.append(
+                {
+                    "from_idx": int(source),
+                    "to_idx": int(target),
+                    "relative_matrix": rigid_matrix(edge["relative_matrix"]),
+                    "weight": weight,
+                }
+            )
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
         if str(exc) == "INVALID_POSE_GRAPH_INPUT":
             raise
@@ -359,7 +495,11 @@ def optimize_pose_graph(
             target_rotation = edge["relative_matrix"][:3, :3]
             rotation_delta = target_rotation.T @ model_rotation
             rotation_errors_degrees.append(
-                float(np.linalg.norm(Rotation.from_matrix(rotation_delta).as_rotvec()) * 180.0 / math.pi)
+                float(
+                    np.linalg.norm(Rotation.from_matrix(rotation_delta).as_rotvec())
+                    * 180.0
+                    / math.pi
+                )
             )
             model_translation = pose_source[:3, :3].T @ (
                 pose_target[:3, 3] - pose_source[:3, 3]
@@ -371,10 +511,14 @@ def optimize_pose_graph(
         return {
             "translation_rms_coordinate_units": float(
                 np.sqrt(np.mean(np.square(translation_errors)))
-            ) if translation_errors else 0.0,
+            )
+            if translation_errors
+            else 0.0,
             "rotation_rms_degrees": float(
                 np.sqrt(np.mean(np.square(rotation_errors_degrees)))
-            ) if rotation_errors_degrees else 0.0,
+            )
+            if rotation_errors_degrees
+            else 0.0,
         }
 
     if n_views == 1 or not relative_edges:

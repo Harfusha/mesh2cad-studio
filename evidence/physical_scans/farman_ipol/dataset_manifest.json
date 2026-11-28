@@ -1,0 +1,215 @@
+{
+  "acceptance": {
+    "passed": false,
+    "status": "NOT_RUN"
+  },
+  "acquisition": {
+    "coordinates": "XYZ millimeters",
+    "head": "Renishaw PH10M indexing head",
+    "motion_and_coordinate_frame": "CMM-mounted; calibrated scans expressed in common CMM coordinate frame",
+    "point_count": 319220,
+    "raw_unprocessed_sweeps": true,
+    "scanner": "Kreon Zephyr KZ25 laser-plane sensor",
+    "sweep_count": 18
+  },
+  "cmm": {
+    "independent_object_level_contact_measurements": false,
+    "note": "The optical sensor was carried by a CMM. The dataset supplies no independent contact-probe CMM inspection report for the scanned figurine.",
+    "status": "NOT_SUPPLIED"
+  },
+  "dataset_class": "real-unmeasured",
+  "dataset_id": "farman_brassempouy_ipol_2011",
+  "physical_scale_reference": {
+    "certificate_copy_supplied": false,
+    "id": "FARMAN_KREON_SPHERE_PUBLISHED",
+    "mm_per_source_unit": 1.0,
+    "note": "The publication describes a certified calibration sphere and reports uncertainty below 0.001 mm. The sphere is part of the acquisition calibration, not present in each object sweep. This record preserves the published scale basis; it does not authenticate a certificate copy.",
+    "published_uncertainty_upper_bound_mm": 0.001,
+    "reference_length_mm": 15.993,
+    "reference_length_source_units": 15.993,
+    "source_document": "README.md"
+  },
+  "records": [
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 41089,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a45_bm22_5/manifest.json",
+      "scan_id": "farman_brassempouy_a45_bm22_5",
+      "scan_sha256": "7156d4feec0fc23218150de31335bb9c9eca7d5fa13bd573820c5a7845aaf236",
+      "source_sweep": "A45_B-22,5.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 6681,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_bm180_3/manifest.json",
+      "scan_id": "farman_brassempouy_a90_bm180_3",
+      "scan_sha256": "9844c6b878766edf1d93fa18dd6395c5064e9e218edb90f2b4a35954754a781d",
+      "source_sweep": "A90_B-180_3.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 6679,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_bm135_3/manifest.json",
+      "scan_id": "farman_brassempouy_a90_bm135_3",
+      "scan_sha256": "48fa22974365f91364920c7d1f5d9caf02939a2c9e436eb9548d85ab176a162f",
+      "source_sweep": "A90_B-135_3.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 20186,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_bm90_3/manifest.json",
+      "scan_id": "farman_brassempouy_a90_bm90_3",
+      "scan_sha256": "8dde0814b183c6dae0fada4cdf05ad4f8eb9158eba8430f16e00a8f9de1f5252",
+      "source_sweep": "A90_B-90_3.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 25934,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_bm135_2/manifest.json",
+      "scan_id": "farman_brassempouy_a90_bm135_2",
+      "scan_sha256": "2fbb360760e84737e08d10b46aab1b12bcb86c7513ad31b8f14a2ca91f974405",
+      "source_sweep": "A90_B-135_2.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 22743,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_bm180_2/manifest.json",
+      "scan_id": "farman_brassempouy_a90_bm180_2",
+      "scan_sha256": "24e2007208c57a5d179cc92493df1c8690dfae411fbb2e5b5e2061655b82eeb7",
+      "source_sweep": "A90_B-180_2.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 21479,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_bm135/manifest.json",
+      "scan_id": "farman_brassempouy_a90_bm135",
+      "scan_sha256": "939915d4d5d9b93d2c0986e00a852a5d00144b1fafb0d43c9ac004aade9ff630",
+      "source_sweep": "A90_B-135.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 21123,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a45_b0_2/manifest.json",
+      "scan_id": "farman_brassempouy_a45_b0_2",
+      "scan_sha256": "ad0ba8089dadbb5a8cba4725abf40022659a53f17dd329be06452f41442c6da7",
+      "source_sweep": "A45_B0_2.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 17479,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_b90/manifest.json",
+      "scan_id": "farman_brassempouy_a90_b90",
+      "scan_sha256": "a29ab93498ff78825e2d7a1cbdb0bf3ec02c07a469d4b4ca44b059fd8c88dabb",
+      "source_sweep": "A90_B90.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 19407,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a45_b0/manifest.json",
+      "scan_id": "farman_brassempouy_a45_b0",
+      "scan_sha256": "bfff9578e562b53e3ab843c99ef5972a6dc149ba508a0f521d3c7b9ff13dfb64",
+      "source_sweep": "A45_B0.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 5626,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_b90_4/manifest.json",
+      "scan_id": "farman_brassempouy_a90_b90_4",
+      "scan_sha256": "d8e5340085990ec3e7f9522c3f2ef25e06f2c4f73bfe4f2af5f6a75c9253c250",
+      "source_sweep": "A90_B90_4.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 20626,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_b90_2/manifest.json",
+      "scan_id": "farman_brassempouy_a90_b90_2",
+      "scan_sha256": "267d9625697a53a5ae2461291f06db606ecd44a1631bf79087041c16794838ca",
+      "source_sweep": "A90_B90_2.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 8473,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_bm90_4/manifest.json",
+      "scan_id": "farman_brassempouy_a90_bm90_4",
+      "scan_sha256": "c34e990049b30c8d5ed00ccfbca0ac5ac7d9d33cd0d36f11e10beecedb3164b3",
+      "source_sweep": "A90_B-90_4.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 14782,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_b90_3/manifest.json",
+      "scan_id": "farman_brassempouy_a90_b90_3",
+      "scan_sha256": "9bcb10021d6e10dbecdf18386484816834bdb0f50a3978b855aace8339406f07",
+      "source_sweep": "A90_B90_3.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 15924,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_bm180/manifest.json",
+      "scan_id": "farman_brassempouy_a90_bm180",
+      "scan_sha256": "af4e403f6f5b0fdbed07d4ed67991690c5b376aa93a8416327f8056897d5512f",
+      "source_sweep": "A90_B-180.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 20299,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a90_bm90_2/manifest.json",
+      "scan_id": "farman_brassempouy_a90_bm90_2",
+      "scan_sha256": "ecdf73028b75d96d531e1ef860a9deb48839e20d0386244ffca865e7df8baeba",
+      "source_sweep": "A90_B-90_2.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 24071,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a45_bm22_5_2/manifest.json",
+      "scan_id": "farman_brassempouy_a45_bm22_5_2",
+      "scan_sha256": "60bda0fc589eeab99b0ee7573437c41e9fc02855da8f0e7aeb10670fb69eb4b3",
+      "source_sweep": "A45_B-22,5_2.asc"
+    },
+    {
+      "acceptance_status": "NOT_RUN",
+      "cmm_status": "NOT_SUPPLIED",
+      "point_count": 6619,
+      "record_manifest_path": "evidence/physical_scans/farman_ipol/scans/farman_brassempouy_a45_b0_3/manifest.json",
+      "scan_id": "farman_brassempouy_a45_b0_3",
+      "scan_sha256": "ca34c9b8d5e214a0112d163eba4d60673e465405dd4363aac9ace87741f032c3",
+      "source_sweep": "A45_B0_3.asc"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "archive_path": "evidence/physical_scans/farman_ipol/source/farman_brassempouy.tar.gz",
+    "archive_sha256": "639910f01807ae6289c91264d024759a6b297a197384a7ae0b6110abdb2d0520",
+    "authors": [
+      "Julie Digne",
+      "Nicolas Audfray",
+      "Claire Lartigue",
+      "Charyar Mehdi-Souzani",
+      "Jean-Michel Morel"
+    ],
+    "doi": "10.5201/ipol.2011.dalmm_ps",
+    "download_url": "https://www.ipol.im/data/algo/d_point_cloud_data/farman_brassempouy.tar.gz",
+    "license": "CC BY 3.0; attribution required",
+    "publication": "Image Processing On Line, 1 (2011), 281-291",
+    "retrieved_date": "2026-11-27",
+    "source_page": "https://www.ipol.im/pub/art/2011/dalmm_ps/",
+    "title": "Farman Institute 3D Point Sets - High Precision 3D Data Sets"
+  }
+}

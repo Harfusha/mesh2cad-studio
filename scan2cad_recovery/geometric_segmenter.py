@@ -9,6 +9,7 @@ Partitions unorganized 3D point clouds into CAD functional primitives:
 Provides an explainable, deterministic geometric segmentation engine
 operating without external black-box neural network weights.
 """
+
 from __future__ import annotations
 
 import math
@@ -71,7 +72,9 @@ class GeometricPointSegmenter:
         for _ in range(5):
             if len(remaining_indices) < self.min_inliers:
                 break
-            best_inliers, plane_params = self._fit_plane_ransac(pts[remaining_indices], rng)
+            best_inliers, plane_params = self._fit_plane_ransac(
+                pts[remaining_indices], rng
+            )
             if len(best_inliers) < self.min_inliers:
                 break
 
@@ -79,16 +82,18 @@ class GeometricPointSegmenter:
             labels[actual_indices] = 0  # PLANAR_SURFACE
             n_vec = plane_params[:3]
             p0 = np.mean(pts[actual_indices], axis=0).tolist()
-            primitives.append({
-                "type": "PLANE",
-                "primitive_type": "PLANAR_SURFACE",
-                "normal": [round(float(c), 4) for c in n_vec],
-                "plane_normal": [float(c) for c in n_vec],
-                "plane_point": p0,
-                "d": round(float(plane_params[3]), 4),
-                "inliers": actual_indices.tolist(),
-                "inlier_count": len(actual_indices),
-            })
+            primitives.append(
+                {
+                    "type": "PLANE",
+                    "primitive_type": "PLANAR_SURFACE",
+                    "normal": [round(float(c), 4) for c in n_vec],
+                    "plane_normal": [float(c) for c in n_vec],
+                    "plane_point": p0,
+                    "d": round(float(plane_params[3]), 4),
+                    "inliers": actual_indices.tolist(),
+                    "inlier_count": len(actual_indices),
+                }
+            )
             mask = np.ones(len(remaining_indices), dtype=bool)
             mask[best_inliers] = False
             remaining_indices = remaining_indices[mask]
@@ -97,7 +102,9 @@ class GeometricPointSegmenter:
         for _ in range(3):
             if len(remaining_indices) < self.min_inliers:
                 break
-            best_inliers, cyl_params = self._fit_cylinder_ransac(pts[remaining_indices], rng)
+            best_inliers, cyl_params = self._fit_cylinder_ransac(
+                pts[remaining_indices], rng
+            )
             if len(best_inliers) < self.min_inliers:
                 break
 
@@ -107,19 +114,21 @@ class GeometricPointSegmenter:
             is_hole = r <= 25.0
             class_idx = 3 if is_hole else 1  # HOLE_WALL vs CYLINDRICAL_SURFACE
             labels[actual_indices] = class_idx
-            primitives.append({
-                "type": "CYLINDER",
-                "primitive_type": "CYLINDRICAL_SURFACE",
-                "is_hole": is_hole,
-                "radius": round(float(r), 4),
-                "radius_mm": float(r),
-                "axis": [round(float(c), 4) for c in cyl_params["axis"]],
-                "axis_direction": [float(c) for c in cyl_params["axis"]],
-                "center": [round(float(c), 4) for c in cyl_params["center"]],
-                "axis_origin": [float(c) for c in cyl_params["center"]],
-                "inliers": actual_indices.tolist(),
-                "inlier_count": len(actual_indices),
-            })
+            primitives.append(
+                {
+                    "type": "CYLINDER",
+                    "primitive_type": "CYLINDRICAL_SURFACE",
+                    "is_hole": is_hole,
+                    "radius": round(float(r), 4),
+                    "radius_mm": float(r),
+                    "axis": [round(float(c), 4) for c in cyl_params["axis"]],
+                    "axis_direction": [float(c) for c in cyl_params["axis"]],
+                    "center": [round(float(c), 4) for c in cyl_params["center"]],
+                    "axis_origin": [float(c) for c in cyl_params["center"]],
+                    "inliers": actual_indices.tolist(),
+                    "inlier_count": len(actual_indices),
+                }
+            )
             mask = np.ones(len(remaining_indices), dtype=bool)
             mask[best_inliers] = False
             remaining_indices = remaining_indices[mask]
@@ -194,10 +203,18 @@ class GeometricPointSegmenter:
         """Fit vertical/orthogonal cylinder to points using projected circle fitting."""
         n = len(points)
         if n < 4:
-            return np.array([], dtype=int), {"radius": 0.0, "axis": [0, 0, 1], "center": [0, 0, 0]}
+            return np.array([], dtype=int), {
+                "radius": 0.0,
+                "axis": [0, 0, 1],
+                "center": [0, 0, 0],
+            }
 
         best_inliers = np.array([], dtype=int)
-        best_params: dict[str, Any] = {"radius": 0.0, "axis": [0, 0, 1], "center": [0, 0, 0]}
+        best_params: dict[str, Any] = {
+            "radius": 0.0,
+            "axis": [0, 0, 1],
+            "center": [0, 0, 0],
+        }
 
         # Test Z-aligned, X-aligned, Y-aligned cylinder axes
         for axis_dir, (u_idx, v_idx, w_idx) in [

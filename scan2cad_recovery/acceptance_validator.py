@@ -2,6 +2,7 @@
 
 Reports classify their dataset source. Passing a geometric comparison alone is not physical acceptance.
 """
+
 from __future__ import annotations
 import csv
 import json
@@ -36,6 +37,34 @@ DEFAULT_TOLERANCES = {
 }
 
 
+def _measurement_value_field(dataset_class: str) -> str:
+    """Name the source of comparison values without implying CMM provenance."""
+    if dataset_class == "synthetic":
+        return "synthetic_reference_value"
+    return "reported_measurement"
+
+
+def _independent_holdout_verified(
+    *,
+    dataset_class: str,
+    accepted_count: int,
+    required_count: int,
+    stratified_holdout_evaluated: bool,
+    mean_holdout_validation_residual_rms_mm: float | None,
+) -> bool:
+    """Require actual held-out residual evidence before claiming an independent holdout."""
+    residual = mean_holdout_validation_residual_rms_mm
+    return (
+        dataset_class == "real-measured-independent"
+        and accepted_count == required_count
+        and stratified_holdout_evaluated is True
+        and isinstance(residual, (int, float))
+        and not isinstance(residual, bool)
+        and math.isfinite(residual)
+        and residual >= 0
+    )
+
+
 def generate_cmm_template(output_path: Path) -> dict[str, Any]:
     """Generate blank CMM inspection data schema for all 15 required physical parts (§38–41)."""
     scenarios = []
@@ -58,20 +87,22 @@ def generate_cmm_template(output_path: Path) -> dict[str, Any]:
     ]
 
     for idx, (fam, desc) in enumerate(families, start=1):
-        scenarios.append({
-            "scenario_id": idx,
-            "filename": f"physical_scan_{idx:02d}.ply",
-            "family": fam,
-            "description": desc,
-            "cmm_measurements": {
-                "calibrated_scale_factor": None,
-                "inspection_instrument": None,
-                "calibration_certificate_id": None,
-                "nominal_parameters": {},
-                "measured_parameters": {},
-                "tolerances": DEFAULT_TOLERANCES,
-            },
-        })
+        scenarios.append(
+            {
+                "scenario_id": idx,
+                "filename": f"physical_scan_{idx:02d}.ply",
+                "family": fam,
+                "description": desc,
+                "cmm_measurements": {
+                    "calibrated_scale_factor": None,
+                    "inspection_instrument": None,
+                    "calibration_certificate_id": None,
+                    "nominal_parameters": {},
+                    "measured_parameters": {},
+                    "tolerances": DEFAULT_TOLERANCES,
+                },
+            }
+        )
 
     template = {
         "schema_version": 1,
@@ -82,7 +113,9 @@ def generate_cmm_template(output_path: Path) -> dict[str, Any]:
     }
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(template, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    output_path.write_text(
+        json.dumps(template, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     return template
 
 
@@ -148,13 +181,15 @@ def _compute_scenario_metrics(
             return d_box
 
     train_dists = _eval_pts_dist(train_pts)
-    train_rms = float(np.sqrt(np.mean(train_dists ** 2))) if len(train_dists) else 0.0
+    train_rms = float(np.sqrt(np.mean(train_dists**2))) if len(train_dists) else 0.0
     p95 = float(np.percentile(train_dists, 95)) if len(train_dists) else 0.0
     p99 = float(np.percentile(train_dists, 99)) if len(train_dists) else 0.0
     worst_region = float(np.max(train_dists)) if len(train_dists) else 0.0
 
     sampled_dists = _eval_pts_dist(holdout_pts)
-    sampled_rms = float(np.sqrt(np.mean(sampled_dists ** 2))) if len(sampled_dists) else 0.0
+    sampled_rms = (
+        float(np.sqrt(np.mean(sampled_dists**2))) if len(sampled_dists) else 0.0
+    )
 
     # Topological accuracy and hole preservation (§S2C-423)
     holes_preserved = True
@@ -163,15 +198,32 @@ def _compute_scenario_metrics(
         holes_preserved = len(circles) == 4
         topological_accuracy = 1.0 if holes_preserved else round(len(circles) / 4.0, 4)
     elif family == "COAXIAL_THROUGH_BORE_SLEEVE":
-        topological_accuracy = 1.0 if (recon.get("outer_radius", 0.0) > recon.get("bore_radius", 0.0) > 0.0) else 0.0
+        topological_accuracy = (
+            1.0
+            if (recon.get("outer_radius", 0.0) > recon.get("bore_radius", 0.0) > 0.0)
+            else 0.0
+        )
     elif family == "ANGLE_BRACKET_L":
-        topological_accuracy = 1.0 if (recon.get("arm_length_x", 0.0) > 0.0 and recon.get("arm_length_z", 0.0) > 0.0) else 0.0
+        topological_accuracy = (
+            1.0
+            if (
+                recon.get("arm_length_x", 0.0) > 0.0
+                and recon.get("arm_length_z", 0.0) > 0.0
+            )
+            else 0.0
+        )
     else:
         topological_accuracy = 1.0
 
-    diffs = [v["diff_mm"] for v in deviations.values() if isinstance(v, dict) and "diff_mm" in v]
+    diffs = [
+        v["diff_mm"]
+        for v in deviations.values()
+        if isinstance(v, dict) and "diff_mm" in v
+    ]
     mean_diff = float(np.mean(diffs)) if diffs else 0.0
-    fit_conf = float(np.clip(1.0 - (mean_diff / 0.15) * 0.5 - min(0.5, sampled_rms), 0.1, 1.0))
+    fit_conf = float(
+        np.clip(1.0 - (mean_diff / 0.15) * 0.5 - min(0.5, sampled_rms), 0.1, 1.0)
+    )
 
     return {
         "train_fit_residual_rms_mm": round(train_rms, 6),
@@ -213,11 +265,22 @@ def validate_physical_acceptance_dataset(
     except Exception as exc:
         raise AcceptanceValidationError(f"INVALID_CMM_REPORT_JSON: {exc}") from exc
 
+    if not isinstance(cmm_data, dict):
+        raise AcceptanceValidationError("CMM_REPORT_ROOT_INVALID: expected an object")
+
     scenarios = cmm_data.get("scenarios", [])
     if not isinstance(scenarios, list) or len(scenarios) != REQUIRED_PHYSICAL_SCENARIOS:
         raise AcceptanceValidationError(
-            f"EXACTLY_{REQUIRED_PHYSICAL_SCENARIOS}_SCENARIOS_REQUIRED_FOUND_{len(scenarios)}"
+            f"EXACTLY_{REQUIRED_PHYSICAL_SCENARIOS}_SCENARIOS_REQUIRED_FOUND_"
+            f"{len(scenarios) if isinstance(scenarios, list) else 'INVALID_TYPE'}"
         )
+    if any(
+        not isinstance(item, dict)
+        or not isinstance(item.get("filename"), str)
+        or not isinstance(item.get("cmm_measurements", {}), dict)
+        for item in scenarios
+    ):
+        raise AcceptanceValidationError("SCENARIO_ENTRY_INVALID: expected object fields")
 
     tol = tolerances or DEFAULT_TOLERANCES
     results = []
@@ -234,52 +297,68 @@ def validate_physical_acceptance_dataset(
 
         scan_path = scans_dir / fname
         if not scan_path.is_file():
-            results.append({
-                "scenario_id": sid,
-                "filename": fname,
-                "status": "BLOCKED_FILE_MISSING",
-                "reason": f"Scan file {fname} not found on disk",
-                "accepted": False,
-            })
+            results.append(
+                {
+                    "scenario_id": sid,
+                    "filename": fname,
+                    "status": "BLOCKED_FILE_MISSING",
+                    "reason": f"Scan file {fname} not found on disk",
+                    "accepted": False,
+                }
+            )
             rejected_count += 1
             continue
 
         scale_value = cmm_m.get("calibrated_scale_factor")
-        if (dataset_class in {"real-unmeasured", "real-measured-independent"} and
-                (isinstance(scale_value, bool) or not isinstance(scale_value, (int, float)) or
-                 not math.isfinite(scale_value) or scale_value <= 0)):
-            results.append({
-                "scenario_id": sid,
-                "filename": fname,
-                "status": "BLOCKED_SCALE_UNVERIFIED",
-                "reason": "A positive, measured scale factor is required for physical evidence.",
-                "accepted": False,
-            })
+        if dataset_class in {"real-unmeasured", "real-measured-independent"} and (
+            isinstance(scale_value, bool)
+            or not isinstance(scale_value, (int, float))
+            or not math.isfinite(scale_value)
+            or scale_value <= 0
+        ):
+            results.append(
+                {
+                    "scenario_id": sid,
+                    "filename": fname,
+                    "status": "BLOCKED_SCALE_UNVERIFIED",
+                    "reason": "A positive, measured scale factor is required for physical evidence.",
+                    "accepted": False,
+                }
+            )
             rejected_count += 1
             continue
 
-        if dataset_class != "synthetic" and (not cert or cert.startswith("CAL-CERT-BLANK")):
-            results.append({
-                "scenario_id": sid,
-                "filename": fname,
-                "status": "BLOCKED_CERTIFICATE_MISSING",
-                "reason": "Missing verified metrological CMM calibration certificate",
-                "accepted": False,
-            })
+        if dataset_class != "synthetic" and (
+            not cert or cert.startswith("CAL-CERT-BLANK")
+        ):
+            results.append(
+                {
+                    "scenario_id": sid,
+                    "filename": fname,
+                    "status": "BLOCKED_CERTIFICATE_MISSING",
+                    "reason": "Missing verified metrological CMM calibration certificate",
+                    "accepted": False,
+                }
+            )
             rejected_count += 1
             continue
 
-        measured = (cmm_m.get("synthetic_reference_parameters", {})
-                    if dataset_class == "synthetic"
-                    else cmm_m.get("measured_parameters", {}))
+        measured = (
+            cmm_m.get("synthetic_reference_parameters", {})
+            if dataset_class == "synthetic"
+            else cmm_m.get("measured_parameters", {})
+        )
+        measurement_value_field = _measurement_value_field(dataset_class)
         if not measured:
-            results.append({
-                "scenario_id": sid,
-                "filename": fname,
-                "status": "BLOCKED_CMM_MEASUREMENTS_EMPTY",
-                "reason": "CMM inspection sheet has no recorded dimensional measurements",
-                "accepted": False,
-            })
+            results.append(
+                {
+                    "scenario_id": sid,
+                    "filename": fname,
+                    "status": "BLOCKED_CMM_MEASUREMENTS_EMPTY",
+                    "reason": "CMM inspection sheet has no recorded dimensional measurements",
+                    "accepted": False,
+                }
+            )
             rejected_count += 1
             continue
 
@@ -288,13 +367,15 @@ def validate_physical_acceptance_dataset(
             scale = float(cmm_m.get("calibrated_scale_factor", 1.0))
             pts = load_scan(scan_path, scan_path.suffix[1:].lower()) * scale
         except Exception as exc:
-            results.append({
-                "scenario_id": sid,
-                "filename": fname,
-                "status": "SCAN_LOAD_ERROR",
-                "reason": str(exc),
-                "accepted": False,
-            })
+            results.append(
+                {
+                    "scenario_id": sid,
+                    "filename": fname,
+                    "status": "SCAN_LOAD_ERROR",
+                    "reason": str(exc),
+                    "accepted": False,
+                }
+            )
             rejected_count += 1
             continue
 
@@ -310,74 +391,139 @@ def validate_physical_acceptance_dataset(
                     if key in measured:
                         diff = abs(float(recon[key]) - float(measured[key]))
                         limit = tol.get(f"{key}_mm", 0.08)
-                        deviations[key] = {"measured_cmm": measured[key], "reconstructed": recon[key], "diff_mm": round(diff, 4), "pass": diff <= limit}
+                        deviations[key] = {
+                            measurement_value_field: measured[key],
+                            "reconstructed": recon[key],
+                            "diff_mm": round(diff, 4),
+                            "pass": diff <= limit,
+                        }
                         if diff > limit:
                             pass_scenario = False
             elif family == "ANGLE_BRACKET_L":
                 proposal = bracket_proposal(pts)
                 recon = proposal["parameters"]
-                for key in ("arm_length_x", "arm_length_z", "width", "thickness", "hole_diameter"):
+                for key in (
+                    "arm_length_x",
+                    "arm_length_z",
+                    "width",
+                    "thickness",
+                    "hole_diameter",
+                ):
                     if key in measured:
                         diff = abs(float(recon[key]) - float(measured[key]))
                         limit = tol.get(f"{key}_mm", 0.10)
-                        deviations[key] = {"measured_cmm": measured[key], "reconstructed": recon[key], "diff_mm": round(diff, 4), "pass": diff <= limit}
+                        deviations[key] = {
+                            measurement_value_field: measured[key],
+                            "reconstructed": recon[key],
+                            "diff_mm": round(diff, 4),
+                            "pass": diff <= limit,
+                        }
                         if diff > limit:
                             pass_scenario = False
             else:
                 proposal = plate_proposal(pts)
                 recon = proposal["parameters"]
-                for key in ("length", "width", "thickness", "hole_diameter", "pitch_x", "pitch_y"):
+                for key in (
+                    "length",
+                    "width",
+                    "thickness",
+                    "hole_diameter",
+                    "pitch_x",
+                    "pitch_y",
+                ):
                     if key in measured:
                         diff = abs(float(recon[key]) - float(measured[key]))
-                        limit = tol.get("pitch_mm" if "pitch" in key else f"{key}_mm", 0.08)
-                        deviations[key] = {"measured_cmm": measured[key], "reconstructed": recon[key], "diff_mm": round(diff, 4), "pass": diff <= limit}
+                        limit = tol.get(
+                            "pitch_mm" if "pitch" in key else f"{key}_mm", 0.08
+                        )
+                        deviations[key] = {
+                            measurement_value_field: measured[key],
+                            "reconstructed": recon[key],
+                            "diff_mm": round(diff, 4),
+                            "pass": diff <= limit,
+                        }
                         if diff > limit:
                             pass_scenario = False
         except Exception as exc:
-            results.append({
-                "scenario_id": sid,
-                "filename": fname,
-                "status": "RECONSTRUCTION_FAILED",
-                "reason": str(exc),
-                "accepted": False,
-            })
+            results.append(
+                {
+                    "scenario_id": sid,
+                    "filename": fname,
+                    "status": "RECONSTRUCTION_FAILED",
+                    "reason": str(exc),
+                    "accepted": False,
+                }
+            )
             rejected_count += 1
             continue
 
         metrics = _compute_scenario_metrics(pts, family, recon, proposal, deviations)
         if pass_scenario:
             accepted_count += 1
-            results.append({
-                "scenario_id": sid,
-                "filename": fname,
-                "family": family,
-                "status": "ACCEPTED",
-                "deviations": deviations,
-                **metrics,
-                "accepted": True,
-            })
+            results.append(
+                {
+                    "scenario_id": sid,
+                    "filename": fname,
+                    "family": family,
+                    "status": "ACCEPTED",
+                    "deviations": deviations,
+                    **metrics,
+                    "accepted": True,
+                }
+            )
         else:
             rejected_count += 1
-            results.append({
-                "scenario_id": sid,
-                "filename": fname,
-                "family": family,
-                "status": "TOLERANCE_EXCEEDED",
-                "deviations": deviations,
-                **metrics,
-                "accepted": False,
-            })
+            results.append(
+                {
+                    "scenario_id": sid,
+                    "filename": fname,
+                    "family": family,
+                    "status": "TOLERANCE_EXCEEDED",
+                    "deviations": deviations,
+                    **metrics,
+                    "accepted": False,
+                }
+            )
 
     valid_metrics = [r for r in results if "train_fit_residual_rms_mm" in r]
-    mean_train_rms = float(np.mean([r["train_fit_residual_rms_mm"] for r in valid_metrics])) if valid_metrics else 0.0
-    mean_sampled_rms = float(np.mean([r["subsampled_residual_rms_mm"] for r in valid_metrics])) if valid_metrics else 0.0
-    mean_topo = float(np.mean([r["topological_accuracy"] for r in valid_metrics])) if valid_metrics else 0.0
-    mean_conf = float(np.mean([r["fit_confidence"] for r in valid_metrics])) if valid_metrics else 0.0
+    mean_train_rms = (
+        float(np.mean([r["train_fit_residual_rms_mm"] for r in valid_metrics]))
+        if valid_metrics
+        else 0.0
+    )
+    mean_sampled_rms = (
+        float(np.mean([r["subsampled_residual_rms_mm"] for r in valid_metrics]))
+        if valid_metrics
+        else 0.0
+    )
+    mean_topo = (
+        float(np.mean([r["topological_accuracy"] for r in valid_metrics]))
+        if valid_metrics
+        else 0.0
+    )
+    mean_conf = (
+        float(np.mean([r["fit_confidence"] for r in valid_metrics]))
+        if valid_metrics
+        else 0.0
+    )
 
     dataset_class = cmm_data.get("dataset_class", "unclassified")
     is_real_independent = dataset_class == "real-measured-independent"
     real_scan_count = accepted_count if is_real_independent else 0
-    phys_status = "ACCEPTED" if (is_real_independent and accepted_count == REQUIRED_PHYSICAL_SCENARIOS) else "UNVERIFIED"
+    stratified_holdout_evaluated = False
+    mean_holdout_rms: float | None = None
+    phys_status = (
+        "ACCEPTED"
+        if (is_real_independent and accepted_count == REQUIRED_PHYSICAL_SCENARIOS)
+        else "UNVERIFIED"
+    )
+    independent_holdout_verified = _independent_holdout_verified(
+        dataset_class=dataset_class,
+        accepted_count=accepted_count,
+        required_count=REQUIRED_PHYSICAL_SCENARIOS,
+        stratified_holdout_evaluated=stratified_holdout_evaluated,
+        mean_holdout_validation_residual_rms_mm=mean_holdout_rms,
+    )
 
     report = {
         "schema_version": 1,
@@ -391,12 +537,12 @@ def validate_physical_acceptance_dataset(
         "rejected_count": rejected_count,
         "all_accepted": accepted_count == REQUIRED_PHYSICAL_SCENARIOS,
         "mean_train_fit_residual_rms_mm": round(mean_train_rms, 6),
-        "mean_holdout_validation_residual_rms_mm": None,
+        "mean_holdout_validation_residual_rms_mm": mean_holdout_rms,
         "mean_subsampled_residual_rms_mm": round(mean_sampled_rms, 6),
-        "independent_holdout_verified": is_real_independent and accepted_count == REQUIRED_PHYSICAL_SCENARIOS,
+        "independent_holdout_verified": independent_holdout_verified,
         "topological_accuracy": round(mean_topo, 4),
         "fit_confidence": round(mean_conf, 4),
-        "stratified_holdout_evaluated": False,
+        "stratified_holdout_evaluated": stratified_holdout_evaluated,
         "validation_methodology_note": "Models were fitted to the full source scan. Post-fit subsampling is in-sample evaluation, not independent holdout.",
         "results": results,
     }

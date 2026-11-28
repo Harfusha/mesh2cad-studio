@@ -4,6 +4,7 @@ Extracts cross-sectional intersection contours from 3D scans and decomposes them
 into clean geometric primitives (tangent lines, circular arcs, fillets) with Design Intent snapping.
 Generates parametric CadQuery 2D sketch code and standalone SVG engineering drawings.
 """
+
 from __future__ import annotations
 
 import math
@@ -114,16 +115,22 @@ def auto_fit_2d_sketch(
 
     # Check for dominant circular contour (e.g. hole or shaft cross-section)
     circ_fit = fit_circle_2d_fast(pts, distance_threshold=arc_tolerance_mm)
-    if circ_fit and circ_fit["inlier_count"] >= len(pts) * 0.70 and circ_fit["radius"] > 1.0:
+    if (
+        circ_fit
+        and circ_fit["inlier_count"] >= len(pts) * 0.70
+        and circ_fit["radius"] > 1.0
+    ):
         r_snapped = round(circ_fit["radius"] * 2.0) / 2.0  # Snap to 0.5 mm
         cx = round(circ_fit["center_x"], 2)
         cy = round(circ_fit["center_y"], 2)
-        primitives.append({
-            "type": "circle",
-            "center": [cx, cy],
-            "radius": r_snapped,
-            "rms_error": round(circ_fit["rms_error"], 4),
-        })
+        primitives.append(
+            {
+                "type": "circle",
+                "center": [cx, cy],
+                "radius": r_snapped,
+                "rms_error": round(circ_fit["rms_error"], 4),
+            }
+        )
         total_len = 2.0 * math.pi * r_snapped
         cq_code = f"sketch = cq.Workplane('XY').circle({r_snapped})"
         return {
@@ -182,11 +189,11 @@ def generate_svg_section(
     svg_elements: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {view_width} {view_height}" width="{view_width}" height="{view_height}" class="s2c-section-svg">',
         '  <rect width="100%" height="100%" fill="#0b1320"/>',
-        '  <defs>',
+        "  <defs>",
         '    <pattern id="sec-grid" width="20" height="20" patternUnits="userSpaceOnUse">',
         '      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1e293b" stroke-width="0.75"/>',
-        '    </pattern>',
-        '  </defs>',
+        "    </pattern>",
+        "  </defs>",
         '  <rect width="100%" height="100%" fill="url(#sec-grid)"/>',
         f'  <g transform="translate({cx},{cy})">',
     ]
@@ -210,8 +217,10 @@ def generate_svg_section(
 
     # Center origin mark
     svg_elements.append('    <circle cx="0" cy="0" r="3" fill="#ef4444"/>')
-    svg_elements.append('  </g>')
-    svg_elements.append(f'  <text x="20" y="30" fill="#94a3b8" font-family="monospace" font-size="12">Řez: {w:.1f} × {h:.1f} mm</text>')
-    svg_elements.append('</svg>')
+    svg_elements.append("  </g>")
+    svg_elements.append(
+        f'  <text x="20" y="30" fill="#94a3b8" font-family="monospace" font-size="12">Řez: {w:.1f} × {h:.1f} mm</text>'
+    )
+    svg_elements.append("</svg>")
 
     return "\n".join(svg_elements)

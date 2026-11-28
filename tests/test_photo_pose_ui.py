@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 from conftest import ROOT
 import pytest
@@ -32,7 +33,7 @@ def test_audit6_camera_pose_rest_and_mcp_expose_same_confirm_contract():
     api = (ROOT / "scan2cad_recovery" / "routes" / "photos.py").read_text(encoding="utf-8")
     mcp = (ROOT / "scan2cad_recovery" / "mcp_server.py").read_text(encoding="utf-8")
     assert "confirm_reference_photo_camera_pose" in api
-    assert "pose_review_sha256=body['pose_review_sha256']" in api
+    assert re.search(r"pose_review_sha256\s*=\s*body\[[\"']pose_review_sha256[\"']\]", api)
     assert "project_confirm_photo_camera_pose" in mcp
     assert "confirmed_pose_workflow_id=confirmed_pose_workflow_id" in mcp
 

@@ -40,7 +40,7 @@ def test_vision_query_sends_image_to_registered_ollama_model(monkeypatch):
         requests.append(request)
         return Response()
 
-    monkeypatch.setattr(model_manager.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(model_manager, "safe_local_urlopen", fake_urlopen)
     image = b"real-image-bytes"
 
     result = reg.query_vision_with_metadata(
@@ -105,7 +105,7 @@ def test_ollama_digest_comes_from_installed_model_tags(monkeypatch):
         calls.append(request.full_url)
         return Response()
 
-    monkeypatch.setattr(model_manager.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(model_manager, "safe_local_urlopen", fake_urlopen)
 
     assert reg.get_ollama_model_digest("minicpm-v:8b") == "abc123"
     assert calls == ["http://127.0.0.1:11434/api/tags"]
@@ -469,7 +469,7 @@ def test_t3_07_strict_routing_no_stealth_switch(monkeypatch):
         ollama_called.append(req.full_url)
         return MockOllamaResponse()
 
-    monkeypatch.setattr(urllib.request, "urlopen", mock_urlopen)
+    monkeypatch.setattr(model_manager, "safe_local_urlopen", mock_urlopen)
 
     # 1. Query Ollama model specifically -> must go to Ollama, NOT llama-server
     meta = reg.query_llm_with_metadata("test prompt", model_id="qwen2.5-coder:7b", allow_fallback=False)
@@ -594,7 +594,7 @@ def test_ollama_respects_gpu_admission(monkeypatch, backend, expected_num_gpu):
         captured.update(json.loads(req.data))
         return Response()
 
-    monkeypatch.setattr(urllib.request, "urlopen", mock_urlopen)
+    monkeypatch.setattr(model_manager, "safe_local_urlopen", mock_urlopen)
     result = ModelRegistry().query_llm_with_metadata("prompt", model_id="qwen2.5-coder:7b")
 
     assert result["response"] == "ok"
@@ -613,7 +613,7 @@ def test_llama_server_skips_request_when_gpu_admission_denied(monkeypatch):
 
     monkeypatch.setattr(GPUScheduler, "lease_vram", classmethod(lambda cls, required_vram_mb=1024: cpu_lease()))
     monkeypatch.setattr("scan2cad_recovery.model_manager.cuda_is_usable", lambda: True)
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("request must be skipped")))
+    monkeypatch.setattr(model_manager, "safe_local_urlopen", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("request must be skipped")))
 
     server = object.__new__(LlamaServerLifecycle)
     server.host = "127.0.0.1"

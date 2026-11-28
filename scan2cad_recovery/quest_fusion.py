@@ -4,6 +4,7 @@ Input points are already in the tracked object-local Unity frame (mm).
 Deduplicates 2mm voxels across multiple stereo pairs; does NOT reconstruct
 faces, validate registration, certify dimensions, or infer unseen surfaces.
 """
+
 from __future__ import annotations
 
 import heapq
@@ -41,9 +42,13 @@ class BoundedReviewFusion:
 
     def add(self, flat_xyz_mm: list[float]) -> int:
         values = np.asarray(flat_xyz_mm, dtype=np.float64)
-        if (values.ndim != 1 or values.size % 3 or values.size > 3 * 2400
-                or not np.isfinite(values).all()
-                or (values.size and np.max(np.abs(values)) > 400)):
+        if (
+            values.ndim != 1
+            or values.size % 3
+            or values.size > 3 * 2400
+            or not np.isfinite(values).all()
+            or (values.size and np.max(np.abs(values)) > 400)
+        ):
             raise ValueError("REVIEW_FUSION_INPUT_INVALID")
         if values.size == 0:
             return 0
@@ -66,17 +71,11 @@ class BoundedReviewFusion:
                 _, _, evicted = heapq.heappop(self._heap)
                 self._points.pop(evicted)
             self._points[key] = tuple(float(coord) for coord in point)
-            heapq.heappush(self._heap, (
-                -priority, tuple(-v for v in key), key
-            ))
+            heapq.heappush(self._heap, (-priority, tuple(-v for v in key), key))
             added += 1
         return added
 
     def snapshot(self) -> list[float]:
         """Flatten a stable, current, bounded view of all accepted frames."""
         ordered = sorted(self._points, key=lambda cell: (self._priority(cell), cell))
-        return [
-            round(coord, 3)
-            for cell in ordered
-            for coord in self._points[cell]
-        ]
+        return [round(coord, 3) for cell in ordered for coord in self._points[cell]]

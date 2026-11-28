@@ -33,7 +33,8 @@ def create_events_router(context: ApiContext) -> APIRouter:
                 ).fetchall()
             else:
                 rows = connection.execute(
-                    "SELECT * FROM events WHERE project_id=? ORDER BY sequence ASC", (pid,)
+                    "SELECT * FROM events WHERE project_id=? ORDER BY sequence ASC",
+                    (pid,),
                 ).fetchall()
             return [
                 {
@@ -53,7 +54,9 @@ def create_events_router(context: ApiContext) -> APIRouter:
         after: int = Query(0, ge=0),
         live: bool = Query(False),
     ):
-        header_last = request.headers.get("last-event-id") or request.headers.get("Last-Event-ID")
+        header_last = request.headers.get("last-event-id") or request.headers.get(
+            "Last-Event-ID"
+        )
         cursor = after
         if header_last and header_last.isdigit():
             cursor = max(cursor, int(header_last))

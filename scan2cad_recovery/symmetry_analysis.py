@@ -13,6 +13,7 @@ from scipy.spatial import cKDTree
 
 class SymmetryError(ValueError):
     """Raised when symmetry analysis inputs are invalid."""
+
     pass
 
 

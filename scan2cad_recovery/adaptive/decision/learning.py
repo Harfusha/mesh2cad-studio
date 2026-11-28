@@ -1,4 +1,5 @@
 """Reconstruction state logging, signed loss telemetry, and offline replay (F-027, F-064, §6.3 B-28)."""
+
 from __future__ import annotations
 
 import json
@@ -17,6 +18,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class ReconstructionStepRecord:
     """Telemetry record preserving signed loss changes, resource peaks, and hashes."""
+
     step_id: str
     project_id: str
     timestamp: float

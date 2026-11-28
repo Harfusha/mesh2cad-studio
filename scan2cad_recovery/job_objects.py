@@ -2,6 +2,7 @@
 
 Provides OS-level process memory limits on Windows using Win32 Job Objects.
 """
+
 from __future__ import annotations
 import ctypes
 import os
@@ -116,12 +117,16 @@ class JobObjectGuard:
         elif hasattr(process_or_pid, "pid"):
             PROCESS_SET_QUOTA = 0x0100
             PROCESS_TERMINATE = 0x0001
-            handle = kernel32.OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, False, int(process_or_pid.pid))
+            handle = kernel32.OpenProcess(
+                PROCESS_SET_QUOTA | PROCESS_TERMINATE, False, int(process_or_pid.pid)
+            )
             close_needed = True
         elif isinstance(process_or_pid, int):
             PROCESS_SET_QUOTA = 0x0100
             PROCESS_TERMINATE = 0x0001
-            handle = kernel32.OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, False, process_or_pid)
+            handle = kernel32.OpenProcess(
+                PROCESS_SET_QUOTA | PROCESS_TERMINATE, False, process_or_pid
+            )
             close_needed = True
 
         if not handle:

@@ -6,6 +6,7 @@ Recovers intended engineering constraints from raw, noisy scan measurements:
 3. Concentricity & Collinear Axis Snapping: Snaps coaxial cylinders/bores to a single shared axis.
 4. Dimensional Grid Rounding: Snaps small fractional noise offsets to clean engineering increments.
 """
+
 from __future__ import annotations
 import math
 from typing import Any
@@ -13,7 +14,17 @@ import numpy as np
 
 
 # Standard angular snap targets in degrees
-STANDARD_ANGLES_DEG: list[float] = [0.0, 30.0, 45.0, 60.0, 90.0, 120.0, 135.0, 150.0, 180.0]
+STANDARD_ANGLES_DEG: list[float] = [
+    0.0,
+    30.0,
+    45.0,
+    60.0,
+    90.0,
+    120.0,
+    135.0,
+    150.0,
+    180.0,
+]
 
 # Canonical orthogonal directions
 CANONICAL_DIRECTIONS: list[np.ndarray] = [
@@ -121,13 +132,15 @@ def regularize_design_intent(
                 )
                 if snapped:
                     wp["normal"] = snapped_n.tolist()
-                    applied_intents.append({
-                        "feature_id": fid,
-                        "intent_type": "CANONICAL_WORKPLANE_NORMAL",
-                        "deviation_deg": round(dev, 3),
-                        "original_value": f["workplane"]["normal"],
-                        "regularized_value": wp["normal"],
-                    })
+                    applied_intents.append(
+                        {
+                            "feature_id": fid,
+                            "intent_type": "CANONICAL_WORKPLANE_NORMAL",
+                            "deviation_deg": round(dev, 3),
+                            "original_value": f["workplane"]["normal"],
+                            "regularized_value": wp["normal"],
+                        }
+                    )
             if "x_direction" in wp:
                 snapped_x, snapped, dev = snap_vector_to_canonical(
                     wp["x_direction"], max_angle_deg=max_angle_tol_deg
@@ -148,13 +161,15 @@ def regularize_design_intent(
                     f["axis_direction"] = snapped_axis.tolist()
                     if isinstance(params, dict) and "axis_direction" in params:
                         params["axis_direction"] = snapped_axis.tolist()
-                    applied_intents.append({
-                        "feature_id": fid,
-                        "intent_type": "CANONICAL_CYLINDER_AXIS",
-                        "deviation_deg": round(dev, 3),
-                        "original_value": axis,
-                        "regularized_value": snapped_axis.tolist(),
-                    })
+                    applied_intents.append(
+                        {
+                            "feature_id": fid,
+                            "intent_type": "CANONICAL_CYLINDER_AXIS",
+                            "deviation_deg": round(dev, 3),
+                            "original_value": axis,
+                            "regularized_value": snapped_axis.tolist(),
+                        }
+                    )
 
     # 2. Concentricity alignment between multiple CYLINDER features
     # Find all cylinders
@@ -165,8 +180,12 @@ def regularize_design_intent(
             for j in range(i + 1, len(cylinder_features)):
                 c1 = cylinder_features[i]
                 c2 = cylinder_features[j]
-                axis1 = np.asarray(c1.get("axis_direction", [0.0, 0.0, 1.0]), dtype=np.float64)
-                axis2 = np.asarray(c2.get("axis_direction", [0.0, 0.0, 1.0]), dtype=np.float64)
+                axis1 = np.asarray(
+                    c1.get("axis_direction", [0.0, 0.0, 1.0]), dtype=np.float64
+                )
+                axis2 = np.asarray(
+                    c2.get("axis_direction", [0.0, 0.0, 1.0]), dtype=np.float64
+                )
                 orig1 = np.asarray(c1.get("origin", [0.0, 0.0, 0.0]), dtype=np.float64)
                 orig2 = np.asarray(c2.get("origin", [0.0, 0.0, 0.0]), dtype=np.float64)
 
@@ -176,21 +195,25 @@ def regularize_design_intent(
                 if angle_deg <= max_angle_tol_deg:
                     # Check lateral offset perpendicular to axis1
                     delta_orig = orig2 - orig1
-                    lateral_dist = float(np.linalg.norm(delta_orig - np.dot(delta_orig, axis1) * axis1))
+                    lateral_dist = float(
+                        np.linalg.norm(delta_orig - np.dot(delta_orig, axis1) * axis1)
+                    )
                     if 0.0001 < lateral_dist <= max_concentricity_dist_mm:
                         # Snap c2 lateral origin to be collinear with c1
                         snapped_orig2 = orig1 + np.dot(delta_orig, axis1) * axis1
                         c2["origin"] = snapped_orig2.tolist()
                         if "parameters" in c2 and isinstance(c2["parameters"], dict):
                             c2["parameters"]["origin"] = snapped_orig2.tolist()
-                        applied_intents.append({
-                            "feature_id": c2.get("id"),
-                            "intent_type": "CONCENTRICITY_ALIGNMENT",
-                            "reference_feature_id": c1.get("id"),
-                            "lateral_offset_snapped_mm": round(lateral_dist, 4),
-                            "original_origin": orig2.tolist(),
-                            "regularized_origin": snapped_orig2.tolist(),
-                        })
+                        applied_intents.append(
+                            {
+                                "feature_id": c2.get("id"),
+                                "intent_type": "CONCENTRICITY_ALIGNMENT",
+                                "reference_feature_id": c1.get("id"),
+                                "lateral_offset_snapped_mm": round(lateral_dist, 4),
+                                "original_origin": orig2.tolist(),
+                                "regularized_origin": snapped_orig2.tolist(),
+                            }
+                        )
 
     # 3. Clean dimension snapping (grid rounding) on numeric parameters
     params_dict = ir_copy.get("parameters", {})
@@ -200,24 +223,32 @@ def regularize_design_intent(
             val = None
             if isinstance(v, (int, float)):
                 val = float(v)
-            elif isinstance(v, dict) and "value" in v and isinstance(v["value"], (int, float)):
+            elif (
+                isinstance(v, dict)
+                and "value" in v
+                and isinstance(v["value"], (int, float))
+            ):
                 val = float(v["value"])
             if val is not None and val > 0.5:
                 # Snap to grid: e.g. 0.05 mm
-                snapped_val = round(round(val / dimension_grid_mm) * dimension_grid_mm, 4)
+                snapped_val = round(
+                    round(val / dimension_grid_mm) * dimension_grid_mm, 4
+                )
                 delta = abs(val - snapped_val)
                 if 0.0001 < delta <= (dimension_grid_mm * 0.5):
                     if isinstance(v, dict):
                         clean_params[k] = {**v, "value": snapped_val}
                     else:
                         clean_params[k] = snapped_val
-                    applied_intents.append({
-                        "parameter": k,
-                        "intent_type": "DIMENSIONAL_GRID_SNAP",
-                        "original_value": val,
-                        "regularized_value": snapped_val,
-                        "delta_mm": round(delta, 4),
-                    })
+                    applied_intents.append(
+                        {
+                            "parameter": k,
+                            "intent_type": "DIMENSIONAL_GRID_SNAP",
+                            "original_value": val,
+                            "regularized_value": snapped_val,
+                            "delta_mm": round(delta, 4),
+                        }
+                    )
         ir_copy["parameters"] = clean_params
 
     ir_copy["features"] = features

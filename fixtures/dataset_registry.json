@@ -22,9 +22,10 @@
     },
     {
       "dataset_class": "real-unmeasured",
-      "status": "AWAITING_REAL_SCANS",
+      "status": "LOCAL_REAL_SCANS_WITH_PHYSICAL_SCALE_REFERENCE_CMM_AUDIT_NOT_RUN",
       "dataset_ids": [
-        "creality_ferret_multiscan_acceptance"
+        "creality_ferret_multiscan_acceptance",
+        "farman_brassempouy_ipol_2011"
       ]
     },
     {
@@ -109,7 +110,7 @@
       "dataset_id": "legacy_synthetic_physical_scans",
       "dataset_class": "synthetic",
       "manifest_path": "evidence/physical_scans/dataset_manifest.json",
-      "manifest_sha256": "9c157e184892ef44bf906f3ca99c580b884f9c53516bdb3d1409dc1c584a82de",
+      "manifest_sha256": "90850e5fa2d13b7b3c65c6e8015ec5508db21a453416d445ac909f5644edc3a5",
       "provenance": "Unverified legacy geometric fixtures. Their CMM-labelled values are synthetic and independent physical acceptance is unavailable.",
       "license_status": "Repository license review pending"
     },
@@ -124,6 +125,21 @@
         "note": "No independently sourced Creality Ferret multiview scan set was found in the inspected repository and named download locations. Do not report real-scan acceptance until the source scans and provenance are supplied."
       },
       "license_status": "Awaiting source data"
+    },
+    {
+      "dataset_id": "farman_brassempouy_ipol_2011",
+      "dataset_class": "real-unmeasured",
+      "status": "IMPORTED_REAL_SWEEPS_SCALE_REFERENCED_CMM_ACCEPTANCE_NOT_RUN",
+      "source_url": "https://www.ipol.im/pub/art/2011/dalmm_ps/",
+      "download_url": "https://www.ipol.im/data/algo/d_point_cloud_data/farman_brassempouy.tar.gz",
+      "source_page_checked": "2026-11-27",
+      "artifact_sha256": "639910f01807ae6289c91264d024759a6b297a197384a7ae0b6110abdb2d0520",
+      "manifest_path": "evidence/physical_scans/farman_ipol/dataset_manifest.json",
+      "manifest_sha256": "f0e328d021b31f6dfae958ea452897c175b304ff36aaff6f9bb97701f1f76f0d",
+      "scan_count": 18,
+      "point_count": 319220,
+      "provenance": "Raw optical laser-plane scans of a physical museum reproduction, acquired on a CMM-mounted calibrated system. Coordinates are millimeters in the CMM frame. Reference sphere scale is documented in the source publication; no certificate copy or independent contact CMM measurements of the object are included. CMM acceptance remains NOT_RUN.",
+      "license_status": "CC BY 3.0; original attribution and license details retained in evidence/physical_scans/farman_ipol/README.md and source/README.txt."
     }
   ]
 }

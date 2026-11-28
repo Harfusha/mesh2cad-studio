@@ -1,4 +1,5 @@
 """Locate Studio assets in source, frozen, and installed package layouts."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,7 +10,11 @@ def _complete_web_root(path: Path) -> Path | None:
         root = path.resolve(strict=True)
     except OSError:
         return None
-    if root.is_dir() and (root / "index.html").is_file() and (root / "app.js").is_file():
+    if (
+        root.is_dir()
+        and (root / "index.html").is_file()
+        and (root / "app.js").is_file()
+    ):
         return root
     return None
 
