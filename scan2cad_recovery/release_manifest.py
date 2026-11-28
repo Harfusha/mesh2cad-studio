@@ -38,6 +38,11 @@ def get_build_sha(repo_root: Path | None = None) -> str | None:
     env_sha = os.environ.get("SCAN2CAD_BUILD_SHA")
     if env_sha and re.fullmatch(r"[0-9a-fA-F]{40}", env_sha.strip()):
         return env_sha.strip().lower()
+    from .runtime_identity import _build_metadata
+
+    bundled_sha = _build_metadata().get("build_sha")
+    if isinstance(bundled_sha, str) and re.fullmatch(r"[0-9a-fA-F]{40}", bundled_sha):
+        return bundled_sha.lower()
     if repo_root is None:
         repo_root = Path(__file__).resolve().parents[1]
     head_file = repo_root / ".git" / "HEAD"
@@ -82,44 +87,38 @@ def get_build_sha(repo_root: Path | None = None) -> str | None:
 
 
 def get_installer_sha256(repo_root: Path | None = None) -> str | None:
-    """Return SHA-256 digest of built NSIS installer if present."""
-    # Environment variables are not trusted installer hash evidence.
+    """Return the digest of the manifest-bound NSIS installer, if present."""
     if repo_root is None:
         repo_root = Path(__file__).resolve().parents[1]
-    candidates = [
-        repo_root
-        / "src-tauri"
-        / "target"
-        / "release"
-        / "bundle"
-        / "nsis"
-        / "Scan2CAD Studio_1.0.0_x64-setup.exe",
-        repo_root
-        / "src-tauri"
-        / "target"
-        / "release"
-        / "bundle"
-        / "nsis"
-        / "Scan2CAD_Studio_Setup.exe",
-    ]
-    for candidate in candidates:
-        if candidate.is_file():
-            # A neighboring .sha256 text file is not trusted evidence.
-            sidecar = candidate.with_name(candidate.name + ".sha256")
-            try:
-                digest = hashlib.sha256()
-                with candidate.open("rb") as f:
-                    for chunk in iter(lambda: f.read(1024 * 1024), b""):
-                        digest.update(chunk)
-                hex_digest = digest.hexdigest()
-                try:
-                    sidecar.write_text(hex_digest, encoding="utf-8")
-                except OSError:
-                    pass
-                return hex_digest
-            except OSError:
-                pass
-    return None
+    bundle = repo_root / "src-tauri" / "target" / "release" / "bundle" / "nsis"
+    try:
+        manifest = json.loads(
+            (bundle / "installer-release-manifest.json").read_text(encoding="utf-8")
+        )
+        entry = manifest["installer"]
+        name, size, expected = entry["file"], entry["size_bytes"], entry["sha256"]
+        if (
+            manifest.get("schema_version") != 1
+            or not isinstance(name, str)
+            or Path(name).name != name
+            or isinstance(size, bool)
+            or not isinstance(size, int)
+            or size <= 0
+            or not isinstance(expected, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            return None
+        installer = bundle / name
+        if not installer.is_file() or installer.stat().st_size != size:
+            return None
+        digest = hashlib.sha256()
+        with installer.open("rb") as artifact:
+            for chunk in iter(lambda: artifact.read(1024 * 1024), b""):
+                digest.update(chunk)
+        digest = digest.hexdigest()
+        return digest if digest == expected else None
+    except (OSError, KeyError, TypeError, json.JSONDecodeError):
+        return None
 
 
 def determine_metrology_status(repo_root: Path | None = None) -> MetrologyStatus:

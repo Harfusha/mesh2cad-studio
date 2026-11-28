@@ -579,7 +579,7 @@ def reconstruct_universal_cad(
                 cand_solid, pts, tolerance_mm=tolerance_mm
             )
             if faithful:
-                shp = cq.Shape(cand_solid)
+                shp = cq.Shape(cand_solid.wrapped)
                 if unify_same_domain:
                     shp = unify_brep_same_domain(shp)
                 stl_file = out_path / "model.stl"

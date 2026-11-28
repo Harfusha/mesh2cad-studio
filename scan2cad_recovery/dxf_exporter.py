@@ -12,7 +12,6 @@ import math
 from pathlib import Path
 from typing import Any
 
-
 class DxfWriter:
     """Minimal zero-dependency ASCII DXF generator conforming to AutoCAD R12 standard."""
 
@@ -206,19 +205,52 @@ def _val(param: Any, default: float = 0.0) -> float:
         return default
 
 
+def validate_cad_drawing_parameters(family: str, parameters: dict[str, Any]) -> None:
+    required = {
+        "PLATE_FOUR_HOLES": ("length", "width", "pitch_x", "pitch_y", "hole_diameter", "thickness"),
+        "COAXIAL_THROUGH_BORE_SLEEVE": ("outer_radius", "bore_radius", "height"),
+        "ANGLE_BRACKET_L": ("arm_length_x", "arm_length_z", "width", "thickness", "hole_diameter"),
+        "CIRCULAR_FLANGE_BOLT_CIRCLE": ("outer_diameter", "bore_diameter", "pcd", "flange_thickness", "hole_diameter", "hole_count"),
+        "SWEPT_PIPE_ELBOW": ("bend_radius", "outer_diameter", "wall_thickness"),
+    }
+    if family == "STEPPED_ROTARY_SHAFT":
+        steps = parameters.get("steps")
+        if not isinstance(steps, list) or not steps:
+            raise ValueError("CAD_DRAWING_PARAMETERS_UNAVAILABLE")
+        for step in steps:
+            if not isinstance(step, dict) or any(
+                not math.isfinite(_val(step.get(key), float("nan")))
+                or _val(step.get(key), 0.0) <= 0.0
+                for key in ("diameter", "length")
+            ):
+                raise ValueError("CAD_DRAWING_PARAMETERS_INVALID")
+        return
+    keys = required.get(family)
+    if keys is None:
+        raise ValueError("CAD_DRAWING_FAMILY_UNSUPPORTED")
+    values = {key: _val(parameters.get(key), float("nan")) for key in keys}
+    if any(not math.isfinite(value) or value <= 0.0 for value in values.values()):
+        raise ValueError("CAD_DRAWING_PARAMETERS_UNAVAILABLE")
+    if family == "COAXIAL_THROUGH_BORE_SLEEVE" and values["bore_radius"] >= values["outer_radius"]:
+        raise ValueError("CAD_DRAWING_PARAMETERS_INVALID")
+    if family == "CIRCULAR_FLANGE_BOLT_CIRCLE" and not values["hole_count"].is_integer():
+        raise ValueError("CAD_DRAWING_PARAMETERS_INVALID")
+
+
 def export_cad_to_dxf(
     family: str, parameters: dict[str, Any], output_path: Path
 ) -> Path:
     """Generate 2D DXF vector drawing from reconstructed CAD parameters."""
+    validate_cad_drawing_parameters(family, parameters)
     writer = DxfWriter()
 
     if family == "PLATE_FOUR_HOLES":
-        l = _val(parameters.get("length"), 80.0)
-        w = _val(parameters.get("width"), 40.0)
-        px = _val(parameters.get("pitch_x"), 50.0)
-        py = _val(parameters.get("pitch_y"), 24.0)
-        hd = _val(parameters.get("hole_diameter"), 5.0)
-        t = _val(parameters.get("thickness"), 5.0)
+        l = _val(parameters["length"])
+        w = _val(parameters["width"])
+        px = _val(parameters["pitch_x"])
+        py = _val(parameters["pitch_y"])
+        hd = _val(parameters["hole_diameter"])
+        t = _val(parameters["thickness"])
 
         # 1. Main outer plate boundary (centered at 0,0)
         writer.add_rect(-l / 2, -w / 2, l / 2, w / 2, layer="OUTLINE")
@@ -250,9 +282,9 @@ def export_cad_to_dxf(
         )
 
     elif family == "COAXIAL_THROUGH_BORE_SLEEVE":
-        r_out = _val(parameters.get("outer_radius"), 15.0)
-        r_bore = _val(parameters.get("bore_radius"), 6.0)
-        h = _val(parameters.get("height"), 20.0)
+        r_out = _val(parameters["outer_radius"])
+        r_bore = _val(parameters["bore_radius"])
+        h = _val(parameters["height"])
 
         # Top view (circles)
         writer.add_circle(0.0, 0.0, r_out, layer="OUTLINE")
@@ -279,11 +311,11 @@ def export_cad_to_dxf(
         )
 
     elif family == "ANGLE_BRACKET_L":
-        arm_x = _val(parameters.get("arm_length_x"), 50.0)
-        arm_z = _val(parameters.get("arm_length_z"), 40.0)
-        width = _val(parameters.get("width"), 30.0)
-        th = _val(parameters.get("thickness"), 5.0)
-        hd = _val(parameters.get("hole_diameter"), 4.0)
+        arm_x = _val(parameters["arm_length_x"])
+        arm_z = _val(parameters["arm_length_z"])
+        width = _val(parameters["width"])
+        th = _val(parameters["thickness"])
+        hd = _val(parameters["hole_diameter"])
 
         # Side L-profile
         writer.add_line(0.0, 0.0, arm_x, 0.0, layer="OUTLINE")
@@ -302,30 +334,14 @@ def export_cad_to_dxf(
         )
 
     elif family == "STEPPED_ROTARY_SHAFT":
-        steps = parameters.get("steps", [])
-        if not steps:
-            steps = [
-                {"diameter": 20.0, "length": 30.0},
-                {"diameter": 15.0, "length": 40.0},
-            ]
+        steps = parameters["steps"]
 
         # Front longitudinal view
         curr_x = 0.0
-        max_d = (
-            max(
-                _val(s.get("diameter") if isinstance(s, dict) else s, 10.0)
-                for s in steps
-            )
-            if steps
-            else 20.0
-        )
+        max_d = max(_val(s["diameter"]) for s in steps)
         for s in steps:
-            if isinstance(s, dict):
-                d = _val(s.get("diameter"), 10.0)
-                slen = _val(s.get("length"), 10.0)
-            else:
-                d = 10.0
-                slen = 10.0
+            d = _val(s["diameter"])
+            slen = _val(s["length"])
             writer.add_rect(curr_x, -d / 2, curr_x + slen, d / 2, layer="OUTLINE")
             curr_x += slen
 
@@ -336,12 +352,12 @@ def export_cad_to_dxf(
         )
 
     elif family == "CIRCULAR_FLANGE_BOLT_CIRCLE":
-        d_out = _val(parameters.get("outer_diameter"), 100.0)
-        d_bore = _val(parameters.get("bore_diameter"), 30.0)
-        pcd = _val(parameters.get("pcd"), 70.0)
-        th = _val(parameters.get("flange_thickness"), 15.0)
-        hd = _val(parameters.get("hole_diameter"), 8.0)
-        count = int(_val(parameters.get("hole_count"), 4))
+        d_out = _val(parameters["outer_diameter"])
+        d_bore = _val(parameters["bore_diameter"])
+        pcd = _val(parameters["pcd"])
+        th = _val(parameters["flange_thickness"])
+        hd = _val(parameters["hole_diameter"])
+        count = int(_val(parameters["hole_count"]))
         hub_d = _val(parameters.get("hub_diameter"), 0.0)
         hub_h = _val(parameters.get("hub_height"), 0.0)
 
@@ -413,9 +429,9 @@ def export_cad_to_dxf(
         )
 
     elif family == "SWEPT_PIPE_ELBOW":
-        r_bend = _val(parameters.get("bend_radius"), 50.0)
-        d_out = _val(parameters.get("outer_diameter"), 30.0)
-        t_wall = _val(parameters.get("wall_thickness"), 3.0)
+        r_bend = _val(parameters["bend_radius"])
+        d_out = _val(parameters["outer_diameter"])
+        t_wall = _val(parameters["wall_thickness"])
         d_in = _val(parameters.get("inner_diameter"), d_out - 2.0 * t_wall)
         r_out = d_out / 2.0
         r_in = d_in / 2.0
@@ -482,11 +498,7 @@ def export_cad_to_dxf(
         )
 
     else:
-        # Generic bounding box profile
-        l = _val(parameters.get("length"), 50.0)
-        w = _val(parameters.get("width"), 50.0)
-        writer.add_rect(-l / 2, -w / 2, l / 2, w / 2, layer="OUTLINE")
-        writer.add_text(f"PART {family}", -l / 2, -w / 2 - 6.0, height=2.5)
+        raise ValueError("CAD_DRAWING_FAMILY_UNSUPPORTED")
 
     dxf_content = writer.render()
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -496,6 +508,8 @@ def export_cad_to_dxf(
 
 def export_manufacturing_dxf(cad_ir: dict[str, Any], output_path: Path) -> Path:
     """Convenience wrapper accepting a full CAD IR document."""
-    family = str(cad_ir.get("family", "GENERAL_ARBITRARY"))
-    parameters = dict(cad_ir.get("parameters", {}))
+    family = cad_ir.get("family")
+    parameters = cad_ir.get("parameters")
+    if not isinstance(family, str) or not isinstance(parameters, dict):
+        raise ValueError("CAD_DRAWING_PARAMETERS_UNAVAILABLE")
     return export_cad_to_dxf(family, parameters, output_path)

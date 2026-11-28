@@ -125,7 +125,13 @@ def main(argv=None):
                         args.scale_mm_per_source_unit,
                         args.reference_id,
                         utc(),
-                        json.dumps({"status": "USER_CONFIRMED"}),
+                        json.dumps({
+                            "status": "USER_CONFIRMED",
+                            "method": "USER_DIRECT_SCALE",
+                            "source_coordinate_unit": "unknown",
+                            "calibration_uncertainty_mm": None,
+                            "uncertainty": {"status": "UNKNOWN"},
+                        }),
                     ),
                 )
             wf_res = start_adaptive_workflow(

@@ -7,6 +7,9 @@ import sys
 repo_root = os.path.abspath(os.path.join(SPECPATH, os.pardir))
 web_dir = os.path.join(repo_root, 'web')
 datas = [(web_dir, 'web')]
+build_metadata = os.environ.get('SCAN2CAD_BUILD_METADATA_PATH')
+if build_metadata and os.path.isfile(build_metadata):
+    datas.append((build_metadata, '.'))
 geometry_core = os.path.join(repo_root, 'scan2cad_recovery', 'scan2cad_geometry_core.dll')
 if not os.path.isfile(geometry_core):
     raise RuntimeError(f'Missing native geometry library: {geometry_core}')

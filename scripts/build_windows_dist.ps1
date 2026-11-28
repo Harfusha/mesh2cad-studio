@@ -28,6 +28,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue) -and $env:LOCALAPPDATA) 
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 . (Join-Path $PSScriptRoot "release_artifact_integrity.ps1")
+$previousBuildMetadataPath = $env:SCAN2CAD_BUILD_METADATA_PATH
 if (-not $PythonExe) {
     $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
     if (-not $pyLauncher) { throw "Python 3.11 is required; pass -PythonExe or add the py launcher to PATH." }
@@ -69,6 +70,23 @@ $hostLine = $rustInfo | Where-Object { $_ -like "host:*" } | Select-Object -Firs
 $targetTriple = if ($hostLine) { $hostLine.Split(":", 2)[1].Trim() } else { "" }
 if ($targetTriple -ne "x86_64-pc-windows-msvc") { throw "Expected Windows x64 MSVC target, found '$targetTriple'." }
 
+# Build the exact native geometry source that the wheel and sidecar package.
+$geometryManifest = Join-Path $repoRoot "crates/scan2cad-geometry-core/Cargo.toml"
+$geometryTargetRoot = if ($env:CARGO_TARGET_DIR) {
+    if ([System.IO.Path]::IsPathRooted($env:CARGO_TARGET_DIR)) { $env:CARGO_TARGET_DIR }
+    else { Join-Path $repoRoot $env:CARGO_TARGET_DIR }
+} else {
+    Join-Path $repoRoot "crates/scan2cad-geometry-core/target"
+}
+$geometryDll = Join-Path $geometryTargetRoot "release/scan2cad_geometry_core.dll"
+$geometryRuntime = Join-Path $repoRoot "scan2cad_recovery/scan2cad_geometry_core.dll"
+Write-Host "Building native geometry kernel from source..."
+& cargo build --locked --release --manifest-path $geometryManifest
+if ($LASTEXITCODE -ne 0) { throw "Rust geometry kernel build failed." }
+if (-not (Test-Path -LiteralPath $geometryDll -PathType Leaf)) { throw "Rust geometry kernel output is missing: $geometryDll" }
+Copy-Item -LiteralPath $geometryDll -Destination $geometryRuntime -Force
+if ((Get-Item -LiteralPath $geometryRuntime).Length -le 0) { throw "Rust geometry kernel runtime DLL is empty." }
+
 # 2. Build the Python package and self-contained backend sidecar
 Write-Host "[2/3] Building Python wheel and Tauri backend sidecar..."
 Push-Location $repoRoot
@@ -83,6 +101,21 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Locked Python build tools are missing." }
     $torchCudaVersion = & $buildPython -c "import torch; print(torch.version.cuda or '')"
     if ($LASTEXITCODE -ne 0 -or $torchCudaVersion -ne "13.0") { throw "The release environment must contain the CUDA 13.0 PyTorch wheel; found CUDA runtime: '$torchCudaVersion'." }
+    $buildSha = (& git -C $repoRoot rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0 -or $buildSha -notmatch '^[0-9a-fA-F]{40}$') { throw "Could not identify the source commit for build metadata." }
+    $sourceDirty = [bool](& git -C $repoRoot status --porcelain)
+    $geometryHash = (Get-FileHash -LiteralPath $geometryRuntime -Algorithm SHA256).Hash.ToLowerInvariant()
+    $buildMetadataPath = Join-Path $outputPath "scan2cad-build-metadata.json"
+    $buildMetadata = [ordered]@{
+        schema_version = 1
+        build_sha = $buildSha.ToLowerInvariant()
+        product_version = "1.0.0"
+        engine_version = "0.6.0"
+        source_dirty = $sourceDirty
+        geometry_core_sha256 = $geometryHash
+    }
+    [System.IO.File]::WriteAllText($buildMetadataPath, ($buildMetadata | ConvertTo-Json -Depth 3 -Compress), [System.Text.UTF8Encoding]::new($false))
+    $env:SCAN2CAD_BUILD_METADATA_PATH = $buildMetadataPath
     & $buildPython -m build --no-isolation --wheel --outdir $outputPath
     if ($LASTEXITCODE -ne 0) { throw "Python wheel build failed." }
     $specPath = Join-Path $repoRoot "packaging/scan2cad-server.spec"
@@ -123,6 +156,8 @@ try {
         throw "Could not export the locked release dependency SBOM."
     }
 } finally {
+    if ($null -eq $previousBuildMetadataPath) { Remove-Item Env:SCAN2CAD_BUILD_METADATA_PATH -ErrorAction SilentlyContinue }
+    else { $env:SCAN2CAD_BUILD_METADATA_PATH = $previousBuildMetadataPath }
     Pop-Location
     if ($null -eq $previousProjectEnvironment) {
         Remove-Item Env:UV_PROJECT_ENVIRONMENT -ErrorAction SilentlyContinue

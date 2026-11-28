@@ -620,7 +620,9 @@ class CadCompiler:
         for feature in self.features:
             if feature.get("operation") != "HOLE_PATTERN":
                 continue
-            params = feature.get("parameters", {})
+            params = feature.get("parameters") or {}
+            if not isinstance(params, dict):
+                continue
             raw_diameter = feature.get("diameter", params.get("diameter"))
             if (
                 not isinstance(raw_diameter, str)

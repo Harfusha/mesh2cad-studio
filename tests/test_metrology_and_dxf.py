@@ -133,6 +133,13 @@ def test_dxf_exporter_all_families(tmp_path):
     assert "HOLES" in plate_text
     assert "CENTERLINES" in plate_text
     assert "EOF" in plate_text
+    with pytest.raises(ValueError, match="CAD_DRAWING_FAMILY_UNSUPPORTED"):
+        export_cad_to_dxf("FOUR_HOLE_PLATE", {
+            "length": 80.0, "width": 40.0, "thickness": 5.0,
+            "pitch_x": 50.0, "pitch_y": 24.0, "hole_diameter": 5.0,
+        }, tmp_path / "legacy.dxf")
+    with pytest.raises(ValueError, match="CAD_DRAWING_FAMILY_UNSUPPORTED"):
+        export_cad_to_dxf("NOT_A_CAD_FAMILY", {}, tmp_path / "unsupported.dxf")
 
     # 2. Sleeve
     sleeve_dxf = tmp_path / "sleeve.dxf"
@@ -146,7 +153,8 @@ def test_dxf_exporter_all_families(tmp_path):
     # 3. Bracket
     bracket_dxf = tmp_path / "bracket.dxf"
     export_cad_to_dxf("ANGLE_BRACKET_L", {
-        "arm_length_x": 50.0, "arm_length_z": 40.0, "width": 30.0, "thickness": 5.0,
+        "arm_length_x": 50.0, "arm_length_z": 40.0, "width": 30.0,
+        "thickness": 5.0, "hole_diameter": 5.0,
     }, bracket_dxf)
     assert bracket_dxf.is_file()
 
@@ -197,14 +205,16 @@ def test_api_dxf_and_metrology_endpoints(fixture_client):
         "scale_mm_per_source_unit": 1.0, "reference_id": "ref", "user_confirmed": True
     })
     draft = client.post(base + "/analyze", json={"asset_id": aid, "expected_revision": 2, "family": "PLATE_FOUR_HOLES"}).json()
-    client.post(base + "/cad/build", json={
+    built = client.post(base + "/cad/build", json={
         "asset_id": aid, "expected_revision": 3,
         "proposal_id": draft["proposal_id"], "user_confirmed": True,
         **draft["parameters"]
     })
+    assert built.status_code == 201
+    candidate_id = built.json()["candidate_id"]
 
-    # Test GET /cad/dxf
-    r_dxf = client.get(f"{base}/cad/dxf")
+    # The drawing belongs to the explicitly selected candidate.
+    r_dxf = client.get(f"{base}/cad/candidates/{candidate_id}/dxf")
     assert r_dxf.status_code == 200
     assert r_dxf.headers["content-type"] == "application/dxf"
     assert "SECTION" in r_dxf.text

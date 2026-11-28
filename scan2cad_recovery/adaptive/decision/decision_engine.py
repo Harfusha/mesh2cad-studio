@@ -84,6 +84,7 @@ class DecisionEngine:
         scale_verified: bool = True,
         profile: TargetProfile = TargetProfile.BALANCED,
         available_backends: set[str] | None = None,
+        excluded_action_kinds: set[str] | None = None,
     ) -> DecisionResponse:
         """Evaluate local decision stack preserving exact selected action_id, backend_id, and target regions (F-001)."""
         # Layer 0: Hard Invariant Rules (Scale, Regions, Plateau)
@@ -131,6 +132,12 @@ class DecisionEngine:
         ranked_actions = self.ranker.rank_actions(
             evidence_map, candidates, profile, available_backends=available_backends
         )
+        if excluded_action_kinds:
+            ranked_actions = [
+                ranked
+                for ranked in ranked_actions
+                if ranked.action.operation.value not in excluded_action_kinds
+            ]
         if not ranked_actions:
             return DecisionResponse(
                 selected_option=ActionKind.STOP.value,

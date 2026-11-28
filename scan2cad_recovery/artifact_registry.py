@@ -115,7 +115,7 @@ ARTIFACT_TYPES = (
     ArtifactType(
         "cad_document",
         re.compile(
-            r"cad/cad-[a-f0-9]{24}/(?:model\.cad\.json|model\.py|validation\.json|lineage\.json|deviation_report\.json|model\.dxf|candidate\.zip|metrology-report\.html)\Z"
+            r"cad/cad-[a-f0-9]{24}/(?:model\.cad\.json|model\.mesh\.py|model\.py|validation\.json|lineage\.json|deviation_report\.json|model\.dxf|candidate\.zip|metrology-report\.html)\Z"
         ),
         CAD_MAX_BYTES,
         "application/octet-stream",

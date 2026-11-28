@@ -225,6 +225,7 @@ class Store:
             "workflows",
             "questions",
             "constraints",
+            "reference_photos",
         ):
             raise ValueError("BAD_TABLE")
         item = c.execute(

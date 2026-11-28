@@ -149,7 +149,7 @@ def test_api_copilot_tune_endpoint(tmp_path):
         headers=headers,
     )
     assert preview.status_code == 200, preview.text
-    assert preview.json()["proposal_sha"] == d_tune["proposal_sha"]
+    assert preview.json()["proposal_sha256"] == d_tune["proposal_sha256"]
     assert preview.json()["diff"]["thickness"] == {"before": 5.0, "after": 7.0}
 
     # Only the explicit confirmation creates a new immutable candidate.
@@ -159,7 +159,7 @@ def test_api_copilot_tune_endpoint(tmp_path):
             "confirmed": True,
             "candidate_id": cid,
             "expected_revision": d_tune["revision"],
-            "proposal_sha": d_tune["proposal_sha"],
+            "proposal_sha256": d_tune["proposal_sha256"],
         },
         headers=headers,
     )

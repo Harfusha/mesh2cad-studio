@@ -441,7 +441,7 @@ def test_quest_wrist_menu_and_virtual_caliper_contracts():
     bridge = _cs_source("QuestCaptureBridge.cs")
     assert "TriggerCalibration(float measuredMm, float nominalMm)" in bridge
     assert "TriggerCrop(string cropBoundingBoxJson)" in bridge
-    assert "TriggerExport(string format)" in bridge
+    assert "TriggerExport(string format, string candidateId)" in bridge
 
 
 def test_quest_crop_box_and_point_brush_contracts():

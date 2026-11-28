@@ -4,7 +4,7 @@
 - **Nálezy F-001..F-080:** 68 / 80 vyřešeno
 - **Povinné požadavky A-01..A-25:** 2 / 25 dokončeno
 - **Experimentální technologie B-01..B-28:** 3 / 28 zhodnoceno
-- **Výzkumné směry C-01..C-17:** 17 / 17 ověřeno a proveditelné
+- **Výzkumné směry C-01..C-17:** 0 / 17 produkčně ověřeno; všechny simulované
 - **Delta backlog R-001..R-034:** 34 / 34 vyřešeno
 - **Akceptační scénáře T01..T18:** 18 / 18 ověřeno
 
@@ -127,23 +127,23 @@
 
 | ID | Výzkumný směr | Verdikt | Detaily |
 |---|---|---|---|
-| C-01 | Bayesian NBV | `FEASIBLE` | {"initial_entropy_bits": 1.0, "posterior_entropy_bits": 0.2864, "entropy_reducti... |
-| C-02 | Optimal experiment design | `FEASIBLE` | {"det_fim_length_meas": 4062.5, "det_fim_bore_meas": 250156.2499999998, "det_fim... |
-| C-03 | Contextual bandit/RL/GenNBV | `FEASIBLE` | {"eval_steps": 50, "cumulative_regret": 3.1786, "mean_regret_per_step": 0.0636}... |
-| C-04 | Kalibrační podložka a turntable | `FEASIBLE` | {"steps": 36, "center_recovery_error_mm": 0.0, "radius_recovery_error_mm": 0.0}... |
-| C-05 | Aktivní kontrastní pattern | `FEASIBLE` | {"features_textureless": 2, "features_active_pattern": 144, "feature_gain_ratio"... |
-| C-06 | Cross-polarization | `FEASIBLE` | {"unpolarized_glare_pixels": 1200, "polarized_glare_pixels": 85, "glare_suppress... |
-| C-07 | Borescope/makro/zrcadlo | `FEASIBLE` | {"unobserved_state": "UNKNOWN_NOT_FILLED", "borescope_attached_state": "VERIFIED... |
-| C-08 | Učení noise modelu | `FEASIBLE` | {"ranges_mm": [150.0, 250.0, 350.0, 450.0], "sigma_axial_mm": [0.2062, 0.3063, 0... |
-| C-09 | Distribuce uncertainty | `FEASIBLE` | {"ensemble_size": 100, "target_coverage_pct": 90.0, "empirical_coverage_pct": 85... |
-| C-10 | Motion-aware reconstruction | `FEASIBLE` | {"total_frames": 30, "blurred_jerk_frames_rejected": 4, "safe_frames_retained": ... |
-| C-11 | CAD grammar synthesis | `FEASIBLE` | {"grammar_production": "Extrude(Rect(80,40), 5) |> Cut(Holes([4], D=5.0))", "is_... |
-| C-12 | Standard parts fitting | `FEASIBLE` | {"measured_bore_diameter_mm": 4.982, "snapped_iso_standard": "M5 (5.00mm)", "sna... |
-| C-13 | Capture memory/digital twin | `FEASIBLE` | {"matched_family": "PLATE_FOUR_HOLES", "recommended_pipeline": "MultiHypothesisC... |
-| C-14 | Lokální Gaussian/SDF s aktivním světlem | `FEASIBLE` | {"mean_surface_sdf_residual_mm": 0.013333, "target_level_set": 0.0}... |
-| C-15 | Přípravek a zkušební tisk | `FEASIBLE` | {"clearance_applied_mm": 0.3, "is_valid_brep_solid": true, "cradle_volume_mm3": ... |
-| C-16 | Cross-sensor self-calibration | `FEASIBLE` | {"applied_translation_mm": [2.0, -1.5, 0.8], "recovered_translation_mm": [2.0, -... |
-| C-17 | Feature curves/NerVE | `FEASIBLE` | {"detected_sharp_edges_count": 12, "expected_edges_count": 12, "edge_recall_pct"... |
+| C-01 | Bayesian NBV | `SIMULATED_NOT_VERIFIED` | {"initial_entropy_bits": 1.0, "posterior_entropy_bits": 0.2864, "entropy_reducti... |
+| C-02 | Optimal experiment design | `SIMULATED_NOT_VERIFIED` | {"det_fim_length_meas": 4062.5, "det_fim_bore_meas": 250156.2499999998, "det_fim... |
+| C-03 | Contextual bandit/RL/GenNBV | `SIMULATED_NOT_VERIFIED` | {"eval_steps": 50, "cumulative_regret": 3.1786, "mean_regret_per_step": 0.0636}... |
+| C-04 | Kalibrační podložka a turntable | `SIMULATED_NOT_VERIFIED` | {"steps": 36, "center_recovery_error_mm": 0.0, "radius_recovery_error_mm": 0.0}... |
+| C-05 | Aktivní kontrastní pattern | `SIMULATED_NOT_VERIFIED` | {"features_textureless": 2, "features_active_pattern": 144, "feature_gain_ratio"... |
+| C-06 | Cross-polarization | `SIMULATED_NOT_VERIFIED` | {"unpolarized_glare_pixels": 1200, "polarized_glare_pixels": 85, "glare_suppress... |
+| C-07 | Borescope/makro/zrcadlo | `SIMULATED_NOT_VERIFIED` | {"unobserved_state": "UNKNOWN_NOT_FILLED", "borescope_attached_state": "VERIFIED... |
+| C-08 | Učení noise modelu | `SIMULATED_NOT_VERIFIED` | {"ranges_mm": [150.0, 250.0, 350.0, 450.0], "sigma_axial_mm": [0.2062, 0.3063, 0... |
+| C-09 | Distribuce uncertainty | `SIMULATED_NOT_VERIFIED` | {"ensemble_size": 100, "target_coverage_pct": 90.0, "empirical_coverage_pct": 85... |
+| C-10 | Motion-aware reconstruction | `SIMULATED_NOT_VERIFIED` | {"total_frames": 30, "blurred_jerk_frames_rejected": 4, "safe_frames_retained": ... |
+| C-11 | CAD grammar synthesis | `SIMULATED_NOT_VERIFIED` | {"grammar_production": "Extrude(Rect(80,40), 5) |> Cut(Holes([4], D=5.0))", "is_... |
+| C-12 | Standard parts fitting | `SIMULATED_NOT_VERIFIED` | {"measured_bore_diameter_mm": 4.982, "snapped_iso_standard": "M5 (5.00mm)", "sna... |
+| C-13 | Capture memory/digital twin | `SIMULATED_NOT_VERIFIED` | {"matched_family": "PLATE_FOUR_HOLES", "recommended_pipeline": "MultiHypothesisC... |
+| C-14 | Lokální Gaussian/SDF s aktivním světlem | `SIMULATED_NOT_VERIFIED` | {"mean_surface_sdf_residual_mm": 0.013333, "target_level_set": 0.0}... |
+| C-15 | Přípravek a zkušební tisk | `SIMULATED_NOT_VERIFIED` | {"clearance_applied_mm": 0.3, "is_valid_brep_solid": true, "cradle_volume_mm3": ... |
+| C-16 | Cross-sensor self-calibration | `SIMULATED_NOT_VERIFIED` | {"applied_translation_mm": [2.0, -1.5, 0.8], "recovered_translation_mm": [2.0, -... |
+| C-17 | Feature curves/NerVE | `SIMULATED_NOT_VERIFIED` | {"detected_sharp_edges_count": 12, "expected_edges_count": 12, "edge_recall_pct"... |
 
 ## Delta backlog R-001..R-034
 

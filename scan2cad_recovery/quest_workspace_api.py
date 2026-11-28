@@ -71,6 +71,28 @@ def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
     xyz_vertices = finite_triplets(vertices)
     triangle_indices = finite_triplets(faces, integers=True)
     xyz_points = finite_triplets(points)
+    bindings = source.get("display_face_bindings")
+    display_bindings = []
+    if bindings is not None:
+        if not isinstance(bindings, list) or len(bindings) != len(faces):
+            raise ValueError("VR_PREVIEW_BINDINGS_INVALID")
+        for triangle_index, binding in enumerate(bindings):
+            if binding is None:
+                continue
+            if (
+                not isinstance(binding, dict)
+                or not all(
+                    isinstance(binding.get(key), str) and binding[key]
+                    for key in ("feature_id", "parameter_key", "surface_type")
+                )
+            ):
+                raise ValueError("VR_PREVIEW_BINDINGS_INVALID")
+            display_bindings.append({
+                "triangle_index": triangle_index,
+                "feature_id": binding["feature_id"],
+                "parameter_key": binding["parameter_key"],
+                "surface_type": binding["surface_type"],
+            })
     if triangle_indices and not xyz_vertices:
         raise ValueError("VR_PREVIEW_GEOMETRY_INVALID")
     if any(i >= len(vertices) for i in triangle_indices):
@@ -95,6 +117,7 @@ def pack_vr_preview(source: dict, *, model_type: str, model_id: str) -> dict:
         "xyz_vertices": xyz_vertices,
         "triangle_indices": triangle_indices,
         "xyz_points": xyz_points,
+        "display_face_bindings": display_bindings,
         "source_sha256": source.get("source_sha256"),
         "registration_sha256": source.get("registration_sha256"),
         "metrology_certified": False,

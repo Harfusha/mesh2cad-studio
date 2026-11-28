@@ -11,31 +11,45 @@ namespace Scan2CAD.PCVR
 {
     public sealed class QuestSourceScanOverlay : MonoBehaviour
     {
+        [Serializable] public sealed class BrushStroke
+        {
+            public float[] center;
+            public float radius;
+        }
         [SerializeField] private QuestCaptureBridge bridge;
         [SerializeField] private Transform alignedObject;
         [SerializeField] private Material originalScanMaterial;
         [SerializeField] private Material possibleOpenEdgesMaterial;
+        [SerializeField] private Material selectedPointsMaterial;
         private Mesh mesh;
         private Mesh edgeMesh;
         private GameObject scanNode;
         private GameObject openEdgeNode;
+        private GameObject selectedNode;
+        private GameObject cleanupReviewNode;
+        private Mesh cleanupReviewMesh;
         private int requestGeneration;
         private Vector3[] originalPoints;
         private readonly HashSet<int> erasedIndices = new HashSet<int>();
+        private readonly HashSet<int> selectedIndices = new HashSet<int>();
         private readonly List<int> visibleIndices = new List<int>();
 
         private void ClearOverlay()
         {
             if (scanNode != null) Destroy(scanNode);
             if (openEdgeNode != null) Destroy(openEdgeNode);
+            if (selectedNode != null) Destroy(selectedNode);
+            ClearCleanupReview();
             if (mesh != null) Destroy(mesh);
             if (edgeMesh != null) Destroy(edgeMesh);
             scanNode = null;
             openEdgeNode = null;
+            selectedNode = null;
             mesh = null;
             edgeMesh = null;
             originalPoints = null;
             erasedIndices.Clear();
+            selectedIndices.Clear();
         }
 
         [Serializable] private sealed class Preview
@@ -50,6 +64,38 @@ namespace Scan2CAD.PCVR
         }
 
         public string LastStatus { get; private set; } = "Overlay not loaded";
+
+        public void ShowCleanupReview(float[] xyzMm)
+        {
+            ClearCleanupReview();
+            if (xyzMm == null || xyzMm.Length == 0 || xyzMm.Length % 3 != 0 || alignedObject == null)
+                return;
+            var points = new Vector3[xyzMm.Length / 3];
+            var indices = new int[points.Length];
+            for (int i = 0; i < points.Length; i++)
+            {
+                points[i] = new Vector3(xyzMm[i * 3] * .001f,
+                    xyzMm[i * 3 + 1] * .001f, -xyzMm[i * 3 + 2] * .001f);
+                indices[i] = i;
+            }
+            cleanupReviewNode = new GameObject("Manual cleanup after preview (sampled)");
+            cleanupReviewNode.transform.SetParent(alignedObject, false);
+            cleanupReviewMesh = new Mesh { name = "Manual cleanup after preview", indexFormat = IndexFormat.UInt32 };
+            cleanupReviewMesh.vertices = points;
+            cleanupReviewMesh.SetIndices(indices, MeshTopology.Points, 0);
+            cleanupReviewMesh.RecalculateBounds();
+            cleanupReviewNode.AddComponent<MeshFilter>().sharedMesh = cleanupReviewMesh;
+            cleanupReviewNode.AddComponent<MeshRenderer>().sharedMaterial =
+                selectedPointsMaterial != null ? selectedPointsMaterial : originalScanMaterial;
+        }
+
+        public void ClearCleanupReview()
+        {
+            if (cleanupReviewNode != null) Destroy(cleanupReviewNode);
+            if (cleanupReviewMesh != null) Destroy(cleanupReviewMesh);
+            cleanupReviewNode = null;
+            cleanupReviewMesh = null;
+        }
 
         public void LoadOriginalScan()
         {
@@ -116,6 +162,7 @@ namespace Scan2CAD.PCVR
                 mesh.vertices = points;
                 originalPoints = points;
                 erasedIndices.Clear();
+                selectedIndices.Clear();
                 var indices = new int[points.Length];
                 for (int i = 0; i < indices.Length; i++) indices[i] = i;
                 mesh.SetIndices(indices, MeshTopology.Points, 0);
@@ -175,15 +222,83 @@ namespace Scan2CAD.PCVR
                     }
                     else
                     {
-                        if (erasedIndices.Add(i)) count++;
+                        if (erasedIndices.Add(i))
+                        {
+                            selectedIndices.Remove(i);
+                            count++;
+                        }
                     }
                 }
             }
             if (count > 0)
             {
                 ApplyPointMask();
+                ApplySelection();
             }
             return count;
+        }
+
+        public int SelectPointsInSphere(Vector3 center, float radiusMeters)
+        {
+            if (mesh == null || originalPoints == null || scanNode == null) return 0;
+            Vector3 localCenter = scanNode.transform.InverseTransformPoint(center);
+            float radiusSquared = radiusMeters * radiusMeters;
+            int added = 0;
+            for (int i = 0; i < originalPoints.Length; i++)
+            {
+                if (!erasedIndices.Contains(i) &&
+                    (originalPoints[i] - localCenter).sqrMagnitude <= radiusSquared &&
+                    selectedIndices.Add(i)) added++;
+            }
+            if (added > 0) ApplySelection();
+            return added;
+        }
+
+        public HashSet<int> GetSelectedIndices() => new HashSet<int>(selectedIndices);
+
+        public void SetSelectedIndices(IEnumerable<int> indices)
+        {
+            selectedIndices.Clear();
+            if (indices != null)
+                foreach (int index in indices)
+                    if (index >= 0 && originalPoints != null && index < originalPoints.Length &&
+                        !erasedIndices.Contains(index))
+                        selectedIndices.Add(index);
+            ApplySelection();
+        }
+
+        private void ApplySelection()
+        {
+            if (originalPoints == null) return;
+            if (selectedIndices.Count == 0)
+            {
+                if (selectedNode != null) Destroy(selectedNode);
+                selectedNode = null;
+                return;
+            }
+            if (selectedNode == null)
+            {
+                selectedNode = new GameObject("Selected source preview points");
+                selectedNode.transform.SetParent(scanNode.transform, false);
+                selectedNode.AddComponent<MeshFilter>();
+                selectedNode.AddComponent<MeshRenderer>();
+            }
+            var selectionMesh = selectedNode.GetComponent<MeshFilter>().mesh;
+            selectionMesh.Clear();
+            selectionMesh.indexFormat = IndexFormat.UInt32;
+            var points = new Vector3[selectedIndices.Count];
+            var indices = new int[points.Length];
+            int cursor = 0;
+            foreach (int index in selectedIndices)
+            {
+                points[cursor] = originalPoints[index];
+                indices[cursor] = cursor++;
+            }
+            selectionMesh.vertices = points;
+            selectionMesh.SetIndices(indices, MeshTopology.Points, 0);
+            selectionMesh.RecalculateBounds();
+            selectedNode.GetComponent<MeshRenderer>().sharedMaterial =
+                selectedPointsMaterial != null ? selectedPointsMaterial : originalScanMaterial;
         }
 
         public void RestoreAllErasedPoints()
@@ -196,6 +311,28 @@ namespace Scan2CAD.PCVR
         public HashSet<int> GetErasedIndices()
         {
             return new HashSet<int>(erasedIndices);
+        }
+
+        public BrushStroke[] GetBrushStrokes(bool erased, float radiusMm)
+        {
+            var source = erased ? erasedIndices : selectedIndices;
+            if (originalPoints == null || source.Count == 0) return Array.Empty<BrushStroke>();
+            var ordered = new List<int>(source);
+            ordered.Sort();
+            // shortcut: 128 sampled spheres; use a curve brush contract if dense paths are needed.
+            int count = Math.Min(128, ordered.Count);
+            var strokes = new BrushStroke[count];
+            for (int i = 0; i < count; i++)
+            {
+                int index = ordered[(int)((long)i * ordered.Count / count)];
+                Vector3 p = originalPoints[index];
+                strokes[i] = new BrushStroke
+                {
+                    center = new[] { p.x * 1000f, p.y * 1000f, -p.z * 1000f },
+                    radius = radiusMm
+                };
+            }
+            return strokes;
         }
 
         public void SetErasedIndices(IEnumerable<int> indices)

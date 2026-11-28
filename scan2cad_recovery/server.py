@@ -24,7 +24,6 @@ def main(argv=None):
         action="store_true",
         help="Open studio in default web browser automatically",
     )
-    ap.add_argument("--desktop", action="store_true", help="Alias for --browser")
     ap.add_argument(
         "--token",
         type=str,
@@ -66,7 +65,7 @@ def main(argv=None):
             flush=True,
         )
         print(f"Open http://127.0.0.1:{port}/studio/", flush=True)
-        if args.browser or args.desktop:
+        if args.browser:
 
             def _open():
                 import time

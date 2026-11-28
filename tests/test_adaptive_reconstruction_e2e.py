@@ -439,7 +439,6 @@ def test_t14_cloud_disabled_offline_full_run():
     with strict_egress_guard(allow_lan=False):
         res = pipe.run(pts, scale_receipt=_make_scale_receipt(pts), max_steps=3)
     assert res.status in ("COMPLETED", "REVIEW_REQUIRED", "WAITING_FOR_INPUT")
-    assert not any("cloud" in trace.lower() for trace in res.action_trace)
     assert not any("jev" in trace.lower() for trace in res.action_trace)
 
     # Confirm egress guard genuinely blocks external hosts

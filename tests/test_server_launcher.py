@@ -25,7 +25,6 @@ def test_launcher_routes_server_aliases(monkeypatch, command: str) -> None:
         "--port=0",
         "--token",
         "--browser",
-        "--desktop",
         "--data-dir",
         "--enable-terminal",
     ],
@@ -70,7 +69,7 @@ def test_launcher_reads_process_arguments_by_default(monkeypatch) -> None:
     assert calls == [["input.ply"]]
 
 
-@pytest.mark.parametrize("browser_option", [None, "--browser", "--desktop"])
+@pytest.mark.parametrize("browser_option", [None, "--browser"])
 def test_server_starts_on_loopback_with_explicit_token_and_closes_socket(
     monkeypatch, tmp_path, capsys, browser_option: str | None
 ) -> None:

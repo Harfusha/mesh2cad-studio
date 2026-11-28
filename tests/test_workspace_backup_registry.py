@@ -8,7 +8,7 @@ import pytest
 from scan2cad_recovery.store import Store, ident, utc
 from scan2cad_recovery.workspace_backup import (
     BackupError, ENC_CHUNK_BYTES, MAGIC_ENC_V2, _decrypt_zip_v2_file,
-    _encrypt_zip, _encrypt_zip_file, create, restore, verify,
+    _encrypt_zip_file, create, restore, verify,
 )
 pytestmark = pytest.mark.unit
 
@@ -102,10 +102,11 @@ def test_backup_preserves_large_step_reference_photos_and_secondary_exports(tmp_
     assert restore(encrypted, encrypted_destination, passphrase="correct horse battery staple")["status"] == "RESTORED"
     assert Store(encrypted_destination).path(project_id, f"cad/{candidate_ids[0]}/model.step").read_bytes() == payload
 
-    # Keep reading the existing v1 AES-GCM format while new exports stream as v2.
+    # The removed v1 encrypted format must not be accepted as a current archive.
     legacy = tmp_path / "legacy.s2cenc"
-    legacy.write_bytes(_encrypt_zip(archive.read_bytes(), "correct horse battery staple"))
-    assert verify(legacy, passphrase="correct horse battery staple")["format"] == "S2C-WORKSPACE/1-ENC"
+    legacy.write_bytes(b"S2C-WORKSPACE/1-ENC\nretired format")
+    with pytest.raises(BackupError):
+        verify(legacy, passphrase="correct horse battery staple")
 
     truncated = tmp_path / "truncated.s2cenc"
     truncated.write_bytes(encrypted.read_bytes()[:-1])

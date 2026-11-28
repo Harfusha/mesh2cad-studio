@@ -34,6 +34,102 @@ def _matches_sha256(path: Path | None, expected: object) -> bool:
     return actual == expected.lower()
 
 
+def _release_artifact(bundle: Path, entry: object) -> Path | None:
+    if not isinstance(entry, dict):
+        return None
+    name, size, digest = entry.get("file"), entry.get("size_bytes"), entry.get("sha256")
+    if (
+        not isinstance(name, str)
+        or Path(name).name != name
+        or not name
+        or isinstance(size, bool)
+        or not isinstance(size, int)
+        or size <= 0
+        or not isinstance(digest, str)
+        or len(digest) != 64
+    ):
+        return None
+    path = _contained_file(bundle, name)
+    if path is None or path.stat().st_size != size or not _matches_sha256(path, digest):
+        return None
+    return path
+
+
+def _installer_from_manifest(root: Path) -> Path | None:
+    bundle = root / "src-tauri" / "target" / "release" / "bundle" / "nsis"
+    try:
+        manifest = json.loads(
+            (bundle / "installer-release-manifest.json").read_text(encoding="utf-8")
+        )
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
+        return None
+    return _release_artifact(bundle, manifest.get("installer"))
+
+
+def _is_pe_executable(path: Path) -> bool:
+    try:
+        with path.open("rb") as executable:
+            header = executable.read(64)
+            if len(header) < 64 or header[:2] != b"MZ":
+                return False
+            pe_offset = int.from_bytes(header[0x3C:0x40], "little")
+            executable.seek(pe_offset)
+            return executable.read(4) == b"PE\0\0"
+    except OSError:
+        return False
+
+
+def _verified_installer_manifest(root: Path, installer: Path | None) -> bool:
+    if installer is None:
+        return False
+    bundle = root / "src-tauri" / "target" / "release" / "bundle" / "nsis"
+    try:
+        manifest = json.loads(
+            (bundle / "installer-release-manifest.json").read_text(encoding="utf-8")
+        )
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
+        return False
+    current_installer = _release_artifact(bundle, manifest.get("installer"))
+    sbom = _release_artifact(bundle, manifest.get("sbom"))
+    sidecar = manifest.get("sidecar")
+    sidecar_path = (
+        root
+        / "src-tauri"
+        / "binaries"
+        / "scan2cad-server-x86_64-pc-windows-msvc.exe"
+    )
+    try:
+        sidecar_manifest = json.loads(
+            (root / "src-tauri" / "resources" / "sidecar-manifest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    except (OSError, json.JSONDecodeError):
+        return False
+    lock_hash = manifest.get("uv_lock_sha256")
+    lock = root / "uv.lock"
+    return bool(
+        current_installer is not None
+        and installer.resolve() == current_installer
+        and _is_pe_executable(current_installer)
+        and sbom is not None
+        and isinstance(sidecar, dict)
+        and sidecar_manifest == {"schema_version": 1, "sidecar": sidecar}
+        and sidecar_path.is_file()
+        and isinstance(sidecar.get("size_bytes"), int)
+        and not isinstance(sidecar.get("size_bytes"), bool)
+        and sidecar_path.stat().st_size == sidecar["size_bytes"]
+        and _matches_sha256(sidecar_path, sidecar.get("sha256"))
+        and isinstance(lock_hash, str)
+        and len(lock_hash) == 64
+        and _matches_sha256(lock, lock_hash)
+    )
+
+
 def _trusted_physical_manifest_signature(manifest_path: Path) -> bool:
     """Verify manifest with an operator-provisioned Ed25519 trust anchor."""
     public_key_hex = os.environ.get(
@@ -91,13 +187,13 @@ def _is_clean_install_verified(receipt: dict | None, is_clean_vm: bool) -> bool:
 def _verified_release_receipt(
     root: Path,
     receipt_path: str,
-    installer: Path,
+    installer: Path | None,
     *,
     require_signature: bool = False,
     trusted_key_hex: str | None = None,
 ) -> dict | None:
     receipt_file = _contained_file(root, receipt_path)
-    if receipt_file is None or not installer.is_file():
+    if receipt_file is None or installer is None or not installer.is_file():
         return None
     try:
         receipt = json.loads(receipt_file.read_text(encoding="utf-8"))
@@ -498,26 +594,7 @@ def evaluate(root: Path) -> dict:
     acc_report_file = root / "reports" / "acceptance_report.json"
     accepted_count = _verified_independent_acceptance_count(root, acc_report_file)
 
-    installer_fresh = (
-        root
-        / "src-tauri"
-        / "target"
-        / "release"
-        / "bundle"
-        / "nsis"
-        / "Scan2CAD Studio_1.0.0_x64-setup.exe"
-    )
-    installer_default = (
-        root
-        / "src-tauri"
-        / "target"
-        / "release"
-        / "bundle"
-        / "nsis"
-        / "Scan2CAD_Studio_Setup.exe"
-    )
-    installer = installer_fresh if installer_fresh.is_file() else installer_default
-    frozen_exe = root / "dist" / "windows" / "Scan2CAD_Studio" / "Scan2CAD_Studio.exe"
+    installer = _installer_from_manifest(root)
     clean_install_receipt = _verified_release_receipt(
         root, "evidence/windows_install_acceptance.json", installer
     )
@@ -554,10 +631,11 @@ def evaluate(root: Path) -> dict:
         is not None
     )
 
-    clean_install_verified = _is_clean_install_verified(
+    package_hash_verified = _verified_installer_manifest(root, installer)
+    clean_install_verified = package_hash_verified and _is_clean_install_verified(
         clean_install_receipt, is_clean_vm
     )
-    offline_verified = _is_offline_cad_verified(offline_receipt)
+    offline_verified = package_hash_verified and _is_offline_cad_verified(offline_receipt)
     has_mvp_code = (
         (root / "scan2cad_recovery" / "constraint_engine.py").is_file()
         and (root / "scan2cad_recovery" / "cad_compiler.py").is_file()
@@ -613,28 +691,23 @@ def evaluate(root: Path) -> dict:
             "offline workflow acceptance receipt missing or invalid"
         )
 
-    if installer.is_file():
+    if installer is not None and installer.is_file():
         if clean_install_verified and offline_verified:
             gate2_status = "CLEAN_INSTALL_VERIFIED"
             gate2_reason = f"Verified NSIS installer built and clean installation verified ({installer.name})"
         elif (
-            clean_install_receipt is not None
+            package_hash_verified
+            and clean_install_receipt is not None
             and receipt_kind == "SELF_REPORTED_HOST_SMOKE"
         ):
             gate2_status = "HOST_SMOKE_VERIFIED"
             gate2_reason = f"NSIS installer built and host smoke verified on dev machine ({installer.name}); clean VM validation required for release"
-        elif (
-            clean_install_receipt is not None
-            or (root / "dist" / "windows" / "installer-release-manifest.json").is_file()
-        ):
+        elif package_hash_verified:
             gate2_status = "PACKAGE_HASH_VERIFIED"
             gate2_reason = f"NSIS installer built and package hash verified ({installer.name}); clean install runtime validation pending"
         else:
             gate2_status = "PACKAGED_UNVERIFIED"
             gate2_reason = f"NSIS installer artifact present ({installer.name}), but unverified without clean installation and offline receipts"
-    elif frozen_exe.is_file():
-        gate2_status = "STANDALONE_FROZEN"
-        gate2_reason = "Frozen CadQuery/OCCT standalone runtime verified in dist/windows; NSIS packaging pending Cargo"
     elif (root / "src-tauri" / "Cargo.toml").is_file():
         gate2_status = "SOURCE_PRESENT"
         gate2_reason = (
@@ -642,7 +715,7 @@ def evaluate(root: Path) -> dict:
         )
     else:
         gate2_status = "BLOCKED"
-        gate2_reason = "No verified frozen CadQuery/OCCT runtime and Tauri start/stop on clean Windows"
+        gate2_reason = "Supported Tauri NSIS installer is missing from its release manifest"
 
     gates = {
         "GATE_2_WINDOWS_CAD_PACKAGING": {
@@ -669,10 +742,10 @@ def evaluate(root: Path) -> dict:
         },
         "GATE_6_RELEASE_V1": {
             "status": "RELEASE_READY"
-            if (installer.is_file() and not release_blockers)
+            if (installer is not None and installer.is_file() and not release_blockers)
             else "BLOCKED",
             "reason": "Packaging, clean installation, offline workflow, AI runtime and hash-linked independent physical evidence verified"
-            if (installer.is_file() and not release_blockers)
+            if (installer is not None and installer.is_file() and not release_blockers)
             else "; ".join(release_blockers or ["NSIS installer artifact missing"]),
         },
     }
@@ -699,8 +772,8 @@ def evaluate(root: Path) -> dict:
             "clean_install": "VERIFIED" if clean_install_verified else "UNVERIFIED",
             "offline": "VERIFIED" if offline_verified else "UNVERIFIED",
         },
-        "synthetic_scenarios_count": 15,
-        "synthetic_scenarios_status": "PASS",
+        "synthetic_scenarios_count": 0,
+        "synthetic_scenarios_status": "UNVERIFIED",
         "real_scan_acceptance_count": accepted_count,
         "required_real_scans": 15,
         "physical_evidence_status": "HASH_LINKED"

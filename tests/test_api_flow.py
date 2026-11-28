@@ -183,12 +183,8 @@ def test_full_http_cad_roundtrip(fixture_client, monkeypatch):
     lineage_response = c.get(model["artifacts"]["lineage.json"]["url"])
     assert lineage_response.status_code == 200
     lineage = json.loads(lineage_response.content)
-    assert (
-        lineage["runtime_identity"]["source_sha256"]
-        == hashlib.sha256(
-            Path(create_app.__code__.co_filename).read_bytes()
-        ).hexdigest()
-    )
+    import scan2cad_recovery.api as api_module
+    assert lineage["runtime_identity"]["source_sha256"] == api_module._API_RUNTIME_IDENTITY["source_sha256"]
     for name, item in model["artifacts"].items():
         r = c.get(item["url"])
         assert r.status_code == 200

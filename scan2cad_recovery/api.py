@@ -725,7 +725,10 @@ def create_app(
             elif not store.path(pid, kinds[k]["relative_path"]).is_file():
                 raise Corrupt("REFERENCED_FILE_MISSING")
         lineage = docs["lineage.json"]
-        ir_family = docs["model.cad.json"].get("family", "PLATE_FOUR_HOLES")
+        cad_ir = docs["model.cad.json"]
+        ir_family = cad_ir.get("family") if isinstance(cad_ir, dict) else None
+        if not isinstance(lineage, dict) or not isinstance(ir_family, str):
+            raise Corrupt("CAD_CANDIDATE_FAMILY_MISSING")
         reviewed_mesh = (
             ir_family
             in ("GENERAL_ARBITRARY_BREP", "GENERAL_ARBITRARY_TESSELLATED_SURFACE")
@@ -755,8 +758,7 @@ def create_app(
                 "CIRCULAR_FLANGE_BOLT_CIRCLE",
                 "SWEPT_PIPE_ELBOW",
             )
-            or lineage.get("family", ir_family if reviewed_mesh else "PLATE_FOUR_HOLES")
-            != ir_family
+            or lineage.get("family") != ir_family
         ):
             raise Corrupt("CAD_CANDIDATE_FAMILY_INTEGRITY")
         cpu_source_sha256 = None
@@ -926,7 +928,7 @@ def create_app(
                 "--output",
                 str(stage / "output"),
                 "--family",
-                report.get("family", "PLATE_FOUR_HOLES"),
+                report["family"],
             ]
             env = {
                 k: v
@@ -988,7 +990,7 @@ def create_app(
                 raise HTTPException(
                     502, detail={"code": "CAD_WORKER_INVALID_JSON"}
                 ) from exc
-            fam = report.get("family", "PLATE_FOUR_HOLES")
+            fam = report["family"]
             expected_params = (
                 BRACKET_PARAMETER_NAMES
                 if fam == "ANGLE_BRACKET_L"
@@ -1002,7 +1004,7 @@ def create_app(
                 validation.get("status") != "INSUFFICIENT_DATA"
                 or not validation.get("step_roundtrip")
                 or set(worker_ir.get("parameters", {})) != expected_params
-                or worker_ir.get("family", "PLATE_FOUR_HOLES") != fam
+                or worker_ir.get("family") != fam
                 or any(
                     abs(worker_ir["parameters"][name]["value"] - value) > 1e-7
                     for name, value in params.items()
@@ -1047,7 +1049,7 @@ def create_app(
                     )
                     if (
                         saved_proposal.get("family")
-                        != report.get("family", "PLATE_FOUR_HOLES")
+                        != report["family"]
                         or saved_proposal.get("source_asset_id")
                         != report["source_asset_id"]
                     ):
@@ -1187,6 +1189,7 @@ def create_app(
             "source_asset_id": body.asset_id,
             "source_sha256": doc["source_sha256"],
             "registration_sha256": proposed.get("registration_sha256"),
+            "family": "PLATE_FOUR_HOLES",
             "parent_candidate_id": None,
             "changed_parameters": {
                 k: v
@@ -2164,15 +2167,27 @@ def create_app(
         dependencies=[Depends(auth)],
     )
     def candidate_detail(pid: str, candidate_id: str):
+        from .candidate_change import CandidateChangeService
+
         with store.connect() as c:
             store.project(c, pid)
             kinds, docs = candidate_documents(
                 c, pid, candidate_id, verify_payloads=True
             )
+        raw_parameters = docs["model.cad.json"].get("parameters", {})
+        parameter_values = {}
+        if isinstance(raw_parameters, dict):
+            for key, value in raw_parameters.items():
+                try:
+                    parameter_values[key] = CandidateChangeService._decode_parameter(value)
+                except ValueError:
+                    # General reconstruction parameters may be descriptive geometry metadata.
+                    continue
         return {
             "candidate_id": candidate_id,
             "lineage": docs["lineage.json"],
             "cad_ir": docs["model.cad.json"],
+            "parameter_values": parameter_values,
             "validation": docs["validation.json"],
             "artifacts": {
                 k: {
@@ -2257,7 +2272,7 @@ def create_app(
             if previous.get("registration_sha256") != active:
                 raise Conflict("CAD_PROPOSAL_FRAME_STALE")
         prev_params = ir.get("parameters", {})
-        family = ir.get("family", "PLATE_FOUR_HOLES")
+        family = ir["family"]
         allowed = (
             BRACKET_PARAMETER_NAMES
             if family == "ANGLE_BRACKET_L"
@@ -2329,16 +2344,37 @@ def create_app(
             },
         )
 
-    @app.get("/api/v1/projects/{pid}/cad/dxf", dependencies=[Depends(auth)])
-    def export_candidate_dxf(pid: str):
+    @app.get("/api/v1/projects/{pid}/cad/candidates/{cid}/artifacts/{kind}", dependencies=[Depends(auth)])
+    def candidate_artifact(pid: str, cid: str, kind: str):
         with store.connect() as c:
             store.project(c, pid)
             row = c.execute(
-                "SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1",
-                (pid,),
+                "SELECT * FROM artifacts WHERE project_id=? AND candidate_id=? AND kind=?",
+                (pid, cid, kind),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(404, detail={"code": "CANDIDATE_ARTIFACT_NOT_FOUND"})
+            content = store.read_checked(pid, row["relative_path"], row["sha256"])
+        return Response(
+            content=content,
+            media_type="application/octet-stream",
+            headers={
+                "X-Content-SHA256": row["sha256"],
+                "Content-Disposition": f'attachment; filename="{kind}"',
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.get("/api/v1/projects/{pid}/cad/candidates/{cid}/dxf", dependencies=[Depends(auth)])
+    def export_candidate_dxf(pid: str, cid: str):
+        with store.connect() as c:
+            store.project(c, pid)
+            row = c.execute(
+                "SELECT * FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.cad.json'",
+                (pid, cid),
             ).fetchone()
             if not row:
-                raise HTTPException(404, detail={"code": "NO_CAD_MODEL_FOUND"})
+                raise HTTPException(404, detail={"code": "CAD_CANDIDATE_NOT_FOUND"})
             cad_raw = store.read_checked(pid, row["relative_path"], row["sha256"])
             try:
                 cad_data = json.loads(cad_raw.decode("utf-8"))
@@ -2347,13 +2383,22 @@ def create_app(
                     502, detail={"code": "CAD_IR_PARSE_ERROR", "message": str(err)}
                 )
 
-        from .dxf_exporter import export_cad_to_dxf
+        from .dxf_exporter import export_cad_to_dxf, validate_cad_drawing_parameters
+
+        family = cad_data.get("family")
+        parameters = cad_data.get("parameters")
+        if not isinstance(family, str) or not isinstance(parameters, dict) or not parameters:
+            raise HTTPException(422, detail={"code": "CAD_PARAMETERS_UNAVAILABLE"})
+        try:
+            validate_cad_drawing_parameters(family, parameters)
+        except ValueError as err:
+            raise HTTPException(422, detail={"code": str(err)}) from err
 
         with tempfile.TemporaryDirectory(prefix="s2c-dxf-") as tmp:
             tmp_dxf = Path(tmp) / "drawing.dxf"
             export_cad_to_dxf(
-                cad_data.get("family", "PLATE_FOUR_HOLES"),
-                cad_data.get("parameters", {}),
+                family,
+                parameters,
                 tmp_dxf,
             )
             dxf_bytes = tmp_dxf.read_bytes()
@@ -2363,20 +2408,21 @@ def create_app(
             media_type="application/dxf",
             headers={
                 "Content-Disposition": 'attachment; filename="model.dxf"',
+                "X-Content-SHA256": hashlib.sha256(dxf_bytes).hexdigest(),
                 "Cache-Control": "no-store",
             },
         )
 
-    @app.get("/api/v1/projects/{pid}/cad/drawing", dependencies=[Depends(auth)])
-    def get_candidate_technical_drawing(pid: str):
+    @app.get("/api/v1/projects/{pid}/cad/candidates/{cid}/drawing", dependencies=[Depends(auth)])
+    def get_candidate_technical_drawing(pid: str, cid: str):
         with store.connect() as c:
             store.project(c, pid)
             row = c.execute(
-                "SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1",
-                (pid,),
+                "SELECT * FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.cad.json'",
+                (pid, cid),
             ).fetchone()
             if not row:
-                raise HTTPException(404, detail={"code": "NO_CAD_MODEL_FOUND"})
+                raise HTTPException(404, detail={"code": "CAD_CANDIDATE_NOT_FOUND"})
             cad_raw = store.read_checked(pid, row["relative_path"], row["sha256"])
             try:
                 cad_data = json.loads(cad_raw.decode("utf-8"))
@@ -2385,11 +2431,22 @@ def create_app(
                     502, detail={"code": "CAD_IR_PARSE_ERROR", "message": str(err)}
                 )
 
+        family = cad_data.get("family")
+        parameters = cad_data.get("parameters")
+        if not isinstance(family, str) or not isinstance(parameters, dict) or not parameters:
+            raise HTTPException(422, detail={"code": "CAD_PARAMETERS_UNAVAILABLE"})
+        if family not in {"PLATE_FOUR_HOLES", "COAXIAL_THROUGH_BORE_SLEEVE"}:
+            raise HTTPException(422, detail={"code": "DRAWING_FAMILY_UNSUPPORTED"})
+        from .dxf_exporter import validate_cad_drawing_parameters
+        try:
+            validate_cad_drawing_parameters(family, parameters)
+        except ValueError as err:
+            raise HTTPException(422, detail={"code": str(err)}) from err
         from .drawing_generator import TechnicalDrawingGenerator
 
         gen = TechnicalDrawingGenerator(
             cad_data,
-            family=cad_data.get("family", "GENERAL_ARBITRARY"),
+            family=family,
             part_name=f"Project {pid}",
         )
         dwg = gen.generate_json_drawing()
@@ -2404,16 +2461,16 @@ def create_app(
             "dxf": dxf_content,
         }
 
-    @app.get("/api/v1/projects/{pid}/cad/drawing.svg", dependencies=[Depends(auth)])
-    def export_candidate_drawing_svg(pid: str):
+    @app.get("/api/v1/projects/{pid}/cad/candidates/{cid}/drawing.svg", dependencies=[Depends(auth)])
+    def export_candidate_drawing_svg(pid: str, cid: str):
         with store.connect() as c:
             store.project(c, pid)
             row = c.execute(
-                "SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1",
-                (pid,),
+                "SELECT * FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.cad.json'",
+                (pid, cid),
             ).fetchone()
             if not row:
-                raise HTTPException(404, detail={"code": "NO_CAD_MODEL_FOUND"})
+                raise HTTPException(404, detail={"code": "CAD_CANDIDATE_NOT_FOUND"})
             cad_raw = store.read_checked(pid, row["relative_path"], row["sha256"])
             try:
                 cad_data = json.loads(cad_raw.decode("utf-8"))
@@ -2422,11 +2479,22 @@ def create_app(
                     502, detail={"code": "CAD_IR_PARSE_ERROR", "message": str(err)}
                 )
 
+        family = cad_data.get("family")
+        parameters = cad_data.get("parameters")
+        if not isinstance(family, str) or not isinstance(parameters, dict) or not parameters:
+            raise HTTPException(422, detail={"code": "CAD_PARAMETERS_UNAVAILABLE"})
+        if family not in {"PLATE_FOUR_HOLES", "COAXIAL_THROUGH_BORE_SLEEVE"}:
+            raise HTTPException(422, detail={"code": "DRAWING_FAMILY_UNSUPPORTED"})
+        from .dxf_exporter import validate_cad_drawing_parameters
+        try:
+            validate_cad_drawing_parameters(family, parameters)
+        except ValueError as err:
+            raise HTTPException(422, detail={"code": str(err)}) from err
         from .drawing_generator import TechnicalDrawingGenerator
 
         gen = TechnicalDrawingGenerator(
             cad_data,
-            family=cad_data.get("family", "GENERAL_ARBITRARY"),
+            family=family,
             part_name=f"Project {pid}",
         )
         svg_content = gen.render_svg()
@@ -2461,7 +2529,7 @@ def create_app(
         from .cad_bridge import FreeCadScriptBridge
 
         bridge = FreeCadScriptBridge(
-            cad_data, family=cad_data.get("family", "GENERAL_ARBITRARY")
+            cad_data, family=cad_data["family"]
         )
         script_code = bridge.generate_freecad_script(document_name=f"Project_{pid}")
 
@@ -2720,7 +2788,7 @@ def create_app(
                     with tempfile.TemporaryDirectory(prefix="s2c-dxf-zip-") as tmp:
                         tmp_dxf = Path(tmp) / "model.dxf"
                         export_cad_to_dxf(
-                            docs["model.cad.json"].get("family", "PLATE_FOUR_HOLES"),
+                            docs["model.cad.json"]["family"],
                             docs["model.cad.json"].get("parameters", {}),
                             tmp_dxf,
                         )
@@ -2768,7 +2836,7 @@ def create_app(
         )
         html_doc = generate_html_certificate(
             part_id=pid,
-            family=cad_data.get("family", "PLATE_FOUR_HOLES"),
+            family=cad_data["family"],
             evaluation=eval_res,
         )
         return Response(
@@ -2875,7 +2943,7 @@ def create_app(
                 raise HTTPException(404, detail={"code": "PROPOSAL_OR_CAD_MISSING"})
 
             params = {}
-            family = "PLATE_FOUR_HOLES"
+            family = None
             if prop_row:
                 p_data = json.loads(
                     store.read_checked(
@@ -2883,13 +2951,13 @@ def create_app(
                     )
                 )
                 params = p_data.get("parameters", {})
-                family = p_data.get("family", family)
+                family = p_data.get("family")
             elif cad_row:
                 c_data = json.loads(
                     store.read_checked(pid, cad_row["relative_path"], cad_row["sha256"])
                 )
                 params = c_data.get("parameters", {})
-                family = c_data.get("family", family)
+                family = c_data.get("family")
 
         raw_pts = load_scan(
             store.path(pid, asset_row["relative_path"]), asset_row["kind"]
@@ -2897,16 +2965,8 @@ def create_app(
         scale = float(asset_row["scale"] or 1.0)
         pts = raw_pts * scale
 
-        if not params:
-            from .rust_geometry import compute_bounding_box_fast
-
-            bbox = compute_bounding_box_fast(pts)
-            ext = bbox.get("extents", [100.0, 80.0, 15.0])
-            params = {
-                "width": float(ext[0]),
-                "height": float(ext[1]),
-                "thickness": float(ext[2]),
-            }
+        if not params or not isinstance(family, str):
+            raise HTTPException(422, detail={"code": "CAD_PARAMETERS_REQUIRED"})
 
         from .autotune import autotune_parameters
 
@@ -3184,7 +3244,7 @@ def create_app(
             kinds, docs = candidate_documents(c, pid, cid)
             cad_ir = docs.get("model.cad.json", {})
 
-        family = cad_ir.get("family", "PLATE_FOUR_HOLES")
+        family = cad_ir["family"]
         params = cad_ir.get("parameters", {})
         metrology = cad_ir.get("metrology", {})
         primitives = cad_ir.get("primitives_detected", [])
@@ -3244,6 +3304,59 @@ def create_app(
         )
 
     @app.post(
+        "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/parameter-changes/propose",
+        dependencies=[Depends(auth)],
+    )
+    def propose_candidate_parameter_change(pid: str, candidate_id: str, body: dict):
+        import math
+        import re
+
+        from .candidate_change import CandidateChangeService
+
+        if set(body) != {"expected_revision", "feature_id", "parameter", "value"}:
+            raise HTTPException(422, detail={"code": "PARAMETER_CHANGE_INVALID"})
+        revision, feature_id, parameter, value = (
+            body.get("expected_revision"), body.get("feature_id"),
+            body.get("parameter"), body.get("value"),
+        )
+        try:
+            numeric_value = float(value)
+        except (TypeError, ValueError, OverflowError):
+            numeric_value = float("nan")
+        if (
+            not isinstance(revision, int) or isinstance(revision, bool) or revision < 0
+            or not isinstance(feature_id, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", feature_id)
+            or not isinstance(parameter, str)
+            or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", parameter)
+            or isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(numeric_value) or numeric_value <= 0 or numeric_value > 5000
+        ):
+            raise HTTPException(422, detail={"code": "PARAMETER_CHANGE_INVALID"})
+        with store.connect() as c:
+            store.check(c, pid, revision)
+            _, docs = candidate_documents(c, pid, candidate_id)
+            raw_parameters = docs.get("model.cad.json", {}).get("parameters")
+            current = raw_parameters.get(parameter) if isinstance(raw_parameters, dict) else None
+            if current is None:
+                raise HTTPException(422, detail={"code": "PARAMETER_UNKNOWN"})
+            features = docs.get("model.cad.json", {}).get("features")
+            if not isinstance(features, list):
+                raise HTTPException(422, detail={"code": "FEATURE_PARAMETER_MISMATCH"})
+            feature = next((item for item in features
+                            if isinstance(item, dict) and item.get("id") == feature_id), None)
+            feature_parameters = (feature.get("parameters") or {}) if feature else {}
+            linked_parameter = None
+            if feature and isinstance(feature_parameters, dict):
+                linked_parameter = feature.get("diameter", feature_parameters.get("diameter"))
+            if feature is None or feature.get("operation") != "HOLE_PATTERN" or linked_parameter != parameter:
+                raise HTTPException(422, detail={"code": "FEATURE_PARAMETER_MISMATCH"})
+        return CandidateChangeService(store).propose_change(
+            pid, candidate_id, revision,
+            f"VR feature edit: {feature_id} / {parameter}",
+            {parameter: numeric_value},
+        )
+
+    @app.post(
         "/api/v1/projects/{pid}/candidate-changes/{proposal_id}/confirm",
         dependencies=[Depends(auth)],
     )
@@ -3254,14 +3367,13 @@ def create_app(
             raise Conflict("CAD_CONFIRMATION_REQUIRED")
         candidate_id = body.get("candidate_id")
         expected_revision = body.get("expected_revision")
-        proposal_sha = body.get("proposal_sha256") or body.get("proposal_sha")
-        legacy_proposal_sha = body.get("proposal_sha")
+        proposal_sha = body.get("proposal_sha256")
         if (
-            not isinstance(candidate_id, str)
+            set(body) != {"candidate_id", "expected_revision", "proposal_sha256", "confirmed"}
+            or not isinstance(candidate_id, str)
             or not isinstance(expected_revision, int)
             or isinstance(expected_revision, bool)
             or not isinstance(proposal_sha, str)
-            or (legacy_proposal_sha is not None and legacy_proposal_sha != proposal_sha)
         ):
             raise HTTPException(
                 422, detail={"code": "CANDIDATE_CHANGE_CONFIRMATION_INVALID"}
@@ -3285,13 +3397,12 @@ def create_app(
         from .candidate_change import CandidateChangeService
 
         expected_revision = body.get("expected_revision")
-        proposal_sha = body.get("proposal_sha256") or body.get("proposal_sha")
-        legacy_proposal_sha = body.get("proposal_sha")
+        proposal_sha = body.get("proposal_sha256")
         if (
-            not isinstance(expected_revision, int)
+            set(body) != {"expected_revision", "proposal_sha256"}
+            or not isinstance(expected_revision, int)
             or isinstance(expected_revision, bool)
             or not isinstance(proposal_sha, str)
-            or (legacy_proposal_sha is not None and legacy_proposal_sha != proposal_sha)
         ):
             raise HTTPException(
                 422, detail={"code": "CANDIDATE_CHANGE_REJECTION_INVALID"}
@@ -4699,7 +4810,7 @@ def create_app(
     def propose_manual_region(pid: str, body: dict):
         from .mcp_server import _manual_fixture_region_propose_impl
 
-        return _manual_fixture_region_propose_impl(
+        result = _manual_fixture_region_propose_impl(
             store,
             pid,
             body.get("asset_id", ""),
@@ -4707,6 +4818,12 @@ def create_app(
             body.get("remove_strokes"),
             body.get("keep_strokes", []),
         )
+        review = result.get("mesh_review") if isinstance(result, dict) else None
+        after = review.get("after_preview") if isinstance(review, dict) else None
+        points = after.get("display_points") if isinstance(after, dict) else None
+        if isinstance(points, list):
+            result["after_preview_xyz_mm"] = [coordinate for point in points for coordinate in point]
+        return result
 
     @app.post(
         "/api/v1/projects/{pid}/scan-cleaning/crop/propose",
@@ -4817,6 +4934,40 @@ def create_app(
             body.get("mesh_mask_sha256"),
             body.get("proposal_sha256"),
         )
+
+    @app.post(
+        "/api/v1/projects/{pid}/scan-cleaning/{workflow_id}/reject",
+        dependencies=[Depends(auth)],
+    )
+    def scan_cleaning_reject_api(pid: str, workflow_id: str, body: dict):
+        from .cleaning_proposal import cleaning_proposal_sha256
+
+        if set(body) != {"expected_revision", "proposal_sha256"}:
+            raise HTTPException(422, detail={"code": "CLEANING_REJECTION_INVALID"})
+        revision, proposal_sha = body.get("expected_revision"), body.get("proposal_sha256")
+        if (not isinstance(revision, int) or isinstance(revision, bool) or
+                not isinstance(proposal_sha, str)):
+            raise HTTPException(422, detail={"code": "CLEANING_REJECTION_INVALID"})
+        with store.transaction() as c:
+            store.check(c, pid, revision)
+            row = c.execute(
+                "SELECT type,status,payload FROM workflows WHERE id=? AND project_id=?",
+                (workflow_id, pid),
+            ).fetchone()
+            if row is None or row["type"] != "MANUAL_FIXTURE_REGION":
+                raise HTTPException(404, detail={"code": "CLEANING_WORKFLOW_NOT_FOUND"})
+            payload = json.loads(row["payload"])
+            if cleaning_proposal_sha256(payload) != proposal_sha:
+                raise Conflict("SCAN_CLEANING_PROPOSAL_STALE")
+            if row["status"] not in {"REVIEW_REQUIRED", "NEEDS_CLARIFICATION"}:
+                raise Conflict("SCAN_CLEANING_WORKFLOW_NOT_REJECTABLE")
+            c.execute(
+                "UPDATE workflows SET status='DISMISSED',updated_at=? WHERE id=? AND project_id=?",
+                (utc(), workflow_id, pid),
+            )
+            revision = store.bump(c, pid, revision)
+            store.event(c, pid, "SCAN_CLEANING_REJECTED", {"workflow_id": workflow_id})
+        return {"status": "DISMISSED", "workflow_id": workflow_id, "revision": revision}
 
     @app.get("/api/v1/projects/{pid}/studio/stage", dependencies=[Depends(auth)])
     def get_studio_stage(pid: str):

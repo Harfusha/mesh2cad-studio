@@ -42,7 +42,7 @@ r_resolutions = {
     "R-018": "RESOLVED_W2: 33D FPFH + Point-to-Plane GICP alignment with 45-deg rotation recovery in cleaning_backends.py.",
     "R-019": "RESOLVED_W0: Evidence-weighted fusion in EvidenceMap.",
     "R-020": "RESOLVED_W2: ParetoCleaningBackend multi-filter evaluation.",
-    "R-021": "RESOLVED_W0: Learned denoiser bidirectional KDTree nearest-neighbor query in learned_denoiser.py.",
+    "R-021": "RESOLVED_W0: Statistical denoiser bidirectional KDTree nearest-neighbor query in statistical_denoiser.py.",
     "R-022": "RESOLVED_W0: Watertight QEF Dual Contouring and Envelope-constrained Poisson in surface_backends.py.",
     "R-023": "RESOLVED_W2: Universal CSG / Revolve CAD search and multi-hole plate hypothesis in cad_backends.py.",
     "R-024": "RESOLVED_W2: CadQuery B-Rep synthesis with whitelist CAD IR.",

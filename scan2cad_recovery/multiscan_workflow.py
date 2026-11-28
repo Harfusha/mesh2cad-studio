@@ -664,18 +664,24 @@ def _assets(store, project_id: str, asset_ids: list[str]):
                 try:
                     evidence = json.loads(cal["evidence_json"] or "{}")
                 except (TypeError, ValueError):
-                    evidence = {"status": "LEGACY_METADATA_UNAVAILABLE"}
+                    raise Corrupt("CALIBRATION_EVIDENCE_INVALID")
+                if (
+                    not isinstance(evidence, dict)
+                    or not isinstance(evidence.get("method"), str)
+                    or not evidence["method"]
+                    or not isinstance(evidence.get("source_coordinate_unit"), str)
+                    or not isinstance(evidence.get("status"), str)
+                ):
+                    raise Corrupt("CALIBRATION_EVIDENCE_INVALID")
             uncertainty = evidence.get("calibration_uncertainty_mm")
             normalized = normalize_scan_points(
                 points,
                 scale_mm_per_source_unit=scale,
-                source_coordinate_unit=evidence.get(
-                    "source_coordinate_unit", evidence.get("unit")
-                ),
+                source_coordinate_unit=evidence.get("source_coordinate_unit"),
                 calibration_provenance={
                     "reference_id": cal["reference_id"],
-                    "method": evidence.get("method", "STORED_CALIBRATION"),
-                    "evidence_status": evidence.get("status", "LEGACY"),
+                    "method": evidence["method"],
+                    "evidence_status": evidence["status"],
                 }
                 if cal
                 else None,
@@ -1699,14 +1705,24 @@ def confirm_multiscan(
             )
             scale = 1.0 if all(row["scale"] is not None for row in rows) else None
             if scale is not None:
+                evidence = {
+                    "status": "DERIVED_FROM_CONFIRMED_MULTISCAN",
+                    "method": "MULTISCAN_SHARED_CONFIRMED_SCALE_V1",
+                    "scale_mm_per_source_unit": scale,
+                    "calibration_reference": "MULTISCAN_SHARED_CONFIRMED_SCALE",
+                    "source_coordinate_unit": "mm",
+                    "calibration_uncertainty_mm": None,
+                    "uncertainty": {"status": "UNKNOWN"},
+                }
                 c.execute(
-                    "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
+                    "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)",
                     (
                         asset_id,
                         project_id,
                         scale,
                         "MULTISCAN_SHARED_CONFIRMED_SCALE",
                         utc(),
+                        json.dumps(evidence, sort_keys=True, allow_nan=False),
                     ),
                 )
             payload.update(

@@ -6,11 +6,19 @@ using UnityEngine.Rendering;
 
 namespace Scan2CAD.PCVR
 {
+    public sealed class QuestDirectFeatureTarget : MonoBehaviour
+    {
+        public string CandidateId { get; set; }
+        public string FeatureId { get; set; }
+        public string ParameterKey { get; set; }
+    }
+
     public sealed class QuestVrModelViewport : MonoBehaviour
     {
         [SerializeField] private Transform head;
         [SerializeField] private Transform trackingSpace;
         [SerializeField] private QuestVrHudPointer hudPointer;
+        [SerializeField] private QuestDirectModeler directModeler;
         [SerializeField] private Material sourceSurface;
         [SerializeField] private Material cadSurface;
         [SerializeField] private Material sourcePoints;
@@ -22,10 +30,18 @@ namespace Scan2CAD.PCVR
         private GameObject geometryRoot;
         private Mesh mesh;
         private Mesh pointsMesh;
+        private readonly System.Collections.Generic.List<Mesh> featureMeshes =
+            new System.Collections.Generic.List<Mesh>();
+        private string currentModelId;
         private float defaultScale = 1;
         private Vector3 initialPosition;
         private Quaternion initialRotation;
         private float modelBaseDiameter;
+        [Serializable] public sealed class FeatureFaceBinding
+        {
+            public int triangle_index;
+            public string feature_id, parameter_key, surface_type;
+        }
         private int activeHands;
         private Vector3 startPosition;
         private Quaternion startRotation;
@@ -57,9 +73,12 @@ namespace Scan2CAD.PCVR
             if (geometryRoot != null) Destroy(geometryRoot);
             if (mesh != null) Destroy(mesh);
             if (pointsMesh != null) Destroy(pointsMesh);
+            foreach (var featureMesh in featureMeshes) if (featureMesh != null) Destroy(featureMesh);
+            featureMeshes.Clear();
             geometryRoot = null;
             mesh = null;
             pointsMesh = null;
+            currentModelId = null;
             ModelLabel = "No model loaded";
             Units = "unknown";
             IsCad = false;
@@ -76,8 +95,9 @@ namespace Scan2CAD.PCVR
         }
 
         public bool Display(
-            string label, string unit, string modelType,
-            float[] flatVertices, int[] indices, float[] flatPoints)
+            string label, string modelId, string unit, string modelType,
+            float[] flatVertices, int[] indices, float[] flatPoints,
+            FeatureFaceBinding[] faceBindings = null)
         {
             // High-fidelity PCVR geometry budget (rendered on host GPU, e.g. RTX 5070 Ti / 16GB VRAM):
             // Allows up to 1,000,000 vertices (3M floats), 1,000,000 triangle indices, and 500,000 point floats (1.5M floats).
@@ -94,17 +114,27 @@ namespace Scan2CAD.PCVR
             if (unit != "mm" && unit != "source_units") return false;
             if (modelType != "SOURCE_SCAN" && modelType != "CAD_CANDIDATE" &&
                 modelType != "QUEST_OBSERVATION") return false;
+            if (faceBindings == null) faceBindings = Array.Empty<FeatureFaceBinding>();
+            foreach (var binding in faceBindings)
+                if (binding == null || binding.triangle_index < 0 ||
+                    binding.triangle_index >= indices.Length / 3 ||
+                    string.IsNullOrEmpty(binding.feature_id) ||
+                    string.IsNullOrEmpty(binding.parameter_key) ||
+                    string.IsNullOrEmpty(binding.surface_type)) return false;
 
             float factor = unit == "mm" ? 0.001f : 1.0f;
             if (geometryRoot != null) Destroy(geometryRoot);
             if (mesh != null) Destroy(mesh);
             if (pointsMesh != null) Destroy(pointsMesh);
+            foreach (var featureMesh in featureMeshes) if (featureMesh != null) Destroy(featureMesh);
             mesh = null;
             pointsMesh = null;
+            featureMeshes.Clear();
             geometryRoot = new GameObject("Scan2CAD inspected surface");
             geometryRoot.transform.SetParent(pivot, false);
             Units = unit;
             IsCad = modelType == "CAD_CANDIDATE";
+            currentModelId = modelId;
             ModelLabel = label;
             EvidenceStatus = modelType == "QUEST_OBSERVATION"
                 ? "UNVERIFIED camera points — not measured CAD"
@@ -134,6 +164,7 @@ namespace Scan2CAD.PCVR
                     mesh.RecalculateNormals();
                     mesh.RecalculateBounds();
                     AddMesh("Scan2CAD real triangles", mesh, IsCad ? cadSurface : sourceSurface);
+                    if (IsCad) AddDirectFeatureTargets(vertices, winding, faceBindings, modelType, label);
                 }
             }
             if (flatPoints.Length > 0)
@@ -206,6 +237,51 @@ namespace Scan2CAD.PCVR
             node.transform.SetParent(geometryRoot.transform, false);
             node.GetComponent<MeshFilter>().sharedMesh = meshValue;
             if (material != null) node.GetComponent<MeshRenderer>().sharedMaterial = material;
+        }
+
+        private void AddDirectFeatureTargets(Vector3[] vertices, int[] triangles,
+            FeatureFaceBinding[] bindings, string modelType, string label)
+        {
+            if (modelType != "CAD_CANDIDATE" || bindings.Length == 0) return;
+            var targets = new System.Collections.Generic.Dictionary<string,
+                System.Collections.Generic.List<int>>();
+            var seenFaces = new System.Collections.Generic.HashSet<int>();
+            foreach (var binding in bindings)
+            {
+                if (!seenFaces.Add(binding.triangle_index))
+                    throw new ArgumentException("Duplicate CAD face binding");
+                if (binding.parameter_key != "hole_diameter") continue;
+                if (!targets.TryGetValue(binding.feature_id, out var indices))
+                {
+                    indices = new System.Collections.Generic.List<int>();
+                    targets.Add(binding.feature_id, indices);
+                }
+                int start = binding.triangle_index * 3;
+                indices.Add(triangles[start]);
+                indices.Add(triangles[start + 1]);
+                indices.Add(triangles[start + 2]);
+            }
+            foreach (var target in targets)
+            {
+                var featureNode = new GameObject("Feature " + target.Key + " | hole_diameter",
+                    typeof(MeshFilter), typeof(MeshCollider), typeof(QuestDirectFeatureTarget));
+                featureNode.transform.SetParent(geometryRoot.transform, false);
+                var targetMesh = new Mesh
+                {
+                    name = label + " feature " + target.Key,
+                    indexFormat = IndexFormat.UInt32
+                };
+                targetMesh.vertices = vertices;
+                targetMesh.triangles = target.Value.ToArray();
+                targetMesh.RecalculateBounds();
+                featureMeshes.Add(targetMesh);
+                featureNode.GetComponent<MeshFilter>().sharedMesh = targetMesh;
+                featureNode.GetComponent<MeshCollider>().sharedMesh = targetMesh;
+                var identity = featureNode.GetComponent<QuestDirectFeatureTarget>();
+                identity.CandidateId = currentModelId;
+                identity.FeatureId = target.Key;
+                identity.ParameterKey = "hole_diameter";
+            }
         }
 
         public void ResetView()
@@ -283,9 +359,10 @@ namespace Scan2CAD.PCVR
             pivot.position += motion * (.36f * Time.unscaledDeltaTime);
             pivot.Rotate(Vector3.up, rightStick.x * 110f * Time.unscaledDeltaTime, Space.World);
             pivot.Rotate(head.right, -rightStick.y * 75f * Time.unscaledDeltaTime, Space.World);
-            float plus = hudPointer != null && hudPointer.IsPointingAtUI
+            bool directEdit = directModeler != null && directModeler.IsEditArmedOrActive;
+            float plus = directEdit || (hudPointer != null && hudPointer.IsPointingAtUI)
                 ? 0f : OVRInput.Get(OVRInput.Axis1D.SecondaryIndexTrigger);
-            float minus = OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger);
+            float minus = directEdit ? 0f : OVRInput.Get(OVRInput.Axis1D.PrimaryIndexTrigger);
             if (Mathf.Abs(plus - minus) > .07f)
                 Zoom(Mathf.Exp((plus - minus) * 1.2f * Time.unscaledDeltaTime));
         }
@@ -307,6 +384,8 @@ namespace Scan2CAD.PCVR
         {
             if (mesh != null) Destroy(mesh);
             if (pointsMesh != null) Destroy(pointsMesh);
+            foreach (var featureMesh in featureMeshes) if (featureMesh != null) Destroy(featureMesh);
+            featureMeshes.Clear();
         }
     }
 }

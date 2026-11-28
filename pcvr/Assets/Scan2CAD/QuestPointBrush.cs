@@ -38,6 +38,7 @@ namespace Scan2CAD
         private float nextHapticTime = 0.0f;
         private bool wasBrushing = false;
         private HashSet<int> strokeStartIndices = null;
+        private HashSet<int> strokeStartSelection = null;
 
         public BrushMode CurrentMode => currentMode;
         public float BrushRadiusMm
@@ -51,6 +52,7 @@ namespace Scan2CAD
         }
         public int ErasedPointsCount => erasedPointsCount;
         public bool IsBrushing => isBrushing;
+        public string LastStatus { get; private set; } = "Brush changes are local to the source preview.";
 
         private void Start()
         {
@@ -81,7 +83,10 @@ namespace Scan2CAD
             {
                 if (!wasBrushing && scanOverlay != null)
                 {
-                    strokeStartIndices = scanOverlay.GetErasedIndices();
+                    if (currentMode == BrushMode.Select)
+                        strokeStartSelection = scanOverlay.GetSelectedIndices();
+                    else
+                        strokeStartIndices = scanOverlay.GetErasedIndices();
                 }
                 isBrushing = true;
                 ExecuteBrushAction();
@@ -106,6 +111,19 @@ namespace Scan2CAD
                     }
                     strokeStartIndices = null;
                 }
+                if (wasBrushing && strokeStartSelection != null && scanOverlay != null)
+                {
+                    var finalSelection = scanOverlay.GetSelectedIndices();
+                    if (!strokeStartSelection.SetEquals(finalSelection) && undoManager != null)
+                    {
+                        var startCopy = new HashSet<int>(strokeStartSelection);
+                        var finalCopy = new HashSet<int>(finalSelection);
+                        undoManager.RecordAction("Brush Select",
+                            () => scanOverlay.SetSelectedIndices(startCopy),
+                            () => scanOverlay.SetSelectedIndices(finalCopy));
+                    }
+                    strokeStartSelection = null;
+                }
                 isBrushing = false;
             }
             wasBrushing = isBrushing;
@@ -121,10 +139,17 @@ namespace Scan2CAD
             // In an active point cloud mesh or particle system, find and mark points
             if (scanOverlay != null)
             {
-                int modified = scanOverlay.ErasePointsInSphere(center, radiusMeters, currentMode == BrushMode.Restore);
+                int modified = currentMode == BrushMode.Select
+                    ? scanOverlay.SelectPointsInSphere(center, radiusMeters)
+                    : scanOverlay.ErasePointsInSphere(center, radiusMeters, currentMode == BrushMode.Restore);
                 if (modified > 0)
                 {
-                    erasedPointsCount += modified;
+                    if (currentMode == BrushMode.Erase) erasedPointsCount += modified;
+                    LastStatus = currentMode == BrushMode.Select
+                        ? modified + " preview points selected."
+                        : currentMode == BrushMode.Restore
+                            ? modified + " preview points restored."
+                            : modified + " preview points hidden; source data is unchanged.";
                     if (hapticsEnabled && Time.time >= nextHapticTime)
                     {
                         OVRInput.SetControllerVibration(hapticIntensity, 0.05f, OVRInput.Controller.RTouch);

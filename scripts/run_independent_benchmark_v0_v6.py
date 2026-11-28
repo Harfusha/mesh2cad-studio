@@ -36,7 +36,7 @@ from scan2cad_recovery.adaptive.contracts import (
 from scan2cad_recovery.adaptive.backends.cad_backends import MultiHypothesisCadBackend
 from scan2cad_recovery.adaptive.backends.surface_backends import PoissonSurfaceBackend
 # Evidence validation
-from scan2cad_recovery.learned_denoiser import LearnedDenoiser
+from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
 
 
 def compute_chamfer_and_hausdorff(pts_a: np.ndarray, pts_b: np.ndarray) -> tuple[float, float]:
@@ -394,7 +394,7 @@ def run_benchmark() -> dict[str, Any]:
     # -------------------------------------------------------------------------
     print("\n[V6] Running Noisy Scan Denoising with Bidirectional KDTree RMSE...")
     t0 = time.perf_counter()
-    denoiser = LearnedDenoiser()
+    denoiser = StatisticalDenoiser()
     clean_pts_v6 = pts_v1[:1000]
     rng = np.random.default_rng(42)
     # Realistic scan noise: small gaussian noise on surface + 5% floating sensor dust outliers

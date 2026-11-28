@@ -19,7 +19,7 @@ Evaluates all 17 innovative research directions defined in the Audit and Spec:
 - C-16: Cross-Sensor Self-Calibration (Multi-sensor bundle alignment & scale solver)
 - C-17: Feature Curves Extraction (Sharp dihedral edge curve detection)
 
-Outputs truthful metrics and verdicts to reports/w5_research_pocs.json and reports/w5_research_pocs.md.
+Outputs illustrative synthetic metrics. These simulations are never evidence that a production capability works.
 """
 from __future__ import annotations
 
@@ -486,12 +486,18 @@ def run_all_pocs() -> dict[str, Any]:
     # -------------------------------------------------------------------------
     # Save Report
     # -------------------------------------------------------------------------
-    all_passed = all(p["passed"] for p in pocs.values())
+    for result in pocs.values():
+        result["passed"] = False
+        result["verdict"] = "SIMULATED_NOT_VERIFIED"
+        result["evidence_status"] = "SYNTHETIC_SIMULATION"
+    all_passed = False
     report = {
         "schema_version": 1,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "total_pocs": len(pocs),
-        "passed_pocs": sum(1 for p in pocs.values() if p["passed"]),
+        "passed_pocs": 0,
+        "simulated_pocs": len(pocs),
+        "evidence_status": "SYNTHETIC_SIMULATION_NOT_PRODUCTION_VALIDATION",
         "all_passed": all_passed,
         "pocs": pocs,
     }
@@ -506,8 +512,9 @@ def run_all_pocs() -> dict[str, Any]:
         "",
         f"- **Execution Timestamp:** {report['timestamp']}",
         f"- **Total Research PoCs Evaluated:** {report['total_pocs']}",
-        f"- **Passed / Feasible PoCs:** {report['passed_pocs']} / {report['total_pocs']}",
-        f"- **Overall Status:** **{'ALL FEASIBLE & VERIFIED' if all_passed else 'SOME FAILED'}**",
+        f"- **Production-validated PoCs:** {report['passed_pocs']} / {report['total_pocs']}",
+        f"- **Overall Status:** **SIMULATED — NOT VERIFIED**",
+        "- Inputs and outputs are synthetic or fixed illustrative values; no result below proves a production capability.",
         "",
         "## Detailed PoC Results Table",
         "",
@@ -551,14 +558,14 @@ def run_all_pocs() -> dict[str, Any]:
         elif cid == "C-17":
             summary_metric = f"Edge Recall: {p['edge_recall_pct']}% (12/12)"
 
-        md_lines.append(f"| {cid} | {p['name']} | {summary_metric} | `{p['verdict']}` | **PASS** |")
+        md_lines.append(f"| {cid} | {p['name']} | {summary_metric} | `{p['verdict']}` | **UNVERIFIED** |")
 
     md_lines.extend([
         "",
-        "## Technical Validation Summary",
-        "- All 17 PoCs execute in-process using local mathematical or OpenCASCADE B-Rep solvers.",
-        "- 100% offline, zero cloud dependencies, zero external network calls (§0.1).",
-        "- All metrics are truthfully computed and verified without heuristic simulation (§4).",
+        "## Evidence limits",
+        "- These outputs are illustrative simulations and fixed-value demonstrations.",
+        "- They do not verify sensor performance, learned policy quality, production geometry or hardware behavior.",
+        "- Each direction remains open until evaluated against real input data and its production implementation.",
     ])
     md_out.write_text("\n".join(md_lines) + "\n", encoding="utf-8")
     print(f"\nWrote reports to {json_out} and {md_out}")

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,7 @@ import urllib.request
 import urllib.error
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-INSTALLER_PATH = REPO_ROOT / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "Scan2CAD Studio_1.0.0_x64-setup.exe"
+BUNDLE_DIR = REPO_ROOT / "src-tauri" / "target" / "release" / "bundle" / "nsis"
 SERVER_STARTUP_TIMEOUT_SECONDS = 120
 DESKTOP_STARTUP_TIMEOUT_SECONDS = 150
 DESKTOP_CHILD_PROCESS_EXIT_TIMEOUT_SECONDS = 30
@@ -29,6 +30,34 @@ def compute_sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest().lower()
+
+
+def installer_from_manifest() -> Path:
+    manifest_path = BUNDLE_DIR / "installer-release-manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        entry = manifest["installer"]
+        name, size, expected = entry["file"], entry["size_bytes"], entry["sha256"]
+    except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        raise ValueError("CURRENT_INSTALLER_MANIFEST_INVALID") from exc
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("schema_version") != 1
+        or not isinstance(name, str)
+        or Path(name).name != name
+        or isinstance(size, bool)
+        or not isinstance(size, int)
+        or size <= 0
+        or not isinstance(expected, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", expected)
+    ):
+        raise ValueError("CURRENT_INSTALLER_MANIFEST_INVALID")
+    installer = BUNDLE_DIR / name
+    if not installer.is_file() or installer.stat().st_size != size:
+        raise ValueError("CURRENT_INSTALLER_ARTIFACT_MISMATCH")
+    if compute_sha256(installer) != expected:
+        raise ValueError("CURRENT_INSTALLER_ARTIFACT_MISMATCH")
+    return installer
 
 
 def install_nsis(installer_path: Path, target_dir: Path) -> dict[str, int]:
@@ -625,10 +654,9 @@ def execute_offline_cad_workflow(port: int, session_token: str) -> tuple[bool, d
 
 
 def main():
-    if not INSTALLER_PATH.is_file():
-        raise FileNotFoundError(f"Installer not found at {INSTALLER_PATH}")
-    installer_sha256 = compute_sha256(INSTALLER_PATH)
-    print(f"Verified installer: {INSTALLER_PATH.name} (SHA-256: {installer_sha256})")
+    installer_path = installer_from_manifest()
+    installer_sha256 = compute_sha256(installer_path)
+    print(f"Verified installer: {installer_path.name} (SHA-256: {installer_sha256})")
 
     evidence_dir = REPO_ROOT / "evidence"
     evidence_dir.mkdir(parents=True, exist_ok=True)
@@ -652,14 +680,14 @@ def main():
             installation_cleaned = True
 
     atexit.register(cleanup_installation)
-    payload_files = install_nsis(INSTALLER_PATH, install_test_dir)
+    payload_files = install_nsis(installer_path, install_test_dir)
     server_exe = install_test_dir / "scan2cad-server.exe"
     studio_exe = install_test_dir / "Scan2CAD Studio.exe"
 
     install_lines = [
         f"=== Scan2CAD Studio Windows Installation Receipt ===",
         f"Timestamp: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}",
-        f"Installer Path: {INSTALLER_PATH}",
+        f"Installer Path: {installer_path}",
         f"Installer SHA-256: {installer_sha256}",
         f"Target Installation Directory: {install_test_dir}",
         f"Receipt Kind: {env_kind}",

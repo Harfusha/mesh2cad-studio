@@ -101,6 +101,7 @@ namespace Scan2CAD.PCVR
             public string schema, status, model_type, model_id, frame_id, units;
             public float[] xyz_vertices, xyz_points;
             public int[] triangle_indices;
+            public QuestVrModelViewport.FeatureFaceBinding[] display_face_bindings;
             public int vertex_count, triangle_count, point_count;
             public bool geometry_changed, metrology_certified;
         }
@@ -119,6 +120,7 @@ namespace Scan2CAD.PCVR
         private string cancelArmedWorkflow;
         private float acceptArmedUntil;
         private string acceptArmedWorkflow;
+        private string selectCandidateAfterRefresh;
 
         public bool IsInspectionMode { get; private set; }
         public string Status => status;
@@ -135,6 +137,16 @@ namespace Scan2CAD.PCVR
         public string ProjectLabel => catalog == null ? "No project" :
             catalog.project_name + " | revision " + catalog.revision;
         public string SelectedModelLabel => viewport == null ? "Preview unavailable" : viewport.ModelLabel;
+        public string SelectedCandidateId
+        {
+            get
+            {
+                int sourceCount = catalog?.assets?.Length ?? 0;
+                int index = selectedModelIndex - sourceCount;
+                return catalog?.candidates != null && index >= 0 && index < catalog.candidates.Length
+                    ? catalog.candidates[index].candidate_id : "";
+            }
+        }
         public string SelectedModelStatus => viewport == null ? "" :
             viewport.EvidenceStatus + " | " + viewport.DisplayBounds +
             " | visual zoom " + viewport.VisualZoom.ToString("0.##") + "×";
@@ -178,9 +190,9 @@ namespace Scan2CAD.PCVR
                 ToggleInspectionMode();
             if (IsInspectionMode)
             {
-                if (OVRInput.GetDown(OVRInput.Button.Three))
+                if (OVRInput.GetDown(OVRInput.Button.DpadLeft))
                     PreviousModel();
-                if (OVRInput.GetDown(OVRInput.Button.Four))
+                if (OVRInput.GetDown(OVRInput.Button.DpadRight))
                     NextModel();
                 if (OVRInput.GetDown(OVRInput.Button.PrimaryThumbstick))
                     ResetView();
@@ -275,6 +287,13 @@ namespace Scan2CAD.PCVR
 
         public void RefreshWorkspace() => RefreshCatalog();
 
+        public void RefreshAndSelectCandidate(string candidateId)
+        {
+            if (string.IsNullOrEmpty(candidateId)) return;
+            selectCandidateAfterRefresh = candidateId;
+            if (!busy && !runningCatalog) StartCoroutine(FetchCatalog(true));
+        }
+
         public void PreviousProject() => NavigateProject(-1);
         public void NextProject() => NavigateProject(1);
 
@@ -282,7 +301,8 @@ namespace Scan2CAD.PCVR
         {
             return IsInspectionMode && !busy && !loadingProjects && !runningCatalog &&
                 (realtime == null || !realtime.IsSessionActive) &&
-                bridge != null && !bridge.IsOfflineUploading && bridge.FrameCount == 0;
+                bridge != null && !bridge.IsOfflineUploading && bridge.FrameCount == 0 &&
+                !bridge.HasPendingReview;
         }
 
         public void RefreshProjects()
@@ -319,6 +339,7 @@ namespace Scan2CAD.PCVR
             // Update the selected UI index only after the capture bridge
             // has accepted switching; otherwise project and model diverge.
             bridge.SelectProject(selected.id, selected.revision);
+            selectCandidateAfterRefresh = null;
             selectedProjectIndex = index;
             if (realtime != null) realtime.ResetPreview();
             physicalSource?.LoadOriginalScan();
@@ -435,6 +456,22 @@ namespace Scan2CAD.PCVR
                             parsed.revision > bridge.CurrentRevision)
                             bridge.SetRealtimeRevision(parsed.revision);
                         RestoreSelection(previouslySelected);
+                        if (!string.IsNullOrEmpty(selectCandidateAfterRefresh))
+                        {
+                            string wanted = selectCandidateAfterRefresh;
+                            bool found = false;
+                            for (int i = 0; i < ModelCount; i++)
+                            {
+                                selectedModelIndex = i;
+                                if (SelectedIdentifier() == wanted)
+                                {
+                                    selectCandidateAfterRefresh = null;
+                                    found = true;
+                                    break;
+                                }
+                            }
+                            if (!found) RestoreSelection(previouslySelected);
+                        }
                         status = "Loaded Scan2CAD project: " + ProjectLabel;
                         if (loadModel && ModelCount > 0 && !busy)
                             yield return LoadSelectedModel();
@@ -543,7 +580,8 @@ namespace Scan2CAD.PCVR
                         preview.triangle_count <= 500000 &&
                         preview.vertex_count * 3 == preview.xyz_vertices.Length &&
                         preview.point_count * 3 == preview.xyz_points.Length &&
-                        preview.triangle_count * 3 == preview.triangle_indices.Length;
+                        preview.triangle_count * 3 == preview.triangle_indices.Length &&
+                        preview.display_face_bindings != null;
                     if (!valid)
                     {
                         currentPreviewId = "";
@@ -554,8 +592,9 @@ namespace Scan2CAD.PCVR
                         try
                         {
                             bool ok = viewport.Display(
-                                label, preview.units, preview.model_type,
-                                preview.xyz_vertices, preview.triangle_indices, preview.xyz_points);
+                                label, id, preview.units, preview.model_type,
+                                preview.xyz_vertices, preview.triangle_indices, preview.xyz_points,
+                                preview.display_face_bindings);
                             currentPreviewId = ok ? id : "";
                             status = ok ? "Inspecting " + label + " | " + preview.units :
                                 "VR geometry could not be displayed";
@@ -677,6 +716,32 @@ namespace Scan2CAD.PCVR
             StartCoroutine(Post(
                 "/api/v1/projects/" + Uri.EscapeDataString(bridge.ProjectId) + "/analyze",
                 body));
+        }
+
+        public void AnalyzeAndBuildSelectedScan(string family)
+        {
+            if (!IsInspectionMode || busy || bridge == null || catalog == null ||
+                (realtime != null && realtime.IsSessionActive))
+            {
+                status = "Finish live scanning before starting reconstruction.";
+                return;
+            }
+            var source = SelectedSourceForCapture();
+            if (source == null)
+            {
+                status = "Select a physically calibrated source scan first.";
+                return;
+            }
+            try
+            {
+                bridge.SelectCaptureSource(source.asset_id, catalog.revision);
+                bridge.TriggerAnalysisAndReconstruct(family);
+                status = "Analysis started; candidate will require review.";
+            }
+            catch (Exception exception)
+            {
+                status = "Could not select reconstruction source: " + exception.Message;
+            }
         }
 
         public void StartReverseEngineeringWorkflow()

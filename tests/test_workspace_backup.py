@@ -405,19 +405,13 @@ def test_concurrent_backup_to_same_filename_never_overwrites(fixture_client,tmp_
     assert verify(target)['projects']==1
 
 
-def test_stage4_backup_without_registration_table_restores_and_migrates(tmp_path):
-    """Backward-compatible S2C-WORKSPACE/1 backup, prior to the 0.5 migration."""
-    from scan2cad_recovery.workspace_backup import verify,restore
-    from scan2cad_recovery.audit import audit_workspace
-    from scan2cad_recovery.api import create_app
+def test_retired_stage4_v1_backup_is_rejected():
+    """The retired S2C-WORKSPACE/1 format is not accepted by the v2-only reader."""
+    from scan2cad_recovery.workspace_backup import BackupError, verify
     from conftest import ROOT
     older=ROOT/'evidence/workspace_backup_stage4/synthetic_workspace.s2cbak'
-    assert verify(older)['projects']==2
-    target=tmp_path/'prior_snapshot'
-    assert restore(older,target)['status']=='RESTORED'
-    assert audit_workspace(target)['status']=='PASS'
-    create_app(target,token='M'*48)  # additive SQLite table migration
-    assert audit_workspace(target)['status']=='PASS'
+    with pytest.raises(BackupError, match='UNSUPPORTED_ARCHIVE_FORMAT'):
+        verify(older)
 
 
 def test_encrypted_backup_roundtrip_and_fail_closed_validation(fixture_client, tmp_path):

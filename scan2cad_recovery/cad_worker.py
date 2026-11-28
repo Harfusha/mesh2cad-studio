@@ -65,6 +65,7 @@ def build(p: dict, directory: Path):
         "schema_version": 1,
         "units": "mm",
         "frame_id": "PART_LOCAL",
+        "family": "PLATE_FOUR_HOLES",
         "parameters": {
             k: {"value": float(v), "source": "USER_CONFIRMED", "locked": True}
             for k, v in p.items()

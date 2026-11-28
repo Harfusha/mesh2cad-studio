@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery.candidate_change import CandidateChangeService
-from scan2cad_recovery.store import Conflict, Store, utc
+from scan2cad_recovery.store import Conflict, Corrupt, Store, utc
 import scan2cad_recovery.mcp_server as mcp_server
 pytestmark = pytest.mark.integration
 
@@ -98,7 +98,6 @@ def test_proposal_is_persisted_and_bound_to_candidate_and_revision(tmp_path):
     assert result["status"] == "PROPOSAL"
     assert result["revision"] == 1
     assert result["proposal_revision"] == 1
-    assert result["proposal_sha256"] == result["proposal_sha"]
     assert result["diff"] == {"thickness": {"before": 5.0, "after": 6.0}}
     with store.connect() as connection:
         row = store.row(connection, "workflows", result["proposal_id"], project_id)
@@ -107,7 +106,6 @@ def test_proposal_is_persisted_and_bound_to_candidate_and_revision(tmp_path):
     assert persisted["proposal_sha256"] == result["proposal_sha256"]
     assert CandidateChangeService._proposal_sha(persisted) == result["proposal_sha256"]
     preview = service.preview_change(project_id, result["proposal_id"], expected_revision=1)
-    assert preview["proposal_sha"] == result["proposal_sha"]
     assert preview["proposal_sha256"] == result["proposal_sha256"]
     assert preview["proposal_revision"] == result["proposal_revision"]
     assert preview["candidate_id"] == candidate_id
@@ -115,17 +113,12 @@ def test_proposal_is_persisted_and_bound_to_candidate_and_revision(tmp_path):
     assert params["thickness"] == 5.0
 
 
-def test_legacy_plate_candidate_without_family_retains_worker_family(tmp_path):
+def test_candidate_without_family_is_rejected(tmp_path):
     store, project_id, candidate_id, _, _ = _candidate_store(tmp_path, omit_family=True)
-    result = CandidateChangeService(store).propose_change(
-        project_id, candidate_id, 0, "change", {"thickness": 6}
-    )
-    assert result["proposal_id"]
-    with store.connect() as connection:
-        proposal = CandidateChangeService(store)._proposal(
-            connection, project_id, result["proposal_id"]
-        )[1]
-    assert proposal["family"] == "PLATE_FOUR_HOLES"
+    with pytest.raises(Corrupt, match="CANDIDATE_FAMILY_MISSING"):
+        CandidateChangeService(store).propose_change(
+            project_id, candidate_id, 0, "change", {"thickness": 6}
+        )
 
 
 def test_proposal_uses_cas_and_reject_is_durable_idempotent(tmp_path):
@@ -135,10 +128,10 @@ def test_proposal_uses_cas_and_reject_is_durable_idempotent(tmp_path):
         service.propose_change(project_id, candidate_id, 1, "change", {"thickness": 6})
     proposal = service.propose_change(project_id, candidate_id, 0, "change", {"thickness": 6})
     rejected = service.reject_change(
-        project_id, proposal["proposal_id"], proposal["proposal_sha"], expected_revision=1
+        project_id, proposal["proposal_id"], proposal["proposal_sha256"], expected_revision=1
     )
     repeated = service.reject_change(
-        project_id, proposal["proposal_id"], proposal["proposal_sha"], expected_revision=1
+        project_id, proposal["proposal_id"], proposal["proposal_sha256"], expected_revision=1
     )
     assert rejected["status"] == repeated["status"] == "DISMISSED"
     assert rejected["revision"] == repeated["revision"] == 2
@@ -170,10 +163,10 @@ def test_confirmation_is_candidate_hash_bound_and_idempotent(tmp_path):
         return {"candidate_id": "cad-" + "4" * 24, "revision": new_revision}
 
     result = service.confirm_change(
-        project_id, candidate_id, 1, proposal["proposal_id"], proposal["proposal_sha"], True, build
+        project_id, candidate_id, 1, proposal["proposal_id"], proposal["proposal_sha256"], True, build
     )
     repeated = service.confirm_change(
-        project_id, candidate_id, 1, proposal["proposal_id"], proposal["proposal_sha"], True, build
+        project_id, candidate_id, 1, proposal["proposal_id"], proposal["proposal_sha256"], True, build
     )
     assert result["status"] == repeated["status"] == "CONFIRMED"
     assert result["candidate_id"] == repeated["candidate_id"]
@@ -201,7 +194,7 @@ def test_confirmation_rejects_proposal_after_independent_candidate_revision(tmp_
                     "revision": store.bump(connection, pid, revision)}
 
     updated = service.confirm_change(
-        project_id, candidate_id, 2, independent["proposal_id"], independent["proposal_sha"],
+        project_id, candidate_id, 2, independent["proposal_id"], independent["proposal_sha256"],
         True, build_v2,
     )
     assert updated["candidate_id"] != candidate_id
@@ -209,7 +202,7 @@ def test_confirmation_rejects_proposal_after_independent_candidate_revision(tmp_
     stale_builds = []
     with pytest.raises(Conflict, match="CANDIDATE_CHANGE_PROPOSAL_STALE"):
         service.confirm_change(
-            project_id, candidate_id, updated["revision"], stale["proposal_id"], stale["proposal_sha"],
+            project_id, candidate_id, updated["revision"], stale["proposal_id"], stale["proposal_sha256"],
             True, lambda *_: stale_builds.append(True),
         )
 
@@ -228,7 +221,7 @@ def test_dismissed_proposal_cannot_be_previewed_or_confirmed(tmp_path):
     store, project_id, candidate_id, _, _ = _candidate_store(tmp_path)
     service = CandidateChangeService(store)
     proposal = service.propose_change(project_id, candidate_id, 0, "change", {"thickness": 6})
-    service.reject_change(project_id, proposal["proposal_id"], proposal["proposal_sha"], 1)
+    service.reject_change(project_id, proposal["proposal_id"], proposal["proposal_sha256"], 1)
     with pytest.raises(Conflict, match="CANDIDATE_CHANGE_PROPOSAL_DISMISSED"):
         service.preview_change(project_id, proposal["proposal_id"], expected_revision=2)
 
@@ -309,7 +302,7 @@ def test_rest_and_mcp_share_hash_bound_candidate_change_flow(tmp_path, monkeypat
             "confirmed": True,
             "candidate_id": candidate_id,
             "expected_revision": first["proposal_revision"],
-            "proposal_sha": first["proposal_sha"],
+            "proposal_sha256": first["proposal_sha256"],
         })
         assert repeated.status_code == 200, repeated.text
         assert repeated.json()["idempotent"] is True
@@ -317,9 +310,9 @@ def test_rest_and_mcp_share_hash_bound_candidate_change_flow(tmp_path, monkeypat
     child_id = confirmed.json()["candidate_id"]
     second = service.propose_change(project_id, child_id, confirmed.json()["revision"], "Increase width", {"width": params["width"] + 1})
     with store.connect() as connection:
-        parent_ir, parent_lineage, _ = service._candidate(connection, project_id, child_id)
+        parent_ir, _, _ = service._candidate(connection, project_id, child_id)
         saved_proposal = service._proposal(connection, project_id, second["proposal_id"])[1]
-    assert (parent_ir.get("family") or parent_lineage.get("family")) == saved_proposal.get("family")
+    assert parent_ir["family"] == saved_proposal.get("family")
     mcp_preview = mcp_server.cad_change_preview(
         project_id, second["proposal_id"], second["proposal_revision"]
     )

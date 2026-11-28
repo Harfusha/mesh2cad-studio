@@ -9,8 +9,7 @@ def test_generator_rejects_unknown_family_instead_of_substituting_plate():
         CadIrGenerator.generate_ir("UNKNOWN", {})
 
 
-@pytest.mark.parametrize("family", ["PLATE_FOUR_HOLES", "FOUR_HOLE_PLATE"])
-def test_generator_keeps_stable_feature_ids_for_supported_plate_families(family):
+def test_generator_keeps_stable_feature_ids_for_supported_plate_family():
     parameters = {
         "length": 80.0,
         "width": 40.0,
@@ -20,8 +19,8 @@ def test_generator_keeps_stable_feature_ids_for_supported_plate_families(family)
         "pitch_y": 24.0,
     }
 
-    first = CadIrGenerator.generate_ir(family, parameters)
-    second = CadIrGenerator.generate_ir(family, parameters)
+    first = CadIrGenerator.generate_ir("PLATE_FOUR_HOLES", parameters)
+    second = CadIrGenerator.generate_ir("PLATE_FOUR_HOLES", parameters)
 
     assert [feature["id"] for feature in first["features"]] == ["base", "holes"]
     assert first == second

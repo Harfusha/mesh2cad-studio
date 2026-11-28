@@ -1,6 +1,6 @@
 # Scan2CAD Studio — Design Around Scan, omezená DA-001 implementace [D]
 
-Datum: 6. 11. 2026. Verze Recovery Module **0.3.0**. Podklad: `specifikace.md` v10.0, zvláště §2.2, scénář DA-001 (§4) a §35. Původní specifikace ani implementační plán nejsou upraveny.
+Datum: 6. 11. 2026. Verze Recovery Module **0.3.0**. Podklad: `archive/specifikace.md` v10.0, zvláště §2.2, scénář DA-001 (§4) a §35. Původní specifikace ani implementační plán nejsou upraveny.
 
 **[S] Požadavek:** import referenční geometrie, kalibrace, kontaktní oblasti, zakázané oblasti, vůle, montážní body, konstrukční šablona, CAD generování, kolize a lineární montážní dráha, export. Při neúplném skenu rozlišit `VERIFIED_CLEARANCE`, `POSSIBLE_COLLISION`, `UNKNOWN_DUE_TO_INCOMPLETE_SCAN`. Kolize se musejí ověřovat podél **celé** montážní dráhy, nikoliv jen v koncové poloze.
 

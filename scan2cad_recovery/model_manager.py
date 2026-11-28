@@ -2080,7 +2080,7 @@ class CadIrGenerator:
                 ],
                 "result_feature_id": "vertical_arm_holes",
             }
-        elif family in {"PLATE_FOUR_HOLES", "FOUR_HOLE_PLATE"}:
+        elif family == "PLATE_FOUR_HOLES":
             return {
                 "schema_version": 1,
                 "units": "mm",
@@ -2125,14 +2125,6 @@ class RepairLoop:
     MAX_ATTEMPTS = 5
     REQUIRED_PARAMETERS = {
         "PLATE_FOUR_HOLES": (
-            "length",
-            "width",
-            "thickness",
-            "hole_diameter",
-            "pitch_x",
-            "pitch_y",
-        ),
-        "FOUR_HOLE_PLATE": (
             "length",
             "width",
             "thickness",

@@ -24,7 +24,7 @@ def test_mcp_public_tool_names_schemas_and_descriptions_are_stable():
     ]
     names = [tool["name"] for tool in actual]
 
-    assert len(names) == 91
+    assert len(names) == 90
     assert len(set(names)) == len(names)
     expected = json.loads(
         (ROOT / "tests" / "fixtures" / "mcp_tool_contract.json").read_text(

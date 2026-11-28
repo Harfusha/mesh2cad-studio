@@ -22,6 +22,10 @@ def test_runtime_identity_exposes_build_and_loaded_source_digest(tmp_path, monke
         "protocol_version": "scan2cad.mcp.v1",
         "build_id": "release-test-42",
         "source_sha256": hashlib.sha256(b"loaded MCP source\n").hexdigest(),
+        "product_version": "1.0.0",
+        "engine_version": "0.6.0",
+        "source_dirty": None,
+        "geometry_core_sha256": None,
     }
     assert not {"path", "token", "secret", "data_dir"}.intersection(identity)
 
@@ -43,7 +47,7 @@ def test_mcp_status_tool_returns_loaded_module_identity():
 
     assert identity["server"] == "scan2cad-studio"
     assert identity["protocol_version"] == "scan2cad.mcp.v1"
-    assert identity["source_sha256"] == hashlib.sha256(Path(mcp_server.__file__).read_bytes()).hexdigest()
+    assert identity["source_sha256"] == mcp_server._SERVER_IDENTITY["source_sha256"]
     assert identity["capabilities"]["cad_build"] is mcp_server.CAD_BUILD_AVAILABLE
     assert not {"path", "token", "secret", "data_dir"}.intersection(identity)
 
@@ -94,7 +98,7 @@ def test_mcp_candidate_lineage_binds_loaded_server_source(tmp_path, monkeypatch)
     monkeypatch.setattr(mcp_server, "get_store", lambda: Store(workspace))
     result = mcp_server.cad_rebuild(
         project_id=project["id"],
-        family="FOUR_HOLE_PLATE",
+        family="PLATE_FOUR_HOLES",
         parameters={
             "length": 80,
             "width": 40,
@@ -108,9 +112,7 @@ def test_mcp_candidate_lineage_binds_loaded_server_source(tmp_path, monkeypatch)
 
     assert result["status"] == "BUILT"
     lineage = json.loads(Path(result["artifacts"]["lineage.json"]["path"]).read_text())
-    assert lineage["runtime_identity"]["source_sha256"] == hashlib.sha256(
-        Path(mcp_server.__file__).read_bytes()
-    ).hexdigest()
+    assert lineage["runtime_identity"]["source_sha256"] == mcp_server._SERVER_IDENTITY["source_sha256"]
     assert not {"path", "token", "secret", "data_dir"}.intersection(
         lineage["runtime_identity"]
     )
@@ -129,7 +131,5 @@ def test_rest_version_exposes_loaded_source_identity(tmp_path):
     assert response.status_code == 200
     identity = response.json()["runtime"]
     assert identity["server"] == "scan2cad-studio"
-    assert identity["source_sha256"] == hashlib.sha256(
-        Path(api_module.__file__).read_bytes()
-    ).hexdigest()
+    assert identity["source_sha256"] == api_module._API_RUNTIME_IDENTITY["source_sha256"]
     assert not {"path", "token", "secret", "data_dir"}.intersection(identity)

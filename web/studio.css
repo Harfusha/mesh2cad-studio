@@ -57,7 +57,7 @@
 .wizard-saved-projects{margin-top:16px}
 .wizard-saved-list{margin-top:12px}
 .wizard-file-input{display:none}
-.wizard-upload-progress{display:none;margin-top:14px}
+.wizard-upload-progress{display:block;margin-top:14px}
 .wizard-upload-progress-row{display:flex;justify-content:space-between;margin-bottom:4px;font-size:.85rem;color:#93c5fd}
 .wizard-upload-progress-track{width:100%;height:8px;background:#0d1827;border-radius:4px;overflow:hidden}
 .wizard-upload-progress-bar{width:0%;height:100%;background:#3b82f6;transition:width .2s}

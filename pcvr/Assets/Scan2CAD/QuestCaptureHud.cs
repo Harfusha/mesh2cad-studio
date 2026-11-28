@@ -19,6 +19,8 @@ namespace Scan2CAD.PCVR
         [SerializeField] private QuestSourceScanOverlay sourceOverlay;
         [SerializeField] private QuestSessionBootstrap session;
         [SerializeField] private QuestStudioOrchestrator orchestrator;
+        [SerializeField] private QuestPointBrush pointBrush;
+        [SerializeField] private QuestDirectModeler directModeler;
         [SerializeField] private QuestCalibrationSettings calibrationSettings;
         [SerializeField] private QuestJigCalibrationGuide jigGuide;
         [SerializeField] private Text stageLabel;
@@ -143,6 +145,14 @@ namespace Scan2CAD.PCVR
                      capture.LastStatus.Contains("PASSTHROUGH_LEFT_FRAME_BLACK") ||
                      capture.LastStatus.Contains("PASSTHROUGH_RIGHT_FRAME_BLACK")))
                     advice.text = PassthroughLinkAdvice + "\n" + advice.text;
+                if (orchestrator != null &&
+                    orchestrator.CurrentStage == QuestStudioOrchestrator.StudioStage.Clean &&
+                    pointBrush != null)
+                    advice.text += "\n" + pointBrush.LastStatus;
+                if (directModeler != null && directModeler.IsInteracting)
+                    advice.text += "\n" + directModeler.LastStatus;
+                else if (directModeler != null && directModeler.LastStatus != "No direct edit committed.")
+                    advice.text += "\n" + directModeler.LastStatus;
             }
         }
 
@@ -170,6 +180,11 @@ namespace Scan2CAD.PCVR
 
         public void FinishLive() => realtime?.FinishRealtime();
         public void ReloadSource() => sourceOverlay?.LoadOriginalScan();
+        public void ConfirmDirectParameterChange() => capture?.ConfirmDirectParameterChange();
+        public void RejectDirectParameterChange() => capture?.RejectDirectParameterChange();
+        public void ProposeBrushCleanup() => capture?.ProposeBrushCleaning(
+            sourceOverlay, pointBrush != null ? pointBrush.BrushRadiusMm : 25f);
+        public void ArmDirectParameterEdit() => directModeler?.ArmParameterEdit();
 
         public void SetStageScan() => orchestrator?.SetStage(QuestStudioOrchestrator.StudioStage.Scan);
         public void SetStageClean() => orchestrator?.SetStage(QuestStudioOrchestrator.StudioStage.Clean);

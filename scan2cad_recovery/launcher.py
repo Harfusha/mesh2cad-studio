@@ -25,7 +25,6 @@ def main(argv: list[str] | None = None) -> int:
         "--port",
         "--token",
         "--browser",
-        "--desktop",
         "--data-dir",
         "--enable-terminal",
     )

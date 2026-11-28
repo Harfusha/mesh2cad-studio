@@ -40,6 +40,7 @@ namespace Scan2CAD
         [SerializeField] private QuestCaptureBridge captureBridge;
         [SerializeField] private QuestVrWorkspace workspace;
         [SerializeField] private QuestWristMenu wristMenu;
+        private int stageSyncGeneration;
 
         public StudioStage CurrentStage => currentStage;
 
@@ -52,11 +53,13 @@ namespace Scan2CAD
 
         public void SetStage(StudioStage newStage, bool notifyBackend = true)
         {
+            StudioStage previousStage = currentStage;
+            int generation = ++stageSyncGeneration;
             currentStage = newStage;
             ApplyStageSubsystems(currentStage);
             if (notifyBackend && captureBridge != null)
             {
-                StartCoroutine(PostStageToBackend(currentStage));
+                StartCoroutine(PostStageToBackend(currentStage, previousStage, generation));
             }
             OnStageChanged?.Invoke(currentStage);
         }
@@ -77,24 +80,24 @@ namespace Scan2CAD
         {
             // STAGE 1: SCAN
             bool isScan = stage == StudioStage.Scan;
-            if (inHandCapture != null) inHandCapture.gameObject.SetActive(isScan);
+            if (inHandCapture != null) inHandCapture.enabled = isScan;
             if (sourceOverlay != null) sourceOverlay.gameObject.SetActive(true);
 
             // STAGE 2: CLEAN
             bool isClean = stage == StudioStage.Clean;
-            if (cropBox != null) cropBox.gameObject.SetActive(isClean);
-            if (pointBrush != null) pointBrush.gameObject.SetActive(isClean);
+            if (cropBox != null) cropBox.enabled = isClean;
+            if (pointBrush != null) pointBrush.enabled = isClean;
 
             // STAGE 3: CAD
             bool isCad = stage == StudioStage.Cad;
-            if (featureLines != null) featureLines.gameObject.SetActive(isCad || stage == StudioStage.InspectExport);
-            if (directModeler != null) directModeler.gameObject.SetActive(isCad);
+            if (featureLines != null) featureLines.enabled = isCad || stage == StudioStage.InspectExport;
+            if (directModeler != null) directModeler.enabled = isCad;
 
             // STAGE 4: INSPECT & EXPORT
             bool isInspect = stage == StudioStage.InspectExport;
-            if (heatmapViewer != null) heatmapViewer.gameObject.SetActive(isInspect);
-            if (caliper != null) caliper.gameObject.SetActive(isInspect);
-            if (radiusGauge != null) radiusGauge.gameObject.SetActive(isInspect);
+            if (heatmapViewer != null) heatmapViewer.enabled = isInspect;
+            if (caliper != null) caliper.enabled = isInspect;
+            if (radiusGauge != null) radiusGauge.enabled = isInspect;
 
             // Sync with Wrist Menu
             if (wristMenu != null)
@@ -117,7 +120,7 @@ namespace Scan2CAD
             }
         }
 
-        private IEnumerator PostStageToBackend(StudioStage stage)
+        private IEnumerator PostStageToBackend(StudioStage stage, StudioStage previousStage, int generation)
         {
             if (captureBridge == null || string.IsNullOrEmpty(captureBridge.ProjectId)) yield break;
             string stageName = stage switch
@@ -138,8 +141,16 @@ namespace Scan2CAD
                 req.uploadHandler = new UploadHandlerRaw(bodyRaw);
                 req.downloadHandler = new DownloadHandlerBuffer();
                 req.SetRequestHeader("Content-Type", "application/json");
+                req.SetRequestHeader("Authorization", "Bearer " + captureBridge.BearerToken);
                 req.timeout = 5;
                 yield return req.SendWebRequest();
+                if (req.result != UnityWebRequest.Result.Success && generation == stageSyncGeneration)
+                {
+                    currentStage = previousStage;
+                    ApplyStageSubsystems(previousStage);
+                    captureBridge.ReportStatus("Stage sync failed (HTTP " + req.responseCode + "); previous stage restored.");
+                    OnStageChanged?.Invoke(previousStage);
+                }
             }
         }
     }

@@ -332,13 +332,14 @@ def sample_mesh_for_viewer(
             valid_faces, size=display_count, replace=False, p=sampling_p
         )
     else:
-        mandatory, seen = [], set()
+        valid_set = set(map(int, valid_faces))
+        mandatory = []
         for index, binding in enumerate(face_bindings):
-            if binding is not None and binding["face_index"] not in seen:
-                seen.add(binding["face_index"])
+            if binding is not None and index in valid_set:
                 mandatory.append(index)
-        if len(mandatory) > display_count:
+        if len(mandatory) > max_display_faces:
             raise ValueError("VIEWER_FEATURE_FACE_LIMIT")
+        display_count = max(display_count, len(mandatory))
         remaining = np.setdiff1d(
             valid_faces, np.asarray(mandatory, dtype=np.int64), assume_unique=False
         )

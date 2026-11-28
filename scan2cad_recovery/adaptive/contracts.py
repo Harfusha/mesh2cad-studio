@@ -186,6 +186,8 @@ class Region:
     noise_level: float = 0.0
     point_density: float = 0.0
     residuals_rms_mm: float = 0.0
+    residuals_count: int = 0
+    residuals_sum_squares: float = 0.0
     topology_hypotheses: list[str] = field(default_factory=list)
     uncertainty: float = 0.0
     flags: set[str] = field(

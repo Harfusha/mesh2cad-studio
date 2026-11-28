@@ -486,7 +486,7 @@ class GPUPointCloud:
         points: np.ndarray | torch.Tensor,
         device: Optional[torch.device] = None,
         *,
-        world_origin: Optional[np.ndarray] = None,
+        origin_mm: Optional[np.ndarray] = None,
         local_coordinates: bool = False,
     ):
         if device is None:
@@ -503,9 +503,9 @@ class GPUPointCloud:
             ):
                 raise ValueError("POINT_CLOUD_COORDINATES_INVALID")
             if local_coordinates:
-                if world_origin is None:
+                if origin_mm is None:
                     raise ValueError("LOCAL_POINT_CLOUD_ORIGIN_REQUIRED")
-                self.world_transform = WorldTransform(world_origin)
+                self.world_transform = WorldTransform(origin_mm)
                 local_points = world_points
             else:
                 self.world_transform = WorldTransform(
@@ -524,9 +524,9 @@ class GPUPointCloud:
             ):
                 raise ValueError("POINT_CLOUD_COORDINATES_INVALID")
             if local_coordinates:
-                if world_origin is None:
+                if origin_mm is None:
                     raise ValueError("LOCAL_POINT_CLOUD_ORIGIN_REQUIRED")
-                self.world_transform = WorldTransform(world_origin)
+                self.world_transform = WorldTransform(origin_mm)
                 local_points = source
             else:
                 self.world_transform = WorldTransform(
@@ -536,9 +536,6 @@ class GPUPointCloud:
             self.points = torch.as_tensor(
                 local_points.astype(np.float32), device=self.device
             )
-
-        # Keep the legacy attribute for callers while sharing one transform contract.
-        self.world_origin = self.world_transform.origin_mm
 
         max_local_coordinate = (
             float(np.max(np.abs(local_points))) if len(local_points) else 0.0
@@ -579,7 +576,7 @@ class GPUPointCloud:
                 vector = result.get(key)
                 if isinstance(vector, (list, tuple)) and len(vector) == 3:
                     result[key] = (
-                        np.asarray(vector, dtype=np.float64) + self.world_origin
+                        np.asarray(vector, dtype=np.float64) + self.world_transform.origin_mm
                     ).tolist()
             normal = result.get("normal")
             if (
@@ -588,7 +585,7 @@ class GPUPointCloud:
                 and len(normal) == 3
             ):
                 result["offset_d"] = float(
-                    result["offset_d"] - np.dot(normal, self.world_origin)
+                    result["offset_d"] - np.dot(normal, self.world_transform.origin_mm)
                 )
             bounds = result.get("bounds")
             if isinstance(bounds, dict):
@@ -596,7 +593,7 @@ class GPUPointCloud:
                     vector = bounds.get(key)
                     if isinstance(vector, (list, tuple)) and len(vector) == 3:
                         bounds[key] = (
-                            np.asarray(vector, dtype=np.float64) + self.world_origin
+                            np.asarray(vector, dtype=np.float64) + self.world_transform.origin_mm
                         ).tolist()
             return result
 
@@ -681,7 +678,7 @@ class GPUPointCloud:
         filtered = GPUPointCloud(
             self.points[mask],
             device=self.device,
-            world_origin=self.world_origin,
+            origin_mm=self.world_transform.origin_mm,
             local_coordinates=True,
         )
         return filtered
@@ -866,7 +863,7 @@ class GPUPointCloud:
         res = GPUPointCloud(
             downsampled,
             device=self.device,
-            world_origin=self.world_origin,
+            origin_mm=self.world_transform.origin_mm,
             local_coordinates=True,
         )
         return res
@@ -910,7 +907,7 @@ class GPUPointCloud:
             pc_fine = GPUPointCloud(
                 fine_cloud,
                 device=self.device,
-                world_origin=self.world_origin,
+                origin_mm=self.world_transform.origin_mm,
                 local_coordinates=True,
             )
             out_points.append(pc_fine.voxel_downsample(base_voxel_size).points)
@@ -919,7 +916,7 @@ class GPUPointCloud:
             pc_coarse = GPUPointCloud(
                 coarse_cloud,
                 device=self.device,
-                world_origin=self.world_origin,
+                origin_mm=self.world_transform.origin_mm,
                 local_coordinates=True,
             )
             out_points.append(
@@ -934,6 +931,6 @@ class GPUPointCloud:
         return GPUPointCloud(
             combined,
             device=self.device,
-            world_origin=self.world_origin,
+            origin_mm=self.world_transform.origin_mm,
             local_coordinates=True,
         )

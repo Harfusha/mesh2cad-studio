@@ -1361,8 +1361,8 @@ Comprehensive engineering solutions eliminating the 7 primary bottlenecks and we
   - Verified by [tests/test_mesh_sections.py](file:///C:/Ostatní/Scan2Cad/tests/test_mesh_sections.py). 13/13 passed. `VERIFIED`.
 
 - **Pillar 21: Model Manager & MCP Local AI Tools (`mcp_server.py`) — corrected status**:
-  - `s2c_local_ai_status` reports neural classifier and learned denoiser as unavailable when no checkpoints ship.
-  - `s2c_classify_scan_neural` preserves the compatibility tool but returns deterministic heuristic evidence, not a PointNet inference.
+  - `s2c_local_ai_status` reports deterministic geometric classifier and statistical denoiser availability; no neural checkpoint is claimed.
+  - `s2c_classify_scan_geometry` is the deterministic geometric classifier; the misleading neural alias was removed.
   - PMI suggestions remain heuristic/model-assisted proposals and are not manufacturing approval.
 
 - **Pillar 22: Per-point surface segmentation — corrected status**:
@@ -1463,8 +1463,8 @@ Všechny zbývající softwarové části Scan2Cad Studio a PCVR byly dokončeny
 
 2. **Deterministický geometrický segmenter mračen bodů**:
    - Implementován modul [geometric_segmenter.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/geometric_segmenter.py) pro iterativní RANSAC separaci primitiv (roviny, válcová vrtání, hřídele, přechodové oblasti) bez nutnosti externích neuronových vah.
-   - Integrován do [neural_point_segmenter.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/neural_point_segmenter.py) jako okamžitý geometrický fallback.
-   - Pokryto testy v [test_geometric_segmenter.py](file:///c:/Ostatní/Scan2Cad/tests/test_geometric_segmenter.py) a [test_neural_point_segmenter.py](file:///c:/Ostatní/Scan2Cad/tests/test_neural_point_segmenter.py).
+   - Geometrické segmentování používá přímo `geometric_segmenter.py`; nepoužívá se neural wrapper.
+   - Ověření zůstává v `test_geometric_segmenter.py`.
 
 3. **Živý CAD Bridge pro FreeCAD / Parametrické editory**:
    - Implementován modul [cad_bridge.py](file:///c:/Ostatní/Scan2Cad/scan2cad_recovery/cad_bridge.py) a synchronizační makro [freecad_bridge_addon.py](file:///c:/Ostatní/Scan2Cad/scripts/freecad_bridge_addon.py) pro živou rekonstrukci v nativním FreeCAD prostředí.

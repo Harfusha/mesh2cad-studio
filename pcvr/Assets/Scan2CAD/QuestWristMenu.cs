@@ -120,10 +120,9 @@ namespace Scan2CAD
         public void TriggerReconstructInVr()
         {
             SetStudioMode(StudioMode.Reconstruct);
-            if (captureBridge != null)
-            {
-                captureBridge.TriggerAnalysisAndReconstruct(selectedFamily);
-            }
+            if (workspace != null) workspace.AnalyzeAndBuildSelectedScan(selectedFamily);
+            else if (captureBridge != null)
+                captureBridge.ReportStatus("Select a calibrated source in the project workspace first.");
         }
 
         public void TriggerExportInVr(string format)
@@ -131,13 +130,14 @@ namespace Scan2CAD
             SetStudioMode(StudioMode.Export);
             if (captureBridge != null)
             {
-                captureBridge.TriggerExport(format);
+                captureBridge.TriggerExport(format, workspace != null ? workspace.SelectedCandidateId : "");
             }
         }
 
         private static readonly string[] AvailableFamilies = new string[]
         {
-            "PLATE_FOUR_HOLES", "COAXIAL_THROUGH_BORE_SLEEVE", "BRACKET", "SHAFT", "FLANGE", "PIPE"
+            "PLATE_FOUR_HOLES", "COAXIAL_THROUGH_BORE_SLEEVE", "ANGLE_BRACKET_L",
+            "STEPPED_ROTARY_SHAFT", "CIRCULAR_FLANGE_BOLT_CIRCLE", "SWEPT_PIPE_ELBOW"
         };
         private int familyIndex = 0;
 

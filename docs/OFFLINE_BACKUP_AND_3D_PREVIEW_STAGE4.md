@@ -1,6 +1,6 @@
 # Scan2CAD Studio Recovery 0.4.0 — přenos workspace a offline 3D náhled [D]
 
-Datum: 6. listopadu 2026. **Autoritativní zadání:** `specifikace.md` v10.0 a `plán.md`, přiložené beze změny (`docs/*_UNCHANGED.md`). **Stav:** `SOURCE_MODE_PROTOTYPE`, ne komplet v1.0.
+Datum: 6. listopadu 2026. **Autoritativní zadání:** `archive/specifikace.md` v10.0 a `docs/*_UNCHANGED.md`; historický `plán.md` nebyl v tomto checkoutu nalezen. **Stav:** `SOURCE_MODE_PROTOTYPE`, ne komplet v1.0.
 
 ## 1. Záloha a bezpečné obnovení projektů
 

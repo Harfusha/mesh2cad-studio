@@ -12,21 +12,28 @@ from pathlib import Path
 from typing import Any
 
 from scan2cad_recovery.dxf_exporter import DxfWriter, _val
+from scan2cad_recovery.dxf_exporter import validate_cad_drawing_parameters
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 
 class TechnicalDrawingGenerator:
-    """Generates standard engineering 2D drawings from CAD IR or parametric features."""
+    """Generate drawings for supported, explicitly parameterized CAD families."""
 
     def __init__(
         self,
         cad_ir_or_params: dict[str, Any],
-        family: str = "GENERAL_ARBITRARY",
+        family: str | None = None,
         part_name: str = "Scan2Cad Part",
         metadata: dict[str, str] | None = None,
     ) -> None:
+        if family not in {"PLATE_FOUR_HOLES", "COAXIAL_THROUGH_BORE_SLEEVE"}:
+            raise ValueError("DRAWING_FAMILY_UNSUPPORTED")
+        parameters = cad_ir_or_params.get("parameters", cad_ir_or_params)
+        if not isinstance(parameters, dict):
+            raise ValueError("CAD_DRAWING_PARAMETERS_UNAVAILABLE")
+        validate_cad_drawing_parameters(family, parameters)
         self.data = cad_ir_or_params
         self.family = family
         self.part_name = part_name
@@ -35,82 +42,34 @@ class TechnicalDrawingGenerator:
 
     def _extract_bounds(self) -> dict[str, float]:
         """Determine 3D bounding envelope and key geometric entities."""
-        # Check if parameters dict is passed directly
         params = self.data.get("parameters", self.data)
-        features = self.data.get("features", [])
-
-        # Direct parameter parsing
-        length = _val(
-            params.get("length")
-            or params.get("dx")
-            or params.get("outer_radius", 0) * 2
-            or 50.0
-        )
-        width = _val(
-            params.get("width")
-            or params.get("dy")
-            or params.get("outer_radius", 0) * 2
-            or 50.0
-        )
-        height = _val(
-            params.get("height") or params.get("dz") or params.get("thickness") or 10.0
-        )
-
-        # Inspect features if CAD IR
-        holes: list[dict[str, float]] = []
-        if features:
-            xs, ys, zs = [], [], []
-            for f in features:
-                p = f.get("parameters", {})
-                op = f.get("operation", "")
-                if op in ("EXTRUDED_RECTANGLE", "BOX"):
-                    l = _val(p.get("length", p.get("dx", 10.0)))
-                    w = _val(p.get("width", p.get("dy", 10.0)))
-                    h = _val(p.get("height", p.get("dz", 5.0)))
-                    pos = p.get("position", [0, 0, 0])
-                    xs.extend([pos[0] - l / 2, pos[0] + l / 2])
-                    ys.extend([pos[1] - w / 2, pos[1] + w / 2])
-                    zs.extend([pos[2], pos[2] + h])
-                elif op == "CYLINDER":
-                    r = _val(p.get("radius", 5.0))
-                    h = _val(p.get("height", 10.0))
-                    pos = p.get("position", [0, 0, 0])
-                    xs.extend([pos[0] - r, pos[0] + r])
-                    ys.extend([pos[1] - r, pos[1] + r])
-                    zs.extend([pos[2], pos[2] + h])
-                elif "HOLE" in op:
-                    pos = p.get("position", [0, 0, 0])
-                    r = _val(p.get("radius", p.get("diameter", 5.0) / 2))
-                    holes.append({"x": pos[0], "y": pos[1], "radius": r})
-
-            if xs and ys and zs:
-                length = max(xs) - min(xs)
-                width = max(ys) - min(ys)
-                height = max(zs) - min(zs)
-
-        # If plate holes specified
-        px = _val(params.get("pitch_x", 0.0))
-        py = _val(params.get("pitch_y", 0.0))
-        hd = _val(params.get("hole_diameter", 0.0))
-        if px > 0 and py > 0 and hd > 0 and not holes:
-            r = hd / 2.0
+        if self.family == "PLATE_FOUR_HOLES":
+            length, width, height = (
+                _val(params["length"]),
+                _val(params["width"]),
+                _val(params["thickness"]),
+            )
+            radius = _val(params["hole_diameter"]) / 2
+            px, py = _val(params["pitch_x"]), _val(params["pitch_y"])
             holes = [
-                {"x": -px / 2, "y": -py / 2, "radius": r},
-                {"x": px / 2, "y": -py / 2, "radius": r},
-                {"x": -px / 2, "y": py / 2, "radius": r},
-                {"x": px / 2, "y": py / 2, "radius": r},
+                {"x": x, "y": y, "radius": radius}
+                for x in (-px / 2, px / 2)
+                for y in (-py / 2, py / 2)
             ]
-
-        # Inner bore (for sleeves/bushings)
-        bore_r = _val(params.get("bore_radius", 0.0))
-        if bore_r > 0 and not holes:
-            holes.append({"x": 0.0, "y": 0.0, "radius": bore_r})
+            outline_circles = []
+        else:
+            radius = _val(params["outer_radius"])
+            length = width = radius * 2
+            height = _val(params["height"])
+            holes = [{"x": 0.0, "y": 0.0, "radius": _val(params["bore_radius"])}]
+            outline_circles = [{"x": 0.0, "y": 0.0, "radius": radius}]
 
         return {
             "length": max(length, 1.0),
             "width": max(width, 1.0),
             "height": max(height, 1.0),
             "holes": holes,
+            "outline_circles": outline_circles,
         }
 
     def generate_json_drawing(self, part_name: str | None = None) -> dict[str, Any]:
@@ -135,18 +94,28 @@ class TechnicalDrawingGenerator:
         top_view = {
             "name": "TOP VIEW",
             "plane": "XY",
-            "outline": [
+            "outline": [] if self.family == "COAXIAL_THROUGH_BORE_SLEEVE" else [
                 {"x1": -l / 2, "y1": -w / 2, "x2": l / 2, "y2": -w / 2},
                 {"x1": l / 2, "y1": -w / 2, "x2": l / 2, "y2": w / 2},
                 {"x1": l / 2, "y1": w / 2, "x2": -l / 2, "y2": w / 2},
                 {"x1": -l / 2, "y1": w / 2, "x2": -l / 2, "y2": -w / 2},
             ],
             "circles": holes,
+            "outline_circles": self.bounds["outline_circles"],
             "centerlines": [
                 {"x1": -l / 2 - 5, "y1": 0.0, "x2": l / 2 + 5, "y2": 0.0},
                 {"x1": 0.0, "y1": -w / 2 - 5, "x2": 0.0, "y2": w / 2 + 5},
             ],
-            "dimensions": [
+            "dimensions": ([
+                {
+                    "type": "DIAMETER",
+                    "value_mm": l,
+                    "label": f"Ø{l:.2f} mm",
+                    "x": 0.0,
+                    "y": 0.0,
+                    "label_offset_y_mm": w / 2 + 5.0,
+                }
+            ] if self.family == "COAXIAL_THROUGH_BORE_SLEEVE" else [
                 {
                     "type": "LINEAR_HORIZONTAL",
                     "val": l,
@@ -159,7 +128,7 @@ class TechnicalDrawingGenerator:
                     "label": f"{w:.2f} mm",
                     "x_offset": l / 2 + 10,
                 },
-            ],
+            ]),
         }
         hole_diameters = sorted({round(2.0 * hole["radius"], 3) for hole in holes})
         for diameter in hole_diameters:
@@ -254,7 +223,10 @@ class TechnicalDrawingGenerator:
                 {"x1": w / 2, "y1": h, "x2": -w / 2, "y2": h},
                 {"x1": -w / 2, "y1": h, "x2": -w / 2, "y2": 0.0},
             ],
-            "hidden_lines": [],
+            "hidden_lines": [
+                {"x1": -hole["radius"], "y1": 0.0, "x2": -hole["radius"], "y2": h},
+                {"x1": hole["radius"], "y1": 0.0, "x2": hole["radius"], "y2": h},
+            ] if self.family == "COAXIAL_THROUGH_BORE_SLEEVE" else [],
             "centerlines": [
                 {"x1": 0.0, "y1": -2.0, "x2": 0.0, "y2": h + 2.0},
             ],
@@ -289,6 +261,7 @@ class TechnicalDrawingGenerator:
         iso_view = {
             "name": "ISOMETRIC VIEW",
             "plane": "ISO_30_30",
+            "status": "NOT_GENERATED" if self.family == "COAXIAL_THROUGH_BORE_SLEEVE" else "GENERATED",
             "outline": [
                 {"x1": c000[0], "y1": c000[1], "x2": c100[0], "y2": c100[1]},
                 {"x1": c100[0], "y1": c100[1], "x2": c110[0], "y2": c110[1]},
@@ -301,11 +274,10 @@ class TechnicalDrawingGenerator:
                 {"x1": c110[0], "y1": c110[1], "x2": c111[0], "y2": c111[1]},
             ],
         }
+        if self.family == "COAXIAL_THROUGH_BORE_SLEEVE":
+            iso_view["outline"] = []
         supported_families = {
             "PLATE_FOUR_HOLES",
-            "COAXIAL_THROUGH_BORE_SLEEVE",
-            "ANGLE_BRACKET_L",
-            "STEPPED_ROTARY_SHAFT",
         }
         if len(holes) >= 2:
             hole_pairs = [
@@ -441,6 +413,10 @@ class TechnicalDrawingGenerator:
         for circle in dwg["views"][0].get("circles", []):
             writer.add_circle(
                 circle["x"], circle["y"] + spacing_y, circle["radius"], "HOLES"
+            )
+        for circle in dwg["views"][0].get("outline_circles", []):
+            writer.add_circle(
+                circle["x"], circle["y"] + spacing_y, circle["radius"], "OUTLINE"
             )
         for cl in dwg["views"][0].get("centerlines", []):
             writer.add_line(
@@ -597,6 +573,12 @@ class TechnicalDrawingGenerator:
             r_px = round(c_ent["radius"] * scale, 1)
             svg_lines.append(
                 f'  <circle cx="{cp[0]}" cy="{cp[1]}" r="{r_px}" class="outline" fill="#ebf8ff" />'
+            )
+        for c_ent in dwg["views"][0].get("outline_circles", []):
+            cp = to_screen(c_ent["x"], c_ent["y"] + top_offset_y)
+            r_px = round(c_ent["radius"] * scale, 1)
+            svg_lines.append(
+                f'  <circle cx="{cp[0]}" cy="{cp[1]}" r="{r_px}" class="outline" />'
             )
         for cl in dwg["views"][0].get("centerlines", []):
             p1 = to_screen(cl["x1"], cl["y1"] + top_offset_y)
@@ -763,6 +745,12 @@ class TechnicalDrawingGenerator:
                 x1, y1 = point(segment["x1"], segment["y1"], origin_x, origin_y)
                 x2, y2 = point(segment["x2"], segment["y2"], origin_x, origin_y)
                 pdf.line(x1, y1, x2, y2)
+            for circle in view.get("outline_circles", []):
+                cx, cy = point(circle["x"], circle["y"], origin_x, origin_y)
+                pdf.circle(cx, cy, circle["radius"] * scale_factor * mm, stroke=1, fill=0)
+            for circle in view.get("circles", []):
+                cx, cy = point(circle["x"], circle["y"], origin_x, origin_y)
+                pdf.circle(cx, cy, circle["radius"] * scale_factor * mm, stroke=1, fill=0)
             for segment in view.get("hidden_lines", []):
                 pdf.saveState()
                 pdf.setDash(1.2 * mm, 1.0 * mm)
@@ -815,9 +803,6 @@ class TechnicalDrawingGenerator:
         right_origin = (300.0, 72.0)
         iso_origin = (300.0, 203.0)
         draw_outline(dwg["views"][0], *top_origin)
-        for hole in self.bounds["holes"]:
-            cx, cy = point(hole["x"], hole["y"], *top_origin)
-            pdf.circle(cx, cy, hole["radius"] * scale_factor * mm, stroke=1, fill=0)
         draw_outline(dwg["views"][1], *front_origin)
         draw_outline(dwg["views"][2], *right_origin)
         text(

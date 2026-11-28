@@ -109,6 +109,7 @@ class EvidenceMap:
         self.candidates: dict[str, Candidate] = {}
         # Invalidation flags
         self.dirty_regions: set[str] = set()
+        self.residual_distributions: dict[str, np.ndarray] = {}
 
     def add_observation(
         self, obs: Observation, carve_free_space: bool = True
@@ -201,7 +202,7 @@ class EvidenceMap:
             obs.metadata["lod_active"] = True
 
         is_measured_obs = obs.evidence_kind in _MEASURED_KINDS
-        group_key = obs.correlation_group or obs.id
+        group_key = obs.correlation_group or obs.asset_hash or obs.id
 
         # 1. Integrate points into strictly separated measured / prior voxel layers
         vcoords = np.floor(pts * self.inv_voxel_size).astype(np.int32)
@@ -673,9 +674,7 @@ class EvidenceMap:
         if new_samples is not None:
             obs.samples = new_samples
 
-        self.revision += 1
         affected_regs = self.obs_to_regions.get(obs_id, set())
-        self.dirty_regions.update(affected_regs)
 
         invalidated_candidates: set[str] = set()
         for cand in self.candidates.values():
@@ -690,6 +689,16 @@ class EvidenceMap:
                 cand.validation_report_id = None
                 cand.metadata["lineage_invalidated_by"] = obs_id
                 invalidated_candidates.add(cand.id)
+
+        previous_revision = self.revision
+        observations = list(self.observations.values())
+        candidates = list(self.candidates.values())
+        self.__init__(self.voxel_size_mm, self.max_voxels, self.max_coord_mm)
+        for observation in observations:
+            self.add_observation(observation)
+        self.revision = previous_revision + 1
+        for candidate in candidates:
+            self.register_candidate(candidate)
 
         return invalidated_candidates
 

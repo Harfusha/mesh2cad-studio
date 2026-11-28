@@ -78,35 +78,28 @@ class AdaptivePipelineResult:
     diagnostics: dict[str, Any] = field(default_factory=dict)
 
 
-def _compute_weighted_residuals(regions: list[Region]) -> dict[str, float]:
-    """Compute point-count weighted RMS, p95, and max across regions (F-004 — never min()!)."""
-    if not regions:
-        return {
-            "residuals_rms_mm": float("nan"),
-            "residuals_p95_mm": float("nan"),
-            "residuals_max_mm": float("nan"),
-        }
-    rms_vals = [
-        float(r.residuals_rms_mm) for r in regions if math.isfinite(r.residuals_rms_mm)
+def _compute_weighted_residuals(
+    regions: list[Region],
+    distributions: dict[str, np.ndarray] | None = None,
+) -> dict[str, float | None]:
+    """Aggregate exact measured-point residuals, not regional RMS summaries."""
+    samples = [
+        value
+        for region in regions
+        for value in (distributions or {}).get(region.id, ())
+        if math.isfinite(float(value))
     ]
-    if not rms_vals:
+    if not samples:
         return {
-            "residuals_rms_mm": float("nan"),
-            "residuals_p95_mm": float("nan"),
-            "residuals_max_mm": float("nan"),
+            "residuals_rms_mm": None,
+            "residuals_p95_mm": None,
+            "residuals_max_mm": None,
         }
-    weights = [
-        max(1.0, float(len(r.evidence_ids)))
-        for r in regions
-        if math.isfinite(r.residuals_rms_mm)
-    ]
-    w_mean = float(
-        sum(v * w for v, w in zip(rms_vals, weights)) / max(sum(weights), 1.0)
-    )
+    values = np.asarray(samples, dtype=np.float64)
     return {
-        "residuals_rms_mm": w_mean,
-        "residuals_p95_mm": float(np.percentile(rms_vals, 95)),
-        "residuals_max_mm": float(np.max(rms_vals)),
+        "residuals_rms_mm": float(np.sqrt(np.mean(values**2))),
+        "residuals_p95_mm": float(np.percentile(values, 95)),
+        "residuals_max_mm": float(np.max(values)),
     }
 
 
@@ -280,6 +273,7 @@ class AdaptiveReconstructionPipeline:
         extra_scan_clouds: list[np.ndarray] | None = None,
         quest_observations: list[np.ndarray] | None = None,
         existing_candidates: list[Candidate] | None = None,
+        resolved_inputs: dict[str, Any] | None = None,
         on_step_checkpoint: Callable[[int, str, list[Candidate], EvidenceMap], None]
         | None = None,
     ) -> AdaptivePipelineResult:
@@ -293,6 +287,19 @@ class AdaptiveReconstructionPipeline:
             "backends_probed": len(self.registry.list_capabilities()),
             "profile": profile.value,
             "workflow_id": wf_id,
+        }
+        resolved_inputs = resolved_inputs or {}
+        dimension_input = resolved_inputs.get("DIMENSION", {})
+        dimension_constraints = (
+            [dimension_input]
+            if isinstance(dimension_input, dict) and "mm" in dimension_input
+            else []
+        )
+        resolved_kinds = set(resolved_inputs)
+        excluded_action_kinds = {
+            action
+            for action, (kind, _why, _can_skip) in _CLARIFICATION_SPECS.items()
+            if kind in resolved_kinds
         }
 
         pts = np.asarray(scan_points, dtype=np.float32)
@@ -442,7 +449,7 @@ class AdaptiveReconstructionPipeline:
             for seed in existing_candidates:
                 if not seed.region_ids:
                     seed.region_ids = list(evidence_map.regions.keys())
-                vr = validate_candidate(seed, evidence_map)
+                vr = validate_candidate(seed, evidence_map, dimension_constraints=dimension_constraints)
                 validation_receipts.append(vr)
                 if vr.validation_status != "REJECTED":
                     candidates.append(seed)
@@ -479,6 +486,7 @@ class AdaptiveReconstructionPipeline:
                 scale_verified=is_scale_confirmed,
                 profile=profile,
                 available_backends=available_backends,
+                excluded_action_kinds=excluded_action_kinds,
             )
             selected_action = decision.selected_option
             chosen_backend = decision.backend_id
@@ -506,7 +514,7 @@ class AdaptiveReconstructionPipeline:
                 # F-005: Hard gate — validate unvalidated candidates before leaving loop!
                 for c in candidates:
                     if c.validation_report_id is None or evidence_map.dirty_regions:
-                        vr = validate_candidate(c, evidence_map)
+                        vr = validate_candidate(c, evidence_map, dimension_constraints=dimension_constraints)
                         validation_receipts.append(vr)
                 if selected_action == ActionKind.EXPORT_REVIEW.value:
                     has_export = any(
@@ -592,7 +600,7 @@ class AdaptiveReconstructionPipeline:
             if selected_action == ActionKind.VALIDATE.value:
                 validated_any = False
                 for cand in candidates:
-                    vr = validate_candidate(cand, evidence_map)
+                    vr = validate_candidate(cand, evidence_map, dimension_constraints=dimension_constraints)
                     validation_receipts.append(vr)
                     validated_any = True
                     if cand.validation_status == "VALIDATED":
@@ -723,6 +731,7 @@ class AdaptiveReconstructionPipeline:
                 if selected_action == ActionKind.REFINE_LOCAL.value
                 else {}
             )
+            req_params["resolved_inputs"] = resolved_inputs
             req = ReconstructionRequest(
                 request_id=f"req_{uuid.uuid4().hex[:12]}",
                 observations=list(evidence_map.observations.values()),
@@ -757,7 +766,7 @@ class AdaptiveReconstructionPipeline:
                     cand.producing_actions.append(chosen_action_id)
                     cand.evidence_ids = [o.id for o in req.observations]
                     # Run immediate validation so region residuals and violations are measured (F-003, F-070)
-                    vr = validate_candidate(cand, evidence_map)
+                    vr = validate_candidate(cand, evidence_map, dimension_constraints=dimension_constraints)
                     validation_receipts.append(vr)
                     # F-070 Rollback gate: reject REFINE_LOCAL regressions relative to best prior valid/reviewable candidate
                     best_prior = best_validated or (
@@ -805,14 +814,6 @@ class AdaptiveReconstructionPipeline:
                     if vr.validation_status != "REJECTED":
                         candidates.append(cand)
                         evidence_map.register_candidate(cand)
-                        # Propagate measured RMS to covered regions (fixes F-004 min(..., 0.0) bug!)
-                        for rid in cand.region_ids:
-                            if rid in evidence_map.regions and math.isfinite(
-                                vr.source_fit_rms_mm
-                            ):
-                                evidence_map.regions[
-                                    rid
-                                ].residuals_rms_mm = vr.source_fit_rms_mm
                         if vr.validation_status == "VALIDATED":
                             if best_validated is None or _candidate_rank_key(
                                 cand
@@ -881,7 +882,7 @@ class AdaptiveReconstructionPipeline:
         # Ensure every candidate returned has a ValidationReceipt (F-004, F-005)
         for cand in candidates:
             if cand.validation_report_id is None:
-                vr = validate_candidate(cand, evidence_map)
+                vr = validate_candidate(cand, evidence_map, dimension_constraints=dimension_constraints)
                 validation_receipts.append(vr)
 
         # Rollback/select best candidate according to geometric fidelity + validation (never naive is_solid+conf! F-004, F-070)
@@ -893,6 +894,16 @@ class AdaptiveReconstructionPipeline:
             active_cand = best_validated
         elif candidates:
             active_cand = sorted(candidates, key=_candidate_rank_key, reverse=True)[0]
+
+        if active_cand is not None:
+            validation_receipts.append(
+                validate_candidate(
+                    active_cand,
+                    evidence_map,
+                    dimension_constraints=dimension_constraints,
+                )
+            )
+            non_rejected = [c for c in candidates if c.validation_status != "REJECTED"]
 
         if clarification_request is not None:
             final_status = "WAITING_FOR_INPUT"
@@ -913,7 +924,10 @@ class AdaptiveReconstructionPipeline:
         else:
             final_status = "REVIEW_REQUIRED"
 
-        res_agg = _compute_weighted_residuals(list(evidence_map.regions.values()))
+        res_agg = _compute_weighted_residuals(
+            list(evidence_map.regions.values()), evidence_map.residual_distributions
+        )
+        evidence_map.residual_distributions.clear()
         quality_metrics = {
             "candidate_count": len(candidates),
             "valid_candidate_count": len(non_rejected),

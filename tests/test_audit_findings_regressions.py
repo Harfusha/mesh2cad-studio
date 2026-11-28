@@ -68,13 +68,16 @@ from scan2cad_recovery.adaptive.photogrammetry import (
     CameraParameters,
     PhotogrammetryEngine,
 )
-from scan2cad_recovery.adaptive.pipeline import AdaptiveReconstructionPipeline
+from scan2cad_recovery.adaptive.pipeline import (
+    AdaptiveReconstructionPipeline,
+    _compute_weighted_residuals,
+)
 from scan2cad_recovery.adaptive.quest_fusion import (
     QuestAdaptiveFusionEngine,
     validate_rigid_se3,
 )
 from scan2cad_recovery.adaptive.validation import validate_candidate
-from scan2cad_recovery.learned_denoiser import LearnedDenoiser
+from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
 from scan2cad_recovery.network_policy import (
     NetworkPolicyViolation,
     assert_local_url,
@@ -261,10 +264,13 @@ def test_f001_f002_f003_f004_f005_dispatch_validation_and_export_gate():
             samples=shell_pts,
         )
     )
-    # Carve central tunnel (0,0,-8 -> 0,0,0 -> 0,0,8 empty between walls)
+    # Carve a calibrated central tunnel wide enough to exceed the 2% policy threshold.
     em_hole._carve_sensor_rays(
         np.array([0.0, 0.0, -30.0]),
-        np.array([[0.0, 0.0, 30.0]], dtype=np.float32),
+        np.array(
+            [[0.0, y, 30.0] for y in np.linspace(-6.0, 6.0, 13)],
+            dtype=np.float32,
+        ),
         "ray_tunnel",
         "cal_01",
     )
@@ -284,9 +290,62 @@ def test_f001_f002_f003_f004_f005_dispatch_validation_and_export_gate():
     # Before validation: export must remain blocked despite .99 confidence (F-005)
     assert bad_cand.is_exportable is False
     v_receipt = validate_candidate(bad_cand, em_hole)
-    assert v_receipt.free_space_violation_rate > 0.0
+    assert v_receipt.free_space_violation_rate > 0.02
     assert v_receipt.validation_status in ("FAILED", "REJECTED", "REVIEW_REQUIRED")
     assert v_receipt.export_eligible is False
+
+
+def test_user_confirmed_dimension_is_a_hard_candidate_gate():
+    points = _sample_box_points(20.0, 20.0, 20.0, n_per_face=7)
+    evidence = EvidenceMap()
+    evidence.add_observation(
+        Observation(
+            id="dimension_gate_scan",
+            asset_hash=sha256_of_array(points),
+            source_kind="FERRET_SCAN",
+            samples=points,
+        )
+    )
+    evidence.partition_regions()
+    candidate = Candidate(
+        id="dimension_gate_candidate",
+        representation=CandidateRepresentation.BREP_SOLID,
+        geometry_ref=trimesh.creation.box(extents=[20.0, 20.0, 20.0]),
+        is_solid=True,
+        confidence=0.9,
+    )
+
+    receipt = validate_candidate(
+        candidate,
+        evidence,
+        dimension_constraints=[{"target": "extent_x_mm", "mm": 10.0}],
+    )
+
+    assert receipt.validation_status == "REJECTED"
+    assert any(reason.startswith("USER_HARD_CONSTRAINT:extent_x_mm:") for reason in receipt.reasons)
+
+
+def test_residual_summary_uses_all_measured_point_errors():
+    regions = [
+        Region(id="one-point", bounds=((0, 0, 0), (1, 1, 1))),
+        Region(id="two-points", bounds=((1, 1, 1), (2, 2, 2))),
+    ]
+
+    result = _compute_weighted_residuals(
+        regions, {"one-point": np.array([1.0]), "two-points": np.array([9.0, 9.0])}
+    )
+
+    assert result["residuals_rms_mm"] == pytest.approx((163.0 / 3.0) ** 0.5)
+    assert result["residuals_p95_mm"] == pytest.approx(9.0)
+    assert result["residuals_max_mm"] == 9.0
+
+
+def test_residual_summary_uses_json_null_when_no_measurements_exist():
+    assert _compute_weighted_residuals([]) == {
+        "residuals_rms_mm": None,
+        "residuals_p95_mm": None,
+        "residuals_max_mm": None,
+    }
 
 
 def test_f006_f007_f008_f048_f051_photogrammetry_and_units():
@@ -1084,9 +1143,9 @@ def test_f026_f075_anti_loop_quest_tsdf_and_denoiser():
     )
     assert nbv_sealed.expected_gain >= 0.0
 
-    # F-075: LearnedDenoiser RMSE measures nearest-surface bidirectional KDTree error, invariant to shuffling/dropping
+    # F-075: StatisticalDenoiser RMSE measures nearest-surface bidirectional KDTree error, invariant to shuffling/dropping
     gt_pts = _sample_box_points(20.0, 20.0, 20.0, n_per_face=7).astype(np.float64)
-    denoiser = LearnedDenoiser()
+    denoiser = StatisticalDenoiser()
     cloud_mid_outlier = np.vstack(
         [gt_pts[:50], np.array([[1000.0, 1000.0, 1000.0]]), gt_pts[50:]]
     )

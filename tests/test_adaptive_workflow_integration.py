@@ -90,6 +90,7 @@ def test_f011_f012_f023_f057_http_workflow_question_cas_and_resume(tmp_path: Pat
 
         settled = _wait_workflow_settled(client, pid, wid)
         assert settled["status"] == "WAITING_FOR_INPUT"
+        assert settled["quality_metrics"]["residuals_rms_mm"] is None
         assert len(settled["pending_questions"]) == 1
         q_item = settled["pending_questions"][0]
         qid = q_item["id"]

@@ -713,7 +713,7 @@ class SmartGPUEngine:
             "coordinate_precision": {
                 "world_transform_dtype": "float64",
                 "gpu_coordinate_dtype": "float32",
-                "gpu_origin_mm": gpu_pc.world_origin.tolist(),
+                "gpu_origin_mm": gpu_pc.world_transform.origin_mm.tolist(),
                 "maximum_quantization_bound_mm": gpu_pc.max_coordinate_precision_loss_mm,
             },
             "normal_orientation": {

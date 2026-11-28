@@ -1,4 +1,4 @@
-"""Statistical outlier removal behind the legacy denoiser API."""
+"""Deterministic statistical outlier removal for point clouds."""
 
 from __future__ import annotations
 
@@ -7,17 +7,13 @@ from typing import Any
 import numpy as np
 
 
-class LearnedDenoiser:
-    """Compatibility API; no trained neural weights are bundled or applied."""
+class StatisticalDenoiser:
+    """Remove spatial outliers with a k-nearest-neighbor distance threshold."""
 
     def __init__(
         self,
-        noise_scale: float = 0.5,
-        n_refine_passes: int = 2,
         outlier_rejection_sigma: float = 3.0,
     ) -> None:
-        self.noise_scale = noise_scale
-        self.n_refine_passes = n_refine_passes
         self.outlier_rejection_sigma = outlier_rejection_sigma
         self._device = "cpu"
 
@@ -57,22 +53,18 @@ class LearnedDenoiser:
             "n_input": len(pts),
             "n_outliers_removed": len(pts) - len(cleaned),
             "n_output": len(cleaned),
-            "n_refine_passes": 0,
             "device": self._device,
             "method": "statistical_outlier_removal",
-            "model_available": False,
         }
 
     def simulate_and_denoise(
         self,
         clean_points: np.ndarray,
-        noise_std: float | None = None,
+        noise_std: float = 0.5,
     ) -> dict[str, Any]:
         clean = np.asarray(clean_points, dtype=np.float32)
         rng = np.random.default_rng(0)
-        noisy = clean + rng.normal(
-            0, self.noise_scale if noise_std is None else noise_std, clean.shape
-        ).astype(np.float32)
+        noisy = clean + rng.normal(0, noise_std, clean.shape).astype(np.float32)
         denoised = self.denoise(noisy)
         assert isinstance(denoised, np.ndarray)
         from scipy.spatial import cKDTree  # type: ignore[import-untyped]
@@ -104,17 +96,14 @@ class LearnedDenoiser:
             "denoised": denoised,
             "device": self._device,
             "method": "statistical_outlier_removal",
-            "model_available": False,
         }
 
 
 def denoise_point_cloud(
     points: np.ndarray,
-    noise_scale: float = 0.5,
-    n_passes: int = 2,
     outlier_sigma: float = 3.0,
 ) -> np.ndarray:
-    """Run deterministic statistical outlier removal through the legacy API."""
-    result = LearnedDenoiser(noise_scale, n_passes, outlier_sigma).denoise(points)
+    """Run deterministic statistical outlier removal."""
+    result = StatisticalDenoiser(outlier_sigma).denoise(points)
     assert isinstance(result, np.ndarray)
     return result

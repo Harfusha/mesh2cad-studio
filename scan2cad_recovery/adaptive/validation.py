@@ -120,6 +120,18 @@ def _verify_step_roundtrip(geom: Any) -> bool | None:
         return False
 
 
+def _source_surface_distances(
+    candidate: Candidate, measured_points: np.ndarray, sampled_surface: np.ndarray
+) -> np.ndarray:
+    geometry = candidate.geometry_ref
+    if isinstance(geometry, trimesh.Trimesh):
+        try:
+            return trimesh.proximity.closest_point(geometry, measured_points)[1]
+        except Exception:
+            pass
+    return scipy.spatial.KDTree(sampled_surface).query(measured_points)[0]
+
+
 def validate_candidate(
     candidate: Candidate,
     evidence_map: EvidenceMap,
@@ -127,6 +139,7 @@ def validate_candidate(
     step_roundtrip_check: bool = False,
     max_free_space_violation_rate: float = 0.02,
     max_acceptable_rms_mm: float = 5.0,
+    dimension_constraints: list[dict[str, Any]] | None = None,
 ) -> ValidationReceipt:
     """Validate geometry contract, measured surface fidelity, free-space conflicts, and topology (F-003..005)."""
     reasons: list[str] = []
@@ -148,10 +161,45 @@ def validate_candidate(
     if len(cand_pts) == 0 or not np.isfinite(cand_pts).all():
         reasons.append("EMPTY_OR_NONFINITE_CANDIDATE_SURFACE")
 
+    if dimension_constraints:
+        geometry = candidate.geometry_ref
+        try:
+            bounds = np.asarray(geometry.bounds, dtype=np.float64)
+        except (AttributeError, TypeError, ValueError):
+            try:
+                box = geometry.BoundingBox()
+                bounds = np.asarray(
+                    [[box.xmin, box.ymin, box.zmin], [box.xmax, box.ymax, box.zmax]],
+                    dtype=np.float64,
+                )
+            except (AttributeError, TypeError, ValueError):
+                bounds = np.empty((0, 3))
+        extents = np.ptp(bounds, axis=0) if bounds.shape == (2, 3) else None
+        for constraint in dimension_constraints:
+            try:
+                target = str(constraint["target"])
+                expected_mm = float(constraint["mm"])
+                actual_mm = (
+                    float(np.max(extents))
+                    if target == "extent_mm" and extents is not None
+                    else float(extents[{"extent_x_mm": 0, "extent_y_mm": 1, "extent_z_mm": 2}[target]])
+                    if extents is not None
+                    else math.nan
+                )
+            except (KeyError, TypeError, ValueError):
+                actual_mm = math.nan
+                expected_mm = math.nan
+                target = str(constraint.get("target", "unknown"))
+            if not math.isfinite(actual_mm) or abs(actual_mm - expected_mm) > max(0.1, expected_mm * 0.01):
+                reasons.append(
+                    f"USER_HARD_CONSTRAINT:{target}:{actual_mm:.3f}mm!={expected_mm:.3f}mm"
+                )
+
     # 1. Source fit metrics (ONLY against measured surface points!)
     if len(obs_pts) > 0 and len(cand_pts) > 0 and np.isfinite(cand_pts).all():
-        cand_tree = scipy.spatial.KDTree(cand_pts)
-        src_dists, _ = cand_tree.query(obs_pts.astype(np.float64))
+        src_dists = _source_surface_distances(
+            candidate, obs_pts.astype(np.float64), cand_pts
+        )
         src_rms = float(np.sqrt(np.mean(src_dists**2)))
         src_p95 = float(np.percentile(src_dists, 95))
         src_max = float(np.max(src_dists))
@@ -159,12 +207,42 @@ def validate_candidate(
         obs_tree = scipy.spatial.KDTree(obs_pts.astype(np.float64))
         mod_dists, _ = obs_tree.query(cand_pts)
         mod_rms = float(np.sqrt(np.mean(mod_dists**2)))
+        regions = list(evidence_map.regions.values())
+        evidence_map.residual_distributions.clear()
+        assignments = np.full(len(obs_pts), -1, dtype=np.int32)
+        for index, region in enumerate(regions):
+            lower, upper = np.asarray(region.bounds, dtype=np.float64)
+            inside = np.all((obs_pts >= lower) & (obs_pts <= upper), axis=1)
+            assignments[(assignments < 0) & inside] = index
+        missing = np.flatnonzero(assignments < 0)
+        if len(missing) and regions:
+            centers = np.asarray(
+                [(np.asarray(r.bounds[0]) + np.asarray(r.bounds[1])) / 2 for r in regions]
+            )
+            assignments[missing] = np.argmin(
+                scipy.spatial.distance.cdist(obs_pts[missing], centers), axis=1
+            )
+        for index, region in enumerate(regions):
+            regional = src_dists[assignments == index]
+            region.residuals_count = int(len(regional))
+            region.residuals_sum_squares = float(np.sum(regional**2))
+            evidence_map.residual_distributions[region.id] = regional
+            region.residuals_rms_mm = (
+                float(np.sqrt(region.residuals_sum_squares / len(regional)))
+                if len(regional)
+                else float("nan")
+            )
     else:
         src_rms = float("inf")
         src_p95 = float("inf")
         src_max = float("inf")
         mod_rms = float("inf")
         reasons.append("INSUFFICIENT_MEASURED_EVIDENCE")
+        evidence_map.residual_distributions.clear()
+        for region in evidence_map.regions.values():
+            region.residuals_count = 0
+            region.residuals_sum_squares = 0.0
+            region.residuals_rms_mm = float("nan")
 
     # 2. Free-space conflict evaluation (surface + solid interior -> catches filled through-holes! F-003, T16)
     free_check_pts = cand_pts
@@ -221,14 +299,14 @@ def validate_candidate(
         else "OPEN_SURFACE",
         step_rt if is_occ_brep else True,
         solid_count=solid_count if is_occ_brep else 0,
-        volume_mm3=0.0 if solid_status == "OPEN_SURFACE" else vol_mm3,
+        volume_mm3=0.0 if not is_occ_brep or solid_status == "OPEN_SURFACE" else vol_mm3,
     )
 
     unknown_critical = sum(
         1
         for r in evidence_map.regions.values()
         if (r.observability < 0.35 and r.criticality >= 0.6)
-    ) + len(evidence_map.dirty_regions)
+    )
 
     if any(
         r.startswith(
@@ -239,6 +317,7 @@ def validate_candidate(
                 "STEP_ROUNDTRIP_FAILED",
                 "DECLARED_SOLID",
                 "SOURCE_FIT_RMS",
+                "USER_HARD_CONSTRAINT:",
             )
         )
         for r in reasons
@@ -272,6 +351,9 @@ def validate_candidate(
         # Watertight reconstructed mesh validated geometrically against source & known free-space
         val_status = "VALIDATED"
     else:
+        val_status = "REVIEW_REQUIRED"
+
+    if "INSUFFICIENT_MEASURED_EVIDENCE" in reasons:
         val_status = "REVIEW_REQUIRED"
 
     # Collect contributing observations for lineage, calibration, and correlation verification (F-077)

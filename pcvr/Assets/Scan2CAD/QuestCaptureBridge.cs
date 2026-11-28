@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Meta.XR;
+using Scan2CAD;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -22,6 +23,10 @@ namespace Scan2CAD.PCVR
         [SerializeField] private Transform alignedObject;
         [SerializeField] private Transform nextViewMarker;
         [SerializeField] private string backend = "http://127.0.0.1:8765";
+        [SerializeField] private QuestVrWorkspace workspace;
+        [SerializeField] private QuestUndoManager undoManager;
+        [SerializeField] private QuestSourceScanOverlay sourceOverlay;
+        [SerializeField] private QuestDirectModeler directModeler;
 
         [Serializable] public sealed class Intrinsics
         {
@@ -61,6 +66,139 @@ namespace Scan2CAD.PCVR
             public View next_view;
         }
 
+        [Serializable] private sealed class AnalysisRequest
+        {
+            public int expected_revision;
+            public string asset_id, family;
+        }
+        [Serializable] private sealed class ProposalParameters
+        {
+            public float length, width, thickness, hole_diameter, pitch_x, pitch_y;
+            public float outer_radius, bore_radius, height, arm_length_x, arm_length_z;
+        }
+        [Serializable] private sealed class AnalysisResponse
+        {
+            public string proposal_id, family, source_asset_id;
+            public int revision;
+            public ProposalParameters parameters;
+        }
+        [Serializable] private sealed class PlateBuildRequest
+        {
+            public int expected_revision;
+            public string asset_id, proposal_id;
+            public bool user_confirmed;
+            public float length, width, thickness, hole_diameter, pitch_x, pitch_y;
+        }
+        [Serializable] private sealed class SleeveBuildRequest
+        {
+            public int expected_revision;
+            public string asset_id, proposal_id;
+            public bool user_confirmed;
+            public float outer_radius, bore_radius, height;
+        }
+        [Serializable] private sealed class BracketBuildRequest
+        {
+            public int expected_revision;
+            public string asset_id, proposal_id;
+            public bool user_confirmed;
+            public float arm_length_x, arm_length_z, width, thickness, hole_diameter;
+        }
+        [Serializable] private sealed class SmartBuildRequest
+        {
+            public int expected_revision;
+            public string asset_id;
+            public bool user_confirmed = true;
+            public bool enable_design_intent = true;
+        }
+        [Serializable] private sealed class BuildResponse
+        {
+            public string candidate_id, status;
+            public int revision;
+        }
+        [Serializable] private sealed class CalibrationRequest
+        {
+            public int expected_revision;
+            public string asset_id, reference_id;
+            public float scale_mm_per_source_unit;
+            public bool user_confirmed;
+            public string source_coordinate_unit = "unknown";
+        }
+        [Serializable] private sealed class RevisionResponse
+        {
+            public string status;
+            public int revision;
+        }
+        [Serializable] private sealed class ParameterChangeRequest
+        {
+            public int expected_revision;
+            public string feature_id, parameter;
+            public float value;
+        }
+        [Serializable] private sealed class ParameterChangeProposal
+        {
+            public string status, proposal_id, proposal_sha256, candidate_id;
+            public int revision;
+        }
+        [Serializable] private sealed class ParameterChangeConfirmation
+        {
+            public string candidate_id, proposal_sha256;
+            public int expected_revision;
+            public bool confirmed = true;
+        }
+        [Serializable] private sealed class ParameterChangePreview
+        {
+            public string status, proposal_id, proposal_sha256, candidate_id;
+            public int expected_revision;
+            public ParameterDiffs diff;
+        }
+        [Serializable] private sealed class ParameterDiff
+        {
+            public float before, after;
+        }
+        [Serializable] private sealed class ParameterDiffs
+        {
+            public ParameterDiff length, width, thickness, hole_diameter, pitch_x, pitch_y;
+            public ParameterDiff outer_radius, bore_radius, height, arm_length_x, arm_length_z;
+            public ParameterDiff Get(string name)
+            {
+                return name == "length" ? length : name == "width" ? width :
+                    name == "thickness" ? thickness : name == "hole_diameter" ? hole_diameter :
+                    name == "pitch_x" ? pitch_x : name == "pitch_y" ? pitch_y :
+                    name == "outer_radius" ? outer_radius : name == "bore_radius" ? bore_radius :
+                    name == "height" ? height : name == "arm_length_x" ? arm_length_x :
+                    name == "arm_length_z" ? arm_length_z : null;
+            }
+        }
+        [Serializable] private sealed class ManualRegionRequest
+        {
+            public int expected_revision;
+            public string asset_id;
+            public QuestSourceScanOverlay.BrushStroke[] remove_strokes, keep_strokes;
+        }
+        [Serializable] private sealed class ManualRegionReview
+        {
+            public string status, workflow_id, proposal_sha256, mask_sha256, candidate_id;
+            public int revision, removed_face_count, uncertain_face_count, protected_face_count;
+            public float[] after_preview_xyz_mm;
+            public ManualRegionMeshReview mesh_review;
+        }
+        [Serializable] private sealed class ManualRegionMeshReview
+        {
+            public string mask_sha256, status;
+            public int removed_face_count, uncertain_face_count, protected_face_count;
+        }
+        [Serializable] private sealed class ManualRegionConfirmation
+        {
+            public int expected_revision;
+            public bool confirmed = true;
+            public string mesh_mask_sha256, proposal_sha256;
+        }
+        [Serializable] private sealed class ManualRegionRejection
+        {
+            public int expected_revision;
+            public string proposal_sha256;
+        }
+
         private readonly List<Frame> frames = new List<Frame>();
         private readonly Dictionary<string, byte[]> images = new Dictionary<string, byte[]>();
         private string projectId;
@@ -68,9 +206,24 @@ namespace Scan2CAD.PCVR
         private string bearerToken;
         private int expectedRevision;
         private bool uploading;
+        private string pendingChangeId;
+        private string pendingChangeSha;
+        private string pendingChangeCandidate;
+        private string pendingChangeProject;
+        private int pendingChangeRevision;
+        private bool changeRequestRunning;
+        private string pendingCleaningWorkflow, pendingCleaningSha, pendingCleaningMask;
+        private int pendingCleaningRevision;
+        private bool pendingCleaningReviewable;
         private long lastCapturedLeftTimestampUs;
         private long lastCapturedRightTimestampUs;
         public string LastStatus { get; private set; } = "Not configured";
+        public void ReportStatus(string message) { LastStatus = message; }
+        private void ReportDirectStatus(string message)
+        {
+            LastStatus = message;
+            directModeler?.ReportStatus(message);
+        }
         public int FrameCount => frames.Count;
         public bool IsOfflineUploading => uploading;
         public string ProjectId => projectId;
@@ -78,6 +231,9 @@ namespace Scan2CAD.PCVR
         public int CurrentRevision => expectedRevision;
         public string BearerToken => bearerToken;
         public string LoopbackBackend => backend;
+        public bool HasPendingParameterChange => !string.IsNullOrEmpty(pendingChangeId);
+        public bool HasPendingCleaningReview => !string.IsNullOrEmpty(pendingCleaningWorkflow);
+        public bool HasPendingReview => changeRequestRunning || HasPendingParameterChange || HasPendingCleaningReview;
         public string CameraStatus
         {
             get
@@ -132,13 +288,15 @@ namespace Scan2CAD.PCVR
 
         public void SelectProject(string project, int revision)
         {
-            if (uploading || StereoPairCaptured != null || frames.Count > 0)
+            if (uploading || frames.Count > 0 || HasPendingReview)
                 throw new InvalidOperationException("Finish active or offline capture before changing project");
             if (!Regex.IsMatch(project ?? "", @"^project-[0-9a-f]{24}$") || revision < 0)
                 throw new ArgumentException("Invalid project selection or revision");
             if (string.IsNullOrEmpty(bearerToken))
                 throw new InvalidOperationException("Configure connection before selecting a project");
             projectId = project;
+            ClearPendingParameterChange();
+            ClearPendingCleaningReview();
             scanAssetId = null;
             expectedRevision = revision;
             lastCapturedLeftTimestampUs = 0;
@@ -154,10 +312,11 @@ namespace Scan2CAD.PCVR
                 !Regex.IsMatch(asset ?? "", @"^asset-[0-9a-f]{24}$") ||
                 revision < 0)
                 throw new ArgumentException("Invalid capture source or project");
-            if (uploading || StereoPairCaptured != null || frames.Count > 0)
+            if (uploading || frames.Count > 0 || HasPendingReview)
                 throw new InvalidOperationException(
                     "Upload or explicitly clear pending offline stereopairs before changing source");
             scanAssetId = asset;
+            ClearPendingCleaningReview();
             expectedRevision = revision;
             frames.Clear();
             images.Clear();
@@ -482,7 +641,11 @@ namespace Scan2CAD.PCVR
 
         public void TriggerAnalysisAndReconstruct(string family)
         {
-            if (string.IsNullOrEmpty(projectId)) return;
+            if (string.IsNullOrEmpty(projectId) || string.IsNullOrEmpty(scanAssetId))
+            {
+                LastStatus = "Select a source scan before analysis.";
+                return;
+            }
             StartCoroutine(AnalysisRoutine(family));
         }
 
@@ -490,7 +653,12 @@ namespace Scan2CAD.PCVR
         {
             LastStatus = "Analyzing scan for family " + family + "...";
             string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/analyze";
-            string payload = "{\"expected_revision\":" + expectedRevision + ",\"family\":\"" + family + "\"}";
+            string payload = JsonUtility.ToJson(new AnalysisRequest
+            {
+                expected_revision = expectedRevision,
+                asset_id = scanAssetId,
+                family = family
+            });
             using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
             {
                 req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(payload));
@@ -501,8 +669,20 @@ namespace Scan2CAD.PCVR
                 yield return req.SendWebRequest();
                 if (req.result == UnityWebRequest.Result.Success)
                 {
-                    LastStatus = "Analysis complete. Reconstructing CAD model...";
-                    yield return ReconstructRoutine(family);
+                    AnalysisResponse proposal = JsonUtility.FromJson<AnalysisResponse>(req.downloadHandler.text);
+                    if (proposal == null || string.IsNullOrEmpty(proposal.proposal_id) || proposal.parameters == null)
+                    {
+                        LastStatus = "Analysis response did not contain a reviewable proposal.";
+                        yield break;
+                    }
+                    if (proposal.source_asset_id != scanAssetId || proposal.family != family)
+                    {
+                        LastStatus = "Analysis proposal does not match the selected source and family.";
+                        yield break;
+                    }
+                    expectedRevision = proposal.revision;
+                    LastStatus = "Proposal created. Building the confirmed candidate...";
+                    yield return ReconstructRoutine(proposal);
                 }
                 else
                 {
@@ -511,11 +691,54 @@ namespace Scan2CAD.PCVR
             }
         }
 
-        private IEnumerator ReconstructRoutine(string family)
+        private IEnumerator ReconstructRoutine(AnalysisResponse proposal)
         {
-            string buildPath = family == "COAXIAL_THROUGH_BORE_SLEEVE" ? "sleeve" : "plate";
-            string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/cad/build/" + buildPath;
-            string payload = "{\"expected_revision\":" + expectedRevision + ",\"user_confirmed\":true}";
+            string root = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId);
+            string url;
+            string payload;
+            if (proposal.family == "PLATE_FOUR_HOLES")
+            {
+                url = root + "/cad/build";
+                payload = JsonUtility.ToJson(new PlateBuildRequest
+                {
+                    expected_revision = expectedRevision, asset_id = scanAssetId,
+                    proposal_id = proposal.proposal_id, user_confirmed = true,
+                    length = proposal.parameters.length, width = proposal.parameters.width,
+                    thickness = proposal.parameters.thickness, hole_diameter = proposal.parameters.hole_diameter,
+                    pitch_x = proposal.parameters.pitch_x, pitch_y = proposal.parameters.pitch_y
+                });
+            }
+            else if (proposal.family == "COAXIAL_THROUGH_BORE_SLEEVE")
+            {
+                url = root + "/cad/build/sleeve";
+                payload = JsonUtility.ToJson(new SleeveBuildRequest
+                {
+                    expected_revision = expectedRevision, asset_id = scanAssetId,
+                    proposal_id = proposal.proposal_id, user_confirmed = true,
+                    outer_radius = proposal.parameters.outer_radius, bore_radius = proposal.parameters.bore_radius,
+                    height = proposal.parameters.height
+                });
+            }
+            else if (proposal.family == "ANGLE_BRACKET_L")
+            {
+                url = root + "/cad/build/bracket";
+                payload = JsonUtility.ToJson(new BracketBuildRequest
+                {
+                    expected_revision = expectedRevision, asset_id = scanAssetId,
+                    proposal_id = proposal.proposal_id, user_confirmed = true,
+                    arm_length_x = proposal.parameters.arm_length_x, arm_length_z = proposal.parameters.arm_length_z,
+                    width = proposal.parameters.width, thickness = proposal.parameters.thickness,
+                    hole_diameter = proposal.parameters.hole_diameter
+                });
+            }
+            else
+            {
+                url = root + "/smart-gpu/reconstruct";
+                payload = JsonUtility.ToJson(new SmartBuildRequest
+                {
+                    expected_revision = expectedRevision, asset_id = scanAssetId
+                });
+            }
             using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
             {
                 req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(payload));
@@ -526,7 +749,14 @@ namespace Scan2CAD.PCVR
                 yield return req.SendWebRequest();
                 if (req.result == UnityWebRequest.Result.Success)
                 {
-                    LastStatus = "CAD model successfully reconstructed in VR.";
+                    BuildResponse result = JsonUtility.FromJson<BuildResponse>(req.downloadHandler.text);
+                    if (result == null || string.IsNullOrEmpty(result.candidate_id))
+                    {
+                        LastStatus = "Build returned no candidate ID; refresh the project catalog.";
+                        yield break;
+                    }
+                    expectedRevision = Math.Max(expectedRevision, result.revision);
+                    LastStatus = "Candidate " + result.candidate_id + " created; refresh the catalog to inspect it.";
                 }
                 else
                 {
@@ -535,38 +765,67 @@ namespace Scan2CAD.PCVR
             }
         }
 
-        public void TriggerExport(string format)
+        public void TriggerExport(string format, string candidateId)
         {
-            if (string.IsNullOrEmpty(projectId)) return;
-            StartCoroutine(ExportRoutine(format));
+            if (string.IsNullOrEmpty(projectId) || string.IsNullOrEmpty(candidateId))
+            {
+                LastStatus = "Select a CAD candidate before export.";
+                return;
+            }
+            StartCoroutine(ExportRoutine(format, candidateId));
         }
 
-        private IEnumerator ExportRoutine(string format)
+        private IEnumerator ExportRoutine(string format, string candidateId)
         {
-            string url;
+            string root = backend.TrimEnd('/') + "/api/v1/projects/" +
+                UnityWebRequest.EscapeURL(projectId) + "/cad/candidates/" +
+                UnityWebRequest.EscapeURL(candidateId);
+            string kind;
+            string extension;
             if (format.Equals("dxf", StringComparison.OrdinalIgnoreCase))
             {
-                url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/cad/dxf";
+                kind = "dxf";
+                extension = "dxf";
             }
-            else if (format.Equals("svg", StringComparison.OrdinalIgnoreCase))
+            else if (format.Equals("step", StringComparison.OrdinalIgnoreCase) ||
+                     format.Equals("stl", StringComparison.OrdinalIgnoreCase) ||
+                     format.Equals("3mf", StringComparison.OrdinalIgnoreCase))
             {
-                url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/cad/drawing.svg";
+                kind = "model." + format.ToLowerInvariant();
+                extension = format.ToLowerInvariant();
             }
             else
             {
-                url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/cad/drawing";
+                LastStatus = "Unsupported export format: " + format;
+                yield break;
             }
+            string url = kind == "dxf" ? root + "/dxf" : root + "/artifacts/" + kind;
+            string directory = Path.Combine(Application.persistentDataPath, "exports");
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, candidateId + "." + extension);
             using (var req = UnityWebRequest.Get(url))
             {
+                req.downloadHandler = new DownloadHandlerFile(path);
                 if (!string.IsNullOrEmpty(bearerToken))
                     req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
                 yield return req.SendWebRequest();
                 if (req.result == UnityWebRequest.Result.Success)
                 {
-                    LastStatus = "Export for " + format.ToUpperInvariant() + " downloaded successfully (" + req.downloadHandler.data.Length + " bytes).";
+                    string expected = req.GetResponseHeader("X-Content-SHA256");
+                    string actual;
+                    using (var sha = SHA256.Create())
+                    using (var stream = File.OpenRead(path))
+                        actual = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+                    if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Delete(path);
+                        LastStatus = "Export integrity check failed for " + candidateId + ".";
+                    }
+                    else LastStatus = format.ToUpperInvariant() + " for " + candidateId + " saved to " + path;
                 }
                 else
                 {
+                    if (File.Exists(path)) File.Delete(path);
                     LastStatus = "Export failed: HTTP " + req.responseCode;
                 }
             }
@@ -589,6 +848,397 @@ namespace Scan2CAD.PCVR
         {
             if (string.IsNullOrEmpty(projectId)) return;
             StartCoroutine(CropRoutine(cropBoundingBoxJson));
+        }
+
+        public void ProposeDirectParameterChange(string candidateId, string featureId,
+            string parameter, float deltaMm)
+        {
+            if (HasPendingReview ||
+                string.IsNullOrEmpty(projectId) || string.IsNullOrEmpty(bearerToken) ||
+                string.IsNullOrEmpty(candidateId) || string.IsNullOrEmpty(featureId) ||
+                string.IsNullOrEmpty(parameter) ||
+                float.IsNaN(deltaMm) || float.IsInfinity(deltaMm) ||
+                Mathf.Abs(deltaMm) < 0.01f || Mathf.Abs(deltaMm) > 50f)
+            {
+                ReportDirectStatus("Select a CAD candidate and make one bounded parameter edit.");
+                return;
+            }
+            StartCoroutine(ProposeParameterChange(candidateId, featureId, parameter, deltaMm));
+        }
+
+        public void ConfirmDirectParameterChange()
+        {
+            if (HasPendingCleaningReview && !changeRequestRunning)
+            {
+                if (!pendingCleaningReviewable)
+                {
+                    LastStatus = "This brush proposal needs clarification and cannot be confirmed.";
+                    return;
+                }
+                if (pendingCleaningRevision != expectedRevision)
+                {
+                    ClearPendingCleaningReview();
+                    LastStatus = "Brush proposal became stale; paint and review it again.";
+                    return;
+                }
+                StartCoroutine(ConfirmManualRegion());
+                return;
+            }
+            if (!HasPendingParameterChange || changeRequestRunning) return;
+            if (pendingChangeProject != projectId || pendingChangeRevision != expectedRevision)
+            {
+                ClearPendingParameterChange();
+                ReportDirectStatus("Parameter proposal became stale; refresh and propose again.");
+                return;
+            }
+            StartCoroutine(ConfirmParameterChange());
+        }
+
+        public void RejectDirectParameterChange()
+        {
+            if (HasPendingCleaningReview)
+            {
+                if (!changeRequestRunning) StartCoroutine(RejectManualRegion());
+                return;
+            }
+            if (!HasPendingParameterChange || changeRequestRunning) return;
+            string path = "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) +
+                "/candidate-changes/" + UnityWebRequest.EscapeURL(pendingChangeId) + "/reject";
+            StartCoroutine(RejectParameterChange(path));
+        }
+
+        public void ProposeBrushCleaning(QuestSourceScanOverlay overlay, float radiusMm)
+        {
+            if (overlay == null || string.IsNullOrEmpty(projectId) || string.IsNullOrEmpty(scanAssetId) ||
+                HasPendingReview ||
+                string.IsNullOrEmpty(bearerToken))
+            {
+                LastStatus = "Select a calibrated STL/OBJ source and paint an erase region first.";
+                return;
+            }
+            var remove = overlay.GetBrushStrokes(true, radiusMm);
+            if (remove.Length == 0)
+            {
+                LastStatus = "Erase a source region before requesting its review.";
+                return;
+            }
+            StartCoroutine(ProposeManualRegion(overlay, remove, radiusMm));
+        }
+
+        private IEnumerator ProposeManualRegion(QuestSourceScanOverlay overlay,
+            QuestSourceScanOverlay.BrushStroke[] remove, float radiusMm)
+        {
+            changeRequestRunning = true;
+            string project = projectId;
+            int revision = expectedRevision;
+            string url = backend.TrimEnd('/') + "/api/v1/projects/" +
+                UnityWebRequest.EscapeURL(project) + "/scan-cleaning/manual-region/propose";
+            var body = new ManualRegionRequest
+            {
+                expected_revision = revision, asset_id = scanAssetId,
+                remove_strokes = remove, keep_strokes = overlay.GetBrushStrokes(false, radiusMm)
+            };
+            using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(body)));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.timeout = 90;
+                req.SetRequestHeader("Content-Type", "application/json");
+                req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return req.SendWebRequest();
+                var review = req.result == UnityWebRequest.Result.Success
+                    ? JsonUtility.FromJson<ManualRegionReview>(req.downloadHandler.text) : null;
+                if (project != projectId || revision != expectedRevision)
+                    LastStatus = "Project changed while brush proposal was being created.";
+                else if (review == null || string.IsNullOrEmpty(review.workflow_id) ||
+                    string.IsNullOrEmpty(review.proposal_sha256) || review.revision != revision + 1)
+                    LastStatus = "Brush proposal needs clarification or was rejected; source remains unchanged.";
+                else
+                {
+                    expectedRevision = review.revision;
+                    pendingCleaningWorkflow = review.workflow_id;
+                    pendingCleaningSha = review.proposal_sha256;
+                    pendingCleaningRevision = review.revision;
+                    pendingCleaningReviewable = review.status == "REVIEW_REQUIRED" &&
+                        review.mesh_review != null && !string.IsNullOrEmpty(review.mesh_review.mask_sha256);
+                    if (pendingCleaningReviewable)
+                    {
+                        pendingCleaningMask = review.mesh_review.mask_sha256;
+                        overlay.ShowCleanupReview(review.after_preview_xyz_mm);
+                        LastStatus = "Review sampled brush cleanup (max 128 strokes): remove " +
+                            review.mesh_review.removed_face_count + " faces; uncertain " +
+                            review.mesh_review.uncertain_face_count + ", protected " +
+                            review.mesh_review.protected_face_count +
+                            ". Confirm to create a derived candidate.";
+                    }
+                    else LastStatus = "Brush proposal needs clarification; reject it or revise the strokes.";
+                }
+            }
+            changeRequestRunning = false;
+        }
+
+        private IEnumerator ConfirmManualRegion()
+        {
+            changeRequestRunning = true;
+            string path = "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) +
+                "/scan-cleaning/" + UnityWebRequest.EscapeURL(pendingCleaningWorkflow) + "/confirm";
+            var body = new ManualRegionConfirmation
+            {
+                expected_revision = pendingCleaningRevision, confirmed = true,
+                mesh_mask_sha256 = pendingCleaningMask, proposal_sha256 = pendingCleaningSha
+            };
+            using (var req = new UnityWebRequest(backend.TrimEnd('/') + path, UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(body)));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.timeout = 120;
+                req.SetRequestHeader("Content-Type", "application/json");
+                req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return req.SendWebRequest();
+                var result = req.result == UnityWebRequest.Result.Success
+                    ? JsonUtility.FromJson<BuildResponse>(req.downloadHandler.text) : null;
+                if (result == null || string.IsNullOrEmpty(result.candidate_id))
+                    LastStatus = "Brush cleanup confirmation failed: HTTP " + req.responseCode;
+                else
+                {
+                    expectedRevision = Math.Max(expectedRevision, result.revision);
+                    string candidate = result.candidate_id;
+                    ClearPendingCleaningReview();
+                    sourceOverlay?.ClearCleanupReview();
+                    LastStatus = "Derived cleanup candidate " + candidate + " created; original source retained.";
+                    workspace?.RefreshAndSelectCandidate(candidate);
+                }
+            }
+            changeRequestRunning = false;
+        }
+
+        private IEnumerator RejectManualRegion()
+        {
+            changeRequestRunning = true;
+            string path = "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) +
+                "/scan-cleaning/" + UnityWebRequest.EscapeURL(pendingCleaningWorkflow) + "/reject";
+            var body = new ManualRegionRejection
+            {
+                expected_revision = pendingCleaningRevision, proposal_sha256 = pendingCleaningSha
+            };
+            using (var req = new UnityWebRequest(backend.TrimEnd('/') + path, UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(body)));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return req.SendWebRequest();
+                var result = req.result == UnityWebRequest.Result.Success
+                    ? JsonUtility.FromJson<RevisionResponse>(req.downloadHandler.text) : null;
+                if (result == null || result.status != "DISMISSED")
+                    LastStatus = "Brush proposal rejection failed: HTTP " + req.responseCode;
+                else
+                {
+                    expectedRevision = Math.Max(expectedRevision, result.revision);
+                    ClearPendingCleaningReview();
+                    sourceOverlay?.ClearCleanupReview();
+                    LastStatus = "Brush proposal rejected; source scan remains unchanged.";
+                }
+            }
+            changeRequestRunning = false;
+        }
+
+        private void ClearPendingCleaningReview()
+        {
+            pendingCleaningWorkflow = pendingCleaningSha = pendingCleaningMask = null;
+            pendingCleaningRevision = 0;
+            pendingCleaningReviewable = false;
+        }
+
+        private IEnumerator ProposeParameterChange(string candidateId, string featureId,
+            string parameter, float deltaMm)
+        {
+            changeRequestRunning = true;
+            ReportDirectStatus("Loading selected CAD parameter...");
+            int revision = expectedRevision;
+            string project = projectId;
+            string root = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(project);
+            string url = root + "/cad/candidates/" + UnityWebRequest.EscapeURL(candidateId) +
+                "/parameter-changes/propose";
+            var requestBody = new ParameterChangeRequest
+            {
+                expected_revision = revision, feature_id = featureId,
+                parameter = parameter, value = 0f
+            };
+            float beforeValue = 0f;
+            using (var current = UnityWebRequest.Get(root + "/cad/candidates/" +
+                UnityWebRequest.EscapeURL(candidateId)))
+            {
+                current.timeout = 30;
+                current.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return current.SendWebRequest();
+                if (current.result != UnityWebRequest.Result.Success ||
+                    project != projectId || revision != expectedRevision)
+                {
+                    changeRequestRunning = false;
+                    ReportDirectStatus("Could not read the selected candidate parameters.");
+                    yield break;
+                }
+                var model = JsonUtility.FromJson<CandidateParameterDetail>(current.downloadHandler.text);
+                if (model == null || model.parameter_values == null ||
+                    !model.parameter_values.TryGetValue(parameter, out requestBody.value) ||
+                    requestBody.value + deltaMm <= 0f || requestBody.value + deltaMm > 5000f)
+                {
+                    changeRequestRunning = false;
+                    ReportDirectStatus("Selected feature is not an editable CAD parameter.");
+                    yield break;
+                }
+                beforeValue = requestBody.value;
+                requestBody.value += deltaMm;
+            }
+            using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(requestBody)));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.timeout = 30;
+                req.SetRequestHeader("Content-Type", "application/json");
+                req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return req.SendWebRequest();
+                if (project != projectId || revision != expectedRevision)
+                    ReportDirectStatus("Project changed while parameter proposal was being created.");
+                else if (req.result != UnityWebRequest.Result.Success)
+                    ReportDirectStatus("Parameter proposal failed: HTTP " + req.responseCode);
+                else
+                {
+                    var proposal = JsonUtility.FromJson<ParameterChangeProposal>(req.downloadHandler.text);
+                    if (proposal == null || proposal.status != "PROPOSAL" ||
+                        string.IsNullOrEmpty(proposal.proposal_id) ||
+                        string.IsNullOrEmpty(proposal.proposal_sha256) ||
+                        proposal.candidate_id != candidateId || proposal.revision != revision + 1)
+                        ReportDirectStatus("Server returned an invalid parameter proposal.");
+                    else
+                    {
+                        expectedRevision = proposal.revision;
+                        string previewUrl = root + "/candidate-changes/" +
+                            UnityWebRequest.EscapeURL(proposal.proposal_id) +
+                            "?expected_revision=" + proposal.revision;
+                        using (var preview = UnityWebRequest.Get(previewUrl))
+                        {
+                            preview.timeout = 30;
+                            preview.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                            yield return preview.SendWebRequest();
+                            var exact = preview.result == UnityWebRequest.Result.Success
+                                ? JsonUtility.FromJson<ParameterChangePreview>(preview.downloadHandler.text) : null;
+                            ParameterDiff diff = exact?.diff?.Get(parameter);
+                            if (exact == null || exact.status != "PREVIEW" ||
+                                exact.proposal_id != proposal.proposal_id ||
+                                exact.proposal_sha256 != proposal.proposal_sha256 ||
+                                exact.candidate_id != candidateId || exact.expected_revision != proposal.revision ||
+                                diff == null || Mathf.Abs(diff.before - beforeValue) > 0.0001f ||
+                                Mathf.Abs(diff.after - requestBody.value) > 0.0001f)
+                                ReportDirectStatus("Proposal preview did not match; do not confirm it.");
+                            else
+                            {
+                                pendingChangeId = proposal.proposal_id;
+                                pendingChangeSha = proposal.proposal_sha256;
+                                pendingChangeCandidate = candidateId;
+                                pendingChangeProject = project;
+                                pendingChangeRevision = proposal.revision;
+                                ReportDirectStatus("Review feature " + featureId + " / " + parameter + " (" +
+                                    beforeValue.ToString("0.##") + " → " + requestBody.value.ToString("0.##") +
+                                    " mm); confirm to build a new immutable candidate.");
+                            }
+                        }
+                    }
+                }
+            }
+            changeRequestRunning = false;
+        }
+
+        [Serializable] private sealed class CandidateParameterDetail
+        {
+            public ParameterValues parameter_values;
+        }
+        [Serializable] private sealed class ParameterValues
+        {
+            public float length, width, thickness, hole_diameter, pitch_x, pitch_y;
+            public float outer_radius, bore_radius, height, arm_length_x, arm_length_z;
+            public bool TryGetValue(string name, out float value)
+            {
+                value = name == "length" ? length : name == "width" ? width :
+                    name == "thickness" ? thickness : name == "hole_diameter" ? hole_diameter :
+                    name == "pitch_x" ? pitch_x : name == "pitch_y" ? pitch_y :
+                    name == "outer_radius" ? outer_radius : name == "bore_radius" ? bore_radius :
+                    name == "height" ? height : name == "arm_length_x" ? arm_length_x :
+                    name == "arm_length_z" ? arm_length_z : 0f;
+                return value > 0f;
+            }
+        }
+
+        private IEnumerator ConfirmParameterChange()
+        {
+            changeRequestRunning = true;
+            string candidate = pendingChangeCandidate;
+            string child = "";
+            string path = "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) +
+                "/candidate-changes/" + UnityWebRequest.EscapeURL(pendingChangeId) + "/confirm";
+            var body = new ParameterChangeConfirmation
+            {
+                candidate_id = candidate, expected_revision = pendingChangeRevision,
+                proposal_sha256 = pendingChangeSha
+            };
+            using (var req = new UnityWebRequest(backend.TrimEnd('/') + path, UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(body)));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return req.SendWebRequest();
+                var result = req.result == UnityWebRequest.Result.Success
+                    ? JsonUtility.FromJson<BuildResponse>(req.downloadHandler.text) : null;
+                if (result == null || string.IsNullOrEmpty(result.candidate_id))
+                    ReportDirectStatus("Candidate change confirmation failed: HTTP " + req.responseCode);
+                else
+                {
+                    child = result.candidate_id;
+                    expectedRevision = Math.Max(expectedRevision, result.revision);
+                    ReportDirectStatus("New immutable candidate " + child + " created.");
+                    ClearPendingParameterChange();
+                    if (workspace != null)
+                    {
+                        string parent = candidate;
+                        string created = child;
+                        undoManager?.RecordAction("Direct CAD parameter change",
+                            () => workspace.RefreshAndSelectCandidate(parent),
+                            () => workspace.RefreshAndSelectCandidate(created));
+                        workspace.RefreshAndSelectCandidate(child);
+                    }
+                }
+            }
+            changeRequestRunning = false;
+        }
+
+        private IEnumerator RejectParameterChange(string path)
+        {
+            changeRequestRunning = true;
+            string json = "{\"expected_revision\":" + pendingChangeRevision +
+                ",\"proposal_sha256\":\"" + pendingChangeSha + "\"}";
+            using (var req = new UnityWebRequest(backend.TrimEnd('/') + path, UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    ClearPendingParameterChange();
+                    ReportDirectStatus("Parameter proposal rejected.");
+                }
+                else ReportDirectStatus("Could not reject proposal: HTTP " + req.responseCode);
+            }
+            changeRequestRunning = false;
+        }
+
+        private void ClearPendingParameterChange()
+        {
+            pendingChangeId = pendingChangeSha = pendingChangeCandidate = pendingChangeProject = null;
+            pendingChangeRevision = 0;
         }
 
         private IEnumerator CropRoutine(string cropBoundingBoxJson)
@@ -617,7 +1267,19 @@ namespace Scan2CAD.PCVR
         private IEnumerator CalibrationRoutine(float scaleFactor)
         {
             string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/calibrate";
-            string payload = "{\"expected_revision\":" + expectedRevision + ",\"scale_mm_per_source_unit\":" + scaleFactor.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"user_confirmed\":true}";
+            if (string.IsNullOrEmpty(scanAssetId))
+            {
+                LastStatus = "Select a source scan before calibration.";
+                yield break;
+            }
+            string payload = JsonUtility.ToJson(new CalibrationRequest
+            {
+                expected_revision = expectedRevision,
+                asset_id = scanAssetId,
+                reference_id = "quest-caliper-" + scanAssetId,
+                scale_mm_per_source_unit = scaleFactor,
+                user_confirmed = true
+            });
             using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
             {
                 req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(payload));
@@ -628,8 +1290,11 @@ namespace Scan2CAD.PCVR
                 yield return req.SendWebRequest();
                 if (req.result == UnityWebRequest.Result.Success)
                 {
+                    RevisionResponse result = JsonUtility.FromJson<RevisionResponse>(req.downloadHandler.text);
+                    if (result != null) expectedRevision = result.revision;
                     LastStatus = "Calibration applied: scale " + scaleFactor.ToString("F4");
                 }
+                else LastStatus = "Calibration failed: HTTP " + req.responseCode;
             }
         }
     }

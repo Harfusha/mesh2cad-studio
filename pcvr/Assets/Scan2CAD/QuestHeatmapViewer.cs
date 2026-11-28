@@ -19,6 +19,7 @@ namespace Scan2CAD
         [SerializeField] private MeshFilter targetMeshFilter;
         [SerializeField] private MeshRenderer targetMeshRenderer;
         [SerializeField] private QuestCaptureBridge captureBridge;
+        [SerializeField] private QuestVrWorkspace workspace;
 
         [Header("Tolerance Bands")]
         [SerializeField] private float toleranceMm = 0.05f;
@@ -44,6 +45,7 @@ namespace Scan2CAD
         private Camera mainCamera;
         private int[] cachedTriangles;
         private float[] cachedDeviations;
+        private bool[] cachedDeviationValid;
 
         public float MeasuredRmsMm => measuredRmsMm;
         public float InToleranceRatio => inToleranceRatio;
@@ -77,17 +79,24 @@ namespace Scan2CAD
 
             int count = Mathf.Min(mesh.vertexCount, deviationsMm.Length);
             Color[] colors = new Color[mesh.vertexCount];
+            cachedDeviations = new float[mesh.vertexCount];
+            cachedDeviationValid = new bool[mesh.vertexCount];
 
             float sumSq = 0.0f;
             int inTolCount = 0;
+            int validCount = 0;
 
             for (int i = 0; i < mesh.vertexCount; i++)
             {
-                float dev = i < count ? deviationsMm[i] : 0.0f;
-                // Store signed deviation directly in red channel for shader
-                colors[i] = new Color(dev, 0f, 0f, 1f);
+                bool valid = i < count && !float.IsNaN(deviationsMm[i]) && !float.IsInfinity(deviationsMm[i]);
+                float dev = valid ? deviationsMm[i] : 0.0f;
+                colors[i] = new Color(dev, valid ? 1f : 0f, 0f, 1f);
+                cachedDeviations[i] = valid ? dev : float.NaN;
+                cachedDeviationValid[i] = valid;
 
+                if (!valid) continue;
                 sumSq += dev * dev;
+                validCount++;
                 if (Mathf.Abs(dev) <= toleranceMm)
                 {
                     inTolCount++;
@@ -96,9 +105,8 @@ namespace Scan2CAD
 
             mesh.colors = colors;
             cachedTriangles = mesh.triangles;
-            cachedDeviations = (float[])deviationsMm.Clone();
-            measuredRmsMm = Mathf.Sqrt(sumSq / Mathf.Max(1, count));
-            inToleranceRatio = (float)inTolCount / Mathf.Max(1, count);
+            measuredRmsMm = validCount > 0 ? Mathf.Sqrt(sumSq / validCount) : float.NaN;
+            inToleranceRatio = validCount > 0 ? (float)inTolCount / validCount : 0f;
 
             if (targetMeshRenderer != null && heatmapMaterial != null)
             {
@@ -118,9 +126,12 @@ namespace Scan2CAD
 
         private IEnumerator FetchMetrologyRoutine()
         {
+            string candidateId = workspace != null ? workspace.SelectedCandidateId : "";
+            if (string.IsNullOrEmpty(candidateId)) yield break;
             string url = captureBridge.LoopbackBackend.TrimEnd('/') +
                          "/api/v1/projects/" + UnityWebRequest.EscapeURL(captureBridge.ProjectId) +
-                         "/metrology/report?tolerance_mm=" + toleranceMm.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+                         "/metrology/report?candidate_id=" + UnityWebRequest.EscapeURL(candidateId) +
+                         "&tolerance_mm=" + toleranceMm.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
 
             using (var req = UnityWebRequest.Get(url))
             {
@@ -229,7 +240,8 @@ namespace Scan2CAD
                         int v0 = cachedTriangles[triIndex * 3];
                         int v1 = cachedTriangles[triIndex * 3 + 1];
                         int v2 = cachedTriangles[triIndex * 3 + 2];
-                        if (v0 < cachedDeviations.Length && v1 < cachedDeviations.Length && v2 < cachedDeviations.Length)
+                        if (v0 < cachedDeviations.Length && v1 < cachedDeviations.Length && v2 < cachedDeviations.Length &&
+                            cachedDeviationValid[v0] && cachedDeviationValid[v1] && cachedDeviationValid[v2])
                         {
                             Vector3 b = hit.barycentricCoordinate;
                             float dev = b.x * cachedDeviations[v0] + b.y * cachedDeviations[v1] + b.z * cachedDeviations[v2];

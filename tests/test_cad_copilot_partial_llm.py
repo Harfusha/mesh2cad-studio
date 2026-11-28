@@ -29,7 +29,7 @@ def test_partial_llm_parameter_update_falls_back_to_complete_rule(monkeypatch):
 
     result = cad_copilot.CadCopilot.tune_or_consult(
         user_message="Zvětši tloušťku tělesa o 2 mm",
-        family="FOUR_HOLE_PLATE",
+        family="PLATE_FOUR_HOLES",
         current_parameters=current,
     )
 

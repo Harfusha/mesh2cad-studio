@@ -125,11 +125,20 @@ def test_audit5_unidentified_build_does_not_have_invented_sha(tmp_path, monkeypa
     assert get_build_sha(tmp_path) is None
 
 
-def test_audit5_installer_digest_recomputed_even_if_neighbor_is_forged(tmp_path, monkeypatch):
+def test_installer_digest_requires_current_release_manifest(tmp_path, monkeypatch):
     from scan2cad_recovery.release_manifest import get_installer_sha256
-    path = tmp_path / "src-tauri/target/release/bundle/nsis/Scan2CAD Studio_1.0.0_x64-setup.exe"
+    path = tmp_path / "src-tauri/target/release/bundle/nsis/custom-release-artifact.exe"
     path.parent.mkdir(parents=True)
     path.write_bytes(b"real installer bytes")
     path.with_name(path.name + ".sha256").write_text("a" * 64, encoding="utf-8")
     monkeypatch.delenv("SCAN2CAD_INSTALLER_SHA256", raising=False)
+    assert get_installer_sha256(tmp_path) is None
+    (path.parent / "installer-release-manifest.json").write_text(json.dumps({
+        "schema_version": 1,
+        "installer": {
+            "file": path.name,
+            "size_bytes": path.stat().st_size,
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        },
+    }), encoding="utf-8")
     assert get_installer_sha256(tmp_path) == hashlib.sha256(b"real installer bytes").hexdigest()

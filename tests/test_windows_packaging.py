@@ -11,13 +11,13 @@ pytestmark = [pytest.mark.integration, pytest.mark.e2e, pytest.mark.slow]
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_nsis_script_configuration():
-    nsi = ROOT / "installer" / "nsis" / "installer.nsi"
-    assert nsi.is_file()
-    content = nsi.read_text(encoding="utf-8")
-    assert '!define PRODUCT_NAME "Scan2CAD Studio"' in content
-    assert '!define PRODUCT_VERSION "1.0.0"' in content
-    assert "Section Uninstall" in content
+def test_windows_installer_uses_the_tauri_nsis_bundle():
+    config = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    build_script = (ROOT / "scripts" / "build_windows_dist.ps1").read_text(encoding="utf-8")
+
+    assert config["tauri"]["bundle"]["targets"] == ["nsis"]
+    assert '& cargo tauri build' in build_script
+    assert 'release/bundle/nsis' in build_script
 
 
 def test_tauri_configuration():
@@ -204,106 +204,8 @@ def test_official_release_uses_locked_python_dependencies_and_hash_bound_sbom():
     assert "C:\\Users\\" not in build_script
 
 
-def test_installer_bootstrap_roundtrip(tmp_path):
-    from scripts.installer_bootstrap import install, uninstall
-    from scripts.package_windows import write_payload_manifest
-    bundle = tmp_path / "bundle"
-    runtime = bundle / "dist" / "windows" / "Scan2CAD_Studio"
-    runtime.mkdir(parents=True)
-    (runtime / "Scan2CAD_Studio.exe").write_bytes(b"runtime")
-    web = bundle / "web"
-    web.mkdir()
-    (web / "index.html").write_text("<main>test</main>", encoding="utf-8")
-    manifest = bundle / "installer_manifest.json"
-    write_payload_manifest(bundle, manifest)
-    target = tmp_path / "installed_app"
-    (runtime / "Scan2CAD_Studio.exe").write_bytes(b"tampered")
-    with pytest.raises(ValueError, match="INSTALLER_PAYLOAD_HASH_MISMATCH"):
-        install(target, silent=True, bundle_dir=bundle)
-    assert not target.exists()
-    (runtime / "Scan2CAD_Studio.exe").write_bytes(b"runtime")
-    write_payload_manifest(bundle, manifest)
-    res = install(target, silent=True, bundle_dir=bundle)
-    assert res == 0
-    assert (target / "Scan2CAD_Studio.exe").read_bytes() == b"runtime"
-    assert (target / "web" / "index.html").read_text(encoding="utf-8") == "<main>test</main>"
-    assert (target / "uninstall.bat").is_file()
-
-    un_res = uninstall(target)
-    assert un_res == 0
-    assert not target.exists()
-
-
-def test_installer_refuses_missing_payload_before_creating_target(tmp_path):
-    from scripts.installer_bootstrap import install
-    bundle = tmp_path / "empty_bundle"
-    bundle.mkdir()
-    target = tmp_path / "installed_app"
-    with pytest.raises(FileNotFoundError, match="INSTALLER_PAYLOAD_INCOMPLETE"):
-        install(target, silent=True, bundle_dir=bundle)
-    assert not target.exists()
-
-
-def test_legacy_uninstall_leaves_external_user_data_untouched(tmp_path):
-    from scripts.installer_bootstrap import uninstall
-
-    install_dir = tmp_path / "Program Files" / "Scan2CAD Studio"
-    install_dir.mkdir(parents=True)
-    (install_dir / "Scan2CAD_Studio.exe").write_bytes(b"runtime")
-    user_data = tmp_path / "Users" / "TestUser" / ".scan2cad-recovery"
-    user_data.mkdir(parents=True)
-    marker = user_data / "projects.db"
-    marker.write_bytes(b"user data")
-
-    assert uninstall(install_dir) == 0
-    assert not install_dir.exists()
-    assert marker.read_bytes() == b"user data"
-
-
-def test_uninstall_preserves_foreign_user_files_in_target_dir(tmp_path):
-    # Finding 29: Uninstallation must only remove manifest-tracked files and leave foreign files untouched
-    from scripts.installer_bootstrap import install, uninstall
-    from scripts.package_windows import write_payload_manifest
-
-    bundle = tmp_path / "bundle"
-    runtime = bundle / "dist" / "windows" / "Scan2CAD_Studio"
-    runtime.mkdir(parents=True)
-    (runtime / "Scan2CAD_Studio.exe").write_bytes(b"runtime")
-    web = bundle / "web"
-    web.mkdir()
-    (web / "index.html").write_text("<main>test</main>", encoding="utf-8")
-    manifest = bundle / "installer_manifest.json"
-    write_payload_manifest(bundle, manifest)
-
-    target = tmp_path / "installed_app"
-    assert install(target, silent=True, bundle_dir=bundle) == 0
-
-    # User accidentally placed their scan/project inside installed_app directory
-    user_scan = target / "my_custom_project" / "part.ply"
-    user_scan.parent.mkdir(parents=True)
-    user_scan.write_bytes(b"user scan data")
-
-    assert uninstall(target) == 0
-    # App runtime removed, but target directory and user scan preserved!
-    assert not (target / "Scan2CAD_Studio.exe").exists()
-    assert not (target / "web").exists()
-    assert target.exists()
-    assert user_scan.is_file()
-    assert user_scan.read_bytes() == b"user scan data"
-
-
-
-def test_bootstrap_installer_embeds_runtime_and_web_assets(tmp_path):
-    from scripts.package_windows import _installer_pyinstaller_command
-    command = _installer_pyinstaller_command(tmp_path, tmp_path / "setup")
-    args = [command[index + 1] for index, value in enumerate(command[:-1]) if value == "--add-data"]
-    assert f"{tmp_path / 'dist' / 'windows' / 'Scan2CAD_Studio'}{os.pathsep}dist/windows/Scan2CAD_Studio" in args
-    assert f"{tmp_path / 'web'}{os.pathsep}web" in args
-    assert f"{tmp_path / 'dist' / 'windows' / 'installer_manifest.json'}{os.pathsep}installer_manifest.json" in args
-
-
 def test_frozen_executable_defaults_to_studio_but_preserves_cli_subcommands():
     from scripts.run_cli import entrypoint_args
-    assert entrypoint_args([], frozen=True) == ["studio", "--desktop"]
+    assert entrypoint_args([], frozen=True) == ["studio", "--browser"]
     assert entrypoint_args(["reconstruct", "--help"], frozen=True) == ["reconstruct", "--help"]
     assert entrypoint_args([], frozen=False) == []

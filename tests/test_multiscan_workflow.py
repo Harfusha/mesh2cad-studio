@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 from unittest.mock import patch
 
 import numpy as np
@@ -11,6 +12,19 @@ from scan2cad_recovery.multiscan_workflow import (
 )
 from scan2cad_recovery.store import Conflict, Store, ident, utc
 pytestmark = [pytest.mark.integration, pytest.mark.gpu]
+
+
+def _insert_confirmed_calibration(connection, project, asset_id, scale=1.0):
+    evidence = json.dumps({
+        "status": "USER_CONFIRMED",
+        "method": "USER_DIRECT_SCALE",
+        "source_coordinate_unit": "mm",
+    })
+    connection.execute(
+        "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) "
+        "VALUES(?,?,?,?,?,?)",
+        (asset_id, project, scale, "measured", utc(), evidence),
+    )
 
 
 def _project(root: Path, *, first_scale=1.0, second_scale=1.0, disjoint=False,
@@ -43,8 +57,7 @@ def _project(root: Path, *, first_scale=1.0, second_scale=1.0, disjoint=False,
             c.execute("INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
                       (asset_id, project, "ply", relative, digest, f"scan-{index}.ply", utc()))
             if scale is not None:
-                c.execute("INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
-                          (asset_id, project, scale, "measured", utc()))
+                _insert_confirmed_calibration(c, project, asset_id, scale)
     return store, project, ids
 
 
@@ -154,8 +167,7 @@ def _chain_project(root: Path, *, dense=False):
             write_binary_ply(staged,local.astype(np.float32));digest=store.publish(project,relative,staged)
             c.execute("INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
                       (asset_id,project,"ply",relative,digest,f"view-{index}.ply",utc()))
-            c.execute("INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
-                      (asset_id,project,1.0,"measured",utc()))
+            _insert_confirmed_calibration(c, project, asset_id)
     return store,project,ids
 
 
@@ -173,10 +185,7 @@ def _append_duplicate_chain_scan(root: Path, store: Store, project: str, asset_i
             "INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
             (added_id, project, "ply", relative, digest, "late-overlap.ply", utc()),
         )
-        c.execute(
-            "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
-            (added_id, project, 1.0, "measured", utc()),
-        )
+        _insert_confirmed_calibration(c, project, added_id)
         store.bump(c, project, current["revision"])
     return added_id
 
@@ -644,8 +653,7 @@ def test_confirmed_multiscan_preserves_faces_for_mesh_inputs(
             digest = store.publish(project, relative, staged)
             c.execute("INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
                       (asset_id, project, "ply", relative, digest, f"mesh-{index}.ply", utc()))
-            c.execute("INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
-                      (asset_id, project, 1.0, "measured", utc()))
+            _insert_confirmed_calibration(c, project, asset_id)
     with store.connect() as c:
         original_hashes = {
             asset_id: store.row(c, "assets", asset_id, project)["sha256"] for asset_id in ids
@@ -737,11 +745,7 @@ def test_mesh_multiscan_confirmation_over_real_mcp_stdio(tmp_path):
                 "VALUES(?,?,?,?,?,?,?)",
                 (asset_id, project, "ply", relative, digest, f"mesh-mcp-{index}.ply", utc()),
             )
-            connection.execute(
-                "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) "
-                "VALUES(?,?,?,?,?)",
-                (asset_id, project, 1.0, "measured", utc()),
-            )
+            _insert_confirmed_calibration(connection, project, asset_id)
 
     with store.connect() as connection:
         original_hashes = {
@@ -1270,8 +1274,7 @@ def test_multiscan_mesh_merge_over_real_mcp_stdio(tmp_path):
             digest = store.publish(project, f"raw/{asset_id}.ply", staged)
             c.execute("INSERT INTO assets(id,project_id,kind,relative_path,sha256,original_name,created_at) VALUES(?,?,?,?,?,?,?)",
                       (asset_id, project, "ply", f"raw/{asset_id}.ply", digest, f"view-{index}.ply", utc()))
-            c.execute("INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)",
-                      (asset_id, project, 1.0, "measured", utc()))
+            _insert_confirmed_calibration(c, project, asset_id)
     with store.connect() as c:
         original_hashes = {
             asset_id: store.row(c, "assets", asset_id, project)["sha256"] for asset_id in ids

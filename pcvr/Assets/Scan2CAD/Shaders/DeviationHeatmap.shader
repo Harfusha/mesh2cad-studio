@@ -50,7 +50,11 @@ Shader "Scan2CAD/DeviationHeatmap"
                 float absDev = abs(dev);
 
                 fixed4 mappedColor;
-                if (absDev <= _ToleranceMm)
+                if (v.color.g < 0.5)
+                {
+                    mappedColor = fixed4(0.28, 0.28, 0.28, 1.0);
+                }
+                else if (absDev <= _ToleranceMm)
                 {
                     mappedColor = _InTolColor;
                 }

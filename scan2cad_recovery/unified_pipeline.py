@@ -9,8 +9,8 @@ import numpy as np
 from .adaptive.contracts import TargetProfile
 from .adaptive.pipeline import AdaptiveReconstructionPipeline
 from .assembly_separator import segment_assembly_scan
-from .learned_denoiser import denoise_point_cloud
-from .neural_family_classifier import classify_family_neural
+from .statistical_denoiser import denoise_point_cloud
+from .auto_family_classifier import classify_scan_geometry
 
 
 def run_unified_scan_to_cad(
@@ -50,18 +50,16 @@ def run_unified_scan_to_cad(
         profile=profile,
     )
 
-    cleaned = denoise_point_cloud(
-        points.astype(np.float32), noise_scale=0.2, n_passes=1
-    )
+    cleaned = denoise_point_cloud(points.astype(np.float32))
     assembly = segment_assembly_scan(
         np.asarray(cleaned, dtype=np.float64), cluster_tolerance_mm=5.0
     )
 
     if target_family is None:
-        classification = classify_family_neural(cleaned, fallback_to_heuristic=True)
-        family = classification["family"]
+        classification = classify_scan_geometry(cleaned)
+        family = classification["predicted_family"]
         confidence = float(classification["confidence"])
-        method = classification["method"]
+        method = "deterministic_geometric"
     else:
         family = target_family
         confidence = 1.0

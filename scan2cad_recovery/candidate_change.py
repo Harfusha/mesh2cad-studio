@@ -99,13 +99,35 @@ class CandidateChangeService:
         if row["type"] != "CANDIDATE_CHANGE":
             raise KeyError("CANDIDATE_CHANGE_NOT_FOUND")
         proposal = json.loads(row["payload"])
+        fields = {
+            "schema_version",
+            "proposal_id",
+            "candidate_id",
+            "parent_candidate_id",
+            "parent_lineage_sha256",
+            "family",
+            "source_asset_id",
+            "source_sha256",
+            "scale_mm_per_source_unit",
+            "calibration_reference",
+            "registration_sha256",
+            "source_frame_id",
+            "intent",
+            "parameters",
+            "changed_parameters",
+            "parameter_diff",
+            "created_from_revision",
+            "proposal_revision",
+            "proposal_sha256",
+        }
         if (
-            proposal.get("proposal_id") != proposal_id
+            not isinstance(proposal, dict)
+            or set(proposal) != fields
+            or proposal.get("proposal_id") != proposal_id
             or proposal.get("schema_version") != 1
+            or not isinstance(proposal.get("proposal_sha256"), str)
+            or proposal["proposal_sha256"] != self._proposal_sha(proposal)
         ):
-            raise Corrupt("CANDIDATE_CHANGE_PROPOSAL_INVALID")
-        stored_sha = proposal.get("proposal_sha256")
-        if stored_sha is not None and stored_sha != self._proposal_sha(proposal):
             raise Corrupt("CANDIDATE_CHANGE_PROPOSAL_INVALID")
         return row, proposal
 
@@ -182,7 +204,7 @@ class CandidateChangeService:
             ir, parent_lineage, parent_lineage_sha = self._candidate(
                 connection, project_id, candidate_id
             )
-            family = ir.get("family") or parent_lineage.get("family")
+            family = ir.get("family")
             source_asset_id = parent_lineage.get("source_asset_id")
             source_sha256 = parent_lineage.get("source_sha256")
             calibration = None
@@ -213,17 +235,8 @@ class CandidateChangeService:
             raw_parameters = ir.get("parameters")
             if not isinstance(raw_parameters, dict) or not raw_parameters:
                 raise Corrupt("CANDIDATE_PARAMETERS_MISSING")
-            if family is None and set(raw_parameters) == {
-                "length",
-                "width",
-                "thickness",
-                "hole_diameter",
-                "pitch_x",
-                "pitch_y",
-            }:
-                # Legacy plate CAD IR omits family in both the model and lineage.
-                # Its exact parameter signature is the worker's stable plate contract.
-                family = "PLATE_FOUR_HOLES"
+            if not isinstance(family, str) or not family:
+                raise Corrupt("CANDIDATE_FAMILY_MISSING")
             parameters = {
                 key: self._decode_parameter(value)
                 for key, value in raw_parameters.items()
@@ -297,7 +310,7 @@ class CandidateChangeService:
                 "CAD_CHANGE_PROPOSED",
                 {
                     "proposal_id": proposal_id,
-                    "proposal_sha": digest,
+                    "proposal_sha256": digest,
                     "candidate_id": candidate_id,
                     "revision": revision,
                 },
@@ -305,7 +318,6 @@ class CandidateChangeService:
         return {
             "status": "PROPOSAL",
             "proposal_id": proposal_id,
-            "proposal_sha": digest,
             "proposal_sha256": digest,
             "proposal_revision": revision,
             "candidate_id": candidate_id,
@@ -349,7 +361,6 @@ class CandidateChangeService:
             return {
                 "status": "PREVIEW",
                 "proposal_id": proposal_id,
-                "proposal_sha": self._proposal_sha(proposal),
                 "proposal_sha256": self._proposal_sha(proposal),
                 "proposal_revision": proposal_revision,
                 "candidate_id": candidate_id,
@@ -363,10 +374,10 @@ class CandidateChangeService:
         self,
         project_id: str,
         proposal_id: str,
-        expected_proposal_sha: str,
+        proposal_sha256: str,
         expected_revision: int,
     ) -> dict:
-        marker = {"proposal_id": proposal_id, "proposal_sha": expected_proposal_sha}
+        marker = {"proposal_id": proposal_id, "proposal_sha256": proposal_sha256}
         marker_raw = json.dumps(marker, sort_keys=True)
         with self.store.connect() as connection:
             project = self.store.project(connection, project_id)
@@ -374,7 +385,7 @@ class CandidateChangeService:
                 row, proposal = self._proposal(connection, project_id, proposal_id)
             except KeyError:
                 raise
-            if self._proposal_sha(proposal) != expected_proposal_sha:
+            if self._proposal_sha(proposal) != proposal_sha256:
                 raise Conflict("CANDIDATE_CHANGE_PROPOSAL_STALE")
             if row["status"] == "DISMISSED":
                 return {
@@ -388,7 +399,7 @@ class CandidateChangeService:
         with self.store.transaction() as connection:
             self.store.check(connection, project_id, expected_revision)
             row, proposal = self._proposal(connection, project_id, proposal_id)
-            if self._proposal_sha(proposal) != expected_proposal_sha:
+            if self._proposal_sha(proposal) != proposal_sha256:
                 raise Conflict("CANDIDATE_CHANGE_PROPOSAL_STALE")
             connection.execute(
                 "UPDATE workflows SET status='DISMISSED',updated_at=? WHERE id=? AND project_id=? AND status='PROPOSED'",
@@ -409,7 +420,7 @@ class CandidateChangeService:
         candidate_id: str,
         expected_revision: int,
         proposal_id: str,
-        expected_proposal_sha: str,
+        proposal_sha256: str,
         confirmed: bool,
         builder: Callable[[str, int, dict, dict], dict],
     ) -> dict:
@@ -420,7 +431,7 @@ class CandidateChangeService:
             row, proposal = self._proposal(connection, project_id, proposal_id)
             if row["status"] == "CONFIRMED":
                 if (
-                    self._proposal_sha(proposal) != expected_proposal_sha
+                    self._proposal_sha(proposal) != proposal_sha256
                     or proposal.get("candidate_id") != candidate_id
                 ):
                     raise Conflict("CANDIDATE_CHANGE_PROPOSAL_STALE")
@@ -439,7 +450,7 @@ class CandidateChangeService:
             if (
                 expected_revision != proposal_revision
                 or proposal.get("candidate_id") != candidate_id
-                or self._proposal_sha(proposal) != expected_proposal_sha
+                or self._proposal_sha(proposal) != proposal_sha256
             ):
                 raise Conflict("CANDIDATE_CHANGE_PROPOSAL_STALE")
             recovered_candidate_id = None
@@ -465,7 +476,7 @@ class CandidateChangeService:
                         }
                     if (
                         current_row["status"] != "PROPOSED"
-                        or self._proposal_sha(current_proposal) != expected_proposal_sha
+                        or self._proposal_sha(current_proposal) != proposal_sha256
                         or current_proposal.get("candidate_id") != candidate_id
                         or self._recover_materialized_candidate(
                             connection, project_id, current_proposal
@@ -484,7 +495,7 @@ class CandidateChangeService:
                         "CAD_CHANGE_CONFIRM_RECOVERED",
                         {
                             "proposal_id": proposal_id,
-                            "proposal_sha": expected_proposal_sha,
+                            "proposal_sha256": proposal_sha256,
                             "candidate_id": recovered_candidate_id,
                         },
                     )
@@ -497,7 +508,7 @@ class CandidateChangeService:
                     }
         preview = self.preview_change(project_id, proposal_id, expected_revision)
         if (
-            preview["proposal_sha"] != expected_proposal_sha
+            preview["proposal_sha256"] != proposal_sha256
             or preview["candidate_id"] != candidate_id
         ):
             raise Conflict("CANDIDATE_CHANGE_PROPOSAL_STALE")

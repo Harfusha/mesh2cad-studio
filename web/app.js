@@ -21,6 +21,7 @@ window.state = state;
 const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
 let designGeneration=0;
 let savedProjectGeneration=0;
+let exportHubGeneration=0;
 const plateKeys=['length','width','thickness','hole_diameter','pitch_x','pitch_y'];
 const sleeveKeys=['outer_radius','bore_radius','height'];
 const bracketKeys=['arm_length_x','arm_length_z','width','thickness','hole_diameter'];
@@ -79,7 +80,7 @@ function controls(){
  if($('compiler-build'))$('compiler-build').disabled=!state.project;
  updateWizardRunAvailability();
 }
-function clearDraft(){designGeneration++;state.proposal=null;state.candidate=null;state.designProposal=null;state.cleanWorkflow=null;
+function clearDraft(){designGeneration++;exportHubGeneration++;state.proposal=null;state.candidate=null;state.designProposal=null;state.cleanWorkflow=null;
  $('da-report').textContent='Návrh ještě nebyl načten.';$('da-mounts').value='';
  $('da-build-confirm').checked=false;$('da-unknown-ack').checked=false;
  $('da-validation').textContent='Bez potvrzení se CAD nevytvoří.';$('da-downloads').replaceChildren();
@@ -94,7 +95,12 @@ function clearDraft(){designGeneration++;state.proposal=null;state.candidate=nul
  if($('clean-confirm'))$('clean-confirm').checked=false;
  if($('clean-download'))$('clean-download').replaceChildren();
  cleanState.axisOrigin=null;cleanState.axisDirection=null;cleanState.crossNormals=null;cleanState.basePlanePoint=null;cleanState.basePlaneNormal=null;cleanState.exclusions=[];
- $('validation').textContent='Validace dosud neproběhla.';$('downloads').replaceChildren();controls()}
+ $('validation').textContent='Validace dosud neproběhla.';$('downloads').replaceChildren();
+ if($('pro-export-hub'))$('pro-export-hub').hidden=true;
+ if($('hub-code-editor'))$('hub-code-editor').value='';
+ for(const id of ['hub-export-step','hub-export-stl','hub-export-dxf','hub-export-script','hub-copy-script'])if($(id))$(id).disabled=true;
+ for(const id of ['metric-extents','metric-volume','metric-mass','metric-overhangs'])if($(id))$(id).textContent='—';
+ controls()}
 function clearAsset(){window.scan2cadViewer?.clear();state.frame=null;state.asset=null;$('asset').textContent='Dosud není vybrán žádný sken.';
  $('asset-list').replaceChildren(new Option('Vyberte uložený sken…',''));clearDraft()}
 function cleaningInputValue(value,digits=3){if(value===null||value===undefined||value==='')return '';const number=Number(value);return Number.isFinite(number)?number.toFixed(digits):''}
@@ -148,10 +154,10 @@ function renderReconstructionProgress(job){
  $('wizard-reconstruction-resume').disabled=!['PAUSED','INTERRUPTED'].includes(job.status);
  if(skeleton)skeleton.hidden=!['RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED'].includes(job.status);
 }
-async function pollReconstructionJob(jobId,projectId=state.project.id){
+async function pollReconstructionJob(jobId,projectId){
  while(true){
   const job=await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs/${jobId}`);
-  renderReconstructionProgress(job);
+  if(state.project?.id===projectId)renderReconstructionProgress(job);
   if(job.status==='COMPLETED')return job.result;
   if(['PAUSED','INTERRUPTED','CANCELLED'].includes(job.status))return null;
   if(['FAILED_TERMINAL','CANCELLED'].includes(job.status)){
@@ -161,52 +167,54 @@ async function pollReconstructionJob(jobId,projectId=state.project.id){
  }
 }
 async function startReconstructionJob(body,message){
+ const projectId=state.project.id;
  setWizardStep(3);
  if(state.smartReconstructionAvailable===null){
   const server=await api('/version');
+  if(state.project?.id!==projectId)return null;
   state.smartReconstructionAvailable=server.capabilities?.smart_reconstruction===true;
   state.cadReconstructionAvailable=server.capabilities?.cad_reconstruction===true;
  }
  if(state.smartReconstructionAvailable!==true&&state.cadReconstructionAvailable!==true){
   if($('wizard-reconstruction-status'))$('wizard-reconstruction-status').textContent='Běží CPU náhradní cesta bez uložených mezifází; výsledek se zobrazí po dokončení.';
   if($('wizard-reconstruction-skeleton'))$('wizard-reconstruction-skeleton').hidden=false;
-  const result=await api(`/projects/${state.project.id}/smart-gpu/reconstruct`,'POST',body);
-  if(result)await showCandidateResult(result,message);
+  const result=await api(`/projects/${projectId}/smart-gpu/reconstruct`,'POST',body);
+  if(result&&state.project?.id===projectId)await showCandidateResult(result,message);
   return result;
  }
- const job=await api(`/projects/${state.project.id}/smart-gpu/reconstruction-jobs`,'POST',body);
+ const job=await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs`,'POST',body);
+ if(state.project?.id!==projectId)return null;
  state.reconstructionJobId=job.id;state.reconstructionPrompt=message;
  renderReconstructionProgress(job);
- const result=await pollReconstructionJob(job.id);
- if(result)await showCandidateResult(result,message);
+ const result=await pollReconstructionJob(job.id,projectId);
+ if(result&&state.project?.id===projectId)await showCandidateResult(result,message);
  return result;
 }
 for(const action of ['pause','resume','cancel']){
  const button=$(`wizard-reconstruction-${action}`);if(!button)continue;
  button.onclick=()=>run(async()=>{
-  const id=state.reconstructionJobId;if(!id)throw Error('Úloha rekonstrukce už není dostupná.');
+  const id=state.reconstructionJobId,projectId=state.project?.id;if(!id||!projectId)throw Error('Úloha rekonstrukce už není dostupná.');
   if(action==='pause'){
    await api(`/workflows/${id}/pause`,'POST');button.disabled=true;
-   renderReconstructionProgress(await api(`/projects/${state.project.id}/smart-gpu/reconstruction-jobs/${id}`));
+   const job=await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs/${id}`);
+   if(state.project?.id===projectId)renderReconstructionProgress(job);
    report('Pauza vyžádána; aktuální fáze se bezpečně dokončí.');return;
   }
   if(action==='cancel'){
    await api(`/workflows/${id}/cancel`,'POST');button.disabled=true;
-   renderReconstructionProgress(await api(`/projects/${state.project.id}/smart-gpu/reconstruction-jobs/${id}`));
+   const job=await api(`/projects/${projectId}/smart-gpu/reconstruction-jobs/${id}`);
+   if(state.project?.id===projectId)renderReconstructionProgress(job);
    report('Zrušení vyžádáno; aktuální fáze se bezpečně dokončí.');return;
   }
-  await api(`/workflows/${id}/resume`,'POST');button.hidden=true;
-  const result=await pollReconstructionJob(id,state.project.id);
-  if(result)await showCandidateResult(result,state.reconstructionPrompt||'Rekonstrukce skončila. Zkontrolujte návrh a dostupné důkazy.');
+  await api(`/workflows/${id}/resume`,'POST');
+  if(state.project?.id!==projectId)return;
+  button.hidden=true;
+  const result=await pollReconstructionJob(id,projectId);
+  if(result&&state.project?.id===projectId)await showCandidateResult(result,state.reconstructionPrompt||'Rekonstrukce skončila. Zkontrolujte návrh a dostupné důkazy.');
  });
 }
 async function run(action){try{await action()}catch(e){
  if($('wizard-upload-progress'))$('wizard-upload-progress').hidden=true;
- const failedStep=$('wizard-step-3');
- if(failedStep&&failedStep.style.display!=='none'){
-  setWizardStep(2);
-   resetWizardProgress();
- }
  report(window.Scan2CADErrorCopy?.friendlyErrorMessage(e)||'Nepodařilo se dokončit tento krok. Zkuste to znovu.')
 }}
 function projectChoiceName(project){
@@ -715,19 +723,24 @@ function renderSavedSurfaceQuestions(questions,assets,projectId){
 
    if(kind==='PHOTO'||kind==='PHOTO_PAIR'){
     const fileIn=document.createElement('input');fileIn.type='file';fileIn.accept='image/*';fileIn.required=true;
-    fileIn.setAttribute('aria-label','Nahrát referenční fotografii');
-    const lbl=document.createElement('label');lbl.textContent='Vyberte fotografii: ';lbl.append(fileIn);
+    fileIn.multiple=kind==='PHOTO_PAIR';
+    fileIn.setAttribute('aria-label',kind==='PHOTO_PAIR'?'Nahrát dvě referenční fotografie':'Nahrát referenční fotografii');
+    const lbl=document.createElement('label');lbl.textContent=kind==='PHOTO_PAIR'?'Vyberte dvě fotografie: ':'Vyberte fotografii: ';lbl.append(fileIn);
     inputContainer.append(lbl);
     getAnswer=async()=>{
      if(!fileIn.files?.length)throw new Error('Vyberte soubor fotografie');
-     const file=fileIn.files[0];
-     const curRev=state.project?.revision;
-     const resp=await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/photos?expected_revision=${encodeURIComponent(curRev||0)}&name=${encodeURIComponent(file.name)}`,{
-      method:'POST',headers:{'Content-Type':file.type||'image/jpeg'},body:file
-     });
-     if(!resp.ok)throw new Error('Nahrání fotografie selhalo');
-     const photoDoc=await resp.json();
-     return {photo_id:photoDoc.id||photoDoc.photo_id};
+     if(kind==='PHOTO_PAIR'&&fileIn.files.length!==2)throw new Error('Vyberte přesně dvě fotografie');
+     let curRev=state.project?.revision;
+     const ids=[];
+     for(const file of fileIn.files){
+      const resp=await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/photos?expected_revision=${encodeURIComponent(curRev||0)}&name=${encodeURIComponent(file.name)}`,{
+       method:'POST',headers:{'Content-Type':file.type||'image/jpeg'},body:file
+      });
+      if(!resp.ok)throw new Error('Nahrání fotografie selhalo');
+      const photoDoc=await resp.json();ids.push(photoDoc.id||photoDoc.photo_id);curRev=photoDoc.revision;
+      if(state.project?.id===projectId)updateRevision(curRev);
+     }
+     return kind==='PHOTO_PAIR'?{photo_ids:ids}:{photo_id:ids[0]};
     };
    }else if(kind==='DIMENSION'){
     const dimIn=document.createElement('input');dimIn.type='number';dimIn.step='any';dimIn.min='0.001';dimIn.required=true;
@@ -1502,7 +1515,9 @@ $('cad-view-load').onclick=()=>run(async()=>{
 });
 if($('cad-dxf-export'))$('cad-dxf-export').onclick=()=>run(async()=>{
  if(!state.project)throw Error('Vyberte nejprve projekt.');
- const res=await fetch(`/api/v1/projects/${state.project.id}/cad/dxf`,{credentials:'same-origin'});
+ const cid=state.candidate?.candidate_id||$('candidate-list').value;
+ if(!cid)throw Error('Vyberte nejprve CAD model.');
+ const res=await fetch(`/api/v1/projects/${state.project.id}/cad/candidates/${cid}/dxf`,{credentials:'same-origin'});
  if(!res.ok)throw Error('Chyba při exportu DXF: '+res.status);
  const blob=await res.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download=`project-${state.project.id}-model.dxf`;a.click();URL.revokeObjectURL(url);
@@ -1793,8 +1808,8 @@ async function uploadScanFile(file) {
   if ($('wizard-upload-progress')) {
    $('wizard-upload-progress').hidden = false;
    $('wizard-upload-filename').textContent = `Nahrávám: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
-   $('wizard-upload-bar').value = 30;
-   $('wizard-upload-percent').textContent = '30%';
+   $('wizard-upload-bar').removeAttribute('value');
+   $('wizard-upload-percent').textContent = 'Přenos…';
   }
 
   // Auto-create project if none exists
@@ -1803,11 +1818,6 @@ async function uploadScanFile(file) {
    state.project = await api('/projects', 'POST', { name: projName });
    updateRevision(0);
    $('project').textContent = `${state.project.name} · revize 0`;
-  }
-
-  if ($('wizard-upload-bar')) {
-   $('wizard-upload-bar').value = 60;
-   $('wizard-upload-percent').textContent = '60%';
   }
 
   const data = await file.arrayBuffer();
@@ -2127,10 +2137,12 @@ async function uploadMultipleScans(files) {
   for(let i=0;i<files.length;i++){
    const file=files[i];
    if($('wizard-upload-filename'))$('wizard-upload-filename').textContent=`Nahrávám sken ${i+1} z ${files.length}: ${file.name}`;
-   if($('wizard-upload-percent'))$('wizard-upload-percent').textContent=`${Math.round(i/files.length*100)}%`;
-   if($('wizard-upload-bar'))$('wizard-upload-bar').value=Math.round(i/files.length*100);
+   if($('wizard-upload-percent'))$('wizard-upload-percent').textContent=`Sken ${i} z ${files.length} dokončen`;
+   if($('wizard-upload-bar'))$('wizard-upload-bar').removeAttribute('value');
    const doc=await api(`/projects/${state.project.id}/upload?expected_revision=${revision()}&filename=${encodeURIComponent(file.name)}`,
                       'POST',await file.arrayBuffer(),true);
+   if($('wizard-upload-bar'))$('wizard-upload-bar').value=Math.round((i+1)/files.length*100);
+   if($('wizard-upload-percent'))$('wizard-upload-percent').textContent=`Sken ${i+1} z ${files.length} dokončen`;
    updateRevision(doc.revision);ids.push(doc.asset_id);uploadedAssets.push(doc);
    if(!$('asset-list').querySelector(`option[value="${doc.asset_id}"]`))$('asset-list').add(new Option(doc.original_name,doc.asset_id));
   }
@@ -2487,6 +2499,7 @@ function renderWizardDownloads(recDoc) {
  const pid = state.project.id;
  const cid = recDoc.candidate_id;
  const arts = recDoc.artifacts || {};
+ const scriptArt = arts['model.mesh.py'] || arts['model.py'];
 
  const items = [
   {
@@ -2519,7 +2532,7 @@ function renderWizardDownloads(recDoc) {
    icon: '📄',
    title: '2D DXF Výkres (.dxf)',
    desc: '2D projekce v DXF. Před CNC ověřte měřítko, pohledy a rozměry.',
-   url: `/api/v1/projects/${pid}/cad/dxf`,
+   url: `/api/v1/projects/${pid}/cad/candidates/${cid}/dxf`,
    filename: 'model.dxf',
   },
   {
@@ -2533,12 +2546,12 @@ function renderWizardDownloads(recDoc) {
   },
   {
    icon: '🐍',
-   title: 'CadQuery Skript (.py)',
-   desc: isOpenSurfaceCandidate(recDoc) ? 'Ukázka načtení STEP v CadQuery; nejde o parametrický model.' : 'Python parametrický kód modelu',
-   url: arts['model.py'] ? `/api/v1/projects/${pid}/artifacts/${arts['model.py'].id}` : '',
-   sha256: arts['model.py']?.sha256,
-   integrityRequired: Boolean(arts['model.py']),
-   filename: 'model.py',
+   title: arts['model.mesh.py'] ? 'Načtení sítě Python (.py)' : 'CadQuery Skript (.py)',
+   desc: arts['model.mesh.py'] ? 'Načte tessellovanou síť; neobsahuje parametrickou historii.' : isOpenSurfaceCandidate(recDoc) ? 'Ukázka načtení STEP v CadQuery; nejde o parametrický model.' : 'Python parametrický kód modelu',
+   url: scriptArt ? `/api/v1/projects/${pid}/artifacts/${scriptArt.id}` : '',
+   sha256: scriptArt?.sha256,
+   integrityRequired: Boolean(scriptArt),
+   filename: arts['model.mesh.py'] ? 'model.mesh.py' : 'model.py',
   },
  ];
 
@@ -2573,6 +2586,7 @@ function renderWizardDownloads(recDoc) {
 function updateProExportHub(recDoc){
  const hub=$('pro-export-hub');
  if(!hub||!recDoc)return;
+ const generation=++exportHubGeneration;
  hub.hidden=false;
  const pid=state.project?.id;
  const arts=recDoc.artifacts||{};
@@ -2617,23 +2631,24 @@ function updateProExportHub(recDoc){
  if($('hub-export-dxf')){
   $('hub-export-dxf').disabled=isOpenSurfaceCandidate(recDoc);
   $('hub-export-dxf').onclick=()=>{
-   if(pid)downloadFileFromUrl(`/api/v1/projects/${pid}/cad/dxf`,'model.dxf');
+   if(pid&&recDoc.candidate_id)downloadFileFromUrl(`/api/v1/projects/${pid}/cad/candidates/${recDoc.candidate_id}/dxf`,'model.dxf');
   };
  }
  if($('hub-export-script')){
-  const pyArt=arts['model.py'];
+  const pyArt=arts['model.mesh.py']||arts['model.py'];
+  const scriptFilename=arts['model.mesh.py']?'model.mesh.py':'model.py';
   $('hub-export-script').disabled=!pyArt;
   $('hub-export-script').onclick=()=>{
-   if(pyArt&&pid)downloadFileFromUrl(`/api/v1/projects/${pid}/artifacts/${pyArt.id}`,'model.py',pyArt.sha256,true);
+   if(pyArt&&pid)downloadFileFromUrl(`/api/v1/projects/${pid}/artifacts/${pyArt.id}`,scriptFilename,pyArt.sha256,true);
   };
  }
  if($('hub-copy-script')){
-  const pyArt=arts['model.py'];
+  const pyArt=arts['model.mesh.py']||arts['model.py'];
   $('hub-copy-script').disabled=!pyArt;
   if($('hub-code-editor')&&pyArt&&pid){
    fetch(`/api/v1/projects/${pid}/artifacts/${pyArt.id}`,{credentials:'same-origin'})
     .then(r=>r.ok?r.text():'')
-    .then(text=>{if(text&&$('hub-code-editor'))$('hub-code-editor').value=text})
+    .then(text=>{if(text&&generation===exportHubGeneration&&state.project?.id===pid&&$('hub-code-editor'))$('hub-code-editor').value=text})
     .catch(()=>{});
   }
   $('hub-copy-script').onclick=async()=>{
@@ -2662,13 +2677,15 @@ if ($('hub-compile-script')) {
    return;
   }
   if (status) status.textContent = '⚙️ Probíhá kompilace CadQuery kódu v OpenCASCADE...';
+  const projectId=state.project.id,expectedRevision=state.project.revision,scriptCode=editor.value;
   run(async () => {
    try {
-    const res = await api(`/projects/${state.project.id}/cad/compile-script`, 'POST', {
-     script_code: editor.value,
-     expected_revision: revision(),
+    const res = await api(`/projects/${projectId}/cad/compile-script`, 'POST', {
+     script_code: scriptCode,
+     expected_revision: expectedRevision,
      user_confirmed: true,
     });
+    if(state.project?.id!==projectId)return;
     updateRevision(res.revision);
     state.candidate = {
      ...state.candidate,
@@ -2677,8 +2694,8 @@ if ($('hub-compile-script')) {
      validation: res.validation,
     };
     try {
-     const cadPv = await api(`/projects/${state.project.id}/cad/candidates/${res.candidate_id}/preview`);
-     window.scan2cadViewer?.setCadPreview(cadPv);
+     const cadPv = await api(`/projects/${projectId}/cad/candidates/${res.candidate_id}/preview`);
+     if(state.project?.id===projectId)window.scan2cadViewer?.setCadPreview(cadPv);
     } catch (e) {
      console.warn('CAD preview reload error:', e);
     }
@@ -2686,7 +2703,7 @@ if ($('hub-compile-script')) {
      candidate_id: res.candidate_id,
      artifacts: res.artifacts,
     });
-    updateProExportHub(res.artifacts, state.project.id);
+    updateProExportHub({candidate_id:res.candidate_id,artifacts:res.artifacts,validation:res.validation});
     const lm = res.validation?.live_metrology;
     const devBadge = $('hub-code-deviation-badge');
     if (devBadge && lm && typeof lm.rms_deviation_mm === 'number') {
@@ -2882,36 +2899,15 @@ if ($('hub-section-slice')) {
 
 if ($('audio-sonification-toggle')) {
  const audioBtn = $('audio-sonification-toggle');
- audioBtn.onclick = () => {
-  if (!window.Scan2CADAuditoryInspection) {
-   report('Zvukový modul není v tomto prohlížeči dostupný.');
-   return;
-  }
-  const active = window.Scan2CADAuditoryInspection.toggle();
-  if (active) {
-   audioBtn.classList.add('is-active');
-   audioBtn.textContent = '🔊 Zvuk aktivní';
-   report('🔊 Zvuková kontrola tolerancí aktivní. Pohybujte kurzorem nad náhledem pro akustickou odezvu.');
-  } else {
-   audioBtn.classList.remove('is-active');
-   audioBtn.textContent = '🔊 Zvuková kontrola';
-   report('Zvuková kontrola vypnuta.');
-  }
- };
+ audioBtn.disabled=true;
+ audioBtn.title='Zvukové měření bude dostupné po napojení na platnou mapu odchylek kandidáta.';
+ audioBtn.textContent='Zvukové měření nedostupné';
 }
 
 const viewportCanvas = $('scan-viewport');
 if (viewportCanvas) {
  viewportCanvas.addEventListener('pointermove', (e) => {
-  if (!window.Scan2CADAuditoryInspection?.isActive()) return;
-  // Sample deviation based on relative cursor Y position across canvas if deviation heatmap is active
-  const rect = viewportCanvas.getBoundingClientRect();
-  const relY = (e.clientY - rect.top) / rect.height;
-  const tolSlider = $('heatmap-tolerance-slider');
-  const tolMm = tolSlider ? parseFloat(tolSlider.value) : 0.05;
-  // Convert vertical sweep to simulation deviation in [-0.2, +0.2] mm
-  const simDev = (0.5 - relY) * 0.4;
-  window.Scan2CADAuditoryInspection.updateDeviation(simDev, tolMm);
+  window.Scan2CADAuditoryInspection?.updateDeviation(null, 0.05);
  });
  viewportCanvas.addEventListener('pointerleave', () => {
   if (window.Scan2CADAuditoryInspection?.isActive()) {

@@ -183,6 +183,13 @@
       "name": "derive_candidate_source"
     },
     {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/parameter-changes/propose",
+      "methods": [
+        "POST"
+      ],
+      "name": "propose_candidate_parameter_change"
+    },
+    {
       "path": "/api/v1/projects/{pid}/cad/candidates/{candidate_id}/preview",
       "methods": [
         "GET"
@@ -204,11 +211,39 @@
       "name": "candidate_validate"
     },
     {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{cid}/artifacts/{kind}",
+      "methods": [
+        "GET"
+      ],
+      "name": "candidate_artifact"
+    },
+    {
       "path": "/api/v1/projects/{pid}/cad/candidates/{cid}/bundle.zip",
       "methods": [
         "GET"
       ],
       "name": "export_candidate_zip"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{cid}/drawing",
+      "methods": [
+        "GET"
+      ],
+      "name": "get_candidate_technical_drawing"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{cid}/drawing.svg",
+      "methods": [
+        "GET"
+      ],
+      "name": "export_candidate_drawing_svg"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/cad/candidates/{cid}/dxf",
+      "methods": [
+        "GET"
+      ],
+      "name": "export_candidate_dxf"
     },
     {
       "path": "/api/v1/projects/{pid}/cad/compile",
@@ -223,27 +258,6 @@
         "POST"
       ],
       "name": "compile_cad_script"
-    },
-    {
-      "path": "/api/v1/projects/{pid}/cad/drawing",
-      "methods": [
-        "GET"
-      ],
-      "name": "get_candidate_technical_drawing"
-    },
-    {
-      "path": "/api/v1/projects/{pid}/cad/drawing.svg",
-      "methods": [
-        "GET"
-      ],
-      "name": "export_candidate_drawing_svg"
-    },
-    {
-      "path": "/api/v1/projects/{pid}/cad/dxf",
-      "methods": [
-        "GET"
-      ],
-      "name": "export_candidate_dxf"
     },
     {
       "path": "/api/v1/projects/{pid}/cad/freecad-script",
@@ -762,6 +776,13 @@
         "POST"
       ],
       "name": "scan_cleaning_confirm_api"
+    },
+    {
+      "path": "/api/v1/projects/{pid}/scan-cleaning/{workflow_id}/reject",
+      "methods": [
+        "POST"
+      ],
+      "name": "scan_cleaning_reject_api"
     },
     {
       "path": "/api/v1/projects/{pid}/scan-cleaning/{workflow_id}/resume",

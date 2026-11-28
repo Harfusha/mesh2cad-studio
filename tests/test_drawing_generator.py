@@ -55,25 +55,17 @@ def test_drawing_generator_from_cad_ir(tmp_path: Path):
     cad_ir = {
         "version": "1.0",
         "units": "mm",
-        "features": [
-            {
-                "id": "base_block",
-                "operation": "EXTRUDED_RECTANGLE",
-                "parameters": {
-                    "length": 100.0,
-                    "width": 60.0,
-                    "height": 25.0,
-                    "position": [0, 0, 0],
-                },
-            },
-            {
-                "id": "bore_hole",
-                "operation": "HOLE",
-                "parameters": {"diameter": 15.0, "position": [0, 0, 0]},
-            },
-        ],
+        "family": "PLATE_FOUR_HOLES",
+        "parameters": {
+            "length": 100.0,
+            "width": 60.0,
+            "thickness": 25.0,
+            "pitch_x": 70.0,
+            "pitch_y": 40.0,
+            "hole_diameter": 15.0,
+        },
     }
-    gen = TechnicalDrawingGenerator(cad_ir)
+    gen = TechnicalDrawingGenerator(cad_ir, family=cad_ir["family"])
     dwg = gen.generate_json_drawing("Block With Hole")
 
     assert dwg["dimensions_summary"]["length_mm"] == 100.0
@@ -84,6 +76,26 @@ def test_drawing_generator_from_cad_ir(tmp_path: Path):
     svg_content = gen.render_svg()
     assert "Block With Hole" in svg_content
     assert "TOP VIEW" in svg_content
+
+
+def test_sleeve_top_view_has_concentric_circular_outlines():
+    generator = TechnicalDrawingGenerator(
+        {"outer_radius": 15.0, "bore_radius": 6.0, "height": 16.0},
+        family="COAXIAL_THROUGH_BORE_SLEEVE",
+    )
+    top = generator.generate_json_drawing()["views"][0]
+
+    assert top["outline"] == []
+    assert top["outline_circles"] == [{"x": 0.0, "y": 0.0, "radius": 15.0}]
+    assert top["circles"] == [{"x": 0.0, "y": 0.0, "radius": 6.0}]
+    drawing = generator.generate_json_drawing()
+    assert drawing["views"][3]["status"] == "NOT_GENERATED"
+    assert drawing["views"][3]["outline"] == []
+
+
+def test_drawing_rejects_missing_family_and_unsupported_geometry():
+    with pytest.raises(ValueError, match="DRAWING_FAMILY_UNSUPPORTED"):
+        TechnicalDrawingGenerator({"length": 100.0, "width": 50.0, "thickness": 10.0})
 
 
 def test_vector_pdf_contains_iso_dimensions_section_and_title_block(tmp_path: Path):

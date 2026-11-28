@@ -1,4 +1,4 @@
-"""Tests for learned_denoiser (Pillar 15)."""
+"""Tests for statistical_denoiser (Pillar 15)."""
 from __future__ import annotations
 
 import math
@@ -16,15 +16,15 @@ def _cylinder_cloud(n: int = 500) -> np.ndarray:
     return np.stack([np.cos(theta), np.sin(theta), z], axis=1).astype(np.float32)
 
 
-class TestLearnedDenoiser:
+class TestStatisticalDenoiser:
     def test_import(self):
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
-        d = LearnedDenoiser()
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
+        d = StatisticalDenoiser()
         assert d is not None
 
     def test_denoise_returns_array(self):
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
-        d = LearnedDenoiser()
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
+        d = StatisticalDenoiser()
         pts = _cylinder_cloud(300)
         result = d.denoise(pts)
         assert isinstance(result, np.ndarray)
@@ -32,15 +32,15 @@ class TestLearnedDenoiser:
         assert result.shape[1] == 3
 
     def test_denoise_output_finite(self):
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
-        d = LearnedDenoiser()
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
+        d = StatisticalDenoiser()
         pts = _cylinder_cloud(300)
         result = d.denoise(pts)
         assert np.isfinite(result).all()
 
     def test_denoise_meta_flag(self):
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
-        d = LearnedDenoiser()
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
+        d = StatisticalDenoiser()
         pts = _cylinder_cloud(200)
         out, meta = d.denoise(pts, return_meta=True)
         assert isinstance(out, np.ndarray)
@@ -49,25 +49,24 @@ class TestLearnedDenoiser:
         assert "device" in meta
         assert meta["n_input"] == len(pts)
 
-    def test_untrained_network_is_not_applied(self):
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
+    def test_reports_statistical_method(self):
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
         points = _cylinder_cloud(100)
-        output, meta = LearnedDenoiser().denoise(points, return_meta=True)
+        output, meta = StatisticalDenoiser().denoise(points, return_meta=True)
         assert np.array_equal(output, points)
-        assert meta["model_available"] is False
         assert meta["method"] == "statistical_outlier_removal"
 
     def test_empty_input(self):
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
-        d = LearnedDenoiser()
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
+        d = StatisticalDenoiser()
         empty = np.empty((0, 3), dtype=np.float32)
         result = d.denoise(empty)
         assert isinstance(result, np.ndarray)
         assert len(result) == 0
 
     def test_simulate_and_denoise_dict(self):
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
-        d = LearnedDenoiser(n_refine_passes=1)
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
+        d = StatisticalDenoiser()
         clean = _cylinder_cloud(200)
         result = d.simulate_and_denoise(clean, noise_std=0.1)
         assert "rmse_input" in result
@@ -78,18 +77,18 @@ class TestLearnedDenoiser:
         assert result["rmse_input"] >= 0.0
         assert result["rmse_output"] >= 0.0
 
-    def test_multiple_passes_stable(self):
-        """3 passes must still return finite output."""
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
-        d = LearnedDenoiser(n_refine_passes=3)
+    def test_repeated_calls_stable(self):
+        """Repeated filtering must return finite output."""
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
+        d = StatisticalDenoiser()
         pts = _cylinder_cloud(300)
         result = d.denoise(pts)
         assert np.isfinite(result).all()
 
     def test_outlier_removal(self):
         """Add extreme outliers; denoiser must remove them."""
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
-        d = LearnedDenoiser(outlier_rejection_sigma=2.0)
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
+        d = StatisticalDenoiser(outlier_rejection_sigma=2.0)
         pts = _cylinder_cloud(300)
         # inject outliers
         outliers = np.array([[100.0, 100.0, 100.0], [-100.0, -100.0, -100.0]], dtype=np.float32)
@@ -99,7 +98,7 @@ class TestLearnedDenoiser:
         assert len(result) < len(pts_noisy)
 
     def test_convenience_function(self):
-        from scan2cad_recovery.learned_denoiser import denoise_point_cloud
+        from scan2cad_recovery.statistical_denoiser import denoise_point_cloud
         pts = _cylinder_cloud(300)
         result = denoise_point_cloud(pts)
         assert isinstance(result, np.ndarray)
@@ -107,31 +106,31 @@ class TestLearnedDenoiser:
         assert np.isfinite(result).all()
 
     def test_device_reported_in_meta(self):
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
-        d = LearnedDenoiser()
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
+        d = StatisticalDenoiser()
         pts = _cylinder_cloud(100)
         _, meta = d.denoise(pts, return_meta=True)
         assert meta["device"] in ("cpu", "cuda", "cuda:0")
 
     def test_small_cloud(self):
         """Cloud smaller than KNN k=16 doesn't crash."""
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
-        d = LearnedDenoiser()
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
+        d = StatisticalDenoiser()
         pts = _cylinder_cloud(8)
         result = d.denoise(pts)
         assert isinstance(result, np.ndarray)
 
     def test_flat_cloud_no_crash(self):
         """Zero-scale cloud (all same point) returns without error."""
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
-        d = LearnedDenoiser()
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
+        d = StatisticalDenoiser()
         pts = np.zeros((50, 3), dtype=np.float32)
         result = d.denoise(pts)
         assert isinstance(result, np.ndarray)
 
     def test_nonfinite_input_is_rejected(self):
-        from scan2cad_recovery.learned_denoiser import LearnedDenoiser
+        from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
         points = np.zeros((20, 3), dtype=np.float32)
         points[0, 0] = np.nan
         with pytest.raises(ValueError, match="NONFINITE_COORDINATES_IN_POINT_CLOUD"):
-            LearnedDenoiser().denoise(points)
+            StatisticalDenoiser().denoise(points)

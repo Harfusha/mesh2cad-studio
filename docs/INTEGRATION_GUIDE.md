@@ -2,7 +2,7 @@
 
 **Nekopírovat tento modul přes původní zdrojový strom.** Obsah staršího kumulativního ZIP zde nebyl dostupný; není ověřena API binární kompatibilita ani DB migrace. Níže jsou pouze konkrétní doporučené integrační kroky, nikoli tvrzení o provedeném merge.
 
-1. Otevřít starší poslední ZIP v novém pracovním prostředí a porovnat SHA-256 proti jeho původnímu manifestu. Zachovat původní `specifikace.md` a `plán.md` beze změn.
+1. Otevřít starší poslední ZIP v novém pracovním prostředí a porovnat SHA-256 proti jeho původnímu manifestu. Původní zadání je zachováno v `archive/specifikace.md` a `MASTER_SPEC_v10_UNCHANGED.md`; historický `plán.md` zde není dostupný.
 2. Z doménového `scan2cad_recovery.importers` převzít **deterministické barycentrické area-weighted vzorkování OBJ/STL** a negativní testy. Prověřit, zda starší import již řeší tuto záležitost lépe; neduplikovat analyzéry.
 3. Ze `geometry.py` případně převzít **voxelově omezenou XY konektivitu** pro válcové stěny a bezpečné odmítnutí velkých/degenerovaných vstupů. Výměnu algoritmu provést pouze se srovnávacími regresními testy.
 4. Z `store.py` převzít princip **BEGIN IMMEDIATE → expected_revision CAS** a read-only audit symlinků, referencí a SHA; migrace na již existujícím SQLite schématu vyžaduje zvláštní databázovou revizi.

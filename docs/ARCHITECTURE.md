@@ -267,7 +267,7 @@ Přechodová matice a rozhodovací logika `choose_next_action` striktně řídí
 ### 9.5 Desktop shell a distribuce (§37) — stav auditu
 - `src-tauri/Cargo.toml` požaduje Tauri `^1.5`, zatímco `Cargo.lock` řeší verzi 1.8.3; konfiguraci a dokumentaci proto nelze označovat jako Tauri 2.
 - `src-tauri/src/main.rs` předá sidecaru volbu portu `0`, ověří jeho loopback handshake a `/health`, a teprve potom načte `/studio/` ze stejného originu. Tauri build a živý desktop tok zůstávají neověřené.
-- `scripts/build_windows_dist.ps1` je jediný podporovaný release entrypoint; `scripts/package_windows.py` zůstává jen legacy helper pro izolované testy bootstrap payloadu. Čisté sestavení a instalace na Windows 11 chybí.
+- `scripts/build_windows_dist.ps1` je jediný podporovaný release entrypoint. Starší bootstrap implementace byla odstraněna; čisté sestavení a instalace na Windows 11 zůstávají neověřené.
 - Stav §37: částečný a neověřený; viz `docs/IMPLEMENTATION_STATUS.md` a `docs/RELEASE_EVIDENCE.md`.
 - Historický stav brány `GATE_2_WINDOWS_CAD_PACKAGING` (`PACKAGED`) nebyl čistou instalací ověřen; aktuální stav §37 viz `docs/RELEASE_EVIDENCE.md`.
 

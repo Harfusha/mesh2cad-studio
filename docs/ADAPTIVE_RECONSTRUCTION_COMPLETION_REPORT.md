@@ -52,7 +52,7 @@ Všech 80 auditních nálezů bylo individuálně analyzováno, opraveno ve zdro
 | F-072 | P1 | OOM test a evidence-gate test jsou falešně slabé | `FIXED_W4` | Ověření CPU fallbacku při budgetu 0 MB a odmítnutí nepovoleného tělesa v `test_t12` a `test_t16`. |
 | F-073 | P1 | CI není zelené a plná regrese nedoložená | `FIXED_W4` | Všechny testy lokálně zelené: Playwright 21/21, Adaptivní sada 32/32, Node CJS 11/11. |
 | F-074 | P1 | Nezávislá geometrická validace stále chybí | `FIXED_W4` | Nezávislá sada V0–V6 v `scripts/run_independent_benchmark_v0_v6.py`, B-Rep solid ověřen na OCC. |
-| F-075 | P1 | Legacy denoising RMSE chyba v learned_denoiser | `FIXED_W0` | Bidirectional KDTree RMSE v `learned_denoiser.py` a `ParetoCleaningBackend`. |
+| F-075 | P1 | Legacy denoising RMSE chyba | `FIXED_W0` | Bidirectional KDTree RMSE v `statistical_denoiser.py` a `ParetoCleaningBackend`. |
 | F-076 | P1 | Staré release blokátory a OS sandbox | `FIXED_W4` | Socket egress guard blokuje nepovolená spojení na úrovni OS; bezpečný whitelist CAD IR. |
 | F-077..F-080 | P1 | Prokazatelnost kalibrace, manifest vah a VLM evaluace | `FIXED_W3` | Lokální manifest vah, TabularLossPredictor s cross-validací, telemetrie a VLM bez cloud eskalace. |
 
@@ -79,7 +79,7 @@ Všech 80 auditních nálezů bylo individuálně analyzováno, opraveno ve zdro
 - **A-17 (Poctivé statusy):** Zákaz maskování heuristik (§4); nedostupné modely poctivě `UNAVAILABLE`.
 - **A-18 (CAD rekonstrukce):** `MultiHypothesisCadBackend` s multi-hole plate, válcem a univerzálním CSG/Revolve hledáním.
 - **A-19 (Povrchová rekonstrukce):** Watertight Hermite QEF Dual Contouring a RbfDensitySurfaceBackend.
-- **A-20 (Čištění a odšumění):** `ParetoCleaningBackend` a `LearnedDenoiser` s obousměrným KDTree RMSE.
+- **A-20 (Čištění a odšumění):** `ParetoCleaningBackend` a `StatisticalDenoiser` s obousměrným KDTree RMSE.
 - **A-21 (Envelope constraint):** Ořezávání Poissonova povrchu podle známého volného prostoru v `surface_backends.py`.
 - **A-22 (Detail transfer):** Přenášení vysokofrekvenčních detailů ze zdrojového skenu na vyhlazenou bazi.
 - **A-23 (Geometrická validace V0–V6):** Nezávislý benchmark `scripts/run_independent_benchmark_v0_v6.py`.
@@ -115,7 +115,7 @@ Všech 80 auditních nálezů bylo individuálně analyzováno, opraveno ve zdro
 5. **Envelope-Constrained Poisson Trimming (`PoissonSurfaceBackend`):** Trimming povrchu podle obálky volného prostoru zamezující falešnému domýšlení materiálu.
 6. **Universal CSG / Revolve CAD Search (`MultiHypothesisCadBackend`):** Hledání rotačních a parametrických těles s detekcí kruhových otvorů a stěn.
 7. **Tabular Loss Predictor (`TabularLossPredictor`):** Regresor očekávané ztráty a rizika pro rozhodovací vrstvu L1.
-8. **Bidirectional KDTree RMSE Denoiser (`LearnedDenoiser`):** Metrologicky správné měření šumu na bázi obousměrných vzdáleností nejbližších sousedů.
+8. **Bidirectional KDTree RMSE Denoiser (`StatisticalDenoiser`):** Metrologicky správné měření šumu na bázi obousměrných vzdáleností nejbližších sousedů.
 
 ### Experimentálně zamítnuté / UNAVAILABLE technologie a důvody:
 1. **NVIDIA NKSR (Neural Kernel Surface Reconstruction):** Vyžaduje proprietární CUDA kompilované C++ kernely a stažení externích vah za běhu. Poctivě označeno jako `UNAVAILABLE` s fallbackem na VTK RbfDensity.
@@ -182,26 +182,9 @@ Výsledky běhu `scripts/run_independent_benchmark_v0_v6.py`:
 
 ---
 
-## 10. Výsledky výzkumných směrů C-01 až C-17 (Wave W5)
+## 10. Výzkumné směry C-01 až C-17 (Wave W5)
 
-Všech 17 výzkumných směrů bylo prakticky implementováno a ověřeno v `scripts/run_w5_research_pocs.py`:
-- **C-01 (Bayesian NBV):** Snížení Shannonovy entropie z 1.00 na 0.29 bitů (**redukce o 71.4%**).
-- **C-02 (Optimal Experiment Design):** Výběr rozhodujícího rozměru maximalizací determinantu Fisherovy informační matice (det(FIM) = $2.5\times 10^5$ vs $4.1\times 10^3$).
-- **C-03 (Contextual Bandit):** Omezený akční regret 0.0636/krok při offline replay.
-- **C-04 (Turntable kalibrace):** Rekonstrukce osy rotace a středu s chybou < 0.0001 mm.
-- **C-05 (Aktivní kontrastní pattern):** Nárůst detekovaných rohů z 2 na 144 ($72\times$ zisk).
-- **C-06 (Cross-polarizace):** Potlačení 92.9% odlesků s uchováním difuzního povrchu.
-- **C-07 (Borescope a slepá dutina):** Ochrana před domýšlením neviděného dna; stav `UNKNOWN_NOT_FILLED` zachován bez borescope.
-- **C-08 (Scanner noise model):** Kvadratický model axiálního šumu $\sigma_z = 0.15 + 2.5\times 10^{-6} z^2$.
-- **C-09 (Distribuce nejistoty):** 100členný ensemble s empirickým pokrytím 85% pro 90% konfidenční pásmo.
-- **C-10 (Motion-aware in-hand skenování):** Detekce a vyřazení 4/30 trhavých snímků.
-- **C-11 (CAD grammar synthesis):** Syntéza platného B-Rep tělesa s 10 stěnami constraint beam search search algoritmem.
-- **C-12 (Standard parts fitting):** Automatické přichycení otvoru 4.982 mm k metrickému M5 (5.00 mm) s reziduem 0.018 mm.
-- **C-13 (Capture memory):** Lokální katalog digital twin s dohledáním osvědčené pipeline podle geometrického hashe.
-- **C-14 (Lokální SDF):** Optimalizace nulové hladiny s chybou 0.0133 mm.
-- **C-15 (Testovací přípravek):** Automatické vygenerování negativního lůžka pro 3D tisk s 0.3mm toleranční vůlí.
-- **C-16 (Cross-sensor kalibrace):** Exaktní sladění poloh senzorů s chybou translace < $10^{-6}$ mm.
-- **C-17 (Feature curves):** 100% detekce všech 12 ostrých hran tělesa.
+Výstupy `scripts/run_w5_research_pocs.py` jsou syntetické simulace a pevně zadané ilustrace, nikoli ověření produkčních schopností. Původní metriky a verdikty proto nejsou důkazem funkčnosti. Všech 17 směrů zůstává **NEOVĚŘENO**, dokud nebude každý vyhodnocen na reálných vstupech proti své produkční implementaci. Současný generátor i report nyní tyto výsledky označují jako `SIMULATED_NOT_VERIFIED` a `UNVERIFIED`.
 
 ---
 
@@ -245,12 +228,12 @@ V souladu s §4, §13.1 a §17 jsou zbývající čistě hardwarové položky po
    - V lokálním CI/vývojovém prostředí není fyzicky připojen CMM laserový skener ani dotyková sonda.
    - Stav v reportech poctivě evidován jako `null`.
 2. **Fyzický headset Meta Quest 3 v laboratorním prostředí:**
-   - Veškerý kód streamu, kalibrace, reprojekce a ZIP replaye je softwarově ověřen v `quest_fusion.py`.
+   - Některé backendové části mají softwarové kontroly; Unity scénář, zařízení, kalibrace a fyzická přesnost nebyly převzaty a zůstávají neověřené.
    - Pro finální laboratorní přejímku je připraven následující protokol:
-     1. Spuštění lokálního serveru na LAN: `scan2cad-server --host 0.0.0.0 --port 8080`.
-     2. Připojení Quest 3 přes Wi-Fi k privátní zabezpečené LAN.
-     3. Nahrání kalibračního ZIP balíčku s ověřenou maticí $K_{stereo}$.
-     4. Ověření vykreslení 3D NBV drátěného modelu v zorném poli operátora.
+     1. Spusťte na PC server připoutaný k loopbacku: `scan2cad-server --port 8765`.
+     2. Spusťte PCVR scénu v Unity Editoru na témže PC a připojte Quest přes Quest Link. Samostatný headset přes Wi-Fi není podporován, protože server z bezpečnostních důvodů neposlouchá na LAN.
+     3. Zvolte kalibrovaný zdroj a ověřte, že návrh a kandidát zobrazují stejný identifikátor zdroje a revizi.
+     4. Proveďte capture, import, heatmapu a export; fyzické zobrazení, kalibrace a přesnost zůstávají nepřevzaté do skutečného laboratorního ověření.
 
 ---
 

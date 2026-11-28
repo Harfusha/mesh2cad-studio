@@ -717,7 +717,7 @@ def test_mcp_project_tools(mcp_env):
     assert obs["status"] == "REVIEW_REQUIRED"
     assert any(o["type"] == "BOUNDING_BOX" for o in obs["observations"])
     detected = [o for o in obs["observations"] if o["type"] == "DETECTED_FAMILY"]
-    assert any(o.get("family") in ("FOUR_HOLE_PLATE", "PLATE_FOUR_HOLES") for o in detected)
+    assert any(o.get("family") == "PLATE_FOUR_HOLES" for o in detected)
     assert all(o["confidence"] is None and o["status"] == "REVIEW_REQUIRED" for o in detected)
 
     constraints = ms.project_list_constraints(pid)
@@ -902,38 +902,17 @@ def test_mcp_cad_validate_does_not_infer_no_unknown_regions_from_missing_lineage
 
 def test_mcp_cad_tools(mcp_env):
     pid, aid, ws = mcp_env
-    assert ms.cad_set_parameter(pid, "length", 90.0)["status"] == "NO_CANDIDATE"
     assert ms.cad_rebuild(pid)["status"] == "NEEDS_PARAMETERS"
     params = {"length": 80, "width": 40, "thickness": 5, "hole_diameter": 5, "pitch_x": 50, "pitch_y": 24}
-    assert ms.cad_rebuild(pid, "FOUR_HOLE_PLATE", params)["status"] == "REVISION_REQUIRED"
+    assert ms.cad_rebuild(pid, "PLATE_FOUR_HOLES", params)["status"] == "REVISION_REQUIRED"
     store = ms.get_store()
     with store.connect() as connection:
         expected_revision = store.project(connection, pid)["revision"]
 
-    rebuilt_plate = ms.cad_rebuild(pid, "FOUR_HOLE_PLATE", params, expected_revision=expected_revision)
+    rebuilt_plate = ms.cad_rebuild(pid, "PLATE_FOUR_HOLES", params, expected_revision=expected_revision)
     assert rebuilt_plate["status"] == "BUILT", rebuilt_plate
     assert rebuilt_plate["volume_mm3"] > 10000
     assert rebuilt_plate["artifacts"]["model.step"]["path"]
-
-    assert ms.cad_set_parameter(pid, "length", 90.0)["status"] == "PROPOSAL_REQUIRED"
-    with store.connect() as connection:
-        expected_revision = store.project(connection, pid)["revision"]
-    param_res = ms.cad_set_parameter(
-        pid, "length", 90.0, candidate_id=rebuilt_plate["candidate_id"],
-        expected_revision=expected_revision,
-    )
-    assert param_res["status"] == "PROPOSAL"
-    assert param_res["value"] == 90.0
-    preview = ms.cad_change_preview(pid, param_res["proposal_id"], param_res["revision"])
-    assert preview["parameters"]["length"] == 90.0
-    confirmed = ms.cad_change_confirm(
-        pid, rebuilt_plate["candidate_id"], param_res["revision"],
-        param_res["proposal_id"], param_res["proposal_sha"], True,
-    )
-    assert confirmed["status"] == "CONFIRMED"
-    assert confirmed["candidate_id"] != rebuilt_plate["candidate_id"]
-    assert ms.cad_set_parameter(pid, "length", -5.0)["status"] == "REJECTED"
-
     with store.connect() as connection:
         expected_revision = store.project(connection, pid)["revision"]
     rebuilt_sleeve = ms.cad_rebuild(
@@ -963,7 +942,7 @@ def test_mcp_candidate_exports_are_checked_and_candidate_bound(mcp_env):
     with store.connect() as connection:
         expected_revision = store.project(connection, pid)["revision"]
     built = ms.cad_rebuild(
-        pid, "FOUR_HOLE_PLATE",
+        pid, "PLATE_FOUR_HOLES",
         {"length": 80, "width": 40, "thickness": 5,
          "hole_diameter": 5, "pitch_x": 50, "pitch_y": 24},
         expected_revision=expected_revision,
@@ -1346,7 +1325,7 @@ def test_mcp_copilot_returns_candidate_bound_proposal_without_building(mcp_env):
     with store.connect() as connection:
         expected_revision = store.project(connection, pid)["revision"]
     built = ms.cad_rebuild(
-        pid, "FOUR_HOLE_PLATE",
+        pid, "PLATE_FOUR_HOLES",
         {"length": 80, "width": 40, "thickness": 5,
          "hole_diameter": 5, "pitch_x": 50, "pitch_y": 24},
         expected_revision=expected_revision,
@@ -1397,7 +1376,7 @@ def test_candidate_parameter_reads_reject_tampered_artifact(mcp_env, tmp_path):
     candidate_id = "cad-" + "a" * 24
     relative = f"cad/{candidate_id}/model.cad.json"
     staged = tmp_path / "model.cad.json"
-    staged.write_text(json.dumps({"family": "FOUR_HOLE_PLATE", "parameters": {"length": 80.0}}))
+    staged.write_text(json.dumps({"family": "PLATE_FOUR_HOLES", "parameters": {"length": 80.0}}))
     digest = store.publish(pid, relative, staged)
     with store.transaction() as connection:
         connection.execute(
@@ -1410,14 +1389,12 @@ def test_candidate_parameter_reads_reject_tampered_artifact(mcp_env, tmp_path):
         ).fetchone()[0]
 
     assert ms.cad_get_parameters(pid, candidate_id)["parameters"]["length"] == 80.0
-    store.path(pid, relative).write_text(json.dumps({"family": "FOUR_HOLE_PLATE", "parameters": {"length": 90.0}}))
+    store.path(pid, relative).write_text(json.dumps({"family": "PLATE_FOUR_HOLES", "parameters": {"length": 90.0}}))
     assert ms.cad_get_parameters(pid, candidate_id)["status"] == "CORRUPT_CANDIDATE"
     assert ms.cad_copilot_propose(pid, candidate_id, "Zvětši délku")["status"] == "CORRUPT_CANDIDATE"
     with store.connect() as connection:
         expected_revision = store.project(connection, pid)["revision"]
-    assert ms.cad_set_parameter(
-        pid, "length", 90.0, candidate_id=candidate_id, expected_revision=expected_revision
-    )["status"] == "CORRUPT_CANDIDATE"
+
 
     proposed = ms.cad_repair_propose(
         "PLATE_FOUR_HOLES",

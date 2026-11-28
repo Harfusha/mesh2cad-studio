@@ -1,4 +1,4 @@
-"""Tests for MCP local AI tools: s2c_local_ai_status, s2c_classify_scan_neural, s2c_suggest_pmi (Pillar 20)."""
+"""Tests for MCP local tools: status, geometric classification, and PMI suggestions."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from scan2cad_recovery.mcp_server import (
     s2c_local_ai_status,
-    s2c_classify_scan_neural,
+    s2c_classify_scan_geometry,
     s2c_suggest_pmi,
 )
 
@@ -19,9 +19,8 @@ def test_s2c_local_ai_status():
     assert isinstance(status, dict)
     assert "cuda_available" in status
     assert "vram_total_mb" in status
-    assert "neural_classifier_ready" in status
-    assert status["neural_classifier_ready"] is False
-    assert status["learned_denoiser_ready"] is False
+    assert status["geometric_classifier_available"] is True
+    assert status["statistical_denoiser_available"] is True
 
 
 def test_s2c_suggest_pmi():
@@ -33,7 +32,7 @@ def test_s2c_suggest_pmi():
     assert isinstance(res["annotations"], list)
 
 
-def test_s2c_classify_scan_neural_synthetic_ply(tmp_path: Path):
+def test_s2c_classify_scan_geometry_synthetic_ply(tmp_path: Path):
     ply_path = tmp_path / "test_cylinder.ply"
     ply_content = (
         "ply\n"
@@ -53,11 +52,10 @@ def test_s2c_classify_scan_neural_synthetic_ply(tmp_path: Path):
         ply_content += f"{math.cos(th):.4f} {math.sin(th):.4f} {(i % 4) * 0.5:.4f}\n"
 
     ply_path.write_text(ply_content, encoding="utf-8")
-    res = s2c_classify_scan_neural(str(ply_path))
+    res = s2c_classify_scan_geometry(str(ply_path))
     assert isinstance(res, dict)
     assert "predicted_family" in res
     assert "confidence" in res
     assert res["point_count"] == 32
     assert res["confidence_kind"] == "heuristic_score"
-    assert res["model_available"] is False
-    assert res["method"] == "heuristic_fallback"
+    assert res["method"] == "deterministic_geometric"

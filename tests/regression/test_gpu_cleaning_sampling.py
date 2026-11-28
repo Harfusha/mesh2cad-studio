@@ -81,7 +81,7 @@ def test_voxel_sampling_uses_local_floor_cells_and_preserves_world_transform():
         [0.1, 0.1, 0.1], [0.2, 0.1, 0.1], [1.1, 0.1, 0.1], [-0.1, 0.1, 0.1],
     ])
     cloud = GPUPointCloud(
-        points, device=torch.device("cpu"), world_origin=origin, local_coordinates=True,
+        points, device=torch.device("cpu"), origin_mm=origin, local_coordinates=True,
     )
 
     sampled = cloud.voxel_downsample(0.5)

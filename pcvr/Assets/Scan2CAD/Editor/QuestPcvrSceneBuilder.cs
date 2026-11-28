@@ -121,6 +121,7 @@ namespace Scan2CAD.EditorTools
             Assign(marker, "markerAnchor", tagAnchor.transform);
             Assign(marker, "scannedObject", aligned.transform);
             Assign(bootstrap, "capture", bridge);
+            Assign(bridge, "sourceOverlay", overlay);
             Assign(bootstrap, "realtime", realtime);
             Assign(bootstrap, "sourceOverlay", overlay);
             Assign(bootstrap, "workspace", workspace);
@@ -141,14 +142,18 @@ namespace Scan2CAD.EditorTools
             // In-VR Undo, Feature lines & Direct modeling services
             var undo = host.AddComponent<QuestUndoManager>();
             Assign(undo, "workspace", workspace);
+            Assign(bridge, "workspace", workspace);
+            Assign(bridge, "undoManager", undo);
             var featureLines = host.AddComponent<QuestFeatureLineOverlay>();
             Assign(featureLines, "captureBridge", bridge);
             Assign(featureLines, "alignedObject", aligned.transform);
             Assign(featureLines, "featureLineMaterial", MakeMaterial("FeatureLineCrease", new Color(0f, 0.9f, 1f, 0.95f)));
 
             var modeler = host.AddComponent<QuestDirectModeler>();
+            Assign(bridge, "directModeler", modeler);
+            Assign(viewport, "directModeler", modeler);
             Assign(modeler, "workspace", workspace);
-            Assign(modeler, "undoManager", undo);
+            Assign(modeler, "bridge", bridge);
             Assign(modeler, "rightHandAnchor", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
             Assign(modeler, "leftHandAnchor", cameraRig.leftHandAnchor != null ? cameraRig.leftHandAnchor : cameraRig.trackingSpace);
 
@@ -179,6 +184,7 @@ namespace Scan2CAD.EditorTools
 
             var heatmap = studio.AddComponent<QuestHeatmapViewer>();
             Assign(heatmap, "captureBridge", bridge);
+            Assign(heatmap, "workspace", workspace);
             Assign(heatmap, "heatmapMaterial", MakeMaterial("DeviationHeatmapMat", Color.white));
             Assign(heatmap, "controllerRayOrigin", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
 
@@ -329,7 +335,7 @@ namespace Scan2CAD.EditorTools
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.worldCamera = head.GetComponent<Camera>();
             var rect = canvasObject.GetComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(900, 1120);
+            rect.sizeDelta = new Vector2(900, 1240);
 
             var panel = new GameObject("Cockpit panel", typeof(RectTransform), typeof(Image));
             panel.transform.SetParent(canvasObject.transform, false);
@@ -372,6 +378,8 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "sourceOverlay", overlay);
             Assign(hud, "session", bootstrap);
             Assign(hud, "orchestrator", orchestrator);
+            Assign(hud, "pointBrush", pointBrush);
+            Assign(hud, "directModeler", modeler);
             Assign(hud, "calibrationSettings", calibrationSettings);
             Assign(hud, "jigGuide", jigGuide);
             Assign(hud, "panel", panel);
@@ -473,6 +481,14 @@ namespace Scan2CAD.EditorTools
                 new Color(.12f, .35f, .31f), hud.UploadOffline);
             Button(panel.transform, "EXPORT STL", 283, -518,
                 new Color(.16f, .38f, .28f), hud.ExportStl);
+            Button(panel.transform, "UPRAVIT VYBRANOU PLOCHU", -270, -585,
+                new Color(.28f, .27f, .47f), hud.ArmDirectParameterEdit, 190, 52);
+            Button(panel.transform, "NÁVRH ČIŠTĚNÍ", -90, -585,
+                new Color(.18f, .38f, .42f), hud.ProposeBrushCleanup, 170, 52);
+            Button(panel.transform, "POTVRDIT", 90, -585,
+                new Color(.12f, .48f, .25f), hud.ConfirmDirectParameterChange, 160, 52);
+            Button(panel.transform, "ODMÍTNOUT", 270, -585,
+                new Color(.48f, .2f, .18f), hud.RejectDirectParameterChange, 160, 52);
         }
 
         private static Text Text(Transform parent, string name, int fontSize,

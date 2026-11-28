@@ -4,7 +4,7 @@
 
 Nová ověřovaná funkce: konzervativní rekonstrukce souosého průchozího pouzdra z kalibrovaného skenu ve výslovně potvrzeném rámci `PART_LOCAL`; editovatelný parametrický CadQuery `REVOLVE` s STEP/STL a neměnnými generacemi.
 
-Kumulativní ZIP obsahuje **všechny zdrojové soubory předchozího Recovery Module 0.5.0** (včetně historie a předchozích důkazů), nové soubory rodiny pouzdra, OpenAPI 0.6.0, testy, skutečné STEP výstupy, ZIP zálohu syntetického projektu, snímek Chromium GUI a původní beze změn přiložené `specifikace.md` a `plán.md`.
+Kumulativní ZIP obsahuje **všechny zdrojové soubory předchozího Recovery Module 0.5.0** (včetně historie a předchozích důkazů), nové soubory rodiny pouzdra, OpenAPI 0.6.0, testy, skutečné STEP výstupy, ZIP zálohu syntetického projektu, snímek Chromium GUI a původní beze změny přiložená `docs/archive/specifikace.md`; `plán.md` nebyl v aktuálním checkoutu nalezen.
 
 **Není to kompletní 703souborový původní projekt ani Windows instalátor.** Především chybí nativní Tauri sestavení, OpenCode/MCP/ConPTY, offline model manager/llama.cpp GPU, širší geometrie, nezávislá observability a nejméně 15 fyzických akceptačních skenů. Žádný syntetický test nedokazuje splnění metrologických nebo montážních tolerancí na reálné součásti.
 

@@ -120,6 +120,24 @@ def _load_project_reference_photos(
                             item[k] = doc[k]
             except Exception:
                 pass
+        try:
+            from ..photo_pose_review import active_photo_pose_confirmation
+
+            revision = int(store.project(c, pid)["revision"])
+            confirmation = active_photo_pose_confirmation(
+                store, pid, str(row["id"]), expected_revision=revision
+            )
+            if confirmation.get("status") == "PHOTO_POSE_CONFIRMED":
+                pose = confirmation["pose"]
+                camera_pose = {
+                    "r_mat": pose["rotation_world_to_camera"],
+                    "t_vec": pose["translation_world_to_camera_mm"],
+                    "k_matrix": pose["intrinsics_pixels"],
+                    "units": "mm",
+                }
+                item.update(camera_pose=camera_pose, **camera_pose)
+        except (Conflict, KeyError, ValueError):
+            pass
         photos.append(item)
     return photos
 
@@ -236,12 +254,12 @@ def _export_candidate_to_files(
     step_path = out_dir / "model.step"
     stl_path = out_dir / "model.stl"
     cad_json_path = out_dir / "model.cad.json"
-    py_path = out_dir / "model.py"
+    py_path = out_dir / "model.mesh.py"
     val_path = out_dir / "validation.json"
     lin_path = out_dir / "lineage.json"
 
     geom = cand.geometry_ref
-    step_roundtrip_valid = False
+    step_roundtrip_valid = None
     solid_count = 0
     family_name = "GENERAL_ARBITRARY_TESSELLATED_SURFACE"
 
@@ -279,9 +297,6 @@ def _export_candidate_to_files(
             np.asarray(combined.faces, dtype=np.int64),
             step_path,
         )
-        step_roundtrip_valid = (
-            step_path.is_file() and b"ISO-10303-21;" in step_path.read_bytes()
-        )
     else:
         if not isinstance(geom, trimesh.Trimesh):
             raise ValueError(f"UNEXPORTABLE_CANDIDATE_GEOMETRY: {type(geom).__name__}")
@@ -295,18 +310,7 @@ def _export_candidate_to_files(
             np.asarray(clean_mesh.faces, dtype=np.int64),
             step_path,
         )
-        step_roundtrip_valid = (
-            step_path.is_file() and b"ISO-10303-21;" in step_path.read_bytes()
-        )
-        solid_count = (
-            1
-            if (
-                clean_mesh.is_watertight
-                and abs(float(clean_mesh.volume)) > 1e-6
-                and cand.export_approved
-            )
-            else 0
-        )
+        solid_count = 0
 
     cad_doc = {
         "schema_version": 1,
@@ -324,6 +328,7 @@ def _export_candidate_to_files(
     py_path.write_text(
         "# Adaptive hybrid reconstruction candidate.\n"
         f"# Candidate ID: {candidate_id}, workflow: {wid}\n"
+        "# Tessellated mesh loader; no parametric feature history.\n"
         "import trimesh\n"
         "model = trimesh.load('model.stl', force='mesh')\n",
         encoding="utf-8",
@@ -332,15 +337,15 @@ def _export_candidate_to_files(
     is_validated = cand.validation_status == "VALIDATED" and bool(cand.export_approved)
     val_doc = {
         "schema_version": 1,
-        "status": "VALID"
-        if is_validated and solid_count >= 1
-        else ("OPEN_SURFACE" if not cand.is_solid else "REVIEW_REQUIRED"),
+        "status": "VALID" if is_validated else "REVIEW_REQUIRED",
         "validation_status": cand.validation_status,
         "is_valid": bool(is_validated),
         "export_eligible": bool(cand.export_approved),
-        "step_roundtrip_valid": bool(step_roundtrip_valid),
+        "step_roundtrip_valid": step_roundtrip_valid,
         "solid_count": int(solid_count),
-        "candidate_kind": "SOLID" if solid_count >= 1 else "OPEN_SURFACE",
+        "candidate_kind": "BREP_SOLID" if solid_count >= 1 else (
+            "TESSELLATED_SOLID" if cand.is_solid else "OPEN_SURFACE"
+        ),
         **validation_summary,
     }
     val_path.write_text(
@@ -359,16 +364,18 @@ def _export_candidate_to_files(
         "geometry_hash": cand.geometry_hash,
         "scale": float(scale_mm),
         "reference_id": reference_id,
-        "status": "USER_CONFIRMED" if is_validated else "CANDIDATE_REQUIRES_REVIEW",
-        "user_confirmed": bool(is_validated),
+        "status": "ENGINE_VALIDATED" if is_validated else "CANDIDATE_REQUIRES_REVIEW",
+        "user_confirmed": False,
         "result_assessment": {
-            "artifact_kind": "SOLID_STEP" if solid_count >= 1 else "OPEN_SURFACE_STEP",
-            "geometry_status": "SOLID_WATERTIGHT" if cand.is_solid else "OPEN_SURFACE",
+            "artifact_kind": "SOLID_STEP" if solid_count >= 1 else "TESSELLATED_STEP",
+            "geometry_status": "BREP_SOLID" if solid_count >= 1 else (
+                "TESSELLATED_SOLID" if cand.is_solid else "OPEN_SURFACE"
+            ),
             "solid_count": int(solid_count),
             "source_asset_id": source_asset["id"],
             "source_sha256": source_asset["sha256"],
             "candidate_id": candidate_id,
-            "user_confirmed": bool(is_validated),
+            "user_confirmed": False,
         },
     }
     lin_path.write_text(
@@ -379,7 +386,7 @@ def _export_candidate_to_files(
         "model.step": step_path,
         "model.stl": stl_path,
         "model.cad.json": cad_json_path,
-        "model.py": py_path,
+        "model.mesh.py": py_path,
         "validation.json": val_path,
         "lineage.json": lin_path,
     }
@@ -487,6 +494,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
 
     extra_clouds: list[np.ndarray] = []
     quest_clouds: list[np.ndarray] = []
+    quest_hashes: list[str] = []
     with store.connect() as c:
         cal = c.execute(
             "SELECT * FROM calibrations WHERE asset_id=? AND project_id=?",
@@ -523,6 +531,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                 q_pts = np.asarray(load_scan(qp, "ply"), dtype=np.float32)
                 if q_pts.ndim == 2 and q_pts.shape[1] == 3 and len(q_pts) >= 5:
                     quest_clouds.append(q_pts)
+                    quest_hashes.append(str(qr["sha256"]))
             except Exception:
                 continue
 
@@ -532,7 +541,11 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         if isinstance(payload.get("resolved_inputs"), dict)
         else {}
     )
-    resolved_scale = resolved_inputs.get("MARKER") or resolved_inputs.get("KNOWN_SCALE")
+    resolved_scale = (
+        resolved_inputs.get("MARKER")
+        or resolved_inputs.get("KNOWN_SCALE")
+        or resolved_inputs.get("CALIBRATION")
+    )
     scan_arr_hash = sha256_of_array(pts)
     scale_receipt: dict[str, Any] | None = None
     scale_mm = 1.0
@@ -584,6 +597,30 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         else TargetProfile.BALANCED
     )
     max_steps = max(1, min(12, int(params.get("max_steps", 6))))
+    input_fingerprint = sha(
+        json.dumps(
+            {
+                "primary_sha256": primary_row["sha256"],
+                "project_revision": int(project["revision"]),
+                "pipeline_code_sha256": sha(Path(__file__).with_name("pipeline.py").read_bytes()),
+                "asset_sha256": sorted(a["sha256"] for a in asset_rows),
+                "photo_sha256": sorted(p["sha256"] for p in ref_photos),
+                "photo_poses": [
+                    {key: photo.get(key) for key in ("k_matrix", "r_mat", "t_vec", "dist_coeffs", "camera_pose", "calibration_id")}
+                    for photo in ref_photos
+                ],
+                "quest_observations": sorted(quest_hashes),
+                "seed_candidates": sorted(c.geometry_hash for c in seed_candidates),
+                "scale_receipt": scale_receipt,
+                "profile": profile.value,
+                "max_steps": max_steps,
+                "parameters": params,
+                "resolved_inputs": resolved_inputs,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    )
 
     # F-067: Idempotent resume — if same input asset + no pending question, reuse existing artifact without re-running pipeline.
     _existing_cid = payload.get("latest_candidate_id")
@@ -594,14 +631,24 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         and isinstance(_existing_cid, str)
         and _existing_cid.startswith("cad-")
         and _existing_sha == primary_row["sha256"]
+        and payload.get("input_fingerprint") == input_fingerprint
         and not _pending_q
     ):
         with store.connect() as _c:
-            _existing_art = _c.execute(
-                "SELECT 1 FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.step'",
+            _existing_arts = _c.execute(
+                "SELECT kind,relative_path,sha256 FROM artifacts WHERE project_id=? AND candidate_id=?",
                 (pid, _existing_cid),
-            ).fetchone()
-        if _existing_art is not None:
+            ).fetchall()
+        artifact_kinds = {row["kind"] for row in _existing_arts}
+        artifact_verified = {"model.step", "lineage.json", "validation.json"} <= artifact_kinds
+        if artifact_verified:
+            try:
+                for artifact in _existing_arts:
+                    store.verify_checked(pid, artifact["relative_path"], artifact["sha256"])
+            except Exception:
+                logger.warning("Ignoring corrupted workflow resume artifact %s", _existing_cid)
+                artifact_verified = False
+        if artifact_verified:
             _prev_wf_status = payload.get(
                 "wf_status_before_interrupt", "REVIEW_REQUIRED"
             )
@@ -661,10 +708,11 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         try:
             surf = em_obj.get_surface_cloud()
             ckpt_store.save(
-                stage_name=f"step_{step_num}_{action_name}",
-                stage_index=step_num,
-                points=surf if len(surf) > 0 else pts,
-                metadata={
+                "point_cloud_analyzed",
+                {"points": surf if len(surf) > 0 else pts},
+                {
+                    "stage_name": f"step_{step_num}_{action_name}",
+                    "stage_index": step_num,
                     "action": action_name,
                     "candidate_count": len(cands),
                     "candidate_hashes": [c.geometry_hash for c in cands],
@@ -691,6 +739,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         extra_scan_clouds=extra_clouds or None,
         quest_observations=quest_clouds or None,
         existing_candidates=seed_candidates or None,
+        resolved_inputs=resolved_inputs,
         on_step_checkpoint=_on_step,
     )
 
@@ -723,7 +772,15 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         )
         if not is_existing_candidate:
             new_cid = ident("cad")
-            last_vr = res.validation_receipts[-1] if res.validation_receipts else None
+            last_vr = next(
+                (
+                    receipt
+                    for receipt in reversed(res.validation_receipts)
+                    if receipt.candidate_id == export_cand.id
+                    and receipt.candidate_hash == geom_hash
+                ),
+                None,
+            )
             val_summary = {
                 "source_fit_rms_mm": float(last_vr.source_fit_rms_mm)
                 if last_vr and math.isfinite(last_vr.source_fit_rms_mm)
@@ -733,7 +790,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                 else None,
                 "free_space_violation_rate": float(last_vr.free_space_violation_rate)
                 if last_vr
-                else 0.0,
+                else None,
                 "geometry_hash": geom_hash,
             }
             with tempfile.TemporaryDirectory(prefix="s2c-adapt-cand-") as tmp:
@@ -835,6 +892,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
 
         payload["primary_asset_id"] = primary_row["id"]
         payload["primary_asset_sha256"] = primary_row["sha256"]
+        payload["input_fingerprint"] = input_fingerprint
         payload["action_trace"] = res.action_trace
         payload["quality_metrics"] = res.quality_metrics
         payload["step_count"] = res.step_count
@@ -1088,14 +1146,30 @@ def resolve_adaptive_question(
                 validated_payload["asset_id"] = a_row["id"]
                 validated_payload["asset_sha256"] = a_row["sha256"]
             elif accepted_kind in ("PHOTO", "PHOTO_PAIR"):
-                photo_id = (
-                    parsed_ans.get("photo_id")
+                photo_ids = (
+                    parsed_ans.get("photo_ids")
+                    if accepted_kind == "PHOTO_PAIR" and isinstance(parsed_ans, dict)
+                    else [parsed_ans.get("photo_id")]
                     if isinstance(parsed_ans, dict)
-                    else str(parsed_ans)
+                    else [parsed_ans]
                 )
-                p_row = store.row(c, "reference_photos", str(photo_id), pid)
-                validated_payload["photo_id"] = p_row["id"]
-                validated_payload["photo_sha256"] = p_row["sha256"]
+                if (
+                    not isinstance(photo_ids, list)
+                    or len(photo_ids) != (2 if accepted_kind == "PHOTO_PAIR" else 1)
+                    or not all(isinstance(photo_id, str) and photo_id for photo_id in photo_ids)
+                    or len(set(photo_ids)) != len(photo_ids)
+                ):
+                    raise ValueError("INVALID_PHOTO_SELECTION")
+                photo_rows = [
+                    store.row(c, "reference_photos", str(photo_id), pid)
+                    for photo_id in photo_ids
+                ]
+                if accepted_kind == "PHOTO_PAIR":
+                    validated_payload["photo_ids"] = [row["id"] for row in photo_rows]
+                    validated_payload["photo_sha256"] = [row["sha256"] for row in photo_rows]
+                else:
+                    validated_payload["photo_id"] = photo_rows[0]["id"]
+                    validated_payload["photo_sha256"] = photo_rows[0]["sha256"]
             elif accepted_kind == "DIMENSION":
                 val_mm = (
                     float(parsed_ans["mm"])
@@ -1109,6 +1183,13 @@ def resolve_adaptive_question(
                     if isinstance(parsed_ans, dict)
                     else "extent_mm"
                 )
+                if not isinstance(target_name, str) or target_name not in {
+                    "extent_mm",
+                    "extent_x_mm",
+                    "extent_y_mm",
+                    "extent_z_mm",
+                }:
+                    raise ValueError("UNSUPPORTED_DIMENSION_TARGET")
                 c.execute(
                     "INSERT INTO constraints(id,project_id,type,target,operator,value,source,description,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
                     (

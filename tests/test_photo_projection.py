@@ -376,7 +376,8 @@ def _project_fixture(tmp_path, mesh=None):
             "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) "
             "VALUES(?,?,?,?,?,?)",
             (asset_id, project_id, 1.0, "user-confirmed-mm", "2026-01-01T00:00:00Z",
-             json.dumps({"calibration_uncertainty_mm": 0.1})),
+             json.dumps({"method": "USER_DIRECT_SCALE", "source_coordinate_unit": "mm",
+                         "status": "USER_CONFIRMED", "calibration_uncertainty_mm": 0.1})),
         )
     ties = [
         {"image_point": [0.45 + i * 0.01, 0.45 + (i % 3) * 0.02],
@@ -450,7 +451,8 @@ def test_project_photo_region_proposal_projects_both_registered_source_scans(tmp
             "INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) "
             "VALUES(?,?,?,?,?,?)",
             (second_id, pid, 1.0, "user-confirmed-mm", "2026-01-01T00:00:00Z",
-             json.dumps({"calibration_uncertainty_mm": 0.1})),
+             json.dumps({"method": "USER_DIRECT_SCALE", "source_coordinate_unit": "mm",
+                         "status": "USER_CONFIRMED", "calibration_uncertainty_mm": 0.1})),
         )
     second_ties = [
         {"image_point": [0.46 + i * 0.01, 0.46 + (i % 3) * 0.02],

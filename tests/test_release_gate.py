@@ -256,9 +256,17 @@ def test_runtime_probe_does_not_load_installed_but_inactive_model(tmp_path, monk
 def test_release_gate_requires_hashed_clean_install_and_offline_receipts(tmp_path, monkeypatch):
     import scan2cad_recovery.release_gate as release_gate
 
-    installer = tmp_path / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "Scan2CAD_Studio_Setup.exe"
+    installer = tmp_path / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "custom-release-artifact.exe"
     installer.parent.mkdir(parents=True)
     installer.write_bytes(b"installer")
+    (installer.parent / "installer-release-manifest.json").write_text(json.dumps({
+        "schema_version": 1,
+        "installer": {
+            "file": installer.name,
+            "size_bytes": installer.stat().st_size,
+            "sha256": hashlib.sha256(installer.read_bytes()).hexdigest(),
+        },
+    }), encoding="utf-8")
     for relative in (
         "scan2cad_recovery/constraint_engine.py",
         "scan2cad_recovery/cad_compiler.py",
@@ -324,7 +332,7 @@ def test_release_gate_requires_hashed_clean_install_and_offline_receipts(tmp_pat
 
     # Legacy v1 self-reported receipts cannot make the application releasable.
     assert verified["release_receipts"] == {"clean_install": "UNVERIFIED", "offline": "UNVERIFIED"}
-    assert verified["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["status"] == "PACKAGE_HASH_VERIFIED"
+    assert verified["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["status"] == "PACKAGED_UNVERIFIED"
     assert verified["gates"]["GATE_6_RELEASE_V1"]["status"] == "BLOCKED"
     assert verified["status"] == "NOT_RELEASED"
 
@@ -471,24 +479,32 @@ def test_t3_02_packaging_status_matrix(tmp_path):
     res2 = release_gate.evaluate(tmp_path)
     assert res2["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["status"] == "SOURCE_PRESENT"
 
-    # 3. Frozen standalone exe -> STANDALONE_FROZEN
+    # 3. Obsolete standalone exe does not satisfy the supported Tauri package gate.
     frozen = tmp_path / "dist" / "windows" / "Scan2CAD_Studio" / "Scan2CAD_Studio.exe"
     frozen.parent.mkdir(parents=True, exist_ok=True)
     frozen.write_bytes(b"dummy")
     res3 = release_gate.evaluate(tmp_path)
-    assert res3["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["status"] == "STANDALONE_FROZEN"
+    assert res3["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["status"] == "SOURCE_PRESENT"
 
     # 4. Installer file exists, but receipts missing -> PACKAGED_UNVERIFIED
-    installer = tmp_path / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "Scan2CAD_Studio_Setup.exe"
+    installer = tmp_path / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "custom-release-artifact.exe"
     installer.parent.mkdir(parents=True, exist_ok=True)
     installer.write_bytes(b"fake installer binary")
+    (installer.parent / "installer-release-manifest.json").write_text(json.dumps({
+        "schema_version": 1,
+        "installer": {
+            "file": installer.name,
+            "size_bytes": installer.stat().st_size,
+            "sha256": hashlib.sha256(installer.read_bytes()).hexdigest(),
+        },
+    }), encoding="utf-8")
     res4 = release_gate.evaluate(tmp_path)
     assert res4["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["status"] == "PACKAGED_UNVERIFIED"
     assert "verified nsis installer" not in res4["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["reason"].lower()
     assert "unverified" in res4["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["reason"].lower()
 
     # Synthetic scenarios vs physical evidence reporting check
-    assert res4["synthetic_scenarios_count"] == 15
-    assert res4["synthetic_scenarios_status"] == "PASS"
+    assert res4["synthetic_scenarios_count"] == 0
+    assert res4["synthetic_scenarios_status"] == "UNVERIFIED"
     assert res4["real_scan_acceptance_count"] == 0
     assert res4["physical_metrology_gate"] == "BLOCKED"

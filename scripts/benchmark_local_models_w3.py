@@ -22,7 +22,7 @@ from scan2cad_recovery.model_manager import ModelEntry, ModelRegistry, VramBudge
 from scan2cad_recovery.network_policy import assert_local_url, safe_local_urlopen
 from scan2cad_recovery.adaptive.decision.tabular_predictor import TabularLossPredictor
 from scan2cad_recovery.cad_compiler import CADCompiler
-from scan2cad_recovery.learned_denoiser import LearnedDenoiser
+from scan2cad_recovery.statistical_denoiser import StatisticalDenoiser
 from scan2cad_recovery.geometric_segmenter import GeometricPointSegmenter
 
 
@@ -226,7 +226,7 @@ def _benchmark_b_algorithms() -> dict[str, Any]:
     try:
         cube = trimesh.creation.box(extents=(30, 30, 10))
         pts_clean, _ = trimesh.sample.sample_surface(cube, 2500)
-        denoise_res = LearnedDenoiser().simulate_and_denoise(np.asarray(pts_clean, dtype=np.float64), noise_std=0.5)
+        denoise_res = StatisticalDenoiser().simulate_and_denoise(np.asarray(pts_clean, dtype=np.float64), noise_std=0.5)
         results["B-24"] = {
             "name": "Learned Point Cloud Denoising",
             "verdict": "PROMOTE",

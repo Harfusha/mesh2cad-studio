@@ -174,7 +174,6 @@ _MCP_CAPABILITY_TOOLSETS = {
         "cad_change_confirm",
         "cad_change_reject",
         "cad_get_parameters",
-        "cad_set_parameter",
         "cad_rebuild",
         "cad_list_candidates",
         "cad_compile_ir",
@@ -256,19 +255,6 @@ def get_store() -> Store:
 
 
 def _stored_path(store: Store, project_id: str, relative_path: str) -> Path:
-    legacy_prefix = f"project_files/{project_id}/"
-    if relative_path.startswith(legacy_prefix):
-        root = store.root.resolve()
-        path = root / relative_path
-        project_root = root / "project_files" / project_id
-        if not path.resolve(strict=False).is_relative_to(project_root.resolve()):
-            raise ValueError("UNSAFE_STORED_PATH")
-        current = root
-        for part in path.relative_to(root).parts:
-            current = current / part
-            if current.is_symlink():
-                raise ValueError("SYMLINKED_WORKSPACE_PATH")
-        return path
     return store.path(project_id, relative_path)
 
 
@@ -2024,7 +2010,7 @@ def project_list_observations(project_id: str, asset_id: str = "") -> dict:
         obs.append(
             {
                 "type": "DETECTED_FAMILY",
-                "family": p_prop.get("family", "PLATE_FOUR_HOLES"),
+                "family": p_prop.get("family"),
                 "status": p_prop.get("status", "REVIEW_REQUIRED"),
                 "confidence": None,
                 "details": p_prop.get("parameters", {}),
@@ -2040,7 +2026,7 @@ def project_list_observations(project_id: str, asset_id: str = "") -> dict:
         obs.append(
             {
                 "type": "DETECTED_FAMILY",
-                "family": s_prop.get("family", "COAXIAL_THROUGH_BORE_SLEEVE"),
+                "family": s_prop.get("family"),
                 "status": s_prop.get("status", "REVIEW_REQUIRED"),
                 "confidence": None,
                 "details": s_prop.get("parameters", {}),
@@ -2470,7 +2456,7 @@ def cad_autotune_parameters(
             (project_id,),
         ).fetchone()
         params = {}
-        family = "PLATE_FOUR_HOLES"
+        family = None
         if prop_row:
             p_data = json.loads(
                 store.read_checked(
@@ -2478,7 +2464,7 @@ def cad_autotune_parameters(
                 )
             )
             params = p_data.get("parameters", {})
-            family = p_data.get("family", family)
+            family = p_data.get("family")
         elif cad_row:
             c_data = json.loads(
                 store.read_checked(
@@ -2486,18 +2472,12 @@ def cad_autotune_parameters(
                 )
             )
             params = c_data.get("parameters", {})
-            family = c_data.get("family", family)
+            family = c_data.get("family")
 
     if not params:
-        from scan2cad_recovery.rust_geometry import compute_bounding_box_fast
-
-        bbox = compute_bounding_box_fast(pts)
-        ext = bbox.get("extents", [100.0, 80.0, 15.0])
-        params = {
-            "width": float(ext[0]),
-            "height": float(ext[1]),
-            "thickness": float(ext[2]),
-        }
+        return {"status": "CAD_PARAMETERS_REQUIRED", "candidate_created": False}
+    if not isinstance(family, str):
+        return {"status": "CAD_FAMILY_REQUIRED", "candidate_created": False}
 
     from scan2cad_recovery.autotune import autotune_parameters
 
@@ -2673,9 +2653,6 @@ def cad_list_candidates(project_id: str) -> dict:
         groups: dict[str, list[dict]] = {}
         for a in artifacts:
             item = dict(a)
-            item["path"] = str(
-                _stored_path(store, project_id, item.pop("relative_path"))
-            )
             groups.setdefault(a["candidate_id"], []).append(item)
         comparisons = annotate_candidate_geometry(
             [
@@ -2729,7 +2706,7 @@ def cad_export_dxf(project_id: str, candidate_id: str) -> dict:
         with tempfile.TemporaryDirectory(prefix="scan2cad-mcp-dxf-") as tmp:
             out = Path(tmp) / "model.dxf"
             export_cad_to_dxf(
-                model.get("family", "PLATE_FOUR_HOLES"),
+                model["family"],
                 model.get("parameters", {}),
                 out,
             )
@@ -2771,7 +2748,7 @@ def cad_generate_2d_drawing(project_id: str, candidate_id: str) -> dict:
 
         gen = TechnicalDrawingGenerator(
             model,
-            family=model.get("family", "GENERAL_ARBITRARY"),
+            family=model["family"],
             part_name=f"Part {candidate_id[:8]}",
         )
         dwg = gen.generate_json_drawing()
@@ -2842,7 +2819,7 @@ def cad_export_bundle(project_id: str, candidate_id: str) -> dict:
         with tempfile.TemporaryDirectory(prefix="scan2cad-mcp-bundle-") as tmp:
             dxf_path = Path(tmp) / "model.dxf"
             export_cad_to_dxf(
-                model.get("family", "PLATE_FOUR_HOLES"),
+                model["family"],
                 model.get("parameters", {}),
                 dxf_path,
             )
@@ -2971,6 +2948,13 @@ def _candidate_export_inputs(
         by_kind["model.cad.json"]["sha256"],
     )
     model = json.loads(raw)
+    if (
+        not isinstance(model, dict)
+        or not isinstance(model.get("family"), str)
+        or not isinstance(model.get("parameters"), dict)
+        or not model["parameters"]
+    ):
+        raise Corrupt("CANDIDATE_CAD_IR_INVALID")
     return (model, by_kind) if include_rows else (model, by_kind["model.cad.json"])
 
 
@@ -3171,14 +3155,6 @@ def cad_copilot_propose(
 
     family = cad_ir.get("family")
     required = {
-        "FOUR_HOLE_PLATE": {
-            "length",
-            "width",
-            "thickness",
-            "hole_diameter",
-            "pitch_x",
-            "pitch_y",
-        },
         "PLATE_FOUR_HOLES": {
             "length",
             "width",
@@ -3267,19 +3243,10 @@ def cad_change_confirm(
     candidate_id: str,
     expected_revision: int,
     proposal_id: str,
-    expected_proposal_sha: str | None = None,
-    confirmed: bool = False,
-    proposal_sha256: str | None = None,
+    proposal_sha256: str,
+    confirmed: bool,
 ) -> dict:
     """Build a new immutable candidate only after explicit hash-bound confirmation."""
-    if (
-        expected_proposal_sha is not None
-        and proposal_sha256 is not None
-        and expected_proposal_sha != proposal_sha256
-    ):
-        return {"status": "CANDIDATE_CHANGE_PROPOSAL_STALE", "proposal_id": proposal_id}
-    expected_sha = proposal_sha256 or expected_proposal_sha
-
     def builder(pid: str, revision: int, parameters: dict, lineage: dict) -> dict:
         return cad_rebuild(
             pid,
@@ -3294,7 +3261,7 @@ def cad_change_confirm(
         candidate_id,
         expected_revision,
         proposal_id,
-        expected_sha,
+        proposal_sha256,
         confirmed,
         builder,
     )
@@ -3304,12 +3271,12 @@ def cad_change_confirm(
 def cad_change_reject(
     project_id: str,
     proposal_id: str,
-    expected_proposal_sha: str,
+    proposal_sha256: str,
     expected_revision: int,
 ) -> dict:
     """Persist dismissal of an exact candidate change proposal."""
     return CandidateChangeService(get_store()).reject_change(
-        project_id, proposal_id, expected_proposal_sha, expected_revision
+        project_id, proposal_id, proposal_sha256, expected_revision
     )
 
 
@@ -3328,91 +3295,9 @@ def cad_repair_propose(family: str, parameters: dict) -> dict:
 
 
 @mcp.tool()
-def cad_set_parameter(
-    project_id: str,
-    name: str,
-    value: float,
-    candidate_id: str = "",
-    expected_revision: int | None = None,
-) -> dict:
-    """Deprecated mutation adapter; now persists a candidate-bound proposal only."""
-    if not math.isfinite(value) or value <= 0:
-        return {
-            "status": "REJECTED",
-            "error": f"Parameter '{name}' must be positive, got {value}",
-        }
-    if value > 5000:
-        return {
-            "status": "REJECTED",
-            "error": f"Parameter '{name}' exceeds 5000 mm maximum build volume",
-        }
-    store = get_store()
-    if not candidate_id:
-        with store.connect() as connection:
-            try:
-                store.project(connection, project_id)
-            except KeyError:
-                return {"status": "NOT_FOUND", "project_id": project_id}
-            has_candidate = connection.execute(
-                "SELECT 1 FROM artifacts WHERE project_id=? AND kind='model.cad.json' LIMIT 1",
-                (project_id,),
-            ).fetchone()
-        if not has_candidate:
-            return {
-                "status": "NO_CANDIDATE",
-                "project_id": project_id,
-                "message": "Build a model with explicit dimensions first.",
-            }
-        return {
-            "status": "PROPOSAL_REQUIRED",
-            "project_id": project_id,
-            "message": "Pošlete candidate_id a expected_revision; přímá změna kandidáta je vypnutá.",
-        }
-    if expected_revision is None:
-        return {
-            "status": "PROPOSAL_REQUIRED",
-            "project_id": project_id,
-            "message": "Pošlete candidate_id a expected_revision; přímá změna kandidáta je vypnutá.",
-        }
-    with store.connect() as c:
-        try:
-            store.check(c, project_id, expected_revision)
-        except KeyError:
-            return {"status": "NOT_FOUND", "project_id": project_id}
-        row = c.execute(
-            "SELECT relative_path,sha256 FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.cad.json'",
-            (project_id, candidate_id),
-        ).fetchone()
-    if not row:
-        return {
-            "status": "NOT_FOUND",
-            "project_id": project_id,
-            "candidate_id": candidate_id,
-        }
-    try:
-        ir = json.loads(
-            store.read_checked(project_id, row["relative_path"], row["sha256"])
-        )
-        parameters = ir.get("parameters", {})
-        if name not in parameters:
-            return {
-                "status": "UNKNOWN_PARAMETER",
-                "available_parameters": sorted(parameters),
-            }
-        proposal = CandidateChangeService(store).propose_change(
-            project_id, candidate_id, expected_revision, f"Set {name}", {name: value}
-        )
-        return {**proposal, "name": name, "value": value, "requires_confirmation": True}
-    except Corrupt:
-        return {"status": "CORRUPT_CANDIDATE", "project_id": project_id}
-    except Exception as exc:
-        return {"status": "REFUSED", "error": str(exc)}
-
-
-@mcp.tool()
 def cad_rebuild(
     project_id: str,
-    family: str = "FOUR_HOLE_PLATE",
+    family: str = "PLATE_FOUR_HOLES",
     parameters: dict | None = None,
     expected_revision: int | None = None,
     candidate_change_lineage: dict | None = None,
@@ -3421,14 +3306,6 @@ def cad_rebuild(
     if parameters is None:
         return {"status": "NEEDS_PARAMETERS", "family": family}
     required = {
-        "FOUR_HOLE_PLATE": {
-            "length",
-            "width",
-            "thickness",
-            "hole_diameter",
-            "pitch_x",
-            "pitch_y",
-        },
         "PLATE_FOUR_HOLES": {
             "length",
             "width",
@@ -3554,9 +3431,7 @@ def cad_rebuild(
                         "parent_lineage_sha256"
                     ):
                         raise Conflict("CANDIDATE_CHANGE_PARENT_STALE")
-                    if (
-                        parent_ir.get("family") or parent_lineage.get("family")
-                    ) != family:
+                    if parent_ir.get("family") != family:
                         raise Conflict("CANDIDATE_CHANGE_FAMILY_MISMATCH")
                 for name, raw in blobs.items():
                     relative = f"cad/{candidate_id}/{name}"
@@ -5750,7 +5625,7 @@ def scan_to_cad(
                 else "SMART_GPU_ENGINE_V1",
                 "source_asset_id": asset_id,
                 "source_sha256": asset["sha256"],
-                "family": candidate_cad_ir.get("family", "GENERAL_ARBITRARY"),
+                "family": candidate_cad_ir["family"],
                 "surface_representation": (
                     result.get("surface_representation")
                     or candidate_validation.get("surface_representation")
@@ -7739,13 +7614,6 @@ def _scan_cleaning_status_impl(store, project_id: str, workflow_id: str) -> dict
         if row is None:
             return {"status": "NOT_FOUND", "project_id": project_id}
         payload = json.loads(row["payload"])
-        if (
-            payload.get("kind") == "FIXTURE_REMOVAL"
-            and payload.get("part_scale") is not None
-        ):
-            payload.setdefault("scale", payload["part_scale"])
-            payload.setdefault("coordinate_space", "MM")
-            payload.setdefault("calibration_status", "CONFIRMED")
         artifacts = []
         if payload.get("candidate_id"):
             artifacts = [
@@ -7755,8 +7623,6 @@ def _scan_cleaning_status_impl(store, project_id: str, workflow_id: str) -> dict
                     (project_id, payload["candidate_id"]),
                 )
             ]
-            for item in artifacts:
-                item["path"] = str(store.path(project_id, item["relative_path"]))
     return {
         "status": row["status"],
         "workflow_id": workflow_id,
@@ -10143,34 +10009,32 @@ def s2c_local_ai_status() -> dict[str, Any]:
         "ollama_online": ollama_health.get("online", False),
         "ollama_version": ollama_health.get("version"),
         "installed_models": models,
-        "neural_classifier_ready": False,
-        "learned_denoiser_ready": False,
+        "geometric_classifier_available": True,
+        "statistical_denoiser_available": True,
     }
 
 
 @mcp.tool()
-def s2c_classify_scan_neural(
+def s2c_classify_scan_geometry(
     file_path: str,
     confidence_threshold: float = 0.60,
 ) -> dict[str, Any]:
-    """Classify a scan with deterministic geometry evidence; no trained weights are installed."""
+    """Classify a scan using deterministic geometric features."""
     from scan2cad_recovery.importers import load_scan
-    from scan2cad_recovery.neural_family_classifier import classify_family_neural
+    from scan2cad_recovery.auto_family_classifier import classify_scan_geometry
 
     approved = _approved_local_path(file_path)
     path = approved if approved is not None else Path(file_path)
     kind = path.suffix.lstrip(".").lower() or "ply"
     pts = np.asarray(load_scan(path, kind), dtype=np.float32)
-    res = classify_family_neural(pts, confidence_threshold=confidence_threshold)
+    res = classify_scan_geometry(pts, min_confidence=confidence_threshold)
     return {
         "file_path": str(path),
         "point_count": len(pts),
-        "predicted_family": res["family"],
+        "predicted_family": res["predicted_family"],
         "confidence": res["confidence"],
-        "confidence_kind": res["confidence_kind"],
-        "method": res["method"],
-        "model_available": res["model_available"],
-        "device": res.get("device", "cpu"),
+        "confidence_kind": "heuristic_score",
+        "method": "deterministic_geometric",
     }
 
 

@@ -1621,41 +1621,22 @@
           "title": "Proposal Id",
           "type": "string"
         },
-        "expected_proposal_sha": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Expected Proposal Sha"
-        },
         "confirmed": {
-          "default": false,
           "title": "Confirmed",
           "type": "boolean"
         },
         "proposal_sha256": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Proposal Sha256"
+          "title": "Proposal Sha256",
+          "type": "string"
         }
       },
       "required": [
         "project_id",
         "candidate_id",
         "expected_revision",
-        "proposal_id"
+        "proposal_id",
+        "proposal_sha256",
+        "confirmed"
       ],
       "title": "cad_change_confirmArguments",
       "type": "object"
@@ -1674,8 +1655,8 @@
           "title": "Proposal Id",
           "type": "string"
         },
-        "expected_proposal_sha": {
-          "title": "Expected Proposal Sha",
+        "proposal_sha256": {
+          "title": "Proposal Sha256",
           "type": "string"
         },
         "expected_revision": {
@@ -1686,7 +1667,7 @@
       "required": [
         "project_id",
         "proposal_id",
-        "expected_proposal_sha",
+        "proposal_sha256",
         "expected_revision"
       ],
       "title": "cad_change_rejectArguments",
@@ -1718,50 +1699,6 @@
     "description": "Propose safe corrections to explicit dimensions; never builds or mutates a candidate."
   },
   {
-    "name": "cad_set_parameter",
-    "inputSchema": {
-      "properties": {
-        "project_id": {
-          "title": "Project Id",
-          "type": "string"
-        },
-        "name": {
-          "title": "Name",
-          "type": "string"
-        },
-        "value": {
-          "title": "Value",
-          "type": "number"
-        },
-        "candidate_id": {
-          "default": "",
-          "title": "Candidate Id",
-          "type": "string"
-        },
-        "expected_revision": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Expected Revision"
-        }
-      },
-      "required": [
-        "project_id",
-        "name",
-        "value"
-      ],
-      "title": "cad_set_parameterArguments",
-      "type": "object"
-    },
-    "description": "Deprecated mutation adapter; now persists a candidate-bound proposal only."
-  },
-  {
     "name": "cad_rebuild",
     "inputSchema": {
       "properties": {
@@ -1770,7 +1707,7 @@
           "type": "string"
         },
         "family": {
-          "default": "FOUR_HOLE_PLATE",
+          "default": "PLATE_FOUR_HOLES",
           "title": "Family",
           "type": "string"
         },
@@ -2110,7 +2047,7 @@
       "title": "constraint_solveArguments",
       "type": "object"
     },
-    "description": "Solve HARD, SOFT, RELATIONAL, and TOPOLOGICAL constraints (\u00a721)."
+    "description": "Solve HARD, SOFT, RELATIONAL, and TOPOLOGICAL constraints (§21)."
   },
   {
     "name": "reconstruct_arbitrary_object",
@@ -3134,7 +3071,7 @@
       "title": "confirm_feature_graph_parametersArguments",
       "type": "object"
     },
-    "description": "Confirm, update, and lock feature graph parameters for an observed geometry feature (\u00a724, S2C-051/053)."
+    "description": "Confirm, update, and lock feature graph parameters for an observed geometry feature (§24, S2C-051/053)."
   },
   {
     "name": "s2c_local_ai_status",
@@ -3146,7 +3083,7 @@
     "description": "Query offline local AI and GPU hardware readiness (Ollama models, VRAM, CUDA)."
   },
   {
-    "name": "s2c_classify_scan_neural",
+    "name": "s2c_classify_scan_geometry",
     "inputSchema": {
       "properties": {
         "file_path": {
@@ -3162,10 +3099,10 @@
       "required": [
         "file_path"
       ],
-      "title": "s2c_classify_scan_neuralArguments",
+      "title": "s2c_classify_scan_geometryArguments",
       "type": "object"
     },
-    "description": "Classify a scan with deterministic geometry evidence; no trained weights are installed."
+    "description": "Classify a scan using deterministic geometric features."
   },
   {
     "name": "s2c_suggest_pmi",
@@ -3231,7 +3168,7 @@
       "title": "adaptive_workflow_startArguments",
       "type": "object"
     },
-    "description": "Start project-bound adaptive hybrid reconstruction returning structured status, hashes, and questions (\u00a70.2, F-080)."
+    "description": "Start project-bound adaptive hybrid reconstruction returning structured status, hashes, and questions (§0.2, F-080)."
   },
   {
     "name": "adaptive_workflow_status",
