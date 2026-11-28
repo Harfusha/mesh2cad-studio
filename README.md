@@ -7,6 +7,8 @@ Scan2CAD automaticky zpracuje 3D sken a vytvoří parametrický CAD návrh. Ptá
 
 Výstup je inženýrský kandidát ke kontrole. Výpočetní odchylka nenahrazuje fyzické měření ani nezávislou metrologickou certifikaci.
 
+[![Podpořte Scan2CAD na Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/harfusha)
+
 ---
 
 ## Rychlá instalace a spuštění
