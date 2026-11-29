@@ -65,7 +65,7 @@ def test_new_scripts_have_unique_unity_metadata():
         guid = match[1]
         assert guid not in guids, (meta, guids.get(guid))
         guids[guid] = meta
-    for name in ('QuestGuidedWorkflow', 'QuestUiText', 'QuestHudText'):
+    for name in ('QuestGuidedWorkflow', 'QuestUiText', 'QuestHudText', 'QuestWorkspaceState'):
         assert (SOURCES / f'{name}.cs.meta').is_file()
 
 
@@ -141,3 +141,52 @@ def test_active_tools_are_named_and_can_stop_without_changing_stage():
     assert 'returnToModelAfterTool && !Busy && !RequiresReview && !CapturePending' in hud
     assert 'CompactIdentity()' in hud
     assert 'workspace.ModelPositionLabel' in hud
+
+
+def test_quiet_catalog_refresh_defers_activity_and_does_not_set_foreground_busy():
+    workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
+    hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
+    assert 'QuestWorkspaceRefresh.IsBlocking(busy, loadingProjects, runningCatalog, foregroundCatalog, catalogRefreshQueued)' in workspace
+    assert 'StartCoroutine(FetchCatalog(false, false))' in workspace
+    assert 'localInteractionActive()' in workspace
+    assert 'viewport.IsManipulating' in workspace
+    assert 'workspace.BindInteractionState(() => Measuring || Editing || JigActive' in hud
+    fetch = workspace[workspace.index('private IEnumerator FetchCatalog'):workspace.index('private string SelectedIdentifier')]
+    assert fetch.index('(!foreground && (!CanPollCatalog || catalogRefreshQueued))') > fetch.index('yield return request.SendWebRequest()')
+    assert 'QuestWorkspaceRefresh.CanAcceptCatalog' in fetch
+    assert 'if (!foregroundCatalog) catalogRequest?.Abort();' in fetch
+
+
+def test_every_catalog_selection_change_reconciles_visible_geometry():
+    workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
+    fetch = workspace[workspace.index('private IEnumerator FetchCatalog'):workspace.index('private string SelectedIdentifier')]
+    assert fetch.index('string previouslySelected = SelectedIdentifier();') > fetch.index('yield return request.SendWebRequest()')
+    assert 'QuestWorkspaceRefresh.ResolveSelection(identifiers,' in fetch
+    assert fetch.index('ClearSelectedPreview();') < fetch.index('catalog = parsed;')
+    assert 'loadModel || selectionChanged || !PreviewMatchesSelection || previewState.Phase == QuestPreviewPhase.Empty' in fetch
+    assert 'yield return LoadSelectedModel();' in fetch
+    assert 'ModelSelectionChanging?.Invoke(preferredSelected);' in fetch
+    assert 'ModelSelectionChanging?.Invoke(PreviewMatchesSelection);' in fetch
+    hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
+    assert 'if (!preserveHistory && orchestrator != null)' in hud
+    assert 'ModelSelectionChanging?.Invoke(false);' in workspace
+
+
+def test_failed_previews_offer_retry_and_late_results_cannot_cross_selection():
+    workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
+    hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
+    load = workspace[workspace.index('private IEnumerator LoadSelectedModel'):workspace.index('public void OpenFullStudioOnDesktop')]
+    assert load.index('currentPreviewId = "";') < load.index('yield return request.SendWebRequest()')
+    assert load.index('previewState.IsCurrent(previewGeneration, bridge.ProjectId, SelectedIdentifier(), SelectedPreviewUnits)') < load.index('viewport.Display(')
+    assert 'preview.units == expectedUnits' in load
+    assert 'previewState.Complete' in load
+    assert 'if (PreviewNeedsRecovery) { workspace.RetrySelectedPreview(); return; }' in hud
+    assert 'QuestUiText.T("retry_preview")' in hud
+    assert 'guide.text = compactGuide.text = QuestUiText.T("preview_retry_hint")' in hud
+    assert 'if (!Busy && HasCandidate && workspace.HasSelectedPreview)' in hud
+
+
+def test_delayed_stage_failure_is_bound_to_the_original_project():
+    source = (SOURCES / 'QuestStudioOrchestrator.cs').read_text()
+    assert 'string requestedProject = captureBridge.ProjectId;' in source
+    assert 'QuestWorkspaceRefresh.IsCurrentStageRequest(requestedProject, captureBridge.ProjectId, generation, stageSyncGeneration)' in source

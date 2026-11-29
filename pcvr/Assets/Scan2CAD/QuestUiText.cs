@@ -41,6 +41,11 @@ namespace Scan2CAD.PCVR
         public static string Number(float value, string format = "0.##") => value.ToString(format, Culture);
         private static readonly Dictionary<string, string[]> Catalog = new Dictionary<string, string[]>
         {
+            { "loading_preview", new[] { "Loading preview…", "Načítá se náhled…" } },
+            { "loading_preview_hint", new[] { "Loading the selected model for inspection.", "Načítá se vybraný model k prohlížení." } },
+            { "preview_unavailable", new[] { "Preview unavailable", "Náhled není dostupný" } },
+            { "retry_preview", new[] { "Retry preview", "Znovu načíst náhled" } },
+            { "preview_retry_hint", new[] { "The model preview could not load. Retry to inspect it, or open the project on your PC.", "Náhled modelu se nepodařilo načíst. Zkuste ho načíst znovu nebo otevřete projekt na PC." } },
             { "choose_model", new[] { "Choose a scan or model", "Vybrat sken nebo model" } },
             { "observation_hint", new[] { "Review these captured points before importing them as a separate scan.", "Před importem do samostatného skenu zkontrolujte nasnímané body." } },
             { "capture_source", new[] { "Select a scan with confirmed scale before capturing more views.", "Před doskenováním vyberte sken s potvrzeným měřítkem." } },

@@ -87,6 +87,50 @@ Check(QuestHudText.Pages("").Count == 1, "An empty diagnostic still has a stable
 Check(QuestHudText.ShortLabel("  My scan\nfinal  ") == "My scan final", "Breadcrumbs cannot inject additional rows");
 Check(QuestHudText.ShortLabel("🧩🧩🧩🧩🧩", 4) == "🧩🧩🧩…", "Friendly identity truncation respects grapheme boundaries");
 
+Check(!QuestWorkspaceRefresh.IsBlocking(false, false, true, false, false), "Quiet catalog polling does not block the user's tools or review");
+Check(QuestWorkspaceRefresh.IsBlocking(false, false, true, true, false), "Explicit catalog loading retains its operation guard");
+Check(QuestWorkspaceRefresh.IsBlocking(true, false, true, false, false), "Quiet polling must never remove an active operation's guard");
+Check(QuestWorkspaceRefresh.IsBlocking(false, true, false, false, false), "Project switching remains guarded");
+Check(QuestWorkspaceRefresh.IsBlocking(false, false, true, false, true), "A user refresh queued behind a quiet read remains guarded");
+Check(QuestWorkspaceRefresh.CanPoll(false, false, false, false, false), "Idle workspace can refresh quietly");
+Check(!QuestWorkspaceRefresh.CanPoll(false, false, true, false, false), "Proposal pages do not disappear during background refresh");
+Check(!QuestWorkspaceRefresh.CanPoll(false, false, false, true, false), "Dragging and measurement defer catalog application");
+Check(!QuestWorkspaceRefresh.CanPoll(false, false, false, false, true), "Pending capture cannot be rebound to another snapshot");
+Check(!QuestWorkspaceRefresh.CanPoll(true, false, false, false, false), "An operation defers background refresh");
+Check(QuestWorkspaceRefresh.CanAcceptCatalog("p1", "p1", 12, 12, true), "Current idle snapshot can be accepted");
+Check(!QuestWorkspaceRefresh.CanAcceptCatalog("p1", "p2", 99, 12, true), "Old project response cannot replace the active project");
+Check(!QuestWorkspaceRefresh.CanAcceptCatalog("p1", "p1", 11, 12, true), "Catalog revisions cannot roll back a completed operation");
+Check(!QuestWorkspaceRefresh.CanAcceptCatalog("p1", "p1", 12, 12, false), "A tool or proposal opened during the request protects its context");
+Check(!QuestWorkspaceRefresh.CanAcceptCatalog("", "", 12, 12, true), "No project is not a valid request identity");
+
+string[] modelIds = { "source-a", "source-b", "candidate-1" };
+Check(QuestWorkspaceRefresh.ResolveSelection(modelIds, "source-b", null, "source-a") == 1, "Catalog refresh preserves current selection by ID");
+Check(QuestWorkspaceRefresh.ResolveSelection(modelIds, "source-b", "candidate-1", "source-a") == 2, "Completed build selects its returned candidate");
+Check(QuestWorkspaceRefresh.ResolveSelection(modelIds, "removed-source", null, "source-b") == 1, "Removed model falls back to the bound source");
+Check(QuestWorkspaceRefresh.ResolveSelection(modelIds, "source-b", "not-yet-listed", "source-a") == 1, "A delayed candidate never arbitrarily changes selection");
+Check(QuestWorkspaceRefresh.ResolveSelection(Array.Empty<string>(), "removed", null, null) == 0, "Empty catalogs have a stable empty selection");
+
+var previewState = new QuestPreviewState();
+int previewRequest = previewState.Begin("p1", "source-a", "source_units");
+Check(previewState.Phase == QuestPreviewPhase.Loading, "Loading has explicit presentation state");
+Check(!previewState.Complete(previewRequest, "p2", "source-a", "source_units", true), "Preview response cannot cross projects");
+Check(!previewState.Complete(previewRequest, "p1", "source-b", "source_units", true), "Preview response cannot cross selected models");
+Check(!previewState.Complete(previewRequest, "p1", "source-a", "mm", true), "Changed source scale invalidates the old preview");
+Check(previewState.Complete(previewRequest, "p1", "source-a", "source_units", false), "A failed current request is recoverable");
+Check(previewState.Phase == QuestPreviewPhase.Failed, "A blank failed preview never claims to be ready");
+int retryRequest = previewState.Begin("p1", "source-a", "source_units");
+Check(!previewState.Complete(previewRequest, "p1", "source-a", "source_units", true), "A late prior request cannot finish the retry");
+Check(previewState.Complete(retryRequest, "p1", "source-a", "source_units", true), "Successful retry becomes ready");
+Check(previewState.Phase == QuestPreviewPhase.Ready, "Only a current successful preview is ready");
+Check(!previewState.Complete(retryRequest, "p1", "source-a", "source_units", false), "Duplicate completion cannot erase a ready model");
+Check(!previewState.Matches("p1", "source-a", "mm"), "Background scale changes require a matching reload");
+previewState.Clear();
+Check(previewState.Phase == QuestPreviewPhase.Empty, "Selection changes clear prior geometry state");
+Check(!previewState.IsCurrent(retryRequest, "p1", "source-a", "source_units"), "Clearing selection invalidates the previous request");
+Check(QuestWorkspaceRefresh.IsCurrentStageRequest("p1", "p1", 4, 4), "Current stage request may roll back its own failed transition");
+Check(!QuestWorkspaceRefresh.IsCurrentStageRequest("p1", "p2", 4, 4), "Previous project's stage failure cannot move the new project");
+Check(!QuestWorkspaceRefresh.IsCurrentStageRequest("p1", "p1", 3, 4), "An older stage failure cannot overwrite a newer stage");
+
 CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("cs-CZ");
 Check(QuestUiText.Language == "en", "Fresh preference must be English even on a Czech OS");
 Check(QuestUiText.T("prepare") == "Prepare", "English catalog must be selected");

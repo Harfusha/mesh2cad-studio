@@ -73,6 +73,7 @@ namespace Scan2CAD.PCVR
         private bool ActiveTool => Measuring || Editing || JigActive || (pointBrush != null && pointBrush.enabled) ||
             (heatmapViewer != null && heatmapViewer.enabled);
         private bool ReviewFullyShown => reviewPages.Count > 0 && highestReviewPage >= reviewPages.Count - 1;
+        private bool PreviewNeedsRecovery => workspace != null && workspace.IsInspectionMode && workspace.HasPreviewFailure && !RequiresReview;
 
         private void Awake()
         {
@@ -106,7 +107,11 @@ namespace Scan2CAD.PCVR
             }
             if (pointBrush != null) pointBrush.SetUiPointer(hudPointer);
             if (directModeler != null) directModeler.SetUiPointer(hudPointer);
-            if (workspace != null) workspace.ModelSelectionChanging += OnModelSelectionChanging;
+            if (workspace != null)
+            {
+                workspace.ModelSelectionChanging += OnModelSelectionChanging;
+                workspace.BindInteractionState(() => Measuring || Editing || JigActive || (pointBrush != null && pointBrush.enabled));
+            }
             ApplyPanelMode();
             RefreshPresentation();
         }
@@ -114,12 +119,16 @@ namespace Scan2CAD.PCVR
         private void OnDestroy()
         {
             QuestUiText.Changed -= RefreshLanguage;
-            if (workspace != null) workspace.ModelSelectionChanging -= OnModelSelectionChanging;
+            if (workspace != null)
+            {
+                workspace.ModelSelectionChanging -= OnModelSelectionChanging;
+                workspace.BindInteractionState(null);
+            }
         }
-        private void OnModelSelectionChanging()
+        private void OnModelSelectionChanging(bool preserveHistory = false)
         {
-            StopActiveTool();
-            if (orchestrator != null) orchestrator.GetComponent<QuestUndoManager>()?.ClearHistory();
+            DeactivateTools();
+            if (!preserveHistory && orchestrator != null) orchestrator.GetComponent<QuestUndoManager>()?.ClearHistory();
         }
         private void RefreshLanguage() { lastDiagnostics = ""; RefreshPresentation(); wristMenu?.RefreshLabels(); }
 
@@ -153,7 +162,7 @@ namespace Scan2CAD.PCVR
             Action(modelControls.transform, "prev_model", () => BrowseModel(-1), -290, 0, 270, 56,
                 CanBrowseModels);
             Action(modelControls.transform, "reset_view", () => workspace?.ResetView(), 0, 0, 260, 56,
-                () => !PhysicalCapture && workspace != null && workspace.HasModels);
+                () => !PhysicalCapture && workspace != null && workspace.HasSelectedPreview);
             Action(modelControls.transform, "next_model", () => BrowseModel(1), 290, 0, 270, 56,
                 CanBrowseModels);
             DynamicAction(panel.transform, () => QuestUiText.T(toolsOpen ? "hide_tools" : Stage switch
@@ -236,20 +245,20 @@ namespace Scan2CAD.PCVR
 
             var build = stageTools[2].transform;
             DynamicAction(build, () => QuestUiText.T(Editing ? "stop_editing" : "edit_face"),
-                ArmDirectParameterEdit, -220, 63, 410, 54, false, () => !Busy && !RequiresReview && HasCandidate);
+                ArmDirectParameterEdit, -220, 63, 410, 54, false, () => !Busy && !RequiresReview && HasCandidate && workspace.HasSelectedPreview);
             Action(build, "background_jobs", ToggleToolPage, 220, 63, 410, 54);
             DynamicAction(build, () => QuestUiText.T("detail_level", workspace != null ? workspace.LodLabel : ""),
                 CycleLod, -220, -1, 410, 54, false, () => !Busy && !RequiresReview);
             Action(build, "open_desktop", () => workspace?.OpenFullStudioOnDesktop(), 220, -1, 410, 54);
             Action(build, "refresh", () => workspace?.RefreshCatalog(), -220, -65, 410, 54, () => !Busy && !RequiresReview);
-            Action(build, "heatmap", ShowHeatmap, 220, -65, 410, 54, () => !Busy && !RequiresReview && HasCandidate);
+            Action(build, "heatmap", ShowHeatmap, 220, -65, 410, 54, () => !Busy && !RequiresReview && HasCandidate && workspace.HasSelectedPreview);
 
             var review = stageTools[3].transform;
-            Action(review, "export_stl", ExportStl, -220, 63, 410, 54, () => !Busy && HasCandidate);
-            Action(review, "heatmap", ShowHeatmap, 220, 63, 410, 54, () => !Busy && HasCandidate);
-            Action(review, "zoom_out", () => workspace?.ZoomOut(), -290, -1, 270, 54);
-            Action(review, "reset_view", () => workspace?.ResetView(), 0, -1, 270, 54);
-            Action(review, "zoom_in", () => workspace?.ZoomIn(), 290, -1, 270, 54);
+            Action(review, "export_stl", ExportStl, -220, 63, 410, 54, () => !Busy && HasCandidate && workspace.HasSelectedPreview);
+            Action(review, "heatmap", ShowHeatmap, 220, 63, 410, 54, () => !Busy && HasCandidate && workspace.HasSelectedPreview);
+            Action(review, "zoom_out", () => workspace?.ZoomOut(), -290, -1, 270, 54, () => workspace != null && workspace.HasSelectedPreview);
+            Action(review, "reset_view", () => workspace?.ResetView(), 0, -1, 270, 54, () => workspace != null && workspace.HasSelectedPreview);
+            Action(review, "zoom_in", () => workspace?.ZoomIn(), 290, -1, 270, 54, () => workspace != null && workspace.HasSelectedPreview);
             DynamicAction(review, () => QuestUiText.T("detail_level", workspace != null ? workspace.LodLabel : ""),
                 CycleLod, -220, -65, 410, 54, false, () => !Busy);
             Action(review, "measurement_tools", ToggleToolPage, 220, -65, 410, 54);
@@ -357,8 +366,9 @@ namespace Scan2CAD.PCVR
         {
             if (capture == null || string.IsNullOrEmpty(capture.BearerToken)) return QuestUiText.T("pair_first");
             if (workspace == null || !workspace.HasProject) return QuestUiText.T("project_first");
-            if (Busy) return QuestUiText.T("busy");
+            if (Busy) return QuestUiText.T(workspace.IsPreviewLoading ? "loading_preview_hint" : "busy");
             if (RequiresReview) return QuestUiText.T(workspace.ObservationReviewPending ? "observation_review_hint" : "proposal_hint");
+            if (PreviewNeedsRecovery) return QuestUiText.T("preview_retry_hint");
             if (workspace.IsJobCancellationArmed) return QuestUiText.T("cancel_job_hint");
             if (JigActive) return QuestUiText.T(jigGuide.CurrentStep switch
             {
@@ -386,7 +396,7 @@ namespace Scan2CAD.PCVR
         private string PrimaryLabel()
         {
             if (PhysicalCapture && realtime != null && realtime.IsSessionActive) return QuestUiText.T("finish_live");
-            if (Busy) return QuestUiText.T("working");
+            if (Busy) return QuestUiText.T(workspace != null && workspace.IsPreviewLoading ? "loading_preview" : "working");
             if (workspace == null || !workspace.HasProject || !workspace.HasModels) return QuestUiText.T("open_desktop");
             if (PhysicalCapture)
             {
@@ -395,6 +405,7 @@ namespace Scan2CAD.PCVR
                 return QuestUiText.T("capture_pair");
             }
             if (RequiresReview && !ReviewFullyShown) return QuestUiText.T("continue_review");
+            if (PreviewNeedsRecovery) return QuestUiText.T("retry_preview");
             if (workspace != null && workspace.ObservationReviewPending) return QuestUiText.T("confirm_observation");
             if (capture != null && capture.HasPendingAnalysis) return QuestUiText.T("confirm_build");
             if (capture != null && capture.HasPendingReview) return QuestUiText.T(capture.CanConfirmPendingReview ? "confirm_change" : "reject_change");
@@ -415,6 +426,7 @@ namespace Scan2CAD.PCVR
         {
             if (PhysicalCapture && realtime != null && realtime.IsSessionActive) return true;
             if (Busy) return false;
+            if (PreviewNeedsRecovery) return true;
             if (JigActive) return true;
             if (workspace == null || !workspace.HasProject || !workspace.HasModels) return workspace != null;
             if (PhysicalCapture) return true;
@@ -437,6 +449,7 @@ namespace Scan2CAD.PCVR
             }
             if (RequiresReview && !ReviewFullyShown)
             { OpenWorkspace(); detailsOpen = false; ChangeReviewPage(1); return; }
+            if (PreviewNeedsRecovery) { workspace.RetrySelectedPreview(); return; }
             if (workspace.ObservationReviewPending) { workspace.AcceptReviewedObservations(); return; }
             if (capture != null && capture.HasPendingReview)
             { if (capture.CanConfirmPendingReview) ConfirmDirectParameterChange(); else RejectDirectParameterChange(); return; }
@@ -559,7 +572,12 @@ namespace Scan2CAD.PCVR
                 lastWorkspaceStatus = workspaceStatus;
                 if (NeedsAttention(workspaceStatus)) { feedbackKey = "attention"; feedbackUntil = Time.unscaledTime + 8f; }
             }
-            if (Time.unscaledTime < feedbackUntil && feedbackKey == "passthrough_help")
+            if (PreviewNeedsRecovery)
+            {
+                status.text = QuestUiText.T("preview_unavailable");
+                guide.text = compactGuide.text = QuestUiText.T("preview_retry_hint");
+            }
+            else if (Time.unscaledTime < feedbackUntil && feedbackKey == "passthrough_help")
             {
                 status.text = QuestUiText.T("attention_short");
                 guide.text = compactGuide.text = QuestUiText.T("passthrough_help");
@@ -583,10 +601,11 @@ namespace Scan2CAD.PCVR
 
         private string CompactInstruction()
         {
-            if (Busy) return QuestUiText.T("working");
+            if (Busy) return QuestUiText.T(workspace != null && workspace.IsPreviewLoading ? "loading_preview_hint" : "working");
             if (workspace == null || !workspace.HasProject) return QuestUiText.T("project_first");
             if (!workspace.HasModels) return QuestUiText.T("scan_first");
             if (PhysicalCapture) return QuestUiText.T("capture_evidence");
+            if (PreviewNeedsRecovery) return QuestUiText.T("preview_retry_hint");
             if (ActiveTool) return Instruction();
             if (Stage == 1 && !workspace.SelectedSourceIsCalibrated) return QuestUiText.T("compact_scale");
             return QuestUiText.T(Stage switch { 0 => "compact_add", 1 => "compact_prepare", 2 => "compact_build", _ => "compact_review" });
@@ -597,8 +616,9 @@ namespace Scan2CAD.PCVR
 
         private string ReadinessLabel()
         {
-            if (Busy) return QuestUiText.T("working");
+            if (Busy) return QuestUiText.T(workspace != null && workspace.IsPreviewLoading ? "loading_preview" : "working");
             if (RequiresReview) return QuestUiText.T("review_before_apply");
+            if (PreviewNeedsRecovery) return QuestUiText.T("preview_unavailable");
             if (workspace == null || !workspace.HasProject) return QuestUiText.T("no_project");
             if (workspace.IsJobCancellationArmed) return QuestUiText.T("cancel_job_ready");
             if (JigActive) return QuestUiText.T("jig_progress", jigGuide.CapturedPointCount + 1);
@@ -667,7 +687,8 @@ namespace Scan2CAD.PCVR
         public void TogglePanel() { hidden = !hidden; ApplyPanelMode(); }
         public void ToggleTools() { toolsOpen = !toolsOpen; toolsPage = 0; detailsOpen = false; RefreshPresentation(); }
         private void ToggleToolPage() { toolsPage = 1 - toolsPage; RefreshPresentation(); }
-        private bool CanMeasureSource() => !Busy && HasSource && workspace.SelectedSourceIsCalibrated && workspace.IsInspectionMode;
+        private bool CanMeasureSource() => !Busy && HasSource && workspace.SelectedSourceIsCalibrated &&
+            workspace.IsInspectionMode && workspace.HasSelectedPreview;
         private void ToggleCaliper()
         {
             if (!CanMeasureSource() || caliper == null) return;
@@ -729,7 +750,7 @@ namespace Scan2CAD.PCVR
         }
         public void ArmDirectParameterEdit()
         {
-            if (Busy || RequiresReview || !HasCandidate || directModeler == null) return;
+            if (Busy || RequiresReview || !HasCandidate || directModeler == null || !workspace.HasSelectedPreview) return;
             bool enable = !Editing;
             StopActiveTool();
             if (enable) directModeler.ArmParameterEdit();
@@ -765,6 +786,10 @@ namespace Scan2CAD.PCVR
         private void StopActiveTool()
         {
             if (Busy || RequiresReview) return;
+            DeactivateTools();
+        }
+        private void DeactivateTools()
+        {
             StopBrush();
             if (caliper != null) caliper.enabled = false;
             if (radiusGauge != null) radiusGauge.enabled = false;
@@ -774,7 +799,7 @@ namespace Scan2CAD.PCVR
         }
         public void ShowHeatmap()
         {
-            if (heatmapViewer == null || !HasCandidate || Busy || RequiresReview) return;
+            if (heatmapViewer == null || !HasCandidate || Busy || RequiresReview || !workspace.HasSelectedPreview) return;
             if (heatmapViewer.enabled) { heatmapViewer.enabled = false; return; }
             StopActiveTool();
             heatmapViewer.enabled = true;
@@ -790,8 +815,8 @@ namespace Scan2CAD.PCVR
             if (start) jigGuide.StartCalibration();
             RefreshPresentation();
         }
-        public void ExportStep() { if (!Busy && HasCandidate) capture?.TriggerExport("STEP", workspace.SelectedCandidateId); }
-        public void ExportStl() { if (!Busy && HasCandidate) capture?.TriggerExport("STL", workspace.SelectedCandidateId); }
+        public void ExportStep() { if (!Busy && HasCandidate && workspace.HasSelectedPreview) capture?.TriggerExport("STEP", workspace.SelectedCandidateId); }
+        public void ExportStl() { if (!Busy && HasCandidate && workspace.HasSelectedPreview) capture?.TriggerExport("STL", workspace.SelectedCandidateId); }
     }
 
     internal static class QuestHudElements

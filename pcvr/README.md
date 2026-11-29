@@ -280,8 +280,9 @@ is bound to project/revision/capture identity and invalidates if that context ch
 An active tool has a visible status and **Stop tool** action. Measurements and
 direct edits also use the main action to finish the tool. Starting another tool,
 changing the selected model, or leaving the stage ends the previous tool. Local
-undo history is cleared when switching models/projects so a brush stroke cannot
-be applied to another scan. After cleanup review, the companion returns to model
+undo history is cleared when manually switching models/projects so a brush stroke
+cannot be applied to another scan. Automatic CAD version selection after an edit,
+Undo or Redo keeps that version history. After cleanup review, the companion returns to model
 view when the operation and explicit review are complete.
 
 ### Controls
@@ -300,6 +301,27 @@ captures a stereo pair, **B** uploads queued pairs, **X** starts live capture an
 also trigger Redo. Explicitly
 activated measurement tools record a point with **A**. **Menu** hides/restores
 the main panel while the wrist palette remains available.
+
+### Model loading and recovery
+
+Routine catalog refreshes run quietly. They defer while a measurement, direct edit,
+model manipulation, capture or proposal review is active; an activity that begins
+while a request is in flight also protects its context. User requests take priority
+over a quiet catalog read. Project, revision and preview-request checks prevent late
+responses from restoring an earlier selection or an earlier project's stage.
+
+Catalog updates preserve the current model by ID. If a completed build selects a
+new model, or a removed model requires a replacement, the previous geometry is
+cleared before the new identity is shown and the matching preview is loaded. A
+change in source units also reloads the preview. Manual model/project changes clear
+local tool history; commit/Undo/Redo selection of a CAD version keeps its history.
+
+The main panel and wrist action show **Loading preview…** while geometry is loading.
+If loading fails, **Retry preview** becomes the main action in both compact and full
+views. The failure remains visible through routine catalog refreshes until a retry
+or a different selection succeeds. Inspection tools and VR export wait for a matching
+loaded preview; **Open on PC** and the model navigation remain available. Exact HTTP
+and geometry messages stay in **Technical details**.
 
 ### Verification before a headset release
 
@@ -326,3 +348,8 @@ substitutes for Unity and hardware validation. Before release:
   that switching language preserves the pending proposal, all pages remain
   reachable, and no apply/import action appears before the final page has been
   displayed. Check model/job identity, active-tool exit, and stop-job confirmation.
+- Keep a direct edit, measurement or proposal open across the automatic refresh
+  interval and confirm it stays usable. Interrupt a preview load, retry it, and
+  switch models/projects while a quiet request is in flight; check that the label,
+  loaded geometry and enabled inspection/export actions always refer to the same
+  selection. Confirm CAD Undo/Redo still selects its recorded model versions.

@@ -112,6 +112,7 @@ namespace Scan2CAD
         private IEnumerator PostStageToBackend(StudioStage stage, StudioStage previousStage, int generation)
         {
             if (captureBridge == null || string.IsNullOrEmpty(captureBridge.ProjectId)) yield break;
+            string requestedProject = captureBridge.ProjectId;
             string stageName = stage switch
             {
                 StudioStage.Scan => "scan",
@@ -122,7 +123,7 @@ namespace Scan2CAD
             };
             string json = "{\"stage\":\"" + stageName + "\",\"stage_index\":" + (int)stage + ",\"source\":\"pcvr\"}";
             string url = captureBridge.LoopbackBackend.TrimEnd('/') + "/api/v1/projects/" +
-                         UnityWebRequest.EscapeURL(captureBridge.ProjectId) + "/studio/stage";
+                         UnityWebRequest.EscapeURL(requestedProject) + "/studio/stage";
 
             using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
             {
@@ -133,7 +134,8 @@ namespace Scan2CAD
                 req.SetRequestHeader("Authorization", "Bearer " + captureBridge.BearerToken);
                 req.timeout = 5;
                 yield return req.SendWebRequest();
-                if (req.result != UnityWebRequest.Result.Success && generation == stageSyncGeneration)
+                if (req.result != UnityWebRequest.Result.Success &&
+                    QuestWorkspaceRefresh.IsCurrentStageRequest(requestedProject, captureBridge.ProjectId, generation, stageSyncGeneration))
                 {
                     currentStage = previousStage;
                     ApplyStageSubsystems(previousStage);

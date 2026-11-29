@@ -58,6 +58,7 @@ namespace Scan2CAD.PCVR
         private Vector3 startPivotOffset;
 
         public bool IsInspecting => controlsEnabled;
+        public bool IsManipulating => activeHands > 0;
         public string ModelLabel { get; private set; } = "No model loaded";
         public string Units { get; private set; } = "unknown";
         public bool IsCad { get; private set; }
