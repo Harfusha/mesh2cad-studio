@@ -3,7 +3,7 @@ from __future__ import annotations
 import os, socket, subprocess, sys, time
 from pathlib import Path
 import httpx, pytest
-from conftest import ROOT, find_chrome
+from conftest import ROOT, find_chrome, reveal_studio_control
 import pytest
 pytestmark = pytest.mark.browser
 
@@ -127,11 +127,11 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
 
                 # 1. Session security is handled by the app; users never enter a local token.
                 assert page.locator("#token").count() == 0
-                page.locator("#advanced-tools-section > summary").click()
+                page.locator("#studio-language").select_option("cs")
                 page.locator("#projects-overview-name").fill("Browser GUI project")
                 page.locator("#projects-overview-create button[type=submit]").click()
                 sync.expect(page.locator("#project")).to_contain_text("revize 0")
-                page.locator('#studio-primary-nav a[href="#pipeline-wizard"]').click()
+                page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
 
                 # Studio presents persisted Copilot proposals before confirmation.
                 review_card = page.locator("#copilot-change-review")
@@ -230,8 +230,9 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 sync.expect(page.locator("#copilot-change-warning")).to_contain_text("zastaral")
                 page.locator("#copilot-change-refresh").click()
                 page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
+                reveal_studio_control(page, "#candidate-list")
                 page.locator("#candidate-list").select_option("cad-review-current")
-                page.locator('#studio-primary-nav a[href="#pipeline-wizard"]').click()
+                page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
                 sync.expect(page.locator("#copilot-change-rebase")).to_be_enabled()
                 page.locator("#copilot-change-rebase").click()
                 sync.expect(page.locator("#copilot-change-diff")).to_contain_text("thickness: 5 → 9")
@@ -241,6 +242,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
 
                 # Empty repair must ask for dimensions instead of inventing a default part.
                 page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
+                reveal_studio_control(page, "#ai-repair-btn")
                 page.locator("#ai-repair-btn").click()
                 sync.expect(page.locator("#ai-report")).to_contain_text("Nejdřív zadejte")
                 assert "repaired_parameters" not in page.locator("#ai-report").inner_text()
@@ -291,7 +293,9 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 assert "COAXIAL_THROUGH_BORE_SLEEVE" in page.locator("#ai-report").inner_text()
 
                 # 4. Trigger AI parameter repair
+                reveal_studio_control(page, "#value-bore_radius")
                 page.locator("#value-bore_radius").fill("16")  # bore >= outer
+                reveal_studio_control(page, "#ai-repair-btn")
                 page.locator("#ai-repair-btn").click()
                 sync.expect(page.locator("#ai-report")).to_contain_text("corrections_made")
                 assert float(page.locator("#value-bore_radius").input_value()) < 16.0
@@ -300,7 +304,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 assert page.locator("#cad-view-load").count() == 1
                 footer_text = page.locator("footer").inner_text()
                 assert "Scan2CAD Studio" in footer_text
-                assert "Každý model před použitím zkontrolujte." in footer_text
+                assert "Před použitím každý model zkontrolujte." in footer_text
                 assert "Připojení agenta neověřeno" in page.locator("#ai-status-badge").inner_text()
 
                 browser.close()

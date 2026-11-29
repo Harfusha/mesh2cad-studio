@@ -5032,26 +5032,26 @@ def create_app(
             {
                 "index": 0,
                 "name": "scan",
-                "title": "1. SCAN",
-                "description": "Stereo keyframe capture & point cloud streaming",
+                "title": "1. Add scans",
+                "description": "Import a scan or capture additional views of your object",
             },
             {
                 "index": 1,
                 "name": "clean",
-                "title": "2. CLEAN",
-                "description": "3D bounding box crop & outlier point brush",
+                "title": "2. Prepare",
+                "description": "Confirm scale, align views and review optional cleanup",
             },
             {
                 "index": 2,
                 "name": "cad",
-                "title": "3. CAD",
-                "description": "Parametric B-Rep & NURBS feature reconstruction",
+                "title": "3. Build",
+                "description": "Create a model from the confirmed source and review progress",
             },
             {
                 "index": 3,
                 "name": "inspect_export",
-                "title": "4. INSPECT & EXPORT",
-                "description": "±0.05 mm deviation heatmap, caliper metrology & STEP export",
+                "title": "4. Review & export",
+                "description": "Compare the result, review uncertain areas and choose an available export",
             },
         ]
         stage_tools = {

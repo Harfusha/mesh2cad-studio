@@ -1,3 +1,5 @@
+// These regression cases explicitly exercise Czech copy; first-run English is tested in test_i18n.cjs.
+require('../web/app/i18n-core.js').setLocale('cs');
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const nbv = require('../web/nbv-overlay.js');
@@ -28,11 +30,13 @@ test('formatNbvGuidance formats human-readable Czech localized guidance', () => 
   const text = nbv.formatNbvGuidance({
     azimuth_deg: 45.2,
     elevation_deg: 30.1,
-    hud_guidance_text: 'Vyfoť spodní stranu',
+    recommends_flip: true,
+    hud_guidance_text: 'Original diagnostic text',
   });
   assert.ok(text.includes('Azimut 45°'));
   assert.ok(text.includes('Elevace 30°'));
-  assert.ok(text.includes('Vyfoť spodní stranu'));
+  assert.ok(text.includes('Otočte díl'));
+  assert.ok(!text.includes('Original diagnostic text'));
 });
 
 test('uncertaintyToRgb maps 0 to green and 1 to red', () => {

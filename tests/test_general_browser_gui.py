@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64, os, socket, subprocess, sys, time
 from pathlib import Path
 import httpx, pytest
-from conftest import ROOT, find_chrome, wait_for_browser_condition
+from conftest import ROOT, find_chrome, wait_for_browser_condition, create_project_in_browser, reveal_studio_control
 import pytest
 pytestmark = pytest.mark.browser
 
@@ -46,21 +46,25 @@ def test_general_arbitrary_browser_gui_flow(tmp_path):
                 page = browser.new_page(accept_downloads=True)
                 page.set_default_timeout(50_000)
                 page.goto(f'{address}/studio/')
-                page.locator('#studio-mode-toggle').click()
+                page.locator('#studio-language').select_option('cs')
 
-                page.locator('#create').click()
+                create_project_in_browser(page)
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 0')")
 
+                reveal_studio_control(page, '#file')
                 page.locator('#file').set_input_files(str(FANDISK))
                 page.locator('#upload').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 1')")
 
+                reveal_studio_control(page, '#cal-confirm')
                 page.locator('#cal-confirm').check()
                 page.locator('#calibrate').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 2')")
 
                 # Select GENERAL_ARBITRARY family and run reconstruction
+                reveal_studio_control(page, '#analysis-family')
                 page.locator('#analysis-family').select_option('GENERAL_ARBITRARY')
+                reveal_studio_control(page, '#analyze')
                 page.locator('#analyze').click()
                 wait_for_browser_condition(page, "document.querySelector('#downloads').children.length > 0", timeout=60000)
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 3')")
@@ -79,6 +83,7 @@ def test_general_arbitrary_browser_gui_flow(tmp_path):
                 assert 'model.stl' in downloads
                 page.locator('#viewer-layer-options').evaluate('(element) => { element.open = true; }')
                 assert not page.locator('#viewer-heatmap-mode option[value="deviation"]').is_disabled()
+                reveal_studio_control(page, '#viewer-heatmap-mode')
                 page.locator('#viewer-heatmap-mode').select_option('deviation')
                 wait_for_browser_condition(page, "document.querySelector('#viewer-heatmap-legend').textContent.includes('CAD–sken [mm]')")
                 assert 'orientační mapa' in page.locator('#viewer-heatmap-legend').inner_text()

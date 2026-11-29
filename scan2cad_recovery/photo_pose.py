@@ -24,6 +24,7 @@ def _failure(status: str, reason: str) -> dict:
         "projection_matrix": None,
         "camera_center_mm": None,
         "review_reasons": [reason],
+        "review_reason_codes": [status],
         "geometry_changed": False,
         "limitations": [
             "Odhad vychází jen z ručně spárovaných bodů.",
@@ -314,18 +315,24 @@ def estimate_camera_pose(
     ]
 
     reasons = []
+    reason_codes = []
     if count < _RECOMMENDED_CORRESPONDENCES:
         reasons.append("Pro jistější odhad přidejte více nezávislých bodů.")
+        reason_codes.append("MORE_CORRESPONDENCES")
     if image_coverage < _MIN_IMAGE_COVERAGE:
         reasons.append("Body zabírají příliš malou část fotografie.")
+        reason_codes.append("LOW_IMAGE_COVERAGE")
     if nullspace_gap < 3.0 or condition_number > 1e8:
         reasons.append("Rozložení bodů neurčuje projekci jednoznačně.")
+        reason_codes.append("AMBIGUOUS_PROJECTION")
     if rms > _MAX_RMS_ERROR_PX or maximum > _MAX_POINT_ERROR_PX or outliers:
         reasons.append("Některé spárované body nesedí na odhad kamery.")
+        reason_codes.append("CORRESPONDENCE_OUTLIERS")
     if lens_calibration is None:
         reasons.append(
             "Chybí kalibrace objektivu; nezkalibrovaná kamera zůstává pouze k revizi (REVIEW_ONLY)."
         )
+        reason_codes.append("LENS_CALIBRATION_MISSING")
 
     confidence = 0.95
     confidence *= min(1.0, count / 10.0)
@@ -386,6 +393,7 @@ def estimate_camera_pose(
         "nullspace_gap": nullspace_gap,
         "condition_number": condition_number,
         "review_reasons": reasons,
+        "review_reason_codes": reason_codes,
         "needs_user_confirmation": True,
         "user_confirmed": False,
         "geometry_changed": False,

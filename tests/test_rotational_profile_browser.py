@@ -9,7 +9,7 @@ import time
 import httpx
 import pytest
 
-from conftest import ROOT, find_chrome, wait_for_browser_condition
+from conftest import ROOT, find_chrome, wait_for_browser_condition, select_saved_project_in_browser, reveal_studio_control
 from scan2cad_recovery import mcp_server
 from scan2cad_recovery.importers import write_binary_ply
 from test_rotational_profile_mcp import asymmetry_points
@@ -52,12 +52,13 @@ def test_browser_protects_deliberate_asymmetry(tmp_path, monkeypatch):
             browser = pw.chromium.launch(executable_path=chrome, headless=True)
             page = browser.new_page()
             page.goto(base + '/studio/')
-            page.locator('#wizard-saved-projects > summary').click()
-            page.locator('#wizard-project-select').select_option(project)
+            page.locator('#studio-language').select_option('cs')
+            select_saved_project_in_browser(page, project)
             wait_for_browser_condition(page, "document.querySelector('#wizard-cleaning-select').options.length > 1")
             page.locator('#wizard-cleaning-select').select_option(proposal['workflow_id'])
             page.locator('#wizard-open-cleaning').click()
-            wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('nesouměrnost')")
+            wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('záměrně nesouměrný')")
+            reveal_studio_control(page, '#clean-review')
             assert 'chráněnou oblast' in page.locator('#clean-review').inner_text()
             assert page.locator('#clean-accept').is_disabled()
             page.get_by_text('Chránit oblast dílu před úpravou', exact=True).click()

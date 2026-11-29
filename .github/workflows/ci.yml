@@ -65,7 +65,7 @@ jobs:
         run: node --test tests/*.cjs
       - name: Check browser scripts
         run: |
-          for f in web/*.js; do
+          for f in web/*.js web/app/*.js web/app/*.mjs web/app/locales/*.js web/app/locales/*.mjs; do
             node --check "$f"
           done
 

@@ -3,111 +3,152 @@ const path = require('node:path');
 const { existsSync, readFileSync } = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const test = require('node:test');
+const layout = () => import(pathToFileURL(path.resolve('web/app/layout.mjs')).href);
+
+function element(dataset = {}) {
+  return {
+    hidden: false, dataset, children: [], attributes: {}, listeners: {},
+    addEventListener(type, listener) { this.listeners[type] = listener; },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    getAttribute(name) { return this.attributes[name] ?? null; },
+    removeAttribute(name) { delete this.attributes[name]; },
+    append(child) { this.children.push(child); },
+    prepend(child) { this.children.unshift(child); },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  };
+}
+
+function navigationFixture() {
+  const links = ['projects', 'workspace', 'settings'].map(view => element({ view }));
+  const nav = element();
+  nav.querySelectorAll = () => links;
+  const overview = element();
+  const editor = element({ active: 'false', hasProject: 'false' });
+  const settings = element();
+  const elements = { 'studio-primary-nav': nav, 'projects-overview': overview, 'editor-panel': editor, 'settings-view': settings };
+  const events = [];
+  const window = { location: { hash: '' }, listeners: {}, Event: class { constructor(type) { this.type = type; } },
+    addEventListener(type, callback) { this.listeners[type] = callback; }, dispatchEvent(event) { events.push(event.type); } };
+  const document = { body: element(), documentElement: element(), getElementById: id => elements[id] || null };
+  const click = view => nav.listeners.click({ target: { closest: () => links.find(link => link.dataset.view === view) } });
+  return { document, window, overview, editor, settings, links, click, events };
+}
 
 test('Studio entry imports only existing local modules', () => {
   const entry = path.resolve('web/app.js');
   const source = readFileSync(entry, 'utf8');
   const imports = [...source.matchAll(/from\s+['"](\.[^'"]+)['"]/g)];
-  assert.ok(imports.length > 0, 'expected local Studio imports');
-  for (const [, specifier] of imports) {
-    assert.ok(existsSync(path.resolve(path.dirname(entry), specifier)), `${specifier} is missing`);
-  }
+  assert.ok(imports.length > 0);
+  for (const [, specifier] of imports) assert.ok(existsSync(path.resolve(path.dirname(entry), specifier)), `${specifier} is missing`);
 });
 
-test('editor layout moves the existing panels into their stable work areas', async () => {
-  const { setupEditorWorkspace } = await import(
-    pathToFileURL(path.resolve('web/app/layout.mjs')).href
-  );
-  const makeElement = () => ({
-    children: [],
-    append(child) { this.children.push(child); },
-    closest() { return { name: 'section' }; },
-  });
-  const elements = new Map([
-    ['editor-sidebar', makeElement()],
-    ['editor-source-tree-content', makeElement()],
-    ['editor-inspector', makeElement()],
-    ['editor-inspector-content', makeElement()],
-    ['pipeline-wizard', makeElement()],
-    ['projects-panel', makeElement()],
-    ['analysis-family', makeElement()],
-    ['params', makeElement()],
-  ]);
-  const history = makeElement();
-  const document = {
-    getElementById(id) { return elements.get(id) ?? null; },
-    querySelector(selector) {
-      return selector === '.candidate-history-section' ? history : null;
-    },
-  };
-
-  setupEditorWorkspace(document);
-
-  assert.deepEqual(elements.get('editor-source-tree-content').children, [
-    elements.get('projects-panel'), history,
-  ]);
-  assert.deepEqual(elements.get('editor-inspector-content').children, [
-    elements.get('pipeline-wizard'), { name: 'section' }, { name: 'section' },
-  ]);
-});
-
-test('source and version tree is collapsible and the model canvas gets the center column', () => {
-  const html = readFileSync(path.resolve('web/index.html'), 'utf8');
-  const css = readFileSync(path.resolve('web/studio.css'), 'utf8');
-  assert.match(html, /<details id="editor-source-tree" class="editor-source-tree" open>/);
-  assert.match(html, /id="editor-source-tree-content"/);
-  assert.match(css, /grid-template-columns:minmax\(210px,var\(--editor-left-width,240px\)\) 8px minmax\(0,1fr\) 8px minmax\(260px,var\(--editor-right-width,300px\)\)/);
-  assert.match(css, /\.scan-viewport-wrap\{height:clamp\(500px,70vh,850px\)\}/);
-  assert.match(html, /id="editor-left-resizer"[^>]+role="separator"/);
-  assert.match(html, /id="editor-right-resizer"[^>]+role="separator"/);
-});
-
-test('project overview opens one workspace containing the workflow and editor', async () => {
-  const { setupStudioNavigation } = await import(
-    pathToFileURL(path.resolve('web/app/layout.mjs')).href
-  );
-  const listeners = {};
-  const elements = new Map();
-  const makeView = (dataset = {}) => ({ hidden: false, dataset, closest() { return null; } });
-  const nav = { addEventListener(type, listener) { listeners[type] = listener; } };
-  const workflow = makeView();
-  const overview = makeView();
-  const editor = makeView({ active: 'false', hasProject: 'false' });
-  elements.set('projects-overview', overview);
-  elements.set('studio-primary-nav', nav);
-  elements.set('pipeline-wizard', workflow);
-  elements.set('editor-panel', editor);
-  elements.set('wizard-saved-projects', makeView());
-  const document = { getElementById(id) { return elements.get(id) ?? null; } };
-  const window = { location: { hash: '' }, addEventListener() {} };
-
+test('navigation shows exactly one view and a project is required to enter the workspace', async () => {
+  const { setupStudioNavigation } = await layout();
+  const fixture = navigationFixture();
+  const { document, window, overview, editor, settings, links, click } = fixture;
   setupStudioNavigation(document, window);
-  assert.equal(overview.hidden, false);
-  assert.equal(workflow.hidden, false);
-  listeners.click({ target: { closest: () => ({ hash: '#editor-panel' }) } });
-  assert.equal(overview.hidden, false);
-  assert.equal(editor.hidden, true);
-
+  assert.deepEqual([overview.hidden, editor.hidden, settings.hidden], [false, true, true]);
+  click('workspace');
+  assert.deepEqual([overview.hidden, editor.hidden, settings.hidden], [false, true, true]);
   editor.dataset.hasProject = 'true';
-  listeners.click({ target: { closest: () => ({ hash: '#editor-panel' }) } });
+  click('workspace');
+  assert.deepEqual([overview.hidden, editor.hidden, settings.hidden], [true, false, true]);
+  assert.equal(editor.dataset.active, 'true');
+  assert.equal(links[1].getAttribute('aria-current'), 'page');
+  click('settings');
+  assert.deepEqual([overview.hidden, editor.hidden, settings.hidden], [true, true, false]);
+  assert.equal(editor.dataset.active, 'false');
+  assert.equal(links[1].getAttribute('aria-current'), null);
+  assert.equal(links[2].getAttribute('aria-current'), 'page');
+  assert.equal(editor.dataset.hasProject, 'true', 'view changes must retain the project');
+  click('workspace');
   assert.equal(editor.hidden, false);
-  assert.equal(workflow.hidden, false);
-  listeners.click({ target: { closest: () => ({ hash: '#wizard-saved-projects' }) } });
-  assert.equal(workflow.hidden, false);
-  assert.equal(editor.hidden, false);
-  listeners.click({ target: { closest: () => ({ hash: '#projects-overview' }) } });
-  assert.equal(overview.hidden, false);
-  assert.equal(editor.hidden, true);
 });
 
-test('Auto-Tune names the selected candidate and opens the existing review flow', () => {
+test('hash navigation restores a useful view without revealing unrelated forms', async () => {
+  const { setupStudioNavigation } = await layout();
+  const fixture = navigationFixture();
+  fixture.editor.dataset.hasProject = 'true';
+  fixture.window.location.hash = '#studio-settings-panel';
+  setupStudioNavigation(fixture.document, fixture.window);
+  assert.equal(fixture.settings.hidden, false);
+  assert.equal(fixture.editor.hidden, true);
+  fixture.window.location.hash = '#pipeline-wizard';
+  fixture.window.listeners.hashchange();
+  assert.equal(fixture.settings.hidden, true);
+  assert.equal(fixture.editor.hidden, false);
+  fixture.window.location.hash = '#projects-overview';
+  fixture.window.listeners.hashchange();
+  assert.equal(fixture.overview.hidden, false);
+  assert.ok(fixture.events.includes('scan2cad:projects-view'));
+});
+
+test('context tools follow the active stage while preserving their inputs and child availability', async () => {
+  const { setWorkspaceStage } = await layout();
+  const scan = element({ workflowStages: '1 2' });
+  const prepare = element({ workflowStages: '2' });
+  const review = element({ workflowStages: '4' });
+  const approval = element(); approval.hidden = true;
+  review.children.push(approval);
+  prepare.inputValue = '8.2';
+  prepare.open = true;
+  const workspace = element();
+  const tools = element(); tools.querySelectorAll = () => [scan, prepare, review];
+  const document = { getElementById: id => ({ 'editor-workspace': workspace, 'advanced-tools-section': tools })[id] || null,
+    querySelectorAll: () => [scan, prepare, review] };
+  setWorkspaceStage(document, 2);
+  assert.deepEqual([scan.hidden, prepare.hidden, review.hidden], [false, false, true]);
+  assert.equal(tools.hidden, false);
+  setWorkspaceStage(document, 4);
+  assert.deepEqual([scan.hidden, prepare.hidden, review.hidden], [true, true, false]);
+  assert.equal(approval.hidden, true, 'stage navigation must not bypass a runtime approval gate');
+  assert.equal(prepare.inputValue, '8.2');
+  assert.equal(prepare.open, true);
+  setWorkspaceStage(document, 3);
+  assert.equal(tools.hidden, true, 'an empty tool disclosure should not be shown');
+  setWorkspaceStage(document, 99);
+  assert.equal(workspace.dataset.workflowStage, '3');
+});
+
+test('source panel can collapse and reopen without destroying its state', async () => {
+  const { setupEditorWorkspace } = await layout();
+  const sidebar = element(); sidebar.hidden = true;
+  const tree = element(); tree.children = [{ selected: 'scan-123', value: 'Measured bracket' }];
+  const inspector = element();
+  const workspace = element({ sourcesCollapsed: 'true' });
+  const toggle = element(); toggle.setAttribute('aria-expanded', 'false');
+  const left = element(); left.hidden = true;
+  const elements = { 'editor-sidebar': sidebar, 'editor-source-tree-content': tree, 'editor-inspector-content': inspector,
+    'editor-workspace': workspace, 'workspace-sources-toggle': toggle, 'editor-left-resizer': left };
+  const document = { getElementById: id => elements[id] || null, querySelector: () => null, querySelectorAll: () => [] };
+  setupEditorWorkspace(document);
+  toggle.listeners.click();
+  assert.equal(sidebar.hidden, false);
+  assert.equal(left.hidden, false);
+  assert.equal(workspace.dataset.sourcesCollapsed, 'false');
+  toggle.listeners.click();
+  assert.equal(sidebar.hidden, true);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(tree.children, [{ selected: 'scan-123', value: 'Measured bracket' }]);
+});
+
+test('diagnostics stay a deliberate disclosure rather than opening on desktop resize', async () => {
+  const { setupDiagnosticsDrawer } = await layout();
+  const drawer = element(); drawer.open = true;
+  setupDiagnosticsDrawer({ getElementById: () => drawer });
+  assert.equal(drawer.open, false);
+});
+
+test('workflow navigation, language and primary action hooks remain uniquely addressable', () => {
   const html = readFileSync(path.resolve('web/index.html'), 'utf8');
-  const source = readFileSync(path.resolve('web/app.js'), 'utf8');
-  assert.match(html, /id="cad-autotune"[^>]+hidden[^>]+title="Návrh pouze pro vybranou desku/);
-  assert.match(source, /\$\('cad-autotune'\)\.hidden=doc\.cad_ir\?\.family!=='PLATE_FOUR_HOLES'/);
-  assert.match(source, /\$\('cad-autotune'\)\.hidden=true/);
-  assert.match(source, /cad\/autotune`,'POST',\{candidate_id:candidateId,expected_revision:expectedRevision\}/);
-  assert.match(source, /showCopilotChangePreview\(preview,`Auto-Tune:/);
-  assert.match(source, /Návrh Auto-Tune čeká na kontrolu a výslovné potvrzení/);
+  for (const id of ['studio-language', 'workflow-stage-nav', 'workflow-feedback', 'workflow-next-action', 'wizard-prepare-btn',
+    'wizard-build-intro', 'wizard-build-progress', 'wizard-run-btn', 'wizard-reconstruction-retry', 'viewer-empty-state']) {
+    assert.equal([...html.matchAll(new RegExp(`id="${id}"`, 'g'))].length, 1, `${id} must be unique`);
+  }
+  const nav = html.slice(html.indexOf('<nav id="workflow-stage-nav"'), html.indexOf('</nav>', html.indexOf('<nav id="workflow-stage-nav"')));
+  for (const stage of [1, 2, 3, 4]) assert.match(nav, new RegExp(`<button[^>]+id="step-node-${stage}"`));
+  assert.ok(html.indexOf('<nav id="workflow-stage-nav"') < html.indexOf('id="editor-workspace"'), 'step navigation belongs outside the narrow inspector');
+  assert.match(html, /<html lang="en">/);
+  assert.ok(!html.includes('id="studio-mode-toggle"'), 'no global expert mode');
 });
-

@@ -12,7 +12,7 @@ import time
 import httpx
 import pytest
 from scan2cad_recovery.workspace_backup import verify
-from conftest import ROOT,PLY,find_chrome
+from conftest import create_project_in_browser, reveal_studio_control, ROOT,PLY,find_chrome
 pytestmark = pytest.mark.browser
 
 
@@ -61,13 +61,16 @@ def test_chromium_workspace_download_confirmation_and_restorable_zip(tmp_path):
                 page=context.new_page();page.expose_function('pythonFetch',bridge)
                 page.add_init_script(shim)
                 page.goto(address+'/studio/')
-                page.locator('#advanced-tools-section > summary').click()
+                page.locator('#studio-language').select_option('cs')
+                create_project_in_browser(page)
                 page.locator('#wizard-file-input').set_input_files(str(PLY))
                 page.locator('#studio-primary-nav a[href="#projects-overview"]').click()
                 page.locator('#projects-overview-list').filter(has_text='Poslední revize 1').wait_for()
                 page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
                 page.locator('#scan-view-load').click()
+                reveal_studio_control(page, '#log')
                 page.locator('#log').filter(has_text='Náhled skenu: 3000 bodů.').wait_for()
+                reveal_studio_control(page, '#backup-export')
                 page.locator('#backup-export').click()
                 page.locator('#log').filter(has_text='export není šifrovaný').wait_for()
                 page.locator('#backup-confirm').check()

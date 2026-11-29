@@ -8,7 +8,7 @@ import base64,os,shutil,socket,subprocess,sys,time
 from pathlib import Path
 import httpx
 import pytest
-from conftest import ROOT, find_chrome, wait_for_browser_condition
+from conftest import ROOT, find_chrome, wait_for_browser_condition, create_project_in_browser, reveal_studio_control
 from test_frame_registration import rotated_ply
 pytestmark = pytest.mark.browser
 
@@ -52,15 +52,18 @@ def test_frame_gui_click_and_registered_preview(tmp_path):
                 page = browser.new_page(accept_downloads=True)
                 page.set_default_timeout(50_000)
                 page.goto(f'{address}/studio/')
-                page.locator('#studio-mode-toggle').click()
-                page.locator('#create').click()
+                page.locator('#studio-language').select_option('cs')
+                create_project_in_browser(page)
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 0')")
+                reveal_studio_control(page, '#file')
                 page.locator('#file').set_input_files(str(file))
                 page.locator('#upload').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 1')")
+                reveal_studio_control(page, '#cal-confirm')
                 page.locator('#cal-confirm').check()
                 page.locator('#calibrate').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 2')")
+                reveal_studio_control(page, '#frame-rz')
                 page.locator('#frame-rz').fill('-30')
                 import numpy as np
                 from scan2cad_recovery.frame_registration import rigid_matrix
@@ -70,6 +73,7 @@ def test_frame_gui_click_and_registered_preview(tmp_path):
                     page.locator('#frame-t' + axis).fill(str(value))
                 page.locator('#frame-register').click()
                 wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('výslovné potvrzení orientace')")
+                reveal_studio_control(page, '#frame-confirm')
                 page.locator('#frame-confirm').check()
                 page.locator('#frame-register').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 3')")
@@ -77,10 +81,12 @@ def test_frame_gui_click_and_registered_preview(tmp_path):
                 assert 'PART_LOCAL' in page.locator('#frame-report').inner_text()
                 page.locator('#scan-view-load').click()
                 wait_for_browser_condition(page, "document.querySelector('#scan-viewport-status').textContent.includes('Náhled skenu')")
+                reveal_studio_control(page, '#analyze')
                 page.locator('#analyze').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 4')")
                 wait_for_browser_condition(page, "document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
                 assert 'REVIEW_REQUIRED' in page.locator('#proposal').text_content()
+                reveal_studio_control(page, '#cad-confirm')
                 page.locator('#cad-confirm').check()
                 page.locator('#build').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 5')", timeout=90_000)

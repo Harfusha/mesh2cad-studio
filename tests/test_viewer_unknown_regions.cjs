@@ -1,3 +1,5 @@
+// These regression cases explicitly exercise Czech copy; first-run English is tested in test_i18n.cjs.
+require('../web/app/i18n-core.js').setLocale('cs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -49,7 +51,7 @@ test('classic Studio scripts do not redeclare a shared global binding', () => {
   const geometryScript = fs.readFileSync(path.join(root, 'web', 'unknown-region-geometry.js'), 'utf8');
   const multiscanScript = fs.readFileSync(path.join(root, 'web', 'multiscan-review.js'), 'utf8');
 
-  assert.doesNotThrow(() => vm.runInNewContext(`${geometryScript}\n${multiscanScript}`, {}));
+  assert.doesNotThrow(() => vm.runInNewContext(`${geometryScript}\n${multiscanScript}`, { Scan2CADI18n: require('../web/app/i18n-core.js') }));
 });
 
 test('studio loads unknown-region geometry before viewer and exposes its layer toggle', () => {
@@ -65,7 +67,7 @@ test('studio loads unknown-region geometry before viewer and exposes its layer t
   assert.match(viewer, /setUnknownRegions\(regions\)/);
   assert.match(viewer, /renderUnknownRegions\(\)/);
   assert.match(viewer, /setObservedOpenBoundaries\(regions\)/);
-  assert.match(viewer, /Pozorovaný okraj skenu/);
+  assert.ok(Object.values(require('../web/app/locales/messages.js').cs).some(value => value.includes('Pozorovaný okraj skenu')));
   assert.equal((app.match(/setUnknownRegions\(window\.Scan2CADUnknownRegionGeometry\?\.candidateUnknownRegions\(doc\)\|\|\[\]\)/g) || []).length, 2);
   assert.equal((app.match(/setObservedOpenBoundaries\(window\.Scan2CADUnknownRegionGeometry\?\.candidateObservedOpenBoundaries\(doc\)\|\|\[\]\)/g) || []).length, 2);
   assert.match(app, /setUnknownRegions\(result\.unknown_regions/);

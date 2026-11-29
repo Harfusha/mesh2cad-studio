@@ -1,106 +1,109 @@
 <!doctype html>
-<html lang="cs">
+<html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Scan2CAD Studio · Sken do CAD</title>
+<title data-i18n="shell.title">Scan2CAD Studio · From scan to model</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23152435'/%3E%3Cpath d='M32 8 53 20v24L32 56 11 44V20z' fill='none' stroke='%2360a5fa' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='m11 20 21 13 21-13M32 33v23' fill='none' stroke='%23e2e8f0' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/studio/studio.css">
 <link rel="stylesheet" href="/studio/csp-migration.css">
 </head>
 <body>
+<a class="skip-link" href="#main-content" data-i18n="shell.skip">Skip to content</a>
 <header class="studio-header">
   <div class="studio-brand">
+    <span class="studio-brand-mark" aria-hidden="true">S</span>
+    <div>
     <h1>Scan2CAD Studio</h1>
-    <p>Nahrajte sken. Připravíme návrh a ukážeme nejistá místa. Pokud bude chybět důležitý údaj, zeptáme se.</p>
+    <p data-i18n="shell.tagline">Your scan. A clearer next step.</p>
+    </div>
   </div>
-  <nav id="studio-primary-nav" class="studio-primary-nav" aria-label="Hlavní navigace">
-    <a href="#projects-overview">Projekty</a>
-    <a href="#editor-panel">Pracovní prostor</a>
-    <a href="#studio-settings-panel">Nastavení</a>
+  <nav id="studio-primary-nav" class="studio-primary-nav" aria-label="Main navigation" data-i18n-aria-label="shell.navigation">
+    <a href="#projects-overview" data-view="projects" data-i18n="shell.projects">Projects</a>
+    <a href="#editor-panel" data-view="workspace" data-i18n="shell.workspace">Workspace</a>
+    <a href="#studio-settings-panel" data-view="settings" data-i18n="shell.settings">Settings</a>
   </nav>
-  <button id="studio-mode-toggle" class="studio-mode-toggle" type="button" aria-controls="advanced-tools-section" aria-label="Přepnout pokročilý režim" aria-expanded="false" aria-pressed="false">Pokročilé nástroje</button>
+  <label class="studio-language-label" for="studio-language"><span data-i18n="shell.language">Language</span>
+    <select id="studio-language"><option value="en" lang="en">English</option><option value="cs" lang="cs">Čeština</option></select>
+  </label>
 </header>
-<main>
+<main id="main-content" tabindex="-1">
 <section class="panel full projects-overview" id="projects-overview" aria-labelledby="projects-overview-title" hidden>
+  <div class="projects-welcome">
+    <div class="projects-welcome-copy">
+      <p class="eyebrow" data-i18n="home.eyebrow">FROM SCAN TO MODEL</p>
+      <h2 data-i18n="home.title">Bring your object into focus.</h2>
+      <p data-i18n="home.description">Add a scan, check its size, and build a model. We will guide you through each decision and show you what needs a closer look.</p>
+      <ol class="home-journey" aria-label="How it works" data-i18n-aria-label="home.journey">
+        <li><span aria-hidden="true">01</span><strong data-i18n="home.add">Add your scans</strong><p data-i18n="home.addHelp">Use STL, OBJ or PLY files.</p></li>
+        <li><span aria-hidden="true">02</span><strong data-i18n="home.prepare">Confirm the size</strong><p data-i18n="home.prepareHelp">Use known units or a measured reference.</p></li>
+        <li><span aria-hidden="true">03</span><strong data-i18n="home.review">Build and review</strong><p data-i18n="home.reviewHelp">Compare the result, then export it.</p></li>
+      </ol>
+    </div>
+    <div class="project-start-card">
+      <h3 data-i18n="home.start">Start a project</h3>
+      <p class="muted" data-i18n="home.startHelp">Keep the scans and model versions for one object together.</p>
+      <form id="projects-overview-create" class="projects-overview-create">
+        <label for="projects-overview-name" data-i18n="home.projectName">Project name</label>
+        <input id="projects-overview-name" name="name" maxlength="120" required placeholder="e.g. Workshop bracket" data-i18n-placeholder="home.nameExample" aria-describedby="project-name-help">
+        <p id="project-name-help" class="field-help" data-i18n="home.nameHelp">Choose a name you will recognize later.</p>
+        <button type="submit" class="primary-action" data-i18n="home.create">Create project</button>
+      </form>
+      <p class="local-note" data-i18n="home.local">Your files stay on this computer.</p>
+    </div>
+  </div>
   <div class="projects-overview-heading">
     <div>
-      <h2 id="projects-overview-title">Vaše projekty</h2>
-      <p class="muted">Otevřete projekt a pokračujte ve zdrojích, návrzích a jejich verzích.</p>
+      <h2 id="projects-overview-title" data-i18n="home.saved">Your projects</h2>
+      <p class="muted" data-i18n="home.savedHelp">Pick up where you left off.</p>
     </div>
-    <button id="projects-overview-refresh" type="button">Načíst projekty</button>
+    <button id="projects-overview-refresh" type="button" class="quiet-button" data-i18n="home.refresh">Refresh projects</button>
   </div>
-  <form id="projects-overview-create" class="projects-overview-create">
-    <label for="projects-overview-name">Nový projekt</label>
-    <input id="projects-overview-name" name="name" maxlength="120" required placeholder="Název projektu">
-    <button type="submit">Vytvořit projekt</button>
-  </form>
-  <p id="projects-overview-status" class="status" role="status" aria-live="polite">Načítám projekty…</p>
+  <p id="projects-overview-status" class="status" role="status" aria-live="polite" data-i18n="home.loading">Loading your projects…</p>
   <div id="projects-overview-list" class="projects-overview-list"></div>
 </section>
 <section class="panel full pipeline-wizard" id="pipeline-wizard">
-  <div class="pipeline-heading-row">
-    <div>
-      <h2 class="wizard-title">Model ze skenu</h2>
-      <p class="wizard-description">Ze skenu připravíme návrh. Pokud nebude jasné měřítko nebo tvar, položíme konkrétní otázku.</p>
-    </div>
-    <span id="wizard-badge" class="status wizard-badge">Krok 1 / 4: Import</span>
-  </div>
-
-  <div class="wizard-stepper">
-    <button type="button" class="step-item active" id="step-node-1" aria-current="step">
-      <div class="step-circle">1</div>
-      <div class="step-label">Import</div>
-    </button>
-    <button type="button" class="step-item" id="step-node-2">
-      <div class="step-circle">2</div>
-      <div class="step-label">Příprava</div>
-    </button>
-    <button type="button" class="step-item" id="step-node-3" aria-label="Krok 3: Rekonstrukce">
-      <div class="step-circle">3</div>
-      <div class="step-label">Rekon-<br>strukce</div>
-    </button>
-    <button type="button" class="step-item" id="step-node-4">
-      <div class="step-circle">4</div>
-      <div class="step-label">Kontrola a export</div>
-    </button>
+  <div class="workflow-guidance">
+    <p class="eyebrow" data-i18n="workflow.currentTask">YOUR NEXT STEP</p>
+    <h2 id="workflow-stage-title" class="wizard-title" tabindex="-1">Add your first scan</h2>
+    <p id="workflow-stage-help" class="wizard-description">Choose a scan of your object. You can add more views of the same object later.</p>
   </div>
 
   <!-- Step 1 View: Dropzone -->
   <div id="wizard-step-1">
     <button type="button" class="wizard-dropzone" id="wizard-dropzone" aria-describedby="wizard-upload-hint">
       <span aria-hidden="true" class="wizard-dropzone-icon">📁</span>
-      <span class="wizard-dropzone-label">Vyberte sken nebo jej sem přetáhněte</span>
+      <span class="wizard-dropzone-label" data-i18n="ui.span.choose.a.scan.or.drop.it.here">Choose a scan or drop it here</span>
     </button>
-    <p id="wizard-upload-hint" class="wizard-upload-hint">Podporujeme .PLY, .OBJ a .STL. Přidejte více záběrů téhož dílu z různých stran.</p>
+    <p id="wizard-upload-hint" class="wizard-upload-hint" data-i18n="ui.wizard-upload-hint.use.ply.obj.or.stl.files.add">Use PLY, OBJ or STL files. Add views of the same part from different sides.</p>
     <p id="wizard-multiscan-capability" class="warning" role="status" hidden></p>
     <details id="wizard-saved-projects" class="wizard-card wizard-saved-projects">
-      <summary>Pokračovat v uloženém projektu</summary>
-      <p class="muted">Vyberte projekt a otevřete některý z jeho modelů nebo skenů.</p>
-      <label for="wizard-project-select">Projekt</label>
-      <select id="wizard-project-select"><option value="">Načítám projekty…</option></select>
+      <summary data-i18n="ui.summary.continue.a.saved.project">Continue a saved project</summary>
+      <p class="muted" data-i18n="ui.p.choose.a.project.and.open.one.of">Choose a project and open one of its models or scans.</p>
+      <label for="wizard-project-select" data-i18n="ui.label.project">Project</label>
+      <select id="wizard-project-select"><option value="" data-i18n="app.module.loading.projects">Loading projects…</option></select>
       <div id="wizard-saved-models" class="wizard-saved-list" hidden>
-        <label for="wizard-model-select">Uložený model</label>
-        <select id="wizard-model-select"><option value="">Vyberte model…</option></select>
-        <button type="button" id="wizard-open-model" disabled>Otevřít model</button>
+        <label for="wizard-model-select" data-i18n="ui.label.saved.model">Saved model</label>
+        <select id="wizard-model-select"><option value="" data-i18n="ui.option.choose.a.model">Choose a model…</option></select>
+        <button type="button" id="wizard-open-model" disabled data-i18n="ui.wizard-open-model.open.model">Open model</button>
       </div>
       <div id="wizard-saved-scans" class="wizard-saved-list" hidden>
-        <label for="wizard-scan-select">Uložený sken</label>
-        <select id="wizard-scan-select"><option value="">Vyberte sken…</option></select>
-        <button type="button" id="wizard-open-scan" disabled>Pokračovat se skenem</button>
+        <label for="wizard-scan-select" data-i18n="ui.label.saved.scan">Saved scan</label>
+        <select id="wizard-scan-select"><option value="" data-i18n="ui.option.choose.a.scan">Choose a scan…</option></select>
+        <button type="button" id="wizard-open-scan" disabled data-i18n="ui.wizard-open-scan.continue.with.this.scan">Continue with this scan</button>
       </div>
       <div id="wizard-saved-cleaning" class="wizard-saved-list" hidden>
-        <label for="wizard-cleaning-select">Rozpracovaná úprava</label>
-        <select id="wizard-cleaning-select"><option value="">Vyberte úpravu…</option></select>
-        <button type="button" id="wizard-open-cleaning" disabled>Pokračovat v úpravě</button>
+        <label for="wizard-cleaning-select" data-i18n="ui.label.unfinished.edit">Unfinished edit</label>
+        <select id="wizard-cleaning-select"><option value="" data-i18n="app.module.choose.an.edit">Choose an edit…</option></select>
+        <button type="button" id="wizard-open-cleaning" disabled data-i18n="ui.wizard-open-cleaning.continue.editing">Continue editing</button>
       </div>
       <div id="wizard-saved-multiscan" class="wizard-saved-list" hidden>
-        <label for="wizard-multiscan-select">Rozpracované zarovnání skenů</label>
-        <select id="wizard-multiscan-select"><option value="">Vyberte zarovnání…</option></select>
-        <button type="button" id="wizard-open-multiscan" disabled>Zkontrolovat zarovnání</button>
-        <p class="muted">Náhled lze obnovit později. Potvrzení vytvoří nový zdroj a zachová všechny původní skeny.</p>
+        <label for="wizard-multiscan-select" data-i18n="ui.label.unfinished.scan.alignment">Unfinished scan alignment</label>
+        <select id="wizard-multiscan-select"><option value="" data-i18n="app.module.choose.an.alignment">Choose an alignment…</option></select>
+        <button type="button" id="wizard-open-multiscan" disabled data-i18n="ui.wizard-open-multiscan.review.alignment">Review alignment</button>
+        <p class="muted" data-i18n="ui.p.you.can.restore.this.preview.later.confirmation">You can restore this preview later. Confirmation creates a new source and preserves all original scans.</p>
       </div>
       <section id="wizard-saved-questions" class="wizard-saved-list" hidden aria-labelledby="wizard-saved-questions-title">
-        <h3 id="wizard-saved-questions-title">Otázky k povrchu</h3>
+        <h3 id="wizard-saved-questions-title" data-i18n="ui.wizard-saved-questions-title.surface.questions">Surface questions</h3>
         <div id="wizard-saved-questions-list"></div>
       </section>
       <p id="wizard-saved-status" class="muted" role="status"></p>
@@ -108,74 +111,48 @@
     <input type="file" id="wizard-file-input" class="wizard-file-input" accept=".ply,.obj,.stl" multiple>
     <div id="wizard-upload-progress" class="wizard-upload-progress" hidden>
       <div class="wizard-upload-progress-row">
-        <span id="wizard-upload-filename">Nahrávám scan...</span>
+        <span id="wizard-upload-filename" data-i18n="ui.wizard-upload-filename.uploading.scan">Uploading scan…</span>
         <span id="wizard-upload-percent">0%</span>
       </div>
       <div class="wizard-upload-progress-track">
-        <progress id="wizard-upload-bar" class="wizard-upload-progress-bar" max="100" value="0" aria-label="Průběh nahrávání"></progress>
+        <progress id="wizard-upload-bar" class="wizard-upload-progress-bar" max="100" value="0" aria-label="Upload progress" data-i18n-aria-label="ui.wizard-upload-bar.upload.progress"></progress>
       </div>
     </div>
     <section id="wizard-multiscan-review" class="wizard-card wizard-multiscan-review" hidden>
-      <h3 class="wizard-multiscan-review-title">Kontrola zarovnání skenů</h3>
+      <h3 class="wizard-multiscan-review-title" data-i18n="ui.h3.review.scan.alignment">Review scan alignment</h3>
       <p id="wizard-multiscan-summary" class="muted" role="status"></p>
       <p id="wizard-multiscan-pairs" class="muted"></p>
       <p id="wizard-multiscan-unknown" class="muted"></p>
       <p id="wizard-multiscan-question" class="warning" role="alert" hidden></p>
-      <button type="button" id="wizard-multiscan-preview-toggle" hidden>Porovnat s polohou před úpravou</button>
+      <button type="button" id="wizard-multiscan-preview-toggle" hidden data-i18n="app.renderMultiscanReview.compare.with.the.previous.position">Compare with the previous position</button>
       <details id="wizard-multiscan-adjust" class="wizard-card" hidden>
-        <summary class="wizard-multiscan-adjust-summary">Doladit polohu skenů</summary>
-        <p id="wizard-multiscan-adjust-help" class="muted">Úpravy jsou relativní k aktuálnímu náhledu. Nezmění původní skeny.</p>
+        <summary class="wizard-multiscan-adjust-summary" data-i18n="ui.summary.adjust.scan.positions">Adjust scan positions</summary>
+        <p id="wizard-multiscan-adjust-help" class="muted" data-i18n="ui.wizard-multiscan-adjust-help.edits.are.relative.to.the.current.preview">Edits are relative to the current preview. Original scans remain unchanged.</p>
         <div id="wizard-multiscan-adjust-controls"></div>
-        <button type="button" id="wizard-multiscan-adjust-apply">Aktualizovat náhled</button>
+        <button type="button" id="wizard-multiscan-adjust-apply" data-i18n="ui.wizard-multiscan-adjust-apply.update.preview">Update preview</button>
       </details>
-      <button type="button" id="wizard-multiscan-confirm" disabled>Potvrdit zarovnání a vytvořit návrh</button>
-      <button type="button" id="wizard-multiscan-cancel">Zrušit zarovnání</button>
-      <button type="button" id="wizard-multiscan-close">Zavřít návrh</button>
+      <button type="button" id="wizard-multiscan-confirm" disabled data-i18n="ui.wizard-multiscan-confirm.confirm.alignment.and.continue">Confirm alignment &amp; continue</button>
+      <button type="button" id="wizard-multiscan-cancel" data-i18n="ui.wizard-multiscan-cancel.cancel.alignment">Cancel alignment</button>
+      <button type="button" id="wizard-multiscan-close" data-i18n="ui.wizard-multiscan-close.close.proposal">Close proposal</button>
     </section>
   </div>
 
   <!-- Step 2 View: Inspection & Scale -->
   <div id="wizard-step-2" class="wizard-step-2" hidden>
-    <div class="wizard-card">
+    <div class="wizard-card wizard-source-summary">
       <div class="wizard-stat-row">
         <div>
-          <div class="wizard-stat-name" id="wizard-stat-name">Soubor skenu načten</div>
-          <div class="wizard-stat-details" id="wizard-stat-details">Počet bodů: — · Rozměry obálky: —</div>
+          <div class="wizard-stat-name" id="wizard-stat-name" data-i18n="ui.wizard-stat-name.scan.file.loaded">Scan file loaded</div>
+          <div class="wizard-stat-details" id="wizard-stat-details" data-i18n="ui.wizard-stat-details.points.bounding.dimensions">Points: — · Bounding dimensions: —</div>
         </div>
-        <button id="wizard-change-file-btn" class="wizard-change-file">Změnit soubor</button>
+        <button id="wizard-change-file-btn" class="wizard-change-file" data-i18n="ui.wizard-change-file-btn.change.file">Change file</button>
       </div>
     </div>
 
-    <details class="wizard-details-panel wizard-advanced-options" id="wizard-source-options">
-      <summary>Pokročilé možnosti: referenční fotky a další skeny</summary>
-    <section class="wizard-card wizard-section-spaced" aria-labelledby="wizard-photo-heading">
-      <strong id="wizard-photo-heading">Fotky dílu (volitelné)</strong>
-      <p class="muted wizard-section-description">Fotky se uloží jako vizuální podklad projektu. Zatím samy nemění geometrii modelu ani neurčují měřítko.</p>
-      <label for="wizard-reference-photo-input" class="btn-secondary">Přidat referenční fotky</label>
-      <input type="file" id="wizard-reference-photo-input" class="wizard-photo-input" accept=".jpg,.jpeg,.png,.webp" multiple>
-      <div id="wizard-reference-photos" class="wizard-reference-photos" aria-live="polite"></div>
-    </section>
-
-    <section class="wizard-card wizard-section-spaced" aria-labelledby="wizard-add-scans-heading">
-      <strong id="wizard-add-scans-heading">Další pohledy téhož dílu</strong>
-      <p class="muted wizard-section-description">Přidejte samostatné skeny. Zarovnáme je se všemi skeny v tomto projektu; každý originál zůstane zachovaný.</p>
-      <label for="wizard-multiscan-scale-confirm" class="muted wizard-scale-confirm-label">
-        <input type="checkbox" id="wizard-multiscan-scale-confirm" class="wizard-scale-confirm-checkbox">
-        <span>Potvrzuji stejné měřítko pro nové skeny</span>
-      </label>
-      <p class="muted wizard-section-description wizard-scale-confirm-help">Použijeme jen tehdy, když všechny dosavadní skeny mají shodné potvrzené měřítko. Jinak se nové skeny nahrají bez něj a měřítko potvrdíte zvlášť.</p>
-      <label for="wizard-add-scans-input" class="btn-secondary">Přidat další skeny</label>
-      <input type="file" id="wizard-add-scans-input" class="wizard-photo-input" accept=".ply,.obj,.stl" multiple>
-    </section>
-    </details>
-
     <div id="wizard-scale-entry" class="wizard-scale-entry">
-      <label id="wizard-scale-question" class="wizard-scale-question">Jaké jednotky jsou použité ve skenu?</label>
-      <p class="muted">Použijte jednotky nastavené při exportu ze skeneru. Tvar navrhneme z dostupného povrchu; nejistá nebo zakrytá místa označíme a případně se doptáme.</p>
-      <details id="wizard-scale-help" class="wizard-help-details">
-        <summary>Co znamená měřítko a jak ho určit?</summary>
-        <p class="muted">Měřítko určuje přepočet jednotek skenu na skutečné milimetry. Zvolte jednotku nastavenou při exportu ze skeneru nebo zadejte ověřený fyzický rozměr. Přibližné odhady nelze použít jako kalibraci.</p>
-      </details>
+      <label id="wizard-scale-question" class="wizard-scale-question" data-i18n="ui.wizard-scale-question.which.units.does.your.scan.use">Which units does your scan use?</label>
+      <p class="muted wizard-scale-hint" data-i18n="prepare.unitsHint">Choose the units used when exporting the scan.</p>
+
       <div class="wizard-scale-presets">
         <button type="button" class="scale-preset-btn wizard-scale-preset" data-scale="1.0" data-unit="mm">mm</button>
         <button type="button" class="scale-preset-btn wizard-scale-preset" data-scale="10.0" data-unit="cm">cm</button>
@@ -184,67 +161,104 @@
       </div>
       <input type="hidden" id="wizard-scale-input">
       <input type="hidden" id="wizard-scale-reference">
-      <button type="button" id="wizard-custom-scale-toggle" class="btn-secondary">Známý rozměr místo jednotek</button>
+      <button type="button" id="wizard-custom-scale-toggle" class="btn-secondary" data-i18n="ui.wizard-custom-scale-toggle.use.a.known.dimension.instead">Use a known dimension instead</button>
       <div id="wizard-custom-scale-panel" class="wizard-card" hidden>
-        <label class="wizard-custom-scale-label wizard-custom-scale-measure-label">Zadejte měřítko v mm na jednotku skenu
-          <input type="number" id="wizard-custom-scale-input" class="wizard-custom-scale-input" placeholder="Např. 1 pro sken v mm" step="any" min="0.000001">
+        <label class="wizard-custom-scale-label wizard-custom-scale-measure-label"><span data-i18n="ui.label.enter.millimeters.per.scan.unit">Enter millimeters per scan unit</span>
+          <input type="number" id="wizard-custom-scale-input" class="wizard-custom-scale-input" placeholder="e.g. 1 for a scan in mm" step="any" min="0.000001" data-i18n-placeholder="ui.wizard-custom-scale-input.e.g.1.for.a.scan.in">
         </label>
-        <label class="wizard-custom-scale-label">Který rozměr jste ověřili?
-          <input type="text" id="wizard-custom-scale-reference" class="wizard-custom-scale-reference" placeholder="Např. průměr otvoru 8 mm" autocomplete="off">
+        <label class="wizard-custom-scale-label"><span data-i18n="ui.label.which.dimension.did.you.verify">Which dimension did you verify?</span>
+          <input type="text" id="wizard-custom-scale-reference" class="wizard-custom-scale-reference" placeholder="e.g. hole diameter 8 mm" autocomplete="off" data-i18n-placeholder="ui.wizard-custom-scale-reference.e.g.hole.diameter.8.mm">
         </label>
-        <p id="wizard-scale-estimate-warning" class="muted" role="status" hidden>Přibližné rozměry nelze použít jako kalibraci. Zadejte fyzicky ověřený rozměr nebo zvolte jednotky uvedené ve skenu.</p>
+        <p id="wizard-scale-estimate-warning" class="muted" role="status" hidden data-i18n="app.module.approximate.dimensions.cannot.calibrate.a.scan.enter.a">Approximate dimensions cannot calibrate a scan. Enter a physically verified dimension or choose the units declared by the scan.</p>
       </div>
     </div>
 
+    <p id="wizard-cad-capability" class="warning" role="status" hidden></p>
+    <div class="wizard-run-row wizard-prepare-action">
+      <button id="wizard-prepare-btn" class="btn-primary-lg" disabled>
+        Confirm scale & continue
+      </button>
+      <span class="wizard-run-note" data-i18n="workflow.scaleNote">Check the size before creating the model.</span>
+    </div>
+
+    <details id="wizard-scale-help" class="wizard-help-details">
+      <summary data-i18n="prepare.scaleHelp">Need help choosing the scale?</summary>
+      <p class="muted" data-i18n="error.copy.scaleContextHelp.scale.converts.scan.units.into.real.millimeters.choose">Scale converts scan units into real millimeters. Choose the unit used when exporting from your scanner, or enter a verified physical dimension. Approximate estimates cannot be used for calibration.</p>
+      <p class="muted" data-i18n="ui.p.use.the.units.selected.when.exporting.from">Use the units selected when exporting from your scanner. We will propose a shape from the available surface, mark uncertain or occluded areas, and ask for missing information when needed.</p>
+    </details>
+
+    <details class="wizard-details-panel wizard-advanced-options" id="wizard-source-options">
+      <summary data-i18n="ui.summary.more.sources.reference.photos.and.scans">More sources: reference photos and scans</summary>
+    <section class="wizard-card wizard-section-spaced" aria-labelledby="wizard-photo-heading">
+      <strong id="wizard-photo-heading" data-i18n="ui.wizard-photo-heading.part.photos.optional">Part photos (optional)</strong>
+      <p class="muted wizard-section-description" data-i18n="ui.p.photos.are.saved.as.visual.references.for">Photos are saved as visual references for the project. They do not currently change model geometry or determine scale.</p>
+      <label for="wizard-reference-photo-input" class="btn-secondary" data-i18n="ui.label.add.reference.photos">Add reference photos</label>
+      <input type="file" id="wizard-reference-photo-input" class="wizard-photo-input" accept=".jpg,.jpeg,.png,.webp" multiple>
+      <div id="wizard-reference-photos" class="wizard-reference-photos" aria-live="polite"></div>
+    </section>
+
+    <section class="wizard-card wizard-section-spaced" aria-labelledby="wizard-add-scans-heading">
+      <strong id="wizard-add-scans-heading" data-i18n="ui.wizard-add-scans-heading.more.views.of.the.same.part">More views of the same part</strong>
+      <p class="muted wizard-section-description" data-i18n="ui.p.add.separate.scans.we.will.align.them">Add separate scans. We will align them with this project&#x27;s scans and preserve every original.</p>
+      <label for="wizard-multiscan-scale-confirm" class="muted wizard-scale-confirm-label">
+        <input type="checkbox" id="wizard-multiscan-scale-confirm" class="wizard-scale-confirm-checkbox">
+        <span data-i18n="ui.span.i.confirm.that.the.new.scans.use">I confirm that the new scans use the same scale</span>
+      </label>
+      <p class="muted wizard-section-description wizard-scale-confirm-help" data-i18n="ui.p.shared.scale.is.used.only.when.all">Shared scale is used only when all existing scans have the same confirmed scale. Otherwise, new scans are uploaded without it and you confirm their scale separately.</p>
+      <label for="wizard-add-scans-input" class="btn-secondary" data-i18n="ui.label.add.more.scans">Add more scans</label>
+      <input type="file" id="wizard-add-scans-input" class="wizard-photo-input" accept=".ply,.obj,.stl" multiple>
+    </section>
+    </details>
+
     <details class="wizard-details-panel wizard-advanced-options" id="wizard-design-options">
-      <summary>Pokročilé: upřesnit návrh</summary>
+      <summary data-i18n="ui.summary.more.options.refine.the.proposal">More options: refine the proposal</summary>
       <label class="wizard-details-label">
         <input type="checkbox" id="wizard-design-intent" class="wizard-design-checkbox">
         <span>
-          <strong class="wizard-design-title">Zachovat běžné strojírenské rozměry</strong>
-          <span class="wizard-design-help">Díry a hřídele přizpůsobit obvyklým rozměrům.</span>
+          <strong class="wizard-design-title" data-i18n="ui.strong.use.standard.engineering.dimensions">Use standard engineering dimensions</strong>
+          <span class="wizard-design-help" data-i18n="ui.span.adjust.holes.and.shafts.to.common.sizes">Adjust holes and shafts to common sizes.</span>
         </span>
       </label>
-      <label class="wizard-ai-intent-label">Poznámka k modelu
-        <input type="text" id="wizard-ai-intent" class="wizard-ai-intent-input" placeholder="Např. zachovat otvory pro šrouby">
+      <label class="wizard-ai-intent-label"><span data-i18n="ui.label.model.notes">Model notes</span>
+        <input type="text" id="wizard-ai-intent" class="wizard-ai-intent-input" placeholder="e.g. preserve screw holes" data-i18n-placeholder="ui.wizard-ai-intent.e.g.preserve.screw.holes">
       </label>
     </details>
-
-    <p id="wizard-cad-capability" class="warning" role="status" hidden></p>
-    <div class="wizard-run-row">
-      <button id="wizard-run-btn" class="btn-primary-lg" disabled>
-        <span>Vytvořit model</span>
-      </button>
-      <span class="wizard-run-note">Model připravíme a zkontrolujeme automaticky.</span>
-    </div>
   </div>
 
   <!-- Step 3 View: server reconstruction request -->
   <div id="wizard-step-3" class="wizard-step-3" hidden>
-    <div class="wizard-step-3-header">
-      <div class="wizard-step-3-title">Rekonstrukce skenu</div>
-      <div class="wizard-step-3-copy" id="wizard-reconstruction-status" role="status" aria-live="polite" aria-atomic="true">Připravuji požadavek na server.</div>
+    <div id="wizard-build-intro" class="wizard-build-intro">
+      <h3 data-i18n="workflow.buildReady">Ready to build your model</h3>
+      <p class="muted" data-i18n="workflow.buildReadyHelp">We will use your prepared scan and confirmed scale. When the model is ready, compare it with the scan before using it.</p>
+      <button id="wizard-run-btn" type="button" class="btn-primary-lg" disabled>Build model</button>
     </div>
-    <label for="wizard-reconstruction-progress" class="muted">Dokončené fáze</label>
-    <progress id="wizard-reconstruction-progress" max="7" value="0">0 z 7</progress>
+    <div id="wizard-build-progress">
+    <div class="wizard-step-3-header">
+      <div class="wizard-step-3-title" data-i18n="ui.div.reconstructing.your.scan">Reconstructing your scan</div>
+      <div class="wizard-step-3-copy" id="wizard-reconstruction-status" role="status" aria-live="polite" aria-atomic="true" data-i18n="app.resetWizardProgress.preparing.the.server.request">Preparing the server request.</div>
+    </div>
+    <label for="wizard-reconstruction-progress" class="muted" data-i18n="ui.label.completed.stages">Completed stages</label>
+    <progress id="wizard-reconstruction-progress" max="7" value="0" data-i18n="ui.wizard-reconstruction-progress.0.of.7">0 of 7</progress>
     <div id="wizard-reconstruction-skeleton" class="reconstruction-skeleton" aria-hidden="true" hidden>
       <span></span><span></span><span></span>
     </div>
     <ul class="pipeline-checklist">
-      <li id="reconstruction-step-scan_loaded"><span>1.</span> Kontrola skenu a měřítka</li>
-      <li id="reconstruction-step-point_cloud_analyzed"><span>2.</span> Analýza povrchu</li>
-      <li id="reconstruction-step-primitives_segmented"><span>3.</span> Hledání pozorovaných tvarů</li>
-      <li id="reconstruction-step-design_intent_inferred"><span>4.</span> Návrhy geometrických vztahů</li>
-      <li id="reconstruction-step-mesh_prepared"><span>5.</span> Příprava povrchové sítě</li>
-      <li id="reconstruction-step-solid_exported"><span>6.</span> Sestavení CAD podkladu</li>
-      <li id="reconstruction-step-metrology_complete"><span>7.</span> Kontrola odchylek</li>
+      <li id="reconstruction-step-scan_loaded"><span>1.</span> <span data-i18n="app.module.checking.scan.and.scale">Checking scan and scale</span></li>
+      <li id="reconstruction-step-point_cloud_analyzed"><span>2.</span> <span data-i18n="app.module.analyzing.the.surface">Analyzing the surface</span></li>
+      <li id="reconstruction-step-primitives_segmented"><span>3.</span> <span data-i18n="app.module.finding.observed.shapes">Finding observed shapes</span></li>
+      <li id="reconstruction-step-design_intent_inferred"><span>4.</span> <span data-i18n="app.module.proposing.geometric.relationships">Proposing geometric relationships</span></li>
+      <li id="reconstruction-step-mesh_prepared"><span>5.</span> <span data-i18n="app.module.preparing.the.surface.mesh">Preparing the surface mesh</span></li>
+      <li id="reconstruction-step-solid_exported"><span>6.</span> <span data-i18n="app.module.building.the.cad.source">Building the CAD source</span></li>
+      <li id="reconstruction-step-metrology_complete"><span>7.</span> <span data-i18n="ui.reconstruction-step-metrology_complete.checking.deviations">Checking deviations</span></li>
     </ul>
     <div class="wizard-run-row">
-      <button id="wizard-reconstruction-pause" type="button" hidden>Pozastavit po fázi</button>
-      <button id="wizard-reconstruction-resume" type="button" hidden>Znovu spustit od zdrojových dat</button>
-      <button id="wizard-reconstruction-cancel" type="button" hidden>Zrušit úlohu</button>
+      <button id="wizard-reconstruction-pause" type="button" hidden data-i18n="ui.wizard-reconstruction-pause.pause.after.this.stage">Pause after this stage</button>
+      <button id="wizard-reconstruction-resume" type="button" hidden data-i18n="ui.wizard-reconstruction-resume.restart.from.source.data">Restart from source data</button>
+      <button id="wizard-reconstruction-cancel" type="button" hidden data-i18n="ui.wizard-reconstruction-cancel.cancel.job">Cancel job</button>
+      <button id="wizard-reconstruction-retry" type="button" hidden data-i18n="workflow.retry">Try again</button>
     </div>
-    <p class="muted">Pauza se provede po bezpečném dokončení běžící fáze. Návrh zůstává neověřeným kandidátem ke kontrole.</p>
+    <p class="muted" data-i18n="ui.p.pausing.waits.for.the.current.stage.to">Pausing waits for the current stage to finish safely. The result remains an unverified candidate for review.</p>
+    </div>
   </div>
 
   <!-- Step 4 View: Deliverables & Downloads -->
@@ -252,597 +266,621 @@
     <div id="wizard-success-banner" class="wizard-success-banner" data-state="candidate" role="status" aria-live="polite">
       <div id="wizard-success-icon" class="wizard-success-icon" aria-hidden="true">✓</div>
       <div>
-        <div id="wizard-success-title" class="wizard-success-title">Model je připraven ke kontrole</div>
-        <div class="wizard-success-desc" id="wizard-success-desc">Výstup je kandidát. Kvalitu geometrie a metrologii zkontrolujte níže; tento přehled není certifikace ani výrobní schválení.</div>
+        <div id="wizard-success-title" class="wizard-success-title" data-i18n="ui.wizard-success-title.model.ready.for.review">Model ready for review</div>
+        <div class="wizard-success-desc" id="wizard-success-desc" data-i18n="ui.wizard-success-desc.this.output.is.a.candidate.review.geometry">This output is a candidate. Review geometry and measurement results below; this overview is not certification or production approval.</div>
       </div>
     </div>
     <details id="wizard-open-surface-help" class="wizard-help-details" hidden>
-      <summary>Co znamená otevřený povrch?</summary>
-      <p class="muted">Otevřený povrch znamená, že sken nezachycuje celý objekt ze všech stran nebo má mezery. Vzniklý model představuje povrchovou síť, nikoli plné uzavřené těleso. Zakrytá a chybějící místa zůstávají neznámá a model nelze schválit jako BREP solid pro výrobu.</p>
+      <summary data-i18n="ui.summary.what.is.an.open.surface">What is an open surface?</summary>
+      <p class="muted" data-i18n="error.copy.openSurfaceExplanation.an.open.surface.means.the.scan.does.not">An open surface means the scan does not capture every side of the object or has gaps. The model is a surface mesh, not a closed solid. Missing and occluded areas remain unknown, and the model cannot be approved as a BREP solid for production.</p>
     </details>
 
+    <div class="wizard-download-heading" data-i18n="ui.div.download.the.model.after.reviewing.the.result">Download the model after reviewing the result</div>
+    <div class="download-grid" id="wizard-downloads-grid"></div>
+
+    <details id="wizard-metrology-details" class="wizard-help-details">
+      <summary data-i18n="review.measurementDetails">Measurement details</summary>
     <div class="wizard-card wizard-metrology-summary" id="wizard-metrology-summary">
       <div class="wizard-metric-card">
-        <div class="wizard-metric-label">Stav měření</div>
-        <div class="wizard-metric-status" id="m-stat-grade">Neověřeno</div>
+        <div class="wizard-metric-label" data-i18n="ui.div.measurement.status">Measurement status</div>
+        <div class="wizard-metric-status" id="m-stat-grade" data-i18n="app.module.not.verified">Not verified</div>
       </div>
       <div class="wizard-metric-card">
-        <div class="wizard-metric-label">RMS odchylka</div>
-        <div class="wizard-metric-value wizard-metric-rms" id="m-stat-rms">0.024 mm</div>
+        <div class="wizard-metric-label" data-i18n="ui.div.rms.deviation">RMS deviation</div>
+        <div class="wizard-metric-value wizard-metric-rms" id="m-stat-rms" data-i18n="ui.m-stat-rms.">—</div>
       </div>
       <div class="wizard-metric-card">
-        <div class="wizard-metric-label">Objem tělesa</div>
+        <div class="wizard-metric-label" data-i18n="ui.div.solid.volume">Solid volume</div>
         <div class="wizard-metric-value" id="m-stat-volume">— mm³</div>
       </div>
       <div class="wizard-metric-card">
-        <div class="wizard-metric-label">Rozpoznané prvky</div>
+        <div class="wizard-metric-label" data-i18n="ui.div.recognized.features">Recognized features</div>
         <div class="wizard-metric-value" id="m-stat-prims">—</div>
       </div>
     </div>
 
+    </details>
+
     <details class="wizard-card wizard-copilot-panel" id="wizard-copilot-panel">
-      <summary class="wizard-copilot-summary">Volitelná pomoc s úpravou modelu</summary>
+      <summary class="wizard-copilot-summary" data-i18n="ui.summary.optional.help.with.model.edits">Optional help with model edits</summary>
       <div class="wizard-copilot-heading-row">
         <div class="wizard-copilot-heading-inner">
           <span class="wizard-copilot-heading-icon">🧠</span>
           <div>
-            <div class="wizard-copilot-heading">Návrh změny v běžném jazyce</div>
-            <div class="wizard-copilot-description">Dostupnost asistenta závisí na místním modelu. Navržené změny vždy zkontrolujte před uložením.</div>
+            <div class="wizard-copilot-heading" data-i18n="ui.div.describe.a.change.in.your.own.words">Describe a change in your own words</div>
+            <div class="wizard-copilot-description" data-i18n="ui.div.assistant.availability.depends.on.your.local.model">Assistant availability depends on your local model. Review proposed changes before saving.</div>
           </div>
         </div>
-        <span id="copilot-status-badge" class="wizard-copilot-badge">Stav AI neověřen</span>
+        <span id="copilot-status-badge" class="wizard-copilot-badge" data-i18n="ui.copilot-status-badge.ai.status.unverified">AI status unverified</span>
       </div>
 
       <div id="copilot-chat-history" class="wizard-copilot-chat-history">
         <div class="wizard-copilot-initial-message">
-          <strong>Scan2CAD:</strong> Model je připraven. Pokud chcete změnit jeho rozměry, napište požadavek a návrh před potvrzením zkontrolujte.
+          <strong>Scan2CAD:</strong> <span data-i18n="ui.div.the.model.is.ready.to.change.its">The model is ready. To change its dimensions, describe the change and review the proposal before confirming it.</span>
         </div>
       </div>
 
       <section id="copilot-change-review" class="wizard-card" aria-live="polite" hidden>
-        <h3 id="copilot-change-title">Návrh změny</h3>
+        <h3 id="copilot-change-title" data-i18n="ui.copilot-change-title.change.proposal">Change proposal</h3>
         <p id="copilot-change-summary"></p>
         <ul id="copilot-change-diff"></ul>
         <p id="copilot-change-warning" class="muted"></p>
         <div class="wizard-run-row">
-          <button type="button" id="copilot-change-confirm" class="btn-primary-lg">Potvrdit a vytvořit nový kandidát</button>
-          <button type="button" id="copilot-change-reject" class="btn-secondary">Odmítnout návrh</button>
-          <button type="button" id="copilot-change-refresh" class="btn-secondary" hidden>Aktualizovat stav projektu</button>
-          <button type="button" id="copilot-change-rebase" class="btn-primary" hidden disabled>Připravit nový návrh z vybraného modelu</button>
+          <button type="button" id="copilot-change-confirm" class="btn-primary-lg" data-i18n="ui.copilot-change-confirm.confirm.and.create.a.new.candidate">Confirm and create a new candidate</button>
+          <button type="button" id="copilot-change-reject" class="btn-secondary" data-i18n="ui.copilot-change-reject.reject.proposal">Reject proposal</button>
+          <button type="button" id="copilot-change-refresh" class="btn-secondary" hidden data-i18n="ui.copilot-change-refresh.refresh.project.state">Refresh project state</button>
+          <button type="button" id="copilot-change-rebase" class="btn-primary" hidden disabled data-i18n="ui.copilot-change-rebase.prepare.a.new.proposal.from.the.selected">Prepare a new proposal from the selected model</button>
         </div>
       </section>
 
       <div class="wizard-copilot-quick-actions">
-        <button type="button" id="cad-autotune" class="copilot-quick-btn" hidden title="Návrh pouze pro vybranou desku se čtyřmi otvory; před přestavbou vyžaduje kontrolu">⚙ Auto-Tune vybraného kandidáta</button>
-        <button type="button" class="copilot-quick-btn" data-prompt="Zhodnoť metrologii a přesnost tohoto modelu">🔍 Zhodnotit metrologii</button>
-        <button type="button" class="copilot-quick-btn" data-prompt="Uprav průměr všech otvorů na standardní ISO M6 (6.0 mm)">🔩 Zvětšit otvory na M6</button>
-        <button type="button" class="copilot-quick-btn" data-prompt="Zvětši tloušťku tělesa o 2 mm">📏 Zvětšit tloušťku o 2 mm</button>
-        <button type="button" class="copilot-quick-btn" data-prompt="Posuď vyrobitelnost dílu pro tříosé CNC frézování">🏭 CNC vyrobitelnost</button>
+        <button type="button" id="cad-autotune" class="copilot-quick-btn" hidden title="Proposal for the selected four-hole plate only. Review is required before rebuilding." data-i18n="ui.cad-autotune.auto.tune.selected.candidate" data-i18n-title="ui.cad-autotune.proposal.for.the.selected.four.hole.plate">Auto-Tune selected candidate</button>
+        <button type="button" class="copilot-quick-btn" data-prompt="Review the measurement results and accuracy of this model" data-i18n-data-prompt="copilot.prompt.metrology" data-i18n="ui.button.review.measurement.results">Review measurement results</button>
+        <button type="button" class="copilot-quick-btn" data-prompt="Change all hole diameters to standard ISO M6 (6.0 mm)" data-i18n-data-prompt="copilot.prompt.holes" data-i18n="ui.button.increase.holes.to.m6">Increase holes to M6</button>
+        <button type="button" class="copilot-quick-btn" data-prompt="Increase the solid thickness by 2 mm" data-i18n-data-prompt="copilot.prompt.thickness" data-i18n="ui.button.increase.thickness.by.2.mm">Increase thickness by 2 mm</button>
+        <button type="button" class="copilot-quick-btn" data-prompt="Assess this part for three-axis CNC milling" data-i18n-data-prompt="copilot.prompt.cnc" data-i18n="ui.button.assess.cnc.manufacturability">Assess CNC manufacturability</button>
       </div>
 
       <div class="wizard-copilot-input-row">
-        <input type="text" id="copilot-input" class="wizard-copilot-input" placeholder="Např. zvětšit otvory na 6 mm">
-        <button id="copilot-send-btn" class="wizard-copilot-send">Navrhnout změnu</button>
+        <input type="text" id="copilot-input" class="wizard-copilot-input" placeholder="e.g. increase holes to 6 mm" data-i18n-placeholder="ui.copilot-input.e.g.increase.holes.to.6.mm">
+        <button id="copilot-send-btn" class="wizard-copilot-send" data-i18n="ui.copilot-send-btn.propose.a.change">Propose a change</button>
       </div>
     </details>
 
-    <div class="wizard-download-heading">Stáhnout model pokud vám výsledek vyhovuje</div>
-    <div class="download-grid" id="wizard-downloads-grid"></div>
-
     <div class="wizard-new-scan-row">
-      <button id="wizard-new-scan-btn" class="wizard-new-scan-btn">↺ Rekonstruovat další sken</button>
-      <button id="wizard-inspect-cad-btn" class="wizard-inspect-cad-btn">👁️ Zobrazit v 3D prohlížeči</button>
+      <button id="wizard-new-scan-btn" class="wizard-new-scan-btn" data-i18n="ui.wizard-new-scan-btn.reconstruct.another.scan">Reconstruct another scan</button>
+      <button id="wizard-inspect-cad-btn" class="wizard-inspect-cad-btn" data-i18n="ui.wizard-inspect-cad-btn.show.in.the.3d.viewer">Show in the 3D viewer</button>
     </div>
   </div>
 </section>
 
-<section class="panel full" id="editor-panel" data-active="false" data-has-project="false" hidden><h2>Pracovní prostor</h2>
-<div id="editor-workspace" class="editor-workspace">
-<aside id="editor-sidebar" class="editor-sidebar" aria-label="Zdroje a verze projektu">
+<section class="panel full" id="editor-panel" data-active="false" data-has-project="false" hidden aria-labelledby="workspace-title">
+<div class="workspace-heading">
+  <div><p class="eyebrow" data-i18n="workspace.eyebrow">GUIDED WORKSPACE</p><h2 id="workspace-title" data-i18n="shell.workspace">Workspace</h2></div>
+  <div class="workspace-heading-actions">
+    <span id="wizard-badge" class="wizard-badge">Step 1 of 4 · Add scans</span>
+    <button type="button" id="workspace-sources-toggle" class="quiet-button" aria-expanded="false" aria-controls="editor-sidebar" data-i18n="workspace.sources">Sources & versions</button>
+    <details class="workspace-help"><summary data-i18n="workspace.help">Quick help</summary><p data-i18n="workspace.helpText">Work through the four steps. Your original scans stay unchanged. You can return to an available step or open another saved version whenever you need.</p></details>
+  </div>
+</div>
+<nav id="workflow-stage-nav" class="wizard-stepper" aria-label="Model workflow" data-i18n-aria-label="workflow.navigation">
+  <button type="button" class="step-item active" id="step-node-1" data-workflow-stage="1" aria-current="step" aria-controls="wizard-step-1"><span class="step-circle" aria-hidden="true">1</span><span class="step-label" data-i18n="workflow.stage1">Add scans</span></button>
+  <button type="button" class="step-item" id="step-node-2" data-workflow-stage="2" aria-controls="wizard-step-2"><span class="step-circle" aria-hidden="true">2</span><span class="step-label" data-i18n="workflow.stage2">Prepare</span></button>
+  <button type="button" class="step-item" id="step-node-3" data-workflow-stage="3" aria-controls="wizard-step-3"><span class="step-circle" aria-hidden="true">3</span><span class="step-label" data-i18n="workflow.stage3">Build</span></button>
+  <button type="button" class="step-item" id="step-node-4" data-workflow-stage="4" aria-controls="wizard-step-4"><span class="step-circle" aria-hidden="true">4</span><span class="step-label" data-i18n="workflow.stage4">Review & export</span></button>
+</nav>
+<p id="workflow-feedback" class="workflow-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+<div id="editor-workspace" class="editor-workspace" data-sources-collapsed="true" data-workflow-stage="1">
+<aside id="editor-sidebar" class="editor-sidebar" aria-label="Project sources and versions" data-i18n-aria-label="workspace.sourcesAria" hidden>
   <details id="editor-source-tree" class="editor-source-tree" open>
-    <summary>Zdroje a verze</summary>
+    <summary data-i18n="workspace.sources">Sources & versions</summary>
     <div id="editor-source-tree-content" class="editor-source-tree-content"></div>
   </details>
 </aside>
-<div id="editor-left-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Změnit šířku stromu zdrojů" aria-valuemin="210" aria-valuemax="360" aria-valuenow="240"></div>
+<div id="editor-left-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sources panel" data-i18n-aria-label="workspace.resizeSources" aria-valuemin="210" aria-valuemax="360" aria-valuenow="224" hidden></div>
 <div id="editor-main-column" class="editor-main-column">
-<p class="muted">Otočte náhled tažením a přibližte kolečkem myši.</p>
-<button id="scan-view-load" disabled>Načíst náhled skenu</button>
-<button id="cad-view-load" disabled>Načíst 3D náhled CAD modelu</button>
-<button id="scan-view-reset">Výchozí pohled</button>
-<button id="caliper-toggle">Měřit vzdálenost</button>
-<button id="cad-dxf-export" disabled>Export 2D DXF</button>
-<button id="metrology-cert-view" disabled>Protokol rozměrů</button>
-<button type="button" id="audio-sonification-toggle" title="Zvuková sonifikace odchylek v reálném čase (Web Audio API)">🔊 Zvuková kontrola</button>
-<div id="scan-view-toolbar" class="scan-view-toolbar" role="toolbar" aria-label="Rychlé CAD pohledy">
-  <button type="button" class="cad-view-btn" data-cad-view="isometric" title="Izometrie (Klávesa 0)">Izometrie</button>
-  <button type="button" class="cad-view-btn" data-cad-view="top" title="Pohled shora (Klávesa 1)">Shora</button>
-  <button type="button" class="cad-view-btn" data-cad-view="front" title="Pohled zepředu (Klávesa 2)">Zepředu</button>
-  <button type="button" class="cad-view-btn" data-cad-view="right" title="Pohled zprava (Klávesa 3)">Zprava</button>
-  <button type="button" class="cad-view-btn" data-cad-view="reset" title="Vycentrovat náhled (Mezerník)">Vycentrovat</button>
+<div class="viewer-main-toolbar" role="toolbar" aria-label="Preview controls" data-i18n-aria-label="viewer.toolbar">
+  <div class="viewer-source-buttons"><button id="scan-view-load" disabled data-i18n="viewer.scan">Scan</button><button id="cad-view-load" disabled data-i18n="viewer.model">Model</button></div>
+  <button id="scan-view-reset" class="quiet-button" data-i18n="viewer.reset">Fit view</button>
+  <button id="caliper-toggle" class="quiet-button" data-i18n="viewer.measure">Measure</button>
+  <details class="viewer-extra-tools" data-workflow-stages="4"><summary data-i18n="viewer.inspectionTools">Inspection tools</summary><div>
+    <button id="cad-dxf-export" disabled data-i18n="viewer.dxf">Export 2D DXF</button>
+    <button id="metrology-cert-view" disabled data-i18n="viewer.report">Measurement report</button>
+    <button type="button" id="audio-sonification-toggle" title="Listen to changes in surface deviation" data-i18n-title="viewer.audioHelp" data-i18n="viewer.audio">Audio inspection</button>
+  </div></details>
 </div>
 <div class="viewer-viewport-layout">
 <div id="scan-viewport-wrap" class="scan-viewport-wrap">
-  <canvas id="scan-viewport" class="scan-viewport" width="960" height="480" tabindex="0" role="img" aria-label="Interaktivní 3D náhled bodového skenu"></canvas>
-  <svg id="scan-selection-overlay" class="scan-overlay scan-selection-overlay" role="img" aria-label="Dočasný obrys výběru oblastí" pointer-events="none"></svg>
-  <svg id="scan-protected-regions" class="scan-overlay scan-protected-regions" role="img" aria-label="Orientační hranice chráněných oblastí" fill="none" stroke="#ba8cff" stroke-width="2" stroke-dasharray="5 3"></svg>
-  <svg id="scan-unknown-regions" class="scan-overlay scan-unknown-regions" role="img" aria-label="Přibližné ohraničení neznámých oblastí; nejde o povrch modelu" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="3 5" vector-effect="non-scaling-stroke"></svg>
-  <svg id="scan-axis-overlay" class="scan-overlay scan-axis-overlay" role="group" aria-label="Upravitelná osa souměrnosti v náhledu skenu" viewBox="0 0 960 480" preserveAspectRatio="none">
+  <canvas id="scan-viewport" class="scan-viewport" width="960" height="480" tabindex="0" role="img" aria-label="Interactive 3D scan and model preview" data-i18n-aria-label="viewer.canvas"></canvas>
+  <div id="viewer-empty-state" class="viewer-empty-state"><div class="empty-object" aria-hidden="true"><span></span></div><h3 data-i18n="viewer.emptyTitle">Your object belongs here</h3><p data-i18n="viewer.emptyHelp">Add a scan to inspect it from every angle. The preview stays with you through the whole process.</p></div>
+  <svg id="scan-selection-overlay" class="scan-overlay scan-selection-overlay" role="img" aria-label="Temporary region-selection outline" pointer-events="none" data-i18n-aria-label="ui.scan-selection-overlay.temporary.region.selection.outline"></svg>
+  <svg id="scan-protected-regions" class="scan-overlay scan-protected-regions" role="img" aria-label="Approximate protected-region boundaries" fill="none" stroke="#ba8cff" stroke-width="2" stroke-dasharray="5 3" data-i18n-aria-label="ui.scan-protected-regions.approximate.protected.region.boundaries"></svg>
+  <svg id="scan-unknown-regions" class="scan-overlay scan-unknown-regions" role="img" aria-label="Approximate unknown-region outline; this is not the model surface" fill="none" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="3 5" vector-effect="non-scaling-stroke" data-i18n-aria-label="ui.scan-unknown-regions.approximate.unknown.region.outline.this.is.not"></svg>
+  <svg id="scan-axis-overlay" class="scan-overlay scan-axis-overlay" role="group" aria-label="Adjustable symmetry axis in the scan preview" viewBox="0 0 960 480" preserveAspectRatio="none" data-i18n-aria-label="viewer.setAxisGizmo.adjustable.symmetry.axis.in.the.scan.preview">
     <g id="scan-axis-segments" fill="none" stroke="#ffd166" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"></g>
-    <circle class="scan-axis-drag-handle" data-axis-drag-handle cx="0" cy="0" r="10" fill="#ffd166" stroke="#17202d" stroke-width="3" vector-effect="non-scaling-stroke" tabindex="0" role="button" aria-label="Přetáhnout střed osy souměrnosti"></circle>
+    <circle class="scan-axis-drag-handle" data-axis-drag-handle cx="0" cy="0" r="10" fill="#ffd166" stroke="#17202d" stroke-width="3" vector-effect="non-scaling-stroke" tabindex="0" role="button" aria-label="Drag the symmetry-axis center" data-i18n-aria-label="viewer.setAxisGizmo.drag.the.symmetry.axis.center"></circle>
   </svg>
-  <svg id="scan-caliper-overlay" class="scan-overlay scan-caliper-overlay" role="img" aria-label="Měření vzdálenosti" pointer-events="none"></svg>
-  <svg id="scan-triad-overlay" class="scan-overlay scan-triad-overlay is-visible" role="img" aria-label="Orientace souřadných os" pointer-events="none"></svg>
+  <svg id="scan-caliper-overlay" class="scan-overlay scan-caliper-overlay" role="img" aria-label="Distance measurement" pointer-events="none" data-i18n-aria-label="ui.scan-caliper-overlay.distance.measurement"></svg>
+  <svg id="scan-triad-overlay" class="scan-overlay scan-triad-overlay is-visible" role="img" aria-label="Coordinate-axis orientation" pointer-events="none" data-i18n-aria-label="ui.scan-triad-overlay.coordinate.axis.orientation"></svg>
 </div>
+<details class="viewer-orientation">
+  <summary data-i18n="viewer.viewOptions">View & navigation</summary>
+  <div id="scan-view-toolbar" class="scan-view-toolbar" role="toolbar" aria-label="Standard views" data-i18n-aria-label="viewer.views">
+    <button type="button" class="cad-view-btn" data-cad-view="isometric" title="Isometric view (0)" data-i18n="viewer.isometric" data-i18n-title="viewer.isometricHelp">Isometric</button>
+    <button type="button" class="cad-view-btn" data-cad-view="top" title="Top view (1)" data-i18n="viewer.top" data-i18n-title="viewer.topHelp">Top</button>
+    <button type="button" class="cad-view-btn" data-cad-view="front" title="Front view (2)" data-i18n="viewer.front" data-i18n-title="viewer.frontHelp">Front</button>
+    <button type="button" class="cad-view-btn" data-cad-view="right" title="Right view (3)" data-i18n="viewer.right" data-i18n-title="viewer.rightHelp">Right</button>
+    <button type="button" class="cad-view-btn" data-cad-view="reset" title="Fit view (Space)" data-i18n="viewer.reset" data-i18n-title="viewer.resetHelp">Fit view</button>
+  </div>
+  <p class="field-help" data-i18n="viewer.navigationHelp">Drag to rotate. Scroll to zoom. Use the view buttons to check a particular side.</p>
+</details>
 <details id="reference-compare" class="reference-compare-panel" hidden>
-  <summary>Porovnat s fotkou dílu</summary>
-  <p class="muted">Fotka slouží k vizuální kontrole; neurčuje měřítko ani tvar modelu.</p>
+  <summary data-i18n="ui.summary.compare.with.a.part.photo">Compare with a part photo</summary>
+  <p class="muted" data-i18n="ui.p.the.photo.is.a.visual.reference.it">The photo is a visual reference. It does not determine model scale or shape.</p>
   <div id="reference-compare-choices" class="reference-compare-choices"></div>
   <img id="reference-compare-image" class="reference-compare-image" alt="">
-  <section id="photo-annotation-panel" class="photo-annotation-panel" aria-label="Označení oblastí na fotce">
-    <p class="muted photo-annotation-help">Obrys zůstává jen ve fotce. Z odpovídajících bodů lze zkusit odhadnout polohu kamery. Odhad je orientační a sken nemění.</p>
-    <label for="photo-annotation-input-mode">Režim klikání</label>
+  <section id="photo-annotation-panel" class="photo-annotation-panel" aria-label="Photo region annotations" data-i18n-aria-label="ui.photo-annotation-panel.photo.region.annotations">
+    <p class="muted photo-annotation-help" data-i18n="ui.p.the.outline.remains.in.the.photo.only">The outline remains in the photo only. Matching points can estimate camera position. The estimate is approximate and does not change the scan.</p>
+    <label for="photo-annotation-input-mode" data-i18n="ui.label.clicking.mode">Clicking mode</label>
     <select id="photo-annotation-input-mode" class="photo-annotation-select">
-      <option value="polygon">Obrys oblasti na fotce</option>
-      <option value="correspondence">Ručně svázat bod s 3D skenem</option>
+      <option value="polygon" data-i18n="ui.option.outline.a.region.in.the.photo">Outline a region in the photo</option>
+      <option value="correspondence" data-i18n="ui.option.manually.match.a.point.to.the.3d">Manually match a point to the 3D scan</option>
     </select>
     <fieldset id="photo-correspondence-controls" class="photo-correspondence-controls" hidden>
-      <legend>Odpovídající bod ve skenu</legend>
-      <p class="muted">Vyberte kalibrovaný sken. Pak v 3D náhledu klikněte na bod a na fotce označte stejné místo. Pro odhad polohy kamery přidejte alespoň šest bodů z různých hloubek.</p>
-      <label for="photo-correspondence-asset">Kalibrovaný sken</label>
+      <legend data-i18n="ui.legend.matching.scan.point">Matching scan point</legend>
+      <p class="muted" data-i18n="ui.p.choose.a.calibrated.scan.click.a.point">Choose a calibrated scan. Click a point in the 3D preview, then the same location in the photo. To estimate camera position, add at least six points at different depths.</p>
+      <label for="photo-correspondence-asset" data-i18n="app.renderSavedSurfaceQuestions.calibrated.scan">Calibrated scan</label>
       <select id="photo-correspondence-asset" class="photo-annotation-select"></select>
       <div class="photo-correspondence-point-actions">
-        <button id="photo-correspondence-pick-point" type="button">Vybrat bod v 3D náhledu</button>
-        <button id="photo-correspondence-cancel-point" type="button" hidden>Zrušit výběr bodu</button>
+        <button id="photo-correspondence-pick-point" type="button" data-i18n="ui.photo-correspondence-pick-point.select.a.point.in.3d">Select a point in 3D</button>
+        <button id="photo-correspondence-cancel-point" type="button" hidden data-i18n="ui.photo-correspondence-cancel-point.cancel.point.selection">Cancel point selection</button>
       </div>
-      <p id="photo-correspondence-point-status" class="muted" role="status" aria-live="polite">Nejprve načtěte vybraný sken do 3D náhledu.</p>
+      <p id="photo-correspondence-point-status" class="muted" role="status" aria-live="polite" data-i18n="app.loadPhotoAnnotationEditor.load.the.selected.scan.into.the.3d.preview">Load the selected scan into the 3D preview first.</p>
       <details id="photo-correspondence-manual">
-        <summary>Zadat souřadnice ručně</summary>
+        <summary data-i18n="ui.summary.enter.coordinates.manually">Enter coordinates manually</summary>
         <div class="photo-correspondence-coordinates">
           <label for="photo-correspondence-x">X mm<input id="photo-correspondence-x" type="number" step="any"></label>
           <label for="photo-correspondence-y">Y mm<input id="photo-correspondence-y" type="number" step="any"></label>
           <label for="photo-correspondence-z">Z mm<input id="photo-correspondence-z" type="number" step="any"></label>
         </div>
       </details>
-      <span id="photo-correspondence-count" class="muted" aria-live="polite">0 z 6 bodů</span>
+      <span id="photo-correspondence-count" class="muted" aria-live="polite" data-i18n="ui.photo-correspondence-count.0.of.6.points">0 of 6 points</span>
     </fieldset>
-    <label for="photo-annotation-type">Označuji</label>
+    <label for="photo-annotation-type" data-i18n="ui.label.marking.type">Marking type</label>
     <select id="photo-annotation-type" class="photo-annotation-select">
-      <option value="target_part">Díl, který chci zachovat</option>
-      <option value="fixture">Přípravek nebo stojan</option>
-      <option value="intentional_feature">Záměrný detail dílu</option>
-      <option value="unknown">Nejsem si jistý</option>
+      <option value="target_part" data-i18n="ui.option.part.to.keep">Part to keep</option>
+      <option value="fixture" data-i18n="app.photoAnnotationTypeLabel.fixture.or.stand">Fixture or stand</option>
+      <option value="intentional_feature" data-i18n="ui.option.intentional.part.detail">Intentional part detail</option>
+      <option value="unknown" data-i18n="ui.option.i.am.not.sure">I am not sure</option>
     </select>
-    <input id="photo-annotation-note" type="text" maxlength="500" placeholder="Poznámka (nepovinná)" aria-label="Poznámka k označené oblasti">
-    <canvas id="photo-annotation-canvas" tabindex="0" role="button" aria-label="Fotka. Klikáním přidejte body obrysu oblasti."></canvas>
+    <input id="photo-annotation-note" type="text" maxlength="500" placeholder="Note (optional)" aria-label="Note about the marked region" data-i18n-placeholder="ui.photo-annotation-note.note.optional" data-i18n-aria-label="ui.photo-annotation-note.note.about.the.marked.region">
+    <canvas id="photo-annotation-canvas" tabindex="0" role="button" aria-label="Photo. Click to add points around the region outline." data-i18n-aria-label="app.loadPhotoAnnotationEditor.photo.click.to.add.points.around.the.region"></canvas>
     <div class="photo-annotation-actions">
-      <button id="photo-annotation-undo" type="button">Vrátit bod</button>
-      <button id="photo-annotation-clear" type="button">Zrušit obrys</button>
-      <button id="photo-annotation-save" type="button" disabled>Uložit označení</button>
-      <button id="photo-camera-pose-estimate" type="button" hidden disabled aria-describedby="photo-camera-pose-help">Odhadnout polohu kamery</button>
-      <button id="photo-camera-pose-confirm" type="button" hidden disabled aria-describedby="photo-camera-pose-help">Potvrdit odhad polohy kamery</button>
-      <button id="photo-region-project" type="button" hidden disabled aria-describedby="photo-camera-pose-help">Promítnout označené oblasti na sken</button>
-      <label id="photo-camera-pose-registration-label" hidden for="photo-camera-pose-registration">Potvrzené společné zarovnání skenů
-        <select id="photo-camera-pose-registration"><option value="">Vyberte potvrzené zarovnání…</option></select>
+      <button id="photo-annotation-undo" type="button" data-i18n="ui.photo-annotation-undo.undo.point">Undo point</button>
+      <button id="photo-annotation-clear" type="button" data-i18n="ui.photo-annotation-clear.clear.outline">Clear outline</button>
+      <button id="photo-annotation-save" type="button" disabled data-i18n="ui.photo-annotation-save.save.annotation">Save annotation</button>
+      <button id="photo-camera-pose-estimate" type="button" hidden disabled aria-describedby="photo-camera-pose-help" data-i18n="ui.photo-camera-pose-estimate.estimate.camera.position">Estimate camera position</button>
+      <button id="photo-camera-pose-confirm" type="button" hidden disabled aria-describedby="photo-camera-pose-help" data-i18n="ui.photo-camera-pose-confirm.confirm.camera.estimate">Confirm camera estimate</button>
+      <button id="photo-region-project" type="button" hidden disabled aria-describedby="photo-camera-pose-help" data-i18n="ui.photo-region-project.project.marked.regions.onto.the.scan">Project marked regions onto the scan</button>
+      <label id="photo-camera-pose-registration-label" hidden for="photo-camera-pose-registration"><span data-i18n="ui.photo-camera-pose-registration-label.confirmed.shared.scan.alignment">Confirmed shared scan alignment</span>
+        <select id="photo-camera-pose-registration"><option value="" data-i18n="app.loadPhotoAnnotationEditor.choose.a.confirmed.alignment">Choose a confirmed alignment…</option></select>
       </label>
-      <span id="photo-annotation-status" class="muted" role="status">Vyberte oblast na fotce.</span>
+      <span id="photo-annotation-status" class="muted" role="status" data-i18n="ui.photo-annotation-status.select.a.region.in.the.photo">Select a region in the photo.</span>
     </div>
-    <p id="photo-camera-pose-help" class="muted">Odhad vychází z uložených bodů. Neurčuje měřítko ani nemění geometrii skenu.</p>
+    <p id="photo-camera-pose-help" class="muted" data-i18n="ui.photo-camera-pose-help.the.estimate.uses.saved.points.it.does">The estimate uses saved points. It does not determine scale or change scan geometry.</p>
     <div id="photo-camera-pose-result" hidden role="status" aria-live="polite" class="photo-camera-pose-result"></div>
     <div id="photo-region-projection-result" hidden role="status" aria-live="polite" class="photo-camera-pose-result"></div>
     <div id="photo-annotation-list" aria-live="polite" class="muted photo-annotation-list"></div>
   </section>
 </details>
 </div>
-<p id="scan-viewport-status" role="status" class="muted">Náhled skenu není načten.</p>
+<p id="scan-viewport-status" role="status" class="muted" data-i18n="viewer.clear.no.scan.preview.loaded">No scan preview loaded.</p>
 <details id="viewer-layer-options" class="muted viewer-layer-options">
-  <summary class="viewer-layer-summary">Vrstvy náhledu a tolerance</summary>
+  <summary class="viewer-layer-summary" data-i18n="ui.summary.preview.layers.and.tolerance">Preview layers and tolerance</summary>
   <div class="viewer-heatmap-toolbar">
-    <label for="viewer-heatmap-mode">Režim mapy</label>
-    <select id="viewer-heatmap-mode" aria-label="Režim mapy odchylek">
-      <option value="scan">Sken · původní barvy</option>
-      <option value="deviation" disabled>CAD–sken · odchylka</option>
-      <option value="symmetry" disabled>Symetrie · odchylka</option>
+    <label for="viewer-heatmap-mode" data-i18n="ui.label.map.mode">Map mode</label>
+    <select id="viewer-heatmap-mode" aria-label="Deviation map mode" data-i18n-aria-label="ui.viewer-heatmap-mode.deviation.map.mode">
+      <option value="scan" data-i18n="ui.option.scan.original.colors">Scan · original colors</option>
+      <option value="deviation" disabled data-i18n="ui.option.cad.scan.deviation">CAD–scan · deviation</option>
+      <option value="symmetry" disabled data-i18n="ui.option.symmetry.deviation">Symmetry · deviation</option>
     </select>
     <div id="heatmap-tolerance-row" class="heatmap-tolerance-row" hidden>
-      <label for="heatmap-tolerance-slider">Tolerance pásma: <strong id="heatmap-tolerance-val">±0.05 mm</strong></label>
+      <label for="heatmap-tolerance-slider"><span data-i18n="ui.label.tolerance.band">Tolerance band:</span> <strong id="heatmap-tolerance-val">±0.05 mm</strong></label>
       <input type="range" id="heatmap-tolerance-slider" min="0.005" max="0.50" step="0.005" value="0.05">
     </div>
   </div>
   <p id="viewer-heatmap-legend" class="muted" role="status" aria-live="polite" hidden></p>
-  <fieldset class="viewer-layer-fieldset" aria-label="Zobrazované vrstvy 3D náhledu">
-    <label><input type="checkbox" data-view-layer="scan" checked disabled> Sken · modře</label>
-    <label><input type="checkbox" data-view-layer="cad" checked disabled> Model · zeleně</label>
-    <label><input type="checkbox" data-view-layer="proposal" checked disabled> Navržená změna · oranžově</label>
-    <label><input type="checkbox" data-view-layer="uncertainty" checked disabled> Nejisté místo · žlutě</label>
-    <label><input type="checkbox" data-view-layer="unknown" checked disabled> Neznámá oblast · přibližný obrys</label>
-    <label><input type="checkbox" data-view-layer="protected" checked disabled> Chráněná oblast · fialově</label>
-    <label><input type="checkbox" data-view-layer="axis" checked disabled> Osa souměrnosti · žlutá linka</label>
+  <fieldset class="viewer-layer-fieldset" aria-label="Visible 3D preview layers" data-i18n-aria-label="ui.fieldset.visible.3d.preview.layers">
+    <label><input type="checkbox" data-view-layer="scan" checked disabled> <span data-i18n="ui.label.scan.blue">Scan · blue</span></label>
+    <label><input type="checkbox" data-view-layer="cad" checked disabled> <span data-i18n="ui.label.model.green">Model · green</span></label>
+    <label><input type="checkbox" data-view-layer="proposal" checked disabled> <span data-i18n="ui.label.proposed.change.orange">Proposed change · orange</span></label>
+    <label><input type="checkbox" data-view-layer="uncertainty" checked disabled> <span data-i18n="ui.label.uncertain.area.yellow">Uncertain area · yellow</span></label>
+    <label><input type="checkbox" data-view-layer="unknown" checked disabled> <span data-i18n="ui.label.unknown.region.approximate.outline">Unknown region · approximate outline</span></label>
+    <label><input type="checkbox" data-view-layer="protected" checked disabled> <span data-i18n="ui.label.protected.region.purple">Protected region · purple</span></label>
+    <label><input type="checkbox" data-view-layer="axis" checked disabled> <span data-i18n="ui.label.symmetry.axis.yellow.line">Symmetry axis · yellow line</span></label>
   </fieldset>
-  <p class="muted viewer-layer-note">Přepnutí skryje jen vrstvu v náhledu; data skenu ani modelu se nemění.</p>
+  <p class="muted viewer-layer-note" data-i18n="ui.p.this.changes.preview.visibility.only.scan.and">This changes preview visibility only. Scan and model data remain unchanged.</p>
 </details>
-<section id="pro-export-hub" class="pro-export-hub" aria-label="Export a výrobní data modelu">
+<section id="pro-export-hub" class="pro-export-hub" aria-label="Model export and manufacturing data" data-i18n-aria-label="ui.pro-export-hub.model.export.and.manufacturing.data">
   <div class="pro-hub-header">
-    <h3 class="pro-hub-title">Export a metrologický přehled</h3>
-    <span id="metric-dfm-badge" class="metric-badge metric-badge-warn">DFM Nevyhodnoceno</span>
+    <h3 class="pro-hub-title" data-i18n="ui.h3.export.and.measurement.overview">Export and measurement overview</h3>
+    <span id="metric-dfm-badge" class="metric-badge metric-badge-warn" data-i18n="ui.metric-dfm-badge.manufacturability.not.assessed">Manufacturability not assessed</span>
   </div>
   <div class="pro-metrics-grid">
-    <div class="metric-card"><span class="metric-label">Rozměry (X × Y × Z)</span><strong id="metric-extents">—</strong></div>
-    <div class="metric-card"><span class="metric-label">Objem uzavřeného tělesa</span><strong id="metric-volume">—</strong></div>
+    <div class="metric-card"><span class="metric-label" data-i18n="ui.span.dimensions.x.y.z">Dimensions (X × Y × Z)</span><strong id="metric-extents">—</strong></div>
+    <div class="metric-card"><span class="metric-label" data-i18n="ui.span.closed.solid.volume">Closed-solid volume</span><strong id="metric-volume">—</strong></div>
   </div>
   <div class="pro-export-buttons">
-    <button type="button" id="hub-export-step" class="hub-btn primary" title="Stáhnout STEP artefakt; jeho reprezentaci uvádí protokol kandidáta"><span class="hub-icon">📐</span> STEP</button>
-    <button type="button" id="hub-export-stl" class="hub-btn" title="Stáhnout trojúhelníkovou síť pro 3D tisk"><span class="hub-icon">🖨️</span> STL síť</button>
-    <button type="button" id="hub-export-dxf" class="hub-btn" title="Stáhnout 2D technický výkres řezů"><span class="hub-icon">📄</span> 2D Výkres DXF</button>
-    <button type="button" id="hub-export-script" class="hub-btn" title="Stáhnout přiložený Python artefakt kandidáta"><span class="hub-icon">🐍</span> Python artefakt</button>
-    <button type="button" id="hub-copy-script" class="hub-btn" title="Kopírovat přiložený Python artefakt kandidáta"><span class="hub-icon">📋</span> Kopírovat Python</button>
-    <button type="button" id="hub-gdt-report" class="hub-btn" title="Otevřít přehled dostupných geometrických měření; nejde o certifikaci"><span class="hub-icon">📐</span> Přehled měření</button>
-    <button type="button" id="hub-symmetry-detect" class="hub-btn" title="Připravit návrh symetrie k ruční kontrole; nezachycená geometrie není ověřena"><span class="hub-icon">🔄</span> Návrh symetrie</button>
-    <button type="button" id="hub-section-slice" class="hub-btn" title="Vytvořit 2D řez vybraného kandidáta"><span class="hub-icon">✂️</span> 2D řez</button>
+    <button type="button" id="hub-export-step" class="hub-btn primary" title="Download the STEP file; the candidate report describes its representation" data-i18n-title="ui.hub-export-step.download.the.step.file.the.candidate.report"><span class="hub-icon">📐</span> STEP</button>
+    <button type="button" id="hub-export-stl" class="hub-btn" title="Download a triangle mesh for 3D printing" data-i18n-title="ui.hub-export-stl.download.a.triangle.mesh.for.3d.printing"><span class="hub-icon">🖨️</span> <span data-i18n="ui.hub-export-stl.stl.mesh">STL mesh</span></button>
+    <button type="button" id="hub-export-dxf" class="hub-btn" title="Download a 2D technical drawing of sections" data-i18n-title="ui.hub-export-dxf.download.a.2d.technical.drawing.of.sections"><span class="hub-icon">📄</span> <span data-i18n="ui.hub-export-dxf.2d.dxf.drawing">2D DXF drawing</span></button>
+    <button type="button" id="hub-export-script" class="hub-btn" title="Download the candidate&#x27;s attached Python file" data-i18n-title="ui.hub-export-script.download.the.candidate.s.attached.python.file"><span class="hub-icon">🐍</span> <span data-i18n="ui.hub-export-script.python.file">Python file</span></button>
+    <button type="button" id="hub-copy-script" class="hub-btn" title="Copy the candidate&#x27;s attached Python file" data-i18n-title="ui.hub-copy-script.copy.the.candidate.s.attached.python.file"><span class="hub-icon">📋</span> <span data-i18n="ui.hub-copy-script.copy.python">Copy Python</span></button>
+    <button type="button" id="hub-gdt-report" class="hub-btn" title="Open available geometric measurements; this is not certification" data-i18n-title="ui.hub-gdt-report.open.available.geometric.measurements.this.is.not"><span class="hub-icon">📐</span> <span data-i18n="ui.hub-gdt-report.measurement.overview">Measurement overview</span></button>
+    <button type="button" id="hub-symmetry-detect" class="hub-btn" title="Prepare a symmetry proposal for manual review; unseen geometry remains unverified" data-i18n-title="ui.hub-symmetry-detect.prepare.a.symmetry.proposal.for.manual.review"><span class="hub-icon">🔄</span> <span data-i18n="ui.hub-symmetry-detect.symmetry.proposal">Symmetry proposal</span></button>
+    <button type="button" id="hub-section-slice" class="hub-btn" title="Create a 2D section of the selected candidate" data-i18n-title="ui.hub-section-slice.create.a.2d.section.of.the.selected"><span class="hub-icon">✂️</span> <span data-i18n="ui.hub-section-slice.2d.section">2D section</span></button>
   </div>
   <details id="hub-section-details" class="hub-code-details" hidden>
-    <summary class="hub-code-summary">✂️ 2D průřez</summary>
+    <summary class="hub-code-summary" data-i18n="ui.summary.2d.cross.section">2D cross-section</summary>
     <div class="section-preview-container">
       <div id="section-svg-wrap" class="section-svg-wrap"></div>
       <div class="section-meta-wrap">
-        <div class="metric-card"><span class="metric-label">Obvod řezu</span><strong id="section-perimeter">—</strong></div>
-        <div class="metric-card"><span class="metric-label">Vektorizované entity</span><strong id="section-entities">—</strong></div>
-        <textarea id="section-sketch-code" class="hub-code-editor section-sketch-code" readonly spellcheck="false" placeholder="# Kód 2D sketche se vygeneruje po řezu..."></textarea>
+        <div class="metric-card"><span class="metric-label" data-i18n="ui.span.section.outline">Section outline</span><strong id="section-perimeter">—</strong></div>
+        <div class="metric-card"><span class="metric-label" data-i18n="ui.span.vectorized.entities">Vectorized entities</span><strong id="section-entities">—</strong></div>
+        <textarea id="section-sketch-code" class="hub-code-editor section-sketch-code" readonly spellcheck="false" placeholder="# 2D sketch code will be generated after sectioning…" data-i18n-placeholder="ui.section-sketch-code.2d.sketch.code.will.be.generated.after"></textarea>
       </div>
     </div>
   </details>
   <details id="hub-code-details" class="hub-code-details">
-    <summary class="hub-code-summary">💻 Python artefakt kandidáta</summary>
+    <summary class="hub-code-summary" data-i18n="ui.summary.candidate.python.file">Candidate Python file</summary>
     <div class="hub-editor-toolbar">
-      <button type="button" id="hub-compile-script" class="hub-btn primary" title="Spustit podporovaný CAD skript a vytvořit kandidáta"><span class="hub-icon">⚡</span> Spustit CAD skript</button>
-      <button type="button" id="hub-ask-ai-optimize" class="hub-btn" title="Konzultovat obsah Python artefaktu s AI Copilotem"><span class="hub-icon">🤖</span> Konzultovat s AI</button>
-      <button type="button" id="hub-copy-editor-script" class="hub-btn" title="Kopírovat kód do schránky"><span class="hub-icon">📋</span> Kopírovat</button>
+      <button type="button" id="hub-compile-script" class="hub-btn primary" title="Run a supported CAD script and create a candidate" data-i18n-title="ui.hub-compile-script.run.a.supported.cad.script.and.create"><span class="hub-icon">⚡</span> <span data-i18n="ui.hub-compile-script.run.cad.script">Run CAD script</span></button>
+      <button type="button" id="hub-ask-ai-optimize" class="hub-btn" title="Discuss the Python file with the AI assistant" data-i18n-title="ui.hub-ask-ai-optimize.discuss.the.python.file.with.the.ai"><span class="hub-icon">🤖</span> <span data-i18n="ui.hub-ask-ai-optimize.discuss.with.ai">Discuss with AI</span></button>
+      <button type="button" id="hub-copy-editor-script" class="hub-btn" title="Copy code to the clipboard" data-i18n-title="ui.hub-copy-editor-script.copy.code.to.the.clipboard"><span class="hub-icon">📋</span> <span data-i18n="ui.hub-copy-editor-script.copy">Copy</span></button>
       <span id="hub-code-deviation-badge" class="hub-code-deviation-badge" hidden></span>
     </div>
-    <textarea id="hub-code-editor" class="hub-code-editor" spellcheck="false" placeholder="# Python artefakt se načte po výběru CAD kandidáta..."></textarea>
+    <textarea id="hub-code-editor" class="hub-code-editor" spellcheck="false" placeholder="# Python file loads after selecting a CAD candidate…" data-i18n-placeholder="ui.hub-code-editor.python.file.loads.after.selecting.a.cad"></textarea>
     <div id="hub-code-status" class="hub-code-status" aria-live="polite"></div>
   </details>
 </section>
 </div>
-<div id="editor-right-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Změnit šířku panelu vlastností" aria-valuemin="260" aria-valuemax="420" aria-valuenow="300"></div>
-<aside id="editor-inspector" class="editor-inspector" aria-label="Kontextová kontrola a návrh">
-  <details id="editor-inspector-details" open>
-    <summary>Vlastnosti, úpravy a výsledek kontroly</summary>
-    <div id="editor-inspector-content"></div>
-  </details>
+<div id="editor-right-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize task panel" data-i18n-aria-label="workspace.resizeTask" aria-valuemin="300" aria-valuemax="440" aria-valuenow="348"></div>
+<aside id="editor-inspector" class="editor-inspector" aria-label="Current task" data-i18n-aria-label="workspace.task">
+  <div id="editor-inspector-content"></div>
+  <div id="workflow-next" class="workflow-next"><p id="workflow-next-description" class="field-help"></p><button type="button" id="workflow-next-action" class="primary-action" data-i18n="ui.workflow-next-action.choose.a.scan">Choose a scan</button></div>
 </aside>
 </div>
 </section>
 
 <details class="panel full advanced-tools-section" id="advanced-tools-section">
 <summary class="advanced-tools-summary">
-  Pokročilé nástroje
+  <span data-i18n="tools.title">More tools for this step</span>
 </summary>
 <div class="advanced-tools-grid">
-<section class="panel" id="projects-panel"><h2>Projekty</h2>
-<label>Název projektu<input id="name" value="Ukázková rekonstrukce"></label>
-<button id="create">Vytvořit projekt</button>
-<button id="refresh-projects">Načíst uložené projekty</button>
-<label>Uložené projekty<select id="project-list" class="studio-select-spaced"><option value="">Vyberte projekt…</option></select></label>
-<p class="status" id="project">Projekt ještě nebyl vytvořen.</p>
+<section class="panel" id="projects-panel"><h2 data-i18n="ui.h2.projects">Projects</h2>
+<label><span data-i18n="ui.label.project.name">Project name</span><input id="name" placeholder="e.g. Workshop bracket" data-i18n-placeholder="home.nameExample"></label>
+<button id="create" data-i18n="ui.create.create.project">Create project</button>
+<button id="refresh-projects" data-i18n="ui.refresh-projects.load.saved.projects">Load saved projects</button>
+<label><span data-i18n="ui.label.saved.projects">Saved projects</span><select id="project-list" class="studio-select-spaced"><option value="" data-i18n="ui.option.choose.a.project">Choose a project…</option></select></label>
+<p class="status" id="project" data-i18n="ui.project.no.project.created.yet">No project created yet.</p>
 </section>
-<section class="panel"><h2>Záloha všech projektů</h2>
-<p class="warning">Pozor: záloha obsahuje všechny projekty, originální skeny a exporty. NENÍ šifrovaná ani podepsaná. Ukládejte ji pouze do bezpečného úložiště. Pro nejbezpečnější snapshot zastavte předem probíhající úlohy.</p>
-<label><input id="backup-confirm" type="checkbox">Rozumím, že stáhnu nešifrovaný archiv všech projektů.</label>
-<button id="backup-export">Stáhnout archiv všech projektů</button>
-<p class="muted">Obnovení je dostupné jen offline příkazem po zastavení serveru, nikdy přímo z běžící webové aplikace.</p>
+<section class="panel"><h2 data-i18n="ui.h2.back.up.all.projects">Back up all projects</h2>
+<p class="warning" data-i18n="ui.p.the.backup.contains.every.project.original.scan">The backup contains every project, original scan and export. It is not encrypted or signed. Store it securely. For the most consistent snapshot, stop running jobs first.</p>
+<label><input id="backup-confirm" type="checkbox"><span data-i18n="ui.label.i.understand.that.this.downloads.an.unencrypted">I understand that this downloads an unencrypted archive of all projects.</span></label>
+<button id="backup-export" data-i18n="ui.backup-export.download.all.project.archive">Download all-project archive</button>
+<p class="muted" data-i18n="ui.p.restore.is.available.only.through.an.offline">Restore is available only through an offline command after stopping the server, not from the running application.</p>
 </section>
-<section class="panel full" id="studio-settings-panel"><h2>Nastavení: AI pomocník</h2>
-<p class="muted">Pomůže převést zadání na rozměry a upozorní na rozpory. Funguje po nastavení místního AI modelu.</p>
+<section class="panel full" id="studio-settings-panel"><h2 data-i18n="ui.h2.ai.assistant.settings">AI assistant settings</h2>
+<p class="muted" data-i18n="ui.p.turn.a.description.into.dimensions.and.identify">Turn a description into dimensions and identify conflicts. Requires a configured local AI model.</p>
 <div class="ai-assistant-grid">
 <div>
-  <label>Lokální AI model
+  <label><span data-i18n="ui.label.local.ai.model">Local AI model</span>
     <select id="ai-model-list" class="studio-select-spaced">
-      <option value="">Načítání modelů…</option>
+      <option value="" data-i18n="ui.option.loading.models">Loading models…</option>
     </select>
   </label>
-  <button id="ai-check-status">Ověřit dostupnost AI</button>
-  <p id="ai-status-badge" class="status">Dostupnost AI: nezjištěna</p>
+  <button id="ai-check-status" data-i18n="ui.ai-check-status.check.ai.availability">Check AI availability</button>
+  <p id="ai-status-badge" class="status" data-i18n="ui.ai-status-badge.ai.availability.unknown">AI availability: unknown</p>
 </div>
 <div>
-  <label>Popište požadovaný díl a jeho rozměry
-    <textarea id="ai-intent-text" class="studio-textarea" rows="3" placeholder="Například destička 80 × 40 mm se čtyřmi otvory Ø5 mm"></textarea>
+  <label><span data-i18n="ui.label.describe.the.part.and.its.dimensions">Describe the part and its dimensions</span>
+    <textarea id="ai-intent-text" class="studio-textarea" rows="3" placeholder="e.g. an 80 × 40 mm plate with four Ø5 mm holes" data-i18n-placeholder="ui.ai-intent-text.e.g.an.80.40.mm.plate"></textarea>
   </label>
-  <button id="ai-interpret-btn">Navrhnout rozměry ze zadání</button>
-  <button id="ai-hypotheses-btn">Navrhnout možné varianty</button>
-  <button id="ai-repair-btn">Zkontrolovat parametry</button>
+  <button id="ai-interpret-btn" data-i18n="ui.ai-interpret-btn.propose.dimensions.from.a.description">Propose dimensions from a description</button>
+  <button id="ai-hypotheses-btn" data-i18n="ui.ai-hypotheses-btn.suggest.possible.variants">Suggest possible variants</button>
+  <button id="ai-repair-btn" data-i18n="ui.ai-repair-btn.check.parameters">Check parameters</button>
 </div>
 </div>
-<pre id="ai-report">Připraveno. Nejdřív ověřte dostupnost místního modelu.</pre>
+<pre id="ai-report" data-i18n="ui.ai-report.ready.check.local.model.availability.first">Ready. Check local model availability first.</pre>
 </section>
-<section class="panel"><h2>2 · Import skenu</h2>
-<label>Vstupní soubor PLY / OBJ / STL<input type="file" id="file" accept=".ply,.obj,.stl"></label>
-<button id="upload" disabled>Importovat</button>
-<label>Uložené skeny<select id="asset-list" class="studio-select-spaced"><option value="">Vyberte sken…</option></select></label>
-<p class="status" id="asset">Dosud není importován žádný sken.</p>
-<p class="muted">Jednotky STL nejsou automaticky považovány za milimetry. Originální soubor se nemění.</p>
+<section class="panel"><h2 data-i18n="ui.h2.import.a.scan">Import a scan</h2>
+<label><span data-i18n="ui.label.ply.obj.stl.source.file">PLY / OBJ / STL source file</span><input type="file" id="file" accept=".ply,.obj,.stl"></label>
+<button id="upload" disabled data-i18n="ui.upload.import">Import</button>
+<label><span data-i18n="ui.label.saved.scans">Saved scans</span><select id="asset-list" class="studio-select-spaced"><option value="" data-i18n="ui.option.choose.a.scan">Choose a scan…</option></select></label>
+<p class="status" id="asset" data-i18n="ui.asset.no.scan.imported.yet">No scan imported yet.</p>
+<p class="muted" data-i18n="ui.p.stl.units.are.not.automatically.assumed.to">STL units are not automatically assumed to be millimeters. The original file is unchanged.</p>
 </section>
-<section class="panel"><h2>3 · Kalibrace</h2>
-<label>Měřítko v mm na jednotku skenu<input type="number" id="scale" min="0.000001" value="1" step="any"></label>
-<label>ID nezávislé reference<input id="reference" value="physical-reference" maxlength="160"></label>
-<label><input id="cal-confirm" type="checkbox">Výslovně potvrzuji měřítko podle fyzické reference.</label>
-<button id="calibrate" disabled>Potvrdit měřítko</button>
-<p class="muted">Alternativa: tři až dvanáct nezávisle změřených vzdáleností. Každý řádek: <code>ID,distance_scan_units,distance_mm,sigma_mm</code>. Neznámou nejistotu nevymýšlejte.</p>
-<label>Reference v jednotkách skenu a mm<textarea id="calibration-references" class="studio-textarea" rows="4" placeholder="reference-A,10,20,0.05&#10;reference-B,20,40,0.05&#10;reference-C,30,60,0.05"></textarea></label>
-<label><input id="cal-multi-confirm" type="checkbox">Výslovně potvrzuji fyzická referenční měření a jejich zadané nejistoty.</label>
-<button id="calibrate-multi" disabled>Kalibrovat z více referencí</button>
-<button id="load-calibration" disabled>Načíst uloženou kalibraci</button>
-<pre id="calibration-report">Žádná kalibrace dosud nebyla načtena.</pre>
+<section class="panel"><h2 data-i18n="ui.h2.calibration">Calibration</h2>
+<label><span data-i18n="ui.label.millimeters.per.scan.unit">Millimeters per scan unit</span><input type="number" id="scale" min="0.000001" value="1" step="any"></label>
+<label><span data-i18n="ui.label.independent.reference.id">Independent reference ID</span><input id="reference" value="physical-reference" maxlength="160"></label>
+<label><input id="cal-confirm" type="checkbox"><span data-i18n="ui.label.i.explicitly.confirm.scale.from.a.physical">I explicitly confirm scale from a physical reference.</span></label>
+<button id="calibrate" disabled data-i18n="ui.calibrate.confirm.scale">Confirm scale</button>
+<p class="muted"><span data-i18n="ui.p.alternatively.use.three.to.twelve.independently.measured">Alternatively, use three to twelve independently measured distances. Each row:</span> <code>ID,distance_scan_units,distance_mm,sigma_mm</code><span data-i18n="ui.p.do.not.invent.an.unknown.uncertainty">. Do not invent an unknown uncertainty.</span></p>
+<label><span data-i18n="ui.label.references.in.scan.units.and.mm">References in scan units and mm</span><textarea id="calibration-references" class="studio-textarea" rows="4" placeholder="reference-A,10,20,0.05&#10;reference-B,20,40,0.05&#10;reference-C,30,60,0.05"></textarea></label>
+<label><input id="cal-multi-confirm" type="checkbox"><span data-i18n="ui.label.i.explicitly.confirm.the.physical.reference.measurements">I explicitly confirm the physical reference measurements and their supplied uncertainty.</span></label>
+<button id="calibrate-multi" disabled data-i18n="ui.calibrate-multi.calibrate.from.multiple.references">Calibrate from multiple references</button>
+<button id="load-calibration" disabled data-i18n="ui.load-calibration.load.saved.calibration">Load saved calibration</button>
+<pre id="calibration-report" data-i18n="ui.calibration-report.no.calibration.loaded.yet">No calibration loaded yet.</pre>
 </section>
-<section class="panel" id="registration-panel"><h2>4 · Umístění a natočení skenu</h2>
-<p class="warning">Zadejte pouze hodnoty z ověřené reference. Osy se neurčují automaticky a změna nepotvrzuje přesnost měření. Po úpravě zkontrolujte náhled. Pro návrat k původnímu skenu ho nahrajte znovu.</p>
+<section class="panel" id="registration-panel"><h2 data-i18n="ui.h2.scan.position.and.orientation">Scan position and orientation</h2>
+<p class="warning" data-i18n="ui.p.use.only.values.from.a.verified.reference">Use only values from a verified reference. Axes are not determined automatically, and this change does not confirm measurement accuracy. Check the preview after editing. Reupload the original scan to start again.</p>
 <div class="registration-grid">
-<label>Rotace X [°]<input type="number" id="frame-rx" value="0" step="any"></label>
-<label>Rotace Y [°]<input type="number" id="frame-ry" value="0" step="any"></label>
-<label>Rotace Z [°]<input type="number" id="frame-rz" value="0" step="any"></label>
-<label>Posun X [mm]<input type="number" id="frame-tx" value="0" step="any"></label>
-<label>Posun Y [mm]<input type="number" id="frame-ty" value="0" step="any"></label>
-<label>Posun Z [mm]<input type="number" id="frame-tz" value="0" step="any"></label>
+<label><span data-i18n="ui.label.x.rotation">X rotation [°]</span><input type="number" id="frame-rx" value="0" step="any"></label>
+<label><span data-i18n="ui.label.y.rotation">Y rotation [°]</span><input type="number" id="frame-ry" value="0" step="any"></label>
+<label><span data-i18n="ui.label.z.rotation">Z rotation [°]</span><input type="number" id="frame-rz" value="0" step="any"></label>
+<label><span data-i18n="ui.label.x.translation.mm">X translation [mm]</span><input type="number" id="frame-tx" value="0" step="any"></label>
+<label><span data-i18n="ui.label.y.translation.mm">Y translation [mm]</span><input type="number" id="frame-ty" value="0" step="any"></label>
+<label><span data-i18n="ui.label.z.translation.mm">Z translation [mm]</span><input type="number" id="frame-tz" value="0" step="any"></label>
 </div>
-<label>ID nezávislé reference orientace<input id="frame-reference" value="measured-part-frame" maxlength="120"></label>
-<label><input id="frame-confirm" type="checkbox">Výslovně potvrzuji orientaci a posun z nezávisle známé reference.</label>
-<button id="frame-register" disabled>Uložit neměnnou registraci</button>
-<button id="frame-load" disabled>Načíst registraci</button>
-<pre id="frame-report">Sken zatím nemá potvrzený souřadnicový rámec.</pre>
+<label><span data-i18n="ui.label.independent.orientation.reference.id">Independent orientation reference ID</span><input id="frame-reference" value="measured-part-frame" maxlength="120"></label>
+<label><input id="frame-confirm" type="checkbox"><span data-i18n="ui.label.i.explicitly.confirm.orientation.and.translation.from">I explicitly confirm orientation and translation from an independently known reference.</span></label>
+<button id="frame-register" disabled data-i18n="ui.frame-register.save.fixed.registration">Save fixed registration</button>
+<button id="frame-load" disabled data-i18n="ui.frame-load.load.registration">Load registration</button>
+<pre id="frame-report" data-i18n="ui.frame-report.this.scan.has.no.confirmed.coordinate.frame">This scan has no confirmed coordinate frame yet.</pre>
 </section>
-<section class="panel"><h2>4 · Měřený návrh</h2>
-<label>Typ modelu
+<section class="panel"><h2 data-i18n="ui.h2.shape.proposal">Shape proposal</h2>
+<label><span data-i18n="ui.label.model.type">Model type</span>
 <select id="analysis-family" class="studio-select-analysis">
-<option value="PLATE_FOUR_HOLES">Pravoúhlá destička se čtyřmi otvory</option>
-<option value="COAXIAL_THROUGH_BORE_SLEEVE">Pouzdro s průchozím otvorem</option>
-<option value="ANGLE_BRACKET_L">Úhlový držák ve tvaru L</option>
-<option value="GENERAL_ARBITRARY">Jiný tvar</option>
-<option value="ORGANIC_SPLINE_PROFILE">Organický profil</option>
-<option value="STEPPED_ROTARY_SHAFT">Stupňovitá hřídel</option>
-<option value="CIRCULAR_FLANGE_BOLT_CIRCLE">Kruhová příruba s roztečnou kružnicí</option>
-<option value="SWEPT_PIPE_ELBOW">Koleno potrubí</option>
+<option value="PLATE_FOUR_HOLES" data-i18n="ui.option.rectangular.plate.with.four.holes">Rectangular plate with four holes</option>
+<option value="COAXIAL_THROUGH_BORE_SLEEVE" data-i18n="ui.option.sleeve.with.a.through.hole">Sleeve with a through-hole</option>
+<option value="ANGLE_BRACKET_L" data-i18n="ui.option.l.shaped.bracket">L-shaped bracket</option>
+<option value="GENERAL_ARBITRARY" data-i18n="ui.option.another.shape">Another shape</option>
+<option value="ORGANIC_SPLINE_PROFILE" data-i18n="ui.option.organic.profile">Organic profile</option>
+<option value="STEPPED_ROTARY_SHAFT" data-i18n="ui.option.stepped.shaft">Stepped shaft</option>
+<option value="CIRCULAR_FLANGE_BOLT_CIRCLE" data-i18n="ui.option.circular.flange.with.a.bolt.circle">Circular flange with a bolt circle</option>
+<option value="SWEPT_PIPE_ELBOW" data-i18n="ui.option.pipe.elbow">Pipe elbow</option>
 </select></label>
-<button id="analyze" disabled>Zkontrolovat sken podle tohoto tvaru</button>
-<button id="load-proposal" disabled>Načíst poslední návrh</button>
-<details><summary>Podrobnosti o návrhu</summary><pre id="proposal">Po kontrole uvidíte navržené rozměry, původ a míru jistoty.</pre></details>
+<button id="analyze" disabled data-i18n="ui.analyze.analyze.the.scan.for.this.shape">Analyze the scan for this shape</button>
+<button id="load-proposal" disabled data-i18n="ui.load-proposal.load.the.latest.proposal">Load the latest proposal</button>
+<details><summary data-i18n="ui.summary.proposal.details">Proposal details</summary><pre id="proposal" data-i18n="ui.proposal.after.analysis.review.proposed.dimensions.their.source">After analysis, review proposed dimensions, their source and confidence.</pre></details>
 </section>
-<section class="panel full"><h2>5 · Potvrzení parametrů a CAD</h2>
-<p class="warning">Upravujte pouze podle známé reference. Rozměry z návrhu nejsou automaticky potvrzeny.</p>
+<section class="panel full"><h2 data-i18n="ui.h2.confirm.parameters.and.build.cad">Confirm parameters and build CAD</h2>
+<p class="warning" data-i18n="ui.p.edit.only.using.a.known.reference.proposed">Edit only using a known reference. Proposed dimensions are not automatically confirmed.</p>
 <div id="params" class="params-grid"></div>
-<label><input id="cad-confirm" type="checkbox"><span id="cad-confirm-label">Potvrzuji, že jsem zkontroloval navržený tvar a rozměry.</span></label>
-<button id="build" disabled>Vytvořit a ověřit STEP/STL</button>
-<button id="smart-gpu-build" class="smart-gpu-build" disabled>Spustit automatickou rekonstrukci</button>
-<details><summary>Podrobnosti kontroly</summary><pre id="validation">Výsledek kontroly se zobrazí po vytvoření modelu.</pre></details>
-<div class="downloads" id="downloads"></div><button id="load-exports" disabled>Načíst uložené exporty</button>
+<label><input id="cad-confirm" type="checkbox"><span id="cad-confirm-label" data-i18n="ui.cad-confirm-label.i.confirm.that.i.checked.the.proposed">I confirm that I checked the proposed shape and dimensions.</span></label>
+<button id="build" disabled data-i18n="ui.build.create.and.verify.step.stl">Create and verify STEP/STL</button>
+<button id="smart-gpu-build" class="smart-gpu-build" disabled data-i18n="ui.smart-gpu-build.start.automatic.reconstruction">Start automatic reconstruction</button>
+<details><summary data-i18n="ui.summary.validation.details">Validation details</summary><pre id="validation" data-i18n="ui.validation.validation.results.will.appear.after.the.model">Validation results will appear after the model is created.</pre></details>
+<div class="downloads" id="downloads"></div><button id="load-exports" disabled data-i18n="ui.load-exports.load.saved.exports">Load saved exports</button>
 <div class="candidate-history-section">
-<h3>6 · Historie a úpravy modelů</h3>
-<p class="muted">Úprava vytvoří novou verzi modelu. Původní STEP i rozměry zůstanou zachované. Části, které sken neumožňuje ověřit, budou označené.</p>
-<label>Uložené CAD kandidáty
-<select id="candidate-list" class="studio-select-spaced"><option value="">Vyberte model…</option></select>
+<h3 data-i18n="ui.h3.model.history.and.editing">Model history and editing</h3>
+<p class="muted" data-i18n="ui.p.editing.creates.a.new.model.version.the">Editing creates a new model version. The original STEP file and dimensions are preserved. Areas that the scan cannot verify remain marked.</p>
+<label><span data-i18n="ui.label.saved.cad.candidates">Saved CAD candidates</span>
+<select id="candidate-list" class="studio-select-spaced"><option value="" data-i18n="ui.option.choose.a.model">Choose a model…</option></select>
 </label>
-<button id="refresh-candidates" disabled>Načíst historii CAD</button>
-<button id="load-candidate" disabled>Vybrat model k úpravě</button>
-<button id="continue-candidate" disabled>Pokračovat v úpravě vybraného modelu</button>
-<pre id="lineage">Historie parametrického modelu není načtena.</pre>
-<button id="cad-feature-select" type="button" disabled>Vybrat parametrickou plochu v 3D</button>
-<p id="cad-feature-select-status" class="muted" role="status">Načtěte BREP náhled pro výběr plochy.</p>
-<ul id="cad-feature-tree" aria-label="Upravitelná CAD feature" hidden></ul>
-<button id="candidate-confirm" type="button" hidden>Schválit tento ověřený BREP kandidát</button>
+<button id="refresh-candidates" disabled data-i18n="ui.refresh-candidates.load.cad.history">Load CAD history</button>
+<button id="load-candidate" disabled data-i18n="ui.load-candidate.choose.a.model.to.edit">Choose a model to edit</button>
+<button id="continue-candidate" disabled data-i18n="ui.continue-candidate.continue.editing.the.selected.model">Continue editing the selected model</button>
+<pre id="lineage" data-i18n="ui.lineage.parametric.model.history.has.not.been.loaded">Parametric model history has not been loaded.</pre>
+<button id="cad-feature-select" type="button" disabled data-i18n="ui.cad-feature-select.select.a.parametric.face.in.3d">Select a parametric face in 3D</button>
+<p id="cad-feature-select-status" class="muted" role="status" data-i18n="app.renderCandidate.load.the.cad.surface.preview.to.select.a">Load the CAD surface preview to select a face.</p>
+<ul id="cad-feature-tree" aria-label="Editable CAD feature" hidden data-i18n-aria-label="ui.cad-feature-tree.editable.cad.feature"></ul>
+<button id="candidate-confirm" type="button" hidden data-i18n="ui.candidate-confirm.approve.this.verified.cad.candidate">Approve this verified CAD candidate</button>
 <p id="candidate-cannot-confirm-reason" class="muted" role="status" hidden></p>
 <details id="editor-open-surface-help" class="wizard-help-details" hidden>
-  <summary>Co znamená otevřený povrch?</summary>
-  <p class="muted">Otevřený povrch znamená, že sken nezachycuje celý objekt ze všech stran nebo má mezery. Vzniklý model představuje povrchovou síť, nikoli plné uzavřené těleso. Zakrytá a chybějící místa zůstávají neznámá a model nelze schválit jako BREP solid pro výrobu.</p>
+  <summary data-i18n="ui.summary.what.is.an.open.surface">What is an open surface?</summary>
+  <p class="muted" data-i18n="error.copy.openSurfaceExplanation.an.open.surface.means.the.scan.does.not">An open surface means the scan does not capture every side of the object or has gaps. The model is a surface mesh, not a closed solid. Missing and occluded areas remain unknown, and the model cannot be approved as a BREP solid for production.</p>
 </details>
 <div id="rebuild-params" class="params-grid"></div>
-<label><input type="checkbox" id="unlock-edited">Výslovně odemykám právě změněné parametry. Po přestavení se nové hodnoty znovu uzamknou.</label>
-<label><input type="checkbox" id="rebuild-confirm">Potvrzuji nový tvar a rozměry modelu.</label>
-<button id="rebuild" disabled>Potvrdit a znovu sestavit STEP</button>
+<label><input type="checkbox" id="unlock-edited"><span data-i18n="ui.label.i.explicitly.unlock.the.edited.parameters.new">I explicitly unlock the edited parameters. New values will be locked again after rebuilding.</span></label>
+<label><input type="checkbox" id="rebuild-confirm"><span data-i18n="ui.label.i.confirm.the.model.s.new.shape">I confirm the model&#x27;s new shape and dimensions.</span></label>
+<button id="rebuild" disabled data-i18n="ui.rebuild.confirm.and.rebuild.step">Confirm and rebuild STEP</button>
 </div>
 </section>
-<section class="panel full" id="design-around-panel"><h2>7 · Ochranný rám kolem skenu</h2>
-<p class="warning">Orientační šablona pro obdélníkový díl. Nastavte vůli podle ověřených rozměrů. Pokud sken nepokrývá celý povrch, vůli nelze potvrdit. Před výrobou a montáží ověřte tvar i rozměry.</p>
+<section class="panel full" id="design-around-panel"><h2 data-i18n="ui.h2.protective.frame.around.the.scan">Protective frame around the scan</h2>
+<p class="warning" data-i18n="ui.p.an.approximate.template.for.a.rectangular.part">An approximate template for a rectangular part. Set clearance from verified dimensions. If the scan does not cover the entire surface, clearance cannot be confirmed. Check shape and dimensions before production or assembly.</p>
 <div class="design-around-grid">
-<label>Požadovaná vůle [mm]<input id="da-clearance" type="number" min="0.05" max="20" step="any" value="0.3"></label>
-<label>Tloušťka stěny [mm]<input id="da-wall" type="number" min="2" max="30" step="any" value="4"></label>
-<label>Výška rámu [mm]<input id="da-height" type="number" min="0.1" max="500" step="any" value="8"></label>
-<label>Ø montážních otvorů [mm]<input id="da-hole" type="number" min="0.5" max="25" step="any" value="2"></label>
-<label>Lineární montážní dráha z +Z [mm]<input id="da-travel" type="number" min="1" max="1000" step="any" value="25"></label>
+<label><span data-i18n="ui.label.required.clearance.mm">Required clearance [mm]</span><input id="da-clearance" type="number" min="0.05" max="20" step="any" value="0.3"></label>
+<label><span data-i18n="ui.label.wall.thickness.mm">Wall thickness [mm]</span><input id="da-wall" type="number" min="2" max="30" step="any" value="4"></label>
+<label><span data-i18n="ui.label.frame.height.mm">Frame height [mm]</span><input id="da-height" type="number" min="0.1" max="500" step="any" value="8"></label>
+<label><span data-i18n="ui.label.mounting.hole.diameter.mm">Mounting-hole diameter [mm]</span><input id="da-hole" type="number" min="0.5" max="25" step="any" value="2"></label>
+<label><span data-i18n="ui.label.linear.assembly.path.from.z.mm">Linear assembly path from +Z [mm]</span><input id="da-travel" type="number" min="1" max="1000" step="any" value="25"></label>
 </div>
-<label>Zakázané oblasti v milimetrech (pokročilé)
+<label><span data-i18n="ui.label.excluded.regions.in.mm.advanced">Excluded regions in mm (advanced)</span>
 <textarea id="da-forbidden" class="studio-textarea" rows="3">[]</textarea></label>
-<p class="muted">Formát: <code>[{"name":"kabel","min_xyz_mm":[42,-1,14],"max_xyz_mm":[43,1,16]}]</code>. Hodnoty jsou v potvrzeném rámci dílu a v mm.</p>
-<label><input id="da-frame-confirm" type="checkbox">Potvrzuji správné měřítko a natočení skenu vůči dílu.</label>
-<button id="da-propose" disabled>Navrhnout ochranný rám a zkontrolovat montážní dráhu</button>
-<button id="da-load-proposal" disabled>Načíst poslední návrh rámu</button>
-<div id="da-report" class="wizard-card da-report" role="status">Návrh ještě nebyl vytvořen. Montážní body se nikdy nepotvrzují automaticky.</div>
-<label>Potvrzené montážní body — 4 řádky X,Y v mm
+<p class="muted"><span data-i18n="ui.p.format">Format:</span> <code data-i18n="ui.code.name.cable.min.xyz.mm.42.1">[{&quot;name&quot;:&quot;cable&quot;,&quot;min_xyz_mm&quot;:[42,-1,14],&quot;max_xyz_mm&quot;:[43,1,16]}]</code><span data-i18n="ui.p.values.use.the.confirmed.part.coordinate.frame">. Values use the confirmed part coordinate frame in mm.</span></p>
+<label><input id="da-frame-confirm" type="checkbox"><span data-i18n="ui.label.i.confirm.the.scan.s.correct.scale">I confirm the scan&#x27;s correct scale and orientation relative to the part.</span></label>
+<button id="da-propose" disabled data-i18n="ui.da-propose.propose.a.protective.frame.and.check.the">Propose a protective frame and check the assembly path</button>
+<button id="da-load-proposal" disabled data-i18n="ui.da-load-proposal.load.the.latest.frame.proposal">Load the latest frame proposal</button>
+<div id="da-report" class="wizard-card da-report" role="status" data-i18n="ui.da-report.no.proposal.created.yet.mounting.points.are">No proposal created yet. Mounting points are never confirmed automatically.</div>
+<label><span data-i18n="ui.label.confirmed.mounting.points.4.rows.of.x">Confirmed mounting points — 4 rows of X,Y in mm</span>
 <textarea id="da-mounts" class="studio-textarea" rows="4" placeholder="-42.3,-22.3&#10;-42.3,22.3&#10;42.3,-22.3&#10;42.3,22.3"></textarea></label>
-<label><input id="da-unknown-ack" type="checkbox">Beru na vědomí, že sken nemusí zachycovat celý povrch a vůli je nutné ověřit samostatně.</label>
-<label><input id="da-build-confirm" type="checkbox">Výslovně potvrzuji polohy montážních otvorů, vůli, zakázané oblasti a montážní dráhu.</label>
-<button id="da-build" disabled>Vytvořit neměnný CAD rám a STEP</button>
-<button id="da-load-exports" disabled>Načíst uložené rámové exporty</button>
+<label><input id="da-unknown-ack" type="checkbox"><span data-i18n="ui.label.i.understand.that.the.scan.may.not">I understand that the scan may not capture the entire surface and that clearance must be checked separately.</span></label>
+<label><input id="da-build-confirm" type="checkbox"><span data-i18n="ui.label.i.explicitly.confirm.mounting.hole.positions.clearance">I explicitly confirm mounting-hole positions, clearance, excluded regions and assembly path.</span></label>
+<button id="da-build" disabled data-i18n="ui.da-build.create.a.fixed.cad.frame.and.step">Create a fixed CAD frame and STEP</button>
+<button id="da-load-exports" disabled data-i18n="ui.da-load-exports.load.saved.frame.exports">Load saved frame exports</button>
 <div id="da-downloads" class="downloads"></div>
-<div id="da-validation" class="wizard-card" role="status">Bez výslovného potvrzení se CAD rám nesestaví.</div>
+<div id="da-validation" class="wizard-card" role="status" data-i18n="ui.da-validation.the.cad.frame.requires.explicit.confirmation.before">The CAD frame requires explicit confirmation before building.</div>
 </section>
-<section class="panel full" id="constraint-panel"><h2>Geometrické podmínky</h2>
-<p class="muted">Přidejte pravidla pro rozměry. Při rozporu aplikace upozorní, místo aby hodnoty zprůměrovala.</p>
+<section class="panel full" id="constraint-panel"><h2 data-i18n="ui.h2.geometric.constraints">Geometric constraints</h2>
+<p class="muted" data-i18n="ui.p.add.dimension.rules.the.application.reports.conflicts">Add dimension rules. The application reports conflicts instead of averaging incompatible values.</p>
 <div class="constraint-grid">
-  <label>Typ vazby
+  <label><span data-i18n="ui.label.constraint.type">Constraint type</span>
     <select id="const-type" class="studio-select-compact">
-      <option value="HARD">Pevná hodnota</option>
-      <option value="SOFT">Přibližná hodnota</option>
-      <option value="RELATIONAL">Stejná jako jiný rozměr</option>
-      <option value="TOPOLOGICAL">Uvnitř zadaných mezí</option>
+      <option value="HARD" data-i18n="ui.option.fixed.value">Fixed value</option>
+      <option value="SOFT" data-i18n="ui.option.approximate.value">Approximate value</option>
+      <option value="RELATIONAL" data-i18n="ui.option.equal.to.another.dimension">Equal to another dimension</option>
+      <option value="TOPOLOGICAL" data-i18n="ui.option.within.specified.bounds">Within specified bounds</option>
     </select>
   </label>
-  <label>Rozměr, kterého se podmínka týká<input id="const-target" value="length" placeholder="např. délka"></label>
-  <label>Operátor
+  <label><span data-i18n="ui.label.dimension.affected.by.this.constraint">Dimension affected by this constraint</span><input id="const-target" value="length" placeholder="e.g. length" data-i18n-placeholder="ui.const-target.e.g.length"></label>
+  <label><span data-i18n="ui.label.operator">Operator</span>
     <select id="const-op" class="studio-select-compact">
-      <option value="==">Má hodnotu</option>
-      <option value="≈">Přibližně odpovídá</option>
-      <option value="EQUALS">Odpovídá jinému rozměru</option>
-      <option value="INSIDE_BOUNDS">Je v zadaných mezích</option>
+      <option value="==" data-i18n="ui.option.has.value">Has value</option>
+      <option value="≈" data-i18n="ui.option.approximately.equals">Approximately equals</option>
+      <option value="EQUALS" data-i18n="ui.option.equals.another.dimension">Equals another dimension</option>
+      <option value="INSIDE_BOUNDS" data-i18n="ui.option.is.within.bounds">Is within bounds</option>
     </select>
   </label>
-  <label>Hodnota nebo reference<input id="const-val" value="100.0" placeholder="např. 100.0 nebo width"></label>
+  <label><span data-i18n="ui.label.value.or.reference">Value or reference</span><input id="const-val" value="100.0" placeholder="e.g. 100.0 or width" data-i18n-placeholder="ui.const-val.e.g.100.0.or.width"></label>
 </div>
-<label>Popis vazby<input id="const-desc" value="Uživatelem zadaná vazba" placeholder="Důvod vazby..."></label>
-<button id="const-add" disabled>Přidat vazbu do projektu</button>
-<button id="const-list" disabled>Načíst vazby projektu</button>
-<button id="const-solve" disabled>Vyhodnotit podmínky</button>
-<pre id="const-report">Žádné vazby dosud nebyly vyhodnoceny.</pre>
+<label><span data-i18n="ui.label.constraint.description">Constraint description</span><input id="const-desc" placeholder="Reason for the constraint…" data-i18n-placeholder="ui.const-desc.reason.for.the.constraint"></label>
+<button id="const-add" disabled data-i18n="ui.const-add.add.constraint.to.the.project">Add constraint to the project</button>
+<button id="const-list" disabled data-i18n="ui.const-list.load.project.constraints">Load project constraints</button>
+<button id="const-solve" disabled data-i18n="ui.const-solve.evaluate.constraints">Evaluate constraints</button>
+<pre id="const-report" data-i18n="ui.const-report.no.constraints.evaluated.yet">No constraints evaluated yet.</pre>
 </section>
-<details class="panel full" id="scan-cleaning-panel"><summary>Volitelné čištění skenu</summary>
-<h2>Odstranění stojanu nebo oprava souměrnosti</h2>
-<p class="muted">Původní sken zůstane beze změny. Nejdřív uvidíte návrh a nejistá místa. Nový CAD kandidát vznikne až po vašem potvrzení.</p>
+<details class="panel full" id="scan-cleaning-panel"><summary data-i18n="ui.summary.optional.scan.cleaning">Optional scan cleaning</summary>
+<h2 data-i18n="ui.h2.remove.a.stand.or.repair.symmetry">Remove a stand or repair symmetry</h2>
+<p class="muted" data-i18n="ui.p.the.original.scan.remains.unchanged.first.review">The original scan remains unchanged. First, review a proposal and its uncertain areas. A new CAD candidate is created only after your confirmation.</p>
 <details>
-  <summary>Pokračovat v rozpracovaném návrhu</summary>
-  <p class="muted">Při otevření návrh znovu přepočítáme podle aktuálního skenu a měřítka.</p>
-  <button id="clean-history-refresh" type="button">Načíst rozpracované návrhy</button>
-  <label>Rozpracovaný návrh<select id="clean-history"><option value="">Vyberte návrh…</option></select></label>
-  <button id="clean-history-load" type="button">Otevřít návrh</button>
+  <summary data-i18n="ui.summary.continue.an.unfinished.proposal">Continue an unfinished proposal</summary>
+  <p class="muted" data-i18n="ui.p.opening.a.proposal.recalculates.it.against.the">Opening a proposal recalculates it against the current scan and scale.</p>
+  <button id="clean-history-refresh" type="button" data-i18n="ui.clean-history-refresh.load.unfinished.proposals">Load unfinished proposals</button>
+  <label><span data-i18n="ui.label.unfinished.proposal">Unfinished proposal</span><select id="clean-history"><option value="" data-i18n="app.clearCleaningHistory.choose.a.proposal">Choose a proposal…</option></select></label>
+  <button id="clean-history-load" type="button" data-i18n="ui.clean-history-load.open.proposal">Open proposal</button>
 </details>
-<label>Co chcete udělat?
+<label><span data-i18n="ui.label.what.would.you.like.to.do">What would you like to do?</span>
   <select id="cleaning-kind" class="studio-select-compact">
-    <option value="fixture">Odstranit skenovaný stojan nebo přípravek</option>
-    <option value="manual">Označit stojan bez jeho samostatného skenu</option>
-    <option value="region">Označit oblasti k odebrání nebo zachování</option>
-    <option value="outlier">Zobrazit statistické odlehlé body</option>
-    <option value="symmetry">Opravit díl podle souměrnosti</option>
+    <option value="fixture" data-i18n="ui.option.remove.a.scanned.stand.or.fixture">Remove a scanned stand or fixture</option>
+    <option value="manual" data-i18n="ui.option.mark.a.stand.without.a.separate.scan">Mark a stand without a separate scan</option>
+    <option value="region" data-i18n="ui.option.mark.regions.to.remove.or.keep">Mark regions to remove or keep</option>
+    <option value="outlier" data-i18n="ui.option.show.statistical.outliers">Show statistical outliers</option>
+    <option value="symmetry" data-i18n="ui.option.repair.the.part.using.symmetry">Repair the part using symmetry</option>
   </select>
 </label>
 <div id="cleaning-outlier-fields" hidden>
-  <p class="muted">Vzorek před a po návrhu. Oranžové body jsou pouze označené; původní sken se nemění.</p>
-  <p class="muted">Tenký detail chraňte štětcem „Zachovat“ v náhledu. Zachované body se při návrhu neoznačí k odebrání.</p>
-  <label>Počet sousedních bodů<input id="clean-outlier-neighbors" type="number" min="2" max="256" value="20"></label>
-  <label>Prahová odchylka<input id="clean-outlier-ratio" type="number" min="0" max="10" step="0.1" value="2"></label>
+  <p class="muted" data-i18n="ui.p.sample.before.and.after.the.proposal.orange">Sample before and after the proposal. Orange points are only marked; the original scan is unchanged.</p>
+  <p class="muted" data-i18n="ui.p.protect.thin.features.with.the.keep.brush">Protect thin features with the Keep brush in the preview. Kept points will not be marked for removal.</p>
+  <label><span data-i18n="ui.label.number.of.neighboring.points">Number of neighboring points</span><input id="clean-outlier-neighbors" type="number" min="2" max="256" value="20"></label>
+  <label><span data-i18n="ui.label.deviation.threshold">Deviation threshold</span><input id="clean-outlier-ratio" type="number" min="0" max="10" step="0.1" value="2"></label>
 </div>
 <div id="cleaning-fixture-fields">
-  <p class="muted">Vyberte sken dílu se stojanem a samostatný sken stojanu ve stejné projektové soustavě.</p>
-  <label>Díl se stojanem<select id="clean-part" class="studio-select"></select></label>
-  <label>Samostatný sken stojanu<select id="clean-fixture" class="studio-select"></select></label>
-  <label>Nebo přidat sken stojanu<input id="clean-fixture-file" type="file" accept=".ply,.obj,.stl"></label>
-  <button id="clean-fixture-upload" type="button" disabled>Importovat sken stojanu do projektu</button>
+  <p class="muted" data-i18n="ui.p.choose.the.part.with.stand.scan.and">Choose the part-with-stand scan and a separate stand scan in the same project coordinate system.</p>
+  <label><span data-i18n="ui.label.part.with.stand">Part with stand</span><select id="clean-part" class="studio-select"></select></label>
+  <label><span data-i18n="ui.label.separate.stand.scan">Separate stand scan</span><select id="clean-fixture" class="studio-select"></select></label>
+  <label><span data-i18n="ui.label.or.add.a.stand.scan">Or add a stand scan</span><input id="clean-fixture-file" type="file" accept=".ply,.obj,.stl"></label>
+  <button id="clean-fixture-upload" type="button" disabled data-i18n="ui.clean-fixture-upload.import.a.stand.scan.into.the.project">Import a stand scan into the project</button>
 </div>
 <div id="cleaning-manual-fields" hidden>
-  <p class="muted">Označte hranici oblasti k odebrání. Může obsahovat i část dílu; zakrytý povrch se nedoplní. Návrh před potvrzením pečlivě zkontrolujte.</p>
-  <button id="clean-cut-suggest" type="button">Odhadnout hranici zesíleného konce</button>
-  <p class="muted">Jde pouze o geometrický odhad. Aplikace nepozná, zda zesílený konec patří stojanu, nebo dílu. Vždy zkontrolujte náhled.</p>
-  <p class="muted">Hranici lze po zobrazení návrhu posunout tažením jejího středu v náhledu. Potom návrh přepočítejte.</p>
-  <button id="clean-cut-pick" type="button">Vybrat bod hranice ve skenu</button>
+  <p class="muted" data-i18n="ui.p.mark.the.boundary.of.the.region.to">Mark the boundary of the region to remove. It may include part of the object; occluded surfaces will not be filled. Review the proposal carefully before confirming.</p>
+  <button id="clean-cut-suggest" type="button" data-i18n="ui.clean-cut-suggest.estimate.the.thick.end.boundary">Estimate the thick-end boundary</button>
+  <p class="muted" data-i18n="ui.p.this.is.only.a.geometric.estimate.the">This is only a geometric estimate. The application cannot tell whether the thick end belongs to the stand or the part. Always review the preview.</p>
+  <p class="muted" data-i18n="ui.p.after.previewing.the.proposal.drag.the.boundary">After previewing the proposal, drag the boundary center to move it. Then recalculate the proposal.</p>
+  <button id="clean-cut-pick" type="button" data-i18n="ui.clean-cut-pick.select.a.boundary.point.in.the.scan">Select a boundary point in the scan</button>
   <div class="clean-cut-grid">
-    <label>Bod X [mm]<input type="number" id="clean-cut-px" step="any"></label>
-    <label>Bod Y [mm]<input type="number" id="clean-cut-py" step="any"></label>
-    <label>Bod Z [mm]<input type="number" id="clean-cut-pz" step="any"></label>
-    <label>Směr X<input type="number" id="clean-cut-nx" value="0" step="any"></label>
-    <label>Směr Y<input type="number" id="clean-cut-ny" value="0" step="any"></label>
-    <label>Směr Z<input type="number" id="clean-cut-nz" value="1" step="any"></label>
-    <label>Odstup od hranice [mm]<input type="number" id="clean-cut-margin" min="0" value="0" step="any"></label>
-    <label>Strana k označení<select id="clean-cut-side"><option value="-1">Proti směru</option><option value="1">Ve směru</option></select></label>
+    <label><span data-i18n="ui.label.point.x.mm">Point X [mm]</span><input type="number" id="clean-cut-px" step="any"></label>
+    <label><span data-i18n="ui.label.point.y.mm">Point Y [mm]</span><input type="number" id="clean-cut-py" step="any"></label>
+    <label><span data-i18n="ui.label.point.z.mm">Point Z [mm]</span><input type="number" id="clean-cut-pz" step="any"></label>
+    <label><span data-i18n="ui.label.direction.x">Direction X</span><input type="number" id="clean-cut-nx" value="0" step="any"></label>
+    <label><span data-i18n="ui.label.direction.y">Direction Y</span><input type="number" id="clean-cut-ny" value="0" step="any"></label>
+    <label><span data-i18n="ui.label.direction.z">Direction Z</span><input type="number" id="clean-cut-nz" value="1" step="any"></label>
+    <label><span data-i18n="ui.label.boundary.offset.mm">Boundary offset [mm]</span><input type="number" id="clean-cut-margin" min="0" value="0" step="any"></label>
+    <label><span data-i18n="ui.label.side.to.mark">Side to mark</span><select id="clean-cut-side"><option value="-1" data-i18n="ui.option.against.the.direction">Against the direction</option><option value="1" data-i18n="ui.option.along.the.direction">Along the direction</option></select></label>
   </div>
 </div>
 <div id="cleaning-region-fields" hidden>
-  <p id="clean-region-mode-help" class="muted">Klikáním do náhledu označte plochy k odebrání. Chraňte části dílu, které musí zůstat. Hranice i zakryté plochy zůstanou nejisté, dokud návrh nezkontrolujete.</p>
-  <p class="muted">Štětec, obdélník i křivka fungují jen na původním surovém skenu typu SCAN. Odvozený CAD model nelze použít jako zdroj označených oblastí.</p>
-  <label>Poloměr štětce (<span data-clean-unit>jednotky skenu</span>)<input id="clean-region-radius" type="number" min="0" step="any" value="5"></label>
-  <label>Označení<select id="clean-region-role"><option value="remove">Odebrat</option><option value="keep">Zachovat</option></select></label>
-  <button id="clean-region-pick" type="button">Označovat plochy v náhledu</button>
-  <button id="clean-region-rectangle" type="button">Vybrat obdélníkem</button>
-  <button id="clean-region-lasso" type="button">Vybrat křivkou</button>
-  <button id="clean-region-stop" type="button">Ukončit označování</button>
-  <button id="clean-region-undo" type="button" disabled>Zpět o jeden krok</button>
-  <button id="clean-region-clear" type="button">Vymazat všechna označení</button>
-  <p id="clean-region-status" class="muted" aria-live="polite">Zatím nic neoznačeno.</p>
-  <ul id="clean-region-strokes" aria-label="Označené oblasti"></ul>
+  <p id="clean-region-mode-help" class="muted" data-i18n="app.cleaningModeChanged.click.the.preview.to.mark.faces.for.removal">Click the preview to mark faces for removal. Protect parts that must remain. Boundaries and occluded surfaces stay uncertain until you review the proposal.</p>
+  <p class="muted" data-i18n="ui.p.brush.rectangle.and.outline.selection.work.only">Brush, rectangle and outline selection work only on an original source scan. A derived CAD model cannot be used as the source for marked regions.</p>
+  <label><span data-i18n="ui.label.brush.radius">Brush radius (</span><span data-clean-unit data-i18n="ui.span.scan.units">scan units</span>)<input id="clean-region-radius" type="number" min="0" step="any" value="5"></label>
+  <label><span data-i18n="ui.label.marking">Marking</span><select id="clean-region-role"><option value="remove" data-i18n="ui.option.remove">Remove</option><option value="keep" data-i18n="ui.option.keep">Keep</option></select></label>
+  <button id="clean-region-pick" type="button" data-i18n="ui.clean-region-pick.mark.faces.in.the.preview">Mark faces in the preview</button>
+  <button id="clean-region-rectangle" type="button" data-i18n="ui.clean-region-rectangle.select.with.a.rectangle">Select with a rectangle</button>
+  <button id="clean-region-lasso" type="button" data-i18n="ui.clean-region-lasso.select.with.an.outline">Select with an outline</button>
+  <button id="clean-region-stop" type="button" data-i18n="ui.clean-region-stop.finish.marking">Finish marking</button>
+  <button id="clean-region-undo" type="button" disabled data-i18n="ui.clean-region-undo.undo.one.step">Undo one step</button>
+  <button id="clean-region-clear" type="button" data-i18n="ui.clean-region-clear.clear.all.markings">Clear all markings</button>
+  <p id="clean-region-status" class="muted" aria-live="polite" data-i18n="app.renderCleaningRegionStrokes.nothing.marked.yet">Nothing marked yet.</p>
+  <ul id="clean-region-strokes" aria-label="Marked regions" data-i18n-aria-label="ui.clean-region-strokes.marked.regions"></ul>
 </div>
 <div id="cleaning-symmetry-fields" hidden>
-  <label>Oprava souměrnosti
+  <label><span data-i18n="ui.label.symmetry.repair">Symmetry repair</span>
     <select id="clean-symmetry-mode" class="studio-select">
-      <option value="MIRROR_PLANE">Zrcadlení přes rovinu</option>
-      <option value="MIRROR_CROSS">Kříž: dvě kolmé roviny</option>
-      <option value="ROTATIONAL_AXIS">Doplnění kolem rotační osy</option>
+      <option value="MIRROR_PLANE" data-i18n="ui.option.reflect.across.a.plane">Reflect across a plane</option>
+      <option value="MIRROR_CROSS" data-i18n="ui.option.cross.two.perpendicular.planes">Cross: two perpendicular planes</option>
+      <option value="ROTATIONAL_AXIS" data-i18n="ui.option.fill.around.a.rotation.axis">Fill around a rotation axis</option>
     </select>
   </label>
-  <label id="clean-axis-gizmo-label">Rotační osa se zobrazí jako
+  <label id="clean-axis-gizmo-label"><span data-i18n="ui.clean-axis-gizmo-label.show.the.rotation.axis.as">Show the rotation axis as</span>
     <select id="clean-axis-gizmo" class="studio-select">
-      <option value="cross">Kříž se čtyřmi směry</option><option value="line">Přímka</option>
+      <option value="cross" data-i18n="ui.option.four.direction.cross">Four-direction cross</option><option value="line" data-i18n="ui.option.line">Line</option>
     </select>
   </label>
-  <p id="clean-coordinate-space" class="muted" role="status" aria-live="polite">Jednotky souřadnic určí stav kalibrace skenu.</p>
+  <p id="clean-coordinate-space" class="muted" role="status" aria-live="polite" data-i18n="ui.clean-coordinate-space.coordinate.units.follow.the.scan.s.calibration">Coordinate units follow the scan&#x27;s calibration state.</p>
   <div id="clean-axis-controls" class="wizard-card">
-    <strong id="clean-axis-heading">Upravit polohu a natočení osy</strong>
-    <p class="muted">Návrh uvidíte přímo na skenu. Přetáhněte jeho střed, nebo upravte posun a natočení. Změny nejdřív znovu přepočítáme.</p>
+    <strong id="clean-axis-heading" data-i18n="app.cleaningSymmetryChanged.adjust.axis.position.and.rotation">Adjust axis position and rotation</strong>
+    <p class="muted" data-i18n="ui.p.the.proposal.appears.directly.on.the.scan">The proposal appears directly on the scan. Drag its center or adjust translation and rotation. Recalculate changes before confirming.</p>
     <p id="clean-axis-center" class="muted"></p>
-    <svg id="clean-axis-cross-view" class="clean-axis-cross-view" role="img" aria-label="Kříž rozděluje sken na čtyři porovnávané části" viewBox="0 0 120 120" width="120" height="120">
+    <svg id="clean-axis-cross-view" class="clean-axis-cross-view" role="img" aria-label="The cross divides the scan into four parts for comparison" viewBox="0 0 120 120" width="120" height="120" data-i18n-aria-label="ui.clean-axis-cross-view.the.cross.divides.the.scan.into.four">
       <circle cx="60" cy="60" r="47" fill="none" stroke="currentColor" stroke-opacity=".3"></circle>
       <path d="M60 8v104M8 60h104" stroke="currentColor" stroke-width="3"></path>
       <circle cx="60" cy="60" r="5" fill="currentColor"></circle>
       <text x="76" y="43" fill="currentColor">1</text><text x="39" y="43" fill="currentColor">2</text>
       <text x="39" y="84" fill="currentColor">3</text><text x="76" y="84" fill="currentColor">4</text>
     </svg>
-    <svg id="clean-axis-line-view" class="clean-axis-line-view" role="img" aria-label="Přímka znázorňuje potvrzovanou osu souměrnosti" viewBox="0 0 120 64" width="180" height="96">
+    <svg id="clean-axis-line-view" class="clean-axis-line-view" role="img" aria-label="The line shows the symmetry axis being confirmed" viewBox="0 0 120 64" width="180" height="96" data-i18n-aria-label="ui.clean-axis-line-view.the.line.shows.the.symmetry.axis.being">
       <line x1="12" y1="52" x2="108" y2="12" stroke="currentColor" stroke-width="4"></line>
       <circle cx="60" cy="32" r="5" fill="currentColor"></circle>
     </svg>
-    <div id="clean-sector-review" class="clean-sector-review" aria-label="Porovnání čtyř částí kolem osy"></div>
+    <div id="clean-sector-review" class="clean-sector-review" aria-label="Four-part comparison around the axis" data-i18n-aria-label="ui.clean-sector-review.four.part.comparison.around.the.axis"></div>
     <div class="clean-axis-input-grid">
-      <label>Posun X (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-axis-tx" value="0" step="any"></label>
-      <label>Posun Y (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-axis-ty" value="0" step="any"></label>
-      <label>Posun Z (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-axis-tz" value="0" step="any"></label>
-      <label>Otočení X [°]<input type="number" id="clean-axis-rx" value="0" step="any"></label>
-      <label>Otočení Y [°]<input type="number" id="clean-axis-ry" value="0" step="any"></label>
-      <label>Otočení Z [°]<input type="number" id="clean-axis-rz" value="0" step="any"></label>
+      <label><span data-i18n="ui.label.translation.x">Translation X (</span><span data-clean-unit data-i18n="ui.span.scan.units">scan units</span>)<input type="number" id="clean-axis-tx" value="0" step="any"></label>
+      <label><span data-i18n="ui.label.translation.y">Translation Y (</span><span data-clean-unit data-i18n="ui.span.scan.units">scan units</span>)<input type="number" id="clean-axis-ty" value="0" step="any"></label>
+      <label><span data-i18n="ui.label.translation.z">Translation Z (</span><span data-clean-unit data-i18n="ui.span.scan.units">scan units</span>)<input type="number" id="clean-axis-tz" value="0" step="any"></label>
+      <label><span data-i18n="ui.label.x.rotation">X rotation [°]</span><input type="number" id="clean-axis-rx" value="0" step="any"></label>
+      <label><span data-i18n="ui.label.y.rotation">Y rotation [°]</span><input type="number" id="clean-axis-ry" value="0" step="any"></label>
+      <label><span data-i18n="ui.label.z.rotation">Z rotation [°]</span><input type="number" id="clean-axis-rz" value="0" step="any"></label>
     </div>
   </div>
   <div id="clean-plane-controls" class="wizard-card" hidden>
-    <strong>Umístění roviny zrcadlení</strong>
-    <p class="muted">Návrh roviny před potvrzením zkontrolujte. Souřadnice jsou v jednotkách uvedených ve stavu kalibrace výše.</p>
+    <strong data-i18n="ui.strong.mirror.plane.position">Mirror plane position</strong>
+    <p class="muted" data-i18n="ui.p.review.the.proposed.plane.before.confirming.coordinates">Review the proposed plane before confirming. Coordinates use the units shown in the calibration status above.</p>
     <div class="clean-plane-input-grid">
-      <label>Bod X<input type="number" id="clean-plane-px" step="any"></label>
-      <label>Bod Y<input type="number" id="clean-plane-py" step="any"></label>
-      <label>Bod Z<input type="number" id="clean-plane-pz" step="any"></label>
-      <label>Normála X<input type="number" id="clean-plane-nx" step="any"></label>
-      <label>Normála Y<input type="number" id="clean-plane-ny" step="any"></label>
-      <label>Normála Z<input type="number" id="clean-plane-nz" step="any"></label>
+      <label><span data-i18n="ui.label.point.x">Point X</span><input type="number" id="clean-plane-px" step="any"></label>
+      <label><span data-i18n="ui.label.point.y">Point Y</span><input type="number" id="clean-plane-py" step="any"></label>
+      <label><span data-i18n="ui.label.point.z">Point Z</span><input type="number" id="clean-plane-pz" step="any"></label>
+      <label><span data-i18n="ui.label.normal.x">Normal X</span><input type="number" id="clean-plane-nx" step="any"></label>
+      <label><span data-i18n="ui.label.normal.y">Normal Y</span><input type="number" id="clean-plane-ny" step="any"></label>
+      <label><span data-i18n="ui.label.normal.z">Normal Z</span><input type="number" id="clean-plane-nz" step="any"></label>
     </div>
   </div>
 </div>
-  <details><summary>Chránit oblast dílu před úpravou</summary>
-    <p class="muted">Zadejte střed a poloměr oblasti, která má zůstat beze změny. Po přidání oblastí návrh přepočítejte.</p>
+  <details><summary data-i18n="ui.summary.protect.a.region.from.editing">Protect a region from editing</summary>
+    <p class="muted" data-i18n="ui.p.enter.the.center.and.radius.of.a">Enter the center and radius of a region to keep unchanged. Recalculate the proposal after adding regions.</p>
     <div class="clean-exclusion-grid">
-      <label>Střed X (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-ex-x" step="any"></label>
-      <label>Střed Y (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-ex-y" step="any"></label>
-      <label>Střed Z (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-ex-z" step="any"></label>
-      <label>Poloměr oblasti (<span data-clean-unit>jednotky skenu</span>)<input type="number" id="clean-ex-radius" min="0" step="any"></label>
+      <label><span data-i18n="ui.label.center.x">Center X (</span><span data-clean-unit data-i18n="ui.span.scan.units">scan units</span>)<input type="number" id="clean-ex-x" step="any"></label>
+      <label><span data-i18n="ui.label.center.y">Center Y (</span><span data-clean-unit data-i18n="ui.span.scan.units">scan units</span>)<input type="number" id="clean-ex-y" step="any"></label>
+      <label><span data-i18n="ui.label.center.z">Center Z (</span><span data-clean-unit data-i18n="ui.span.scan.units">scan units</span>)<input type="number" id="clean-ex-z" step="any"></label>
+      <label><span data-i18n="ui.label.region.radius">Region radius (</span><span data-clean-unit data-i18n="ui.span.scan.units">scan units</span>)<input type="number" id="clean-ex-radius" min="0" step="any"></label>
     </div>
-    <button id="clean-pick-exclusion" type="button">Vybrat střed v náhledu</button>
-    <button id="clean-add-exclusion" type="button">Přidat oblast k vyloučení</button>
-    <button id="clean-clear-exclusions" type="button">Odebrat všechna vyloučení</button>
-    <p id="clean-exclusions" class="muted">Žádná oblast není vyloučena.</p>
-    <ul id="clean-exclusions-list" aria-label="Chráněné oblasti"></ul>
+    <button id="clean-pick-exclusion" type="button" data-i18n="ui.clean-pick-exclusion.select.center.in.the.preview">Select center in the preview</button>
+    <button id="clean-add-exclusion" type="button" data-i18n="ui.clean-add-exclusion.add.excluded.region">Add excluded region</button>
+    <button id="clean-clear-exclusions" type="button" data-i18n="ui.clean-clear-exclusions.remove.all.exclusions">Remove all exclusions</button>
+    <p id="clean-exclusions" class="muted" data-i18n="app.renderCleaningExclusions.no.regions.are.excluded">No regions are excluded.</p>
+    <ul id="clean-exclusions-list" aria-label="Protected regions" data-i18n-aria-label="ui.clean-exclusions-list.protected.regions"></ul>
   </details>
 <div id="clean-symmetry-map-controls" class="wizard-card" hidden>
-  <label><input id="clean-symmetry-map-confirm" type="checkbox"> Potvrzuji navrženou rovinu nebo osu pro porovnání symetrie.</label>
-  <p class="muted">Mapa porovnává jen páry v zobrazeném vzorku a známém měřítku. Neodpovídající nebo vyloučená místa jsou neznámá; mapa není CMM měření ani návrh opravy.</p>
+  <label><input id="clean-symmetry-map-confirm" type="checkbox"> <span data-i18n="ui.label.i.confirm.the.proposed.plane.or.axis">I confirm the proposed plane or axis for symmetry comparison.</span></label>
+  <p class="muted" data-i18n="ui.p.the.map.compares.only.pairs.in.the">The map compares only pairs in the displayed sample at a known scale. Unmatched or excluded areas remain unknown. This is not CMM measurement or a repair proposal.</p>
 </div>
-<button id="clean-propose" type="button" disabled>Zobrazit návrh úpravy</button>
-<button id="clean-adjust" type="button" hidden>Znovu zobrazit návrh po úpravě</button>
-<div id="clean-review" class="status" role="status" aria-live="polite">Nejdřív vyberte projekt a skeny.</div>
+<button id="clean-propose" type="button" disabled data-i18n="ui.clean-propose.preview.the.edit.proposal">Preview the edit proposal</button>
+<button id="clean-adjust" type="button" hidden data-i18n="ui.clean-adjust.preview.again.after.editing">Preview again after editing</button>
+<div id="clean-review" class="status" role="status" aria-live="polite" data-i18n="app.clearDraft.choose.a.project.and.scans.first">Choose a project and scans first.</div>
 <div id="clean-comparison" class="wizard-card" hidden>
-  <p class="muted">Orientační vzorek ploch; spojení shodných vrcholů je předpoklad. Chcete-li část dílu zachovat, označte ji jako chráněnou oblast a návrh znovu zobrazte. Úprava se provede pouze po samostatném potvrzení.</p>
-  <button id="clean-show-before" type="button">Před úpravou</button>
-  <button id="clean-show-after" type="button">Možný výsledek</button>
-  <label><input id="clean-confirm-faces" type="checkbox"> <span id="clean-face-label">Chci vytvořit kandidáta podle zobrazeného návrhu ploch a chráněných oblastí.</span></label>
+  <p class="muted" data-i18n="ui.p.an.approximate.face.sample.joining.matching.vertices">An approximate face sample. Joining matching vertices is an assumption. Mark any part to keep as a protected region, then preview again. Edits require separate confirmation.</p>
+  <button id="clean-show-before" type="button" data-i18n="ui.clean-show-before.before.editing">Before editing</button>
+  <button id="clean-show-after" type="button" data-i18n="ui.clean-show-after.possible.result">Possible result</button>
+  <label><input id="clean-confirm-faces" type="checkbox"> <span id="clean-face-label" data-i18n="app.renderCleaningReview.create.a.candidate.from.the.displayed.face.proposal">Create a candidate from the displayed face proposal and protected regions.</span></label>
 </div>
 <div id="clean-mask-controls" class="wizard-card" hidden></div>
-<label id="clean-confirm-wrap" hidden><input id="clean-confirm" type="checkbox">Zkontroloval(a) jsem náhled, nejistá místa i záměr opravy.</label>
-<button id="clean-accept" type="button" disabled>Vytvořit nový CAD kandidát a ověřit STEP</button>
+<label id="clean-confirm-wrap" hidden><input id="clean-confirm" type="checkbox"><span data-i18n="ui.clean-confirm-wrap.i.reviewed.the.preview.uncertain.areas.and">I reviewed the preview, uncertain areas and repair intent.</span></label>
+<button id="clean-accept" type="button" disabled data-i18n="app.renderCleaningReview.create.a.new.cad.candidate.and.verify.step">Create a new CAD candidate and verify STEP</button>
 <div id="clean-download" class="downloads"></div>
 </details>
-<details class="panel full" id="cad-compiler-panel"><summary>Pokročilé: vlastní definice CAD modelu</summary>
-<h2>Vlastní definice modelu</h2>
-<p class="muted">Pro pokročilé uživatele: sestavte model ze základních tvarů a stáhněte jej jako STEP nebo STL.</p>
-<label>Definice modelu (JSON)
+<details class="panel full" id="cad-compiler-panel"><summary data-i18n="ui.summary.advanced.custom.cad.definition">Advanced: custom CAD definition</summary>
+<h2 data-i18n="ui.h2.custom.model.definition">Custom model definition</h2>
+<p class="muted" data-i18n="ui.p.for.experienced.users.build.a.model.from">For experienced users: build a model from basic shapes and download it as STEP or STL.</p>
+<label><span data-i18n="ui.label.model.definition.json">Model definition (JSON)</span>
   <textarea id="compiler-ir-json" class="compiler-ir-json" rows="6">{
   "schema_version": 1,
   "units": "mm",
@@ -853,34 +891,40 @@
   "result_feature_id": "base"
 }</textarea>
 </label>
-<label><input id="compiler-confirm" type="checkbox">Potvrzuji sestavení modelu z této definice.</label>
-<button id="compiler-build" disabled>Sestavit model</button>
+<label><input id="compiler-confirm" type="checkbox"><span data-i18n="ui.label.i.confirm.building.the.model.from.this">I confirm building the model from this definition.</span></label>
+<button id="compiler-build" disabled data-i18n="ui.compiler-build.build.model">Build model</button>
 <div id="compiler-downloads" class="downloads"></div>
-<pre id="compiler-validation">Připraveno.</pre>
+<pre id="compiler-validation" data-i18n="ui.compiler-validation.ready">Ready.</pre>
 </details>
-<section class="panel full" id="conpty-terminal-panel"><h2>Terminál pro pokročilé</h2>
-<p class="muted">Příkazový řádek na tomto počítači pro technickou správu aplikace.</p>
+<section class="panel full" id="conpty-terminal-panel"><h2 data-i18n="ui.h2.advanced.terminal">Advanced terminal</h2>
+<p class="muted" data-i18n="ui.p.command.line.on.this.computer.for.technical">Command line on this computer for technical application management.</p>
 <div class="terminal-toolbar">
-  <button id="terminal-connect-btn">Připojit terminál</button>
-  <button id="terminal-clear-btn">Vymazat obrazovku</button>
-  <span id="terminal-status" class="status terminal-status">Odpojeno</span>
+  <button id="terminal-connect-btn" data-i18n="app.termConnect.connect.terminal">Connect terminal</button>
+  <button id="terminal-clear-btn" data-i18n="ui.terminal-clear-btn.clear.screen">Clear screen</button>
+  <span id="terminal-status" class="status terminal-status" data-i18n="ui.terminal-status.disconnected">Disconnected</span>
 </div>
 <div class="terminal-frame">
-  <pre id="terminal-screen" class="terminal-screen">Terminál není připojen. Klikněte na „Připojit terminál“.</pre>
+  <pre id="terminal-screen" class="terminal-screen">Terminal is not connected. Click “Connect terminal”.</pre>
   <div class="terminal-input-row">
-    <input id="terminal-input" class="terminal-input" type="text" placeholder="Zadejte příkaz">
-    <button id="terminal-send-btn" class="terminal-send-btn">Odeslat</button>
+    <input id="terminal-input" class="terminal-input" type="text" placeholder="Enter a command" data-i18n-placeholder="ui.terminal-input.enter.a.command">
+    <button id="terminal-send-btn" class="terminal-send-btn" data-i18n="ui.terminal-send-btn.send">Send</button>
   </div>
 </div>
 </section>
 </div>
 </details>
-<details class="panel full jobs-diagnostics-drawer" id="jobs-diagnostics-drawer" open>
-  <summary>Úlohy a diagnostika</summary>
-  <pre id="log" role="status" aria-live="polite">Připraveno k nahrání skenu. Ověřuji možnosti serveru.</pre>
+<section id="settings-view" class="panel full settings-view" aria-labelledby="settings-title" hidden>
+  <div class="settings-heading"><p class="eyebrow" data-i18n="shell.settings">Settings</p><h2 id="settings-title" data-i18n="settings.title">Make Studio work for you</h2><p class="muted" data-i18n="settings.help">Set up optional local tools and manage your project backups.</p></div>
+  <div id="settings-content" class="settings-content"></div>
+</section>
+<details class="panel full jobs-diagnostics-drawer" id="jobs-diagnostics-drawer">
+  <summary data-i18n="settings.diagnostics">Activity & technical details</summary>
+  <pre id="log" role="status" aria-live="polite" data-i18n="ui.log.ready.to.upload.a.scan.checking.server">Ready to upload a scan. Checking server capabilities.</pre>
 </details>
 </main>
-<footer>Scan2CAD Studio · Skeny a projekty zůstávají v tomto počítači. Každý model před použitím zkontrolujte.</footer>
+<footer><span>Scan2CAD Studio</span><span data-i18n="shell.footer">Stored locally. Review every model before use.</span></footer>
+<script src="/studio/app/locales/messages.js"></script>
+<script src="/studio/app/i18n-core.js"></script>
 <script src="/studio/symmetry-gizmo.js"></script>
 <script src="/studio/viewer-picking.js"></script>
  <script src="/studio/viewer-lifecycle.js"></script>

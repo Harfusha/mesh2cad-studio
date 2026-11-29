@@ -1,36 +1,40 @@
+// Localized presentation uses the same service as the desktop shell.
+(function(){
+const { t, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } = typeof module === 'object' && module.exports
+  ? require('./app/i18n-core.js') : globalThis.Scan2CADI18n;
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.Scan2CADErrorCopy = api;
 })(typeof globalThis !== 'undefined' ? globalThis : null, function () {
   const CODE_MESSAGES = {
-    UNSAFE_FILENAME: 'Název souboru není podporovaný. Přejmenujte ho a zkuste nahrání znovu.',
-    UNSUPPORTED_SCAN_TYPE: 'Tento typ souboru zatím nepodporujeme. Vyberte PLY, OBJ nebo STL.',
-    FILE_SIZE_LIMIT: 'Sken je příliš velký. Zkuste export s menším počtem bodů.',
-    EMPTY_SCAN: 'Soubor je prázdný. Vyberte jiný sken.',
-    UNAUTHORIZED: 'Přístup k pracovní relaci vypršel. Obnovte stránku a zkuste to znovu.',
-    REQUEST_VALIDATION_FAILED: 'Některé údaje nejsou platné. Zkontrolujte je a zkuste to znovu.',
-    CALIBRATION_CONFIRMATION_REQUIRED: 'Potvrďte měřítko podle ověřené jednotky nebo známého rozměru.',
-    SHARED_SCALE_CONFIRMATION_REQUIRED: 'Potvrďte sdílení měřítka před kalibrací nových skenů.',
-    SHARED_SCALE_SOURCE_NOT_CONFIRMED_SCAN: 'Sdílet lze jen měřítko již potvrzeného skenu v tomto projektu.',
-    SHARED_SCALE_SOURCE_MUST_BE_DIFFERENT_ASSET: 'Jako zdroj měřítka vyberte jiný sken než nový sken.',
-    APPROXIMATE_REFERENCE_IS_NOT_CALIBRATION: 'Přibližný rozměr není kalibrace. Použijte fyzicky ověřenou referenci.',
-    CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED: 'Sken už má uložené měřítko. Pro změnu nahrajte původní sken znovu.',
-    CALIBRATION_REFERENCE_CONFLICT: 'Zadané rozměry si odporují. Ověřte reference a zkuste to znovu.',
-    OPEN_SURFACE: 'Sken má otevřená místa. Doplňte sken zakrytých částí nebo nejprve zkontrolujte a opravte povrch.',
-    SURFACE_TOPOLOGY_REQUIRED: 'Sken obsahuje pouze body. Nahrajte také povrchovou síť ve formátu STL, OBJ nebo PLY.',
-    SIMPLIFICATION_DEVIATION_TOO_HIGH: 'I při maximálním bezpečném detailu zůstává odhad zjednodušení příliš velký. Přidejte překrývající se sken, nebo pokračujte s kandidátem jako otevřeným povrchem.',
-    INVALID_GEOMETRY: 'Model se nepodařilo ověřit jako těleso. Zkontrolujte sken nebo doplňte další podklad.',
-    MISSING_SCALE: 'Před pokračováním zadejte nebo potvrďte měřítko skenu.',
-    UNKNOWN_GEOMETRY: 'Tvar skenu obsahuje neznámé nebo zakryté části; model vyžaduje revizi.',
-    UNITS_NOT_DECLARED: 'Jednotky skenu nebyly deklarovány. Zvolte milimetry nebo zadejte referenční rozměr.',
-    PHOTO_REVIEW_REQUIRED: 'Fotografie slouží jako vizuální podklad k revizi; nepotvrzený odhad nemění geometrii.',
-    POSE_CONFIRMATION_REQUIRED: 'Polohu kamery je nutné nejprve zkontrolovat a potvrdit.',
-    MODEL_IDENTITY_MISMATCH: 'Běžící AI server neposkytuje požadovaný model. Použijte správný model z katalogu.',
-    DOWNLOAD_CHECKSUM_MISSING: 'Stažení zastaveno: k souboru chybí ověřovací údaj. Obnovte seznam výstupů a zkuste to znovu.',
-    DOWNLOAD_CHECKSUM_INVALID: 'Stažení zastaveno: ověřovací údaj souboru není platný. Obnovte seznam výstupů a zkuste to znovu.',
-    DOWNLOAD_CHECKSUM_MISMATCH: 'Stažený soubor neodpovídá uloženému výstupu. Soubor nebyl uložen; obnovte seznam a zkuste to znovu.',
-    DOWNLOAD_CHECK_UNAVAILABLE: 'Soubor nelze bezpečně ověřit v tomto prohlížeči. Obnovte stránku a zkuste to znovu.',
+    get UNSAFE_FILENAME(){return t("error.copy.module.this.filename.is.not.supported.rename.the.file")},
+    get UNSUPPORTED_SCAN_TYPE(){return t("error.copy.module.this.file.type.is.not.supported.choose.ply")},
+    get FILE_SIZE_LIMIT(){return t("error.copy.module.the.scan.is.too.large.try.exporting.fewer")},
+    get EMPTY_SCAN(){return t("error.copy.module.the.file.is.empty.choose.another.scan")},
+    get UNAUTHORIZED(){return t("error.copy.module.your.local.session.expired.refresh.the.page.and")},
+    get REQUEST_VALIDATION_FAILED(){return t("error.copy.module.some.values.are.invalid.check.them.and.try")},
+    get CALIBRATION_CONFIRMATION_REQUIRED(){return t("error.copy.module.confirm.scale.using.a.verified.unit.or.known")},
+    get SHARED_SCALE_CONFIRMATION_REQUIRED(){return t("error.copy.module.confirm.shared.scale.before.calibrating.new.scans")},
+    get SHARED_SCALE_SOURCE_NOT_CONFIRMED_SCAN(){return t("error.copy.module.only.the.scale.of.an.already.confirmed.scan")},
+    get SHARED_SCALE_SOURCE_MUST_BE_DIFFERENT_ASSET(){return t("error.copy.module.choose.a.different.scan.as.the.scale.reference")},
+    get APPROXIMATE_REFERENCE_IS_NOT_CALIBRATION(){return t("error.copy.module.an.approximate.dimension.is.not.calibration.use.a")},
+    get CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED(){return t("error.copy.module.this.scan.already.has.saved.scale.reupload.the")},
+    get CALIBRATION_REFERENCE_CONFLICT(){return t("error.copy.module.the.dimensions.conflict.check.the.references.and.try")},
+    get OPEN_SURFACE(){return t("error.copy.module.the.scan.has.open.areas.add.scans.of")},
+    get SURFACE_TOPOLOGY_REQUIRED(){return t("error.copy.module.the.scan.contains.only.points.upload.a.surface")},
+    get SIMPLIFICATION_DEVIATION_TOO_HIGH(){return t("error.copy.module.estimated.simplification.remains.too.large.at.the.highest")},
+    get INVALID_GEOMETRY(){return t("error.copy.module.the.model.could.not.be.verified.as.a")},
+    get MISSING_SCALE(){return t("error.copy.module.enter.or.confirm.scan.scale.before.continuing")},
+    get UNKNOWN_GEOMETRY(){return t("error.copy.module.the.scan.contains.unknown.or.occluded.areas.the")},
+    get UNITS_NOT_DECLARED(){return t("error.copy.module.the.scan.does.not.declare.its.units.choose")},
+    get PHOTO_REVIEW_REQUIRED(){return t("error.copy.module.photos.are.visual.references.for.review.an.unconfirmed")},
+    get POSE_CONFIRMATION_REQUIRED(){return t("error.copy.module.review.and.confirm.the.camera.position.first")},
+    get MODEL_IDENTITY_MISMATCH(){return t("error.copy.module.the.running.ai.server.does.not.provide.the")},
+    get DOWNLOAD_CHECKSUM_MISSING(){return t("error.copy.module.download.stopped.verification.data.is.missing.refresh.the")},
+    get DOWNLOAD_CHECKSUM_INVALID(){return t("error.copy.module.download.stopped.file.verification.data.is.invalid.refresh")},
+    get DOWNLOAD_CHECKSUM_MISMATCH(){return t("error.copy.module.the.download.does.not.match.the.saved.output")},
+    get DOWNLOAD_CHECK_UNAVAILABLE(){return t("error.copy.module.this.browser.cannot.verify.the.file.safely.refresh")},
   };
 
   function errorCode(error) {
@@ -43,27 +47,28 @@
   }
 
   function friendlyErrorMessage(error) {
+    if (error?.name === 'TimeoutError') return t('copy.network.timeout');
     const code = errorCode(error);
     if (CODE_MESSAGES[code]) return CODE_MESSAGES[code];
 
     const detail = error?.data?.detail;
     if (typeof detail === 'string' && /Smart reconstruction requires PyTorch/i.test(detail)) {
-      return 'Tvorba modelu teď není dostupná. Sken zůstává bezpečně uložený a můžete ho dál prohlížet.';
+      return t("error.copy.friendlyErrorMessage.model.creation.is.unavailable.the.scan.remains.safely");
     }
 
     const status = Number(error?.status || 0);
     if (status === 401) return CODE_MESSAGES.UNAUTHORIZED;
-    if (status === 409) return 'Projekt se mezitím změnil. Obnovte data a zkuste poslední krok znovu.';
+    if (status === 409) return t("error.copy.friendlyErrorMessage.the.project.changed.refresh.its.data.and.try");
     if (status === 413) return CODE_MESSAGES.FILE_SIZE_LIMIT;
-    if (status === 422) return 'Soubor se nepodařilo přečíst. Ověřte, že jde o platný PLY, OBJ nebo STL.';
-    if (status >= 500) return 'Zpracování se nepodařilo. Zkuste akci znovu.';
+    if (status === 422) return t("error.copy.friendlyErrorMessage.the.file.could.not.be.read.check.that");
+    if (status >= 500) return t("error.copy.friendlyErrorMessage.processing.failed.please.try.again");
 
     const message = String(error?.message || error || '').trim();
     if (/failed to fetch|networkerror|load failed/i.test(message)) {
-      return 'Spojení s místním serverem se přerušilo. Zkontrolujte, zda Scan2CAD běží, a zkuste to znovu.';
+      return t("error.copy.friendlyErrorMessage.connection.to.the.local.server.was.interrupted.check");
     }
     if (message && !/^(?:HTTP\s+\d|\{.*\}|[A-Z][A-Z0-9_]{2,})/.test(message)) return message;
-    return 'Nepodařilo se dokončit tento krok. Zkuste to znovu.';
+    return t("app.run.this.step.could.not.be.completed.please.try");
   }
 
   function cleaningConfirmationOutcome(result) {
@@ -72,36 +77,36 @@
        (result.validation.brep_valid === true || result.validation.step_roundtrip_valid === true));
     const valid = result?.status === 'REVIEW_REQUIRED' && !!result.candidate_id && verified && !!result.artifacts?.['model.step']?.id;
     if (valid && result.validation.status === 'OPEN_SURFACE') return {valid: true,
-      message: 'Kandidát je otevřený povrch, nikoli uzavřené těleso. Chybějící místa zůstávají neznámá.'};
-    if (valid) return {valid: true, message: 'Nový kandidát prošel kontrolou geometrie. Zakrytá místa zůstávají neznámá; rozměry ověřte samostatně.'};
+      get message(){return t("error.copy.cleaningConfirmationOutcome.the.candidate.is.an.open.surface.not.a")}};
+    if (valid) return {valid: true, get message(){return t("error.copy.cleaningConfirmationOutcome.the.new.candidate.passed.geometry.checks.occluded.areas")}};
     if (result?.reason === 'SURFACE_TOPOLOGY_REQUIRED') return {valid: false,
-      message: 'Model zatím nelze bezpečně vytvořit. Doplňte sken chybějícího povrchu; návrh zůstává k dispozici.'};
-    return {valid: false, message: typeof result?.question === 'string' && result.question.trim()
-      ? result.question : 'Model se nepodařilo bezpečně ověřit. Zkontrolujte návrh nebo doplňte podklad.'};
+      get message(){return t("error.copy.cleaningConfirmationOutcome.the.model.cannot.be.created.safely.yet.add")}};
+    return {valid: false, get message(){return Object.hasOwn(CODE_MESSAGES, result?.reason)
+      ? CODE_MESSAGES[result.reason] : t("error.copy.cleaningConfirmationOutcome.the.model.could.not.be.verified.safely.review")}};
   }
 
   function cleaningScoreLabel(score) {
     return typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 1
-      ? `Orientační skóre shody: ${Math.round(score * 100)} %`
-      : 'Orientační skóre shody: neurčeno';
+      ? t("error.copy.cleaningScoreLabel.approximate.match.score",{p1:Math.round(score * 100)})
+      : t("error.copy.cleaningScoreLabel.approximate.match.score.unknown");
   }
 
   function metrologyStatusLabel(metrology) {
     const grade = metrology?.metrological_grade;
     if (metrology?.calibrated === true && metrology?.certified === true) {
       const labels = {
-        ISO_10360_PRECISION_GRADE_A: 'Velmi vysoká shoda · A',
-        ISO_10360_STANDARD_GRADE_B: 'Vysoká shoda · B',
-        WORKSHOP_TOLERANCE_GRADE_C: 'Dílenská přesnost · C',
-        ROUGH_SCAN_GRADE_D: 'Hrubý sken · D',
-        'Grade A': 'Velmi vysoká shoda · A',
-        'Grade B': 'Vysoká shoda · B',
+        get ISO_10360_PRECISION_GRADE_A(){return t("error.copy.metrologyStatusLabel.very.high.match.a")},
+        get ISO_10360_STANDARD_GRADE_B(){return t("error.copy.metrologyStatusLabel.high.match.b")},
+        get WORKSHOP_TOLERANCE_GRADE_C(){return t("error.copy.metrologyStatusLabel.workshop.accuracy.c")},
+        get ROUGH_SCAN_GRADE_D(){return t("error.copy.metrologyStatusLabel.rough.scan.d")},
+        get 'Grade A'(){return t("error.copy.metrologyStatusLabel.very.high.match.a")},
+        get 'Grade B'(){return t("error.copy.metrologyStatusLabel.high.match.b")},
       };
-      return labels[grade] || (grade ? 'Vyhodnocení vyžaduje kontrolu' : 'Neověřeno');
+      return labels[grade] || (grade ? t("error.copy.metrologyStatusLabel.assessment.needs.review") : t("app.module.not.verified"));
     }
     return typeof metrology?.rms_deviation_mm === 'number' && Number.isFinite(metrology.rms_deviation_mm)
-      ? 'Orientační odhad · bez ověřeného měřicího protokolu'
-      : 'Neověřeno';
+      ? t("error.copy.metrologyStatusLabel.approximate.estimate.no.verified.measurement.report")
+      : t("app.module.not.verified");
   }
 
   function candidateResultCopy(candidate) {
@@ -111,8 +116,8 @@
     const openSurface = validation.status === 'OPEN_SURFACE' || solidCount === 0;
     if (!openSurface) return {
       state: 'candidate',
-      title: 'Model připraven ke kontrole',
-      description: 'Výstup je kandidát. Kvalitu geometrie a rozměry zkontrolujte; tento přehled není certifikace ani výrobní schválení.',
+      get title(){return t("app.setWizardResultCopy.model.ready.for.review")},
+      get description(){return t("app.setWizardResultCopy.this.output.is.a.candidate.check.geometry.and")},
     };
     const unknown = [
       ...(Array.isArray(candidate?.unknown_regions) ? candidate.unknown_regions : []),
@@ -120,16 +125,16 @@
       ...(Array.isArray(candidate?.lineage?.unknown_regions) ? candidate.lineage.unknown_regions : []),
     ];
     const qualityReview = validation.simplification_quality_review || candidate?.simplification_quality_review;
-    const qualityWarning = qualityReview?.status === 'REVIEW_REQUIRED'
-      ? ' Odhad odchylky překročil limit zjednodušení. Zkontrolujte náhled před použitím.' : '';
+    const qualityWarning = ()=>(qualityReview?.status === 'REVIEW_REQUIRED'
+      ? t("error.copy.candidateResultCopy.estimated.deviation.exceeded.the.simplification.limit.review.the") : '');
     const removedOrOccluded = unknown.some(region => region?.reason === 'REMOVED_OR_OCCLUDED_SURFACE_UNKNOWN');
-    const count = solidCount === null ? '' : ` · ${solidCount} uzavřených těles`;
+    const count = ()=>(solidCount === null ? '' : t("error.copy.candidateResultCopy.closed.solids",{p1:solidCount}));
     return {
       state: 'open_surface',
-      title: `Otevřený povrch${count}`,
-      description: removedOrOccluded
-        ? 'Jde o otevřený povrch, ne uzavřené těleso. Odstraněná nebo zakrytá oblast zůstává neznámá.' + qualityWarning
-        : 'Jde o otevřený povrch, ne uzavřené těleso. Chybějící místa zůstávají neznámá.' + qualityWarning,
+      get title(){return t("error.copy.candidateResultCopy.open.surface",{p1:count()})},
+      get description(){return removedOrOccluded
+        ? t("error.copy.candidateResultCopy.this.is.an.open.surface.not.a.closed") + qualityWarning()
+        : t("error.copy.candidateResultCopy.this.is.an.open.surface.not.a.closed.d584e8") + qualityWarning()},
     };
   }
 
@@ -159,15 +164,15 @@
   }
 
   function fixtureMeshReviewLabel(review) {
-    if (review?.status === 'UNAVAILABLE') return ' Náhled ploch nelze bezpečně připravit. Zkuste upravit chráněné oblasti nebo použít jiný sken.';
+    if (review?.status === 'UNAVAILABLE') return t("error.copy.fixtureMeshReviewLabel.the.face.preview.could.not.be.prepared.safely");
     if (review?.status !== 'REVIEW_ONLY') return '';
-    const cuts = review.after_preview ? ` Nových otevřených hran: ${review.after_preview.new_boundary_edge_count}.` : '';
+    const cuts = ()=>(review.after_preview ? t("error.copy.fixtureMeshReviewLabel.new.open.edges",{p1:review.after_preview.new_boundary_edge_count}) : '');
     const deviation = review.after_preview?.deviation;
-    const estimate = deviation?.kind === 'SAMPLED_ESTIMATE' && Number.isFinite(deviation.max_mm)
-      ? ` Odhad největší odchylky ze vzorku: ${deviation.max_mm.toLocaleString('cs-CZ',{maximumFractionDigits:4})} mm; nejde o kalibrované měření.` : '';
-    return ` Kontrola ploch: ${review.proposed_face_count} možných shod, ${review.uncertain_face_count} nejistých z ${review.face_count}. ` +
-      `Chráněno ploch: ${review.protected_face_count || 0}.${cuts}${estimate} ` +
-      'Jde o orientační kontrolu; plochy lze použít jen po samostatném potvrzení.';
+    const estimate = ()=>(deviation?.kind === 'SAMPLED_ESTIMATE' && Number.isFinite(deviation.max_mm)
+      ? t("error.copy.fixtureMeshReviewLabel.estimated.maximum.sampled.deviation.mm.this.is.not",{p1:deviation.max_mm.toLocaleString(getIntlLocale(),{maximumFractionDigits:4})}) : '');
+    return t("error.copy.fixtureMeshReviewLabel.face.review.possible.matches.uncertain.out.of",{p1:review.proposed_face_count,p2:review.uncertain_face_count,p3:review.face_count}) +
+      t("error.copy.fixtureMeshReviewLabel.protected.faces",{p1:review.protected_face_count || 0,p2:cuts(),p3:estimate()}) +
+      t("error.copy.fixtureMeshReviewLabel.this.is.an.approximate.review.faces.can.be");
   }
 
   function candidateCannotConfirmReason(candidate) {
@@ -175,37 +180,39 @@
     const assessment = Object.prototype.hasOwnProperty.call(candidate, 'result_assessment')
       ? candidate.result_assessment : candidate.lineage?.result_assessment;
     if (assessment?.user_confirmed === true) {
-      return 'Tento kandidát byl již potvrzen.';
+      return t("error.copy.candidateCannotConfirmReason.this.candidate.has.already.been.confirmed");
     }
     const validation = candidate?.validation || {};
     const solidCount = Number.isInteger(validation.solid_count) ? validation.solid_count
       : Number.isInteger(validation.solids_count) ? validation.solids_count : null;
     const openSurface = validation.status === 'OPEN_SURFACE' || solidCount === 0 || assessment?.geometry_status === 'OPEN_SURFACE';
     if (openSurface) {
-      return 'Proč nelze potvrdit: Model je otevřený povrch, nikoli uzavřené BREP těleso. Pro schválení BREP je nutné doplnit sken zakrytých stran.';
+      return t("error.copy.candidateCannotConfirmReason.confirmation.unavailable.this.model.is.an.open.surface");
     }
     if (assessment?.geometry_status === 'FAILED' || validation.status === 'INVALID' || validation.brep_valid === false) {
-      return 'Proč nelze potvrdit: Geometrie neprošla validací jako platné BREP těleso. Zkontrolujte sken nebo doplňte další podklad.';
+      return t("error.copy.candidateCannotConfirmReason.confirmation.unavailable.geometry.did.not.validate.as.a");
     }
     if (assessment?.transport_status !== 'STEP_ROUNDTRIP_VALID' || validation.step_roundtrip_valid === false) {
-      return 'Proč nelze potvrdit: Přenosem do formátu STEP a zpět se nepodařilo ověřit shodu geometrie.';
+      return t("error.copy.candidateCannotConfirmReason.confirmation.unavailable.geometry.could.not.be.verified.after");
     }
     if (assessment?.validation_status === 'INSUFFICIENT_DATA') {
-      return 'Proč nelze potvrdit: Nedostatek metrologických a geometrických dat pro bezpečné schválení.';
+      return t("error.copy.candidateCannotConfirmReason.confirmation.unavailable.there.is.not.enough.measurement.and");
     }
     if (assessment && assessment.geometry_status !== 'VALID_BREP') {
-      return 'Proč nelze potvrdit: Model dosud nebyl ověřen jako platné uzavřené BREP těleso.';
+      return t("error.copy.candidateCannotConfirmReason.confirmation.unavailable.this.model.has.not.been.verified");
     }
     return '';
   }
 
   function scaleContextHelp() {
-    return 'Měřítko určuje přepočet jednotek skenu na skutečné milimetry. Zvolte jednotku nastavenou při exportu ze skeneru nebo zadejte ověřený fyzický rozměr. Přibližné odhady nelze použít jako kalibraci.';
+    return t("error.copy.scaleContextHelp.scale.converts.scan.units.into.real.millimeters.choose");
   }
 
   function openSurfaceExplanation() {
-    return 'Otevřený povrch znamená, že sken nezachycuje celý objekt ze všech stran nebo má mezery. Vzniklý model představuje povrchovou síť, nikoli plné uzavřené těleso. Zakrytá a chybějící místa zůstávají neznámá a model nelze schválit jako BREP solid pro výrobu.';
+    return t("error.copy.openSurfaceExplanation.an.open.surface.means.the.scan.does.not");
   }
 
   return { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, savedCandidateValidation, mergeCandidateValidation, candidateCannotConfirmReason, scaleContextHelp, openSurfaceExplanation };
 });
+
+})();

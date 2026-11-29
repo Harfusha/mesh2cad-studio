@@ -6,7 +6,7 @@ from __future__ import annotations
 import base64,os,shutil,socket,subprocess,sys,time
 from pathlib import Path
 import httpx,pytest
-from conftest import ROOT, find_chrome, wait_for_browser_condition
+from conftest import ROOT, find_chrome, wait_for_browser_condition, create_project_in_browser, reveal_studio_control
 import pytest
 pytestmark = pytest.mark.browser
 
@@ -46,36 +46,44 @@ def test_sleeve_gui_project_registration_analysis_step_rebuild(tmp_path):
                 page = browser.new_page(accept_downloads=True, viewport={'width': 1250, 'height': 950})
                 page.set_default_timeout(50_000)
                 page.goto(f'http://127.0.0.1:{port}/studio/')
-                page.locator('#studio-mode-toggle').click()
-                page.locator('#create').click()
+                page.locator('#studio-language').select_option('cs')
+                create_project_in_browser(page)
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 0')")
                 file = ROOT / 'fixtures/synthetic_annular_sleeve.ply'
+                reveal_studio_control(page, '#file')
                 page.locator('#file').set_input_files(str(file))
                 page.locator('#upload').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 1')")
+                reveal_studio_control(page, '#cal-confirm')
                 page.locator('#cal-confirm').check()
                 page.locator('#calibrate').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 2')")
+                reveal_studio_control(page, '#frame-confirm')
                 page.locator('#frame-confirm').check()
                 page.locator('#frame-register').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 3')")
+                reveal_studio_control(page, '#analysis-family')
                 page.locator('#analysis-family').select_option('COAXIAL_THROUGH_BORE_SLEEVE')
+                reveal_studio_control(page, '#analyze')
                 page.locator('#analyze').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 4')")
                 assert abs(float(page.locator('#value-outer_radius').input_value()) - 15.0) < 0.01
                 assert abs(float(page.locator('#value-bore_radius').input_value()) - 6.0) < 0.01
                 assert page.locator('#value-height').input_value() == '16'
                 assert page.locator('#value-length').count() == 0
+                reveal_studio_control(page, '#cad-confirm')
                 assert 'souosé pouzdro' in page.locator('#cad-confirm-label').inner_text()
                 page.locator('#cad-confirm').check()
                 page.locator('#build').click()
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 5')", timeout=90_000)
                 assert 'INSUFFICIENT_DATA' in page.locator('#validation').text_content()
+                reveal_studio_control(page, '#refresh-candidates')
                 page.locator('#refresh-candidates').click()
                 page.locator('#candidate-list').select_option(index=1)
                 page.locator('#load-candidate').click()
                 wait_for_browser_condition(page, "document.querySelector('#edit-outer_radius')!==null")
                 assert page.locator('#edit-length').count() == 0
+                reveal_studio_control(page, '#edit-outer_radius')
                 page.locator('#edit-outer_radius').fill('15.5')
                 page.locator('#unlock-edited').check()
                 page.locator('#rebuild-confirm').check()

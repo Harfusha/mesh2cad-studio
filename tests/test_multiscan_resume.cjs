@@ -1,3 +1,5 @@
+// These regression cases explicitly exercise Czech copy; first-run English is tested in test_i18n.cjs.
+require('../web/app/i18n-core.js').setLocale('cs');
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { readFileSync } = require('node:fs');
@@ -53,7 +55,7 @@ test('confirmation opens its derived scan when the asset list is briefly stale',
   const existing = { asset_id: 'merged-1', original_name: 'Sloučený náhled skenů.ply' };
   assert.equal(resolveConfirmedMultiscanAsset({ derived_asset_id: 'merged-1' }, [existing]), existing);
   assert.deepEqual(resolveConfirmedMultiscanAsset({ derived_asset_id: 'merged-2' }, []), {
-    asset_id: 'merged-2', original_name: 'Sloučený náhled skenů.ply', kind: 'ply', source_kind: 'SCAN', calibrated: false,
+    asset_id: 'merged-2', original_name: 'merged-scan-preview.ply', kind: 'ply', source_kind: 'SCAN', calibrated: false,
   });
   assert.throws(() => resolveConfirmedMultiscanAsset({}, []), error =>
     error.message === 'Server nepotvrdil vytvoření sloučeného skenu. Načtěte projekt znovu a zkuste to znovu.'
@@ -121,7 +123,8 @@ test('uncertain multiscan review offers rigid adjustments before explicit confir
   assert.match(studio, /id="wizard-multiscan-adjust-apply"/);
   assert.match(app, /needs_user_input/);
   assert.match(app, /\/multiscan\/\$\{[^}]+\}\/adjust/);
-  assert.match(studio, /Potvrdit zarovnání a vytvořit návrh/);
+  assert.match(studio, /data-i18n="ui.wizard-multiscan-confirm.confirm.alignment.and.continue"/);
+  assert.equal(require('../web/app/locales/messages.js').en['ui.wizard-multiscan-confirm.confirm.alignment.and.continue'], 'Confirm alignment & continue');
   assert.match(app, /wizard-multiscan-confirm/);
   assert.match(scansRouteSource, /multiscan\/\{workflow_id\}\/adjust/);
   assert.match(mcpSource, /def multiscan_adjust\(/);

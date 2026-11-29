@@ -1,60 +1,64 @@
+import { t, onLocaleChange } from './i18n.mjs';
+
+/** View changes never recreate form controls or clear the active project. */
 export function setupStudioNavigation(document, window) {
   const $ = id => document.getElementById(id);
   const nav = $('studio-primary-nav');
   if (!nav) return;
-  const advanced = $('advanced-tools-section');
-  const modeToggle = $('studio-mode-toggle');
   const overview = $('projects-overview');
   const editor = $('editor-panel');
-  const setView = view => {
-    if (view === 'editor' || view === 'workflow') view = 'workspace';
-    if (view === 'workspace' && editor?.dataset.hasProject !== 'true') view = 'projects';
+  const settings = $('settings-view');
+  const links = [...nav.querySelectorAll('a[data-view]')];
+  const setView = requested => {
+    const view = requested === 'workspace' && editor?.dataset.hasProject !== 'true'
+      ? 'projects' : requested;
     if (overview) overview.hidden = view !== 'projects';
+    if (settings) settings.hidden = view !== 'settings';
     if (editor) {
       editor.dataset.active = String(view === 'workspace');
-      editor.hidden = view !== 'workspace' || editor.dataset.hasProject !== 'true';
+      editor.hidden = view !== 'workspace';
     }
-    if (view === 'projects' && typeof window.dispatchEvent === 'function')
-      window.dispatchEvent(new Event('scan2cad:projects-view'));
+    for (const link of links) {
+      if (link.dataset.view === view) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+    document.body.dataset.studioView = view;
+    if (view === 'projects') window.dispatchEvent(new window.Event('scan2cad:projects-view'));
+    if (view === 'workspace') window.dispatchEvent(new window.Event('resize'));
   };
-  const syncMode = () => {
-    if (!advanced || !modeToggle) return;
-    modeToggle.setAttribute('aria-pressed', String(advanced.open));
-    modeToggle.setAttribute('aria-expanded', String(advanced.open));
-    modeToggle.setAttribute('aria-label', advanced.open
-      ? 'Přepnout základní režim'
-      : 'Přepnout pokročilý režim');
-  };
-  const revealTarget = () => {
-    const id = window.location.hash.slice(1);
-    const target = id ? $(id) : null;
-    if (id === 'editor-panel') setView('workspace');
-    else if (id === 'projects-overview') setView('projects');
-    else if (id === 'pipeline-wizard' || id === 'wizard-saved-projects') setView('workspace');
-    else if (id === 'studio-settings-panel') setView('settings');
-    else if (!id) setView('projects');
-    target?.closest('details')?.setAttribute('open', '');
-    syncMode();
+  const viewForHash = hash => {
+    if (['#editor-panel', '#pipeline-wizard', '#wizard-saved-projects'].includes(hash)) return 'workspace';
+    if (hash === '#studio-settings-panel' || hash === '#settings-view') return 'settings';
+    return 'projects';
   };
   nav.addEventListener('click', event => {
-    const link = event.target.closest('a[href^="#"]');
+    const link = event.target.closest('a[data-view]');
     if (!link) return;
-    const target = $(link.hash.slice(1));
-    if (link.hash === '#editor-panel') setView('workspace');
-    else if (link.hash === '#projects-overview') setView('projects');
-    else if (link.hash === '#pipeline-wizard' || link.hash === '#wizard-saved-projects') setView('workspace');
-    else if (link.hash === '#studio-settings-panel') setView('settings');
-    target?.closest('details')?.setAttribute('open', '');
-    syncMode();
+    event.preventDefault?.();
+    if (link.hash && window.location.hash !== link.hash) window.history?.pushState(null, '', link.hash);
+    setView(link.dataset.view);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
   });
-  modeToggle?.addEventListener('click', () => {
-    if (!advanced) return;
-    advanced.open = !advanced.open;
-    syncMode();
-  });
-  advanced?.addEventListener('toggle', syncMode);
-  window.addEventListener('hashchange', revealTarget);
-  revealTarget();
+  window.addEventListener('hashchange', () => setView(viewForHash(window.location.hash)));
+  window.addEventListener('popstate', () => setView(viewForHash(window.location.hash)));
+  setView(viewForHash(window.location.hash));
+}
+
+/** Specialized operations are disclosed within the task that uses them. */
+export function setWorkspaceStage(document, stage) {
+  const selected = Number(stage);
+  if (![1, 2, 3, 4].includes(selected)) return;
+  const workspace = document.getElementById('editor-workspace');
+  if (workspace) workspace.dataset.workflowStage = String(selected);
+  for (const panel of document.querySelectorAll('[data-workflow-stages]')) {
+    panel.hidden = !panel.dataset.workflowStages.split(' ').includes(String(selected));
+  }
+  const tools = document.getElementById('advanced-tools-section');
+  if (tools) {
+    const available = [...tools.querySelectorAll('.context-tool')].some(panel => !panel.hidden);
+    tools.hidden = !available;
+  }
 }
 
 export function setupEditorWorkspace(document) {
@@ -62,19 +66,103 @@ export function setupEditorWorkspace(document) {
   const sidebar = $('editor-sidebar');
   const sourceTree = $('editor-source-tree-content');
   const inspector = $('editor-inspector-content');
-  const workflow = $('pipeline-wizard');
   if (!sidebar || !sourceTree || !inspector) return;
+  const workspace = $('editor-workspace');
+  const tools = $('advanced-tools-section');
+  const toolGrid = tools?.querySelector('.advanced-tools-grid');
+  const settings = $('settings-content');
+  const workflow = $('pipeline-wizard');
   const projects = $('projects-panel');
   const history = document.querySelector('.candidate-history-section');
-  const analysis = $('analysis-family')?.closest('section');
-  const confirmation = $('params')?.closest('section');
-  if (projects) sourceTree.append(projects);
-  if (history) sourceTree.append(history);
-  if (workflow) inspector.append(workflow);
-  if (analysis) inspector.append(analysis);
-  if (confirmation) inspector.append(confirmation);
+  const labels = [];
+  const translatedSummary = (details, key) => {
+    const summary = document.createElement('summary');
+    summary.dataset.i18n = key;
+    summary.textContent = t(key);
+    labels.push([summary, key]);
+    details.prepend(summary);
+    return summary;
+  };
+  const addTool = (content, key, stages, destination = toolGrid) => {
+    if (!content || !destination) return null;
+    const disclosure = document.createElement('details');
+    disclosure.className = 'context-tool';
+    if (stages) disclosure.dataset.workflowStages = stages;
+    translatedSummary(disclosure, key);
+    disclosure.append(content);
+    destination.append(disclosure);
+    return disclosure;
+  };
 
-  const workspace = $('editor-workspace');
+  if (projects) {
+    const details = addTool(projects, 'tools.project', null, sourceTree);
+    if (details) details.open = true;
+  }
+  if (history) {
+    // Keep selecting a saved version separate from editing or approving it.
+    const review = $('wizard-step-4');
+    const approval = document.createElement('section');
+    approval.className = 'candidate-review-controls';
+    for (const id of ['candidate-confirm', 'candidate-cannot-confirm-reason', 'editor-open-surface-help']) {
+      const control = $(id);
+      if (control) approval.append(control);
+    }
+    review?.append(approval);
+    const edit = document.createElement('section');
+    let current = $('cad-feature-select');
+    while (current && current.parentElement === history) {
+      const next = current.nextElementSibling;
+      edit.append(current);
+      current = next;
+    }
+    if (edit.childElementCount) addTool(edit, 'tools.editModel', '4');
+    const details = addTool(history, 'tools.versions', null, sourceTree);
+    if (details) details.open = true;
+  }
+  if (workflow) inspector.append(workflow);
+  const saved = $('wizard-saved-projects');
+  if (saved) sourceTree.append(saved);
+
+  // Preserve the existing controls and event handlers; only their location changes.
+  addTool($('file')?.closest('section'), 'tools.scans', '1 2');
+  addTool($('scale')?.closest('section'), 'tools.scale', '2');
+  addTool($('registration-panel'), 'tools.alignment', '2');
+  addTool($('analysis-family')?.closest('section'), 'tools.shape', '3');
+  addTool($('params')?.closest('section'), 'tools.parameters', '1 3 4');
+  addTool($('design-around-panel'), 'tools.frame', '3 4');
+  addTool($('constraint-panel'), 'tools.constraints', '1 3 4');
+  addTool($('cad-compiler-panel'), 'tools.definition', '1 3 4');
+  addTool($('pro-export-hub'), 'tools.exports', '4');
+  const cleaning = $('scan-cleaning-panel');
+  if (cleaning) {
+    cleaning.classList.add('context-tool');
+    cleaning.dataset.workflowStages = '2';
+    const summary = cleaning.querySelector('summary');
+    if (summary) { summary.dataset.i18n = 'tools.clean'; summary.textContent = t('tools.clean'); labels.push([summary, 'tools.clean']); }
+  }
+  if (tools) inspector.append(tools);
+  if (settings) {
+    const ai = $('studio-settings-panel');
+    if (ai) settings.append(ai);
+    addTool($('backup-export')?.closest('section'), 'tools.backup', null, settings);
+    addTool($('conpty-terminal-panel'), 'tools.terminal', null, settings);
+  }
+  const orientation = document.querySelector('.viewer-orientation');
+  const layers = $('viewer-layer-options');
+  if (orientation && layers) orientation.append(layers);
+  onLocaleChange(() => { for (const [element, key] of labels) element.textContent = t(key); });
+
+  const sourceToggle = $('workspace-sources-toggle');
+  const leftResizer = $('editor-left-resizer');
+  sourceToggle?.addEventListener('click', () => {
+    const expanded = sourceToggle.getAttribute('aria-expanded') !== 'true';
+    sourceToggle.setAttribute('aria-expanded', String(expanded));
+    sidebar.hidden = !expanded;
+    if (leftResizer) leftResizer.hidden = !expanded;
+    if (workspace) workspace.dataset.sourcesCollapsed = String(!expanded);
+    document.defaultView?.dispatchEvent(new document.defaultView.Event('resize'));
+  });
+
   const bindResizer = (id, variable, minimum, maximum, direction) => {
     const handle = $(id);
     if (!workspace || !handle) return;
@@ -95,21 +183,21 @@ export function setupEditorWorkspace(document) {
       if (!handle.hasPointerCapture?.(event.pointerId)) return;
       update(startSize + (event.clientX - startX) * direction);
     });
+    handle.addEventListener('pointerup', event => {
+      if (handle.hasPointerCapture?.(event.pointerId)) handle.releasePointerCapture?.(event.pointerId);
+    });
     handle.addEventListener('keydown', event => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       event.preventDefault();
-      update(current() + (event.key === 'ArrowRight' ? 16 : -16));
+      update(current() + (event.key === 'ArrowRight' ? 16 : -16) * direction);
     });
   };
   bindResizer('editor-left-resizer', '--editor-left-width', 210, 360, 1);
-  bindResizer('editor-right-resizer', '--editor-right-width', 260, 420, -1);
+  bindResizer('editor-right-resizer', '--editor-right-width', 300, 440, -1);
+  setWorkspaceStage(document, 1);
 }
 
-export function setupDiagnosticsDrawer(document, window) {
+export function setupDiagnosticsDrawer(document) {
   const drawer = document.getElementById('jobs-diagnostics-drawer');
-  if (!drawer) return;
-  const media = window.matchMedia('(max-width: 750px)');
-  const updateDrawer = event => { drawer.open = !event.matches; };
-  media.addEventListener('change', updateDrawer);
-  if (media.matches) drawer.open = false;
+  if (drawer) drawer.open = false;
 }

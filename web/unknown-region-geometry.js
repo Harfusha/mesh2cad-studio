@@ -1,3 +1,7 @@
+// Localized presentation uses the same service as the desktop shell.
+(function(){
+const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } = typeof module === 'object' && module.exports
+  ? require('./app/i18n-core.js') : globalThis.Scan2CADI18n;
 'use strict';
 
 const EDGES = [
@@ -10,7 +14,7 @@ function boxEdges(region) {
     && bounds.every(Number.isFinite);
   if (!region || !validBounds(region.min) || !validBounds(region.max)
       || region.min.some((value, axis) => value > region.max[axis])) {
-    throw new Error('Neplatná neznámá oblast');
+    throw localizedError(()=>(t("viewer.setUnknownRegions.invalid.unknown.region")));
   }
   const corners = Array.from({ length: 8 }, (_, bits) => [0, 1, 2].map(axis =>
     (bits & (1 << axis)) ? region.max[axis] : region.min[axis]));
@@ -34,3 +38,5 @@ function candidateObservedOpenBoundaries(doc) {
 const unknownRegionGeometryApi = { boxEdges, candidateUnknownRegions, candidateObservedOpenBoundaries };
 if (typeof module !== 'undefined' && module.exports) module.exports = unknownRegionGeometryApi;
 if (typeof window !== 'undefined') window.Scan2CADUnknownRegionGeometry = unknownRegionGeometryApi;
+
+})();

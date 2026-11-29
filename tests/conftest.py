@@ -41,7 +41,10 @@ def _find_playwright_chromium():
 
 
 def find_chrome():
-    browser = _find_playwright_chromium() or _find_system_chrome()
+    configured = os.environ.get('SCAN2CAD_BROWSER_EXECUTABLE')
+    if configured and not Path(configured).is_file():
+        raise RuntimeError('CONFIGURED_CHROMIUM_NOT_FOUND')
+    browser = configured or _find_playwright_chromium() or _find_system_chrome()
     if browser is None and os.environ.get('SCAN2CAD_REQUIRE_BROWSER_E2E') == '1':
         raise RuntimeError('CHROMIUM_NOT_INSTALLED')
     return browser
@@ -58,20 +61,86 @@ def open_model_workflow_in_browser(page):
     page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
     page.locator('#pipeline-wizard').wait_for(state='visible')
 
+def show_sources_in_browser(page):
+    """Open the source drawer through its visible control, preserving selection."""
+    toggle = page.locator('#workspace-sources-toggle')
+    if toggle.get_attribute('aria-expanded') != 'true':
+        toggle.click()
+
+
+def prepare_model_in_browser(page):
+    """Explicitly confirm the selected scale, then stop before reconstruction."""
+    prepare = page.locator('#wizard-prepare-btn')
+    if prepare.is_visible():
+        prepare.click()
+    page.locator('#wizard-build-intro').wait_for(state='visible')
+
+
+def build_model_in_browser(page):
+    """Exercise the separate Prepare and Build decisions in the guided flow."""
+    prepare_model_in_browser(page)
+    page.locator('#wizard-run-btn').click()
+
+
+def reveal_studio_control(page, selector):
+    """Navigate and disclose an existing control without bypassing readiness.
+
+    Domain regression tests can use this when exercising specialized operations.
+    It clicks the real stage buttons and disclosure summaries, and never changes
+    hidden/disabled attributes or application state to make an action possible.
+    """
+    target = page.locator(selector)
+    target.wait_for(state='attached')
+    location = target.evaluate("""element => ({
+        settings: Boolean(element.closest('#settings-view')),
+        workspace: Boolean(element.closest('#editor-panel')),
+        sources: Boolean(element.closest('#editor-sidebar')),
+        stages: element.closest('[data-workflow-stages]')?.dataset.workflowStages || ''
+    })""")
+    if location['settings'] and not page.locator('#settings-view').is_visible():
+        page.locator('#studio-primary-nav a[href="#studio-settings-panel"]').click()
+    elif location['workspace']:
+        if not page.locator('#editor-panel').is_visible():
+            page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
+        page.locator('#editor-panel').wait_for(state='visible')
+        if location['stages']:
+            allowed = location['stages'].split()
+            current = page.locator('#editor-workspace').get_attribute('data-workflow-stage')
+            if current not in allowed:
+                # Prefer the model-building stage for tools also available as a
+                # scan-free custom-definition path in Add scans.
+                for stage in [value for value in ('3', '4', '2', '1') if value in allowed]:
+                    button = page.locator(f'#step-node-{stage}')
+                    if not button.is_disabled() and button.get_attribute('aria-disabled') != 'true':
+                        button.click()
+                        break
+                else:
+                    raise AssertionError(f'No available workflow stage for {selector}; required: {allowed}')
+        if location['sources']:
+            show_sources_in_browser(page)
+    # XPath returns ancestors in document order: open the outside disclosure first.
+    for disclosure in target.locator('xpath=ancestor::details').all():
+        if disclosure.get_attribute('open') is None:
+            disclosure.locator(':scope > summary').click()
+    return target
+
+
 def select_saved_project_in_browser(page, project_id):
     selector=page.locator('#wizard-project-select')
     page.locator(f'#wizard-project-select option[value="{project_id}"]').wait_for(state='attached')
     project_name=page.locator(f'#wizard-project-select option[value="{project_id}"]').inner_text()
     page.locator('#projects-overview').wait_for(state='visible')
-    page.get_by_role('button',name=f'Otevřít projekt {project_name}').click()
+    page.locator('.projects-overview-card').filter(
+        has=page.get_by_role('heading', name=project_name, exact=True)
+    ).get_by_role('button').click()
     page.wait_for_function("id => document.querySelector('#project-list').value===id", arg=project_id, timeout=30_000)
     page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
+    show_sources_in_browser(page)
     page.locator('#wizard-saved-projects').wait_for(state='visible')
     projects=page.locator('#wizard-saved-projects')
     if projects.get_attribute('open') is None:
         with page.expect_response(lambda response:response.request.method=='GET' and response.url.endswith('/api/v1/projects')):
             projects.locator('summary').click()
-        page.wait_for_function("document.querySelector('#wizard-saved-status').textContent!=='Načítám projekty…'")
     page.locator(f'#wizard-project-select option[value="{project_id}"]').wait_for(state='attached')
     selector.select_option(project_id)
     try:
@@ -79,12 +148,20 @@ def select_saved_project_in_browser(page, project_id):
     except Exception as error:
         raise AssertionError({'status':page.locator('#wizard-saved-status').inner_text(),
             'project':page.locator('#project').inner_text(),'selected':selector.input_value(),
-            'log':page.locator('#log').inner_text()}) from error
+            'log':page.locator('#log').text_content()}) from error
 
 def upload_files_in_browser(page, files):
     with page.expect_file_chooser() as chooser:
         page.locator('#wizard-dropzone').click()
     chooser.value.set_files(files)
+
+
+def wait_for_photo_annotation_image(page):
+    """A canvas element exists before its asynchronous reference image is drawn."""
+    page.wait_for_function("""() => {
+        const canvas = document.querySelector('#photo-annotation-canvas');
+        return canvas && canvas.getContext('2d').getImageData(0, 0, 1, 1).data[3] === 255;
+    }""")
 
 @pytest.fixture
 def fixture_client(tmp_path):

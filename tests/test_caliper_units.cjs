@@ -1,3 +1,5 @@
+// These regression cases explicitly exercise Czech copy; first-run English is tested in test_i18n.cjs.
+require('../web/app/i18n-core.js').setLocale('cs');
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { formatCaliperResult, boundaryPointsForPreview } = require('../web/cleaning-units.js');

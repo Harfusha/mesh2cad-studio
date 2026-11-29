@@ -80,6 +80,8 @@ def test_camera_pose_requires_more_than_six_exact_fit_points_for_high_confidence
     assert result["status"] == "LOW_CONFIDENCE"
     assert result["confidence"] < 0.7
     assert any("více nezávislých bodů" in reason for reason in result["review_reasons"])
+    assert "MORE_CORRESPONDENCES" in result["review_reason_codes"]
+    assert len(result["review_reason_codes"]) == len(result["review_reasons"])
 
 
 def test_camera_pose_bounds_correspondence_work_before_fitting():

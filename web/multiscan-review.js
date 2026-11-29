@@ -1,3 +1,7 @@
+// Localized presentation uses the same service as the desktop shell.
+(function(){
+const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } = typeof module === 'object' && module.exports
+  ? require('./app/i18n-core.js') : globalThis.Scan2CADI18n;
 'use strict';
 
 function listPendingMultiscanReviews(workflows) {
@@ -29,7 +33,7 @@ function listPendingMultiscanReviews(workflows) {
 function resolveConfirmedMultiscanAsset(result, assets) {
   const assetId = result?.derived_asset_id;
   if (typeof assetId !== 'string' || !assetId) {
-    throw new Error('Server nepotvrdil vytvoření sloučeného skenu. Načtěte projekt znovu a zkuste to znovu.');
+    throw localizedError(()=>(t("multiscan.review.resolveConfirmedMultiscanAsset.the.server.did.not.confirm.the.merged.scan")));
   }
   const listed = Array.isArray(assets) ? assets.find(asset => asset?.asset_id === assetId) : null;
   if (listed) return listed;
@@ -37,7 +41,7 @@ function resolveConfirmedMultiscanAsset(result, assets) {
   if (confirmed?.asset_id === assetId) return confirmed;
   return {
     asset_id: assetId,
-    original_name: 'Sloučený náhled skenů.ply',
+    original_name: 'merged-scan-preview.ply',
     kind: 'ply',
     source_kind: 'SCAN',
     calibrated: result.calibrated === true,
@@ -87,3 +91,5 @@ const api = { listPendingMultiscanReviews, resolveConfirmedMultiscanAsset,
   confirmedCommonScanScale, confirmedMultiscanCandidateReadiness, originalScanAssetIds };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') window.Scan2CADMultiscanReview = api;
+
+})();

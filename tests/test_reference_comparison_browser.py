@@ -11,7 +11,7 @@ import pytest
 import trimesh
 from PIL import Image, ImageDraw
 
-from conftest import ROOT, find_chrome, wait_for_browser_condition
+from conftest import ROOT, find_chrome, wait_for_browser_condition, reveal_studio_control, wait_for_photo_annotation_image
 pytestmark = pytest.mark.browser
 
 
@@ -74,6 +74,7 @@ def test_reference_comparison_in_browser(tmp_path):
             browser = pw.chromium.launch(executable_path=chrome, headless=True)
             page = browser.new_page()
             page.goto(base + '/studio/')
+            page.locator('#studio-language').select_option('cs')
             assert page.locator('#reference-compare').is_hidden()
             page.locator('#projects-overview-name').fill('Referenční test')
             page.locator('#projects-overview-create button').click()
@@ -90,7 +91,7 @@ def test_reference_comparison_in_browser(tmp_path):
             assert selected.get_attribute('alt') == 'Referenční fotka: rear.jpg'
             wait_for_browser_condition(page, "document.querySelector('#reference-compare-image').naturalWidth === 1280")
             canvas = page.locator('#photo-annotation-canvas')
-            wait_for_browser_condition(page, "document.querySelector('#photo-annotation-canvas').width > 0")
+            wait_for_photo_annotation_image(page)
             bounds = canvas.bounding_box()
             for x, y in ((0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)):
                 canvas.evaluate("(el, point) => el.dispatchEvent(new MouseEvent('click', {bubbles:true, clientX:el.getBoundingClientRect().left + el.clientWidth*point.x, clientY:el.getBoundingClientRect().top + el.clientHeight*point.y}))", {'x': x, 'y': y})
@@ -129,7 +130,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#projects-overview-list button').first.click()
             page.locator('#editor-panel').wait_for(state='visible')
             page.locator('#step-node-1').click()
-            page.locator('#wizard-saved-projects > summary').click()
+            reveal_studio_control(page, '#wizard-scan-select')
             page.locator('#wizard-saved-scans').wait_for(state='visible')
             page.locator('#wizard-scan-select').select_option(index=1)
             page.locator('#wizard-open-scan').click()
@@ -137,12 +138,12 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#reference-compare > summary').click()
             assert page.locator('#reference-compare-choices button').count() == 2
             page.locator('#reference-compare-choices button').nth(1).click()
-            wait_for_browser_condition(page, "document.querySelector('#photo-annotation-canvas').width > 0")
-            page.locator('#photo-camera-pose-estimate').wait_for(state='visible')
+            wait_for_photo_annotation_image(page)
+            page.locator('#photo-camera-pose-estimate:enabled').wait_for(state='visible')
             assert page.locator('#photo-camera-pose-estimate').is_enabled()
             page.locator('#photo-camera-pose-estimate').click()
             wait_for_browser_condition(
-                page, "document.querySelector('#photo-camera-pose-result').textContent.includes('připraven ke kontrole')"
+                page, "document.querySelector('#photo-camera-pose-result').textContent.includes('připravená k vaší kontrole')"
             )
             page.locator('#photo-camera-pose-confirm').click()
             wait_for_browser_condition(
@@ -150,7 +151,7 @@ def test_reference_comparison_in_browser(tmp_path):
             )
             page.locator('#photo-region-project').click()
             wait_for_browser_condition(
-                page, "document.querySelector('#photo-region-projection-result').textContent.includes('Projekce oblastí je připravena')"
+                page, "document.querySelector('#photo-region-projection-result').textContent.includes('Promítnuté oblasti jsou připravené ke kontrole.')"
             )
             assert 'geometrie' in page.locator('#photo-annotation-status').text_content().lower()
 
@@ -158,7 +159,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#projects-overview-list button').first.click()
             page.locator('#editor-panel').wait_for(state='visible')
             page.locator('#step-node-1').click()
-            page.locator('#wizard-saved-projects > summary').click()
+            reveal_studio_control(page, '#wizard-scan-select')
             page.locator('#wizard-saved-scans').wait_for(state='visible')
             page.locator('#wizard-scan-select').select_option(index=1)
             page.locator('#wizard-open-scan').click()
@@ -174,7 +175,7 @@ def test_reference_comparison_in_browser(tmp_path):
             current_project = httpx.get(
                 f'{base}/api/v1/projects/{project_id}', headers=headers, trust_env=False,
             ).json()
-            stale = httpx.post(
+            unrelated_annotation = httpx.post(
                 f'{base}/api/v1/projects/{project_id}/reference-photos/{photo_id}/annotations',
                 headers=headers,
                 json={
@@ -182,11 +183,11 @@ def test_reference_comparison_in_browser(tmp_path):
                     'polygon': [[0.3, 0.3], [0.4, 0.3], [0.35, 0.4]],
                 }, trust_env=False,
             )
-            assert stale.status_code == 201
+            assert unrelated_annotation.status_code == 201
             page.reload()
             page.locator('#projects-overview-list button').first.click()
             page.locator('#editor-panel').wait_for(state='visible')
-            page.locator('#wizard-saved-projects > summary').click()
+            reveal_studio_control(page, '#wizard-scan-select')
             page.locator('#wizard-saved-scans').wait_for(state='visible')
             wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 1")
             page.locator('#wizard-scan-select').select_option(index=1)
@@ -194,21 +195,23 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#reference-compare').wait_for(state='visible')
             page.locator('#reference-compare > summary').click()
             page.locator('#reference-compare-choices button').nth(1).click()
-            wait_for_browser_condition(
-                page,
-                "document.querySelector('#photo-annotation-canvas').width > 0",
-            )
-            assert page.locator('#photo-region-project').is_hidden()
+            wait_for_photo_annotation_image(page)
+            # A polygon-only annotation does not change the confirmed camera's
+            # photo, scan, calibration or matching-point bindings.
+            assert page.locator('#photo-region-project').is_visible()
 
             second_scan = tmp_path / 'second-view.stl'
             second_scan.write_bytes(mesh.read_bytes())
             page.locator('#wizard-source-options > summary').click()
             page.locator('#wizard-multiscan-scale-confirm').check()
-            page.locator('#wizard-add-scans-input').set_input_files(str(second_scan))
-            wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Přidáno 1 skeny')")
-            page.locator('#wizard-run-btn').click()
+            with page.expect_response(lambda response: response.request.method == 'POST' and '/upload?' in response.url) as added_scan:
+                page.locator('#wizard-add-scans-input').set_input_files(str(second_scan))
+            assert added_scan.value.status == 201, added_scan.value.text()
+            wait_for_browser_condition(page, "document.querySelector('#workflow-feedback').textContent.includes('Přidáno 1 skeny')")
+            page.locator('#wizard-prepare-btn').click()
             page.locator('#wizard-multiscan-review').wait_for(state='visible', timeout=60_000)
             if page.locator('#wizard-multiscan-confirm').is_disabled():
+                reveal_studio_control(page, '#wizard-multiscan-adjust-apply')
                 field = page.locator('#wizard-multiscan-adjust-controls fieldset').first
                 field.locator('input[data-kind="translation"][data-axis="x"]').fill('0.1')
                 with page.expect_response(lambda response: response.url.endswith('/adjust')) as adjusted:
@@ -222,7 +225,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#projects-overview-list button').first.click()
             page.locator('#editor-panel').wait_for(state='visible')
             page.locator('#step-node-1').click()
-            page.locator('#wizard-saved-projects > summary').click()
+            reveal_studio_control(page, '#wizard-scan-select')
             page.locator('#wizard-saved-scans').wait_for(state='visible')
             wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 2")
             page.locator('#wizard-scan-select').select_option(index=1)
@@ -248,7 +251,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#reference-compare').wait_for(state='visible')
             page.locator('#reference-compare > summary').click()
             page.locator('#reference-compare-choices button').nth(1).click()
-            wait_for_browser_condition(page, "document.querySelector('#photo-annotation-canvas').width > 0")
+            wait_for_photo_annotation_image(page)
             wait_for_browser_condition(
                 page,
                 "document.querySelector('#photo-annotation-status').textContent.includes('Klikáním označte oblast') "
@@ -308,7 +311,7 @@ def test_reference_comparison_in_browser(tmp_path):
                 [item['scan_point_mm'] for item in saved_second['scan_correspondences']],
                 [item['scan_point_mm'] for item in second_pose_ties], atol=1e-9,
             )
-            wait_for_browser_condition(page, "document.querySelector('#photo-annotation-canvas').width > 0")
+            wait_for_photo_annotation_image(page)
             page.locator('#photo-annotation-input-mode').select_option('correspondence')
             wait_for_browser_condition(
                 page,
@@ -331,6 +334,10 @@ def test_reference_comparison_in_browser(tmp_path):
                 mode: document.querySelector('#photo-annotation-input-mode').value,
                 buttonDisabled: document.querySelector('#photo-camera-pose-estimate').disabled,
             })""")
+            try:
+                page.locator('#photo-camera-pose-estimate:enabled').wait_for(state='visible')
+            except Exception as error:
+                raise AssertionError(pose_state) from error
             assert page.locator('#photo-camera-pose-estimate').is_enabled(), pose_state
             with page.expect_response(
                 lambda response: response.request.method == 'POST' and response.url.endswith('/camera-pose')
@@ -338,7 +345,7 @@ def test_reference_comparison_in_browser(tmp_path):
                 page.locator('#photo-camera-pose-estimate').click()
             assert pose_estimate.value.status == 200, pose_estimate.value.text()
             wait_for_browser_condition(
-                page, "document.querySelector('#photo-camera-pose-result').textContent.includes('připraven ke kontrole')"
+                page, "document.querySelector('#photo-camera-pose-result').textContent.includes('připravená k vaší kontrole')"
             )
             page.locator('#photo-camera-pose-confirm').click()
             wait_for_browser_condition(
@@ -363,6 +370,14 @@ def test_reference_comparison_in_browser(tmp_path):
                 json={
                     'expected_revision': revised_project['revision'], 'region_type': 'unknown',
                     'polygon': [[0.3, 0.3], [0.4, 0.3], [0.35, 0.4]],
+                    # Unlike the unrelated polygon above, revised matching
+                    # points must invalidate the earlier camera approval.
+                    'asset_id': asset_id,
+                    'scan_correspondences': [
+                        {'image_point': [tie['image_point'][0] + 0.015, tie['image_point'][1]],
+                         'scan_point_mm': tie['scan_point_mm']}
+                        for tie in pose_ties[:6]
+                    ],
                 }, trust_env=False,
             )
             assert stale_dual_scan.status_code == 201, stale_dual_scan.text
@@ -370,7 +385,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#projects-overview-list button').first.click()
             page.locator('#editor-panel').wait_for(state='visible')
             page.locator('#step-node-1').click()
-            page.locator('#wizard-saved-projects > summary').click()
+            reveal_studio_control(page, '#wizard-scan-select')
             page.locator('#wizard-saved-scans').wait_for(state='visible')
             wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 2")
             page.locator('#wizard-scan-select').select_option(asset_id)
@@ -378,7 +393,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#reference-compare').wait_for(state='visible')
             page.locator('#reference-compare > summary').click()
             page.locator('#reference-compare-choices button').nth(1).click()
-            wait_for_browser_condition(page, "document.querySelector('#photo-annotation-canvas').width > 0")
+            wait_for_photo_annotation_image(page)
             assert page.locator('#photo-region-project').is_hidden()
             browser.close()
     finally:

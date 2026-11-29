@@ -1,3 +1,7 @@
+// Localized presentation uses the same service as the desktop shell.
+(function(){
+const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } = typeof module === 'object' && module.exports
+  ? require('./app/i18n-core.js') : globalThis.Scan2CADI18n;
 'use strict';
 
 /**
@@ -6,12 +10,12 @@
 
 function computeNbvArrowGeometry(nbvData) {
   if (!nbvData || !Array.isArray(nbvData.position) || !Array.isArray(nbvData.look_at)) {
-    throw new Error('Neplatná data pro Next Best View');
+    throw localizedError(()=>(t("nbv.overlay.computeNbvArrowGeometry.invalid.next.view.data")));
   }
 
   if (nbvData.position.length !== 3 || !nbvData.position.every(Number.isFinite) ||
       nbvData.look_at.length !== 3 || !nbvData.look_at.every(Number.isFinite)) {
-    throw new Error('Neplatná data pro Next Best View: souřadnice musí být konečná 3D čísla');
+    throw localizedError(()=>(t("nbv.overlay.computeNbvArrowGeometry.invalid.next.view.data.coordinates.must.be.finite")));
   }
 
   const [px, py, pz] = nbvData.position;
@@ -23,7 +27,7 @@ function computeNbvArrowGeometry(nbvData) {
   const length = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
   if (length < 1e-4) {
-    throw new Error('Příliš krátký vektor pohledu');
+    throw localizedError(()=>(t("nbv.overlay.computeNbvArrowGeometry.the.view.direction.is.too.short")));
   }
 
   const ux = dx / length;
@@ -78,11 +82,13 @@ function buildNbvLineSegments(nbvData) {
 }
 
 function formatNbvGuidance(nbvData) {
-  if (!nbvData) return 'Žádné doporučení nového pohledu.';
+  if (!nbvData) return t("nbv.overlay.formatNbvGuidance.no.next.view.recommendation");
   const az = Math.round(nbvData.azimuth_deg || 0);
   const el = Math.round(nbvData.elevation_deg || 0);
-  const text = nbvData.hud_guidance_text || '';
-  return `Doporučený pohled: Azimut ${az}°, Elevace ${el}° — ${text}`;
+  const text = Number.isFinite(nbvData.expected_gain) && nbvData.expected_gain <= 0
+    ? t('nbv.guidance.noGain') : nbvData.recommends_flip === true
+      ? t('nbv.guidance.flip') : t('nbv.guidance.capture');
+  return t("nbv.overlay.formatNbvGuidance.suggested.view.azimuth.elevation",{p1:az,p2:el,p3:text});
 }
 
 function uncertaintyToRgb(uncertainty) {
@@ -145,3 +151,5 @@ const nbvOverlayApi = {
 
 if (typeof module !== 'undefined' && module.exports) module.exports = nbvOverlayApi;
 if (typeof window !== 'undefined') window.Scan2CADNbvOverlay = nbvOverlayApi;
+
+})();
