@@ -1,0 +1,158 @@
+# Guided desktop and VR experience — implementation plan
+
+Date: 2026-11-29
+Repository: Harfusha/mesh2cad-studio
+Baseline: master at 978f88b6710c895d63e57934f5f456deb1887e20
+Branch: feat/guided-studio-en-cs
+
+## Goal
+
+A first-time user can understand what the application needs, see the object they are working on, complete the scan-to-CAD process, and recover from a missing prerequisite or failed operation. Desktop and PCVR use the same four-stage vocabulary and honest readiness signals. A fresh installation starts in English; the user can explicitly switch to Czech and keep that preference.
+
+This document is the first change in the pull request. Implementation follows in separate commits. The existing scan, calibration, reconstruction, review and export safeguards remain the source of truth.
+
+## Current behavior and reasons to change it
+
+The current desktop already has a projects view and an editor with a source sidebar, a 3D viewport and an inspector. The remaining problem is information density: the inspector embeds the entire wizard, additional analysis forms and confirmation controls; a global advanced-tools section exposes another large set of operations. User feedback primarily goes to a diagnostic log. Most static and dynamic copy is Czech and there is no explicit localization system.
+
+The Unity scene builder creates a large collection of capture, workspace and modeling buttons. The wrist palette and studio stage controller can independently activate tools. Stage navigation wraps around and does not explain missing prerequisites. Runtime statuses and generated labels mix English and Czech.
+
+The redesign builds on the current runtime and backend. It does not introduce another application, a parallel legacy interface or replacement geometry algorithms.
+
+## Product decisions
+
+1. One guided working session with four stages: **Add scans → Prepare → Build → Review & export**.
+2. The object remains visible while the user works. Main navigation, current stage, next action and status must be immediately recognizable.
+3. Show only decisions needed for the current task. Advanced tools live in named, contextual disclosures; do not make users choose a global beginner/expert mode.
+4. Explain unavailable actions in normal language. A disabled button is not sufficient guidance.
+5. Progress describes observed state. Visiting a stage never marks it complete.
+6. Never guess or silently confirm physical scale, scan alignment, uncertain geometry, or measurement quality. Preserve original scans and existing explicit review requirements.
+7. Language is a display preference, not project data. A language change must preserve inputs, selection, running jobs and project state. User names, filenames, CAD parameters, protocol identifiers and diagnostic payloads are not translated.
+8. Retain local/offline operation. No translation service, remote assets, new CDN or external inference is required.
+9. Use existing protocol stage identifiers (scan, clean, cad, inspect_export); their localized presentation is independent of their values.
+10. Do not add backward-compatibility modes or duplicate workflow implementations. Any necessary stored-preference change is a one-time migration.
+
+## Intended desktop experience
+
+### Projects and first use
+
+- A calm landing screen explains the outcome and offers a clear create/open action.
+- The new-project field has a real label, a helpful example and visible validation/status.
+- Existing projects are easy to reopen; empty, loading, unavailable and failed states have useful next actions.
+- English/Czech selection is visible from the first screen and available later.
+
+### Workspace
+
+- Compact header with project/workspace navigation, language preference and settings.
+- Full-width stage navigation outside the narrow inspector.
+- Dominant 3D viewport, compact toolbar, orientation/help and an appropriate empty state.
+- Collapsible source/version sidebar, contextual instruction/action inspector and compact feedback area.
+- Settings and diagnostics are distinct views/disclosures, not unrelated forms permanently appended to the working canvas.
+- Sensible behavior at 1920×1080, 1366×768 and narrower widths; no inaccessible controls or page-wide horizontal overflow.
+- Keyboard focus, accessible names, current-stage state, status announcements and reduced-motion support.
+
+### Four stages
+
+| Stage | What users see | Prerequisites and next action |
+| --- | --- | --- |
+| Add scans | Choose/drop scans, supported formats, upload progress; optional saved source and additional views | Always available in a project. Successful selection leads to Prepare. |
+| Prepare | Source preview, plain-language scale explanation, required unit/reference choice; optional alignment, photos and cleanup | Requires a scan. Build needs confirmed scale and a supported reconstruction path. Missing evidence is explained explicitly. |
+| Build | A simple model intent, one primary reconstruction action, actual progress and available pause/cancel/resume | Only start when prerequisites are met. Failed/paused/interrupted states offer an applicable recovery action. No fake completion. |
+| Review & export | Source/model comparison, uncertainty and geometry status, relevant export choices and optional detailed measurements | Requires a candidate. Exports and approval respect existing capability, open-surface and validation restrictions. |
+
+Advanced preparation, modeling and inspection features remain reachable from the appropriate stage. Their existing backend operations are reused. Original source and model version selection remain available without resetting the workspace.
+
+## Intended VR experience
+
+- A readable current-task panel with stage title, a short instruction, readiness/status and the recommended next action.
+- Bounded Back/Next navigation with prerequisites and reasons; no wrap from the last stage to the first.
+- Capture controls are shown for capture, preparation tools for preparation, reconstruction for build and inspection/export for review.
+- Secondary and technical actions are hidden behind an explicit tools/details disclosure.
+- Wrist actions route through the same stage/controller decisions rather than independently enabling conflicting modes.
+- English is the first-run default and an English/Czech control is available in the headset; persist an explicit choice.
+- Guidance accurately describes real controller bindings and distinguishes manipulating a virtual model from changing physical calibration.
+- Existing capture/alignment confirmation, review safeguards and model manipulation remain functional.
+- Runtime-generated controls and the scene builder must be kept consistent; include Unity metadata for new assets/scripts.
+
+## Localization architecture
+
+Desktop gets explicit catalog keys, a small locale service and declarative translated markup. Both English and Czech catalogs cover the redesigned shell, instructions, button names, accessibility labels, placeholders, dynamic progress, errors and review/export copy. Existing domain helper copy must use the same language selection.
+
+Unity gets a corresponding lightweight locale service/catalog and bindings that refresh visible controls and runtime guidance when language changes. No translation is performed by replacing arbitrary rendered text, no network translation is used, and no localized string is sent as a backend enum or numeric value.
+
+Catalog parity and interpolation parameters are checked. Unsupported or corrupt stored locale preferences resolve to English. Numeric parsing and API data remain locale-independent; displayed numbers and dates use the selected locale where appropriate.
+
+## Work packages and ownership boundaries
+
+### 1. Plan and baseline
+
+- [x] Identify the current repository and baseline.
+- [x] Inspect desktop/VR entry points and current behavior.
+- [x] Commit this plan before implementation.
+- [ ] Open a draft PR containing only the plan.
+
+### 2. Desktop shell and progressive disclosure
+
+- [ ] Reorganize web/index.html and web/studio.css around one guided workspace.
+- [ ] Update web/app/layout.mjs navigation, sidebar/inspector behavior and contextual tools.
+- [ ] Make stage navigation keyboard accessible and keep the 3D viewport dominant.
+- [ ] Provide clear first-use, loading, status and recovery presentation.
+
+### 3. Workflow behavior
+
+- [ ] Derive stage readiness, completion and next action from actual project/asset/calibration/job/candidate state.
+- [ ] Integrate that state with selection, upload, reconstruction and result transitions in web/app.js.
+- [ ] Avoid silently resetting inputs or ongoing work when changing view/stage/language.
+- [ ] Surface errors near the workflow and retain technical diagnostics separately.
+- [ ] Preserve review, provenance and export restrictions.
+
+### 4. English/Czech localization
+
+- [ ] Add deterministic English default and persisted explicit language selection.
+- [ ] Localize static markup and dynamic desktop messages including supporting copy modules.
+- [ ] Add catalog coverage/interpolation checks and language-preservation tests.
+- [ ] Keep user content, identifiers and API payloads untouched.
+
+### 5. VR redesign
+
+- [ ] Add shared locale handling for runtime controls and guidance.
+- [ ] Simplify HUD and show tools appropriate to the active stage.
+- [ ] Bound stage navigation and explain prerequisites.
+- [ ] Connect wrist menu and main HUD to consistent stage/tool behavior.
+- [ ] Update builder/runtime bindings and document hardware verification steps.
+
+### 6. Verification, evidence and PR completion
+
+- [ ] Run existing applicable frontend tests, syntax/type checks and focused new behavior tests.
+- [ ] Exercise desktop workflows in a browser using the real local UI; distinguish mocked backend responses from real integration checks.
+- [ ] Inspect screenshots at desktop and reduced widths in both languages.
+- [ ] Verify meaningful flows: no project, upload/scale, active/paused/failed job, saved candidate, review/export restrictions, language switch without losing inputs.
+- [ ] Run relevant Python API/contract and PCVR checks without testmon selection.
+- [ ] Run Unity compile/build or explicitly record why it is unavailable; source checks are not a substitute for Unity or headset validation.
+- [ ] Update this plan with completed work, test commands/results and remaining verification limits.
+- [ ] Publish implementation commits and update the PR description with concrete changes and evidence.
+
+## Acceptance scenarios
+
+1. A new user starts in English, creates a project and knows how to import the first scan.
+2. Without a scan, Prepare/Build/Review cannot imply progress and explain what is missing.
+3. A scan with unknown units leads to scale confirmation, with help for determining a physical reference.
+4. Reconstruction cannot start until required scale and capability checks pass.
+5. Progress shows actual work and distinguishes processing, paused, interrupted, failed and completed states.
+6. A completed candidate leads to Review & export; an open surface is not presented as a verified solid.
+7. Reopening a project/source/candidate selects useful controls without damaging saved versions.
+8. Errors appear in the working area and offer an appropriate recovery path.
+9. English → Czech → English updates visible interface text, retains form values and selection, and persists after reopening.
+10. Keyboard users can reach stage controls, language, settings, advanced tools and primary actions with visible focus.
+11. The desktop viewport remains useful at 1366×768 and 1920×1080, and narrow layouts remain usable.
+12. VR presents the current stage and a short next instruction; Back/Next do not wrap or bypass prerequisites.
+13. VR language changes update labels and runtime guidance without resetting capture/project state.
+14. Existing source preservation, explicit approvals, calibration, uncertain-surface and export gates remain intact.
+
+## Scope and reporting
+
+This PR changes interaction design and localization. It does not certify reconstruction accuracy, change geometric algorithms, claim physical Quest performance or merge/deploy itself. Any pre-existing failure outside the changed area is recorded separately with reproduction details. Hardware-dependent results are reported as unverified unless actually exercised on the required Unity/Quest/Windows setup.
+
+## Implementation and verification record
+
+Pending implementation. This section will be updated with exact commands, outcomes, screenshots and environment limits before the PR is handed back.
