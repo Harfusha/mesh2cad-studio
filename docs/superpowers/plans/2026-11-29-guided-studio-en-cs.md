@@ -239,3 +239,14 @@ The next request asks to finish the experience and make it feel consistently pol
 5. Review/export and the primary task actions are accessible at the supported desktop sizes and reduced widths, with keyboard focus and feedback following the operation.
 6. VR fixes are backed by concrete source or helper behavior checks; no Unity or physical-headset validation is claimed unless actually run.
 7. The PR contains the actual changes, test results, screenshots and remaining verification limits for this phase.
+
+### Final-audit addition: finish compiler preview and reopen
+
+The saved-model regression audit found an existing break in a supported editing workflow: REST IR compilation, REST script compilation and MCP IR compilation save five artifacts, while reopening/preview requires six including verified lineage. Generic IR has no scan-reconstruction family, and script output uses `SCRIPT_COMPILED`, so adding an unverified lineage file alone would not make these models safely reopenable. The IR compiler's desktop download links also duplicate the `/api/v1` prefix.
+
+This addition is recorded and published before its implementation. It completes the existing compile → preview/download → reopen workflow, without changing geometry generation or relaxing reconstructed-model validation.
+
+- [ ] Persist a server-generated compiler-origin lineage record for REST IR, REST script and MCP IR, bound to the candidate identity and hashes of the exact stored IR, script and STEP bytes. Preserve the authored source bytes and actual geometry.
+- [ ] Recognize that explicit origin through a strict validation branch while retaining the six-artifact and integrity checks. Compiler models are review-only: do not fabricate scan provenance, a model assessment, measurement certification or user approval. Incomplete historical candidates remain rejected.
+- [ ] Prevent the single-project-scan fallback from associating an unrelated scan with a compiler-created model. Fix the duplicated API prefix in compiler download links.
+- [ ] Verify actual IR/script creation, process restart, candidate detail, preview, validation and downloads. Check missing/tampered lineage rejection and unavailable confirmation. Exercise a real desktop compile/download/reopen with truthful comparison/approval availability.
