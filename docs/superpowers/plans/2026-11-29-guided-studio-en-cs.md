@@ -221,14 +221,14 @@ The next request asks to finish the experience and make it feel consistently pol
 
 ### Planned changes
 
-- [ ] Make project creation, refresh and opening show progress and failures in the screen where the action started. Retain the entered project name on failure, make retry discoverable and prevent repeated creation while a request is pending.
-- [ ] Consolidate project opening so all entry points use the same guarded loading flow. A failed or stale response must not replace the current project or leave the user with a partially cleared workspace. Preserve the current session when reopening its project.
-- [ ] Give returning users a clear continuation point based on saved evidence. Prefer an explicit saved-work choice when multiple models, scans or unfinished operations exist; do not silently choose or approve uncertain geometry. Improve project list context and search only where the existing data supports it.
-- [ ] Inspect desktop review/export, narrow layouts, keyboard focus, pending states and feedback in the real browser. Fix demonstrated usability gaps while keeping the 3D preview useful and every existing advanced capability reachable.
-- [ ] Audit VR interactions for remaining operation, cancellation, navigation and feedback issues. Correct demonstrated lifecycle problems, keep task text readable, and preserve explicit capture, revision and proposal review checks.
-- [ ] Write concise, natural English and Czech for every new state and action. English remains the first-run default; language changes retain user content and pending work.
-- [ ] Add focused behavior checks for the actual failure and concurrency risks, exercise the real desktop workflow in both languages, and rerun the relevant regression, packaging and compiled C# checks. Record injected failures and unavailable hardware separately.
-- [ ] Publish the finished implementation and current evidence in this PR, verify the remote files against the reviewed source, and inspect hosted CI without merging.
+- [x] Make project creation, refresh and opening show progress and failures in the screen where the action started. Retain the entered project name on failure, make retry discoverable and prevent repeated creation while a request is pending.
+- [x] Consolidate project opening so all entry points use the same guarded loading flow. A failed or stale response must not replace the current project or leave the user with a partially cleared workspace. Preserve the current session when reopening its project.
+- [x] Give returning users a clear continuation point based on saved evidence. Prefer an explicit saved-work choice when multiple models, scans or unfinished operations exist; do not silently choose or approve uncertain geometry. Improve project list context and search only where the existing data supports it.
+- [x] Inspect desktop review/export, narrow layouts, keyboard focus, pending states and feedback in the real browser. Fix demonstrated usability gaps while keeping the 3D preview useful and every existing advanced capability reachable.
+- [x] Audit VR interactions for remaining operation, cancellation, navigation and feedback issues. Correct demonstrated lifecycle problems, keep task text readable, and preserve explicit capture, revision and proposal review checks.
+- [x] Write concise, natural English and Czech for every new state and action. English remains the first-run default; language changes retain user content and pending work.
+- [x] Add focused behavior checks for the actual failure and concurrency risks, exercise the real desktop workflow in both languages, and rerun the relevant regression, packaging and compiled C# checks. Record injected failures and unavailable hardware separately.
+- [x] Publish the finished implementation and current evidence in this PR, verify the remote files against the reviewed source, and inspect hosted CI without merging.
 
 ### Acceptance criteria
 
@@ -246,7 +246,24 @@ The saved-model regression audit found an existing break in a supported editing 
 
 This addition is recorded and published before its implementation. It completes the existing compile → preview/download → reopen workflow, without changing geometry generation or relaxing reconstructed-model validation.
 
-- [ ] Persist a server-generated compiler-origin lineage record for REST IR, REST script and MCP IR, bound to the candidate identity and hashes of the exact stored IR, script and STEP bytes. Preserve the authored source bytes and actual geometry.
-- [ ] Recognize that explicit origin through a strict validation branch while retaining the six-artifact and integrity checks. Compiler models are review-only: do not fabricate scan provenance, a model assessment, measurement certification or user approval. Incomplete historical candidates remain rejected.
-- [ ] Prevent the single-project-scan fallback from associating an unrelated scan with a compiler-created model. Fix the duplicated API prefix in compiler download links.
+- [x] Persist a server-generated compiler-origin lineage record for REST IR, REST script and MCP IR, bound to the candidate identity and hashes of the exact stored IR, script and STEP bytes. Preserve the authored source bytes and actual geometry.
+- [x] Recognize that explicit origin through a strict validation branch while retaining the six-artifact and integrity checks. Compiler models are review-only: do not fabricate scan provenance, a model assessment, measurement certification or user approval. Incomplete historical candidates remain rejected.
+- [x] Prevent the single-project-scan fallback from associating an unrelated scan with a compiler-created model. Fix the duplicated API prefix in compiler download links.
 - [ ] Verify actual IR/script creation, process restart, candidate detail, preview, validation and downloads. Check missing/tampered lineage rejection and unavailable confirmation. Exercise a real desktop compile/download/reopen with truthful comparison/approval availability.
+
+
+### Completion implementation and verification record
+
+The third-phase plan was published before implementation in `2d60a2501b8efd3801df7600741532d76e4c7590`. VR recovery followed in `da6a95341a7b2851a33d7e58e7b5ee8302f3b0fd`. The additional compiler plan was published in `2a5ca4e4a6829f5486a4ccf5f96d56d4fb7159f2`, followed by the compiler repair in `160b74856a53b2d5bcae7ad6b581ca4875650c0d` and desktop completion in `58b8a27778823842a322e4df7f5866e64f826d5f`.
+
+Project create/open/refresh now has visible, recoverable states, duplicate-submit protection and atomic selection. Search accepts Czech without accents; saved models, scans and unfinished work have explicit continuation actions. Late reads cannot replace the selected project or model. Preview failures remove stale geometry and expose GET-only retry while preserving saved exports. Review's primary STEP action is visible at 1366 × 768, 1280 × 720 and 1024 × 768 in both languages in the verified flow. Stage changes restore useful focus/scroll, and the narrow layout places the task before the preview.
+
+VR now distinguishes quiet catalog reads from foreground work, defers polling during interactions, preserves live identities, binds preview/retry to the selected project/model/units and retains undo history across generated versions. The changes preserve the current capture, revision and proposal review requirements.
+
+Custom definitions and script output now save strict compiler provenance without inheriting scan evidence or approval. The desktop reads the actual saved model and fresh validation, uses the correct download URLs and offers an explicit review path. Script submission and review retries share pending guards; typed work is protected, old evidence is cleared, and saved-read failure does not ask for another compilation. The desktop catalogs contain 1,685 matching English/Czech keys.
+
+Final focused results: **163 Node tests**, **20 desktop/API/resource tests**, **92 PCVR/workspace tests**, **167 compiled C# helper assertions**, **9 guided browser cases**, **7 project/preview recovery cases**, **2 isolated locale cases**, and **3 compiler browser cases** (one real IR workflow and two clearly controlled script-response transitions). The existing browser selection has **29 distinct passing cases across final focused runs and 2 explicit environment/fixture skips**. Compiler persistence adds **34 passing integration tests**, plus **15 existing validation/confirmation checks**, **2 script consent/revision checks**, and **1 existing IR endpoint check**. TypeScript, 32 browser JS/MJS syntax checks, Ruff and 31 C# syntax parses passed. A development wheel built with pinned uv 0.11.30 contains all 36 served browser assets and the compiler sources with exact final source bytes.
+
+The last compiler acceptance checkbox above is intentionally incomplete: real REST/MCP IR creation, restart, detail, preview, validation, actual STEP/ZIP download and negative provenance checks passed, and script-output persistence passed with an explicitly labeled fixed worker-output fixture. The unmodified native script endpoint refuses to run on this Linux host because its process adapter cannot enforce the requested memory limit. That refusal is separately tested for zero writes and unchanged revision. Native Windows script execution remains unverified; containment was not weakened. Unity, Meta XR, physical Quest and packaged Windows/Tauri acceptance also remain separate hardware/platform checks.
+
+[The final evidence](../../evidence/finished-workflows-2026-11-29/README.md) contains 15 actual browser screenshots, reproducible commands, exact test scope and limitations. The 37 published implementation files match the reviewed source by Git blob SHA, with no unintended remote file changes or deletions. Hosted CI is reported separately in the PR and is never inferred from the local results. No merge is performed.
