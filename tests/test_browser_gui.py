@@ -150,7 +150,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 assert basic_page.locator('#wizard-reconstruction-pause').count()==1
                 assert basic_page.locator('#wizard-reconstruction-resume').count()==1
                 assert basic_page.locator('#wizard-reconstruction-cancel').count()==1
-                assert 'bezpečném dokončení běžící fáze' in basic_page.locator('#wizard-step-3').text_content()
+                assert 'pozastaví po dokončení aktuální fáze' in basic_page.locator('#wizard-step-3').text_content()
                 assert basic_page.locator('#wizard-reconstruction-status').get_attribute('aria-live')=='polite'
                 with basic_page.expect_file_chooser() as chooser:
                     basic_page.locator('#wizard-dropzone').click()
@@ -258,8 +258,8 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 Image.new('RGB',(1280,960),(18,42,63)).save(reference_photo,format='JPEG')
                 page.locator('#wizard-reference-photo-input').set_input_files(str(reference_photo))
                 wait_for_browser_condition(page, "document.querySelector('#wizard-reference-photos img')?.alt.includes('front-reference.jpg')")
-                assert 'Fotky se uloží jako vizuální podklad projektu' in page.locator('#wizard-step-2').text_content()
-                assert 'ani neurčují měřítko' in page.locator('#wizard-step-2').text_content()
+                assert 'Fotografie slouží jako vizuální podklad' in page.locator('#wizard-step-2').text_content()
+                assert 'Neurčují měřítko ani nemění tvar modelu' in page.locator('#wizard-step-2').text_content()
                 page.locator('#wizard-custom-scale-toggle').click()
                 page.locator('#wizard-custom-scale-input').fill('1')
                 page.locator('#wizard-custom-scale-reference').fill('Přibližný celkový rozměr 138 × 58 × 11 mm')
@@ -343,8 +343,8 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 project_revision_before_pose=page.locator('#project').text_content()
                 reveal_studio_control(page, '#photo-camera-pose-estimate').click()
                 wait_for_browser_condition(page, "document.querySelector('#photo-camera-pose-result').hidden===false")
-                assert 'Navržená poloha kamery je připravená k vaší kontrole.' in page.locator('#photo-camera-pose-result').text_content()
-                assert 'Orientační jistota návrhu:' in page.locator('#photo-camera-pose-result').text_content()
+                assert 'Poloha kamery je připravena ke kontrole.' in page.locator('#photo-camera-pose-result').text_content()
+                assert 'Odhad spolehlivosti:' in page.locator('#photo-camera-pose-result').text_content()
                 assert page.locator('#project').text_content()==project_revision_before_pose
                 confirm_button=page.locator('#photo-camera-pose-confirm')
                 assert confirm_button.is_visible() and confirm_button.is_enabled()
@@ -358,7 +358,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 reveal_studio_control(page, '#photo-region-project').click()
                 wait_for_browser_condition(page, "document.querySelector('#photo-region-projection-result').hidden===false")
                 projection_text=page.locator('#photo-region-projection-result').text_content()
-                assert 'Neznámé plochy fotky:' in projection_text
+                assert 'Neznámé oblasti fotografie:' in projection_text
                 assert 'Neznámé oblasti zůstávají neznámé' in projection_text
                 assert page.locator('#project').text_content()==project_revision_after_confirmation
                 page.evaluate("""() => {
@@ -398,15 +398,15 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 assert float(page.locator('#edit-thickness').input_value())==pytest.approx(5.,abs=.001)
                 assessment=validation_response.value.json()['result_assessment']
                 geometry_label={
-                    'VALID_BREP':'Uzavřené BREP těleso','OPEN_SURFACE':'Otevřený povrch',
+                    'VALID_BREP':'Uzavřené těleso','OPEN_SURFACE':'Otevřený povrch',
                     'INSUFFICIENT_DATA':'Nedostatek dat','AMBIGUOUS':'Nejednoznačný výsledek',
                     'FAILED':'Neplatná geometrie','REVIEW_REQUIRED':'Čeká na kontrolu',
                 }[assessment['geometry_status']]
                 validation_label={
-                    'VALID':'Validní','INVALID':'Neplatná',
+                    'VALID':'Platná','INVALID':'Neplatná',
                     'INSUFFICIENT_DATA':'Nedostatek dat','REVIEW_REQUIRED':'Čeká na kontrolu',
                 }[assessment['validation_status']]
-                assert f'Geometrie: {geometry_label}. Validace: {validation_label}.' in page.locator('#lineage').text_content()
+                assert f'Geometrie: {geometry_label}. Kontrola: {validation_label}.' in page.locator('#lineage').text_content()
                 assessment_case={}
                 def assess_candidate(route):
                     response=route.fetch()
@@ -423,7 +423,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 page.route(candidate_route,assess_candidate)
                 page.route(validation_route,assess_candidate)
                 geometry_statuses=(
-                    ('VALID_BREP','Uzavřené BREP těleso'),
+                    ('VALID_BREP','Uzavřené těleso'),
                     ('OPEN_SURFACE','Otevřený povrch'),
                     ('INSUFFICIENT_DATA','Nedostatek dat'),
                     ('AMBIGUOUS','Nejednoznačný výsledek'),
@@ -433,10 +433,10 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 for geometry_status,label in geometry_statuses:
                     assessment_case.update(geometry_status=geometry_status,validation_status='INVALID')
                     reveal_studio_control(page, '#load-candidate').click()
-                    page.wait_for_function("labels => document.querySelector('#lineage').textContent.includes('Geometrie: '+labels[0]+'. Validace: '+labels[1]+'.')",arg=[label,'Neplatná'])
+                    page.wait_for_function("labels => document.querySelector('#lineage').textContent.includes('Geometrie: '+labels[0]+'. Kontrola: '+labels[1]+'.')",arg=[label,'Neplatná'])
                     assert page.locator('#candidate-confirm').is_hidden()
                 validation_statuses=(
-                    ('VALID','Validní',True),
+                    ('VALID','Platná',True),
                     ('INVALID','Neplatná',False),
                     ('INSUFFICIENT_DATA','Nedostatek dat',False),
                     ('REVIEW_REQUIRED','Čeká na kontrolu',False),
@@ -444,7 +444,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 for validation_status,label,confirmable in validation_statuses:
                     assessment_case.update(geometry_status='VALID_BREP',validation_status=validation_status)
                     reveal_studio_control(page, '#load-candidate').click()
-                    page.wait_for_function("label => document.querySelector('#lineage').textContent.includes('Validace: '+label+'.')",arg=label)
+                    page.wait_for_function("label => document.querySelector('#lineage').textContent.includes('Kontrola: '+label+'.')",arg=label)
                     assert page.locator('#candidate-confirm').is_visible()==confirmable
                 page.unroute(candidate_route,assess_candidate)
                 page.unroute(validation_route,assess_candidate)
@@ -452,17 +452,17 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 wait_for_browser_condition(page, "document.querySelector('#cad-feature-select-status').textContent.includes('jednoznačnou vazbou')")
                 assert page.locator('#cad-feature-tree button').count()==1
                 reveal_studio_control(page, '#cad-feature-select').click()
-                assert 'Klikněte na parametrickou plochu' in page.locator('#cad-feature-select-status').text_content()
+                assert 'Vyberte plochu modelu nebo odpovídající bod v zarovnaném skenu' in page.locator('#cad-feature-select-status').text_content()
                 viewport=page.locator('#scan-viewport');viewport.scroll_into_view_if_needed()
                 box=viewport.bounding_box();assert box is not None
                 for row in range(11):
                     for column in range(11):
                         viewport.click(position={'x':box['width']*(column+.5)/11,'y':box['height']*(row+.5)/11})
-                        if 'Vybrána plocha' in page.locator('#cad-feature-select-status').text_content():
+                        if 'Vybráno: plocha' in page.locator('#cad-feature-select-status').text_content():
                             break
-                    if 'Vybrána plocha' in page.locator('#cad-feature-select-status').text_content():
+                    if 'Vybráno: plocha' in page.locator('#cad-feature-select-status').text_content():
                         break
-                assert 'Vybrána plocha' in page.locator('#cad-feature-select-status').text_content()
+                assert 'Vybráno: plocha' in page.locator('#cad-feature-select-status').text_content()
                 assert page.evaluate("document.activeElement.id==='edit-hole_diameter'")
                 assert float(page.locator('#edit-hole_diameter').input_value())==pytest.approx(5.,abs=.001)
                 tree_feature=page.locator('#cad-feature-tree button').first
@@ -482,7 +482,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 }""")
                 reveal_studio_control(page, '#cad-feature-select').click()
                 viewport.click(position={'x':box['width']/2,'y':box['height']/2})
-                assert 'oblast skenu odpovídající feature' in page.locator('#cad-feature-select-status').text_content()
+                assert 'oblast skenu odpovídající prvku' in page.locator('#cad-feature-select-status').text_content()
                 assert page.evaluate("document.activeElement.id==='edit-hole_diameter' && window.scan2cadViewer.getFeatureScanSelectionCount()===1")
                 reveal_studio_control(page, '#edit-hole_diameter').fill('6')
                 reveal_studio_control(page, '#unlock-edited').check()
@@ -492,7 +492,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length===3")
                 assert page.locator('#candidate-list option').count()==3
                 wait_for_browser_condition(page, "document.querySelector('#lineage').textContent.includes('úpravou předchozího modelu')")
-                assert 'Validace: Validní' in page.locator('#lineage').text_content()
+                assert 'Kontrola: Platná' in page.locator('#lineage').text_content()
                 reveal_studio_control(page, '#load-exports').click()
                 wait_for_browser_condition(page, "document.querySelectorAll('#downloads a').length===6" )
                 with page.expect_download() as rebuilt_download:
@@ -518,7 +518,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 # Completely new DOM + JS runtime: persistence must come from SQLite.
                 page=ui_page()
                 page.get_by_role('navigation',name='Hlavní navigace').get_by_role('link',name='Projekty').click()
-                page.locator(".projects-overview-card").filter(has_text="Poslední revize 8").get_by_role("button").click()
+                page.locator(".projects-overview-card").filter(has_text="Revize 8").get_by_role("button").click()
                 page.locator('#editor-panel').wait_for(state='visible')
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 8')",timeout=85_000)
                 wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length===3")
@@ -528,7 +528,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 wait_for_browser_condition(page, "document.querySelector('#lineage').textContent.includes('úpravou předchozího modelu')")
                 reveal_studio_control(page, '#load-exports').click()
                 wait_for_browser_condition(page, "document.querySelectorAll('#downloads a').length===6" )
-                assert 'Validace: Validní' in page.locator('#lineage').text_content()
+                assert 'Kontrola: Platná' in page.locator('#lineage').text_content()
                 with page.expect_download() as rebuilt_download:
                     page.locator('#downloads a').filter(has_text='model.step').click()
                 updated_file=tmp_path/'rebuilt_via_browser.step'
@@ -552,7 +552,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 # Completely new DOM + JS runtime: persistence must come from SQLite.
                 page=ui_page()
                 page.get_by_role('navigation',name='Hlavní navigace').get_by_role('link',name='Projekty').click()
-                page.locator(".projects-overview-card").filter(has_text="Poslední revize 8").get_by_role("button").click()
+                page.locator(".projects-overview-card").filter(has_text="Revize 8").get_by_role("button").click()
                 page.locator('#editor-panel').wait_for(state='visible')
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 8')")
                 reveal_studio_control(page, '#asset-list').select_option(index=1)
@@ -610,7 +610,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 except AssertionError as error:
                     raise AssertionError(f"{error}; log={page.locator('#log').text_content()}") from error
                 page.get_by_role('navigation',name='Hlavní navigace').get_by_role('link',name='Pracovní prostor').click()
-                assert 'kandidát' in page.locator('#lineage').text_content().lower()
+                assert 'model uložen ke kontrole' in page.locator('#lineage').text_content().lower()
                 step_download=page.locator('#wizard-downloads-grid button[aria-label$="(STEP)"]')
                 assert step_download.count()==1
                 with page.expect_download() as download:
@@ -730,7 +730,8 @@ def test_multiscan_partial_adjustment_refreshes_saved_preview(tmp_path):
                 fields.nth(1).locator('input[data-kind="translation"][data-axis="x"]').fill('2')
                 page.locator('#wizard-multiscan-adjust-apply').click()
                 try:
-                    page.locator('#wizard-multiscan-question').filter(has_text='poslední sken').wait_for(
+                    page.locator('#wizard-multiscan-question').wait_for(state='visible')
+                    reveal_studio_control(page, '#multiscan-backend-details pre').filter(has_text='poslední sken').wait_for(
                         state='visible', timeout=8000)
                 except Exception as error:
                     question_node=page.locator('#wizard-multiscan-question')
@@ -795,7 +796,7 @@ def test_first_multi_scan_upload_waits_for_scale_then_reviews_alignment(tmp_path
                 open_model_workflow_in_browser(page)
                 upload_files_in_browser(page, scans)
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 2')")
-                page.locator('#workflow-feedback').filter(has_text='Nahrány 2 skeny').wait_for(state='visible')
+                page.locator('#workflow-feedback').filter(has_text='Nahraných skenů: 2').wait_for(state='visible')
                 assert page.locator('#wizard-scale-entry').is_visible(), page.locator('#log').text_content()
                 assert 'zarovnat skeny' in page.locator('#wizard-prepare-btn').inner_text().lower()
                 for index in range(2):
@@ -803,12 +804,12 @@ def test_first_multi_scan_upload_waits_for_scale_then_reviews_alignment(tmp_path
                     page.locator(f'.scale-preset-btn[data-unit="{unit}"]').click()
                     page.locator('#wizard-prepare-btn').click()
                     if index == 0:
-                        page.locator('#workflow-feedback').filter(has_text='1 z 2 skenů má kalibraci').wait_for(state='visible')
+                        page.locator('#workflow-feedback').filter(has_text='Měřítko potvrzeno u 1 z 2 skenů').wait_for(state='visible')
                 try:page.locator('#wizard-multiscan-review').wait_for(state='visible',timeout=45_000)
                 except Exception as error:raise AssertionError(page.locator('#log').text_content()) from error
                 assert 'neznám' in page.locator('#wizard-multiscan-unknown').inner_text().lower()
-                assert 'mm odchylka' in page.locator('#wizard-multiscan-pairs').inner_text()
                 pair_report=page.locator('#wizard-multiscan-pairs').inner_text()
+                assert 'Odhad odchylky:' in pair_report and ' mm;' in pair_report
                 assert 'překryv' in pair_report and 'mez: překryv' in pair_report, pair_report
                 assert 'PCA + vzájemné nejbližší body + ICP' in pair_report, pair_report
                 assert page.locator('#wizard-multiscan-confirm').is_disabled()
@@ -969,7 +970,7 @@ def test_open_surface_mesh_is_reviewable_in_browser(tmp_path):
             open_model_workflow_in_browser(page)
             upload_files_in_browser(page, str(source))
             wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
-            assert 'Měřítko určuje přepočet' in page.locator('#wizard-scale-help').text_content()
+            assert 'Měřítko převádí jednotky skenu na skutečné milimetry' in page.locator('#wizard-scale-help').text_content()
             page.locator('.scale-preset-btn[data-unit="mm"]').click()
             build_model_in_browser(page)
             try:
@@ -983,7 +984,7 @@ def test_open_surface_mesh_is_reviewable_in_browser(tmp_path):
             page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
             page.locator('#editor-panel').wait_for(state='visible')
             assert not page.locator('#candidate-cannot-confirm-reason').is_hidden()
-            assert 'Proč nelze potvrdit' in page.locator('#candidate-cannot-confirm-reason').text_content()
+            assert 'Pro schválení jako uzavřeného tělesa doplňte skeny zakrytých stran' in page.locator('#candidate-cannot-confirm-reason').text_content()
             assert 'otevřený povrch' in page.locator('#candidate-cannot-confirm-reason').text_content().lower()
             page.locator('#pipeline-wizard').wait_for(state='visible')
             assert 'neznám' in page.locator('#wizard-success-desc').inner_text().lower()
@@ -1149,7 +1150,7 @@ def test_studio_disables_reconstruction_when_smart_engine_is_unavailable(tmp_pat
             assert page.locator('#wizard-run-btn').is_disabled()
             notice=page.locator('#wizard-cad-capability')
             notice.wait_for(state='visible')
-            assert 'Tvorba modelu teď není dostupná' in notice.inner_text()
+            assert 'Tvorba modelu není dostupná' in notice.inner_text()
             assert page.locator('#wizard-stat-name').inner_text().startswith('Sken: preview-only.stl')
             page.close();browser.close()
     finally:
@@ -1260,7 +1261,7 @@ def test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs(tmp_path):
                     page.locator('.scale-preset-btn[data-unit="mm"]').click()
                     page.locator('#wizard-prepare-btn').click()
                     if index==0:
-                        page.locator('#workflow-feedback').filter(has_text='1 z 2 skenů má kalibraci').wait_for(state='visible')
+                        page.locator('#workflow-feedback').filter(has_text='Měřítko potvrzeno u 1 z 2 skenů').wait_for(state='visible')
                 page.locator('#wizard-multiscan-review').wait_for(state='visible',timeout=60_000)
                 assert 'povrchovou síť' in page.locator('#wizard-multiscan-unknown').inner_text().lower()
                 project=next(item for item in client.get('/api/v1/projects',headers=headers).json()
@@ -1287,7 +1288,7 @@ def test_browser_multiscan_mesh_merge_reimports_and_preserves_inputs(tmp_path):
                     assert compare.inner_text()=='Zobrazit polohu po úpravě'
                     compare.click()
                     assert compare.inner_text()=='Porovnat s polohou před úpravou'
-                    page.locator('#workflow-feedback').filter(has_text='Potvrzení vytvoří nový zdroj').wait_for(state='visible')
+                    page.locator('#workflow-feedback').filter(has_text='Potvrzení uloží sloučený sken pro vytvoření modelu').wait_for(state='visible')
                     assert not page.locator('#wizard-multiscan-confirm').is_disabled(), (
                         f"result={adjustment_result!r}; log={page.locator('#log').text_content()!r}")
                 page.locator('#wizard-multiscan-confirm').click()
@@ -1375,7 +1376,7 @@ def test_browser_multiscan_mesh_import_limit_falls_back_to_reimportable_ply(tmp_
                     page.locator('.scale-preset-btn[data-unit="mm"]').click()
                     page.locator('#wizard-prepare-btn').click()
                     if index==0:
-                        page.locator('#workflow-feedback').filter(has_text='1 z 2 skenů má kalibraci').wait_for(state='visible')
+                        page.locator('#workflow-feedback').filter(has_text='Měřítko potvrzeno u 1 z 2 skenů').wait_for(state='visible')
                 page.locator('#wizard-multiscan-review').wait_for(state='visible',timeout=60_000)
                 project=next(item for item in client.get('/api/v1/projects',headers=headers).json()
                              if item['name']=='Sítě nad limitem')
@@ -1387,7 +1388,7 @@ def test_browser_multiscan_mesh_import_limit_falls_back_to_reimportable_ply(tmp_
                     fields.nth(0).locator('input[data-kind="translation"][data-axis="x"]').fill('0.1')
                     with page.expect_response(lambda response:response.url.endswith('/adjust'),timeout=30_000):
                         page.locator('#wizard-multiscan-adjust-apply').click()
-                    page.locator('#workflow-feedback').filter(has_text='Potvrzení vytvoří nový zdroj').wait_for(state='visible')
+                    page.locator('#workflow-feedback').filter(has_text='Potvrzení uloží sloučený sken pro vytvoření modelu').wait_for(state='visible')
                     assert not page.locator('#wizard-multiscan-confirm').is_disabled()
                 with page.expect_response(lambda response:response.url.endswith('/confirm'),timeout=30_000):
                     page.locator('#wizard-multiscan-confirm').click()
@@ -1483,12 +1484,12 @@ def test_chromium_additional_scans_include_saved_project_scans(tmp_path):
                 page.locator('#wizard-scan-select').select_option(uploads[0]['asset_id'])
                 page.locator('#wizard-open-scan').click()
                 wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
-                wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
+                wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Sken a podklady načteny.')")
                 page.locator('#wizard-source-options > summary').click()
                 page.locator('#wizard-multiscan-scale-confirm').check()
                 page.locator('#wizard-add-scans-input').set_input_files(str(PLY))
                 try:
-                    wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Přidáno 1 skeny.')")
+                    wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Přidaných skenů: 1.')")
                 except Exception as error:
                     input_state=page.locator('#wizard-add-scans-input').evaluate(
                         "input=>({handler:typeof input.onchange,files:input.files.length})")
@@ -1570,11 +1571,11 @@ def test_chromium_multiscan_review_reopens_after_page_reload(tmp_path):
                 page.locator('#wizard-scan-select').select_option(uploads[0]['asset_id'])
                 page.locator('#wizard-open-scan').click()
                 wait_for_browser_condition(page,"document.querySelector('#wizard-step-2').style.display!=='none'")
-                wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
+                wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Sken a podklady načteny.')")
                 page.locator('#wizard-source-options > summary').click()
                 page.locator('#wizard-multiscan-scale-confirm').check()
                 page.locator('#wizard-add-scans-input').set_input_files(str(PLY))
-                wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Přidáno 1 skeny.')")
+                wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Přidaných skenů: 1.')")
                 with page.expect_response(lambda response: '/multiscan/propose' in response.url, timeout=30_000) as propose_info:
                     page.locator('#wizard-prepare-btn').click()
                 wait_for_browser_condition(page,"document.querySelector('#wizard-multiscan-review').hidden===false",timeout=30_000)
@@ -1681,9 +1682,9 @@ def test_fixture_cut_review_asks_specific_question_and_requires_preview_acknowle
                 for key,value in {'px':'0','py':'0','pz':'0','nx':'0','ny':'0','nz':'1'}.items():
                     page.locator(f'#clean-cut-{key}').fill(value)
                 reveal_studio_control(page, '#clean-propose').click()
-                wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('Otázka: Jsou oranžové plochy')")
+                wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('Patří oranžové plochy jen spodnímu přípravku')")
                 review=page.locator('#clean-review').inner_text()
-                assert 'Otázka: Jsou oranžové plochy pouze spodní přípravek, bez části svislého dílu?' in review
+                assert 'Patří oranžové plochy jen spodnímu přípravku, bez části svislého dílu?' in review
                 assert '120' in review and '17' in review and 'zakrytý povrch je neznámý' in review
                 assert page.locator('#clean-face-label').inner_text()==\
                     'Potvrzuji: oranžově označené plochy jsou pouze přípravek, nikoli svislý díl.'
@@ -1757,7 +1758,7 @@ def test_statistical_outlier_cleaning_shows_before_after_and_keeps_raw_source(tm
             select_saved_project_in_browser(page,project['id'])
             page.locator('#wizard-scan-select').select_option(asset['asset_id'])
             page.locator('#wizard-open-scan').click()
-            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Načtený sken')")
+            wait_for_browser_condition(page,"document.querySelector('#log').textContent.includes('Sken a podklady načteny.')")
             page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
             reveal_studio_control(page, '#cleaning-kind')
             reveal_studio_control(page, '#cleaning-kind').select_option('outlier')
@@ -1767,7 +1768,7 @@ def test_statistical_outlier_cleaning_shows_before_after_and_keeps_raw_source(tm
             wait_for_browser_condition(page,"document.querySelector('#clean-review').textContent.includes('Po: náhled bez 1')")
             assert page.locator('#clean-comparison').is_visible()
             assert 'Před: původní sken.' in page.locator('#clean-review').inner_text()
-            assert 'oranžově: 1 bodů k odebrání' in page.locator('#clean-review').inner_text()
+            assert 'Oranžově: 1 bodů navržených k odebrání' in page.locator('#clean-review').inner_text()
             assert page.locator('#clean-face-label').inner_text().startswith('Potvrzuji')
             assert page.locator('#clean-accept').is_disabled()
             reveal_studio_control(page, '#clean-show-before').click()
@@ -1779,7 +1780,7 @@ def test_statistical_outlier_cleaning_shows_before_after_and_keeps_raw_source(tm
             reveal_studio_control(page, '#clean-confirm').check()
             assert page.locator('#clean-accept').is_enabled()
             reveal_studio_control(page, '#clean-accept').click()
-            wait_for_browser_condition(page,"document.querySelector('#clean-review').textContent.includes('Uložen nový očištěný sken')")
+            wait_for_browser_condition(page,"document.querySelector('#clean-review').textContent.includes('Vyčištěný sken')")
             assert page.locator('#asset-list option').count()==3
             browser.close()
 
@@ -1868,7 +1869,7 @@ def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path)
             select_saved_project_in_browser(page,project['id'])
             page.locator('#wizard-scan-select').select_option(assets[0]['asset_id'])
             page.locator('#wizard-open-scan').click()
-            wait_for_browser_condition(page,"document.querySelector('#workflow-feedback').textContent.includes('Načtený sken a jeho podklady.')")
+            wait_for_browser_condition(page,"document.querySelector('#workflow-feedback').textContent.includes('Sken a podklady načteny.')")
             page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
             reveal_studio_control(page, '#cleaning-kind')
             reveal_studio_control(page, '#cleaning-kind').select_option('region')
@@ -1910,13 +1911,13 @@ def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path)
 
             reveal_studio_control(page, '#asset-list').select_option(assets[1]['asset_id'])
             wait_for_browser_condition(page,"document.querySelector('#wizard-stat-name').textContent.includes('asset-b.ply')")
-            wait_for_browser_condition(page,"document.querySelector('#workflow-feedback').textContent.includes('Načtený sken a jeho podklady.')")
+            wait_for_browser_condition(page,"document.querySelector('#workflow-feedback').textContent.includes('Sken a podklady načteny.')")
             assert page.locator('#clean-region-strokes li').count()==0
             assert page.locator('#clean-region-undo').is_disabled()
 
             reveal_studio_control(page, '#asset-list').select_option(assets[0]['asset_id'])
             wait_for_browser_condition(page,"document.querySelector('#wizard-stat-name').textContent.includes('asset-a.ply')")
-            wait_for_browser_condition(page,"document.querySelector('#workflow-feedback').textContent.includes('Načtený sken a jeho podklady.')")
+            wait_for_browser_condition(page,"document.querySelector('#workflow-feedback').textContent.includes('Sken a podklady načteny.')")
             assert page.locator('#clean-region-strokes li').count()==asset_a_count
             assert page.locator('#clean-region-undo').is_enabled()
             reveal_studio_control(page, '#clean-region-undo').click()
@@ -1942,14 +1943,15 @@ def test_cleaning_area_selection_and_undo_are_asset_scoped_in_chromium(tmp_path)
 
             reveal_studio_control(page, '#asset-list').select_option(manual_asset['asset_id'])
             wait_for_browser_condition(page,"document.querySelector('#wizard-stat-name').textContent.includes('manual-region.stl')")
-            wait_for_browser_condition(page,"document.querySelector('#workflow-feedback').textContent.includes('Načtený sken a jeho podklady.')")
+            wait_for_browser_condition(page,"document.querySelector('#workflow-feedback').textContent.includes('Sken a podklady načteny.')")
             reveal_studio_control(page, '#clean-region-rectangle').click()
             wait_for_browser_condition(page,"document.querySelector('#workflow-feedback').textContent.includes('Tažením nakreslete obdélník')")
             canvas_element=page.locator('#scan-viewport')
             canvas_element.evaluate("canvas => canvas.scrollIntoView({behavior:'instant', block:'center'})")
             canvas=canvas_element.bounding_box();assert canvas
-            page.mouse.move(canvas['x']+2,canvas['y']+2);page.mouse.down()
-            page.mouse.move(canvas['x']+canvas['width']-2,canvas['y']+canvas['height']-2,steps=8)
+            # Start on the canvas surface, inside its rounded corners.
+            page.mouse.move(canvas['x']+12,canvas['y']+12);page.mouse.down()
+            page.mouse.move(canvas['x']+canvas['width']-12,canvas['y']+canvas['height']-12,steps=8)
             page.mouse.up()
             assert 0<page.locator('#clean-region-strokes li').count()<=32
             reveal_studio_control(page, '#clean-propose').click()
@@ -2483,7 +2485,7 @@ def test_chromium_first_user_and_advanced_e2e_scale_risk_export_and_return_to_pr
 
             # 3. Step 2: Contextual scale help
             assert page.locator('#wizard-scale-help').is_visible()
-            assert 'Měřítko určuje přepočet' in page.locator('#wizard-scale-help').text_content()
+            assert 'Měřítko převádí jednotky skenu na skutečné milimetry' in page.locator('#wizard-scale-help').text_content()
             page.locator('.scale-preset-btn[data-unit="mm"]').click()
             prepare_model_in_browser(page)
             run_btn = page.locator('#wizard-run-btn')
@@ -2507,7 +2509,7 @@ def test_chromium_first_user_and_advanced_e2e_scale_risk_export_and_return_to_pr
             download_info.value.save_as(downloaded_path)
             assert downloaded_path.stat().st_size > 100
 
-            # 5. Advanced inspector / Candidate history: check "Proč nelze potvrdit" explanation
+            # 5. Advanced inspector / Candidate history: check "Pro schválení jako uzavřeného tělesa doplňte skeny zakrytých stran" explanation
             show_sources_in_browser(page)
             nav = page.get_by_role('navigation', name='Hlavní navigace')
             nav.get_by_role('link', name='Pracovní prostor').click()
@@ -2518,7 +2520,7 @@ def test_chromium_first_user_and_advanced_e2e_scale_risk_export_and_return_to_pr
 
             assert page.locator('#candidate-confirm').is_hidden()
             assert not page.locator('#candidate-cannot-confirm-reason').is_hidden()
-            assert 'Proč nelze potvrdit' in page.locator('#candidate-cannot-confirm-reason').text_content()
+            assert 'Pro schválení jako uzavřeného tělesa doplňte skeny zakrytých stran' in page.locator('#candidate-cannot-confirm-reason').text_content()
             assert 'otevřený povrch' in page.locator('#candidate-cannot-confirm-reason').text_content().lower()
 
             # 6. Return to saved project

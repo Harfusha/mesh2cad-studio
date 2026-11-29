@@ -68,9 +68,9 @@ def test_design_around_same_origin_gui_click_through(tmp_path):
                 reveal_studio_control(page, '#da-frame-confirm')
                 page.locator('#da-frame-confirm').check()
                 page.locator('#da-propose').click()
-                wait_for_browser_condition(page, "document.querySelector('#da-report').textContent.includes('neúplný sken')")
+                wait_for_browser_condition(page, "document.querySelector('#da-report').textContent.includes('Neúplný sken')")
                 proposal_text = page.locator('#da-report').inner_text()
-                assert 'nelze ověřit' in proposal_text and 'montážní body' in proposal_text
+                assert 'neumožňuje ověřit' in proposal_text and 'montážní body' in proposal_text
                 assert 'UNKNOWN_DUE_TO_INCOMPLETE_SCAN' not in proposal_text and 'sha256' not in proposal_text
                 assert len(page.locator('#da-mounts').input_value().splitlines()) == 4
                 page.locator('#da-unknown-ack').check()
@@ -102,7 +102,7 @@ def test_design_around_same_origin_gui_click_through(tmp_path):
                 page.locator('#da-propose').click()
                 wait_for_browser_condition(page, "document.querySelector('#da-report').textContent.includes('kolizi')")
                 assert page.locator('#da-build').is_disabled()
-                assert 'nelze ověřit' in page.locator('#da-report').inner_text()
+                assert 'neumožňuje ověřit' in page.locator('#da-report').inner_text()
                 page.close()
                 page = page_new()
                 page.locator('#projects-overview-refresh').click()
@@ -112,10 +112,10 @@ def test_design_around_same_origin_gui_click_through(tmp_path):
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 5')")
                 reveal_studio_control(page, '#asset-list')
                 page.locator('#asset-list').select_option(index=1)
-                wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Načtený sken a jeho podklady.')")
+                wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Sken a podklady načteny.')")
                 reveal_studio_control(page, '#da-load-proposal')
                 page.locator('#da-load-proposal').click()
-                wait_for_browser_condition(page, "document.querySelector('#da-report').textContent.includes('neúplný sken')")
+                wait_for_browser_condition(page, "document.querySelector('#da-report').textContent.includes('Neúplný sken')")
                 assert page.locator('#da-wall').input_value() == '5'
                 assert page.locator('#da-build').is_disabled()
                 page.locator('#da-load-exports').click()

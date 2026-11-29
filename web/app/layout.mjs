@@ -9,7 +9,7 @@ export function setupStudioNavigation(document, window) {
   const editor = $('editor-panel');
   const settings = $('settings-view');
   const links = [...nav.querySelectorAll('a[data-view]')];
-  const setView = requested => {
+  const setView = (requested, focus = false) => {
     const view = requested === 'workspace' && editor?.dataset.hasProject !== 'true'
       ? 'projects' : requested;
     if (overview) overview.hidden = view !== 'projects';
@@ -25,6 +25,10 @@ export function setupStudioNavigation(document, window) {
     document.body.dataset.studioView = view;
     if (view === 'projects') window.dispatchEvent(new window.Event('scan2cad:projects-view'));
     if (view === 'workspace') window.dispatchEvent(new window.Event('resize'));
+    if (focus) {
+      const heading = { projects: 'projects-overview-title', workspace: 'workspace-title', settings: 'settings-title' }[view];
+      $(heading)?.focus?.({ preventScroll: true });
+    }
   };
   const viewForHash = hash => {
     if (['#editor-panel', '#pipeline-wizard', '#wizard-saved-projects'].includes(hash)) return 'workspace';
@@ -36,7 +40,7 @@ export function setupStudioNavigation(document, window) {
     if (!link) return;
     event.preventDefault?.();
     if (link.hash && window.location.hash !== link.hash) window.history?.pushState(null, '', link.hash);
-    setView(link.dataset.view);
+    setView(link.dataset.view, true);
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
   });
@@ -87,6 +91,7 @@ export function setupEditorWorkspace(document) {
     if (!content || !destination) return null;
     const disclosure = document.createElement('details');
     disclosure.className = 'context-tool';
+    disclosure.id = `context-${key.replace('tools.', '')}`;
     if (stages) disclosure.dataset.workflowStages = stages;
     translatedSummary(disclosure, key);
     disclosure.append(content);
@@ -95,15 +100,14 @@ export function setupEditorWorkspace(document) {
   };
 
   if (projects) {
-    const details = addTool(projects, 'tools.project', null, sourceTree);
-    if (details) details.open = true;
+    addTool(projects, 'tools.project', null, sourceTree);
   }
   if (history) {
     // Keep selecting a saved version separate from editing or approving it.
-    const review = $('wizard-step-4');
+    const review = $('wizard-review-quality') || $('wizard-step-4');
     const approval = document.createElement('section');
     approval.className = 'candidate-review-controls';
-    for (const id of ['candidate-confirm', 'candidate-cannot-confirm-reason', 'editor-open-surface-help']) {
+    for (const id of ['candidate-confirm', 'candidate-cannot-confirm-reason']) {
       const control = $(id);
       if (control) approval.append(control);
     }
@@ -116,12 +120,14 @@ export function setupEditorWorkspace(document) {
       current = next;
     }
     if (edit.childElementCount) addTool(edit, 'tools.editModel', '4');
-    const details = addTool(history, 'tools.versions', null, sourceTree);
-    if (details) details.open = true;
+    addTool(history, 'tools.versions', null, sourceTree);
   }
   if (workflow) inspector.append(workflow);
   const saved = $('wizard-saved-projects');
-  if (saved) sourceTree.append(saved);
+  if (saved) {
+    sourceTree.prepend(saved);
+    saved.open = true;
+  }
 
   // Preserve the existing controls and event handlers; only their location changes.
   addTool($('file')?.closest('section'), 'tools.scans', '1 2');
@@ -161,6 +167,22 @@ export function setupEditorWorkspace(document) {
     if (leftResizer) leftResizer.hidden = !expanded;
     if (workspace) workspace.dataset.sourcesCollapsed = String(!expanded);
     document.defaultView?.dispatchEvent(new document.defaultView.Event('resize'));
+  });
+
+  // Dismiss small overlays without collapsing tools that contain ongoing edits.
+  const popovers = [...document.querySelectorAll('.workspace-help, .viewer-extra-tools')];
+  document.addEventListener?.('pointerdown', event => {
+    for (const popover of popovers) {
+      if (popover.open && !popover.contains(event.target)) popover.open = false;
+    }
+  });
+  document.addEventListener?.('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const open = popovers.find(popover => popover.open && popover.contains(document.activeElement));
+    if (!open) return;
+    open.open = false;
+    open.querySelector('summary')?.focus();
+    event.preventDefault();
   });
 
   const bindResizer = (id, variable, minimum, maximum, direction) => {

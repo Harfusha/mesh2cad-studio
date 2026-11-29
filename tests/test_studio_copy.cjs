@@ -37,13 +37,13 @@ test('symmetry review labels coordinates from calibration and proposal metadata'
 });
 
 test('reference photo copy does not claim image analysis', () => {
-  assert.match(localizedCopy('ui.p.photos.are.saved.as.visual.references.for', studio), /Zatím samy nemění geometrii modelu/);
+  assert.match(localizedCopy('ui.p.photos.are.saved.as.visual.references.for', studio), /Neurčují měřítko ani nemění tvar modelu/);
 });
 
 test('manufacturing panel does not claim DFM or expose a DXF-as-G-code action', () => {
-  assert.match(localizedCopy('ui.metric-dfm-badge.manufacturability.not.assessed', studio), /DFM Nevyhodnoceno/);
+  assert.match(localizedCopy('ui.metric-dfm-badge.manufacturability.not.assessed', studio), /Vyrobitelnost nevyhodnocena/);
   assert.doesNotMatch(studio, /hub-export-gcode|CNC & 3D G-kód/);
-  assert.match(localizedCopy('copy.manufacturability.not.assessed'), /DFM: NEVYHODNOCENO/);
+  assert.match(localizedCopy('copy.manufacturability.not.assessed'), /Vyrobitelnost: nevyhodnocena/);
   assert.doesNotMatch(app, /hub-export-gcode|model\.gcode/);
   assert.match(app, /validation\?\.status==='VALID'/);
   assert.match(app, /validation\?\.volume_mm3/);
@@ -51,8 +51,8 @@ test('manufacturing panel does not claim DFM or expose a DXF-as-G-code action', 
 });
 
 test('export hub offers candidate-bound Auto-Tune only through explicit review', () => {
-  assert.match(localizedCopy('ui.h3.export.and.measurement.overview', studio), /Export a metrologický přehled/);
-  assert.match(localizedCopy('ui.hub-export-step.download.the.step.file.the.candidate.report', studio), /STEP artefakt; jeho reprezentaci uvádí protokol kandidáta/);
+  assert.match(localizedCopy('ui.h3.export.and.measurement.overview', studio), /Soubory modelu a měření/);
+  assert.match(localizedCopy('ui.hub-export-step.download.the.step.file.the.candidate.report', studio), /ověřte, zda jde o uzavřené těleso, nebo otevřený povrch/);
   assert.match(localizedCopy('ui.hub-gdt-report.open.available.geometric.measurements.this.is.not', studio), /nejde o certifikaci/);
   assert.doesNotMatch(studio, /hub-autotune-script|formální GD&T|přesný analytický model/);
   assert.doesNotMatch(app, /hub-autotune-script/);
@@ -78,7 +78,8 @@ test('startup status tells a beginner what to do instead of exposing server capa
 test('additional scans reuse a shared confirmed scale only after explicit user confirmation', () => {
   assert.match(studio, /id=\"wizard-multiscan-scale-confirm\"/);
   assert.match(localizedCopy('ui.span.i.confirm.that.the.new.scans.use', studio), /Potvrzuji stejné měřítko pro nové skeny/);
-  assert.match(localizedCopy('ui.p.shared.scale.is.used.only.when.all', studio), /Jinak se nové skeny nahrají bez něj a měřítko potvrdíte zvlášť/);
+  assert.match(localizedCopy('ui.p.shared.scale.is.used.only.when.all', studio), /všechny uložené skeny stejné potvrzené měřítko/);
+  assert.match(localizedCopy('ui.p.shared.scale.is.used.only.when.all', studio), /Jinak měřítko nových skenů potvrďte zvlášť/);
 
   const multiscanReview = require('../web/multiscan-review.js');
   const result = [
@@ -161,17 +162,17 @@ test('upload and code compilation guard every awaited result with the captured s
 test('scale step explains the scan based draft without promising automatic measurements', () => {
   const copy = localizedCopy('ui.p.use.the.units.selected.when.exporting.from', studio);
   assert.match(copy, /Použijte jednotky nastavené při exportu ze skeneru/);
-  assert.match(copy, /nejistá nebo zakrytá místa označíme/);
+  assert.match(copy, /označí nejistá nebo zakrytá místa/);
   assert.doesNotMatch(studio, /Tvar i rozměry změříme automaticky/);
 });
 
 test('main wizard explains that unclear shape as well as scale can require a question', async () => {
   const { messages: layout } = await import('../web/app/locales/layout.mjs');
-  assert.match(layout.en['home.description'], /guide you through each decision/);
-  assert.match(layout.cs['home.description'], /Provedeme vás jednotlivými kroky/);
+  assert.match(layout.en['home.description'], /scans, models and exports together/);
+  assert.match(layout.cs['home.description'], /pohromadě skeny, modely i exporty/);
   const help = localizedCopy('ui.p.use.the.units.selected.when.exporting.from', studio);
-  assert.match(help, /nejistá nebo zakrytá místa označíme a případně se doptáme/);
-  assert.match(messages.en['ui.p.use.the.units.selected.when.exporting.from'], /ask for missing information/);
+  assert.match(help, /tvar nebo měřítko jasné.*vyžádá měření, fotografii nebo další sken/);
+  assert.match(messages.en['ui.p.use.the.units.selected.when.exporting.from'], /shape or scale is unclear.*ask for a measurement, photo or another scan/);
   assert.doesNotMatch(studio, /Zeptáme se jen na rozměry/);
 });
 
@@ -217,7 +218,7 @@ test('candidate review shows planar fit deviation separately from mesh simplific
   const end = app.indexOf('function showDownloads', start);
   const render = app.slice(start, end);
   assert.match(render, /planar_patch_aggregation\?\.max_projection_mm/);
-  assert.match(localizedCopy('app.renderCandidate.estimated.surface.fitting.deviation.mm.this.is.not', render), /Odhad odchylky fitu ploch/);
+  assert.match(localizedCopy('app.renderCandidate.estimated.surface.fitting.deviation.mm.this.is.not', render), /Odhad odchylky proložení ploch/);
 });
 
 test('saved model keeps stored quality review after STEP integrity verification', () => {
@@ -231,9 +232,9 @@ test('saved model keeps stored quality review after STEP integrity verification'
 });
 
 test('advanced Studio controls use plain localized labels', () => {
-  assert.match(localizedCopy('ui.h2.ai.assistant.settings', studio), /AI pomocník/);
-  assert.match(localizedCopy('ui.h2.geometric.constraints', studio), /Geometrické podmínky/);
-  assert.match(localizedCopy('ui.h2.advanced.terminal', studio), /Terminál pro pokročilé/);
+  assert.match(localizedCopy('ui.h2.ai.assistant.settings', studio), /Místní AI asistent/);
+  assert.match(localizedCopy('ui.h2.geometric.constraints', studio), /Pravidla pro rozměry/);
+  assert.match(localizedCopy('ui.h2.advanced.terminal', studio), /Terminál pro vývojáře/);
   assert.doesNotMatch(studio, /§\d|ConPTY|Constraint Engine|INSUFFICIENT_DATA|AABB JSON|OpenCode CLI/);
 });
 

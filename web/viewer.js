@@ -19,8 +19,10 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  const triadOverlay=document.getElementById('scan-triad-overlay');
  const layerVisibility={scan:true,cad:true,proposal:true,uncertainty:true,unknown:true,protected:true,axis:true};
  const layerControls=[...document.querySelectorAll('[data-view-layer]')];
+ const previewModeControls=[...document.querySelectorAll('[data-view-mode]')];
  let protectedRegions=[],unknownRegions=[],unknownRegionCount=0,observedOpenBoundaries=[],geometryEvidence=null;
  let points=[],cadPoints=[],proposalPoints=[],uncertaintyPoints=[],center=[0,0,0],extent=1,yaw=.65,pitch=.38,zoom=1;
+ let scanPreviewCaption=null,cadPreviewCaption=null;
  let scanUnits='source_units',cadUnits='source_units';
  let scanSourceKind='SCAN_POINT_CLOUD',cadSourceKind='CAD_PREVIEW';
  let scanSamplingResolution=null,cadSamplingResolution=null,scanFrameId=null,cadFrameId=null;
@@ -340,7 +342,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    }
  }
  function syncLayerControls(){
-   const available={scan:points.length>0,cad:cadPoints.length>0,proposal:proposalPoints.length>0,
+   const available={scan:points.length>0,cad:cadPoints.length>0||cadMeshFaces.length>0,proposal:proposalPoints.length>0,
      uncertainty:uncertaintyPoints.length>0,unknown:unknownRegionCount>0,
      protected:protectedRegions.length>0,axis:Boolean(axisGizmo)};
    for(const control of layerControls){
@@ -349,12 +351,51 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
      control.checked=layerVisibility[layer];
      control.disabled=!available[layer];
    }
+   const scanVisible=available.scan&&layerVisibility.scan;
+   const modelVisible=available.cad&&layerVisibility.cad;
+   for(const control of previewModeControls){
+     const mode=control.dataset.viewMode;
+     const availableForMode=mode==='scan'?available.scan:mode==='model'?available.cad:available.scan&&available.cad;
+     const selected=mode==='scan'?scanVisible&&!modelVisible:mode==='model'?modelVisible&&!scanVisible:scanVisible&&modelVisible;
+     control.disabled=!availableForMode;
+     control.setAttribute('aria-pressed',String(Boolean(selected)));
+     if(availableForMode)control.removeAttribute('title');
+     else control.setAttribute('title',t(mode==='scan'?'viewer.needScanPreview':mode==='model'?'viewer.needModelPreview':'viewer.needBothPreviews'));
+   }
  }
+ function setPreviewMode(mode){
+   if(!['scan','model','compare'].includes(mode))return false;
+   if((mode!=='model'&&!points.length)||(mode!=='scan'&&!cadPoints.length&&!cadMeshFaces.length))return false;
+   // These buttons only display already loaded layers. They never fetch data or
+   // alter measurements, evidence overlays, the camera, or a saved model.
+   layerVisibility.scan=mode!=='model';
+   layerVisibility.cad=mode!=='scan';
+   updatePreviewCaption();
+   draw();
+   return true;
+ }
+ function updatePreviewCaption(){
+   const modelVisible=layerVisibility.cad&&(cadPoints.length>0||cadMeshFaces.length>0);
+   const scanVisible=layerVisibility.scan&&points.length>0;
+   const caption=modelVisible&&cadPreviewCaption?cadPreviewCaption:scanVisible&&scanPreviewCaption?scanPreviewCaption:
+     ()=>t(points.length||cadPoints.length||cadMeshFaces.length?'viewer.noPrimaryLayers':'viewer.clear.no.scan.preview.loaded');
+   if(contextLost){statusBeforeContextLoss=caption();return;}
+   bindText(status,caption);
+ }
+ for(const control of previewModeControls){
+   control.addEventListener('click',()=>setPreviewMode(control.dataset.viewMode));
+ }
+ onLocaleChange(syncLayerControls);
+ window.addEventListener('DOMContentLoaded',syncLayerControls);
  for(const control of layerControls){
    const layer=control.dataset.viewLayer;
    if(!Object.prototype.hasOwnProperty.call(layerVisibility,layer))continue;
    layerVisibility[layer]=control.checked;
-   control.addEventListener('change',()=>{layerVisibility[layer]=control.checked;draw();});
+   control.addEventListener('change',()=>{
+     layerVisibility[layer]=control.checked;
+     if(layer==='scan'||layer==='cad')updatePreviewCaption();
+     draw();
+   });
  }
  function draw(){
    syncLayerControls();
@@ -489,6 +530,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
      throw localizedError(()=>(t("viewer.setPreview.invalid.preview.proposal")));
    const clean=data.display_points.map(p=>{if(!Array.isArray(p)||p.length!==3||p.some(v=>!Number.isFinite(v)))throw localizedError(()=>(t("viewer.setPreview.invalid.3d.points")));return p;});
    points=clean;
+   layerVisibility.scan=true;
    clearSymmetryHeatmap();
    clearDeviationHeatmap();
    scanSourceKind=typeof data.source_kind==='string'?data.source_kind:'SCAN_POINT_CLOUD';
@@ -512,7 +554,8 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    }
    const isSampled=Number(data.total_sampled_surface_points)>points.length;
    const warningText=()=>(isSampled?t("viewer.setPreview.a.reduced.preview.keeps.interaction.smooth.measurements.use"):'');
-   bindText(status,()=>t("viewer.setPreview.scan.preview.of.points.approximate.dimensions",{p1:badge(),p2:points.length,p3:data.total_sampled_surface_points,p4:data.bounds.extents.map(x=>Number(x).toFixed(2)).join(' × '),p5:data.units === 'mm' ? 'mm' : t("viewer.setPreview.in.scan.units"),p6:warningText()}));
+   scanPreviewCaption=()=>t("viewer.setPreview.scan.preview.of.points.approximate.dimensions",{p1:badge(),p2:points.length,p3:data.total_sampled_surface_points,p4:data.bounds.extents.map(x=>Number(x).toFixed(2)).join(' × '),p5:data.units === 'mm' ? 'mm' : t("viewer.setPreview.in.scan.units"),p6:warningText()});
+   updatePreviewCaption();
    draw();
    if(data.open_boundary?.edge_count>0 && Array.isArray(data.open_boundary.display_points))
      setBoundaryPreview(data.open_boundary.display_points);
@@ -697,6 +740,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
      if(!Array.isArray(p)||p.length!==3||p.some(v=>!Number.isFinite(v)))throw localizedError(()=>(t("viewer.setCadPreview.invalid.cad.preview.points")));
      return [...p];
    }):cadMeshVertices.map(p=>[...p]);
+   layerVisibility.cad=true;
    if(points.length===0&&data.bounds){
      const lo=data.bounds.min,hi=data.bounds.max;
      center=lo.map((v,i)=>(v+hi[i])/2);extent=Math.max(1e-9,...hi.map((v,i)=>v-lo[i]));
@@ -710,7 +754,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    }
    const unitLabel=()=>(data.units === 'mm' ? 'mm' : t("ui.span.scan.units"));
    const cadBadge=()=>(t("viewer.setCadPreview.cad.candidate"));
-   bindText(status,()=>cadBadge()+(points.length===0
+   cadPreviewCaption=()=>cadBadge()+(points.length===0
      ? t("viewer.setCadPreview.comparison.unavailable.no.scan.is.loaded")
        : cadPoints.length===0&&cadMeshFaces.length===0
        ? t("viewer.setCadPreview.comparison.unavailable.the.model.has.no.displayable.points")
@@ -718,7 +762,8 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
          ? t("viewer.setCadPreview.model.surface.sampled.source.triangles",{p1:cadMeshFaces.length,p2:unitLabel()})
        : cadMeshFaces.length
          ? t("viewer.setCadPreview.3d.surface.rendering.is.unavailable.the.model.shows",{p1:unitLabel()})
-         : t("viewer.setCadPreview.comparison.scan.points.blue.model.points.green",{p1:points.length,p2:cadPoints.length,p3:unitLabel()})));
+         : t("viewer.setCadPreview.comparison.scan.points.blue.model.points.green",{p1:points.length,p2:cadPoints.length,p3:unitLabel()}));
+   updatePreviewCaption();
    draw();
  }
  function selectCadFeature(featureId){
@@ -1060,13 +1105,29 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     btn.addEventListener('click',()=>setView(btn.dataset.cadView));
   });
   window.addEventListener('keydown',e=>{
-    if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
+    if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;
+    if(document.querySelector('dialog[open]'))return;
+    // A focused control owns its keys. In particular, Space activates buttons
+    // and disclosures instead of unexpectedly moving the 3D camera.
+    if(document.activeElement?.closest('input, textarea, select, button, a[href], summary, [role="button"], [role="textbox"], [contenteditable]:not([contenteditable="false"])'))return;
     if(e.key==='0')setView('isometric');
     else if(e.key==='1')setView('top');
     else if(e.key==='2')setView('front');
     else if(e.key==='3')setView('right');
     else if(e.key===' '){e.preventDefault();setView('reset');}
   });
+ function clearPreview(){
+   setGhostWireframe(null);clearSymmetryHeatmap();clearDeviationHeatmap();
+   points=[];cadPoints=[];proposalPoints=[];uncertaintyPoints=[];
+   cadMeshVertices=[];cadMeshFaces=[];cadTriangles=[];cadFaceBindings=[];
+   selectedCadFaceIndex=null;selectedCadFeatureId=null;cadFeaturePickCallback=null;featureScanPoints=[];
+   unknownRegions=[];unknownRegionCount=0;observedOpenBoundaries=[];geometryEvidence=null;protectedRegions=[];
+   pickCallback=null;selectedPoint=null;fixtureComparison=null;axisGizmo=null;axisGizmoMove=null;
+   layerVisibility.scan=true;layerVisibility.cad=true;
+   scanPreviewCaption=null;cadPreviewCaption=null;
+   updatePreviewCaption();
+   draw();
+ }
  document.getElementById('scan-view-reset')?.addEventListener('click',()=>{yaw=.65;pitch=.38;zoom=1;draw()});
  window.scan2cadViewer={setPreview,setCadPreview,setProposalPreview,setUncertaintyPreview,setBoundaryPreview,setAxisGizmo,setFixtureComparison,showFixtureComparison,setSymmetryHeatmap,clearSymmetryHeatmap,setDeviationHeatmap,setDeviationAvailable,clearDeviationHeatmap,setGhostWireframe,clearGhostWireframe:()=>setGhostWireframe(null),setNbvOverlay,clearNbvOverlay:()=>setNbvOverlay(null),setView,setDeviationTolerance,
    startCadFeatureSelection(callback){
@@ -1114,7 +1175,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
  startPointSelection(callback){if(!points.length||typeof callback!=='function')return false;caliperMode=false;caliperPoints=[];if(caliperBtn){caliperBtn.classList.remove('is-active');bindText(caliperBtn,()=>t("viewer.startPointSelection.measure.distance"));}pickCallback=callback;bindText(status,()=>t("viewer.startPointSelection.click.a.scan.point.it.is.only.a"));return true},
  startMultiPointSelection(callback){if(typeof callback!=='function')return false;return this.startPointSelection(point=>callback(point)===false?false:true)},
  cancelPointSelection(){pickCallback=null;selectedPoint=null;draw()},
-  clearAxisGizmo(){axisGizmo=null;axisGizmoMove=null;clearSymmetryHeatmap();draw()},clearProposalPreview(message){if(fixtureComparison)showFixtureComparison('before');proposalPoints=[];uncertaintyPoints=[];fixtureComparison=null;bindText(status,()=>(typeof message==='function'?message():message)||t("viewer.clearProposalPreview.proposal.removed.the.original.scan.is.preserved"));draw()},clear(){setGhostWireframe(null);clearSymmetryHeatmap();clearDeviationHeatmap();points=[];cadPoints=[];proposalPoints=[];uncertaintyPoints=[];unknownRegions=[];unknownRegionCount=0;observedOpenBoundaries=[];geometryEvidence=null;protectedRegions=[];pickCallback=null;selectedPoint=null;fixtureComparison=null;axisGizmo=null;axisGizmoMove=null;bindText(status,()=>t("viewer.clear.no.scan.preview.loaded"));draw()},get scanUnits(){return scanUnits},get scanSamplingResolution(){return scanSamplingResolution},get symmetryAxis(){return axisGizmo?{origin:[...axisGizmo.origin],direction:[...axisGizmo.direction],gizmo:axisGizmo.gizmo,directions:axisGizmo.directions?.map(v=>[...v])||null}:null},get displayedCount(){return points.length},get cadCount(){return cadPoints.length},get proposalCount(){return proposalPoints.length},get uncertaintyCount(){return uncertaintyPoints.length},get unknownRegionCount(){return unknownRegionCount}};
+  clearAxisGizmo(){axisGizmo=null;axisGizmoMove=null;clearSymmetryHeatmap();draw()},clearProposalPreview(message){if(fixtureComparison)showFixtureComparison('before');proposalPoints=[];uncertaintyPoints=[];fixtureComparison=null;bindText(status,()=>(typeof message==='function'?message():message)||t("viewer.clearProposalPreview.proposal.removed.the.original.scan.is.preserved"));draw()},clear:clearPreview,get scanUnits(){return scanUnits},get scanSamplingResolution(){return scanSamplingResolution},get symmetryAxis(){return axisGizmo?{origin:[...axisGizmo.origin],direction:[...axisGizmo.direction],gizmo:axisGizmo.gizmo,directions:axisGizmo.directions?.map(v=>[...v])||null}:null},get displayedCount(){return points.length},get cadCount(){return cadPoints.length},get proposalCount(){return proposalPoints.length},get uncertaintyCount(){return uncertaintyPoints.length},get unknownRegionCount(){return unknownRegionCount}};
  draw();
 })();
 

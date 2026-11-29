@@ -81,7 +81,7 @@ def test_browser_protects_deliberate_asymmetry(tmp_path, monkeypatch):
             assert page.locator('#scan-protected-regions polyline').first.get_attribute('points') != outline
             page.locator('#clean-adjust').click()
             wait_for_browser_condition(page, "!document.querySelector('#clean-review').textContent.includes('Oblast se změnila')", timeout=15000)
-            assert 'Osa byla navržena' in page.locator('#clean-review').inner_text()
+            assert 'Osa navržena' in page.locator('#clean-review').inner_text()
             assert page.locator('#clean-accept').is_disabled()  # Point cloud has no reviewable mesh.
             page.locator('#clean-clear-exclusions').click()
             assert page.locator('#scan-protected-regions polyline').count() == 0

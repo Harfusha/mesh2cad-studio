@@ -21,8 +21,8 @@ test('unknown bounds become twelve box edges without inventing surface points', 
 });
 
 test('unknown bounds reject malformed or inverted ranges', () => {
-  assert.throws(() => geometry.boxEdges({ min: [0, 0], max: [1, 1, 1] }), /Neplatná neznámá oblast/);
-  assert.throws(() => geometry.boxEdges({ min: [2, 0, 0], max: [1, 1, 1] }), /Neplatná neznámá oblast/);
+  assert.throws(() => geometry.boxEdges({ min: [0, 0], max: [1, 1, 1] }), /Obrys této neznámé oblasti není platný/);
+  assert.throws(() => geometry.boxEdges({ min: [2, 0, 0], max: [1, 1, 1] }), /Obrys této neznámé oblasti není platný/);
 });
 
 test('candidate unknown regions use lineage metadata and safely fall back to validation', () => {

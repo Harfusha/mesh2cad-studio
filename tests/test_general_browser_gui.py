@@ -74,7 +74,7 @@ def test_general_arbitrary_browser_gui_flow(tmp_path):
                     assert progress == 7, page.locator('#wizard-reconstruction-status').inner_text()
                 else:
                     assert progress == 0
-                    assert 'CPU náhradní cesta bez uložených mezifází' in page.locator('#wizard-reconstruction-status').inner_text()
+                    assert 'Model se vytváří na CPU. Výsledek se zobrazí po dokončení. Při tomto postupu se rozpracovaný výpočet mezi fázemi neukládá.' in page.locator('#wizard-reconstruction-status').inner_text()
                 jobs = client.get('/api/v1/projects/' + page.locator('#project-list').input_value() + '/workflows', headers={'Authorization': 'Bearer ' + token}).json()
                 assert any(job['type'] == 'SMART_GPU_RECONSTRUCTION' and job['status'] == 'COMPLETED' for job in jobs)
 

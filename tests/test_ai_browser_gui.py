@@ -275,7 +275,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 page.locator("#ai-check-status").click()
                 sync.expect(page.locator("#ai-status-badge")).to_contain_text("Model:")
                 badge_text = page.locator("#ai-status-badge").inner_text()
-                assert "Ollama offline (fallback)" in badge_text
+                assert "Ollama není dostupná" in badge_text
                 assert "Připojení agenta neověřeno" in badge_text
                 assert "MCP nástrojů" in badge_text
                 assert "nelze ověřit" in page.locator("#ai-report").inner_text()
@@ -304,7 +304,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 assert page.locator("#cad-view-load").count() == 1
                 footer_text = page.locator("footer").inner_text()
                 assert "Scan2CAD Studio" in footer_text
-                assert "Před použitím každý model zkontrolujte." in footer_text
+                assert "Projekty uložené v tomto počítači" in footer_text
                 assert "Připojení agenta neověřeno" in page.locator("#ai-status-badge").inner_text()
 
                 browser.close()

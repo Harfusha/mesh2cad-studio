@@ -88,7 +88,7 @@ def test_reference_comparison_in_browser(tmp_path):
             assert buttons.count() == 2
             buttons.nth(1).click()
             selected = page.locator('#reference-compare-image')
-            assert selected.get_attribute('alt') == 'Referenční fotka: rear.jpg'
+            assert selected.get_attribute('alt') == 'Referenční fotografie: rear.jpg'
             wait_for_browser_condition(page, "document.querySelector('#reference-compare-image').naturalWidth === 1280")
             canvas = page.locator('#photo-annotation-canvas')
             wait_for_photo_annotation_image(page)
@@ -98,7 +98,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#photo-annotation-type').select_option('target_part')
             page.locator('#photo-annotation-note').fill('Svislý díl')
             page.locator('#photo-annotation-save').click()
-            wait_for_browser_condition(page, "document.querySelector('#photo-annotation-status').textContent.includes('geometrie se nezměnila')")
+            wait_for_browser_condition(page, "document.querySelector('#photo-annotation-status').textContent.includes('Geometrie se nemění.')")
             assert 'Díl k zachování: Svislý díl' in page.locator('#photo-annotation-list').text_content()
             assert page.locator('#scan-viewport').is_visible()
             from scan2cad_recovery.photo_annotations import create_photo_annotation
@@ -134,6 +134,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#wizard-saved-scans').wait_for(state='visible')
             page.locator('#wizard-scan-select').select_option(index=1)
             page.locator('#wizard-open-scan').click()
+            wait_for_browser_condition(page, "document.querySelector('#workflow-feedback').textContent.includes('Sken a podklady načteny.')")
             page.locator('#reference-compare').wait_for(state='visible')
             page.locator('#reference-compare > summary').click()
             assert page.locator('#reference-compare-choices button').count() == 2
@@ -143,7 +144,7 @@ def test_reference_comparison_in_browser(tmp_path):
             assert page.locator('#photo-camera-pose-estimate').is_enabled()
             page.locator('#photo-camera-pose-estimate').click()
             wait_for_browser_condition(
-                page, "document.querySelector('#photo-camera-pose-result').textContent.includes('připravená k vaší kontrole')"
+                page, "document.querySelector('#photo-camera-pose-result').textContent.includes('Poloha kamery je připravena ke kontrole.')"
             )
             page.locator('#photo-camera-pose-confirm').click()
             wait_for_browser_condition(
@@ -163,6 +164,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#wizard-saved-scans').wait_for(state='visible')
             page.locator('#wizard-scan-select').select_option(index=1)
             page.locator('#wizard-open-scan').click()
+            wait_for_browser_condition(page, "document.querySelector('#workflow-feedback').textContent.includes('Sken a podklady načteny.')")
             page.locator('#reference-compare').wait_for(state='visible')
             page.locator('#reference-compare > summary').click()
             page.locator('#reference-compare-choices button').nth(1).click()
@@ -192,6 +194,7 @@ def test_reference_comparison_in_browser(tmp_path):
             wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 1")
             page.locator('#wizard-scan-select').select_option(index=1)
             page.locator('#wizard-open-scan').click()
+            wait_for_browser_condition(page, "document.querySelector('#workflow-feedback').textContent.includes('Sken a podklady načteny.')")
             page.locator('#reference-compare').wait_for(state='visible')
             page.locator('#reference-compare > summary').click()
             page.locator('#reference-compare-choices button').nth(1).click()
@@ -207,7 +210,7 @@ def test_reference_comparison_in_browser(tmp_path):
             with page.expect_response(lambda response: response.request.method == 'POST' and '/upload?' in response.url) as added_scan:
                 page.locator('#wizard-add-scans-input').set_input_files(str(second_scan))
             assert added_scan.value.status == 201, added_scan.value.text()
-            wait_for_browser_condition(page, "document.querySelector('#workflow-feedback').textContent.includes('Přidáno 1 skeny')")
+            wait_for_browser_condition(page, "document.querySelector('#workflow-feedback').textContent.includes('Přidaných skenů: 1')")
             page.locator('#wizard-prepare-btn').click()
             page.locator('#wizard-multiscan-review').wait_for(state='visible', timeout=60_000)
             if page.locator('#wizard-multiscan-confirm').is_disabled():
@@ -230,6 +233,7 @@ def test_reference_comparison_in_browser(tmp_path):
             wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 2")
             page.locator('#wizard-scan-select').select_option(index=1)
             page.locator('#wizard-open-scan').click()
+            wait_for_browser_condition(page, "document.querySelector('#workflow-feedback').textContent.includes('Sken a podklady načteny.')")
             assets = httpx.get(
                 f'{base}/api/v1/projects/{project_id}/assets', headers=headers, trust_env=False,
             ).json()
@@ -264,7 +268,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#photo-annotation-input-mode').select_option('correspondence')
             wait_for_browser_condition(
                 page,
-                "document.querySelector('#photo-annotation-status').textContent.includes('Vyberte bod v 3D náhledu')",
+                "document.querySelector('#photo-annotation-status').textContent.includes('Vyberte bod ve 3D náhledu')",
             )
             wait_for_browser_condition(page, "document.querySelector('#photo-correspondence-asset').options.length > 2")
             page.locator('#photo-correspondence-asset').select_option(second_id)
@@ -292,6 +296,11 @@ def test_reference_comparison_in_browser(tmp_path):
             ) as second_annotation:
                 page.locator('#photo-annotation-save').click()
             assert second_annotation.value.status == 201, second_annotation.value.text()
+            # The save reloads the photo editor after the POST response. Wait for
+            # that reload before selecting the next scan and registration.
+            wait_for_browser_condition(
+                page, "document.querySelector('#photo-annotation-status').textContent.includes('Označení uloženo. Z uložených bodů')"
+            )
             saved_annotations = httpx.get(
                 f'{base}/api/v1/projects/{project_id}/reference-photos/{photo_id}/annotations',
                 headers=headers, trust_env=False,
@@ -315,7 +324,7 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#photo-annotation-input-mode').select_option('correspondence')
             wait_for_browser_condition(
                 page,
-                "document.querySelector('#photo-annotation-status').textContent.includes('Vyberte bod v 3D náhledu')",
+                "document.querySelector('#photo-annotation-status').textContent.includes('Vyberte bod ve 3D náhledu')",
             )
             wait_for_browser_condition(page, "document.querySelector('#photo-correspondence-asset').options.length > 2")
             page.locator('#photo-correspondence-asset').select_option(asset_id)
@@ -345,7 +354,7 @@ def test_reference_comparison_in_browser(tmp_path):
                 page.locator('#photo-camera-pose-estimate').click()
             assert pose_estimate.value.status == 200, pose_estimate.value.text()
             wait_for_browser_condition(
-                page, "document.querySelector('#photo-camera-pose-result').textContent.includes('připravená k vaší kontrole')"
+                page, "document.querySelector('#photo-camera-pose-result').textContent.includes('Poloha kamery je připravena ke kontrole.')"
             )
             page.locator('#photo-camera-pose-confirm').click()
             wait_for_browser_condition(
@@ -390,6 +399,7 @@ def test_reference_comparison_in_browser(tmp_path):
             wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 2")
             page.locator('#wizard-scan-select').select_option(asset_id)
             page.locator('#wizard-open-scan').click()
+            wait_for_browser_condition(page, "document.querySelector('#workflow-feedback').textContent.includes('Sken a podklady načteny.')")
             page.locator('#reference-compare').wait_for(state='visible')
             page.locator('#reference-compare > summary').click()
             page.locator('#reference-compare-choices button').nth(1).click()

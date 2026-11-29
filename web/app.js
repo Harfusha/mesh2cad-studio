@@ -3,6 +3,7 @@ import { appendCopilotMessage } from './safe-render.js';
 import { mergeCleaningResumeResult } from './cleaning-resume.js';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage } from './app/layout.mjs';
 import { deriveWorkflow, canVisitStage, nextAction, ACTIVE_JOB_STATES } from './app/workflow.mjs';
+import { setupToolFinder } from './app/tool-finder.mjs';
 import { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } from './app/i18n.mjs';
 import { questionPrompt, questionReason, photoPoseTitle, photoProjectionTitle, photoReviewHints, cleaningGuidance } from './app/backend-copy.mjs';
 const $=id=>document.getElementById(id);
@@ -26,7 +27,11 @@ let reconstructionPollGeneration = 0;
 const reconstructionCommands = new Set();
 let feedbackMessage = null;
 let feedbackKind = 'info';
-function syncWorkspaceVisibility(){const editor=$('editor-panel');if(editor){editor.dataset.hasProject=String(Boolean(state.project));editor.hidden=!state.project||editor.dataset.active!=='true'}}
+function syncWorkspaceVisibility(){
+ const editor=$('editor-panel');
+ if(editor){editor.dataset.hasProject=String(Boolean(state.project));editor.hidden=!state.project||editor.dataset.active!=='true'}
+ if($('workspace-title'))bindText($('workspace-title'),()=>state.project?.name||t('shell.workspace'));
+}
 syncWorkspaceVisibility();
 let projectSelectionGeneration=0;
 let candidateSelectionGeneration=0;
@@ -34,6 +39,8 @@ window.state = state;
 const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
 let designGeneration=0;
 let savedProjectGeneration=0;
+let savedItemsRefreshGeneration=0;
+let savedQuestionsSignature='';
 let exportHubGeneration=0;
 const plateKeys=['length','width','thickness','hole_diameter','pitch_x','pitch_y'];
 const sleeveKeys=['outer_radius','bore_radius','height'];
@@ -63,7 +70,11 @@ function renderWorkflowFeedback(){
  const message=feedbackMessage();
  if($('log'))bindText($('log'),()=>message+'\n'+new Date().toLocaleTimeString(getLocale()));
  const feedback=$('workflow-feedback');
- if(feedback){bindText(feedback,()=>message);feedback.hidden=!message;feedback.dataset.kind=feedbackKind;feedback.setAttribute('role',feedbackKind==='error'?'alert':'status');}
+ if(feedback){
+  bindText(feedback,()=>message);
+  feedback.hidden=!message||(feedbackKind==='info'&&message===$('workflow-stage-help')?.textContent);
+  feedback.dataset.kind=feedbackKind;feedback.setAttribute('role',feedbackKind==='error'?'alert':'status');
+ }
 }
 function report(message,kind='info'){
  feedbackMessage=typeof message==='function'?message:()=>String(message??'');feedbackKind=kind;
@@ -953,22 +964,64 @@ function renderSavedSurfaceQuestions(questions,assets,projectId){
   host.append(form);
  }
 }
+function renderSavedItems(assets,candidates,workflows,questions,projectId){
+ const preserve=(menu,previous,fallback='')=>{
+  const values=[...menu.options].map(option=>option.value);
+  menu.value=previous&&values.includes(previous)?previous:values.includes(fallback)?fallback:'';
+ };
+ const models=$('wizard-model-select'),previousModel=models.value;
+ models.replaceChildren(translatedOption(()=>t("ui.option.choose.a.model"),''));
+ for(const [index,candidate] of candidates.entries())models.add(translatedOption(()=>t("app.refreshCandidates.proposal",{p1:index+1}),candidate.candidate_id));
+ preserve(models,previousModel,state.candidate?.candidate_id);
+ const scans=$('wizard-scan-select'),previousScan=scans.value;
+ scans.replaceChildren(translatedOption(()=>t("ui.option.choose.a.scan"),''));
+ for(const asset of assets)scans.add(translatedOption(()=>asset.original_name,asset.asset_id));
+ preserve(scans,previousScan,state.asset?.asset_id);
+ const cleanings=$('wizard-cleaning-select'),previousCleaning=cleanings.value;
+ cleanings.replaceChildren(translatedOption(()=>t("app.module.choose.an.edit"),''));
+ for(const item of cleaningHistoryOptions(workflows))cleanings.add(translatedOption(()=>item.label,item.id));
+ preserve(cleanings,previousCleaning);
+ const multiscanReviews=window.Scan2CADMultiscanReview.listPendingMultiscanReviews(workflows);
+ const multiscanMenu=$('wizard-multiscan-select'),previousMultiscan=multiscanMenu.value;
+ multiscanMenu.replaceChildren(translatedOption(()=>t("app.module.choose.an.alignment"),''));
+ for(const item of multiscanReviews){
+  const sources=()=>(item.sourceNames.length?item.sourceNames.join(' + '):t("app.module.multiple.scans"));
+  const updated=()=>Number.isFinite(Date.parse(item.updatedAt))?` · ${new Date(item.updatedAt).toLocaleString(getIntlLocale())}`:'';
+  multiscanMenu.add(translatedOption(()=>`${sources()}${updated()}`,item.id));
+ }
+ preserve(multiscanMenu,previousMultiscan);
+ $('wizard-saved-models').hidden=!candidates.length;$('wizard-saved-scans').hidden=!assets.length;
+ $('wizard-saved-cleaning').hidden=cleanings.options.length===1;$('wizard-saved-multiscan').hidden=!multiscanReviews.length;
+ $('wizard-open-model').disabled=!models.value;$('wizard-open-scan').disabled=!scans.value;
+ $('wizard-open-cleaning').disabled=!cleanings.value;$('wizard-open-multiscan').disabled=!multiscanMenu.value;
+ // Reopening the sidebar must not replace an unchanged answer form or its draft.
+ const signature=JSON.stringify([projectId,questions,assets.map(asset=>[asset.asset_id,asset.calibrated])]);
+ if(signature!==savedQuestionsSignature){renderSavedSurfaceQuestions(questions,assets,projectId);savedQuestionsSignature=signature;}
+ else $('wizard-saved-questions').hidden=!$('wizard-saved-questions-list').childElementCount;
+ const pendingQuestionCount=questions.filter(question=>question.status==='PENDING').length;
+ bindText($('wizard-saved-status'),()=>pendingQuestionCount?t("app.module.this.project.is.waiting.for.an.answer.about"):multiscanReviews.length?t("app.module.this.project.has.a.scan.alignment.waiting.for"):cleanings.options.length>1?t("app.module.choose.a.model.scan.or.unfinished.edit"):candidates.length?t("copy.choose.a.model.to.review"):assets.length?t("app.module.this.project.has.no.model.yet.continue.with"):t("app.module.this.project.has.no.scan.yet"));
+}
+async function refreshCurrentSavedItems(){
+ const project=state.project,projectId=project?.id;if(!projectId)return;
+ const generation=++savedItemsRefreshGeneration,projectGeneration=projectSelectionGeneration;
+ const selectionGeneration=savedProjectGeneration,expectedRevision=revision();
+ const [assets,candidates,workflows,questions]=await Promise.all([
+  api(`/projects/${projectId}/assets`),api(`/projects/${projectId}/cad/candidates`),
+  api(`/projects/${projectId}/workflows`),api(`/projects/${projectId}/questions`),
+ ]);
+ if(generation!==savedItemsRefreshGeneration||state.project?.id!==projectId||
+  projectGeneration!==projectSelectionGeneration||selectionGeneration!==savedProjectGeneration||revision()!==expectedRevision)return;
+ const menu=$('wizard-project-select');
+ if(![...menu.options].some(option=>option.value===projectId))menu.add(translatedOption(()=>projectChoiceName(project),projectId));
+ menu.value=projectId;
+ renderSavedItems(assets,candidates,workflows,questions,projectId);
+}
 const savedProjects=$('wizard-saved-projects');
 if(savedProjects)savedProjects.addEventListener('toggle',()=>{
- if(!savedProjects.open){savedProjectGeneration++;return}
- bindText($('wizard-saved-status'),()=>t("app.module.loading.projects"));
- run(async()=>{
-  const generation=++savedProjectGeneration,projects=await api('/projects');
-  if(generation!==savedProjectGeneration)return;
-  state.projects=projects;
-  const menu=$('wizard-project-select'),selected=state.project?.id||'';menu.replaceChildren(translatedOption(()=>t("ui.option.choose.a.project"),''));
-  const advanced=$('project-list'),previous=advanced.value;
-  advanced.replaceChildren(translatedOption(()=>t("app.refreshProjects.choose.a.saved.project"),''));
-  for(const project of projects){menu.add(translatedOption(()=>projectChoiceName(project),project.id));advanced.add(translatedOption(()=>projectChoiceLabel(project),project.id));}
-  if(projects.some(project=>project.id===selected))menu.value=selected;
-  if(projects.some(project=>project.id===previous))advanced.value=previous;
-  bindText($('wizard-saved-status'),()=>projects.length?'':t("app.module.no.saved.projects.yet"));
- });
+ if(savedProjects.open)run(()=>state.project?refreshCurrentSavedItems():refreshProjects());
+});
+$('workspace-sources-toggle')?.addEventListener('click',()=>{
+ if($('editor-workspace')?.dataset.sourcesCollapsed==='false')run(refreshCurrentSavedItems);
 });
 if($('wizard-project-select'))$('wizard-project-select').onchange=()=>run(async()=>{
  window.scan2cadViewer?.clearNbvOverlay?.();
@@ -1003,25 +1056,7 @@ if($('wizard-project-select'))$('wizard-project-select').onchange=()=>run(async(
    }
   }
  const questions=await api(`/projects/${id}/questions`);if(generation!==savedProjectGeneration||state.project?.id!==id)return;
- const models=$('wizard-model-select');models.replaceChildren(translatedOption(()=>t("ui.option.choose.a.model"),''));
- for(const [index,candidate] of candidates.entries())models.add(translatedOption(()=>t("app.refreshCandidates.proposal",{p1:index+1}),candidate.candidate_id));
- const scans=$('wizard-scan-select');scans.replaceChildren(translatedOption(()=>t("ui.option.choose.a.scan"),''));
- for(const asset of assets)scans.add(translatedOption(()=>asset.original_name,asset.asset_id));
- const cleanings=$('wizard-cleaning-select');cleanings.replaceChildren(translatedOption(()=>t("app.module.choose.an.edit"),''));
- for(const item of cleaningHistoryOptions(workflows))cleanings.add(translatedOption(()=>item.label,item.id));
- const multiscanReviews=window.Scan2CADMultiscanReview.listPendingMultiscanReviews(workflows);
- const multiscanMenu=$('wizard-multiscan-select');multiscanMenu.replaceChildren(translatedOption(()=>t("app.module.choose.an.alignment"),''));
- for(const item of multiscanReviews){
-  const sources=()=>(item.sourceNames.length?item.sourceNames.join(' + '):t("app.module.multiple.scans"));
-  const updated=Number.isFinite(Date.parse(item.updatedAt))?` · ${new Date(item.updatedAt).toLocaleString(getIntlLocale())}`:'';
-  multiscanMenu.add(translatedOption(()=>`${sources()}${updated}`,item.id));
- }
- $('wizard-saved-models').hidden=!candidates.length;$('wizard-saved-scans').hidden=!assets.length;
- $('wizard-saved-cleaning').hidden=cleanings.options.length===1;
- $('wizard-saved-multiscan').hidden=!multiscanReviews.length;
- renderSavedSurfaceQuestions(questions,assets,id);
- const pendingQuestionCount=questions.filter(question=>question.status==='PENDING').length;
- bindText($('wizard-saved-status'),()=>pendingQuestionCount?t("app.module.this.project.is.waiting.for.an.answer.about"):multiscanReviews.length?t("app.module.this.project.has.a.scan.alignment.waiting.for"):cleanings.options.length>1?t("app.module.choose.a.model.scan.or.unfinished.edit"):candidates.length?t("copy.choose.a.model.to.review"):assets.length?t("app.module.this.project.has.no.model.yet.continue.with"):t("app.module.this.project.has.no.scan.yet"));
+ renderSavedItems(assets,candidates,workflows,questions,id);
 });
 if($('wizard-model-select'))$('wizard-model-select').onchange=()=>{
  savedProjectGeneration++;candidateSelectionGeneration++;$('wizard-open-model').disabled=!$('wizard-model-select').value;
@@ -1311,7 +1346,8 @@ async function createProject(name){
  if(!name)throw localizedError(()=>(t("app.createProject.enter.a.project.name")));
  clearCleaningHistory();
   projectSelectionGeneration++;state.project=await api('/projects','POST',{name});syncWorkspaceVisibility();clearAsset();updateRevision(0);
- await refreshProjects();$('project-list').value=state.project.id;setWizardStep(1);report(()=>t('workflow.importHelp'));
+ await refreshProjects();$('project-list').value=state.project.id;$('wizard-project-select').value=state.project.id;
+ renderSavedItems([],[],[],[],state.project.id);setWizardStep(1);report(()=>t('workflow.importHelp'));
 }
 $('create').onclick=()=>run(()=>createProject($('name').value.trim()));
 $('projects-overview-create')?.addEventListener('submit',event=>{
@@ -1888,6 +1924,7 @@ function renderWorkflowState() {
   // Each stage has one primary operation; this control adds navigation or recovery only.
   nextButton.hidden=(currentWizardStep===1&&!workflow.hasScan)||currentWizardStep===2||
    (currentWizardStep===3&&next.action!=='capability');
+  if($('workflow-next'))$('workflow-next').hidden=nextButton.hidden;
  }
  const prepare=$('wizard-prepare-btn');
  if(prepare){prepare.disabled=!workflow.canPrepare;bindText(prepare,()=>t(workflow.multiple?'workflow.prepareMultiple':workflow.calibrated?'workflow.continueBuild':'workflow.confirmScale'));}
@@ -1907,6 +1944,7 @@ function setWizardStep(n) {
  for(let i=1;i<=4;i++){const view=$('wizard-step-'+i);if(view)view.hidden=i!==n;}
  setWorkspaceStage(document,n);
  renderWorkflowState();
+ renderWorkflowFeedback();
 }
 window.jumpToWizardStep = n => {
  const flow=workflowReadiness();
@@ -1940,6 +1978,17 @@ $('workflow-next-action')?.addEventListener('click',()=>{
 $('wizard-reconstruction-retry')?.addEventListener('click',()=>$('wizard-run-btn')?.click());
 onLocaleChange(()=>{renderWorkflowState();renderWorkflowFeedback();if(state.reconstructionJob)renderReconstructionProgress(state.reconstructionJob);});
 setWizardStep(1);
+setupToolFinder(document,window,{
+ getContext:()=>({
+  workflow:workflowReadiness(),stage:currentWizardStep,
+  derived:state.asset?.source_kind==='DERIVED_CAD',
+  hasPhotos:!!$('reference-compare')&&!$('reference-compare').hidden,
+ }),
+ navigateStage:stage=>window.jumpToWizardStep(stage),
+});
+for(const [button,input] of [['wizard-add-photos-btn','wizard-reference-photo-input'],['wizard-add-scans-btn','wizard-add-scans-input']]){
+ $(button)?.addEventListener('click',()=>$(input)?.click());
+}
 
 async function downloadFileFromUrl(url, filename, expectedSha256, integrityRequired = false) {
  try {
@@ -2727,8 +2776,8 @@ function renderWizardDownloads(recDoc) {
 
  const items = [
   {
-   icon: '📐',
-   get title(){return isOpenSurfaceCandidate(recDoc) ? t("app.renderWizardDownloads.open.surface.step") : 'CAD model (STEP)'},
+   icon: 'STEP',
+   get title(){return isOpenSurfaceCandidate(recDoc) ? t("app.renderWizardDownloads.open.surface.step") : `${t('viewer.model')} (STEP)`},
    get desc(){return isOpenSurfaceCandidate(recDoc) ? t("app.renderWizardDownloads.the.surface.is.not.a.closed.solid.missing") : t("app.renderWizardDownloads.the.main.file.for.opening.and.editing.in")},
    url: arts['model.step'] ? `/api/v1/projects/${pid}/artifacts/${arts['model.step'].id}` : '',
    sha256: arts['model.step']?.sha256,
@@ -2737,14 +2786,14 @@ function renderWizardDownloads(recDoc) {
    primary: true,
   },
   {
-   icon: '📦',
+   icon: 'ZIP',
    get title(){return t("app.renderWizardDownloads.all.files.zip")},
    get desc(){return t("app.renderWizardDownloads.model.additional.exports.and.review.reports")},
    url: `/api/v1/projects/${pid}/cad/candidates/${cid}/bundle.zip`,
    filename: `cad-model-${cid}.zip`,
   },
   {
-   icon: '🖨️',
+   icon: 'STL',
    get title(){return t("app.renderWizardDownloads.stl.mesh.stl")},
    get desc(){return t("app.renderWizardDownloads.triangulated.model.export.check.resolution.and.geometry.before")},
    url: arts['model.stl'] ? `/api/v1/projects/${pid}/artifacts/${arts['model.stl'].id}` : '',
@@ -2753,14 +2802,14 @@ function renderWizardDownloads(recDoc) {
    filename: 'model.stl',
   },
   {
-   icon: '📄',
+   icon: 'DXF',
    get title(){return t("app.renderWizardDownloads.2d.dxf.drawing.dxf")},
    get desc(){return t("app.renderWizardDownloads.2d.dxf.projection.check.scale.views.and.dimensions")},
    url: `/api/v1/projects/${pid}/cad/candidates/${cid}/dxf`,
    filename: 'model.dxf',
   },
   {
-   icon: '🌈',
+   icon: 'PLY',
    get title(){return t("copy.ply.deviation.map.ply")},
    get desc(){return t("app.renderWizardDownloads.engine.generated.difference.map.this.is.not.a")},
    url: arts['deviation_heatmap.ply'] ? `/api/v1/projects/${pid}/artifacts/${arts['deviation_heatmap.ply'].id}` : '',
@@ -2769,7 +2818,7 @@ function renderWizardDownloads(recDoc) {
    filename: 'deviation_heatmap.ply',
   },
   {
-   icon: '🐍',
+   icon: 'PY',
    get title(){return arts['model.mesh.py'] ? t("app.renderWizardDownloads.python.mesh.loader.py") : t("copy.cadquery.script.py")},
    get desc(){return arts['model.mesh.py'] ? t("app.renderWizardDownloads.loads.the.tessellated.mesh.it.has.no.parametric") : isOpenSurfaceCandidate(recDoc) ? t("app.renderWizardDownloads.example.step.loader.for.cadquery.this.is.not") : t("app.renderWizardDownloads.python.file.saved.with.this.candidate")},
    url: scriptArt ? `/api/v1/projects/${pid}/artifacts/${scriptArt.id}` : '',
@@ -2791,6 +2840,7 @@ function renderWizardDownloads(recDoc) {
   }
   const icon = document.createElement('div');
   icon.className = 'dl-icon';
+  icon.setAttribute('aria-hidden','true');
   bindText(icon,()=>it.icon);
   const content = document.createElement('div');
   const title = document.createElement('div');

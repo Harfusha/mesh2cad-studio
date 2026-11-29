@@ -76,7 +76,7 @@ def capture_evidence(page, filename):
     if directory:
         output = Path(directory)
         output.mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(output / filename), full_page=True, animations="disabled")
+        page.screenshot(path=str(output / filename), full_page=not filename.startswith("desktop-tools-"), animations="disabled")
 
 
 def test_first_run_language_switch_preserves_inputs_and_persists(guided_page):
@@ -159,6 +159,109 @@ def test_failed_build_is_visible_and_retryable_without_duplicate_submission(guid
     assert not errors
 
 
+def test_tool_finder_keyboard_prerequisites_and_navigation_never_run_a_tool(guided_page):
+    page, _client, errors = guided_page
+    mutations = []
+    sockets = []
+    page.on("request", lambda request: mutations.append(request.url) if request.method == "POST" else None)
+    page.on("websocket", lambda socket: sockets.append(socket.url))
+    page.keyboard.press("Control+k")
+    query = page.locator("#studio-tool-query")
+    assert query.evaluate("el => el === document.activeElement")
+    query.fill("měřítko")
+    units = page.locator('[data-tool-id="units"]')
+    assert units.get_attribute("aria-disabled") == "true"
+    assert units.locator(".studio-tool-result__reason").inner_text()
+    page.keyboard.press("Enter")
+    assert page.locator("#studio-tool-dialog").is_visible()
+    units.focus()
+    page.keyboard.press("Enter")
+    assert page.locator("#studio-tool-dialog").is_visible()
+    assert page.locator("#projects-overview").is_visible()
+    query.fill("terminal")
+    query.focus()
+    page.keyboard.press("ArrowDown")
+    assert page.locator('[data-tool-id="terminal"]').evaluate("el => el === document.activeElement")
+    page.keyboard.press("Space")
+    assert page.locator("#studio-tool-dialog").is_hidden()
+    assert page.locator("#settings-view").is_visible()
+    assert page.locator("#terminal-connect-btn").is_visible()
+    assert page.locator("#terminal-connect-btn").evaluate("el => el === document.activeElement")
+    assert sockets == [], "Opening Terminal must not connect it"
+    assert mutations == [], "Tool search is navigation, not an operation"
+    page.locator("#studio-tool-search").click()
+    query.fill("not-a-real-tool-name")
+    assert page.locator("#studio-tool-empty").is_visible()
+    page.keyboard.press("Escape")
+    assert page.locator("#studio-tool-search").evaluate("el => el === document.activeElement")
+    assert not errors
+
+
+def test_tool_finder_reveals_advanced_controls_and_preserves_work_in_both_languages(guided_page):
+    page, _client, errors = guided_page
+    # Playwright arms native chooser interception asynchronously on subscription.
+    # Register before navigation so the first keyboard activation is intercepted.
+    page.on("filechooser", lambda _chooser: None)
+    create_project(page, "Workshop bracket")
+    upload_scan(page)
+    assert page.locator("#workspace-title").inner_text() == "Workshop bracket"
+    original = page.evaluate("({ project: state.project.id, asset: state.asset.asset_id, calibrated: state.asset.calibrated })")
+    page.locator("#workspace-sources-toggle").click()
+    page.wait_for_function("() => document.querySelector('#wizard-scan-select').options.length > 1")
+    assert page.locator("#wizard-project-select").input_value() == original["project"]
+    assert page.locator("#wizard-saved-scans").is_visible()
+    page.locator("#wizard-scan-select").select_option(original["asset"])
+    page.locator("#workspace-sources-toggle").click()
+    page.locator("#workspace-sources-toggle").click()
+    page.wait_for_function("() => document.querySelector('#wizard-scan-select').value === state.asset.asset_id")
+    page.locator("#workspace-sources-toggle").click()
+    mutations = []
+    page.on("request", lambda request: mutations.append(request.url) if request.method == "POST" else None)
+
+    def find_tool(query_text, tool_id):
+        page.locator("#studio-tool-search").click()
+        page.locator("#studio-tool-query").fill(query_text)
+        page.locator(f'[data-tool-id="{tool_id}"]').click()
+        assert page.locator("#studio-tool-dialog").is_hidden()
+
+    find_tool("kalibrace", "calibration")
+    assert page.locator("#wizard-step-2").is_visible()
+    assert page.locator("#calibration-references").is_visible()
+    page.locator("#calibration-references").fill("edge, 20, 25, 0.1\nsecond, 40, 50, 0.1")
+    find_tool("CAD definition", "definition")
+    assert page.locator("#wizard-step-1").is_visible()
+    assert page.locator("#compiler-ir-json").is_visible()
+    page.locator("#compiler-ir-json").fill('{"draft": "preserve this text"}')
+    page.locator("#studio-language").select_option("cs")
+    find_tool("calibration", "calibration")
+    assert page.locator("#calibration-references").input_value() == "edge, 20, 25, 0.1\nsecond, 40, 50, 0.1"
+    find_tool("definice", "definition")
+    assert page.locator("#compiler-ir-json").input_value() == '{"draft": "preserve this text"}'
+    find_tool("photos", "photos")
+    assert page.locator("#wizard-add-photos-btn").evaluate("el => el === document.activeElement")
+    with page.expect_file_chooser() as chooser:
+        page.keyboard.press("Enter")
+    chooser.value.set_files([])
+    find_tool("podstavec", "cleaning")
+    assert page.locator("#cleaning-kind").is_visible()
+    assert page.evaluate("({ project: state.project.id, asset: state.asset.asset_id, calibrated: state.asset.calibrated })") == original
+    assert mutations == [], "Finding controls must not calibrate, compile, clean, import or reconstruct"
+    missing = page.evaluate("""async () => {
+      const { TOOL_CATALOG } = await import('/studio/app/tool-catalog.mjs');
+      return TOOL_CATALOG.filter(tool => !document.querySelector(tool.target)).map(tool => tool.id);
+    }""")
+    assert missing == [], f"Tool destinations missing from the actual UI: {missing}"
+    page.locator("#studio-tool-search").click()
+    page.locator("#studio-tool-query").fill("měřítko")
+    capture_evidence(page, "desktop-tools-cs.png")
+    page.keyboard.press("Escape")
+    page.locator("#studio-language").select_option("en")
+    page.locator("#studio-tool-search").click()
+    page.locator("#studio-tool-query").fill("model")
+    capture_evidence(page, "desktop-tools-en.png")
+    assert not errors
+
+
 def test_keyboard_stages_settings_and_narrow_layout_keep_the_working_session(guided_page):
     page, _client, errors = guided_page
     create_project(page)
@@ -215,6 +318,23 @@ def test_real_build_review_download_and_reopen_keep_honest_geometry_status(guide
     assert page.locator("#cad-dxf-export").is_disabled()
     assert page.locator("#metrology-cert-view").is_disabled()
     assert "not a closed solid" in page.locator("#wizard-success-desc").inner_text()
+    page.wait_for_function("() => !document.querySelector('#viewer-mode-compare').disabled")
+    selected_before_views = page.evaluate("({ project: state.project.id, asset: state.asset.asset_id, candidate: state.candidate.candidate_id })")
+    view_mutations = []
+    page.on("request", lambda request: view_mutations.append(request.url) if request.method == "POST" else None)
+    for mode, scan_visible, model_visible in [("scan", True, False), ("model", False, True), ("compare", True, True)]:
+        page.locator(f"#viewer-mode-{mode}").click()
+        assert page.locator(f"#viewer-mode-{mode}").get_attribute("aria-pressed") == "true"
+        assert page.locator('[data-view-layer="scan"]').is_checked() == scan_visible
+        assert page.locator('[data-view-layer="cad"]').is_checked() == model_visible
+        caption = page.locator("#scan-viewport-status").inner_text()
+        if mode == "scan":
+            assert not caption.startswith("Model preview")
+            assert "points" in caption
+        else:
+            assert caption.startswith("Model preview")
+    assert page.evaluate("({ project: state.project.id, asset: state.asset.asset_id, candidate: state.candidate.candidate_id })") == selected_before_views
+    assert view_mutations == [], "View modes only change visible layers, never the model or API"
     capture_evidence(page, "desktop-review-en.png")
     page.locator("#studio-language").select_option("cs")
     assert page.locator("#wizard-success-title").inner_text().startswith("Otevřený povrch")
@@ -228,6 +348,7 @@ def test_real_build_review_download_and_reopen_keep_honest_geometry_status(guide
     download.value.save_as(artifact)
     assert artifact.stat().st_size > 100
     assert "ISO-10303-21" in artifact.read_text(errors="replace")
+    capture_evidence(page, "desktop-export-cs.png")
     project = client.get("/api/v1/projects").json()[0]
     candidates = client.get(f"/api/v1/projects/{project['id']}/cad/candidates").json()
     candidate_id = candidates[0]["candidate_id"]
@@ -245,4 +366,9 @@ def test_real_build_review_download_and_reopen_keep_honest_geometry_status(guide
     assert page.locator("#wizard-success-title").inner_text().startswith("Open surface")
     assert "Geometry: Open surface" in page.locator("#lineage").text_content()
     assert page.locator("#candidate-confirm").is_hidden()
+    create_project(page, "New empty project")
+    for mode in ["scan", "model", "compare"]:
+        assert page.locator(f"#viewer-mode-{mode}").is_disabled()
+        assert page.locator(f"#viewer-mode-{mode}").get_attribute("aria-pressed") == "false"
+    assert page.locator('[data-view-layer="cad"]').is_disabled(), "A new project must not retain the previous model mesh"
     assert not errors

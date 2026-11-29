@@ -134,7 +134,7 @@ test('bound attributes and appended explanations refresh from their keys', () =>
 test('all desktop catalogs have matching keys and interpolation parameters', async () => {
   const parameters = text => [...new Set([...text.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(match => match[1]))].sort();
   const packs = [messages];
-  for (const name of ['layout.mjs', 'workflow.mjs', 'backend.mjs']) {
+  for (const name of ['layout.mjs', 'workflow.mjs', 'backend.mjs', 'tool-search.mjs']) {
     packs.push((await import(pathToFileURL(path.resolve('web/app/locales', name)).href)).messages);
   }
   const all = { en: {}, cs: {} };
@@ -153,7 +153,7 @@ test('all desktop catalogs have matching keys and interpolation parameters', asy
 
 test('explicit desktop translation keys resolve in both languages', async () => {
   const all = { en: { ...messages.en }, cs: { ...messages.cs } };
-  for (const name of ['layout.mjs', 'workflow.mjs', 'backend.mjs']) {
+  for (const name of ['layout.mjs', 'workflow.mjs', 'backend.mjs', 'tool-search.mjs']) {
     const pack = (await import(pathToFileURL(path.resolve('web/app/locales', name)).href)).messages;
     Object.assign(all.en, pack.en); Object.assign(all.cs, pack.cs);
   }

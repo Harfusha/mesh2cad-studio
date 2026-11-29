@@ -11,36 +11,36 @@
 <a class="skip-link" href="#main-content" data-i18n="shell.skip">Skip to content</a>
 <header class="studio-header">
   <div class="studio-brand">
-    <span class="studio-brand-mark" aria-hidden="true">S</span>
-    <div>
+    <svg class="studio-brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m16 3 11 6.5v13L16 29 5 22.5v-13Z"/><path d="m5 9.5 11 6.5 11-6.5M16 16v13"/></svg>
     <h1>Scan2CAD Studio</h1>
-    <p data-i18n="shell.tagline">Your scan. A clearer next step.</p>
-    </div>
   </div>
   <nav id="studio-primary-nav" class="studio-primary-nav" aria-label="Main navigation" data-i18n-aria-label="shell.navigation">
     <a href="#projects-overview" data-view="projects" data-i18n="shell.projects">Projects</a>
     <a href="#editor-panel" data-view="workspace" data-i18n="shell.workspace">Workspace</a>
     <a href="#studio-settings-panel" data-view="settings" data-i18n="shell.settings">Settings</a>
   </nav>
+  <button type="button" id="studio-tool-search" class="studio-tool-search quiet-button" aria-haspopup="dialog" aria-controls="studio-tool-dialog" aria-label="Find a tool" data-i18n-aria-label="toolSearch.open"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><span data-i18n="toolSearch.open">Find a tool</span><kbd aria-hidden="true">Ctrl K</kbd></button>
   <label class="studio-language-label" for="studio-language"><span data-i18n="shell.language">Language</span>
     <select id="studio-language"><option value="en" lang="en">English</option><option value="cs" lang="cs">Čeština</option></select>
   </label>
 </header>
 <main id="main-content" tabindex="-1">
 <section class="panel full projects-overview" id="projects-overview" aria-labelledby="projects-overview-title" hidden>
-  <div class="projects-welcome">
-    <div class="projects-welcome-copy">
-      <p class="eyebrow" data-i18n="home.eyebrow">FROM SCAN TO MODEL</p>
-      <h2 data-i18n="home.title">Bring your object into focus.</h2>
-      <p data-i18n="home.description">Add a scan, check its size, and build a model. We will guide you through each decision and show you what needs a closer look.</p>
-      <ol class="home-journey" aria-label="How it works" data-i18n-aria-label="home.journey">
-        <li><span aria-hidden="true">01</span><strong data-i18n="home.add">Add your scans</strong><p data-i18n="home.addHelp">Use STL, OBJ or PLY files.</p></li>
-        <li><span aria-hidden="true">02</span><strong data-i18n="home.prepare">Confirm the size</strong><p data-i18n="home.prepareHelp">Use known units or a measured reference.</p></li>
-        <li><span aria-hidden="true">03</span><strong data-i18n="home.review">Build and review</strong><p data-i18n="home.reviewHelp">Compare the result, then export it.</p></li>
-      </ol>
-    </div>
-    <div class="project-start-card">
-      <h3 data-i18n="home.start">Start a project</h3>
+  <div class="projects-page-heading">
+    <h2 id="projects-overview-title" tabindex="-1" data-i18n="home.title">Projects</h2>
+    <p class="muted" data-i18n="home.description">Create a project for each part. Keep its scans, model versions and exports together.</p>
+  </div>
+  <div class="projects-library-layout">
+    <section class="projects-library" aria-labelledby="projects-saved-title">
+      <div class="projects-overview-heading">
+        <h3 id="projects-saved-title" data-i18n="home.saved">Your projects</h3>
+        <button id="projects-overview-refresh" type="button" class="quiet-button" data-i18n="home.refresh">Refresh projects</button>
+      </div>
+      <p id="projects-overview-status" class="status" role="status" aria-live="polite" data-i18n="home.loading">Loading your projects…</p>
+      <div id="projects-overview-list" class="projects-overview-list"></div>
+    </section>
+    <section class="project-start-card" aria-labelledby="project-start-title">
+      <h3 id="project-start-title" data-i18n="home.start">Start a project</h3>
       <p class="muted" data-i18n="home.startHelp">Keep the scans and model versions for one object together.</p>
       <form id="projects-overview-create" class="projects-overview-create">
         <label for="projects-overview-name" data-i18n="home.projectName">Project name</label>
@@ -49,21 +49,11 @@
         <button type="submit" class="primary-action" data-i18n="home.create">Create project</button>
       </form>
       <p class="local-note" data-i18n="home.local">Your files stay on this computer.</p>
-    </div>
+    </section>
   </div>
-  <div class="projects-overview-heading">
-    <div>
-      <h2 id="projects-overview-title" data-i18n="home.saved">Your projects</h2>
-      <p class="muted" data-i18n="home.savedHelp">Pick up where you left off.</p>
-    </div>
-    <button id="projects-overview-refresh" type="button" class="quiet-button" data-i18n="home.refresh">Refresh projects</button>
-  </div>
-  <p id="projects-overview-status" class="status" role="status" aria-live="polite" data-i18n="home.loading">Loading your projects…</p>
-  <div id="projects-overview-list" class="projects-overview-list"></div>
 </section>
 <section class="panel full pipeline-wizard" id="pipeline-wizard">
   <div class="workflow-guidance">
-    <p class="eyebrow" data-i18n="workflow.currentTask">YOUR NEXT STEP</p>
     <h2 id="workflow-stage-title" class="wizard-title" tabindex="-1">Add your first scan</h2>
     <p id="workflow-stage-help" class="wizard-description">Choose a scan of your object. You can add more views of the same object later.</p>
   </div>
@@ -71,7 +61,7 @@
   <!-- Step 1 View: Dropzone -->
   <div id="wizard-step-1">
     <button type="button" class="wizard-dropzone" id="wizard-dropzone" aria-describedby="wizard-upload-hint">
-      <span aria-hidden="true" class="wizard-dropzone-icon">📁</span>
+      <svg aria-hidden="true" class="wizard-dropzone-icon" viewBox="0 0 32 32" fill="none"><path d="M5 22v5h22v-5M16 23V5m-7 7 7-7 7 7"/></svg>
       <span class="wizard-dropzone-label" data-i18n="ui.span.choose.a.scan.or.drop.it.here">Choose a scan or drop it here</span>
     </button>
     <p id="wizard-upload-hint" class="wizard-upload-hint" data-i18n="ui.wizard-upload-hint.use.ply.obj.or.stl.files.add">Use PLY, OBJ or STL files. Add views of the same part from different sides.</p>
@@ -192,8 +182,8 @@
     <section class="wizard-card wizard-section-spaced" aria-labelledby="wizard-photo-heading">
       <strong id="wizard-photo-heading" data-i18n="ui.wizard-photo-heading.part.photos.optional">Part photos (optional)</strong>
       <p class="muted wizard-section-description" data-i18n="ui.p.photos.are.saved.as.visual.references.for">Photos are saved as visual references for the project. They do not currently change model geometry or determine scale.</p>
-      <label for="wizard-reference-photo-input" class="btn-secondary" data-i18n="ui.label.add.reference.photos">Add reference photos</label>
-      <input type="file" id="wizard-reference-photo-input" class="wizard-photo-input" accept=".jpg,.jpeg,.png,.webp" multiple>
+      <button type="button" id="wizard-add-photos-btn" class="btn-secondary" data-i18n="ui.label.add.reference.photos">Add reference photos</button>
+      <input type="file" id="wizard-reference-photo-input" class="wizard-photo-input" accept=".jpg,.jpeg,.png,.webp" tabindex="-1" aria-hidden="true" multiple>
       <div id="wizard-reference-photos" class="wizard-reference-photos" aria-live="polite"></div>
     </section>
 
@@ -205,8 +195,8 @@
         <span data-i18n="ui.span.i.confirm.that.the.new.scans.use">I confirm that the new scans use the same scale</span>
       </label>
       <p class="muted wizard-section-description wizard-scale-confirm-help" data-i18n="ui.p.shared.scale.is.used.only.when.all">Shared scale is used only when all existing scans have the same confirmed scale. Otherwise, new scans are uploaded without it and you confirm their scale separately.</p>
-      <label for="wizard-add-scans-input" class="btn-secondary" data-i18n="ui.label.add.more.scans">Add more scans</label>
-      <input type="file" id="wizard-add-scans-input" class="wizard-photo-input" accept=".ply,.obj,.stl" multiple>
+      <button type="button" id="wizard-add-scans-btn" class="btn-secondary" data-i18n="ui.label.add.more.scans">Add more scans</button>
+      <input type="file" id="wizard-add-scans-input" class="wizard-photo-input" accept=".ply,.obj,.stl" tabindex="-1" aria-hidden="true" multiple>
     </section>
     </details>
 
@@ -261,8 +251,15 @@
     </div>
   </div>
 
-  <!-- Step 4 View: Deliverables & Downloads -->
+  <!-- Step 4 View: Compare, review quality, then export -->
   <div id="wizard-step-4" class="wizard-step-4" hidden>
+    <section id="wizard-review-comparison" class="review-section" aria-labelledby="wizard-review-comparison-title">
+      <h3 id="wizard-review-comparison-title" data-i18n="review.compareTitle">Compare the model with your scan</h3>
+      <p class="field-help" data-i18n="review.compareHelp">Use Scan and Model to compare the shape. Review the measurements below.</p>
+      <button id="wizard-inspect-cad-btn" class="wizard-inspect-cad-btn quiet-button" data-i18n="ui.wizard-inspect-cad-btn.show.in.the.3d.viewer">Show in the 3D viewer</button>
+    </section>
+    <section id="wizard-review-quality" class="review-section" aria-labelledby="wizard-review-quality-title">
+      <h3 id="wizard-review-quality-title" data-i18n="review.qualityTitle">Quality checks</h3>
     <div id="wizard-success-banner" class="wizard-success-banner" data-state="candidate" role="status" aria-live="polite">
       <div id="wizard-success-icon" class="wizard-success-icon" aria-hidden="true">✓</div>
       <div>
@@ -274,9 +271,6 @@
       <summary data-i18n="ui.summary.what.is.an.open.surface">What is an open surface?</summary>
       <p class="muted" data-i18n="error.copy.openSurfaceExplanation.an.open.surface.means.the.scan.does.not">An open surface means the scan does not capture every side of the object or has gaps. The model is a surface mesh, not a closed solid. Missing and occluded areas remain unknown, and the model cannot be approved as a BREP solid for production.</p>
     </details>
-
-    <div class="wizard-download-heading" data-i18n="ui.div.download.the.model.after.reviewing.the.result">Download the model after reviewing the result</div>
-    <div class="download-grid" id="wizard-downloads-grid"></div>
 
     <details id="wizard-metrology-details" class="wizard-help-details">
       <summary data-i18n="review.measurementDetails">Measurement details</summary>
@@ -300,12 +294,18 @@
     </div>
 
     </details>
+    </section>
+
+    <section id="wizard-export-section" class="review-section wizard-export-section" aria-labelledby="wizard-export-title">
+      <h3 id="wizard-export-title" data-i18n="review.exportsTitle">Export</h3>
+      <p class="field-help" data-i18n="ui.div.download.the.model.after.reviewing.the.result">Download the model after reviewing the result.</p>
+      <div class="download-grid" id="wizard-downloads-grid"></div>
+    </section>
 
     <details class="wizard-card wizard-copilot-panel" id="wizard-copilot-panel">
       <summary class="wizard-copilot-summary" data-i18n="ui.summary.optional.help.with.model.edits">Optional help with model edits</summary>
       <div class="wizard-copilot-heading-row">
         <div class="wizard-copilot-heading-inner">
-          <span class="wizard-copilot-heading-icon">🧠</span>
           <div>
             <div class="wizard-copilot-heading" data-i18n="ui.div.describe.a.change.in.your.own.words">Describe a change in your own words</div>
             <div class="wizard-copilot-description" data-i18n="ui.div.assistant.availability.depends.on.your.local.model">Assistant availability depends on your local model. Review proposed changes before saving.</div>
@@ -349,14 +349,13 @@
 
     <div class="wizard-new-scan-row">
       <button id="wizard-new-scan-btn" class="wizard-new-scan-btn" data-i18n="ui.wizard-new-scan-btn.reconstruct.another.scan">Reconstruct another scan</button>
-      <button id="wizard-inspect-cad-btn" class="wizard-inspect-cad-btn" data-i18n="ui.wizard-inspect-cad-btn.show.in.the.3d.viewer">Show in the 3D viewer</button>
     </div>
   </div>
 </section>
 
 <section class="panel full" id="editor-panel" data-active="false" data-has-project="false" hidden aria-labelledby="workspace-title">
 <div class="workspace-heading">
-  <div><p class="eyebrow" data-i18n="workspace.eyebrow">GUIDED WORKSPACE</p><h2 id="workspace-title" data-i18n="shell.workspace">Workspace</h2></div>
+  <div class="workspace-identity"><span class="workspace-project-label" data-i18n="ui.label.project">Project</span><h2 id="workspace-title" tabindex="-1">Workspace</h2></div>
   <div class="workspace-heading-actions">
     <span id="wizard-badge" class="wizard-badge">Step 1 of 4 · Add scans</span>
     <button type="button" id="workspace-sources-toggle" class="quiet-button" aria-expanded="false" aria-controls="editor-sidebar" data-i18n="workspace.sources">Sources & versions</button>
@@ -372,15 +371,19 @@
 <p id="workflow-feedback" class="workflow-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></p>
 <div id="editor-workspace" class="editor-workspace" data-sources-collapsed="true" data-workflow-stage="1">
 <aside id="editor-sidebar" class="editor-sidebar" aria-label="Project sources and versions" data-i18n-aria-label="workspace.sourcesAria" hidden>
-  <details id="editor-source-tree" class="editor-source-tree" open>
-    <summary data-i18n="workspace.sources">Sources & versions</summary>
+  <div id="editor-source-tree" class="editor-source-tree">
+    <h3 data-i18n="workspace.sources">Sources & versions</h3>
     <div id="editor-source-tree-content" class="editor-source-tree-content"></div>
-  </details>
+  </div>
 </aside>
 <div id="editor-left-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sources panel" data-i18n-aria-label="workspace.resizeSources" aria-valuemin="210" aria-valuemax="360" aria-valuenow="224" hidden></div>
 <div id="editor-main-column" class="editor-main-column">
 <div class="viewer-main-toolbar" role="toolbar" aria-label="Preview controls" data-i18n-aria-label="viewer.toolbar">
-  <div class="viewer-source-buttons"><button id="scan-view-load" disabled data-i18n="viewer.scan">Scan</button><button id="cad-view-load" disabled data-i18n="viewer.model">Model</button></div>
+  <div id="viewer-mode-controls" class="viewer-source-buttons" role="group" aria-label="Preview mode" data-i18n-aria-label="viewer.previewMode">
+    <button type="button" id="viewer-mode-scan" data-view-mode="scan" aria-pressed="false" aria-controls="scan-viewport" disabled data-i18n="viewer.scan">Scan</button>
+    <button type="button" id="viewer-mode-model" data-view-mode="model" aria-pressed="false" aria-controls="scan-viewport" disabled data-i18n="viewer.model">Model</button>
+    <button type="button" id="viewer-mode-compare" data-view-mode="compare" aria-pressed="false" aria-controls="scan-viewport" disabled data-i18n="viewer.compare">Compare</button>
+  </div>
   <button id="scan-view-reset" class="quiet-button" data-i18n="viewer.reset">Fit view</button>
   <button id="caliper-toggle" class="quiet-button" data-i18n="viewer.measure">Measure</button>
   <details class="viewer-extra-tools" data-workflow-stages="4"><summary data-i18n="viewer.inspectionTools">Inspection tools</summary><div>
@@ -405,6 +408,10 @@
 </div>
 <details class="viewer-orientation">
   <summary data-i18n="viewer.viewOptions">View & navigation</summary>
+  <div class="viewer-load-actions" role="group" aria-label="Load previews" data-i18n-aria-label="viewer.loadPreviews">
+    <button type="button" id="scan-view-load" class="quiet-button" disabled data-i18n="viewer.loadScan">Load scan</button>
+    <button type="button" id="cad-view-load" class="quiet-button" disabled data-i18n="viewer.loadModel">Load model</button>
+  </div>
   <div id="scan-view-toolbar" class="scan-view-toolbar" role="toolbar" aria-label="Standard views" data-i18n-aria-label="viewer.views">
     <button type="button" class="cad-view-btn" data-cad-view="isometric" title="Isometric view (0)" data-i18n="viewer.isometric" data-i18n-title="viewer.isometricHelp">Isometric</button>
     <button type="button" class="cad-view-btn" data-cad-view="top" title="Top view (1)" data-i18n="viewer.top" data-i18n-title="viewer.topHelp">Top</button>
@@ -511,14 +518,14 @@
     <div class="metric-card"><span class="metric-label" data-i18n="ui.span.closed.solid.volume">Closed-solid volume</span><strong id="metric-volume">—</strong></div>
   </div>
   <div class="pro-export-buttons">
-    <button type="button" id="hub-export-step" class="hub-btn primary" title="Download the STEP file; the candidate report describes its representation" data-i18n-title="ui.hub-export-step.download.the.step.file.the.candidate.report"><span class="hub-icon">📐</span> STEP</button>
-    <button type="button" id="hub-export-stl" class="hub-btn" title="Download a triangle mesh for 3D printing" data-i18n-title="ui.hub-export-stl.download.a.triangle.mesh.for.3d.printing"><span class="hub-icon">🖨️</span> <span data-i18n="ui.hub-export-stl.stl.mesh">STL mesh</span></button>
-    <button type="button" id="hub-export-dxf" class="hub-btn" title="Download a 2D technical drawing of sections" data-i18n-title="ui.hub-export-dxf.download.a.2d.technical.drawing.of.sections"><span class="hub-icon">📄</span> <span data-i18n="ui.hub-export-dxf.2d.dxf.drawing">2D DXF drawing</span></button>
-    <button type="button" id="hub-export-script" class="hub-btn" title="Download the candidate&#x27;s attached Python file" data-i18n-title="ui.hub-export-script.download.the.candidate.s.attached.python.file"><span class="hub-icon">🐍</span> <span data-i18n="ui.hub-export-script.python.file">Python file</span></button>
-    <button type="button" id="hub-copy-script" class="hub-btn" title="Copy the candidate&#x27;s attached Python file" data-i18n-title="ui.hub-copy-script.copy.the.candidate.s.attached.python.file"><span class="hub-icon">📋</span> <span data-i18n="ui.hub-copy-script.copy.python">Copy Python</span></button>
-    <button type="button" id="hub-gdt-report" class="hub-btn" title="Open available geometric measurements; this is not certification" data-i18n-title="ui.hub-gdt-report.open.available.geometric.measurements.this.is.not"><span class="hub-icon">📐</span> <span data-i18n="ui.hub-gdt-report.measurement.overview">Measurement overview</span></button>
-    <button type="button" id="hub-symmetry-detect" class="hub-btn" title="Prepare a symmetry proposal for manual review; unseen geometry remains unverified" data-i18n-title="ui.hub-symmetry-detect.prepare.a.symmetry.proposal.for.manual.review"><span class="hub-icon">🔄</span> <span data-i18n="ui.hub-symmetry-detect.symmetry.proposal">Symmetry proposal</span></button>
-    <button type="button" id="hub-section-slice" class="hub-btn" title="Create a 2D section of the selected candidate" data-i18n-title="ui.hub-section-slice.create.a.2d.section.of.the.selected"><span class="hub-icon">✂️</span> <span data-i18n="ui.hub-section-slice.2d.section">2D section</span></button>
+    <button type="button" id="hub-export-step" class="hub-btn primary" title="Download the STEP file; the candidate report describes its representation" data-i18n-title="ui.hub-export-step.download.the.step.file.the.candidate.report">STEP</button>
+    <button type="button" id="hub-export-stl" class="hub-btn" title="Download a triangle mesh for 3D printing" data-i18n-title="ui.hub-export-stl.download.a.triangle.mesh.for.3d.printing"><span data-i18n="ui.hub-export-stl.stl.mesh">STL mesh</span></button>
+    <button type="button" id="hub-export-dxf" class="hub-btn" title="Download a 2D technical drawing of sections" data-i18n-title="ui.hub-export-dxf.download.a.2d.technical.drawing.of.sections"><span data-i18n="ui.hub-export-dxf.2d.dxf.drawing">2D DXF drawing</span></button>
+    <button type="button" id="hub-export-script" class="hub-btn" title="Download the candidate&#x27;s attached Python file" data-i18n-title="ui.hub-export-script.download.the.candidate.s.attached.python.file"><span data-i18n="ui.hub-export-script.python.file">Python file</span></button>
+    <button type="button" id="hub-copy-script" class="hub-btn" title="Copy the candidate&#x27;s attached Python file" data-i18n-title="ui.hub-copy-script.copy.the.candidate.s.attached.python.file"><span data-i18n="ui.hub-copy-script.copy.python">Copy Python</span></button>
+    <button type="button" id="hub-gdt-report" class="hub-btn" title="Open available geometric measurements; this is not certification" data-i18n-title="ui.hub-gdt-report.open.available.geometric.measurements.this.is.not"><span data-i18n="ui.hub-gdt-report.measurement.overview">Measurement overview</span></button>
+    <button type="button" id="hub-symmetry-detect" class="hub-btn" title="Prepare a symmetry proposal for manual review; unseen geometry remains unverified" data-i18n-title="ui.hub-symmetry-detect.prepare.a.symmetry.proposal.for.manual.review"><span data-i18n="ui.hub-symmetry-detect.symmetry.proposal">Symmetry proposal</span></button>
+    <button type="button" id="hub-section-slice" class="hub-btn" title="Create a 2D section of the selected candidate" data-i18n-title="ui.hub-section-slice.create.a.2d.section.of.the.selected"><span data-i18n="ui.hub-section-slice.2d.section">2D section</span></button>
   </div>
   <details id="hub-section-details" class="hub-code-details" hidden>
     <summary class="hub-code-summary" data-i18n="ui.summary.2d.cross.section">2D cross-section</summary>
@@ -534,9 +541,9 @@
   <details id="hub-code-details" class="hub-code-details">
     <summary class="hub-code-summary" data-i18n="ui.summary.candidate.python.file">Candidate Python file</summary>
     <div class="hub-editor-toolbar">
-      <button type="button" id="hub-compile-script" class="hub-btn primary" title="Run a supported CAD script and create a candidate" data-i18n-title="ui.hub-compile-script.run.a.supported.cad.script.and.create"><span class="hub-icon">⚡</span> <span data-i18n="ui.hub-compile-script.run.cad.script">Run CAD script</span></button>
-      <button type="button" id="hub-ask-ai-optimize" class="hub-btn" title="Discuss the Python file with the AI assistant" data-i18n-title="ui.hub-ask-ai-optimize.discuss.the.python.file.with.the.ai"><span class="hub-icon">🤖</span> <span data-i18n="ui.hub-ask-ai-optimize.discuss.with.ai">Discuss with AI</span></button>
-      <button type="button" id="hub-copy-editor-script" class="hub-btn" title="Copy code to the clipboard" data-i18n-title="ui.hub-copy-editor-script.copy.code.to.the.clipboard"><span class="hub-icon">📋</span> <span data-i18n="ui.hub-copy-editor-script.copy">Copy</span></button>
+      <button type="button" id="hub-compile-script" class="hub-btn primary" title="Run a supported CAD script and create a candidate" data-i18n-title="ui.hub-compile-script.run.a.supported.cad.script.and.create"><span data-i18n="ui.hub-compile-script.run.cad.script">Run CAD script</span></button>
+      <button type="button" id="hub-ask-ai-optimize" class="hub-btn" title="Discuss the Python file with the AI assistant" data-i18n-title="ui.hub-ask-ai-optimize.discuss.the.python.file.with.the.ai"><span data-i18n="ui.hub-ask-ai-optimize.discuss.with.ai">Discuss with AI</span></button>
+      <button type="button" id="hub-copy-editor-script" class="hub-btn" title="Copy code to the clipboard" data-i18n-title="ui.hub-copy-editor-script.copy.code.to.the.clipboard"><span data-i18n="ui.hub-copy-editor-script.copy">Copy</span></button>
       <span id="hub-code-deviation-badge" class="hub-code-deviation-badge" hidden></span>
     </div>
     <textarea id="hub-code-editor" class="hub-code-editor" spellcheck="false" placeholder="# Python file loads after selecting a CAD candidate…" data-i18n-placeholder="ui.hub-code-editor.python.file.loads.after.selecting.a.cad"></textarea>
@@ -914,7 +921,7 @@
 </div>
 </details>
 <section id="settings-view" class="panel full settings-view" aria-labelledby="settings-title" hidden>
-  <div class="settings-heading"><p class="eyebrow" data-i18n="shell.settings">Settings</p><h2 id="settings-title" data-i18n="settings.title">Make Studio work for you</h2><p class="muted" data-i18n="settings.help">Set up optional local tools and manage your project backups.</p></div>
+  <div class="settings-heading"><h2 id="settings-title" tabindex="-1" data-i18n="settings.title">Settings</h2><p class="muted" data-i18n="settings.help">Set up optional local tools and manage your project backups.</p></div>
   <div id="settings-content" class="settings-content"></div>
 </section>
 <details class="panel full jobs-diagnostics-drawer" id="jobs-diagnostics-drawer">

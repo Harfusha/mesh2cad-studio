@@ -22,7 +22,7 @@ test('computeNbvArrowGeometry computes valid 3D shaft and arrowhead segments', (
 });
 
 test('computeNbvArrowGeometry rejects invalid positions or look_at', () => {
-  assert.throws(() => nbv.computeNbvArrowGeometry({}), /Neplatná data pro Next Best View/);
+  assert.throws(() => nbv.computeNbvArrowGeometry({}), /Údaje doporučeného pohledu nejsou platné/);
   assert.throws(() => nbv.computeNbvArrowGeometry({ position: [0, 0, 0], look_at: [0, 0, 0] }), /Příliš krátký vektor pohledu/);
 });
 
@@ -33,8 +33,8 @@ test('formatNbvGuidance formats human-readable Czech localized guidance', () => 
     recommends_flip: true,
     hud_guidance_text: 'Original diagnostic text',
   });
-  assert.ok(text.includes('Azimut 45°'));
-  assert.ok(text.includes('Elevace 30°'));
+  assert.ok(text.includes('azimut 45°'));
+  assert.ok(text.includes('výška 30°'));
   assert.ok(text.includes('Otočte díl'));
   assert.ok(!text.includes('Original diagnostic text'));
 });

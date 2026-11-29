@@ -31,6 +31,9 @@ function navigationFixture() {
   const window = { location: { hash: '' }, listeners: {}, Event: class { constructor(type) { this.type = type; } },
     addEventListener(type, callback) { this.listeners[type] = callback; }, dispatchEvent(event) { events.push(event.type); } };
   const document = { body: element(), documentElement: element(), getElementById: id => elements[id] || null };
+  for (const id of ['projects-overview-title', 'workspace-title', 'settings-title']) {
+    elements[id] = { focus() { document.activeElement = elements[id]; } };
+  }
   const click = view => nav.listeners.click({ target: { closest: () => links.find(link => link.dataset.view === view) } });
   return { document, window, overview, editor, settings, links, click, events };
 }
@@ -54,6 +57,7 @@ test('navigation shows exactly one view and a project is required to enter the w
   editor.dataset.hasProject = 'true';
   click('workspace');
   assert.deepEqual([overview.hidden, editor.hidden, settings.hidden], [true, false, true]);
+  assert.equal(document.activeElement, document.getElementById('workspace-title'), 'keyboard navigation should land at the opened view heading');
   assert.equal(editor.dataset.active, 'true');
   assert.equal(links[1].getAttribute('aria-current'), 'page');
   click('settings');
@@ -61,6 +65,7 @@ test('navigation shows exactly one view and a project is required to enter the w
   assert.equal(editor.dataset.active, 'false');
   assert.equal(links[1].getAttribute('aria-current'), null);
   assert.equal(links[2].getAttribute('aria-current'), 'page');
+  assert.equal(document.activeElement, document.getElementById('settings-title'));
   assert.equal(editor.dataset.hasProject, 'true', 'view changes must retain the project');
   click('workspace');
   assert.equal(editor.hidden, false);
@@ -142,7 +147,7 @@ test('diagnostics stay a deliberate disclosure rather than opening on desktop re
 
 test('workflow navigation, language and primary action hooks remain uniquely addressable', () => {
   const html = readFileSync(path.resolve('web/index.html'), 'utf8');
-  for (const id of ['studio-language', 'workflow-stage-nav', 'workflow-feedback', 'workflow-next-action', 'wizard-prepare-btn',
+  for (const id of ['studio-language', 'studio-tool-search', 'workspace-title', 'workflow-stage-nav', 'workflow-feedback', 'workflow-next-action', 'wizard-prepare-btn',
     'wizard-build-intro', 'wizard-build-progress', 'wizard-run-btn', 'wizard-reconstruction-retry', 'viewer-empty-state']) {
     assert.equal([...html.matchAll(new RegExp(`id="${id}"`, 'g'))].length, 1, `${id} must be unique`);
   }
