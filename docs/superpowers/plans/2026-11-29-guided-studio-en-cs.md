@@ -214,3 +214,28 @@ English/Czech copy now covers 1,648 keys per language, with hundreds of existing
 Final local verification: 145 Node tests; 20 desktop/API/packaging Python tests; 88 PCVR/workspace Python tests; nine guided/locale browser scenarios and 29 existing browser regressions across final focused runs, with two explicit existing-environment skips; 131 compiled C# helper assertions; TypeScript, browser JavaScript syntax and Ruff. A development wheel built with the pinned uv version included all 35 browser assets with exact source bytes.
 
 [The refinement evidence](../../evidence/professional-refinement-2026-11-29/README.md) contains 14 actual browser screenshots, exact scope, commands and limitations. The new source/copy/navigation capabilities are implemented; physical Quest, Unity and packaged Windows/Tauri acceptance remain unverified in this environment. Hosted CI results are reported separately in the PR. No merge is performed.
+
+## Completion and interaction reliability — third-phase plan
+
+The next request asks to finish the experience and make it feel consistently polished. This phase starts from `3c177e9ea30141d75613594e25e9365758b04a6c` in the same PR. Its priority is the remaining interruptions in real use: opening and resuming projects, visible operation feedback, reliable pending/error states, review/export discoverability, and VR task recovery. This plan is published before the implementation changes.
+
+### Planned changes
+
+- [ ] Make project creation, refresh and opening show progress and failures in the screen where the action started. Retain the entered project name on failure, make retry discoverable and prevent repeated creation while a request is pending.
+- [ ] Consolidate project opening so all entry points use the same guarded loading flow. A failed or stale response must not replace the current project or leave the user with a partially cleared workspace. Preserve the current session when reopening its project.
+- [ ] Give returning users a clear continuation point based on saved evidence. Prefer an explicit saved-work choice when multiple models, scans or unfinished operations exist; do not silently choose or approve uncertain geometry. Improve project list context and search only where the existing data supports it.
+- [ ] Inspect desktop review/export, narrow layouts, keyboard focus, pending states and feedback in the real browser. Fix demonstrated usability gaps while keeping the 3D preview useful and every existing advanced capability reachable.
+- [ ] Audit VR interactions for remaining operation, cancellation, navigation and feedback issues. Correct demonstrated lifecycle problems, keep task text readable, and preserve explicit capture, revision and proposal review checks.
+- [ ] Write concise, natural English and Czech for every new state and action. English remains the first-run default; language changes retain user content and pending work.
+- [ ] Add focused behavior checks for the actual failure and concurrency risks, exercise the real desktop workflow in both languages, and rerun the relevant regression, packaging and compiled C# checks. Record injected failures and unavailable hardware separately.
+- [ ] Publish the finished implementation and current evidence in this PR, verify the remote files against the reviewed source, and inspect hosted CI without merging.
+
+### Acceptance criteria
+
+1. The Projects screen never reports a failed action only inside the hidden Workspace; progress, error and retry are visible and meaningful.
+2. Repeated submission creates at most one project while pending. A failed attempt preserves the draft name and re-enables the action.
+3. Rapid selections, failed loading and delayed responses do not mix project identities, saved items or geometry. Returning to the already active project does not discard its current model or typed work.
+4. Saved work is easy to resume without silently running reconstruction or selecting a different source/model on the user's behalf.
+5. Review/export and the primary task actions are accessible at the supported desktop sizes and reduced widths, with keyboard focus and feedback following the operation.
+6. VR fixes are backed by concrete source or helper behavior checks; no Unity or physical-headset validation is claimed unless actually run.
+7. The PR contains the actual changes, test results, screenshots and remaining verification limits for this phase.
