@@ -31,6 +31,20 @@ namespace Scan2CAD
         private Vector3 firstWorldPoint;
         private int lastDisplayState = -1;
         private float lastDisplayNominalReferenceMm;
+        private string lastDisplayLanguage;
+        private QuestVrHudPointer uiPointer;
+        public void SetUiPointer(QuestVrHudPointer pointer) { uiPointer = pointer; }
+        private void OnEnable()
+        {
+            if (measurementText != null) measurementText.gameObject.SetActive(true);
+            if (dimensionLine != null) dimensionLine.enabled = true;
+        }
+        private void OnDisable()
+        {
+            hasFirstSourcePoint = false;
+            if (measurementText != null) measurementText.gameObject.SetActive(false);
+            if (dimensionLine != null) dimensionLine.enabled = false;
+        }
 
         public float NominalReferenceMm
         {
@@ -80,8 +94,8 @@ namespace Scan2CAD
 
         private void CheckCaliperInput()
         {
-            // When caliper is active, pressing Primary A or Secondary Index Trigger triggers calibration submission
-            if (OVRInput.GetDown(OVRInput.Button.One) || OVRInput.GetDown(OVRInput.Button.SecondaryIndexTrigger))
+            // A is the documented measurement shortcut; the trigger belongs to UI/model tools.
+            if ((uiPointer == null || !uiPointer.IsPointingAtUI) && OVRInput.GetDown(OVRInput.Button.One))
             {
                 SubmitCalibrationMeasurement();
             }
@@ -95,19 +109,20 @@ namespace Scan2CAD
                 int displayState = hasFirstSourcePoint
                     ? firstCalibrated ? 0 : 1
                     : workspace != null && workspace.SelectedSourceIsCalibrated ? 2 : 3;
-                bool displayChanged = displayState != lastDisplayState ||
+                bool displayChanged = lastDisplayLanguage != QuestUiText.Language || displayState != lastDisplayState ||
                     ((displayState == 1 || displayState == 3) &&
                      nominalReferenceMm != lastDisplayNominalReferenceMm);
                 if (displayChanged)
                 {
                     measurementText.text = displayState switch
                     {
-                        0 => "1/2 measured points selected\nAim at second endpoint; press A for a read-only check.",
-                        1 => $"1/2 source points selected\nKnown physical span: {nominalReferenceMm:F2} mm\nAim at its second endpoint and press A.",
-                        2 => "Confirmed scan scale\nPoint measurement is read-only; it cannot change calibration.\nAim at first endpoint and press A.",
-                        _ => $"Initial scan scale\nSelect the same known physical {nominalReferenceMm:F2} mm span in the scan.\nAim at first endpoint and press A."
+                        0 => QuestUiText.T("caliper_readonly_second"),
+                        1 => QuestUiText.T("caliper_second", QuestUiText.Number(nominalReferenceMm, "F2")),
+                        2 => QuestUiText.T("caliper_readonly_first"),
+                        _ => QuestUiText.T("caliper_first", QuestUiText.Number(nominalReferenceMm, "F2"))
                     };
                     lastDisplayState = displayState;
+                    lastDisplayLanguage = QuestUiText.Language;
                     lastDisplayNominalReferenceMm = nominalReferenceMm;
                 }
                 measurementText.color = new Color(1.0f, 0.8f, 0.1f);

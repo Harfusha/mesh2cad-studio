@@ -8,6 +8,9 @@ on:
       - "tests/test_quest_geometry.py"
       - "tests/test_quest_fusion.py"
       - "tests/test_pcvr_static_contracts.py"
+      - "tests/test_pcvr_guided_presentation.py"
+      - "tests/pcvr_guidance/**"
+      - "pcvr/**"
       - ".github/workflows/pcvr-geometry.yml"
   push:
     branches:
@@ -17,6 +20,9 @@ on:
       - "scripts/verify_pcvr_geometry.py"
       - "tests/test_quest_fusion.py"
       - "tests/test_pcvr_static_contracts.py"
+      - "tests/test_pcvr_guided_presentation.py"
+      - "tests/pcvr_guidance/**"
+      - "pcvr/**"
       - ".github/workflows/pcvr-geometry.yml"
 
 permissions:
@@ -54,4 +60,18 @@ jobs:
       - name: Run actual module synthetic stereo and fiducial smoke
         run: python scripts/verify_pcvr_geometry.py
       - name: Test cumulative voxel fusion and Unity wiring contracts
-        run: python -m pytest -q tests/test_quest_fusion.py tests/test_pcvr_static_contracts.py
+        run: python -m pytest --noconftest -q -m unit tests/test_quest_fusion.py tests/test_pcvr_static_contracts.py tests/test_pcvr_guided_presentation.py
+
+  guided-vr-presentation:
+    name: Guided VR workflow and locale behavior
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Compile and exercise production guidance and locale code
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+        run: dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release

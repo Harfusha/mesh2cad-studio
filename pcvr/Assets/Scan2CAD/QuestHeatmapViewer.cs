@@ -33,16 +33,28 @@ namespace Scan2CAD
         }
 
         private Coroutine fetchRoutine;
+        private string statusKey = "heatmap_empty", probeKey = "heatmap_probe", probeComparisonKey = "within_tolerance";
+        private object[] statusArgs = Array.Empty<object>(), probeArgs = Array.Empty<object>();
+        private void RefreshLanguage()
+        {
+            if (statsSummaryText != null) statsSummaryText.text = QuestUiText.T(statusKey, statusArgs);
+            if (probeTooltipText != null) probeTooltipText.text = probeKey == "heatmap_sample"
+                ? QuestUiText.T(probeKey, QuestUiText.T(probeComparisonKey)) : QuestUiText.T(probeKey, probeArgs);
+            UpdateLegendLabels();
+        }
+        private void SetProbe(string key, params object[] args)
+        { probeKey = key; probeArgs = args; RefreshLanguage(); }
 
         private void OnEnable()
         {
             if (colorbarRoot != null) colorbarRoot.SetActive(true);
-            if (probeTooltipText != null) probeTooltipText.text = "Y: inspect nearest scan sample";
-            UpdateLegendLabels();
+            QuestUiText.Changed += RefreshLanguage;
+            SetProbe("heatmap_probe");
         }
 
         private void OnDisable()
         {
+            QuestUiText.Changed -= RefreshLanguage;
             if (fetchRoutine != null) StopCoroutine(fetchRoutine);
             fetchRoutine = null;
             if (workspace != null && workspace.Viewport != null)
@@ -55,7 +67,7 @@ namespace Scan2CAD
             if (fetchRoutine != null) StopCoroutine(fetchRoutine);
             if (workspace != null && workspace.Viewport != null)
                 workspace.Viewport.ClearHeatmapPoints();
-            if (statsSummaryText != null) statsSummaryText.text = "Heatmap: no data";
+            SetStatus("heatmap_empty");
             if (captureBridge == null || workspace == null ||
                 string.IsNullOrEmpty(captureBridge.ProjectId) ||
                 string.IsNullOrEmpty(workspace.SelectedCandidateId)) return;
@@ -71,14 +83,12 @@ namespace Scan2CAD
                     new Ray(controllerRayOrigin.position, controllerRayOrigin.forward),
                     0.01f, out Color sampleColor))
             {
-                if (probeTooltipText != null) probeTooltipText.text = "No heatmap sample in probe range";
+                SetProbe("heatmap_no_sample");
                 return;
             }
 
-            string withinTolerance = sampleColor.r < 0.5f ? "within tolerance" : "outside tolerance";
-            if (probeTooltipText != null)
-                probeTooltipText.text = candidateId + " | scan sample " + withinTolerance +
-                    " | unsigned estimate, not certified";
+            probeComparisonKey = sampleColor.r < 0.5f ? "within_tolerance" : "outside_tolerance";
+            SetProbe("heatmap_sample");
         }
 
         private IEnumerator FetchHeatmapRoutine(string candidateId)
@@ -111,7 +121,7 @@ namespace Scan2CAD
                 (summary.distance_kind != "EXACT_POINT_TO_TRIANGLE_UNSIGNED" &&
                  summary.distance_kind != "NEAREST_REFERENCE_POINT_UNSIGNED"))
             {
-                SetStatus("Heatmap unavailable — select a calibrated scan and CAD candidate");
+                SetStatus("heatmap_unavailable");
                 fetchRoutine = null;
                 yield break;
             }
@@ -143,15 +153,13 @@ namespace Scan2CAD
                 workspace.Viewport == null || !workspace.Viewport.IsShowingCandidate(candidateId) ||
                 !workspace.Viewport.ApplyHeatmapPoints(candidateId, Flatten(points), colors, heatmapMaterial))
             {
-                SetStatus("Heatmap unavailable — candidate changed or point data is invalid");
+                SetStatus("heatmap_changed");
                 fetchRoutine = null;
                 yield break;
             }
 
-            SetStatus(string.Format(CultureInfo.InvariantCulture,
-                "Unsigned geometric distance estimate | {0} samples | max {1:0.####} mm | RMS {2:0.####} mm | within tolerance {3:0.##}%",
-                summary.point_count, summary.max_deviation_mm, summary.rms_deviation_mm,
-                summary.in_tolerance_percentage));
+            SetStatus("heatmap_summary", summary.point_count, summary.max_deviation_mm,
+                summary.rms_deviation_mm, summary.in_tolerance_percentage);
             fetchRoutine = null;
         }
 
@@ -229,17 +237,14 @@ namespace Scan2CAD
 
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
-        private void SetStatus(string message)
-        {
-            if (statsSummaryText != null) statsSummaryText.text = message;
-            UpdateLegendLabels();
-        }
+        private void SetStatus(string key, params object[] args)
+        { statusKey = key; statusArgs = args; RefreshLanguage(); }
 
         private void UpdateLegendLabels()
         {
-            if (colorbarTopText != null) colorbarTopText.text = "Maximum unsigned distance";
-            if (colorbarNominalText != null) colorbarNominalText.text = "Tolerance ≤ " + toleranceMm.ToString("0.###", CultureInfo.InvariantCulture) + " mm";
-            if (colorbarBottomText != null) colorbarBottomText.text = "Nominal distance";
+            if (colorbarTopText != null) colorbarTopText.text = QuestUiText.T("distance_max");
+            if (colorbarNominalText != null) colorbarNominalText.text = QuestUiText.T("tolerance", QuestUiText.Number(toleranceMm, "0.###"));
+            if (colorbarBottomText != null) colorbarBottomText.text = QuestUiText.T("distance_nominal");
         }
 
         public void ToggleLegend(bool show)

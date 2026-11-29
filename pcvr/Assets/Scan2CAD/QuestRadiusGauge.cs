@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Scan2CAD.PCVR;
 
 namespace Scan2CAD
 {
@@ -44,6 +45,20 @@ namespace Scan2CAD
         {
             get => nominalDiameterMm;
             set => nominalDiameterMm = Mathf.Max(0.1f, value);
+        }
+
+        private QuestVrHudPointer uiPointer;
+        public void SetUiPointer(QuestVrHudPointer pointer) { uiPointer = pointer; }
+        private void OnEnable() { QuestUiText.Changed += RefreshLanguage; }
+        private void OnDisable() { QuestUiText.Changed -= RefreshLanguage; ResetGauge(); }
+        private void RefreshLanguage()
+        {
+            if (measurementText == null || !measurementText.gameObject.activeSelf) return;
+            measurementText.text = recordedPointCount < 3
+                ? QuestUiText.T("radius_points", recordedPointCount)
+                : measuredRadiusMm > 0
+                    ? QuestUiText.T("radius_estimate", QuestUiText.Number(measuredDiameterMm, "F2"), QuestUiText.Number(measuredRadiusMm, "F2"))
+                    : QuestUiText.T("collinear");
         }
 
         private void Start()
@@ -108,10 +123,10 @@ namespace Scan2CAD
 
         private void CheckGaugeInput()
         {
-            if (!controllerInputEnabled || probeTip == null) return;
+            if (!controllerInputEnabled || probeTip == null || (uiPointer != null && uiPointer.IsPointingAtUI)) return;
 
-            // Secondary index trigger records next circumcircle probe point
-            if (OVRInput.GetDown(OVRInput.Button.SecondaryIndexTrigger))
+            // A records a probe point; the right trigger remains owned by the UI.
+            if (OVRInput.GetDown(OVRInput.Button.One))
             {
                 RecordCurrentProbePoint();
             }
@@ -161,7 +176,7 @@ namespace Scan2CAD
                 {
                     measurementText.gameObject.SetActive(true);
                     measurementText.transform.position = worldPoint + Vector3.up * 0.03f;
-                    measurementText.text = $"Point {recordedPointCount}/3 recorded";
+                    measurementText.text = QuestUiText.T("radius_points", recordedPointCount);
                     measurementText.color = Color.cyan;
                 }
             }
@@ -174,7 +189,7 @@ namespace Scan2CAD
                 {
                     measurementText.gameObject.SetActive(true);
                     measurementText.transform.position = worldPoint + Vector3.up * 0.03f;
-                    measurementText.text = "Point 1/3 recorded";
+                    measurementText.text = QuestUiText.T("radius_points", 1);
                     measurementText.color = Color.cyan;
                 }
             }
@@ -198,7 +213,7 @@ namespace Scan2CAD
                 // Collinear points cannot define a circle
                 if (measurementText != null)
                 {
-                    measurementText.text = "Error: Points Collinear";
+                    measurementText.text = QuestUiText.T("collinear");
                     measurementText.color = Color.red;
                 }
                 return false;
@@ -217,16 +232,15 @@ namespace Scan2CAD
 
             DrawCircleVisuals(circleCenter, circleNormal, radiusMeters);
 
-            float delta = measuredDiameterMm - nominalDiameterMm;
-            bool inTol = Mathf.Abs(delta) <= toleranceMm;
-            Color statusCol = inTol ? new Color(0.1f, 0.9f, 0.2f) : (Mathf.Abs(delta) <= toleranceMm * 4.0f ? new Color(1.0f, 0.8f, 0.1f) : new Color(0.95f, 0.2f, 0.1f));
+            // Tracked probe points do not establish calibrated metrology or a pass/fail verdict.
+            Color statusCol = Color.cyan;
 
             if (measurementText != null)
             {
                 measurementText.gameObject.SetActive(true);
                 measurementText.transform.position = circleCenter + Vector3.up * 0.02f;
                 measurementText.color = statusCol;
-                measurementText.text = $"Ø {measuredDiameterMm:F2} mm (R {measuredRadiusMm:F2}) [{(inTol ? "PASS" : "OUT")}]";
+                measurementText.text = QuestUiText.T("radius_estimate", QuestUiText.Number(measuredDiameterMm, "F2"), QuestUiText.Number(measuredRadiusMm, "F2"));
             }
 
             // Completion haptic cue

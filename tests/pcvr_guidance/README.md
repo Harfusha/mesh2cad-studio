@@ -1,0 +1,21 @@
+# Guided VR behavior checks
+
+Run with the .NET 8 SDK:
+
+```sh
+dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release
+```
+
+This small executable **compiles the actual production** `QuestGuidedWorkflow.cs`
+and `QuestUiText.cs` files. It checks bounded stage navigation; prerequisites for
+source, scale and candidate; in-flight operation/capture/review locks; English
+first-run behavior on a Czech OS; explicit Czech switching; persisted and corrupt
+preferences; catalog interpolation; and locale-aware display formatting.
+
+No external NuGet packages are used. `PlayerPrefsFixture.cs` substitutes only the
+local preference read/write calls, making persistence scenarios deterministic.
+The harness does not compile or emulate Unity UI, Meta XR, controller input,
+headset rendering or backend geometry. A pass is not a Unity or Quest acceptance
+result. `tests/test_pcvr_guided_presentation.py` separately checks the real scene
+references, translation references, placeholder parity and source-level safety
+contracts.

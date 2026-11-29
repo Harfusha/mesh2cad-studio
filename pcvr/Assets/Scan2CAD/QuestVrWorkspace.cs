@@ -24,7 +24,7 @@ namespace Scan2CAD.PCVR
         private int lodPresetIndex = 1;
 
         public int LodMaxPoints => LodPresets[lodPresetIndex];
-        public string LodLabel => (LodMaxPoints / 1000) + "k pts";
+        public string LodLabel => QuestUiText.T("point_budget", LodMaxPoints / 1000);
 
         public void CycleLod()
         {
@@ -134,9 +134,22 @@ namespace Scan2CAD.PCVR
                 return (at + 1) + "/" + projects.Length + ": " + projects[at].name;
             }
         }
+        public string DisplayProjectName => catalog == null ? QuestUiText.T("no_project") : catalog.project_name;
         public string ProjectLabel => catalog == null ? "No project" :
             catalog.project_name + " | revision " + catalog.revision;
-        public string SelectedModelLabel => viewport == null ? "Preview unavailable" : viewport.ModelLabel;
+        public string SelectedModelLabel
+        {
+            get
+            {
+                if (catalog == null || ModelCount == 0) return QuestUiText.T("no_model");
+                int sourceCount = catalog.assets?.Length ?? 0;
+                int candidateCount = catalog.candidates?.Length ?? 0;
+                if (selectedModelIndex < sourceCount) return catalog.assets[selectedModelIndex].label;
+                return selectedModelIndex < sourceCount + candidateCount
+                    ? "CAD " + SelectedCandidateId
+                    : QuestUiText.T("unverified_observations");
+            }
+        }
         public string SelectedCandidateId
         {
             get
@@ -163,7 +176,18 @@ namespace Scan2CAD.PCVR
         }
         public int PendingQuestions => catalog?.pending_questions ?? 0;
         public int AnalysisProposalCount => catalog?.proposals?.Length ?? 0;
-        public bool IsBusy => busy;
+        public bool IsBusy => busy || loadingProjects || runningCatalog;
+        public bool HasProject => catalog != null && bridge != null && catalog.project_id == bridge.ProjectId;
+        public bool HasModels => ModelCount > 0;
+        public bool HasSelectedSource => catalog?.assets != null && selectedModelIndex >= 0 &&
+            selectedModelIndex < catalog.assets.Length;
+        public string SelectedSourceId => HasSelectedSource ? catalog.assets[selectedModelIndex].asset_id : "";
+        public QuestWorkflowReadiness Readiness => new QuestWorkflowReadiness(
+            HasProject, HasSelectedSource, !string.IsNullOrEmpty(SelectedCandidateId), SelectedSourceIsCalibrated,
+            IsBusy || (bridge != null && bridge.IsGuidedOperationRunning),
+            (realtime != null && realtime.IsSessionActive) ||
+                (bridge != null && (bridge.IsOfflineUploading || bridge.FrameCount > 0)),
+            bridge != null && (bridge.HasPendingReview || bridge.HasPendingAnalysis), IsInspectionMode);
         public QuestVrModelViewport Viewport => viewport;
         public bool SelectedSourceIsCalibrated =>
             catalog?.assets != null && selectedModelIndex >= 0 &&
@@ -232,7 +256,7 @@ namespace Scan2CAD.PCVR
                     ResetView();
             }
             if (catalog != null && !runningCatalog &&
-                !busy && Time.unscaledTime > nextRefresh)
+                !busy && (bridge == null || !bridge.IsGuidedOperationRunning) && Time.unscaledTime > nextRefresh)
             {
                 nextRefresh = Time.unscaledTime + catalogRefreshSeconds;
                 StartCoroutine(FetchCatalog(false));
@@ -309,7 +333,8 @@ namespace Scan2CAD.PCVR
 
         private void NavigateModel(int delta)
         {
-            if (!IsInspectionMode || busy || ModelCount == 0) return;
+            if (!IsInspectionMode || IsBusy || ModelCount == 0 ||
+                (bridge != null && (bridge.IsGuidedOperationRunning || bridge.HasPendingReview || bridge.HasPendingAnalysis))) return;
             selectedModelIndex = (selectedModelIndex + delta + ModelCount) % ModelCount;
             StartCoroutine(LoadSelectedModel());
         }
@@ -336,7 +361,7 @@ namespace Scan2CAD.PCVR
             return IsInspectionMode && !busy && !loadingProjects && !runningCatalog &&
                 (realtime == null || !realtime.IsSessionActive) &&
                 bridge != null && !bridge.IsOfflineUploading && bridge.FrameCount == 0 &&
-                !bridge.HasPendingReview;
+                !bridge.HasPendingReview && !bridge.HasPendingAnalysis && !bridge.IsGuidedOperationRunning;
         }
 
         public void RefreshProjects()
@@ -650,7 +675,7 @@ namespace Scan2CAD.PCVR
         // Opens ONLY the known local application route; never an arbitrary URL.
         public void OpenFullStudioOnDesktop()
         {
-            if (bridge == null || string.IsNullOrEmpty(bridge.ProjectId)) return;
+            if (bridge == null) return;
             string root = UriRoot();
             if (!Uri.TryCreate(root, UriKind.Absolute, out var uri) ||
                 uri.Scheme != "http" ||

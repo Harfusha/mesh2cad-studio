@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RestoreSources></RestoreSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="PlayerPrefsFixture.cs" />
+    <Compile Include="../../pcvr/Assets/Scan2CAD/QuestGuidedWorkflow.cs" Link="QuestGuidedWorkflow.cs" />
+    <Compile Include="../../pcvr/Assets/Scan2CAD/QuestUiText.cs" Link="QuestUiText.cs" />
+  </ItemGroup>
+</Project>

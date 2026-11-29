@@ -37,6 +37,15 @@ namespace Scan2CAD
         [SerializeField] private bool isBrushing = false;
         private float nextHapticTime = 0.0f;
         private bool wasBrushing = false;
+        private QuestVrHudPointer uiPointer;
+        public void SetUiPointer(QuestVrHudPointer pointer) { uiPointer = pointer; }
+        private void OnEnable() { if (brushVisualSphere != null) brushVisualSphere.gameObject.SetActive(true); }
+        private void OnDisable()
+        {
+            CheckBrushInput(false);
+            if (brushVisualSphere != null) brushVisualSphere.gameObject.SetActive(false);
+            OVRInput.SetControllerVibration(0, 0, OVRInput.Controller.RTouch);
+        }
         private HashSet<int> strokeStartIndices = null;
         private HashSet<int> strokeStartSelection = null;
 
@@ -73,11 +82,12 @@ namespace Scan2CAD
             }
         }
 
-        private void CheckBrushInput()
+        private void CheckBrushInput(bool allowInput = true)
         {
             // Right controller trigger activates brushing
-            bool triggerHeld = OVRInput.Get(OVRInput.Button.SecondaryIndexTrigger) ||
-                               OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger);
+            bool triggerHeld = allowInput && (uiPointer == null || !uiPointer.IsPointingAtUI) &&
+                (OVRInput.Get(OVRInput.Button.SecondaryIndexTrigger) ||
+                 OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger));
 
             if (triggerHeld)
             {

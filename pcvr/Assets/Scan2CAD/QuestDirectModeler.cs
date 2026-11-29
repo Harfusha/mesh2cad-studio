@@ -32,6 +32,13 @@ namespace Scan2CAD
         private float lastHapticStep = 0.0f;
         private QuestDirectFeatureTarget selectedTarget;
         private bool editArmed;
+        private QuestVrHudPointer uiPointer;
+        public void SetUiPointer(QuestVrHudPointer pointer) { uiPointer = pointer; }
+        private void CancelInteraction()
+        {
+            isInteracting = false; selectedTarget = null; selectedFeatureId = ""; currentDeltaMm = 0;
+        }
+        private void OnDisable() { editArmed = false; CancelInteraction(); }
 
         public bool IsInteracting => isInteracting;
         public string SelectedFeatureId => selectedFeatureId;
@@ -50,6 +57,11 @@ namespace Scan2CAD
 
         private void HandlePinchGesture()
         {
+            if (rightHandAnchor == null || (uiPointer != null && uiPointer.IsPointingAtUI))
+            {
+                if (isInteracting) CancelInteraction();
+                return;
+            }
             // Check right hand pinch / trigger
             bool pinchDown = OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger, OVRInput.Controller.RTouch);
             bool pinchHold = OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger, OVRInput.Controller.RTouch);

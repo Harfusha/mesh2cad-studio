@@ -45,10 +45,13 @@ def test_manual_region_brush_requires_calibrated_source_frame():
     assert 'body.get("coordinate_frame_id") != "SCAN_CALIBRATED"' in api
 
 
-def test_pcvr_inspection_discloses_unavailable_vertex_mapped_heatmap():
+def test_pcvr_inspection_uses_real_distance_comparison_without_certifying_it():
     hud = _cs_source("QuestCaptureHud.cs")
-    assert "Mapa odchylek není dostupná" in hud
-    assert "report není navázán na vrcholy zobrazené sítě" in hud
+    heatmap = _cs_source("QuestHeatmapViewer.cs")
+    assert "ShowHeatmap()" in hud
+    assert "heatmapViewer.FetchAndApplyMetrologyReport();" in hud
+    assert "summary.calibrated || summary.certified" in heatmap
+    assert '"heatmap_summary"' in heatmap
     api = (ROOT / "scan2cad_recovery" / "api.py").read_text(encoding="utf-8")
     assert '"pcvr_ready": True' in api
 
@@ -78,7 +81,8 @@ def test_pcvr_initial_calibration_uses_two_picked_source_coordinates():
     assert "calibrationCollider.Raycast(ray" in viewport
     assert "nominalReferenceMm / sourceDistance" in caliper
     assert "Read-only measurement" in caliper
-    assert "Point measurement is read-only; it cannot change calibration." in caliper
+    assert 'QuestUiText.T("caliper_readonly_first")' in caliper
+    assert "This measurement cannot change calibration." in _cs_source("QuestUiText.cs")
     assert "TriggerInitialCalibration(string assetId, int revision" in bridge
     assert "TriggerCalibration(float measuredMm, float nominalMm)" not in bridge
 
@@ -182,16 +186,14 @@ def test_scene_builder_assigns_only_existing_serialized_fields(component, file):
         ), f"{component}.{field} missing in {file}"
 
 
-def test_cockpit_callbacks_are_bound_to_existing_methods():
-    source = BUILDER.read_text(encoding="utf-8")
-    callbacks = re.findall(r"\b(hud|workspace)\.([A-Z]\w+)\s*\);", source)
+def test_runtime_actions_are_bound_to_existing_methods():
+    source = _cs_source("QuestCaptureHud.cs")
+    callbacks = re.findall(r"\b(workspace|capture)\?\.([A-Z]\w+)\s*\(", source)
     assert len(callbacks) >= 15
     for component, method in callbacks:
-        target = _cs_source(
-            "QuestCaptureHud.cs" if component == "hud" else "QuestVrWorkspace.cs"
-        )
-        assert re.search(r"\bpublic void " + re.escape(method) + r"\s*\(", target), (
-            f"Missing Unity button callback: {component}.{method}"
+        target = _cs_source("QuestCaptureBridge.cs" if component == "capture" else "QuestVrWorkspace.cs")
+        assert re.search(r"\bpublic\s+\w+(?:<[^>]+>)?\s+" + re.escape(method) + r"\s*\(", target), (
+            f"Missing runtime button callback: {component}.{method}"
         )
 
 
@@ -268,7 +270,8 @@ def test_live_revision_recovery_and_rig_diagnostic_guards():
     assert "SafeBackendCode" in stream
     assert "rig_quality" in stream
     assert "CameraStatus" in bridge
-    assert "hudPointer.enabled = !hidden;" in hud
+    assert "hudPointer.enabled = true;" in hud  # wrist ray remains available with the panel hidden
+    assert "panel.SetActive(!hidden && !compact)" in hud
 
 
 def test_rig_quality_is_advisory_and_untrusted_points_are_gated():
@@ -296,9 +299,11 @@ def test_passthrough_hud_defaults_to_compact_and_expands_on_demand():
     assert "public void ToggleCompact()" in hud
     assert "compactPanel.SetActive(!hidden && compact);" in hud
     assert "panel.SetActive(!hidden && !compact);" in hud
-    assert 'Assign(hud, "compactPanel", compactPanel);' in builder
-    assert 'Button(compactPanel.transform, "OTEVŘÍT STUDIO"' in builder
-    assert 'Button(panel.transform, "ZAVŘÍT STUDIO"' in builder
+    assert 'Assign(hud, "hudPointer", pointer);' in builder
+    assert "BuildPresentation();" in hud
+    assert 'Action(compactPanel.transform, "show_workspace"' in hud
+    assert '"compact", ToggleCompact' in hud
+    assert 'new GameObject("Cockpit panel"' not in builder
 
 
 def test_exactly_one_capture_controller_input_owner_and_offline_save_button():
@@ -313,15 +318,16 @@ def test_exactly_one_capture_controller_input_owner_and_offline_save_button():
     assert "capture?.UploadCapturedSession();" in hud
     assert "capture?.CaptureStereoPair();" in hud
     assert 'Assign(align, "capture"' not in builder
-    assert 'Button(panel.transform, "NAHRÁT OFFLINE (B)"' in builder
+    assert 'QuestUiText.T("upload_photos", capture.FrameCount / 2)' in hud
+    assert "else if (capture != null && capture.FrameCount > 0) UploadOffline();" in hud
 
 
 def test_compact_hud_exposes_offline_pair_count_and_upload_state():
     hud = _cs_source("QuestCaptureHud.cs")
     assert "capture.FrameCount / 2" in hud
     assert "capture.IsOfflineUploading" in hud
-    assert 'FrameCount / 2) + " párů' in hud
-    assert "B = nahrát" in hud
+    assert 'QuestUiText.T("upload_photos", capture.FrameCount / 2)' in hud
+    assert "B uploads queued photos" in _cs_source("QuestUiText.cs")
     assert "public void UploadOffline()" in hud
 
 
@@ -466,11 +472,11 @@ def test_quest_direct_modeler_and_passthrough_contracts():
 def test_quest_wrist_menu_and_virtual_caliper_contracts():
     menu = _cs_source("QuestWristMenu.cs")
     assert "class QuestWristMenu" in menu
-    assert "enum StudioMode" in menu
-    assert "CheckWristGaze" in menu
-    assert "TriggerReconstructInVr" in menu
-    assert "TriggerExportInVr" in menu
-    assert "radiusGauge" in menu
+    assert "enum StudioMode" not in menu
+    assert "gazeRequested" in menu
+    assert "dismissedUntilLowered" in menu
+    assert "hud.RunWristAction()" in menu
+    assert "hud.CanRunRecommendedAction" in menu
 
     caliper = _cs_source("QuestVirtualCaliper.cs")
     assert "class QuestVirtualCaliper" in caliper
@@ -534,7 +540,8 @@ def test_quest_heatmap_viewer_and_shader_contracts():
     assert "FetchHeatmapRoutine" in heatmap
     assert "ParsePly" in heatmap
     assert "candidate_sha256" in heatmap
-    assert "Unsigned geometric distance estimate" in heatmap
+    assert 'SetStatus("heatmap_summary"' in heatmap
+    assert "Unsigned distance estimate" in _cs_source("QuestUiText.cs")
 
     viewport = _cs_source("QuestVrModelViewport.cs")
     assert "ApplyHeatmapPoints" in viewport
@@ -550,9 +557,11 @@ def test_quest_heatmap_uses_candidate_bound_unsigned_ply_points():
     assert "distance_kind" in heatmap
     assert "ApplyHeatmapPoints" in viewport
     assert "MeshTopology.Points" in viewport
-    assert "Unsigned geometric distance estimate" in heatmap
+    assert 'SetStatus("heatmap_summary"' in heatmap
+    assert "Unsigned distance estimate" in _cs_source("QuestUiText.cs")
     assert "ProbeCurrentPoint" in heatmap
-    assert "Y: inspect nearest scan sample" in heatmap
+    assert 'SetProbe("heatmap_probe")' in heatmap
+    assert "Y: inspect nearest scan sample" in _cs_source("QuestUiText.cs")
     assert "TryPickHeatmapSample" in viewport
     assert "Button.Four" in _cs_source("QuestCaptureHud.cs")
     assert '"pcvr_ready": True' in (ROOT / "scan2cad_recovery" / "api.py").read_text(encoding="utf-8")
@@ -591,7 +600,7 @@ def test_quest_studio_orchestrator_and_stepper_ribbon_contracts():
 
     hud = _cs_source("QuestCaptureHud.cs")
     assert "orchestrator" in hud
-    assert "stageLabel" in hud
+    assert "QuestGuidedWorkflow.StageKey(Stage)" in hud
     assert "SetStageScan()" in hud
     assert "SetStageClean()" in hud
     assert "SetStageCad()" in hud
@@ -603,12 +612,14 @@ def test_quest_studio_orchestrator_and_stepper_ribbon_contracts():
     assert "orchestrator" in wrist
 
     builder = BUILDER.read_text(encoding="utf-8")
-    assert 'Button(panel.transform, "1. SNÍMÁNÍ"' in builder
-    assert 'Button(panel.transform, "2. ČIŠTĚNÍ"' in builder
-    assert 'Button(panel.transform, "3. CAD"' in builder
-    assert 'Button(panel.transform, "4. KONTROLA"' in builder
-    assert 'Button(panel.transform, "PŘEDCHOZÍ KROK"' in builder
-    assert 'Button(panel.transform, "DALŠÍ KROK"' in builder
+    assert "host.AddComponent<QuestVrWorkspace>()" in builder
+    assert "stepButtons[i] = DynamicAction" in hud
+    assert "StageBlockedReason" in hud
+    assert '"back", PrevStage' in hud
+    assert '"next", NextStage' in hud
+    assert "QuestGuidedWorkflow.Next" in orch
+    assert "QuestGuidedWorkflow.Previous" in orch
+    assert "% 4" not in orch
 
 
 def test_passthrough_empty_and_black_frames_show_link_setup_advice():
@@ -624,8 +635,9 @@ def test_passthrough_empty_and_black_frames_show_link_setup_advice():
     assert '"PASSTHROUGH_LEFT_FRAME_BLACK"' in bridge
     assert '"PASSTHROUGH_RIGHT_FRAME_BLACK"' in bridge
     assert "exc.Message" in bridge
-    assert "Beta -> Passthrough over Link" in hud
-    assert "Meta Quest Link PC" in hud
+    assert 'QuestUiText.T("passthrough_help")' in hud
+    assert "Passthrough over Link" in _cs_source("QuestUiText.cs")
+    assert "Meta Quest Link PC" in _cs_source("QuestUiText.cs")
 
 
 def test_quest_capture_hud_serialized_fields_are_unique():
@@ -634,16 +646,15 @@ def test_quest_capture_hud_serialized_fields_are_unique():
     assert hud.count("private QuestJigCalibrationGuide jigGuide;") == 1
 
 
-def test_quest_wrist_menu_imports_pcvr_types_and_has_unique_exports():
+def test_quest_wrist_menu_routes_operations_through_the_guided_hud():
     wrist = _cs_source("QuestWristMenu.cs")
     assert "using Scan2CAD.PCVR;" in wrist
-    assert (
-        len(re.findall(r"private static readonly string\[\] AvailableFamilies", wrist))
-        == 1
-    )
-    assert len(re.findall(r"private int familyIndex", wrist)) == 1
-    for member in ("CycleFamily", "ExportStep", "ExportStl", "ExportDxf", "Export3mf"):
-        assert len(re.findall(rf"public void {member}\b", wrist)) == 1
+    assert "hud.RunWristAction()" in wrist
+    assert "hud.OpenWorkspace()" in wrist
+    assert "QuestUiText.ToggleLanguage" in wrist
+    assert "TriggerExportInVr" not in wrist
+    assert "SetStudioMode" not in wrist
+    assert "AvailableFamilies" not in wrist
 
 
 def test_scan2cad_adapters_import_pcvr_namespace():

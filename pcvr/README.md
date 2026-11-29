@@ -228,3 +228,77 @@ These safeguards are committed, but the branch remains a **Draft PR**.
 Live Quest 3 camera/image-origin verification, Unity compilation, full
 desktop CAD feature parity and independent measurement accuracy remain
 unverified and therefore cannot be called complete.
+
+## Guided interface and language
+
+The companion now opens a compact **current task** card. Open the workspace to
+see **Add scans → Prepare → Build → Review & export**, the current instruction,
+one recommended action, and context-specific tools. Back and Next stop at the
+ends of the workflow. A stage is available only when its required project,
+source, confirmed scale or CAD candidate exists; visiting a step does not count
+as completed work.
+
+The initial language is **English**, regardless of Windows language. Use
+**English / Čeština** in the workspace or wrist palette to switch immediately.
+The explicit choice is saved locally using `scan2cad.ui.language`; switching
+preserves the selected project/model, pending scale choice and ongoing operation.
+Project names, filenames, protocol identifiers and technical diagnostics remain
+unchanged. Technical details have previous/next pages, so long paths and errors
+remain readable.
+
+### First model
+
+1. Create or open a project and import a PLY, OBJ or STL scan in desktop Studio.
+   The VR workspace provides **Open desktop Studio** and **Refresh projects**.
+2. Select the source in VR. In **Prepare**, choose the units used by the scanner
+   export and explicitly confirm. No unit is preselected. If units are unknown,
+   establish a measured reference in desktop Studio instead of guessing.
+3. In **Build**, analyze the scan. Read the proposed dimensions/extent, then
+   confirm the proposal to start reconstruction. The general reconstruction path
+   is the default. The completed candidate is selected for review.
+4. Rotate and inspect the result in **Review & export**. Export remains subject
+   to the backend's model and geometry checks. A rendered preview, tracked probe
+   measurement or distance heatmap is not certified metrology.
+
+**More tools** contains the appropriate capture, cleanup, model editing,
+background job, distance comparison and measurement controls. Cleanup and
+parameter edits still require explicit proposal review; original sources and
+existing candidate versions are retained. The wrist palette opens the complete
+proposal review instead of confirming a hidden change.
+
+### Controls
+
+Aim the right controller at a UI button and release its trigger to activate it.
+A canceled press, lost focus or disabled UI does not activate the button. UI
+interaction suppresses brush, caliper, radius-gauge and direct-edit input.
+
+In model view, grips move/resize the preview, the right stick rotates it, the
+left stick moves it, and clicking the left stick resets the view. Clicking the
+right stick switches physical capture/model view when capture guards allow it.
+Preview zoom does not change physical calibration. In physical capture, **A**
+captures a stereo pair, **B** uploads queued pairs, **X** starts live capture and
+**Y** finishes it. In distance comparison, **Y** probes a scan sample. Explicitly
+activated measurement tools record a point with **A**. **Menu** hides/restores
+the main panel while the wrist palette remains available.
+
+### Verification before a headset release
+
+The runtime HUD creates the same interface in editor Play mode and packaged
+builds. The checked-in scene and generator retain subsystem bindings; the old
+serialized button hierarchy is removed. New code does not require a user to
+manually regenerate the scene before the guided interface appears.
+
+Automated source/scene checks and the production .NET behavior harness are not
+substitutes for Unity and hardware validation. Before release:
+
+- Compile the project with its pinned Unity/Meta packages and run the PCVR build.
+- On Quest 3, check both languages for legibility, clipping and comfortable panel
+  placement; verify the wrist gaze dwell and ray targeting.
+- Create/import, select units, analyze/review/build, inspect and export a real
+  model. Switch language with an unconfirmed unit choice and during an operation.
+- Verify that clicking UI cannot paint, record a measurement or start a direct
+  edit; moving away while holding the trigger must cancel the UI click.
+- Exercise live capture, queued offline uploads, disconnection/retry and pending
+  proposal guards; confirm physical alignment is unchanged by preview zoom.
+- Check cleanup and parameter before/after review, distance comparison and file
+  export paths. Keep uncertified estimates clearly distinct from model approval.

@@ -1,166 +1,103 @@
-using System;
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using Scan2CAD.PCVR;
 
 namespace Scan2CAD
 {
-    /// <summary>
-    /// Wrist-mounted holographic palette for Meta Quest.
-    /// Turns on automatically when the user looks at their left wrist,
-    /// providing complete in-VR Scan-to-CAD workflow controls.
-    /// </summary>
-    public class QuestWristMenu : MonoBehaviour
+    /// <summary>Small quick-action surface; the main orchestrator owns workflow/tool state.</summary>
+    public sealed class QuestWristMenu : MonoBehaviour
     {
-        public enum StudioMode
-        {
-            Capture,
-            Calibrate,
-            Crop,
-            Reconstruct,
-            Inspect,
-            Export
-        }
-
-        [Header("Anchors & Transforms")]
         [SerializeField] private Transform leftWristAnchor;
         [SerializeField] private Transform centerEyeAnchor;
         [SerializeField] private GameObject menuRoot;
-
-        [Header("Gaze Activation")]
-        [Range(-1.0f, 0.0f)]
-        [SerializeField] private float gazeActivationThreshold = -0.55f;
-        [SerializeField] private bool manualToggleEnabled = true;
-
-        [Header("Subsystems")]
-        [SerializeField] private QuestCaptureBridge captureBridge;
         [SerializeField] private QuestVrWorkspace workspace;
-        [SerializeField] private QuestVirtualCaliper caliper;
-        [SerializeField] private QuestRadiusGauge radiusGauge;
-        [SerializeField] private Quest3DCropBox cropBox;
-        [SerializeField] private QuestPointBrush pointBrush;
-        [SerializeField] private QuestHeatmapViewer heatmapViewer;
-        [SerializeField] private QuestFeatureLineOverlay featureLines;
-        [SerializeField] private QuestJigCalibrationGuide jigGuide;
         [SerializeField] private QuestUndoManager undoManager;
         [SerializeField] private QuestStudioOrchestrator orchestrator;
-
-        [Header("State")]
-        [SerializeField] private StudioMode currentMode = StudioMode.Capture;
-        [SerializeField] private string selectedFamily = "PLATE_FOUR_HOLES";
-        [SerializeField] private bool isMenuVisible = false;
-
-        public StudioMode CurrentMode => currentMode;
-        public string SelectedFamily => selectedFamily;
+        private QuestCaptureHud hud;
+        private Text title, primaryLabel, openLabel, undoLabel, languageLabel;
+        private bool isMenuVisible, pinnedOpen, dismissedUntilLowered;
+        private bool gazeRequested;
+        private float gazeChangedAt, vibrationUntil;
         public bool IsMenuVisible => isMenuVisible;
 
-        private void Start()
+        private void Start() { if (menuRoot != null) menuRoot.SetActive(false); }
+
+        public void BindHud(QuestCaptureHud guidedHud)
         {
-            if (menuRoot != null)
+            hud = guidedHud;
+            if (menuRoot == null) return;
+            foreach (Transform child in menuRoot.transform)
             {
-                menuRoot.SetActive(false);
+                child.gameObject.SetActive(false);
+                Destroy(child.gameObject);
             }
+            menuRoot.transform.SetParent(leftWristAnchor != null ? leftWristAnchor : transform, false);
+            menuRoot.transform.localPosition = new Vector3(0f, .07f, .035f);
+            menuRoot.transform.localRotation = Quaternion.Euler(65f, 0f, 0f);
+            menuRoot.transform.localScale = Vector3.one * .00035f;
+            var rect = menuRoot.GetComponent<RectTransform>();
+            if (rect != null) rect.sizeDelta = new Vector2(660, 300);
+            var canvas = menuRoot.GetComponent<Canvas>();
+            if (canvas != null && centerEyeAnchor != null) canvas.worldCamera = centerEyeAnchor.GetComponent<Camera>();
+            var panel = QuestHudElements.Panel(menuRoot.transform, "Quick actions", 660, 300, 0, 0);
+            title = QuestHudElements.Text(panel.transform, "Step", 24, 0, 110, 620, 46);
+            primaryLabel = QuestHudElements.Button(panel.transform, "", () => hud.RunWristAction(), -155, 34, 290, 64, true).GetComponentInChildren<Text>();
+            openLabel = QuestHudElements.Button(panel.transform, "", () => hud.OpenWorkspace(), 155, 34, 290, 64).GetComponentInChildren<Text>();
+            undoLabel = QuestHudElements.Button(panel.transform, "", TriggerUndo, -155, -61, 290, 64).GetComponentInChildren<Text>();
+            languageLabel = QuestHudElements.Button(panel.transform, "", QuestUiText.ToggleLanguage, 155, -61, 290, 64).GetComponentInChildren<Text>();
+            RefreshLabels();
+        }
+
+        public void RefreshLabels()
+        {
+            if (title == null) return;
+            int stage = orchestrator != null ? (int)orchestrator.CurrentStage : 0;
+            title.text = QuestUiText.T("step", stage + 1, QuestUiText.T(QuestGuidedWorkflow.StageKey(stage)));
+            primaryLabel.text = hud != null ? hud.RequiresReview ? QuestUiText.T("open_review") : hud.RecommendedActionLabel : QuestUiText.T("next");
+            primaryLabel.GetComponentInParent<Button>().interactable = hud != null && hud.CanRunRecommendedAction;
+            openLabel.text = QuestUiText.T("show_workspace");
+            undoLabel.text = QuestUiText.T("undo");
+            languageLabel.text = QuestUiText.T("language");
         }
 
         private void Update()
         {
-            CheckWristGaze();
-        }
-
-        private void CheckWristGaze()
-        {
-            if (leftWristAnchor == null || centerEyeAnchor == null || menuRoot == null)
-                return;
-
-            // When user looks at their left palm/inner wrist, palm normal points towards eyes
+            if (vibrationUntil > 0 && Time.unscaledTime >= vibrationUntil)
+            {
+                OVRInput.SetControllerVibration(0, 0, OVRInput.Controller.LTouch);
+                vibrationUntil = 0;
+            }
+            if (leftWristAnchor == null || centerEyeAnchor == null || menuRoot == null) return;
             Vector3 wristToEye = (centerEyeAnchor.position - leftWristAnchor.position).normalized;
             float alignment = Vector3.Dot(leftWristAnchor.up, wristToEye);
+            // Hysteresis and dwell prevent the palette flickering while aiming at a button.
+            bool gaze = alignment > (isMenuVisible ? .4f : .65f);
+            if (dismissedUntilLowered && !gaze) dismissedUntilLowered = false;
+            bool requested = pinnedOpen || (gaze && !dismissedUntilLowered);
+            if (requested != gazeRequested) { gazeRequested = requested; gazeChangedAt = Time.unscaledTime; }
+            if (requested == isMenuVisible || Time.unscaledTime - gazeChangedAt < .25f) return;
+            SetVisible(requested);
+        }
 
-            bool shouldShow = alignment > -gazeActivationThreshold;
-            if (shouldShow != isMenuVisible)
+        private void SetVisible(bool visible)
+        {
+            isMenuVisible = visible;
+            if (menuRoot != null) menuRoot.SetActive(visible);
+            if (visible)
             {
-                isMenuVisible = shouldShow;
-                menuRoot.SetActive(isMenuVisible);
-                if (isMenuVisible)
-                {
-                    OVRInput.SetControllerVibration(0.15f, 0.1f, OVRInput.Controller.LTouch);
-                }
+                RefreshLabels();
+                OVRInput.SetControllerVibration(.15f, .1f, OVRInput.Controller.LTouch);
+                vibrationUntil = Time.unscaledTime + .06f;
             }
         }
-
-        public void SetStudioMode(StudioMode mode)
-        {
-            currentMode = mode;
-            if (caliper != null) caliper.enabled = mode == StudioMode.Calibrate;
-            if (radiusGauge != null) radiusGauge.enabled = mode == StudioMode.Calibrate || mode == StudioMode.Inspect;
-            if (jigGuide != null) jigGuide.enabled = mode == StudioMode.Calibrate;
-            if (cropBox != null) cropBox.enabled = mode == StudioMode.Crop;
-            if (pointBrush != null) pointBrush.enabled = mode == StudioMode.Crop;
-            if (heatmapViewer != null)
-            {
-                heatmapViewer.enabled = mode == StudioMode.Inspect;
-                if (mode == StudioMode.Inspect) heatmapViewer.FetchAndApplyMetrologyReport();
-            }
-            if (featureLines != null) featureLines.enabled = mode == StudioMode.Inspect || mode == StudioMode.Reconstruct;
-        }
-
-        public void TriggerUndo()
-        {
-            if (undoManager != null) undoManager.Undo();
-        }
-
-        public void TriggerRedo()
-        {
-            if (undoManager != null) undoManager.Redo();
-        }
-
-        public void SelectFamily(string familyName)
-        {
-            selectedFamily = familyName;
-        }
-
-        public void TriggerReconstructInVr()
-        {
-            SetStudioMode(StudioMode.Reconstruct);
-            if (workspace != null) workspace.AnalyzeAndBuildSelectedScan(selectedFamily);
-            else if (captureBridge != null)
-                captureBridge.ReportStatus("Select a calibrated source in the project workspace first.");
-        }
-
-        public void TriggerExportInVr(string format)
-        {
-            SetStudioMode(StudioMode.Export);
-            if (captureBridge != null)
-            {
-                captureBridge.TriggerExport(format, workspace != null ? workspace.SelectedCandidateId : "");
-            }
-        }
-
-        private static readonly string[] AvailableFamilies = new string[]
-        {
-            "PLATE_FOUR_HOLES", "COAXIAL_THROUGH_BORE_SLEEVE", "ANGLE_BRACKET_L",
-            "STEPPED_ROTARY_SHAFT", "CIRCULAR_FLANGE_BOLT_CIRCLE", "SWEPT_PIPE_ELBOW"
-        };
-        private int familyIndex = 0;
-
-        public void CycleFamily()
-        {
-            familyIndex = (familyIndex + 1) % AvailableFamilies.Length;
-            selectedFamily = AvailableFamilies[familyIndex];
-        }
-
-        public void ExportStep() => TriggerExportInVr("STEP");
-        public void ExportStl() => TriggerExportInVr("STL");
-        public void ExportDxf() => TriggerExportInVr("DXF");
-        public void Export3mf() => TriggerExportInVr("3MF");
-
+        public void TriggerUndo() => undoManager?.Undo();
+        public void TriggerRedo() => undoManager?.Redo();
         public void ToggleMenuManual()
         {
-            if (!manualToggleEnabled || menuRoot == null) return;
-            isMenuVisible = !isMenuVisible;
-            menuRoot.SetActive(isMenuVisible);
+            pinnedOpen = !isMenuVisible;
+            dismissedUntilLowered = isMenuVisible;
+            SetVisible(!isMenuVisible);
         }
+        private void OnDisable() => OVRInput.SetControllerVibration(0, 0, OVRInput.Controller.LTouch);
     }
 }

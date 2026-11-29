@@ -41,6 +41,9 @@ namespace Scan2CAD
         [SerializeField] private QuestVrWorkspace workspace;
         [SerializeField] private QuestWristMenu wristMenu;
         private int stageSyncGeneration;
+        public string LastBlockedReason { get; private set; }
+        public string StageBlockedReason(StudioStage stage) => workspace == null
+            ? "project_first" : QuestGuidedWorkflow.BlockedReason((int)stage, (int)currentStage, workspace.Readiness);
 
         public StudioStage CurrentStage => currentStage;
 
@@ -53,6 +56,13 @@ namespace Scan2CAD
 
         public void SetStage(StudioStage newStage, bool notifyBackend = true)
         {
+            LastBlockedReason = StageBlockedReason(newStage);
+            if (LastBlockedReason != null)
+            {
+                captureBridge?.ReportStatus(QuestUiText.T(LastBlockedReason));
+                return;
+            }
+            if (newStage == currentStage) return;
             StudioStage previousStage = currentStage;
             int generation = ++stageSyncGeneration;
             currentStage = newStage;
@@ -66,14 +76,12 @@ namespace Scan2CAD
 
         public void NextStage()
         {
-            int next = ((int)currentStage + 1) % 4;
-            SetStage((StudioStage)next);
+            SetStage((StudioStage)QuestGuidedWorkflow.Next((int)currentStage));
         }
 
         public void PrevStage()
         {
-            int prev = ((int)currentStage + 3) % 4;
-            SetStage((StudioStage)prev);
+            SetStage((StudioStage)QuestGuidedWorkflow.Previous((int)currentStage));
         }
 
         public void ApplyStageSubsystems(StudioStage stage)
@@ -84,9 +92,8 @@ namespace Scan2CAD
             if (sourceOverlay != null) sourceOverlay.gameObject.SetActive(true);
 
             // STAGE 2: CLEAN
-            bool isClean = stage == StudioStage.Clean;
-            if (cropBox != null) cropBox.enabled = isClean;
-            if (pointBrush != null) pointBrush.enabled = isClean;
+            if (cropBox != null) cropBox.enabled = false;
+            if (pointBrush != null) pointBrush.enabled = false;
 
             // STAGE 3: CAD
             bool isCad = stage == StudioStage.Cad;
@@ -94,30 +101,12 @@ namespace Scan2CAD
             if (directModeler != null) directModeler.enabled = isCad;
 
             // STAGE 4: INSPECT & EXPORT
-            bool isInspect = stage == StudioStage.InspectExport;
-            if (heatmapViewer != null) heatmapViewer.enabled = isInspect;
-            if (caliper != null) caliper.enabled = isInspect;
-            if (radiusGauge != null) radiusGauge.enabled = isInspect;
+            if (heatmapViewer != null) heatmapViewer.enabled = false;
+            if (caliper != null) caliper.enabled = false;
+            if (radiusGauge != null) radiusGauge.enabled = false;
 
-            // Sync with Wrist Menu
-            if (wristMenu != null)
-            {
-                switch (stage)
-                {
-                    case StudioStage.Scan:
-                        wristMenu.SetStudioMode(QuestWristMenu.StudioMode.Capture);
-                        break;
-                    case StudioStage.Clean:
-                        wristMenu.SetStudioMode(QuestWristMenu.StudioMode.Crop);
-                        break;
-                    case StudioStage.Cad:
-                        wristMenu.SetStudioMode(QuestWristMenu.StudioMode.Reconstruct);
-                        break;
-                    case StudioStage.InspectExport:
-                        wristMenu.SetStudioMode(QuestWristMenu.StudioMode.Inspect);
-                        break;
-                }
-            }
+            // Wrist UI reflects this controller; it never independently enables tools.
+            wristMenu?.RefreshLabels();
         }
 
         private IEnumerator PostStageToBackend(StudioStage stage, StudioStage previousStage, int generation)

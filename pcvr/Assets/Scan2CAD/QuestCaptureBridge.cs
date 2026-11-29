@@ -74,6 +74,8 @@ namespace Scan2CAD.PCVR
         [Serializable] private sealed class ProposalParameters
         {
             public float length, width, thickness, hole_diameter, pitch_x, pitch_y;
+            public float bbox_x, bbox_y, bbox_z;
+            public int point_count;
             public float outer_radius, bore_radius, height, arm_length_x, arm_length_z;
         }
         [Serializable] private sealed class AnalysisResponse
@@ -208,7 +210,11 @@ namespace Scan2CAD.PCVR
         private string bearerToken;
         private int expectedRevision;
         private bool uploading;
+        private bool guidedOperationRunning;
         private string pendingChangeId;
+        private string pendingChangeFeature, pendingChangeParameter;
+        private float pendingChangeBefore, pendingChangeAfter;
+        private int cleaningRemoved, cleaningUncertain, cleaningProtected;
         private AnalysisResponse pendingAnalysis;
         private string pendingAnalysisProject, pendingAnalysisAsset;
         private int pendingAnalysisRevision, selectionGeneration, pendingAnalysisSelectionGeneration;
@@ -231,6 +237,15 @@ namespace Scan2CAD.PCVR
         }
         public int FrameCount => frames.Count;
         public bool IsOfflineUploading => uploading;
+        public bool IsGuidedOperationRunning => guidedOperationRunning || changeRequestRunning;
+        public bool HasPendingAnalysis => pendingAnalysis != null;
+        public string PendingAnalysisSummary => pendingAnalysis == null ? "" :
+            pendingAnalysis.family == "GENERAL_ARBITRARY"
+                ? QuestUiText.T("proposal_general", QuestUiText.Number(pendingAnalysis.parameters.bbox_x),
+                    QuestUiText.Number(pendingAnalysis.parameters.bbox_y), QuestUiText.Number(pendingAnalysis.parameters.bbox_z),
+                    pendingAnalysis.parameters.point_count.ToString("N0", QuestUiText.Culture))
+                : FormatAnalysisProposal(pendingAnalysis);
+        public void RejectAnalysisProposal() { ClearPendingAnalysis(); ReportStatus("Analysis proposal rejected; source retained."); }
         public string ProjectId => projectId;
         public string ScanAssetId => scanAssetId;
         public int CurrentRevision => expectedRevision;
@@ -238,6 +253,13 @@ namespace Scan2CAD.PCVR
         public string LoopbackBackend => backend;
         public bool HasPendingParameterChange => !string.IsNullOrEmpty(pendingChangeId);
         public bool HasPendingCleaningReview => !string.IsNullOrEmpty(pendingCleaningWorkflow);
+        public bool CanConfirmPendingReview => HasPendingParameterChange || (HasPendingCleaningReview && pendingCleaningReviewable);
+        public string PendingChangeSummary => HasPendingParameterChange
+            ? QuestUiText.T("parameter_review", pendingChangeFeature, pendingChangeParameter,
+                QuestUiText.Number(pendingChangeBefore), QuestUiText.Number(pendingChangeAfter))
+            : pendingCleaningReviewable
+                ? QuestUiText.T("cleanup_review", cleaningRemoved, cleaningUncertain, cleaningProtected)
+                : QuestUiText.T("cleanup_not_reviewable");
         public bool HasPendingReview => changeRequestRunning || HasPendingParameterChange || HasPendingCleaningReview;
         public string CameraStatus
         {
@@ -655,6 +677,7 @@ namespace Scan2CAD.PCVR
 
         public void TriggerAnalysisAndReconstruct(string family)
         {
+            if (guidedOperationRunning || uploading || frames.Count > 0 || HasPendingReview) return;
             if (string.IsNullOrEmpty(projectId) || string.IsNullOrEmpty(scanAssetId))
             {
                 LastStatus = "Select a source scan before analysis.";
@@ -673,10 +696,17 @@ namespace Scan2CAD.PCVR
                 var approvedProposal = pendingAnalysis;
                 ClearPendingAnalysis();
                 LastStatus = "Building the proposal you just reviewed.";
-                StartCoroutine(ReconstructRoutine(approvedProposal));
+                StartCoroutine(RunGuidedOperation(ReconstructRoutine(approvedProposal)));
                 return;
             }
-            StartCoroutine(AnalysisRoutine(family));
+            StartCoroutine(RunGuidedOperation(AnalysisRoutine(family)));
+        }
+
+        private IEnumerator RunGuidedOperation(IEnumerator operation)
+        {
+            guidedOperationRunning = true;
+            try { yield return operation; }
+            finally { guidedOperationRunning = false; }
         }
 
         private IEnumerator AnalysisRoutine(string family)
@@ -823,6 +853,7 @@ namespace Scan2CAD.PCVR
                     }
                     expectedRevision = Math.Max(expectedRevision, result.revision);
                     LastStatus = "Candidate " + result.candidate_id + " created; refresh the catalog to inspect it.";
+                    workspace?.RefreshAndSelectCandidate(result.candidate_id);
                 }
                 else
                 {
@@ -833,12 +864,13 @@ namespace Scan2CAD.PCVR
 
         public void TriggerExport(string format, string candidateId)
         {
+            if (guidedOperationRunning) return;
             if (string.IsNullOrEmpty(projectId) || string.IsNullOrEmpty(candidateId))
             {
                 LastStatus = "Select a CAD candidate before export.";
                 return;
             }
-            StartCoroutine(ExportRoutine(format, candidateId));
+            StartCoroutine(RunGuidedOperation(ExportRoutine(format, candidateId)));
         }
 
         private IEnumerator ExportRoutine(string format, string candidateId)
@@ -900,6 +932,8 @@ namespace Scan2CAD.PCVR
         public void TriggerInitialCalibration(string assetId, int revision,
             float scaleMmPerSourceUnit, Action<bool> completed = null)
         {
+            if (guidedOperationRunning || uploading || frames.Count > 0 || HasPendingReview)
+            { completed?.Invoke(false); return; }
             if (string.IsNullOrEmpty(projectId) ||
                 !Regex.IsMatch(assetId ?? "", @"^asset-[0-9a-f]{24}$") || revision < 0 ||
                 scaleMmPerSourceUnit <= 0 || float.IsNaN(scaleMmPerSourceUnit) ||
@@ -909,8 +943,8 @@ namespace Scan2CAD.PCVR
                 completed?.Invoke(false);
                 return;
             }
-            StartCoroutine(CalibrationRoutine(projectId, assetId, revision,
-                scaleMmPerSourceUnit, completed));
+            StartCoroutine(RunGuidedOperation(CalibrationRoutine(projectId, assetId, revision,
+                scaleMmPerSourceUnit, completed)));
         }
 
         public void TriggerCrop(string cropBoundingBoxJson)
@@ -1052,6 +1086,9 @@ namespace Scan2CAD.PCVR
                     if (pendingCleaningReviewable)
                     {
                         pendingCleaningMask = review.mesh_review.mask_sha256;
+                        cleaningRemoved = review.mesh_review.removed_face_count;
+                        cleaningUncertain = review.mesh_review.uncertain_face_count;
+                        cleaningProtected = review.mesh_review.protected_face_count;
                         overlay.ShowCleanupReview(review.after_preview_xyz_mm);
                         LastStatus = "Review sampled brush cleanup (max 128 strokes): remove " +
                             review.mesh_review.removed_face_count + " faces; uncertain " +
@@ -1234,6 +1271,8 @@ namespace Scan2CAD.PCVR
                                 pendingChangeCandidate = candidateId;
                                 pendingChangeProject = project;
                                 pendingChangeRevision = proposal.revision;
+                                pendingChangeFeature = featureId; pendingChangeParameter = parameter;
+                                pendingChangeBefore = beforeValue; pendingChangeAfter = requestBody.value;
                                 ReportDirectStatus("Review feature " + featureId + " / " + parameter + " (" +
                                     beforeValue.ToString("0.##") + " → " + requestBody.value.ToString("0.##") +
                                     " mm); confirm to build a new immutable candidate.");
