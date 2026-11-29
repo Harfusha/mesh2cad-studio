@@ -1,11 +1,13 @@
-# Závěrečná přejímací zpráva: 100% lokální adaptivní hybridní rekonstrukční engine Mesh2CAD Studio
+# Historická přejímací zpráva: adaptivní hybridní rekonstrukce Mesh2CAD Studio
 
 - **Datum přejímky:** 2026-11-25
 - **Cílové prostředí:** Windows 11, NVIDIA GeForce RTX 5070 Ti (16 GB VRAM), 100% offline local-first
 - **Výchozí auditovaný commit:** `cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60`
 - **Finální commit:** `2cba9ed` (a navazující přejímací commit)
 - **Auditní podklad:** `mesh2cad-studio_HLOUBKOVY_AUDIT_2026-11-24.md` (80 nálezů F-001..F-080, povinné požadavky A-01..A-25, technologie B-01..B-28, experimentální směry C-01..C-17, delta backlog R-001..R-034, akceptační scénáře T01..T18, roadmapa W0–W5)
-- **Výsledný stav:** **100% DOKONČENO, OPRAVENO, NEZÁVISLE VALIDOVÁNO A PUSHNUTO NA ORIGIN/MASTER**
+- **Stav tohoto dokumentu:** historický záznam z 2026-11-25; nepředstavuje aktuální přejímku.
+
+> Následný audit z 2026-11-28 až 2026-11-29 znovu otevřel funkční vady a mezery v ověření. Uvádí 34 nevyřízených či nově nalezených položek; jejich stav a současné testy jsou popsány v přiloženém auditu. Žádný historický PASS níže nepotvrzuje aktuální HEAD, čistou instalaci Windows, Unity/Quest ani fyzické měření.
 
 ---
 
@@ -19,7 +21,7 @@
 
 ## 2. Kompletní stav všech 80 auditních nálezů F-001 až F-080
 
-Všech 80 auditních nálezů bylo individuálně analyzováno, opraveno ve zdrojovém kódu a ověřeno automatizovanými testy:
+Následující tabulka zachycuje historická tvrzení přejímky z 2026-11-25, nikoli dnešní stav ani nezávislé ověření. Pozdější audit z 2026-11-28 až 2026-11-29 řadu bodů znovu otevřel; zejména checkpointy adaptivního workflow obnovu z uloženého stavu nepodporují:
 
 | ID | Priorita | Název nálezu | Stav | Klíčová oprava a důkaz |
 |---|---|---|---|---|
@@ -33,7 +35,7 @@ Všech 80 auditních nálezů bylo individuálně analyzováno, opraveno ve zdro
 | F-008 | P0 | Nekompatibilní fúze bodů z fotek a skenu s různým měřítkem | `FIXED_W0` | Zaveden `ScaleAlignment` před triangulací; zamítnutí při rozporu měřítek. |
 | F-009 | P0 | EvidenceMap míchá měřená data s generovanými odhady | `FIXED_W0` | Třívrstvá `EvidenceMap`: oddělené vrstvy raw, registered a triangulated s nulovou kontaminací. |
 | F-010 | P0 | Opakované zpracování stejného skenu uměle snižuje nejistotu | `FIXED_W0` | EvidenceMap sleduje `source_id` a `transform_revision`; opakovaný vklad stejného hashe nezvyšuje váhu. |
-| F-011 | P0 | Ztráta stavu workflow při restartu nebo čekání na vstup | `FIXED_W1` | `workflow_service.py` perzistuje kompletní snapshoty; zotavení ze stavu `WAITING_FOR_INPUT` bez duplikace. |
+| F-011 | P0 | Ztráta stavu workflow při restartu nebo čekání na vstup | `PARTIAL_RESTART_FROM_SOURCE` | Historická implementace ukládá progress snapshoty; endpoint výslovně restartuje z původních vstupů (`RESTART_FROM_SOURCE`). Checkpointy se neobnovují. |
 | F-012 | P0 | Nekontrolovaná eskalace do neexistujících cloudových služeb | `FIXED_W0` | 100% offline politika: odstraněny všechny cloud eskalace; `safe_local_urlopen` a `strict_egress_guard`. |
 | F-013 | P0 | NeuralKernelSurfaceBackend je pouhá heuristika pod názvem NKSR | `FIXED_W0` | Poctivý status `UNAVAILABLE` při absenci vah NKSR; fallback na VTK `RbfDensitySurfaceBackend`. |
 | F-014 | P0 | Dual Contouring vrací bounding box místo isosurface | `FIXED_W0` | Skutečný Hermite QEF Dual Contouring řešící gradienty pole a minimalizující kvadratickou chybu. |
@@ -65,7 +67,7 @@ Všech 80 auditních nálezů bylo individuálně analyzováno, opraveno ve zdro
 - **A-03 (Registrace a kalibrace):** 33D FPFH globální registrace + Point-to-Plane GICP v `cleaning_backends.py`.
 - **A-04 (Evidence Gate):** `validation.py` s kontrolou volného prostoru a zakázaných zón.
 - **A-05 (NBA a výběr akcí):** `DecisionEngine` s TabularLossPredictor L1 a heuristickým safety fallbackem L0.
-- **A-06 (Žádost a resume):** Persistentní dotazy s `expected_revision`, typované vstupy v UI `web/app.js`, automatické pokračování po zodpovězení.
+- **A-06 (Žádost a resume):** Persistentní dotazy s `expected_revision` a typované vstupy v UI `web/app.js`. Pokračování po odpovědi znovu spouští workflow; obnova běžící rekonstrukce z checkpointu není implementovaná.
 - **A-07 (Stop podmínky a UX):** EvidenceGate se signed delta loss, detekce plató, explicitní stavy `UNKNOWN_NOT_FILLED`.
 - **A-08 (Fotogrammetrie a SfM):** Auto-SfM, PnP a Huber Bundle Adjustment v `photogrammetry.py`.
 - **A-09 (Quest integrace):** Deterministické přehrávání ZIP balíčků v `quest_fusion.py`, nekalibrované snímky označeny jako review-only.
@@ -159,7 +161,9 @@ Adaptivní engine implementuje uzavřenou smyčku podle §8 a §10:
 
 ---
 
-## 9. Nezávislé geometrické benchmarky V0–V6 (Ablation Report)
+## 9. Historické geometrické benchmarky V0–V6 (Ablation Report)
+
+Následující tabulka zachycuje dřívější běh a jeho syntetické vstupy; není přejímacím důkazem pro aktuální pracovní strom ani pro fyzickou metrologii. Aktuální nálezy a rozsah ověření jsou vedené v auditním registru a v reportu testů s uvedenou revizí.
 
 Výsledky běhu `scripts/run_independent_benchmark_v0_v6.py`:
 
@@ -190,6 +194,8 @@ Výstupy `scripts/run_w5_research_pocs.py` jsou syntetické simulace a pevně za
 
 ## 11. Testovací přejímací důkazy (Receipts)
 
+Jde o historické záznamy z dřívějších běhů a revizí. Počty níže se nesmějí číst jako současný stav CI ani jako potvrzení Windows/headset přejímky; pro tento pracovní strom platí pouze nově spuštěné příkazy a jejich přesný rozsah.
+
 1. **Chromium Playwright GUI E2E testy:**
    - Příkaz: `pytest tests/test_browser_gui.py --tb=short`
    - Výsledek: **21 passed, 1 warning in 402.93s** (100% green).
@@ -204,7 +210,7 @@ Výstupy `scripts/run_w5_research_pocs.py` jsou syntetické simulace a pevně za
    - Výsledek: **Všech 6 scénářů V1-V6 PASS**, výstup uložen v `reports/geometry_acceptance_report.json` a `.md`.
 5. **Wave W5 PoC výzkumných směrů:**
    - Příkaz: `python scripts/run_w5_research_pocs.py`
-   - Výsledek: **Všech 17 PoC C-01..C-17 PASS (FEASIBLE)**, výstup uložen v `reports/w5_research_pocs.json` a `.md`.
+   - Výsledek: **17 směrů C-01..C-17 má stav SIMULATED_NOT_VERIFIED; feasibility nebyla ověřena.** Výstup uložen v `reports/w5_research_pocs.json` a `.md`.
 6. **Linter a kontrola typů:**
    - Příkaz: `ruff check scan2cad_recovery/ scripts/ tests/`
    - Výsledek: **All checks passed!**
@@ -228,9 +234,9 @@ V souladu s §4, §13.1 a §17 jsou zbývající čistě hardwarové položky po
    - V lokálním CI/vývojovém prostředí není fyzicky připojen CMM laserový skener ani dotyková sonda.
    - Stav v reportech poctivě evidován jako `null`.
 2. **Fyzický headset Meta Quest 3 v laboratorním prostředí:**
-   - Některé backendové části mají softwarové kontroly; Unity scénář, zařízení, kalibrace a fyzická přesnost nebyly převzaty a zůstávají neověřené.
+   - Windows build vygenerované Unity scény a hráče prošel 2026-11-29 v Unity 6000.5.4f1, výslovně v kompatibilním režimu; projekt cílí na 6000.0.66f2. Unity runtime, zařízení, passthrough, kalibrace a fyzická přesnost zůstávají neověřené.
    - Pro finální laboratorní přejímku je připraven následující protokol:
-     1. Spusťte na PC server připoutaný k loopbacku: `scan2cad-server --port 8765`.
+     1. Ve zdrojové instalaci spusťte server připoutaný k loopbacku: `uv run python -m scan2cad_recovery.server --port 8765`.
      2. Spusťte PCVR scénu v Unity Editoru na témže PC a připojte Quest přes Quest Link. Samostatný headset přes Wi-Fi není podporován, protože server z bezpečnostních důvodů neposlouchá na LAN.
      3. Zvolte kalibrovaný zdroj a ověřte, že návrh a kandidát zobrazují stejný identifikátor zdroje a revizi.
      4. Proveďte capture, import, heatmapu a export; fyzické zobrazení, kalibrace a přesnost zůstávají nepřevzaté do skutečného laboratorního ověření.
@@ -253,8 +259,19 @@ Rozsah commitů na větvi `master`:
 
 ## 15. Závěr přejímky
 
-Všechny cíle zadané v hloubkovém auditu ze dne 2026-11-24 byly bezezbytku naplněny:
-- Architektura je 100% local-first, offline a imunní vůči únikům dat.
-- Kód neobsahuje žádné falešné implementace ani simulované heuristiky.
-- Rekonstrukční engine disponuje plně funkční adaptivní smyčkou, fotogrammetrií, robustní registrací, vodotěsným Dual Contouringem a ověřenou B-Rep CAD syntézou.
-- Všechny testy a benchmarky jsou zelené a ověřené na reálném hardware.
+Tato zpráva nedokládá úplné převzetí produktu. Následný audit z 28.–29. 11. 2026 eviduje otevřené vady geometrie, identity výsledků, klientských workflow, exportů a distribuce. Zde popsané syntetické W5 PoC jsou `SIMULATED_NOT_VERIFIED`; fyzická metrologie, čistá instalace Windows a skutečný Quest/Unity průchod zůstávají samostatnými ověřovacími kroky.
+
+## 16. Windows release auditní běh — 2026-11-29
+
+Nedestruktivní release build proběhl na Windows s Python 3.11.9, zamčeným `uv` prostředím a odděleným Cargo targetem. Sestavil wheel, PyInstaller sidecar, Tauri desktop shell, NSIS instalátor a CycloneDX SBOM. Build i release manifest ověřily shodu SHA-256 artefaktů, locku a SBOM.
+
+- Build metadata: `build_sha=2ff913806799614e08a981aeb3ec54eb65e806d0`, `source_dirty=true`, `adaptive_pipeline_sha256=c076ea67f0f3b4b1c49a7c92e2c07ae085db1b778076c1b67f15e08406904116`. Build vytvořil geometriční DLL z aktuálních Rust zdrojů; pracovní DLL byla po sestavení obnovena na původní SHA-256 `af2db93dccb90cc75f273bf70a15eb4571025e8a5e189503f540cf5e646b5f01`.
+- NSIS instalátor: 1 618 691 064 bajtů, SHA-256 `7057ecb288dc70a45494fb7706b5fe0efc71811dbf58d624ac41a6a76a1583b8`.
+- Sidecar: 1 657 881 218 bajtů, SHA-256 `bb3b72d5d1b3b18cf82146f304d37fcb6a46332cbbf2f1cb394423dce9d97f1c`.
+- SBOM SHA-256: `34469b92b023216853fa3fba954b873951abe863a1d811c6939091ebcd3f3f41`; lock SHA-256: `ae3a477a950cdb73baa4cc68c794cb6dd9081acfce283cbb0460bc2550fafa29`.
+- Frozen sidecar byl spuštěn z pracovního adresáře mimo checkout. `--version` načetl verzi z přibalených build metadat. Adaptivní job nad samostatným syntetickým 20mm STL skončil `COMPLETED`, `VALIDATED`, `export_eligible=true` a vytvořil `model.step` (SHA-256 `765e167dd82015f6ccdfbe19959a097bb8f1f43dd3fcee08c5786bbe0d8a3aff`). Lineage zachoval `user_confirmed=false` a typ `TESSELLATED_STEP`.
+- NSIS instalátor se nainstaloval do izolované dočasné cesty (exit 0). Nainstalovaný sidecar z tohoto umístění, spuštěný mimo checkout, vrátil build verzi a dokončil stejný adaptivní 20mm job jako `COMPLETED`/`VALIDATED`; vytvořený STEP má SHA-256 `0b59bc576523df2e70ef3b2916d26520006e860fa70a9f760d49df2bb7a791ba`. Testovací instalace se čistě odinstalovala (exit 0; adresář po odinstalaci neexistuje).
+- Druhá izolovaná instalace spustila `Scan2CAD Studio v1.0`; desktop zobrazil přehled projektů a stav „Aplikace připravena“. Zobrazený backend na `127.0.0.1:53536` vrátil `/health = {"status":"ok"}` a `/version` se shodným build ID a hashi komponent. Verze zároveň správně hlásí `source_dirty=true`, `SOURCE_REF_UNATTESTED` a `metrology_status=UNVERIFIED`.
+- Browser E2E ověřilo přehled projektů a pracovní prostor ve viewports 1366×768 a 1920×1080, bez horizontálního přetečení a s dominantním středním plátnem. Snímky: `docs/superpowers/evidence/scan2cad-studio-layout-20261129/`.
+
+Tento běh ověřuje Windows build, čistou NSIS instalaci/odinstalaci, spuštění desktop UI a adaptivní běh nainstalovaného sidecaru. Úplný interaktivní průchod vytvořením projektu a nahráním skenu v nainstalovaném UI nebyl proveden; testovací instalace zůstala v dočasném adresáři po detekci ručního vstupu do okna. `adb devices -l` nehlásí připojené zařízení. CI na publikovaném finálním commitu, Quest/headset, fyzická kalibrace a CMM zůstávají neověřené.

@@ -2440,53 +2440,12 @@ def cad_autotune_parameters(
     asset_id: str = "",
     grid_step_mm: float = 0.5,
 ) -> dict:
-    """Autonomously tune parametric CAD dimensions against scan point cloud to minimize deviation while snapping to manufacturing grid."""
-    store = get_store()
-    asset, path, scale = _get_project_asset(store, project_id, asset_id)
-    raw = load_scan(path, asset["kind"])
-    pts = raw * scale
-
-    with store.connect() as c:
-        prop_row = c.execute(
-            "SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
-            (project_id,),
-        ).fetchone()
-        cad_row = c.execute(
-            "SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1",
-            (project_id,),
-        ).fetchone()
-        params = {}
-        family = None
-        if prop_row:
-            p_data = json.loads(
-                store.read_checked(
-                    project_id, prop_row["relative_path"], prop_row["sha256"]
-                )
-            )
-            params = p_data.get("parameters", {})
-            family = p_data.get("family")
-        elif cad_row:
-            c_data = json.loads(
-                store.read_checked(
-                    project_id, cad_row["relative_path"], cad_row["sha256"]
-                )
-            )
-            params = c_data.get("parameters", {})
-            family = c_data.get("family")
-
-    if not params:
-        return {"status": "CAD_PARAMETERS_REQUIRED", "candidate_created": False}
-    if not isinstance(family, str):
-        return {"status": "CAD_FAMILY_REQUIRED", "candidate_created": False}
-
-    from scan2cad_recovery.autotune import autotune_parameters
-
-    return autotune_parameters(
-        scan_points=pts,
-        initial_parameters=params,
-        family=family,
-        grid_step_mm=grid_step_mm,
-    )
+    """Report that Auto-Tune is unavailable until the selected CAD graph is preserved."""
+    return {
+        "status": "AUTOTUNE_UNAVAILABLE",
+        "candidate_created": False,
+        "reason": "FEATURE_GRAPH_PRESERVATION_REQUIRED",
+    }
 
 
 @mcp.tool()
@@ -3831,9 +3790,7 @@ def cad_validate(project_id: str, candidate_id: str = "") -> dict:
             **unknown_regions,
             "project_id": project_id,
             "candidate_id": row["candidate_id"],
-            "solids_count": validation.get(
-                "solid_count", validation.get("solids_count")
-            ),
+            "solid_count": validation.get("solid_count"),
             "validation_scope": validation_scope,
         }
     except Exception as exc:
@@ -4604,7 +4561,7 @@ def cad_compile_ir(project_id: str, cad_ir: dict) -> dict:
             "project_id": project_id,
             "candidate_id": candidate_id,
             "brep_valid": report.get("brep_valid"),
-            "solids_count": report.get("solids"),
+            "solid_count": report.get("solid_count"),
             "volume_mm3": report.get("volume_mm3"),
             "features_count": len(compiler.features),
             "result_feature_id": compiler.result_feature_id,
@@ -5598,11 +5555,17 @@ def scan_to_cad(
                 value = result.get(field)
                 if value is not None and (value or not candidate_validation.get(field)):
                     candidate_validation[field] = value
+            if (
+                result.get("status") in {"OPEN_SURFACE_DRAFT", "OPEN_SURFACE"}
+                or candidate_validation.get("surface_representation") == "OPEN_SURFACE"
+            ):
+                candidate_validation.setdefault("step_roundtrip_valid", None)
+                candidate_validation.setdefault("solid_count", 0)
             blobs["validation.json"] = (
                 json.dumps(candidate_validation, indent=2, sort_keys=True) + "\n"
             ).encode()
             reported_surface = (
-                result.get("status") == "OPEN_SURFACE_DRAFT"
+                result.get("status") in {"OPEN_SURFACE_DRAFT", "OPEN_SURFACE"}
                 or candidate_validation.get("surface_representation") == "OPEN_SURFACE"
             )
             result_assessment = build_reconstruction_assessment_from_validation(
@@ -6493,7 +6456,13 @@ def _manual_fixture_region_mesh_review(
     h = hashlib.sha256(b"SCAN2CAD_MANUAL_REGION_V1\\0")
     bound = {
         k: payload.get(k)
-        for k in ("asset_sha256", "scale", "remove_strokes", "keep_strokes")
+        for k in (
+            "asset_sha256",
+            "scale",
+            "coordinate_frame_id",
+            "remove_strokes",
+            "keep_strokes",
+        )
     }
     if payload.get("source_provenance"):
         bound["source_provenance"] = payload["source_provenance"]
@@ -6617,18 +6586,32 @@ def _manual_fixture_cut_propose_impl(
 
 
 def _manual_fixture_region_propose_impl(
-    store, project_id, asset_id, expected_revision, remove_strokes, keep_strokes=None
+    store, project_id, asset_id, expected_revision, remove_strokes, keep_strokes=None,
+    coordinate_frame_id="SCAN_CALIBRATED", source_sha256=None,
 ):
     try:
+        if coordinate_frame_id != "SCAN_CALIBRATED":
+            return {
+                "status": "NEEDS_CLARIFICATION",
+                "reason": "MANUAL_REGION_FRAME_REQUIRED",
+                "candidate_created": False,
+            }
         with store.connect() as c:
             store.check(c, project_id, expected_revision)
         asset, scale, _ = _cleaning_asset(store, project_id, asset_id)
+        if source_sha256 is not None and source_sha256 != asset["sha256"]:
+            return {
+                "status": "STALE_SOURCE",
+                "reason": "SOURCE_SHA256_MISMATCH",
+                "candidate_created": False,
+            }
         payload = {
             "kind": "MANUAL_FIXTURE_REGION",
             "asset_id": asset_id,
             "asset_sha256": asset["sha256"],
             "scale": scale,
             "coordinate_space": "MM",
+            "coordinate_frame_id": coordinate_frame_id,
             "calibration_status": "CONFIRMED",
             "remove_strokes": remove_strokes,
             "keep_strokes": keep_strokes or [],
@@ -6658,6 +6641,7 @@ def _manual_fixture_region_propose_impl(
             "project_id": project_id,
             "asset_id": asset_id,
             "coordinate_space": "MM",
+            "coordinate_frame_id": coordinate_frame_id,
             "mesh_review": review,
             **saved,
         }
@@ -10151,7 +10135,7 @@ def adaptive_workflow_resolve(
 
 @mcp.tool()
 def adaptive_workflow_resume(project_id: str, workflow_id: str) -> dict[str, Any]:
-    """Resume an interrupted adaptive reconstruction workflow without losing prior artifacts."""
+    """Restart an interrupted adaptive workflow from source inputs; earlier artifacts remain in history. Adaptive checkpoints are not restored."""
     from scan2cad_recovery.adaptive.workflow_service import (
         record_mcp_access,
         resume_adaptive_workflow,

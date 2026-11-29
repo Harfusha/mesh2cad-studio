@@ -12,6 +12,7 @@ import sys
 def _build_metadata() -> dict:
     frozen_root = getattr(sys, "_MEIPASS", None)
     roots = [Path(frozen_root)] if isinstance(frozen_root, str) else []
+    roots.append(Path(sys.prefix) / "share" / "scan2cad")
     module_path = Path(__file__).resolve()
     roots.extend((module_path.parent, module_path.parent.parent))
     for root in roots:
@@ -47,5 +48,6 @@ def runtime_identity(
         "engine_version": metadata.get("engine_version", "0.6.0"),
         "source_dirty": metadata.get("source_dirty"),
         "geometry_core_sha256": metadata.get("geometry_core_sha256"),
+        "adaptive_pipeline_sha256": metadata.get("adaptive_pipeline_sha256"),
         "source_sha256": source_digest,
     }

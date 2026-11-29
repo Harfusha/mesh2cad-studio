@@ -49,7 +49,7 @@ Install Unity editor **6000.0.66f2** and Meta XR SDK / Meta Horizon Link (Passth
 
 In Unity, use **Scan2CAD > Generate Quest PCVR Passthrough Scene**. The editor tool looks up your locally installed Meta **OVRCameraRig** prefab and creates a scene under `Assets/Scenes/Scan2CADQuestPCVR.unity` with the stereo cameras, passthrough, source overlay, controller control script, HUD and guidance.
 
-Configure the XR/OpenXR loader and camera permissions with the Meta Project Setup tool, then use Play-in-Editor with Quest 3 connected through Horizon Link. The scene generator assumes a compatible Meta XR prefab and API version; the scene **has not yet passed a Unity compile or runtime test**.
+Configure the XR/OpenXR loader and camera permissions with the Meta Project Setup tool, then use Play-in-Editor with Quest 3 connected through Horizon Link. The scene generator assumes a compatible Meta XR prefab and API version. On 2026-11-29, the generated scene and Windows player compiled successfully with Unity 6000.5.4f1 in explicit compatibility mode; the project targets 6000.0.66f2. Quest runtime, passthrough, controller flows, camera calibration and physical accuracy remain unverified.
 
 Set the same local backend token in Unity's process environment. Project/source/revision are **optional**, because projects can now be selected in the headset:
 

@@ -167,8 +167,8 @@ namespace Scan2CAD.EditorTools
             var studio = new GameObject("Scan2CAD in-VR Studio Tools");
             var caliper = studio.AddComponent<QuestVirtualCaliper>();
             Assign(caliper, "captureBridge", bridge);
+            Assign(caliper, "workspace", workspace);
             Assign(caliper, "probeA", cameraRig.leftHandAnchor != null ? cameraRig.leftHandAnchor : cameraRig.trackingSpace);
-            Assign(caliper, "probeB", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
 
             var radiusGauge = studio.AddComponent<QuestRadiusGauge>();
             Assign(radiusGauge, "probeTip", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
@@ -185,8 +185,17 @@ namespace Scan2CAD.EditorTools
             var heatmap = studio.AddComponent<QuestHeatmapViewer>();
             Assign(heatmap, "captureBridge", bridge);
             Assign(heatmap, "workspace", workspace);
-            Assign(heatmap, "heatmapMaterial", MakeMaterial("DeviationHeatmapMat", Color.white));
+            Assign(heatmap, "heatmapMaterial", MakeMaterial("HeatmapPointsMat", Color.white));
             Assign(heatmap, "controllerRayOrigin", cameraRig.rightHandAnchor != null ? cameraRig.rightHandAnchor : cameraRig.trackingSpace);
+            var heatmapLegend = new GameObject("Unsigned heatmap legend");
+            heatmapLegend.transform.SetParent(cameraRig.centerEyeAnchor, false);
+            heatmapLegend.transform.localPosition = new Vector3(.35f, -.20f, .75f);
+            Assign(heatmap, "colorbarRoot", heatmapLegend);
+            Assign(heatmap, "colorbarTopText", WorldText(heatmapLegend.transform, "Maximum unsigned distance", 0f));
+            Assign(heatmap, "colorbarNominalText", WorldText(heatmapLegend.transform, "Tolerance", -.035f));
+            Assign(heatmap, "colorbarBottomText", WorldText(heatmapLegend.transform, "Nominal distance", -.07f));
+            Assign(heatmap, "statsSummaryText", WorldText(heatmapLegend.transform, "Heatmap status", -.12f));
+            Assign(heatmap, "probeTooltipText", WorldText(heatmapLegend.transform, "Heatmap probe", -.16f));
 
             var wristRoot = new GameObject("Holographic Wrist Menu Canvas",
                 typeof(RectTransform), typeof(Canvas),
@@ -240,7 +249,8 @@ namespace Scan2CAD.EditorTools
                 typeof(EventSystem), typeof(StandaloneInputModule));
             BuildHud(cameraRig.centerEyeAnchor, cameraRig.trackingSpace,
                 realtime, bridge, overlay, bootstrap, workspace, viewport,
-                wristCanvas, wristRaycaster, orchestrator, calibSettings, jigGuide);
+                wristCanvas, wristRaycaster, orchestrator, calibSettings, jigGuide,
+                pointBrush, modeler, heatmap);
 
             Directory.CreateDirectory("Assets/Scenes");
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -286,6 +296,8 @@ namespace Scan2CAD.EditorTools
         {
             var shader = Shader.Find(name == "VrHudPointerRay"
                 ? "Sprites/Default"
+                : name == "HeatmapPointsMat"
+                    ? "Scan2CAD/PointCloud"
                 : name.EndsWith("Surface", StringComparison.Ordinal)
                     ? "Scan2CAD/Surface" : "Scan2CAD/PointCloud");
             if (shader == null) shader = Shader.Find("Unlit/Color");
@@ -302,6 +314,19 @@ namespace Scan2CAD.EditorTools
             }
             AssetDatabase.CreateAsset(mat, path);
             return mat;
+        }
+
+        private static TextMesh WorldText(Transform parent, string name, float y)
+        {
+            var node = new GameObject(name, typeof(TextMesh));
+            node.transform.SetParent(parent, false);
+            node.transform.localPosition = new Vector3(0f, y, 0f);
+            var text = node.GetComponent<TextMesh>();
+            text.anchor = TextAnchor.MiddleLeft;
+            text.fontSize = 32;
+            text.characterSize = .006f;
+            text.color = Color.white;
+            return text;
         }
 
         private static void Assign(UnityEngine.Object component, string field, UnityEngine.Object value)
@@ -321,7 +346,9 @@ namespace Scan2CAD.EditorTools
             Canvas wristCanvas, GraphicRaycaster wristRaycaster,
             QuestStudioOrchestrator orchestrator,
             QuestCalibrationSettings calibrationSettings,
-            QuestJigCalibrationGuide jigGuide)
+            QuestJigCalibrationGuide jigGuide,
+            QuestPointBrush pointBrush, QuestDirectModeler modeler,
+            QuestHeatmapViewer heatmapViewer)
         {
             var canvasObject = new GameObject(
                 "Scan2CAD passthrough HUD",
@@ -380,6 +407,7 @@ namespace Scan2CAD.EditorTools
             Assign(hud, "orchestrator", orchestrator);
             Assign(hud, "pointBrush", pointBrush);
             Assign(hud, "directModeler", modeler);
+            Assign(hud, "heatmapViewer", heatmapViewer);
             Assign(hud, "calibrationSettings", calibrationSettings);
             Assign(hud, "jigGuide", jigGuide);
             Assign(hud, "panel", panel);

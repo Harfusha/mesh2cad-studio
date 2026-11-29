@@ -1210,6 +1210,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "mcp" },
     { name = "numpy" },
+    { name = "opencv-python-headless" },
     { name = "pillow" },
     { name = "pydantic" },
     { name = "pymeshlab" },
@@ -1237,7 +1238,6 @@ release = [
 ]
 test = [
     { name = "httpx" },
-    { name = "opencv-python-headless" },
     { name = "playwright" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -1254,7 +1254,7 @@ requires-dist = [
     { name = "mcp", specifier = ">=1.0,<2" },
     { name = "mypy", marker = "extra == 'quality'", specifier = "==1.18.2" },
     { name = "numpy", specifier = ">=1.24" },
-    { name = "opencv-python-headless", marker = "extra == 'test'", specifier = ">=4.10,<5" },
+    { name = "opencv-python-headless", specifier = ">=4.10,<5" },
     { name = "pillow", specifier = ">=10" },
     { name = "playwright", marker = "extra == 'test'", specifier = ">=1.50,<2" },
     { name = "pydantic", specifier = ">=2" },

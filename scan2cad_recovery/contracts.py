@@ -215,6 +215,18 @@ class ApprovedPlate(Strict):
         return v
 
 
+class ApprovedParametricFamily(Strict):
+    expected_revision: int = Field(ge=0)
+    asset_id: str
+    proposal_id: str
+    user_confirmed: Literal[True]
+    family: Literal[
+        "STEPPED_ROTARY_SHAFT",
+        "CIRCULAR_FLANGE_BOLT_CIRCLE",
+        "SWEPT_PIPE_ELBOW",
+    ]
+
+
 PLATE_PARAMETER_NAMES = frozenset(
     ("length", "width", "thickness", "hole_diameter", "pitch_x", "pitch_y")
 )
@@ -223,11 +235,55 @@ BRACKET_PARAMETER_NAMES = frozenset(
     ("arm_length_x", "arm_length_z", "width", "thickness", "hole_diameter")
 )
 GENERAL_PARAMETER_NAMES = frozenset(("bbox_x", "bbox_y", "bbox_z", "point_count"))
+SHAFT_PARAMETER_NAMES = frozenset(("steps",))
+FLANGE_PARAMETER_NAMES = frozenset(
+    ("outer_diameter", "flange_thickness", "bore_diameter", "pcd", "hole_count", "hole_diameter")
+)
+ELBOW_PARAMETER_NAMES = frozenset(
+    ("bend_radius", "outer_diameter", "inner_diameter", "wall_thickness", "angle_deg")
+)
+FAMILY_PARAMETER_NAMES = {
+    "PLATE_FOUR_HOLES": PLATE_PARAMETER_NAMES,
+    "COAXIAL_THROUGH_BORE_SLEEVE": SLEEVE_PARAMETER_NAMES,
+    "ANGLE_BRACKET_L": BRACKET_PARAMETER_NAMES,
+    "GENERAL_ARBITRARY": GENERAL_PARAMETER_NAMES,
+    "STEPPED_ROTARY_SHAFT": SHAFT_PARAMETER_NAMES,
+    "CIRCULAR_FLANGE_BOLT_CIRCLE": FLANGE_PARAMETER_NAMES,
+    "SWEPT_PIPE_ELBOW": ELBOW_PARAMETER_NAMES,
+}
+
+
+def family_parameters_match(family: str, parameters: object, *, cad_ir: bool = False) -> bool:
+    if not isinstance(parameters, dict):
+        return False
+    if family == "STEPPED_ROTARY_SHAFT":
+        steps = parameters.get("steps")
+        return (
+            isinstance(steps, list)
+            and bool(steps)
+            and all(isinstance(step, dict) and {"radius", "length"} <= step.keys() for step in steps)
+            and (set(parameters) == {"steps"} if cad_ir else
+                 {"step_count", "total_length", "max_diameter", "steps", "profile_points"} <= parameters.keys()
+                 and parameters["step_count"] == len(steps))
+        )
+    required = FAMILY_PARAMETER_NAMES.get(family)
+    if required is None:
+        return False
+    actual = set(parameters)
+    if family == "CIRCULAR_FLANGE_BOLT_CIRCLE":
+        optional = {"hub_diameter", "hub_height"}
+        return required <= actual and actual - required <= optional and (actual - required in (set(), optional))
+    return actual == required
+
+
 CAD_PARAMETER_NAMES = (
     PLATE_PARAMETER_NAMES
     | SLEEVE_PARAMETER_NAMES
     | BRACKET_PARAMETER_NAMES
     | GENERAL_PARAMETER_NAMES
+    | SHAFT_PARAMETER_NAMES
+    | FLANGE_PARAMETER_NAMES
+    | ELBOW_PARAMETER_NAMES
 )
 
 
@@ -440,6 +496,7 @@ class QuestionResolveRequest(Strict):
 
 
 class ConstraintCreateRequest(Strict):
+    expected_revision: int = Field(ge=0)
     type: Literal["HARD", "SOFT", "RELATIONAL", "TOPOLOGICAL"]
     target: str = Field(min_length=1, max_length=80)
     operator: str = Field(default="==", max_length=20)

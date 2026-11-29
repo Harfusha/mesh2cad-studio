@@ -65,9 +65,9 @@ class TechnicalDrawingGenerator:
             outline_circles = [{"x": 0.0, "y": 0.0, "radius": radius}]
 
         return {
-            "length": max(length, 1.0),
-            "width": max(width, 1.0),
-            "height": max(height, 1.0),
+            "length": length,
+            "width": width,
+            "height": height,
             "holes": holes,
             "outline_circles": outline_circles,
         }
@@ -653,7 +653,7 @@ class TechnicalDrawingGenerator:
                 '    <rect width="280" height="65" fill="#f7fafc" stroke="#2d3748" stroke-width="1.5" />',
                 '    <text x="10" y="20" class="text-title">SCAN2CAD STUDIO</text>',
                 f'    <text x="10" y="38" class="text-label">TITLE: {dwg["title"]}</text>',
-                f'    <text x="10" y="54" class="text-label">DIMENSIONS: {l:.1f} × {w:.1f} × {h:.1f} mm | ISO 2768-m</text>',
+                f'    <text x="10" y="54" class="text-label">DIMENSIONS: {l:.3f} × {w:.3f} × {h:.3f} mm | ISO 2768-m</text>',
                 "  </g>",
                 "</svg>",
             ]

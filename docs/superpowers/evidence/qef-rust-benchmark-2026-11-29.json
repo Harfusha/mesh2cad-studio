@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "scenario": "T01 scan plus four calibrated photos; captured exact production QEF crossing arrays",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "logical_cpu_count": 16,
+  "python": "3.11.9",
+  "rust_engine": "Scan2CAD Native Geometry Core (Rust 1.99.1)",
+  "runs_per_implementation": 7,
+  "warmups_per_implementation": 1,
+  "cell_count": 3872,
+  "crossing_count": 15720,
+  "parity_verified": true,
+  "max_abs_vertex_delta": 1.0658141036401503e-14,
+  "python_reference": {
+    "median_seconds": 0.2395455999940168,
+    "p95_seconds": 0.3049055999959819
+  },
+  "rust_batch": {
+    "median_seconds": 0.012048899981891736,
+    "p95_seconds": 0.01412758000951726
+  },
+  "speedup": 19.88111780776912,
+  "batch_crossover": [
+    {
+      "cell_count": 1,
+      "python_median_seconds": 4.680000711232424e-05,
+      "rust_median_seconds": 2.9699993319809437e-05,
+      "speedup": 1.5757581696528313
+    },
+    {
+      "cell_count": 4,
+      "python_median_seconds": 0.0002536000101827085,
+      "rust_median_seconds": 4.099999205209315e-05,
+      "speedup": 6.185367301059308
+    },
+    {
+      "cell_count": 8,
+      "python_median_seconds": 0.0003251000016462058,
+      "rust_median_seconds": 4.3100008042529225e-05,
+      "speedup": 7.5429220645483674
+    },
+    {
+      "cell_count": 16,
+      "python_median_seconds": 0.0008622999885119498,
+      "rust_median_seconds": 8.140000863932073e-05,
+      "speedup": 10.593364827917364
+    },
+    {
+      "cell_count": 32,
+      "python_median_seconds": 0.0020927999867126346,
+      "rust_median_seconds": 0.00011590000940486789,
+      "speedup": 18.056944062894402
+    },
+    {
+      "cell_count": 64,
+      "python_median_seconds": 0.004064600012497976,
+      "rust_median_seconds": 0.00020199999562464654,
+      "speedup": 20.121782675930138
+    },
+    {
+      "cell_count": 128,
+      "python_median_seconds": 0.008617400017101318,
+      "rust_median_seconds": 0.00038240000139921904,
+      "speedup": 22.535041803268456
+    },
+    {
+      "cell_count": 256,
+      "python_median_seconds": 0.01639979999163188,
+      "rust_median_seconds": 0.0006998000026214868,
+      "speedup": 23.43498132351727
+    },
+    {
+      "cell_count": 512,
+      "python_median_seconds": 0.033844900026451796,
+      "rust_median_seconds": 0.0013745000178460032,
+      "speedup": 24.62342640016155
+    },
+    {
+      "cell_count": 1024,
+      "python_median_seconds": 0.06721870001638308,
+      "rust_median_seconds": 0.0028464999923016876,
+      "speedup": 23.614509115817654
+    },
+    {
+      "cell_count": 2048,
+      "python_median_seconds": 0.13096620002761483,
+      "rust_median_seconds": 0.00630870001623407,
+      "speedup": 20.759617621792405
+    },
+    {
+      "cell_count": 3872,
+      "python_median_seconds": 0.2604057999851648,
+      "rust_median_seconds": 0.011446999997133389,
+      "speedup": 22.74882502405668
+    }
+  ],
+  "smallest_measured_faster_batch": 1,
+  "limitations": [
+    "Measures the complete packed batch solver call, including Python array packing and ctypes overhead.",
+    "This is a solver microbenchmark on real QEF arrays, not a full-pipeline speedup claim."
+  ]
+}

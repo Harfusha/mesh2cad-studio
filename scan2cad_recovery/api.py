@@ -38,6 +38,7 @@ from .contracts import (
     SharedScaleCalibration,
     Analyze,
     ApprovedPlate,
+    ApprovedParametricFamily,
     ApprovedSleeve,
     ApprovedBracket,
     ApprovedGeneralArbitrary,
@@ -47,6 +48,7 @@ from .contracts import (
     SLEEVE_PARAMETER_NAMES,
     BRACKET_PARAMETER_NAMES,
     GENERAL_PARAMETER_NAMES,
+    family_parameters_match,
     validate_sleeve_dimensions,
     validate_bracket_dimensions,
     MultiCalibrate,
@@ -460,7 +462,7 @@ def create_app(
         performed by the headset client. No geometry/candidate is modified.
         """
         source = scan_viewer_preview(
-            pid, asset_id, max_points=max_points, scan_frame=False
+            pid, asset_id, max_points=max_points, scan_frame=True
         )
         if source.get("units") != "mm":
             return {
@@ -598,21 +600,12 @@ def create_app(
                 raise HTTPException(
                     502, detail={"code": "GEOMETRY_WORKER_JSON_INVALID"}
                 ) from exc
-            expected_params = (
-                SLEEVE_PARAMETER_NAMES
-                if family == "COAXIAL_THROUGH_BORE_SLEEVE"
-                else BRACKET_PARAMETER_NAMES
-                if family == "ANGLE_BRACKET_L"
-                else GENERAL_PARAMETER_NAMES
-                if family == "GENERAL_ARBITRARY"
-                else PLATE_PARAMETER_NAMES
-            )
             if (
                 proposal.get("status") != "REVIEW_REQUIRED"
                 or proposal.get("family") != family
                 or proposal.get("source_frame_id")
                 != ("PART_LOCAL" if reg else "SCAN_CALIBRATED")
-                or set(proposal.get("parameters", {})) != expected_params
+                or not family_parameters_match(family, proposal.get("parameters"))
             ):
                 raise HTTPException(
                     502, detail={"code": "GEOMETRY_WORKER_SEMANTICS_INVALID"}
@@ -903,7 +896,7 @@ def create_app(
             raise Corrupt("CANDIDATE_PROVENANCE_MISMATCH")
         return kinds, docs
 
-    def run_cad(pid, expected_revision, params, lineage):
+    def run_cad(pid, expected_revision, params, lineage, cad_ir=None):
         # Run native CAD only in a separate bounded subprocess. Every
         # authorization and DB reference has been checked by the caller.
         candidate_id = ident("cad")
@@ -917,13 +910,13 @@ def create_app(
         }
         with tempfile.TemporaryDirectory(prefix="scan2cad-cad-") as tmp:
             stage = Path(tmp)
-            payload = stage / "parameters.json"
-            payload.write_text(json.dumps(params))
+            payload = stage / ("cad_ir.json" if cad_ir is not None else "parameters.json")
+            payload.write_text(json.dumps(cad_ir if cad_ir is not None else params))
             cmd = [
                 sys.executable,
                 "-m",
                 "scan2cad_recovery.cad_worker",
-                "--params",
+                "--ir" if cad_ir is not None else "--params",
                 str(payload),
                 "--output",
                 str(stage / "output"),
@@ -991,24 +984,16 @@ def create_app(
                     502, detail={"code": "CAD_WORKER_INVALID_JSON"}
                 ) from exc
             fam = report["family"]
-            expected_params = (
-                BRACKET_PARAMETER_NAMES
-                if fam == "ANGLE_BRACKET_L"
-                else SLEEVE_PARAMETER_NAMES
-                if fam == "COAXIAL_THROUGH_BORE_SLEEVE"
-                else GENERAL_PARAMETER_NAMES
-                if fam == "GENERAL_ARBITRARY"
-                else PLATE_PARAMETER_NAMES
-            )
             if (
                 validation.get("status") != "INSUFFICIENT_DATA"
-                or not validation.get("step_roundtrip")
-                or set(worker_ir.get("parameters", {})) != expected_params
+                or not validation.get("step_roundtrip_valid")
+                or not family_parameters_match(fam, worker_ir.get("parameters"), cad_ir=True)
                 or worker_ir.get("family") != fam
-                or any(
+                or (cad_ir is not None and worker_ir != cad_ir)
+                or (cad_ir is None and any(
                     abs(worker_ir["parameters"][name]["value"] - value) > 1e-7
                     for name, value in params.items()
-                )
+                ))
             ):
                 raise HTTPException(502, detail={"code": "CAD_WORKER_RESULT_MISMATCH"})
             blobs["lineage.json"] = (
@@ -1332,6 +1317,59 @@ def create_app(
                 "message": "Obecný tvar nelze postavit jen z rozměrů obálky. Použijte automatickou rekonstrukci skenu; vznikne kandidát ke kontrole.",
             },
         )
+
+    @app.post(
+        "/api/v1/projects/{pid}/cad/build/parametric-family",
+        status_code=201,
+        dependencies=[Depends(auth)],
+    )
+    def build_parametric_family(pid: str, body: ApprovedParametricFamily):
+        with store.connect() as c:
+            store.check(c, pid, body.expected_revision)
+            proposal = store.row(c, "proposals", body.proposal_id, pid)
+            if proposal["asset_id"] != body.asset_id:
+                raise Conflict("PROPOSAL_ASSET_MISMATCH")
+            measurement = json.loads(
+                store.read_checked(pid, proposal["relative_path"], proposal["sha256"])
+            )
+            cad_ir = measurement.get("cad_ir")
+            if measurement.get("family") != body.family:
+                raise Conflict("CAD_FAMILY_MISMATCH")
+            if (
+                not isinstance(cad_ir, dict)
+                or cad_ir.get("family") != body.family
+                or not family_parameters_match(
+                    body.family, cad_ir.get("parameters"), cad_ir=True
+                )
+            ):
+                raise Conflict("CAD_PROPOSAL_IR_INVALID")
+            asset = store.row(c, "assets", body.asset_id, pid)
+            if asset["sha256"] != proposal["source_sha256"]:
+                raise Conflict("SOURCE_HASH_CHANGED")
+            cal = c.execute(
+                "SELECT scale FROM calibrations WHERE asset_id=? AND project_id=?",
+                (body.asset_id, pid),
+            ).fetchone()
+            if cal is None:
+                raise Conflict("CALIBRATION_REQUIRED")
+            _, registration_sha256 = registered_document(
+                store, c, pid, body.asset_id, asset["sha256"], float(cal["scale"])
+            )
+            if measurement.get("registration_sha256") != registration_sha256:
+                raise Conflict("CAD_PROPOSAL_FRAME_CHANGED")
+        params = measurement.get("parameters", {})
+        lineage = {
+            "proposal_id": body.proposal_id,
+            "proposal_sha256": proposal["sha256"],
+            "source_asset_id": body.asset_id,
+            "source_sha256": proposal["source_sha256"],
+            "registration_sha256": registration_sha256,
+            "family": body.family,
+            "parent_candidate_id": None,
+            "changed_parameters": {},
+            "relocked_parameters": sorted(cad_ir["parameters"]),
+        }
+        return run_cad(pid, body.expected_revision, params, lineage, cad_ir=cad_ir)
 
     @app.post(
         "/api/v1/projects/{pid}/smart-gpu/reconstruct",
@@ -2509,33 +2547,29 @@ def create_app(
         )
 
     @app.get("/api/v1/projects/{pid}/cad/freecad-script", dependencies=[Depends(auth)])
-    def get_candidate_freecad_script(pid: str):
+    def get_candidate_freecad_script(pid: str, candidate_id: str):
         with store.connect() as c:
             store.project(c, pid)
-            row = c.execute(
-                "SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1",
-                (pid,),
-            ).fetchone()
-            if not row:
-                raise HTTPException(404, detail={"code": "NO_CAD_MODEL_FOUND"})
-            cad_raw = store.read_checked(pid, row["relative_path"], row["sha256"])
             try:
-                cad_data = json.loads(cad_raw.decode("utf-8"))
-            except Exception as err:
-                raise HTTPException(
-                    502, detail={"code": "CAD_IR_PARSE_ERROR", "message": str(err)}
-                )
+                _, docs = candidate_documents(c, pid, candidate_id)
+            except KeyError as err:
+                raise HTTPException(404, detail={"code": "CAD_CANDIDATE_NOT_FOUND"}) from err
+            cad_data = docs["model.cad.json"]
 
         from .cad_bridge import FreeCadScriptBridge
 
         bridge = FreeCadScriptBridge(
             cad_data, family=cad_data["family"]
         )
-        script_code = bridge.generate_freecad_script(document_name=f"Project_{pid}")
+        try:
+            script_code = bridge.generate_freecad_script(document_name=f"Project_{pid}")
+        except ValueError as err:
+            raise HTTPException(422, detail={"code": str(err)}) from err
 
         return {
             "status": "FREECAD_SCRIPT_GENERATED",
             "project_id": pid,
+            "candidate_id": candidate_id,
             "filename": f"freecad_macro_{pid}.py",
             "script_code": script_code,
         }
@@ -2618,14 +2652,11 @@ def create_app(
             },
         )
 
-    def candidate_heatmap_snapshot(pid: str, candidate_id: str, tolerance_mm: float):
+    def candidate_metrology_context(pid: str, candidate_id: str):
         import io
         import trimesh
         from .frame_registration import transform_points
-        from .heatmap_generator import HeatmapGenerator
 
-        if not np.isfinite(tolerance_mm) or tolerance_mm <= 0 or tolerance_mm > 100:
-            raise HTTPException(422, detail={"code": "INVALID_METROLOGY_TOLERANCE"})
         with store.connect() as c:
             store.project(c, pid)
             kinds, docs = candidate_documents(
@@ -2654,15 +2685,8 @@ def create_app(
             if lineage.get("registration_sha256") != registration_sha:
                 raise HTTPException(409, detail={"code": "CANDIDATE_FRAME_STALE"})
             scan_raw = store.read_checked(pid, asset["relative_path"], asset["sha256"])
-            cad_raw = store.read_checked(
-                pid, kinds["model.stl"]["relative_path"], kinds["model.stl"]["sha256"]
-            )
-
         scan_mesh = trimesh.load(
-            io.BytesIO(scan_raw), file_type=asset["kind"], force="mesh", process=True
-        )
-        cad_mesh = trimesh.load(
-            io.BytesIO(cad_raw), file_type="stl", force="mesh", process=True
+            io.BytesIO(scan_raw), file_type=asset["kind"], process=True
         )
         scan_pts = np.asarray(getattr(scan_mesh, "vertices", []), dtype=np.float64)
         if (
@@ -2675,6 +2699,22 @@ def create_app(
             )
         scan_pts = transform_points(
             scan_pts * float(calibration["scale"]), registration
+        )
+        return kinds, docs, scan_pts
+
+    def candidate_heatmap_snapshot(pid: str, candidate_id: str, tolerance_mm: float):
+        import io
+        import trimesh
+        from .heatmap_generator import HeatmapGenerator
+
+        if not np.isfinite(tolerance_mm) or tolerance_mm <= 0 or tolerance_mm > 100:
+            raise HTTPException(422, detail={"code": "INVALID_METROLOGY_TOLERANCE"})
+        kinds, _, scan_pts = candidate_metrology_context(pid, candidate_id)
+        cad_raw = store.read_checked(
+            pid, kinds["model.stl"]["relative_path"], kinds["model.stl"]["sha256"]
+        )
+        cad_mesh = trimesh.load(
+            io.BytesIO(cad_raw), file_type="stl", force="mesh", process=True
         )
         if len(cad_mesh.faces) == 0 or len(cad_mesh.faces) > 2_000_000:
             raise HTTPException(
@@ -2722,13 +2762,16 @@ def create_app(
         pid: str, candidate_id: str, tolerance_mm: float = 0.05
     ):
         """Streams a fresh heatmap tied to the selected candidate and calibrated scan."""
-        _, content, _ = candidate_heatmap_snapshot(pid, candidate_id, tolerance_mm)
+        _, content, candidate_sha256 = candidate_heatmap_snapshot(
+            pid, candidate_id, tolerance_mm
+        )
         return Response(
             content=content,
             media_type="application/octet-stream",
             headers={
                 "Content-Disposition": f'inline; filename="heatmap-{candidate_id}.ply"',
                 "Cache-Control": "no-store",
+                "X-Candidate-SHA256": candidate_sha256,
             },
         )
 
@@ -2917,66 +2960,62 @@ def create_app(
 
     @app.post("/api/v1/projects/{pid}/cad/autotune", dependencies=[Depends(auth)])
     def autotune_cad_parameters(pid: str, body: dict):
+        if set(body) != {"candidate_id", "expected_revision"}:
+            raise HTTPException(422, detail={"code": "AUTOTUNE_REQUEST_INVALID"})
+        candidate_id = body.get("candidate_id")
         expected_revision = body.get("expected_revision")
-        grid_step = float(body.get("grid_step_mm", 0.5))
-        if expected_revision is None:
-            raise HTTPException(422, detail={"code": "PROJECT_REVISION_REQUIRED"})
+        if (
+            not isinstance(candidate_id, str)
+            or not isinstance(expected_revision, int)
+            or isinstance(expected_revision, bool)
+            or expected_revision < 0
+        ):
+            raise HTTPException(422, detail={"code": "AUTOTUNE_REQUEST_INVALID"})
+
+        from .autotune import autotune_candidate
+        from .candidate_change import CandidateChangeService
 
         with store.connect() as c:
-            store.project(c, pid)
             store.check(c, pid, expected_revision)
-            prop_row = c.execute(
-                "SELECT * FROM proposals WHERE project_id=? ORDER BY created_at DESC LIMIT 1",
+            _, docs = candidate_documents(c, pid, candidate_id)
+            ir = docs["model.cad.json"]
+            if ir.get("family") != "PLATE_FOUR_HOLES":
+                raise HTTPException(422, detail={"code": "AUTOTUNE_FAMILY_UNSUPPORTED"})
+            rows = c.execute(
+                "SELECT type,target,operator,value FROM constraints WHERE project_id=? ORDER BY created_at,id",
                 (pid,),
-            ).fetchone()
-            cad_row = c.execute(
-                "SELECT * FROM artifacts WHERE project_id=? AND kind='model.cad.json' ORDER BY created_at DESC LIMIT 1",
-                (pid,),
-            ).fetchone()
-            asset_row = c.execute(
-                "SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1",
-                (pid,),
-            ).fetchone()
-            if not asset_row:
-                raise HTTPException(404, detail={"code": "SCAN_ASSET_MISSING"})
-            if not prop_row and not cad_row:
-                raise HTTPException(404, detail={"code": "PROPOSAL_OR_CAD_MISSING"})
+            ).fetchall()
+            constraints = [
+                {
+                    "type": row["type"],
+                    "target": row["target"],
+                    "operator": row["operator"],
+                    "value": json.loads(row["value"]) if row["value"] else None,
+                }
+                for row in rows
+            ]
+        _, _, scan_points = candidate_metrology_context(pid, candidate_id)
+        try:
+            result = autotune_candidate(ir, scan_points, constraints=constraints)
+        except ValueError as exc:
+            code = str(exc)
+            status_code = 409 if code.startswith(("AUTOTUNE_CONSTRAINT", "AUTOTUNE_PARENT")) else 422
+            raise HTTPException(status_code, detail={"code": code}) from exc
 
-            params = {}
-            family = None
-            if prop_row:
-                p_data = json.loads(
-                    store.read_checked(
-                        pid, prop_row["relative_path"], prop_row["sha256"]
-                    )
-                )
-                params = p_data.get("parameters", {})
-                family = p_data.get("family")
-            elif cad_row:
-                c_data = json.loads(
-                    store.read_checked(pid, cad_row["relative_path"], cad_row["sha256"])
-                )
-                params = c_data.get("parameters", {})
-                family = c_data.get("family")
-
-        raw_pts = load_scan(
-            store.path(pid, asset_row["relative_path"]), asset_row["kind"]
+        if not result["changed_parameters"]:
+            return {**result, "candidate_id": candidate_id, "proposal": None}
+        proposal = CandidateChangeService(store).propose_change(
+            pid,
+            candidate_id,
+            expected_revision,
+            "Metrology-guided Auto-Tune proposal; explicit review required",
+            result["changed_parameters"],
         )
-        scale = float(asset_row["scale"] or 1.0)
-        pts = raw_pts * scale
-
-        if not params or not isinstance(family, str):
-            raise HTTPException(422, detail={"code": "CAD_PARAMETERS_REQUIRED"})
-
-        from .autotune import autotune_parameters
-
-        res = autotune_parameters(
-            scan_points=pts,
-            initial_parameters=params,
-            family=family,
-            grid_step_mm=grid_step,
-        )
-        return res
+        return {
+            **proposal,
+            "candidate_id": candidate_id,
+            "autotune": result,
+        }
 
     @app.post(
         "/api/v1/projects/{pid}/cad/symmetry-detect", dependencies=[Depends(auth)]
@@ -4277,7 +4316,7 @@ def create_app(
     )
     def add_constraint(pid: str, body: ConstraintCreateRequest):
         with store.transaction() as c:
-            store.project(c, pid)
+            store.check(c, pid, body.expected_revision)
             cid = ident("const")
             c.execute(
                 "INSERT INTO constraints(id, project_id, type, target, operator, value, source, description, created_at) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -4293,6 +4332,7 @@ def create_app(
                     utc(),
                 ),
             )
+            new_revision = store.bump(c, pid, body.expected_revision)
             store.event(
                 c,
                 pid,
@@ -4311,6 +4351,7 @@ def create_app(
                 "target": body.target,
                 "operator": body.operator,
                 "value": body.value,
+                "revision": new_revision,
             }
 
     @app.post("/api/v1/projects/{pid}/constraints/solve", dependencies=[Depends(auth)])
@@ -4808,6 +4849,10 @@ def create_app(
         dependencies=[Depends(auth)],
     )
     def propose_manual_region(pid: str, body: dict):
+        if body.get("coordinate_frame_id") != "SCAN_CALIBRATED":
+            raise HTTPException(422, detail={"code": "MANUAL_REGION_FRAME_REQUIRED"})
+        if not isinstance(body.get("source_sha256"), str) or len(body["source_sha256"]) != 64:
+            raise HTTPException(422, detail={"code": "MANUAL_REGION_SOURCE_HASH_REQUIRED"})
         from .mcp_server import _manual_fixture_region_propose_impl
 
         result = _manual_fixture_region_propose_impl(
@@ -4817,6 +4862,8 @@ def create_app(
             body.get("expected_revision", -1),
             body.get("remove_strokes"),
             body.get("keep_strokes", []),
+            coordinate_frame_id=body["coordinate_frame_id"],
+            source_sha256=body["source_sha256"],
         )
         review = result.get("mesh_review") if isinstance(result, dict) else None
         after = review.get("after_preview") if isinstance(review, dict) else None

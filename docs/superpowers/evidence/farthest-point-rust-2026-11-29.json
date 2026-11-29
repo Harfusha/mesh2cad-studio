@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "scenario": "multiscan registration farthest-point cap, exact production dispatch vs NumPy fallback",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "logical_cpu_count": 16,
+  "python": "3.11.9",
+  "rust_engine": "Scan2CAD Native Geometry Core (Rust 1.99.1)",
+  "runs_per_implementation": 7,
+  "warmups_per_implementation": 1,
+  "count": 1200,
+  "workloads": {
+    "existing_registration_coverage_test_1800_points": {
+      "point_count": 1800,
+      "input_sha256": "28c7a29f38846e99150a8095ad8f17dc6c9106a0fbbffcbde5b81cb2f79e0ff3",
+      "parity_verified": true,
+      "selected_point_count": 1200,
+      "numpy_fallback": {
+        "median_seconds": 0.03760309997596778,
+        "p95_seconds": 0.04207660998799838
+      },
+      "rust_production_dispatch": {
+        "median_seconds": 0.005024399986723438,
+        "p95_seconds": 0.006253229989670217
+      },
+      "speedup": 7.484097618686981
+    },
+    "jittered_scan_points_2400": {
+      "point_count": 2400,
+      "input_sha256": "6e131b9317e467988db24c4362693fc9878bf33293d22fd21169da60eb785cd7",
+      "parity_verified": true,
+      "selected_point_count": 1200,
+      "numpy_fallback": {
+        "median_seconds": 0.05044419999467209,
+        "p95_seconds": 0.06556672000151592
+      },
+      "rust_production_dispatch": {
+        "median_seconds": 0.005860999983269721,
+        "p95_seconds": 0.007212210004217921
+      },
+      "speedup": 8.606756549849091
+    }
+  },
+  "limitations": [
+    "This is a sampler microbenchmark on a current registration unit-test workload and a deterministic point cloud.",
+    "It does not measure full scan registration or imply end-to-end pipeline speedup."
+  ]
+}

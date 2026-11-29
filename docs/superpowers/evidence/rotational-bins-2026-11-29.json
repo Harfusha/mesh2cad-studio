@@ -1,0 +1,49 @@
+{
+  "workloads": [
+    {
+      "name": "regular_48x24",
+      "points": 1152,
+      "added_points": 24,
+      "correctness_parity": true,
+      "median_ms": {
+        "python_reference": 6.6815,
+        "numpy_grouping": 1.2075
+      },
+      "p95_ms": {
+        "python_reference": 9.4266,
+        "numpy_grouping": 1.6141
+      },
+      "speedup": 5.533
+    },
+    {
+      "name": "regular_384x256",
+      "points": 98304,
+      "added_points": 161,
+      "correctness_parity": true,
+      "median_ms": {
+        "python_reference": 182.1335,
+        "numpy_grouping": 72.9374
+      },
+      "p95_ms": {
+        "python_reference": 196.4856,
+        "numpy_grouping": 78.3992
+      },
+      "speedup": 2.497
+    },
+    {
+      "name": "random_surface",
+      "points": 98304,
+      "added_points": 10461,
+      "correctness_parity": true,
+      "median_ms": {
+        "python_reference": 1967.7131,
+        "numpy_grouping": 142.3771
+      },
+      "p95_ms": {
+        "python_reference": 2234.2988,
+        "numpy_grouping": 163.796
+      },
+      "speedup": 13.82
+    }
+  ]
+}

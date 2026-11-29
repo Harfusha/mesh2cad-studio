@@ -306,7 +306,7 @@ def test_closed_observed_hollow_cylinder_proposes_cut_and_step_roundtrips(tmp_pa
     assert len(compiled.Solids()) == 1
     assert compiled.Volume() == pytest.approx(mesh.volume, rel=0.01)
     report = compiler.export_all(tmp_path / "hollow")
-    assert report["step_roundtrip"] is True
+    assert report["step_roundtrip_valid"] is True
     assert graph["fallback_feature_id"] == "feat_brep"
 
     incomplete = copy.deepcopy(primitives)

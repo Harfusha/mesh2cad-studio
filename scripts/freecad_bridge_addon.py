@@ -11,15 +11,17 @@ from __future__ import annotations
 import json
 import urllib.request
 import urllib.error
+import urllib.parse
 import time
 
 
 SERVER_URL = "http://127.0.0.1:8765"
 
 
-def sync_from_scan2cad(project_id: str, auth_token: str | None = None) -> bool:
-    """Fetch latest parametric FreeCAD reconstruction script and execute inside FreeCAD."""
-    url = f"{SERVER_URL}/api/v1/projects/{project_id}/cad/freecad-script"
+def sync_from_scan2cad(project_id: str, candidate_id: str, auth_token: str | None = None) -> bool:
+    """Fetch a selected candidate's FreeCAD script and execute it inside FreeCAD."""
+    query = urllib.parse.urlencode({"candidate_id": candidate_id})
+    url = f"{SERVER_URL}/api/v1/projects/{project_id}/cad/freecad-script?{query}"
     req = urllib.request.Request(url)
     if auth_token:
         req.add_header("Authorization", f"Bearer {auth_token}")

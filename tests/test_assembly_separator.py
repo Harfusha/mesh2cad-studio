@@ -62,3 +62,37 @@ def test_segment_assembly_disconnected_points_distinguish_unknown_segmentation()
     assert len(res["bodies"]) == 0
     assert (res["body_labels"] == -1).all()
 
+
+def test_rust_connected_components_match_radius_partition_and_size_order():
+    from scan2cad_recovery.rust_geometry import connected_components_fast
+
+    points = np.array(
+        [
+            [-2.0, 0.0, 0.0],
+            [-1.5, 0.0, 0.0],
+            [-1.5, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [10.0, 0.5, 0.0],
+            [30.0, 0.0, 0.0],
+        ]
+    )
+    labels = connected_components_fast(points, 0.5, 2)
+    if labels is None:
+        pytest.skip("Native Rust connected-components symbol is not built")
+    assert labels.tolist() == [0, 0, 0, 1, 1, -1]
+
+
+def test_assembly_segmentation_retains_python_fallback(monkeypatch):
+    from scan2cad_recovery import rust_geometry
+
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: None)
+    points = np.vstack(
+        [
+            _make_sphere((0.0, 0.0, 0.0), radius=5.0, n=60),
+            _make_sphere((100.0, 0.0, 0.0), radius=5.0, n=60),
+        ]
+    )
+    result = AssemblySeparator(cluster_tolerance_mm=5.0).segment_assembly(points)
+    assert result["body_count"] == 2
+    assert [body["point_count"] for body in result["bodies"]] == [60, 60]
+

@@ -1,5 +1,6 @@
 """Targeted tests for ISO 2768-m Metrology Engine and 2D DXF Exporter."""
 from __future__ import annotations
+import math
 import json
 import os
 import subprocess
@@ -164,6 +165,30 @@ def test_dxf_exporter_all_families(tmp_path):
         "steps": [{"diameter": 25.0, "length": 35.0}, {"diameter": 18.0, "length": 45.0}],
     }, shaft_dxf)
     assert shaft_dxf.is_file()
+
+
+@pytest.mark.parametrize("angle_deg", [30, 45, 60, 90, 180])
+def test_pipe_elbow_dxf_preserves_declared_angle(tmp_path, angle_deg):
+    path = tmp_path / f"elbow-{angle_deg}.dxf"
+    export_cad_to_dxf(
+        "SWEPT_PIPE_ELBOW",
+        {
+            "bend_radius": 30.0,
+            "outer_diameter": 20.0,
+            "wall_thickness": 2.0,
+            "angle_deg": angle_deg,
+        },
+        path,
+    )
+
+    dxf = path.read_text(encoding="ascii")
+    end_x = math.cos(math.radians(angle_deg))
+    end_y = math.sin(math.radians(angle_deg))
+    assert f"PIPE ELBOW {angle_deg}DEG" in dxf
+    assert (
+        f"10\n{20.0 * end_x:.4f}\n20\n{20.0 * end_y:.4f}\n30\n0.0\n"
+        f"11\n{40.0 * end_x:.4f}\n21\n{40.0 * end_y:.4f}\n31\n0.0"
+    ) in dxf
 
 
 def test_cli_dxf_and_report_html_flags(tmp_path):

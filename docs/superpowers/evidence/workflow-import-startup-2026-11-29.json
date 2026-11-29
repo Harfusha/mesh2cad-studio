@@ -1,0 +1,23 @@
+{
+  "method": "fresh subprocess; Python -X importtime cumulative module import",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "python": "3.11.9",
+  "baseline_cumulative_import_us": [
+    1732285,
+    1540662,
+    1592449
+  ],
+  "baseline_median_seconds": 1.592449,
+  "candidate_cumulative_import_us": [
+    332530,
+    182820,
+    187408,
+    184537,
+    192362
+  ],
+  "candidate_median_seconds": 0.187408,
+  "candidate_p95_seconds": 0.30449639999999994,
+  "speedup": 8.497230641167933,
+  "pipeline_and_trimesh_deferred": true,
+  "first_adaptive_workflow_imports_pipeline_on_demand": true
+}

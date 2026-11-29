@@ -12,6 +12,28 @@ def _devices():
     )
 
 
+def test_auto_knn_uses_measured_fast_kdtree_default_on_cpu_and_cuda():
+    for device in _devices():
+        points = torch.randn(64, 3, dtype=torch.float32, device=device)
+        stats = {}
+
+        distances, indices = gpu_knn(points, 4, algorithm="auto", stats=stats)
+
+        assert stats["algorithm_used"] == "kdtree_built"
+        assert distances.device.type == device.type
+        assert indices.device.type == device.type
+
+
+def test_knn_stats_report_device_used_by_search_kernel():
+    for device in _devices():
+        points = torch.randn(32, 3, dtype=torch.float32, device=device)
+        stats = {}
+
+        gpu_knn(points, 4, algorithm="tiled", stats=stats)
+
+        assert stats["execution_device"] == device.type
+
+
 def test_gpu_knn_matches_brute_force_and_keeps_exact_neighbors():
     for device in _devices():
         points = torch.tensor(
@@ -53,7 +75,7 @@ def test_gpu_knn_bounds_every_distance_tile(monkeypatch):
 
     monkeypatch.setattr(gpu_pointcloud, "gpu_pairwise_dist", record_tile)
     distances, indices = gpu_knn(
-        points, 3, query_chunk_size=2, reference_chunk_size=4
+        points, 3, query_chunk_size=2, reference_chunk_size=4, algorithm="tiled"
     )
 
     assert tile_shapes

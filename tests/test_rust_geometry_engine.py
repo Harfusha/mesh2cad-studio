@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+import scan2cad_recovery.rust_geometry as rust_geometry
 from scan2cad_recovery.rust_geometry import (
     batch_nearest_deviations_fast,
     compute_bounding_box_fast,
@@ -206,7 +207,7 @@ def test_fallback_parity(monkeypatch: pytest.MonkeyPatch) -> None:
     assert res["max"] == [10.0, 20.0, 30.0]
 
 
-def test_cylinder_ransac_fast() -> None:
+def test_cylinder_ransac_fast(monkeypatch: pytest.MonkeyPatch) -> None:
     pts_list = []
     for z in [0.0, 5.0, 10.0, 15.0]:
         for deg in [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0]:
@@ -220,8 +221,15 @@ def test_cylinder_ransac_fast() -> None:
     assert abs(abs(cyl["axis"][2]) - 1.0) < 0.2
     assert cyl["inlier_count"] >= 30
 
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: None)
+    fallback = fit_cylinder_ransac_fast(pts, distance_threshold=0.1, max_iterations=50)
+    assert fallback is not None
+    assert abs(fallback["radius"] - 6.0) < 0.2
+    assert abs(abs(fallback["axis"][2]) - 1.0) < 0.2
+    assert fallback["inlier_count"] >= 30
 
-def test_plane_deviations_fast() -> None:
+
+def test_plane_deviations_fast(monkeypatch: pytest.MonkeyPatch) -> None:
     pts = np.array([
         [0.0, 0.0, 0.0],
         [0.0, 0.0, 2.5],
@@ -233,8 +241,15 @@ def test_plane_deviations_fast() -> None:
     assert stats["min"] == -1.5
     assert stats["max"] == 2.5
 
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: None)
+    fallback_devs, fallback_stats = compute_plane_deviations_fast(
+        pts, np.array([0.0, 0.0, 1.0]), 0.0
+    )
+    np.testing.assert_array_equal(fallback_devs, devs)
+    assert fallback_stats == stats
 
-def test_sphere_ransac_fast() -> None:
+
+def test_sphere_ransac_fast(monkeypatch: pytest.MonkeyPatch) -> None:
     pts_list = []
     center = np.array([5.0, -2.0, 3.0])
     r = 8.0
@@ -251,6 +266,13 @@ def test_sphere_ransac_fast() -> None:
     assert abs(sphere["radius"] - 8.0) < 0.2
     assert np.allclose(sphere["center"], center, atol=0.2)
     assert sphere["inlier_count"] >= 25
+
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: None)
+    fallback = fit_sphere_ransac_fast(pts, distance_threshold=0.1, max_iterations=50)
+    assert fallback is not None
+    assert abs(fallback["radius"] - 8.0) < 0.2
+    assert np.allclose(fallback["center"], center, atol=0.2)
+    assert fallback["inlier_count"] >= 25
 
 
 def test_batch_nearest_deviations_fast() -> None:
@@ -270,3 +292,34 @@ def test_batch_nearest_deviations_fast() -> None:
     assert abs(summary["max_deviation_mm"] - 2.0) < 1e-4
     assert summary["inlier_count"] == 1
     assert summary["inlier_percent"] == 50.0
+
+
+def test_large_nearest_batches_skip_slower_rust_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    rng = np.random.default_rng(20261129)
+    query_pts = rng.normal(size=(32, 3))
+    ref_pts = rng.normal(size=(1001, 3))
+
+    def unexpected_rust_load():
+        pytest.fail("large nearest batches should use the faster SciPy index")
+
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", unexpected_rust_load)
+    dists, summary = batch_nearest_deviations_fast(query_pts, ref_pts, tolerance=0.25)
+
+    assert dists.shape == (len(query_pts),)
+    assert summary["total_points"] == len(query_pts)
+
+
+def test_batch_nearest_scipy_fallback_matches_native(monkeypatch: pytest.MonkeyPatch) -> None:
+    query_pts = np.array([[0.0, 0.0, 1.0], [10.0, 2.0, 0.0]])
+    ref_pts = np.array([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]])
+    native_dists, native_summary = batch_nearest_deviations_fast(
+        query_pts, ref_pts, tolerance=1.5
+    )
+
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: None)
+    scipy_dists, scipy_summary = batch_nearest_deviations_fast(
+        query_pts, ref_pts, tolerance=1.5
+    )
+
+    np.testing.assert_allclose(scipy_dists, native_dists, rtol=1e-12, atol=1e-12)
+    assert scipy_summary == native_summary

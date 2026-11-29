@@ -6,10 +6,12 @@ from pydantic import ValidationError
 from scan2cad_recovery.contracts import (
     ApprovedBracket,
     ApprovedGeneralArbitrary,
+    ApprovedParametricFamily,
     ApprovedPlate,
     ApprovedSleeve,
     Calibrate,
     DistanceReference,
+    family_parameters_match,
     ReconstructionAssessment,
     RebuildPlate,
     SharedScaleCalibration,
@@ -19,6 +21,42 @@ from scan2cad_recovery.contracts import (
 )
 
 pytestmark = pytest.mark.unit
+
+
+def test_geometry_family_parameter_contracts_reject_mismatched_shapes():
+    shaft_steps = [{"radius": 4.0, "length": 20.0}]
+    assert family_parameters_match("STEPPED_ROTARY_SHAFT", {"steps": shaft_steps}, cad_ir=True)
+    assert family_parameters_match(
+        "STEPPED_ROTARY_SHAFT",
+        {"step_count": 1, "total_length": 20, "max_diameter": 8,
+         "steps": shaft_steps, "profile_points": [[0, 0], [4, 20], [0, 20]]},
+    )
+    assert family_parameters_match(
+        "CIRCULAR_FLANGE_BOLT_CIRCLE",
+        {"outer_diameter": 80, "flange_thickness": 8, "bore_diameter": 20,
+         "pcd": 60, "hole_count": 4, "hole_diameter": 6},
+    )
+    assert family_parameters_match(
+        "SWEPT_PIPE_ELBOW",
+        {"bend_radius": 50, "outer_diameter": 30, "inner_diameter": 24,
+         "wall_thickness": 3, "angle_deg": 45},
+    )
+    assert not family_parameters_match("SWEPT_PIPE_ELBOW", {"length": 50})
+
+
+def test_parametric_family_build_requires_explicit_family_confirmation():
+    values = {
+        "expected_revision": 2,
+        "asset_id": "scan-1",
+        "proposal_id": "proposal-1",
+        "user_confirmed": True,
+        "family": "SWEPT_PIPE_ELBOW",
+    }
+    assert ApprovedParametricFamily(**values).family == "SWEPT_PIPE_ELBOW"
+    with pytest.raises(ValidationError):
+        ApprovedParametricFamily(**{**values, "user_confirmed": False})
+    with pytest.raises(ValidationError):
+        ApprovedParametricFamily(**{**values, "family": "GENERAL_ARBITRARY"})
 
 
 @pytest.mark.parametrize("payload", [

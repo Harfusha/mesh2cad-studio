@@ -144,6 +144,7 @@ def test_scan_to_cad_uses_cpu_draft_when_smart_engine_lacks_torch(tmp_path, monk
         (output_dir / 'validation.json').write_text(json.dumps({
             'status': 'OPEN_SURFACE', 'candidate_kind': 'OPEN_SURFACE',
             'surface_representation': 'TESSELLATED_AP242', 'solid_count': 0,
+            'step_roundtrip_valid': None,
             'volume_mm3': None, 'unknown_regions': [{'status': 'UNKNOWN'}],
         }))
         return {
@@ -154,7 +155,7 @@ def test_scan_to_cad_uses_cpu_draft_when_smart_engine_lacks_torch(tmp_path, monk
 
     monkeypatch.setattr(general_reconstruction, 'reconstruct_arbitrary_scan', cpu_reconstruction)
     monkeypatch.setattr(ms, 'cad_validate', lambda *_args: {
-        'status': 'OPEN_SURFACE', 'brep_valid': True, 'solids_count': 0,
+        'status': 'OPEN_SURFACE', 'brep_valid': True, 'solid_count': 0,
         'volume_mm3': None, 'unknown_regions': [{'status': 'UNKNOWN'}],
     })
 
@@ -204,6 +205,7 @@ def test_scan_to_cad_falls_back_to_reviewable_open_surface_when_cpu_solid_build_
         validation = {
             'status': 'OPEN_SURFACE', 'candidate_kind': 'OPEN_SURFACE',
             'surface_representation': 'TESSELLATED_AP242', 'solid_count': 0,
+            'step_roundtrip_valid': None,
             'volume_mm3': None, 'certified': False,
             'unknown_regions': [{'status': 'UNKNOWN', 'reason': 'UNOBSERVED_SOURCE_SURFACE'}],
         }
@@ -219,7 +221,7 @@ def test_scan_to_cad_falls_back_to_reviewable_open_surface_when_cpu_solid_build_
     monkeypatch.setattr(general_reconstruction, 'reconstruct_arbitrary_scan', failed_general_reconstruction)
     monkeypatch.setattr(general_reconstruction, 'prepare_open_surface_draft', prepare_open_review)
     monkeypatch.setattr(ms, 'cad_validate', lambda *_args: {
-        'status': 'OPEN_SURFACE', 'brep_valid': True, 'solids_count': 0,
+        'status': 'OPEN_SURFACE', 'brep_valid': True, 'solid_count': 0,
         'volume_mm3': None, 'unknown_regions': [{'status': 'UNKNOWN'}],
     })
 
@@ -459,8 +461,11 @@ def test_scan_to_cad_uses_explicit_file_units_without_a_question(tmp_path, monke
             captured_scales.append(scale_mm)
             output.mkdir(parents=True)
             (output / "model.step").write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="ascii")
-            (output / "model.cad.json").write_text("{}", encoding="utf-8")
-            (output / "validation.json").write_text('{"brep_valid":true,"solids_count":1}', encoding="utf-8")
+            (output / "model.cad.json").write_text(
+                json.dumps({"family": "GENERAL_ARBITRARY_BREP", "parameters": {}}),
+                encoding="utf-8",
+            )
+            (output / "validation.json").write_text('{"brep_valid":true,"solid_count":1,"step_roundtrip_valid":true}', encoding="utf-8")
             return {"primitives": [], "metrology": {}}
 
     monkeypatch.setattr(ms, "_new_smart_gpu_engine", FakeEngine)
@@ -468,7 +473,7 @@ def test_scan_to_cad_uses_explicit_file_units_without_a_question(tmp_path, monke
 
     result = ms.scan_to_cad(input_path=str(scan), confirm_reconstruction=True)
 
-    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["status"] == "REVIEW_REQUIRED", result
     assert captured_scales == [1.0]
     with ms.get_store().connect() as connection:
         evidence = connection.execute(
@@ -489,9 +494,12 @@ def test_scan_to_cad_persists_candidate_and_reports_review(tmp_path, monkeypatch
             output.mkdir(parents=True)
             (output / "model.step").write_text("ISO-10303-21;\nEND-ISO-10303-21;\n", encoding="ascii")
             (output / "model.stl").write_text("solid scan2cad\nendsolid scan2cad\n", encoding="ascii")
-            (output / "model.cad.json").write_text("{}", encoding="utf-8")
+            (output / "model.cad.json").write_text(
+                json.dumps({"family": "GENERAL_ARBITRARY_BREP", "parameters": {}}),
+                encoding="utf-8",
+            )
             (output / "model.py").write_text("# generated candidate\n", encoding="utf-8")
-            (output / "validation.json").write_text('{"brep_valid":true,"solids_count":1}', encoding="utf-8")
+            (output / "validation.json").write_text('{"brep_valid":true,"solid_count":1,"step_roundtrip_valid":true}', encoding="utf-8")
             return {"primitives": [], "metrology": {"rms_deviation_mm": 0.02}}
 
     monkeypatch.setattr(ms, "_new_smart_gpu_engine", FakeEngine)
@@ -503,7 +511,7 @@ def test_scan_to_cad_persists_candidate_and_reports_review(tmp_path, monkeypatch
         scale_mm_per_source_unit=1.0,
         confirm_reconstruction=True,
     )
-    assert result["status"] == "REVIEW_REQUIRED"
+    assert result["status"] == "REVIEW_REQUIRED", result
     assert result["validation"]["status"] == "VALID"
     assert "model.step" in result["artifacts"]
     assert Path(result["artifacts"]["model.step"]["path"]).is_file()
@@ -603,6 +611,7 @@ def test_scan_to_cad_candidate_keeps_observed_open_boundaries_in_mcp_lineage(mcp
         (output_dir/'model.cad.json').write_text(json.dumps({'family':'GENERAL_ARBITRARY_BREP'}))
         (output_dir/'validation.json').write_text(json.dumps({
             'status':'OPEN_SURFACE','certified':False,'volume_mm3':None,
+            'step_roundtrip_valid':None,'solid_count':0,
             'unknown_regions':[{'status':'UNKNOWN','reason':'UNOBSERVED_SOURCE_SURFACE'}],
             'observed_open_boundaries':boundaries,
         }))
@@ -642,6 +651,7 @@ def test_scan_to_cad_candidate_preserves_planar_patch_report_from_open_surface_p
             (output / 'model.cad.json').write_text(json.dumps({'family': 'GENERAL_ARBITRARY_BREP'}))
             (output / 'validation.json').write_text(json.dumps({
                 'status': 'OPEN_SURFACE', 'certified': False, 'volume_mm3': None,
+                'step_roundtrip_valid': None, 'solid_count': 0,
                 'unknown_regions': [{'status': 'UNKNOWN', 'reason': 'UNOBSERVED_SOURCE_SURFACE'}],
                 'observed_open_boundaries': boundaries,
             }))
@@ -817,8 +827,11 @@ def test_mcp_geometry_tools(mcp_env):
     assert len(gdt["checks"]) >= 1
 
     tune = ms.cad_autotune_parameters(pid, aid, grid_step_mm=0.5)
-    assert tune["status"] == "OPTIMIZATION_CONVERGED"
-    assert "cadquery_script" in tune
+    assert tune == {
+        "status": "AUTOTUNE_UNAVAILABLE",
+        "candidate_created": False,
+        "reason": "FEATURE_GRAPH_PRESERVATION_REQUIRED",
+    }
 
 
 def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch):
@@ -925,7 +938,7 @@ def test_mcp_cad_tools(mcp_env):
     val = ms.cad_validate(pid, rebuilt_sleeve["candidate_id"])
     assert val["status"] == "VALID"
     assert val["brep_valid"] is True
-    assert val["solids_count"] == 1
+    assert val["solid_count"] == 1
     assert val["volume_mm3"] > 9000
     assert ms.cad_validate(pid, "missing-candidate")["status"] == "NOT_FOUND"
     artifact = ms.cad_get_artifact(pid, rebuilt_sleeve["artifacts"]["model.step"]["id"])

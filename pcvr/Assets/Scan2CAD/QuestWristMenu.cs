@@ -93,13 +93,17 @@ namespace Scan2CAD
         public void SetStudioMode(StudioMode mode)
         {
             currentMode = mode;
-            if (caliper != null) caliper.gameObject.SetActive(mode == StudioMode.Calibrate);
-            if (radiusGauge != null) radiusGauge.gameObject.SetActive(mode == StudioMode.Calibrate || mode == StudioMode.Inspect);
-            if (jigGuide != null) jigGuide.gameObject.SetActive(mode == StudioMode.Calibrate);
-            if (cropBox != null) cropBox.gameObject.SetActive(mode == StudioMode.Crop);
-            if (pointBrush != null) pointBrush.gameObject.SetActive(mode == StudioMode.Crop);
-            if (heatmapViewer != null) heatmapViewer.gameObject.SetActive(mode == StudioMode.Inspect);
-            if (featureLines != null) featureLines.gameObject.SetActive(mode == StudioMode.Inspect || mode == StudioMode.Reconstruct);
+            if (caliper != null) caliper.enabled = mode == StudioMode.Calibrate;
+            if (radiusGauge != null) radiusGauge.enabled = mode == StudioMode.Calibrate || mode == StudioMode.Inspect;
+            if (jigGuide != null) jigGuide.enabled = mode == StudioMode.Calibrate;
+            if (cropBox != null) cropBox.enabled = mode == StudioMode.Crop;
+            if (pointBrush != null) pointBrush.enabled = mode == StudioMode.Crop;
+            if (heatmapViewer != null)
+            {
+                heatmapViewer.enabled = mode == StudioMode.Inspect;
+                if (mode == StudioMode.Inspect) heatmapViewer.FetchAndApplyMetrologyReport();
+            }
+            if (featureLines != null) featureLines.enabled = mode == StudioMode.Inspect || mode == StudioMode.Reconstruct;
         }
 
         public void TriggerUndo()

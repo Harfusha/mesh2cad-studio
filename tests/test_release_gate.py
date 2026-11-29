@@ -256,7 +256,9 @@ def test_runtime_probe_does_not_load_installed_but_inactive_model(tmp_path, monk
 def test_release_gate_requires_hashed_clean_install_and_offline_receipts(tmp_path, monkeypatch):
     import scan2cad_recovery.release_gate as release_gate
 
-    installer = tmp_path / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "custom-release-artifact.exe"
+    monkeypatch.setenv("CARGO_TARGET_DIR", str(tmp_path / "cargo-target"))
+    from scan2cad_recovery.release_manifest import get_installer_bundle_dir
+    installer = get_installer_bundle_dir(tmp_path) / "custom-release-artifact.exe"
     installer.parent.mkdir(parents=True)
     installer.write_bytes(b"installer")
     (installer.parent / "installer-release-manifest.json").write_text(json.dumps({
@@ -466,8 +468,11 @@ def test_physical_acceptance_requires_trusted_manifest_signature_and_hashes(tmp_
     assert edited_report["physical_evidence_status"] == "UNVERIFIED"
 
 
-def test_t3_02_packaging_status_matrix(tmp_path):
+def test_t3_02_packaging_status_matrix(tmp_path, monkeypatch):
     import scan2cad_recovery.release_gate as release_gate
+    from scan2cad_recovery.release_manifest import get_installer_bundle_dir
+
+    monkeypatch.setenv("CARGO_TARGET_DIR", str(tmp_path / "cargo-target"))
 
     # 1. No installer, no wrapper -> BLOCKED
     res1 = release_gate.evaluate(tmp_path)
@@ -487,7 +492,7 @@ def test_t3_02_packaging_status_matrix(tmp_path):
     assert res3["gates"]["GATE_2_WINDOWS_CAD_PACKAGING"]["status"] == "SOURCE_PRESENT"
 
     # 4. Installer file exists, but receipts missing -> PACKAGED_UNVERIFIED
-    installer = tmp_path / "src-tauri" / "target" / "release" / "bundle" / "nsis" / "custom-release-artifact.exe"
+    installer = get_installer_bundle_dir(tmp_path) / "custom-release-artifact.exe"
     installer.parent.mkdir(parents=True, exist_ok=True)
     installer.write_bytes(b"fake installer binary")
     (installer.parent / "installer-release-manifest.json").write_text(json.dumps({

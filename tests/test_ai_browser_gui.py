@@ -128,8 +128,10 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 # 1. Session security is handled by the app; users never enter a local token.
                 assert page.locator("#token").count() == 0
                 page.locator("#advanced-tools-section > summary").click()
-                page.locator("#create").click()
+                page.locator("#projects-overview-name").fill("Browser GUI project")
+                page.locator("#projects-overview-create button[type=submit]").click()
                 sync.expect(page.locator("#project")).to_contain_text("revize 0")
+                page.locator('#studio-primary-nav a[href="#pipeline-wizard"]').click()
 
                 # Studio presents persisted Copilot proposals before confirmation.
                 review_card = page.locator("#copilot-change-review")
@@ -227,7 +229,9 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 page.locator("#copilot-change-confirm").click()
                 sync.expect(page.locator("#copilot-change-warning")).to_contain_text("zastaral")
                 page.locator("#copilot-change-refresh").click()
+                page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
                 page.locator("#candidate-list").select_option("cad-review-current")
+                page.locator('#studio-primary-nav a[href="#pipeline-wizard"]').click()
                 sync.expect(page.locator("#copilot-change-rebase")).to_be_enabled()
                 page.locator("#copilot-change-rebase").click()
                 sync.expect(page.locator("#copilot-change-diff")).to_contain_text("thickness: 5 → 9")
@@ -236,6 +240,7 @@ def test_ai_assistant_and_opencode_gui_flow(tmp_path):
                 sync.expect(page.locator("#candidate-list")).to_have_value("cad-review-confirmed")
 
                 # Empty repair must ask for dimensions instead of inventing a default part.
+                page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
                 page.locator("#ai-repair-btn").click()
                 sync.expect(page.locator("#ai-report")).to_contain_text("Nejdřív zadejte")
                 assert "repaired_parameters" not in page.locator("#ai-report").inner_text()

@@ -11,6 +11,121 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 _UNIT_TO_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0}
+_CUDA_VISUAL_HULL_MIN_GRID_POINTS = 20_000
+
+
+def _compute_visual_hull_cuda(
+    grid_pts: np.ndarray,
+    masks: list[np.ndarray],
+    cameras: list[CameraParameters],
+) -> np.ndarray | None:
+    """Return an exact CUDA hull when projection model and pixel margins are safe."""
+    if len(grid_pts) == 0 or len(masks) != len(cameras) or not cameras:
+        return None
+    normalized = [camera.normalized_to_mm() for camera in cameras]
+    for mask, camera in zip(masks, normalized):
+        intrinsics = np.asarray(camera.k_matrix, dtype=np.float64)
+        distortion = np.asarray(camera.dist_coeffs, dtype=np.float64).reshape(-1)
+        if (
+            np.asarray(mask).ndim != 2
+            or intrinsics.shape != (3, 3)
+            or not np.isfinite(intrinsics).all()
+            or intrinsics[0, 1] != 0.0
+            or intrinsics[1, 0] != 0.0
+            or not np.array_equal(intrinsics[2], [0.0, 0.0, 1.0])
+            or distortion.size not in (4, 5, 8)
+            or not np.isfinite(distortion).all()
+            or np.asarray(camera.r_mat).shape != (3, 3)
+            or not np.isfinite(camera.r_mat).all()
+            or not np.isfinite(camera.t_vec).all()
+        ):
+            return None
+
+    try:
+        import torch
+
+        from ..gpu_runtime import cuda_is_usable
+
+        if not cuda_is_usable(torch):
+            return None
+        device = torch.device("cuda")
+        mask_tensors = [
+            torch.as_tensor(np.ascontiguousarray(mask), device=device) for mask in masks
+        ]
+        chunks = []
+        chunk_size = 65_536
+        for start in range(0, len(grid_pts), chunk_size):
+            points = torch.as_tensor(
+                grid_pts[start : start + chunk_size], dtype=torch.float64, device=device
+            )
+            in_view_count = torch.zeros(len(points), dtype=torch.int32, device=device)
+            excluded = torch.zeros(len(points), dtype=torch.bool, device=device)
+            for mask, camera, mask_device in zip(masks, normalized, mask_tensors):
+                rotation = torch.as_tensor(camera.r_mat, dtype=torch.float64, device=device)
+                translation = torch.as_tensor(
+                    camera.t_vec.reshape(3), dtype=torch.float64, device=device
+                )
+                intrinsics = torch.as_tensor(
+                    camera.k_matrix, dtype=torch.float64, device=device
+                )
+                camera_points = points @ rotation.T + translation
+                depth = camera_points[:, 2]
+                x = camera_points[:, 0] / depth
+                y = camera_points[:, 1] / depth
+                coefficients = np.asarray(camera.dist_coeffs, dtype=np.float64).reshape(-1)
+                k1, k2, p1, p2 = coefficients[:4]
+                k3 = coefficients[4] if len(coefficients) >= 5 else 0.0
+                radius2 = x.square() + y.square()
+                radial = 1 + k1 * radius2 + k2 * radius2.square() + k3 * radius2.pow(3)
+                if len(coefficients) == 8:
+                    k4, k5, k6 = coefficients[5:]
+                    radial = radial / (
+                        1 + k4 * radius2 + k5 * radius2.square() + k6 * radius2.pow(3)
+                    )
+                distorted_x = (
+                    x * radial + 2 * p1 * x * y + p2 * (radius2 + 2 * x.square())
+                )
+                distorted_y = (
+                    y * radial + p1 * (radius2 + 2 * y.square()) + 2 * p2 * x * y
+                )
+                u = intrinsics[0, 0] * distorted_x + intrinsics[0, 2]
+                v = intrinsics[1, 1] * distorted_y + intrinsics[1, 2]
+                height, width = mask.shape[:2]
+                finite = torch.isfinite(u) & torch.isfinite(v)
+                margin = 1e-9 + torch.maximum(u.abs(), v.abs()) * 1e-12
+                near_half_pixel = (
+                    ((u - torch.floor(u) - 0.5).abs() <= margin)
+                    | ((v - torch.floor(v) - 0.5).abs() <= margin)
+                )
+                near_view_edge = (
+                    (u.abs() <= margin)
+                    | ((u - (width - 0.5)).abs() <= margin)
+                    | (v.abs() <= margin)
+                    | ((v - (height - 0.5)).abs() <= margin)
+                    | ((depth - 10.0).abs() <= margin)
+                )
+                if torch.any(finite & (near_half_pixel | near_view_edge)).item():
+                    return None
+                in_view = (
+                    (depth > 10.0)
+                    & finite
+                    & (u >= 0)
+                    & (u < width - 0.5)
+                    & (v >= 0)
+                    & (v < height - 0.5)
+                )
+                indices = torch.nonzero(in_view).flatten()
+                u_index = torch.round(u[indices]).to(torch.int64).clamp_(0, width - 1)
+                v_index = torch.round(v[indices]).to(torch.int64).clamp_(0, height - 1)
+                foreground = mask_device[v_index, u_index] > 127
+                in_view_count[indices] += 1
+                excluded[indices] |= ~foreground
+            hull = (~excluded) & (in_view_count >= min(2, len(cameras)))
+            chunks.append(points[hull].to(device="cpu", dtype=torch.float32).numpy())
+        return np.concatenate(chunks, axis=0) if chunks else np.empty((0, 3), np.float32)
+    except Exception as exc:
+        logger.warning("CUDA visual-hull projection failed; using OpenCV CPU path: %s", exc)
+        return None
 
 
 def _require_cv2():
@@ -51,8 +166,8 @@ def compute_stereo_disparity_with_lr_check(
     g1_flip = np.ascontiguousarray(gray1[:, ::-1])
     disp_r = sgbm.compute(g2_flip, g1_flip).astype(np.float32)[:, ::-1] / 16.0
 
-    yy, xx = np.meshgrid(np.arange(h), np.arange(w), indexing="ij")
-    xr = np.round(xx - disp_l).astype(np.int32)
+    yy = np.broadcast_to(np.arange(h)[:, None], (h, w)).copy()
+    xr = np.round(np.arange(w)[None, :] - disp_l).astype(np.int32)
     in_x = (xr >= 0) & (xr < w)
     xr_clamped = np.clip(xr, 0, w - 1)
     disp_r_matched = disp_r[yy, xr_clamped]
@@ -1019,10 +1134,14 @@ class PhotogrammetryEngine:
         if len(grid_pts) == 0:
             return np.zeros((0, 3), dtype=np.float32)
 
+        cams_mm = [c.normalized_to_mm() for c in cameras]
+        if len(grid_pts) >= _CUDA_VISUAL_HULL_MIN_GRID_POINTS and len(cams_mm) >= 2:
+            cuda_hull = _compute_visual_hull_cuda(grid_pts, masks, cams_mm)
+            if cuda_hull is not None:
+                return cuda_hull
+
         in_view_count = np.zeros(len(grid_pts), dtype=np.int32)
         excluded = np.zeros(len(grid_pts), dtype=bool)
-        cams_mm = [c.normalized_to_mm() for c in cameras]
-
         for mask, cam in zip(masks, cams_mm):
             cam_pts = (cam.r_mat @ grid_pts.T + cam.t_vec.reshape(3, 1)).T
             in_front = cam_pts[:, 2] > 10.0

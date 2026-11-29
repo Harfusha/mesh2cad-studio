@@ -10,6 +10,7 @@ from scan2cad_recovery.shaft_geometry import (
     ShaftGeometryError,
 )
 from scan2cad_recovery.cad_compiler import CadCompiler
+from scan2cad_recovery.dxf_exporter import export_manufacturing_dxf
 pytestmark = pytest.mark.unit
 
 
@@ -63,6 +64,16 @@ def test_stepped_shaft_reconstruction_3steps():
     solid = compiler.compile_to_brep()
     assert solid.val().isValid() is True
     assert solid.val().Volume() > 0.0
+
+
+def test_produced_stepped_shaft_cad_ir_exports_to_dxf(tmp_path):
+    proposal = shaft_proposal(make_synthetic_3step_shaft(), num_steps=3)
+    dxf_path = export_manufacturing_dxf(proposal["cad_ir"], tmp_path / "shaft.dxf")
+
+    assert dxf_path.is_file()
+    dxf = dxf_path.read_text(encoding="ascii")
+    assert "STEPPED SHAFT L_TOTAL=" in dxf
+    assert len(proposal["cad_ir"]["parameters"]["steps"]) == 3
 
 
 def test_stepped_shaft_invalid_inputs():

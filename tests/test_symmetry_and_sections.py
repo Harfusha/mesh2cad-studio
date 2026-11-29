@@ -4,6 +4,7 @@ import math
 import numpy as np
 import pytest
 
+import scan2cad_recovery.rust_geometry as rust_geometry
 from scan2cad_recovery.symmetry_engine import (
     detect_reflection_symmetry,
     detect_circular_patterns,
@@ -39,6 +40,21 @@ def test_fit_circle_2d_accuracy():
     assert res["rms_error"] < 1e-3
 
 
+def test_circle_fit_numpy_fallback_matches_native(monkeypatch):
+    theta = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    coords = np.column_stack((12.5 + 20 * np.cos(theta), -8 + 20 * np.sin(theta)))
+    native = fit_circle_2d_fast(coords, distance_threshold=0.05)
+    assert native is not None
+
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: None)
+    fallback = fit_circle_2d_fast(coords, distance_threshold=0.05)
+
+    assert fallback is not None
+    for key in ("center_x", "center_y", "radius", "rms_error"):
+        assert fallback[key] == pytest.approx(native[key], abs=1e-9)
+    assert fallback["inlier_count"] == native["inlier_count"]
+
+
 def test_reflection_symmetry_bilateral():
     """Test planar reflection symmetry detection on a symmetric plate."""
     # Create symmetric box points across YZ plane (x = 0)
@@ -52,6 +68,24 @@ def test_reflection_symmetry_bilateral():
     assert sym_res["is_symmetric"] is True
     assert sym_res["confidence"] > 0.8
     assert abs(sym_res["plane_normal"][0]) > 0.9  # Normal is [1, 0, 0] (YZ plane)
+
+
+def test_reflection_numpy_fallback_matches_native(monkeypatch):
+    rng = np.random.default_rng(42)
+    half_pts = rng.uniform(low=[0.1, -20.0, -5.0], high=[40.0, 20.0, 5.0], size=(200, 3))
+    mirrored_half = half_pts.copy()
+    mirrored_half[:, 0] *= -1.0
+    points = np.vstack((half_pts, mirrored_half))
+    native = evaluate_reflection_symmetry_fast(points, [1.0, 0.0, 0.0], 0.0, 0.5)
+    assert native is not None
+
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: None)
+    fallback = evaluate_reflection_symmetry_fast(points, [1.0, 0.0, 0.0], 0.0, 0.5)
+
+    assert fallback is not None
+    for key in ("mean_error", "rms_error", "max_error", "symmetric_ratio"):
+        assert fallback[key] == pytest.approx(native[key], abs=1e-9)
+    assert fallback["inlier_count"] == native["inlier_count"]
 
 
 def test_circular_pattern_detection_with_ghost_reconstruction():

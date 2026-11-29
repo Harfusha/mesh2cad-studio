@@ -351,9 +351,16 @@ def test_scan_to_cad_persists_topology_question_on_a_bound_workflow(tmp_path, mo
     def prepare_open_surface_draft(raw, kind, scale_mm, output_dir):
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / "model.step").write_bytes(b"open-surface-step")
-        (output_dir / "model.cad.json").write_text("{}", encoding="utf-8")
+        (output_dir / "model.cad.json").write_text(
+            json.dumps({"family": "GENERAL_ARBITRARY", "parameters": {}}),
+            encoding="utf-8",
+        )
         (output_dir / "validation.json").write_text(
-            json.dumps({"surface_representation": "OPEN_SURFACE"}), encoding="utf-8",
+            json.dumps({
+                "surface_representation": "OPEN_SURFACE",
+                "step_roundtrip_valid": None,
+                "solid_count": 0,
+            }), encoding="utf-8",
         )
         return {"unknown_regions": [], "observed_open_boundaries": [],
                 "surface_representation": "OPEN_SURFACE", "metrology": {}}

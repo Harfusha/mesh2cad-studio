@@ -56,7 +56,9 @@ def _release_artifact(bundle: Path, entry: object) -> Path | None:
 
 
 def _installer_from_manifest(root: Path) -> Path | None:
-    bundle = root / "src-tauri" / "target" / "release" / "bundle" / "nsis"
+    from .release_manifest import get_installer_bundle_dir
+
+    bundle = get_installer_bundle_dir(root)
     try:
         manifest = json.loads(
             (bundle / "installer-release-manifest.json").read_text(encoding="utf-8")
@@ -84,7 +86,9 @@ def _is_pe_executable(path: Path) -> bool:
 def _verified_installer_manifest(root: Path, installer: Path | None) -> bool:
     if installer is None:
         return False
-    bundle = root / "src-tauri" / "target" / "release" / "bundle" / "nsis"
+    from .release_manifest import get_installer_bundle_dir
+
+    bundle = get_installer_bundle_dir(root)
     try:
         manifest = json.loads(
             (bundle / "installer-release-manifest.json").read_text(encoding="utf-8")

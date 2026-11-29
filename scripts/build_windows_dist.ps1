@@ -27,6 +27,16 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue) -and $env:LOCALAPPDATA) 
 }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$previousCargoTargetDir = $env:CARGO_TARGET_DIR
+$rootBuildMetadataPath = Join-Path $repoRoot "scan2cad-build-metadata.json"
+$createdRootBuildMetadata = $false
+$env:CARGO_TARGET_DIR = if ($env:CARGO_TARGET_DIR) {
+    if ([System.IO.Path]::IsPathRooted($env:CARGO_TARGET_DIR)) { [System.IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) }
+    else { [System.IO.Path]::GetFullPath((Join-Path $repoRoot $env:CARGO_TARGET_DIR)) }
+} else {
+    Join-Path $repoRoot "src-tauri/target"
+}
+$cargoTargetRoot = $env:CARGO_TARGET_DIR
 . (Join-Path $PSScriptRoot "release_artifact_integrity.ps1")
 $previousBuildMetadataPath = $env:SCAN2CAD_BUILD_METADATA_PATH
 if (-not $PythonExe) {
@@ -72,12 +82,7 @@ if ($targetTriple -ne "x86_64-pc-windows-msvc") { throw "Expected Windows x64 MS
 
 # Build the exact native geometry source that the wheel and sidecar package.
 $geometryManifest = Join-Path $repoRoot "crates/scan2cad-geometry-core/Cargo.toml"
-$geometryTargetRoot = if ($env:CARGO_TARGET_DIR) {
-    if ([System.IO.Path]::IsPathRooted($env:CARGO_TARGET_DIR)) { $env:CARGO_TARGET_DIR }
-    else { Join-Path $repoRoot $env:CARGO_TARGET_DIR }
-} else {
-    Join-Path $repoRoot "crates/scan2cad-geometry-core/target"
-}
+$geometryTargetRoot = $env:CARGO_TARGET_DIR
 $geometryDll = Join-Path $geometryTargetRoot "release/scan2cad_geometry_core.dll"
 $geometryRuntime = Join-Path $repoRoot "scan2cad_recovery/scan2cad_geometry_core.dll"
 Write-Host "Building native geometry kernel from source..."
@@ -105,6 +110,17 @@ try {
     if ($LASTEXITCODE -ne 0 -or $buildSha -notmatch '^[0-9a-fA-F]{40}$') { throw "Could not identify the source commit for build metadata." }
     $sourceDirty = [bool](& git -C $repoRoot status --porcelain)
     $geometryHash = (Get-FileHash -LiteralPath $geometryRuntime -Algorithm SHA256).Hash.ToLowerInvariant()
+    $adaptiveRoot = Join-Path $repoRoot "scan2cad_recovery/adaptive"
+    $adaptiveRecords = @(Get-ChildItem -LiteralPath $adaptiveRoot -Filter "*.py" -File -Recurse | Sort-Object FullName | ForEach-Object {
+        $relative = [System.IO.Path]::GetRelativePath($adaptiveRoot, $_.FullName).Replace("\", "/")
+        "${relative}:$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())"
+    })
+    $adaptiveHasher = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $adaptiveHash = [Convert]::ToHexString($adaptiveHasher.ComputeHash([System.Text.Encoding]::UTF8.GetBytes([string]::Join("`n", $adaptiveRecords)))).ToLowerInvariant()
+    } finally {
+        $adaptiveHasher.Dispose()
+    }
     $buildMetadataPath = Join-Path $outputPath "scan2cad-build-metadata.json"
     $buildMetadata = [ordered]@{
         schema_version = 1
@@ -113,8 +129,12 @@ try {
         engine_version = "0.6.0"
         source_dirty = $sourceDirty
         geometry_core_sha256 = $geometryHash
+        adaptive_pipeline_sha256 = $adaptiveHash
     }
     [System.IO.File]::WriteAllText($buildMetadataPath, ($buildMetadata | ConvertTo-Json -Depth 3 -Compress), [System.Text.UTF8Encoding]::new($false))
+    if (Test-Path -LiteralPath $rootBuildMetadataPath) { throw "Refusing to overwrite existing build metadata: $rootBuildMetadataPath" }
+    Copy-Item -LiteralPath $buildMetadataPath -Destination $rootBuildMetadataPath
+    $createdRootBuildMetadata = $true
     $env:SCAN2CAD_BUILD_METADATA_PATH = $buildMetadataPath
     & $buildPython -m build --no-isolation --wheel --outdir $outputPath
     if ($LASTEXITCODE -ne 0) { throw "Python wheel build failed." }
@@ -127,10 +147,14 @@ try {
     $sidecarSource = Join-Path $outputPath "scan2cad-server.exe"
     $sidecarTarget = Join-Path $sidecarDir "scan2cad-server-$targetTriple.exe"
     if (-not (Test-Path -LiteralPath $sidecarSource -PathType Leaf)) { throw "Frozen backend sidecar is missing: $sidecarSource" }
-    Copy-Item -LiteralPath $sidecarSource -Destination $sidecarTarget -Force
+    Copy-Item -LiteralPath $sidecarSource -Destination $sidecarTarget -Force -ErrorAction Stop
     $sidecarItem = Get-Item -LiteralPath $sidecarTarget
     if ($sidecarItem.Length -le 0) { throw "Frozen backend sidecar is empty: $sidecarTarget" }
+    $sourceSidecarHash = (Get-FileHash -LiteralPath $sidecarSource -Algorithm SHA256).Hash.ToLowerInvariant()
     $sidecarHash = (Get-FileHash -LiteralPath $sidecarTarget -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($sidecarItem.Length -ne (Get-Item -LiteralPath $sidecarSource).Length -or $sidecarHash -ne $sourceSidecarHash) {
+        throw "Copied sidecar does not match the freshly built artifact: $sidecarTarget"
+    }
     $manifestPath = Join-Path $repoRoot "src-tauri/resources/sidecar-manifest.json"
     $sidecarManifest = [ordered]@{
         schema_version = 1
@@ -147,7 +171,7 @@ try {
     if ($manifestCheck.sidecar.sha256 -ne $sidecarHash -or $manifestCheck.sidecar.size_bytes -ne $sidecarItem.Length) {
         throw "Sidecar payload manifest did not round-trip: $manifestPath"
     }
-    $targetReleaseManifest = Join-Path $repoRoot "src-tauri/target/release/sidecar-manifest.json"
+    $targetReleaseManifest = Join-Path $cargoTargetRoot "release/sidecar-manifest.json"
     New-Item -ItemType Directory -Path (Split-Path -Parent $targetReleaseManifest) -Force | Out-Null
     Copy-SidecarManifestFile -SourcePath $manifestPath -DestinationPath $targetReleaseManifest
     $dependencySbomPath = Join-Path $outputPath "scan2cad-dependencies.cdx.json"
@@ -156,6 +180,9 @@ try {
         throw "Could not export the locked release dependency SBOM."
     }
 } finally {
+    if ($createdRootBuildMetadata) { Remove-Item -LiteralPath $rootBuildMetadataPath -ErrorAction SilentlyContinue }
+    if ($null -eq $previousCargoTargetDir) { Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue }
+    else { $env:CARGO_TARGET_DIR = $previousCargoTargetDir }
     if ($null -eq $previousBuildMetadataPath) { Remove-Item Env:SCAN2CAD_BUILD_METADATA_PATH -ErrorAction SilentlyContinue }
     else { $env:SCAN2CAD_BUILD_METADATA_PATH = $previousBuildMetadataPath }
     Pop-Location
@@ -169,9 +196,10 @@ Write-Host "Backend sidecar generated for Tauri: $sidecarTarget" -ForegroundColo
 
 # 3. Build the selected Tauri NSIS installer; never report standalone bootstrap as desktop release.
 Write-Host "[3/3] Compiling Tauri 1.x desktop shell and backend sidecar..."
+$env:CARGO_TARGET_DIR = $cargoTargetRoot
 Push-Location (Join-Path $repoRoot "src-tauri")
 try {
-    $tauriTargetRoot = if ($env:CARGO_TARGET_DIR) { [System.IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) } else { Join-Path $repoRoot "src-tauri/target" }
+    $tauriTargetRoot = $cargoTargetRoot
     $bundleDir = Join-Path $tauriTargetRoot "release/bundle/nsis"
     $installerSnapshot = Get-InstallerArtifactSnapshot -BundleDir $bundleDir
     $buildStartedUtc = [DateTime]::UtcNow
@@ -210,5 +238,7 @@ try {
     Write-Host "Verified installer artifact: $($installer.Name), SHA-256 $installerHash" -ForegroundColor Green
 } finally {
     Pop-Location
+    if ($null -eq $previousCargoTargetDir) { Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue }
+    else { $env:CARGO_TARGET_DIR = $previousCargoTargetDir }
 }
 Write-Host "Build Complete! Installer generated in $bundleDir" -ForegroundColor Green

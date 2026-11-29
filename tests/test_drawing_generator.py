@@ -71,7 +71,7 @@ def test_drawing_generator_from_cad_ir(tmp_path: Path):
     assert dwg["dimensions_summary"]["length_mm"] == 100.0
     assert dwg["dimensions_summary"]["width_mm"] == 60.0
     assert dwg["dimensions_summary"]["height_mm"] == 25.0
-    assert dwg["dimensions_summary"]["holes_count"] == 1
+    assert dwg["dimensions_summary"]["holes_count"] == 4
 
     svg_content = gen.render_svg()
     assert "Block With Hole" in svg_content
@@ -96,6 +96,39 @@ def test_sleeve_top_view_has_concentric_circular_outlines():
 def test_drawing_rejects_missing_family_and_unsupported_geometry():
     with pytest.raises(ValueError, match="DRAWING_FAMILY_UNSUPPORTED"):
         TechnicalDrawingGenerator({"length": 100.0, "width": 50.0, "thickness": 10.0})
+
+
+@pytest.mark.parametrize("thickness", [0.2, 0.5, 0.99, 1.0, 1.01])
+def test_thin_plate_drawings_preserve_physical_thickness(tmp_path: Path, thickness: float):
+    generator = TechnicalDrawingGenerator(
+        {
+            "length": 80.0,
+            "width": 40.0,
+            "thickness": thickness,
+            "pitch_x": 60.0,
+            "pitch_y": 20.0,
+            "hole_diameter": 5.0,
+        },
+        family="PLATE_FOUR_HOLES",
+    )
+
+    drawing = generator.generate_json_drawing()
+    assert drawing["dimensions_summary"]["height_mm"] == thickness
+
+    svg_path = tmp_path / f"plate-{thickness}.svg"
+    svg = generator.render_svg(svg_path)
+    assert svg_path.is_file()
+    assert f"80.000 × 40.000 × {thickness:.3f} mm" in svg
+
+    pdf_path = tmp_path / f"plate-{thickness}.pdf"
+    pdf = generator.render_pdf(pdf_path)
+    assert pdf_path.is_file()
+    assert f"{thickness:.2f} mm".encode("ascii") in pdf
+
+    dxf_path = tmp_path / f"plate-{thickness}.dxf"
+    dxf = generator.render_dxf(dxf_path)
+    assert dxf_path.is_file()
+    assert f"{thickness:.4f}" in dxf
 
 
 def test_vector_pdf_contains_iso_dimensions_section_and_title_block(tmp_path: Path):

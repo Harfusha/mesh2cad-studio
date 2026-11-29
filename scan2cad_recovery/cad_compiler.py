@@ -71,6 +71,14 @@ class CadCompiler:
             raise CompilerError("INVALID_PARAMETERS_CONTAINER")
 
         for k, v in raw_params.items():
+            if self.cad_ir.get("family") == "STEPPED_ROTARY_SHAFT" and k == "steps":
+                from .contracts import family_parameters_match
+
+                if not family_parameters_match(
+                    "STEPPED_ROTARY_SHAFT", {k: v}, cad_ir=True
+                ):
+                    raise CompilerError("INVALID_SHAFT_STEPS_PARAMETER")
+                continue
             if k in self.resolved_params:
                 continue
             val = v.get("value") if isinstance(v, dict) else v
@@ -731,6 +739,45 @@ class CadCompiler:
                     f"solids[{fid!r}] = cq.Workplane('XZ').polyline({prof!r}).close().revolve({angle}, (0, 0, 0), (0, 1, 0))"
                 )
 
+            elif op == "TORUS_SEGMENT":
+                bend_radius = float(
+                    self._resolve_val(f.get("bend_radius", p.get("bend_radius", 50.0)))
+                )
+                outer_radius = float(
+                    self._resolve_val(f.get("outer_radius", p.get("outer_radius", 15.0)))
+                )
+                inner_radius = float(
+                    self._resolve_val(f.get("inner_radius", p.get("inner_radius", 0.0)))
+                )
+                angle = float(
+                    self._resolve_val(f.get("angle_deg", p.get("angle_deg", 90.0)))
+                )
+                position = f.get("position") or p.get("position")
+                if position:
+                    position = self._resolve_val(position)
+                lines.extend(
+                    [
+                        f"_torus_section = cq.Workplane('XZ').moveTo({bend_radius}, 0.0).circle({outer_radius}).val()",
+                        "_torus_face = cq.Face.makeFromWires(_torus_section)",
+                        f"_torus_outer = cq.Workplane(cq.Solid.revolve(_torus_face, {angle}, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1)))",
+                    ]
+                )
+                if 0.0 < inner_radius < outer_radius:
+                    lines.extend(
+                        [
+                            f"_torus_section = cq.Workplane('XZ').moveTo({bend_radius}, 0.0).circle({inner_radius}).val()",
+                            "_torus_face = cq.Face.makeFromWires(_torus_section)",
+                            f"_torus_inner = cq.Workplane(cq.Solid.revolve(_torus_face, {angle}, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1)))",
+                            f"solids[{fid!r}] = _torus_outer.cut(_torus_inner)",
+                        ]
+                    )
+                else:
+                    lines.append(f"solids[{fid!r}] = _torus_outer")
+                if position:
+                    lines.append(
+                        f"solids[{fid!r}] = solids[{fid!r}].translate(({float(position[0])}, {float(position[1])}, {float(position[2])}))"
+                    )
+
             elif op == "HOLE_PATTERN":
                 target = f.get("target") or (f.get("depends_on", [None])[0])
                 diam = self._resolve_val(f.get("diameter", p.get("diameter", 4.0)))
@@ -882,8 +929,8 @@ class CadCompiler:
             "status": "INSUFFICIENT_DATA",
             "reason": "OBSERVABILITY_MASK_NOT_AVAILABLE",
             "brep_valid": True,
-            "solids": 1,
-            "step_roundtrip": True,
+            "solid_count": 1,
+            "step_roundtrip_valid": True,
             "volume_mm3": vol,
             "reimported_volume_mm3": reimport_vol,
             "features_compiled_count": len(self.features),

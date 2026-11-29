@@ -1,0 +1,81 @@
+{
+  "benchmark": "connected face components; SciPy COO/CSR reference vs production Rust dispatch",
+  "python": "3.11.9",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "native_library_available": true,
+  "runs": 7,
+  "face_component_threshold": 128,
+  "results": [
+    {
+      "face_count": 64,
+      "edge_count": 95,
+      "python_scipy_median_seconds": 0.0002091999922413379,
+      "python_scipy_p95_seconds": 0.0003153900121105834,
+      "production_median_seconds": 0.0002099999983329326,
+      "production_p95_seconds": 0.0005255199939711019,
+      "speedup": 0.9961904471526406,
+      "exact_label_parity": true
+    },
+    {
+      "face_count": 128,
+      "edge_count": 191,
+      "python_scipy_median_seconds": 0.00025370001094415784,
+      "python_scipy_p95_seconds": 0.0005681799812009556,
+      "production_median_seconds": 6.19000056758523e-05,
+      "production_p95_seconds": 0.00014309998950920991,
+      "speedup": 4.098545842995428,
+      "exact_label_parity": true
+    },
+    {
+      "face_count": 256,
+      "edge_count": 383,
+      "python_scipy_median_seconds": 0.00027859999681822956,
+      "python_scipy_p95_seconds": 0.0003791000053752213,
+      "production_median_seconds": 3.44999716617167e-05,
+      "production_p95_seconds": 6.404999003279954e-05,
+      "speedup": 8.075368859719422,
+      "exact_label_parity": true
+    },
+    {
+      "face_count": 1000,
+      "edge_count": 1499,
+      "python_scipy_median_seconds": 0.00035050002043135464,
+      "python_scipy_p95_seconds": 0.00042893000645563003,
+      "production_median_seconds": 4.099999205209315e-05,
+      "production_p95_seconds": 4.86599892610684e-05,
+      "speedup": 8.548782643323971,
+      "exact_label_parity": true
+    },
+    {
+      "face_count": 10000,
+      "edge_count": 14999,
+      "python_scipy_median_seconds": 0.0018496999982744455,
+      "python_scipy_p95_seconds": 0.0024945200071670114,
+      "production_median_seconds": 0.0002810999867506325,
+      "production_p95_seconds": 0.00034309000184293834,
+      "speedup": 6.580220866091106,
+      "exact_label_parity": true
+    },
+    {
+      "face_count": 100000,
+      "edge_count": 149999,
+      "python_scipy_median_seconds": 0.01715530001092702,
+      "python_scipy_p95_seconds": 0.022605769993970168,
+      "production_median_seconds": 0.002035399986198172,
+      "production_p95_seconds": 0.0024328599916771053,
+      "speedup": 8.42846621168088,
+      "exact_label_parity": true
+    },
+    {
+      "face_count": 500000,
+      "edge_count": 749999,
+      "python_scipy_median_seconds": 0.12363039999036118,
+      "python_scipy_p95_seconds": 0.13661537999869325,
+      "production_median_seconds": 0.012625700008356944,
+      "production_p95_seconds": 0.01734802998835221,
+      "speedup": 9.791964002671557,
+      "exact_label_parity": true
+    }
+  ]
+}

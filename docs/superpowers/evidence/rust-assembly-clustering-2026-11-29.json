@@ -1,0 +1,141 @@
+{
+  "hardware": {
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "python": "3.11.9",
+    "rust_version": "Scan2CAD Native Geometry Core (Rust 1.99.1)"
+  },
+  "workload": {
+    "kind": "deterministic jittered 3D unit lattice",
+    "cluster_radius": 1.15,
+    "minimum_body_points": 30,
+    "runs_after_warmup": 5
+  },
+  "clustering": [
+    {
+      "point_count": 1000,
+      "component_count": 2,
+      "parity_verified": true,
+      "python_ckdtree_bfs": {
+        "runs": 5,
+        "median_seconds": 0.007333299989113584,
+        "p95_seconds": 0.009134919993812218
+      },
+      "rust_spatial_hash": {
+        "runs": 5,
+        "median_seconds": 0.0010253999789711088,
+        "p95_seconds": 0.0011330599896609782
+      },
+      "speedup": 7.151648273361437
+    },
+    {
+      "point_count": 10000,
+      "component_count": 2,
+      "parity_verified": true,
+      "python_ckdtree_bfs": {
+        "runs": 5,
+        "median_seconds": 0.09827170000062324,
+        "p95_seconds": 0.10784306001150981
+      },
+      "rust_spatial_hash": {
+        "runs": 5,
+        "median_seconds": 0.013274899974931031,
+        "p95_seconds": 0.015366540005197748
+      },
+      "speedup": 7.402820374255498
+    },
+    {
+      "point_count": 40000,
+      "component_count": 2,
+      "parity_verified": true,
+      "python_ckdtree_bfs": {
+        "runs": 5,
+        "median_seconds": 0.4335362999991048,
+        "p95_seconds": 0.5010784999991301
+      },
+      "rust_spatial_hash": {
+        "runs": 5,
+        "median_seconds": 0.051323299994692206,
+        "p95_seconds": 0.05733473998843692
+      },
+      "speedup": 8.447163374996164
+    },
+    {
+      "point_count": 100000,
+      "component_count": 2,
+      "parity_verified": true,
+      "python_ckdtree_bfs": {
+        "runs": 5,
+        "median_seconds": 1.0034026999783237,
+        "p95_seconds": 1.0692227599967736
+      },
+      "rust_spatial_hash": {
+        "runs": 5,
+        "median_seconds": 0.12371970000094734,
+        "p95_seconds": 0.128209439991042
+      },
+      "speedup": 8.110290438552958
+    }
+  ],
+  "python_reference_profile": {
+    "point_count": 100000,
+    "top_cumulative_functions": [
+      {
+        "function": "benchmark_assembly_clustering.py:25(python_component_labels)",
+        "calls": 1,
+        "cumulative_seconds": 1.1603279
+      },
+      {
+        "function": "_methods.py:64(_all)",
+        "calls": 100001,
+        "cumulative_seconds": 0.16401490000000002
+      },
+      {
+        "function": "~:0(<method 'reduce' of 'numpy.ufunc' objects>)",
+        "calls": 100003,
+        "cumulative_seconds": 0.1366012
+      },
+      {
+        "function": "fromnumeric.py:2084(shape)",
+        "calls": 100000,
+        "cumulative_seconds": 0.015333200000000002
+      },
+      {
+        "function": "fromnumeric.py:2080(_shape_dispatcher)",
+        "calls": 100000,
+        "cumulative_seconds": 0.0102098
+      },
+      {
+        "function": "~:0(<method 'append' of 'collections.deque' objects>)",
+        "calls": 99998,
+        "cumulative_seconds": 0.0093664
+      },
+      {
+        "function": "~:0(<method 'append' of 'list' objects>)",
+        "calls": 100002,
+        "cumulative_seconds": 0.007394800000000001
+      },
+      {
+        "function": "~:0(<method 'popleft' of 'collections.deque' objects>)",
+        "calls": 100000,
+        "cumulative_seconds": 0.0071983
+      }
+    ]
+  },
+  "full_assembly_segmentation": {
+    "point_count": 100000,
+    "body_count": 2,
+    "parity_verified": true,
+    "python_fallback": {
+      "runs": 5,
+      "median_seconds": 1.0128506000037305,
+      "p95_seconds": 1.095784180011833
+    },
+    "rust": {
+      "runs": 5,
+      "median_seconds": 0.16936189998523332,
+      "p95_seconds": 0.17279241999494843
+    },
+    "speedup": 5.980392284758502
+  }
+}

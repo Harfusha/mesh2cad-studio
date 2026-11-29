@@ -4,7 +4,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from scan2cad_recovery.autotune import autotune_parameters
 from scan2cad_recovery.gdt_engine import (
     evaluate_cylindricity,
     evaluate_flatness,
@@ -123,32 +122,14 @@ def test_evaluate_full_gdt_and_html_generation() -> None:
     assert "proj-123" in html_report
 
 
-def test_autotune_parameters_plate() -> None:
-    # Synthetic plate points with slight dimensional offsets
-    rng = np.random.default_rng(42)
-    w_true, h_true, t_true = 100.0, 80.0, 15.0
-    x = rng.uniform(-w_true / 2.0, w_true / 2.0, 300)
-    y = rng.uniform(-h_true / 2.0, h_true / 2.0, 300)
-    z = rng.uniform(0.0, t_true, 300)
-    pts = np.column_stack([x, y, z])
+def test_autotune_rejects_unsupported_family() -> None:
+    from scan2cad_recovery.autotune import autotune_candidate
 
-    # Un-tuned noisy parameters
-    initial = {
-        "width": 103.87,
-        "height": 77.21,
-        "thickness": 17.63,
-    }
-
-    res = autotune_parameters(pts, initial, family="PLATE_FOUR_HOLES", grid_step_mm=0.5)
-    assert res["status"] == "OPTIMIZATION_CONVERGED"
-    assert res["optimized_rms_deviation_mm"] < res["initial_rms_deviation_mm"]
-    assert res["deviation_improvement_percent"] > 0
-    # Dimensions should snap close to 100.0, 80.0, 15.0 on a 0.5 grid
-    params = res["parameters"]
-    assert abs(params["width"] - 100.0) <= 2.0
-    assert abs(params["height"] - 80.0) <= 2.0
-    assert abs(params["thickness"] - 15.0) <= 2.0
-    assert "cadquery as cq" in res["cadquery_script"]
+    with pytest.raises(ValueError, match="AUTOTUNE_FAMILY_UNSUPPORTED"):
+        autotune_candidate(
+            {"family": "GENERAL_ARBITRARY", "features": [], "parameters": {}},
+            np.zeros((10, 3)),
+        )
 
 
 def test_api_gdt_report_and_autotune_endpoints(tmp_path: pytest.TempPathFactory) -> None:
@@ -212,13 +193,10 @@ def test_api_gdt_report_and_autotune_endpoints(tmp_path: pytest.TempPathFactory)
     assert "GD&T PROTOKOL PŘESNOSTI" in gdt_res.text
     assert "ISO 1101" in gdt_res.text
 
-    # 5. Call Autotune
+    # 5. Auto-Tune requires an explicit candidate-bound request.
     tune_res = client.post(
         f"/api/v1/projects/{pid}/cad/autotune",
         json={"expected_revision": 0, "grid_step_mm": 0.5},
     )
-    assert tune_res.status_code == 200
-    tune_data = tune_res.json()
-    assert tune_data["status"] == "OPTIMIZATION_CONVERGED"
-    assert "cadquery_script" in tune_data
-    assert "deviation_improvement_percent" in tune_data
+    assert tune_res.status_code == 422
+    assert tune_res.json()["detail"]["code"] == "AUTOTUNE_REQUEST_INVALID"

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Literal
 
@@ -25,6 +26,19 @@ ReleaseChannel = Literal["alpha", "beta", "stable"]
 ProductStatus = Literal[
     "SOURCE_PREVIEW_NOT_RELEASED", "BETA_NON_CERTIFIED", "METROLOGY_CERTIFIED"
 ]
+
+
+def get_cargo_target_dir(repo_root: Path | None = None) -> Path:
+    repo_root = (repo_root or Path(__file__).resolve().parents[1]).resolve()
+    target_dir = None if getattr(sys, "frozen", False) else os.environ.get("CARGO_TARGET_DIR")
+    target = Path(target_dir) if target_dir else repo_root / "src-tauri" / "target"
+    if not target.is_absolute():
+        target = repo_root / target
+    return target.resolve()
+
+
+def get_installer_bundle_dir(repo_root: Path | None = None) -> Path:
+    return get_cargo_target_dir(repo_root) / "release" / "bundle" / "nsis"
 MetrologyStatus = Literal[
     "UNVERIFIED",
     "HASH_LINKED",
@@ -90,7 +104,7 @@ def get_installer_sha256(repo_root: Path | None = None) -> str | None:
     """Return the digest of the manifest-bound NSIS installer, if present."""
     if repo_root is None:
         repo_root = Path(__file__).resolve().parents[1]
-    bundle = repo_root / "src-tauri" / "target" / "release" / "bundle" / "nsis"
+    bundle = get_installer_bundle_dir(repo_root)
     try:
         manifest = json.loads(
             (bundle / "installer-release-manifest.json").read_text(encoding="utf-8")
@@ -211,7 +225,26 @@ def get_release_manifest(
     if channel_str in ("alpha", "beta", "stable"):
         channel = channel_str  # type: ignore
 
-    tree_identity = get_working_tree_identity(repo_root)
+    from .runtime_identity import _build_metadata
+
+    build_metadata = _build_metadata()
+    if build_metadata:
+        source_dirty = build_metadata.get("source_dirty")
+        tree_identity = {
+            "clean": source_dirty is False,
+            "status": (
+                "VERIFIED_CLEAN_COMMIT"
+                if source_dirty is False
+                else "SOURCE_REF_UNATTESTED"
+                if source_dirty is True
+                else "UNVERIFIED"
+            ),
+            "working_tree_manifest_sha256": build_metadata.get(
+                "working_tree_manifest_sha256"
+            ),
+        }
+    else:
+        tree_identity = get_working_tree_identity(repo_root)
     build_sha = get_build_sha(repo_root)
     build_identity = build_sha
     if (
@@ -235,6 +268,8 @@ def get_release_manifest(
         "build_identity": build_identity,
         "build_identity_status": tree_identity["status"] if build_sha else "UNVERIFIED",
         "working_tree_manifest_sha256": tree_identity["working_tree_manifest_sha256"],
+        "geometry_core_sha256": build_metadata.get("geometry_core_sha256"),
+        "adaptive_pipeline_sha256": build_metadata.get("adaptive_pipeline_sha256"),
         "channel": channel,
         "product_status": product_status,
         "metrology_status": metrology_status,

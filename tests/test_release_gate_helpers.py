@@ -3,10 +3,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import importlib
 
 import pytest
 
 from scan2cad_recovery import release_gate
+from scan2cad_recovery import release_manifest
 
 pytestmark = pytest.mark.unit
 
@@ -36,6 +38,38 @@ def test_matches_sha256_handles_missing_files_bad_inputs_and_case(tmp_path) -> N
     assert not release_gate._matches_sha256(evidence, None)
     assert not release_gate._matches_sha256(evidence, "0" * 63)
     assert not release_gate._matches_sha256(evidence, "0" * 64)
+
+
+def test_installer_lookups_follow_the_selected_cargo_target_without_cross_mix(
+    tmp_path, monkeypatch
+) -> None:
+    targets = (tmp_path / "target-a", tmp_path / "target-b")
+    digests = []
+    for index, target in enumerate(targets):
+        bundle = target / "release" / "bundle" / "nsis"
+        bundle.mkdir(parents=True)
+        installer = bundle / f"installer-{index}.exe"
+        installer.write_bytes(f"installer-{index}".encode())
+        digest = hashlib.sha256(installer.read_bytes()).hexdigest()
+        (bundle / "installer-release-manifest.json").write_text(
+            json.dumps({"schema_version": 1, "installer": {
+                "file": installer.name, "size_bytes": installer.stat().st_size,
+                "sha256": digest,
+            }}), encoding="utf-8"
+        )
+        digests.append(digest)
+
+    from scripts import verify_windows_release_receipts
+
+    for target, expected_digest in zip(targets, digests, strict=True):
+        monkeypatch.setenv("CARGO_TARGET_DIR", str(target))
+        bundle = release_manifest.get_installer_bundle_dir(tmp_path)
+        assert release_manifest.get_installer_sha256(tmp_path) == expected_digest
+        assert release_gate._installer_from_manifest(tmp_path) == (
+            bundle / f"installer-{targets.index(target)}.exe"
+        )
+        importlib.reload(verify_windows_release_receipts)
+        assert verify_windows_release_receipts.BUNDLE_DIR == bundle
 
 
 def test_clean_install_receipt_requires_every_lifecycle_signal() -> None:

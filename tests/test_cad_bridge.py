@@ -69,3 +69,47 @@ def test_freecad_script_from_cad_ir():
     # Verify python syntax compiles cleanly
     compiled = compile(script, "<string>", "exec")
     assert compiled is not None
+
+
+def test_freecad_bridge_resolves_parameter_links_and_rejects_unknown_geometry():
+    cad_ir = {
+        "family": "PLATE_FOUR_HOLES",
+        "parameters": {"length": {"value": 60.0}},
+        "features": [{
+            "id": "plate", "operation": "BOX",
+            "parameters": {"length": "length", "width": 40, "height": 5},
+        }],
+    }
+    script = FreeCadScriptBridge(cad_ir, family="PLATE_FOUR_HOLES").generate_freecad_script()
+    assert "Part.makeBox(60.0000, 40.0000, 5.0000" in script
+
+    unsupported = FreeCadScriptBridge(
+        {"features": [{"operation": "TORUS_SEGMENT", "parameters": {}}]},
+        family="SWEPT_PIPE_ELBOW",
+    )
+    with pytest.raises(ValueError, match="OPERATION_UNSUPPORTED"):
+        unsupported.generate_freecad_script()
+
+
+def test_freecad_bridge_compiles_plate_hole_pattern_links():
+    cad_ir = {
+        "family": "PLATE_FOUR_HOLES",
+        "parameters": {"length": {"value": 60.0}},
+        "features": [
+            {"id": "base", "operation": "EXTRUDED_RECTANGLE", "parameters": {
+                "length": 60, "width": 40, "height": 5,
+            }},
+            {"id": "holes", "operation": "HOLE_PATTERN", "target": "base",
+             "parameters": {"diameter": 5, "pitch_x": 40, "pitch_y": 20},
+             "depth_mode": "THROUGH"},
+        ],
+    }
+    script = FreeCadScriptBridge(cad_ir, family="PLATE_FOUR_HOLES").generate_freecad_script()
+    assert "for hx, hy in ((-20.0, -10.0), (-20.0, 10.0), (20.0, -10.0), (20.0, 10.0))" in script
+    assert "solids[0] = solids[0].cut" in script
+    assert compile(script, "<string>", "exec")
+
+
+def test_freecad_bridge_never_invents_missing_plate_dimensions():
+    with pytest.raises(ValueError, match="PARAMETERS_UNAVAILABLE"):
+        FreeCadScriptBridge({}, family="GENERAL_ARBITRARY").generate_freecad_script()

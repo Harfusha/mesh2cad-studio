@@ -1,0 +1,21 @@
+{
+  "resolution": 32,
+  "sign_changing_edges": 15720,
+  "cell_groups": 25751,
+  "cell_assignments": 59070,
+  "correctness_parity": true,
+  "median_ms": {
+    "python_reference": 54.1836,
+    "numpy_grouping": 49.1837,
+    "rust_ffi": 23.2923
+  },
+  "p95_ms": {
+    "python_reference": 62.2707,
+    "numpy_grouping": 59.7409,
+    "rust_ffi": 31.7204
+  },
+  "speedup_vs_python": {
+    "numpy_grouping": 1.102,
+    "rust_ffi": 2.326
+  }
+}

@@ -164,6 +164,40 @@ namespace Scan2CAD.PCVR
         public int PendingQuestions => catalog?.pending_questions ?? 0;
         public int AnalysisProposalCount => catalog?.proposals?.Length ?? 0;
         public bool IsBusy => busy;
+        public QuestVrModelViewport Viewport => viewport;
+        public bool SelectedSourceIsCalibrated =>
+            catalog?.assets != null && selectedModelIndex >= 0 &&
+            selectedModelIndex < catalog.assets.Length &&
+            catalog.assets[selectedModelIndex].calibrated;
+
+        public bool TryPickSelectedScanPoint(Ray ray, out string assetId,
+            out int revision, out bool calibrated, out Vector3 scanPoint, out Vector3 worldPoint)
+        {
+            assetId = null;
+            revision = -1;
+            calibrated = false;
+            scanPoint = Vector3.zero;
+            worldPoint = Vector3.zero;
+            int sourceCount = catalog?.assets?.Length ?? 0;
+            if (!IsInspectionMode || busy || bridge == null || catalog == null ||
+                catalog.project_id != bridge.ProjectId || catalog.revision != bridge.CurrentRevision ||
+                selectedModelIndex < 0 || selectedModelIndex >= sourceCount ||
+                (realtime != null && realtime.IsSessionActive) || bridge.IsOfflineUploading ||
+                bridge.FrameCount != 0 || bridge.HasPendingReview) return false;
+
+            SourceItem selected = catalog.assets[selectedModelIndex];
+            string kind = (selected.kind ?? "").ToLowerInvariant();
+            string expectedUnits = selected.calibrated ? "mm" : "source_units";
+            if ((kind != "ply" && kind != "obj" && kind != "stl") ||
+                currentPreviewId != selected.asset_id || viewport == null ||
+                viewport.Units != expectedUnits ||
+                !viewport.TryRaycastScanPoint(ray, out scanPoint, out worldPoint)) return false;
+
+            assetId = selected.asset_id;
+            revision = catalog.revision;
+            calibrated = selected.calibrated;
+            return true;
+        }
 
         private IEnumerator Start()
         {
@@ -734,7 +768,8 @@ namespace Scan2CAD.PCVR
             }
             try
             {
-                bridge.SelectCaptureSource(source.asset_id, catalog.revision);
+                if (bridge.ScanAssetId != source.asset_id)
+                    bridge.SelectCaptureSource(source.asset_id, catalog.revision);
                 bridge.TriggerAnalysisAndReconstruct(family);
                 status = "Analysis started; candidate will require review.";
             }

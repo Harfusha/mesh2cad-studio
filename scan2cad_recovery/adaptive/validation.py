@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import tempfile
 import uuid
@@ -20,6 +21,23 @@ from .contracts import (
     compute_geometry_hash,
 )
 from .evidence_map import EvidenceMap, VoxelState
+
+_SOURCE_TESSELLATION_TOLERANCE_MM = 0.05
+
+
+def _snapshot_json_default(value: Any) -> Any:
+    if isinstance(value, np.ndarray):
+        if value.dtype.kind in "buif":
+            array = np.ascontiguousarray(value)
+            return {
+                "__numpy_array_sha256__": hashlib.sha256(array.view(np.uint8)).hexdigest(),
+                "dtype": value.dtype.str,
+                "shape": list(value.shape),
+            }
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    return str(value)
 
 
 def _sample_candidate_surface(
@@ -43,7 +61,7 @@ def _sample_candidate_surface(
             f_arr = np.asarray(tris_raw, dtype=np.int64)
             tmesh = trimesh.Trimesh(vertices=v_arr, faces=f_arr, process=True)
             surf_pts, _ = trimesh.sample.sample_surface(
-                tmesh, min(n_samples, max(200, len(f_arr) * 4))
+                tmesh, min(n_samples, max(200, len(f_arr) * 4)), seed=0
             )
             surf_arr = np.asarray(surf_pts, dtype=np.float64)
             closed = bool(tmesh.is_watertight) or (
@@ -80,7 +98,7 @@ def _sample_candidate_surface(
     ):
         mesh = g
         surf_pts, _ = trimesh.sample.sample_surface(
-            mesh, min(n_samples, max(200, len(mesh.faces) * 4))
+            mesh, min(n_samples, max(200, len(mesh.faces) * 4)), seed=0
         )
         surf_arr = np.asarray(surf_pts, dtype=np.float64)
         closed = bool(getattr(mesh, "is_watertight", False))
@@ -124,11 +142,18 @@ def _source_surface_distances(
     candidate: Candidate, measured_points: np.ndarray, sampled_surface: np.ndarray
 ) -> np.ndarray:
     geometry = candidate.geometry_ref
+    if hasattr(geometry, "tessellate"):
+        verts, faces = geometry.tessellate(_SOURCE_TESSELLATION_TOLERANCE_MM)
+        if not verts or not faces:
+            raise ValueError("B-rep tessellation produced no surface triangles")
+        mesh = trimesh.Trimesh(
+            vertices=np.asarray([(v.x, v.y, v.z) for v in verts], dtype=np.float64),
+            faces=np.asarray(faces, dtype=np.int64),
+            process=False,
+        )
+        return trimesh.proximity.closest_point(mesh, measured_points)[1]
     if isinstance(geometry, trimesh.Trimesh):
-        try:
-            return trimesh.proximity.closest_point(geometry, measured_points)[1]
-        except Exception:
-            pass
+        return trimesh.proximity.closest_point(geometry, measured_points)[1]
     return scipy.spatial.KDTree(sampled_surface).query(measured_points)[0]
 
 
@@ -144,8 +169,69 @@ def validate_candidate(
     """Validate geometry contract, measured surface fidelity, free-space conflicts, and topology (F-003..005)."""
     reasons: list[str] = []
     obs_pts = evidence_map.get_surface_cloud()
+    snapshot = {
+        "voxel_size_mm": evidence_map.voxel_size_mm,
+        "dimension_constraints": sorted(
+            (dict(item) for item in (dimension_constraints or [])),
+            key=lambda item: json.dumps(
+                item, sort_keys=True, separators=(",", ":"), default=_snapshot_json_default
+            ),
+        ),
+        "observations": [
+            {
+                "id": obs.id,
+                "asset_hash": obs.asset_hash,
+                "source_kind": obs.source_kind,
+                "sensor_calibration_id": obs.sensor_calibration_id,
+                "frame_id": obs.frame_id,
+                "transform_revision": obs.transform_revision,
+                "samples_sha256": hashlib.sha256(
+                    np.ascontiguousarray(obs.samples).tobytes()
+                ).hexdigest(),
+                "normals_sha256": hashlib.sha256(
+                    np.ascontiguousarray(obs.normals).tobytes()
+                ).hexdigest()
+                if obs.normals is not None
+                else None,
+                "colors_sha256": hashlib.sha256(
+                    np.ascontiguousarray(obs.colors).tobytes()
+                ).hexdigest()
+                if obs.colors is not None
+                else None,
+                "covariance_sha256": hashlib.sha256(
+                    np.ascontiguousarray(obs.covariance).tobytes()
+                ).hexdigest()
+                if obs.covariance is not None
+                else None,
+                "masks": obs.masks,
+                "pose_uncertainty": obs.pose_uncertainty,
+                "evidence_kind": str(obs.evidence_kind),
+                "correlation_group": obs.correlation_group,
+                "producer_version": obs.producer_version,
+                "config_hash": obs.config_hash,
+                "metadata": obs.metadata,
+            }
+            for obs in sorted(evidence_map.observations.values(), key=lambda item: item.id)
+        ],
+        "regions": [
+            {
+                "id": region.id,
+                "bounds": region.bounds,
+                "observability": region.observability,
+                "criticality": region.criticality,
+                "flags": sorted(region.flags),
+                "evidence_ids": sorted(region.evidence_ids),
+            }
+            for region in sorted(evidence_map.regions.values(), key=lambda item: item.id)
+        ],
+    }
     snap_hash = hashlib.sha256(
-        str(sorted(evidence_map.observations.keys())).encode("ascii")
+        json.dumps(
+            snapshot,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=_snapshot_json_default,
+        ).encode("utf-8")
     ).hexdigest()
 
     if not candidate.artifact_hash:
@@ -190,7 +276,16 @@ def validate_candidate(
                 actual_mm = math.nan
                 expected_mm = math.nan
                 target = str(constraint.get("target", "unknown"))
-            if not math.isfinite(actual_mm) or abs(actual_mm - expected_mm) > max(0.1, expected_mm * 0.01):
+            tolerance = max(0.1, abs(expected_mm) * 0.01)
+            operator = constraint.get("operator", "==")
+            satisfied = {
+                "==": abs(actual_mm - expected_mm) <= tolerance,
+                "<=": actual_mm <= expected_mm + tolerance,
+                ">=": actual_mm >= expected_mm - tolerance,
+                "<": actual_mm < expected_mm,
+                ">": actual_mm > expected_mm,
+            }.get(operator, False)
+            if not math.isfinite(actual_mm) or not math.isfinite(expected_mm) or not satisfied:
                 reasons.append(
                     f"USER_HARD_CONSTRAINT:{target}:{actual_mm:.3f}mm!={expected_mm:.3f}mm"
                 )
@@ -421,6 +516,12 @@ def validate_candidate(
         reasons=reasons or ["OK"],
         details={
             "result_quality": dict(rq),
+            "source_distance_method": (
+                f"B_REP_TESSELLATION_{_SOURCE_TESSELLATION_TOLERANCE_MM:g}MM"
+                if hasattr(candidate.geometry_ref, "tessellate")
+                else "TRIANGLE_SURFACE" if isinstance(candidate.geometry_ref, trimesh.Trimesh)
+                else "POINT_CLOUD_NEAREST_NEIGHBOR"
+            ),
             "measured_surface_points": int(len(obs_pts)),
             "candidate_sample_points": int(len(cand_pts)),
             "sensor_calibration_ids": candidate.sensor_calibration_ids,

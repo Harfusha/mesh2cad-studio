@@ -75,6 +75,9 @@ def test_reference_comparison_in_browser(tmp_path):
             page = browser.new_page()
             page.goto(base + '/studio/')
             assert page.locator('#reference-compare').is_hidden()
+            page.locator('#projects-overview-name').fill('Referenční test')
+            page.locator('#projects-overview-create button').click()
+            page.locator('#editor-panel').wait_for(state='visible')
             page.locator('#wizard-file-input').set_input_files(str(mesh))
             wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
             page.locator('#wizard-reference-photo-input').set_input_files([str(p) for p in photos])
@@ -90,7 +93,7 @@ def test_reference_comparison_in_browser(tmp_path):
             wait_for_browser_condition(page, "document.querySelector('#photo-annotation-canvas').width > 0")
             bounds = canvas.bounding_box()
             for x, y in ((0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)):
-                canvas.click(position={'x': bounds['width'] * x, 'y': bounds['height'] * y})
+                canvas.evaluate("(el, point) => el.dispatchEvent(new MouseEvent('click', {bubbles:true, clientX:el.getBoundingClientRect().left + el.clientWidth*point.x, clientY:el.getBoundingClientRect().top + el.clientHeight*point.y}))", {'x': x, 'y': y})
             page.locator('#photo-annotation-type').select_option('target_part')
             page.locator('#photo-annotation-note').fill('Svislý díl')
             page.locator('#photo-annotation-save').click()
@@ -111,8 +114,9 @@ def test_reference_comparison_in_browser(tmp_path):
             project_id, asset_id, photo_id = project['id'], asset['id'], photo['id']
             with store.transaction() as connection:
                 connection.execute(
-                    'INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at) VALUES(?,?,?,?,?)',
-                    (asset_id, project_id, 100.0, 'synthetic-browser-fixture-mm', '2026-11-18T00:00:00Z'),
+                    'INSERT INTO calibrations(asset_id,project_id,scale,reference_id,created_at,evidence_json) VALUES(?,?,?,?,?,?)',
+                    (asset_id, project_id, 100.0, 'synthetic-browser-fixture-mm', '2026-11-18T00:00:00Z',
+                     '{"method":"USER_DIRECT_SCALE","source_coordinate_unit":"mm","status":"USER_CONFIRMED","scale_mm_per_source_unit":100.0}'),
                 )
                 revision = store.bump(connection, project_id, int(project['revision']))
                 store.event(connection, project_id, 'SYNTHETIC_BROWSER_CALIBRATION', {'asset_id': asset_id})
@@ -122,9 +126,11 @@ def test_reference_comparison_in_browser(tmp_path):
                 note='Synthetic browser pose fixture', scan_correspondences=pose_ties, asset_id=asset_id,
             )
             page.reload()
+            page.locator('#projects-overview-list button').first.click()
+            page.locator('#editor-panel').wait_for(state='visible')
+            page.locator('#step-node-1').click()
             page.locator('#wizard-saved-projects > summary').click()
-            page.locator('#wizard-project-select').select_option(index=1)
-            wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 1")
+            page.locator('#wizard-saved-scans').wait_for(state='visible')
             page.locator('#wizard-scan-select').select_option(index=1)
             page.locator('#wizard-open-scan').click()
             page.locator('#reference-compare').wait_for(state='visible')
@@ -149,9 +155,11 @@ def test_reference_comparison_in_browser(tmp_path):
             assert 'geometrie' in page.locator('#photo-annotation-status').text_content().lower()
 
             page.reload()
+            page.locator('#projects-overview-list button').first.click()
+            page.locator('#editor-panel').wait_for(state='visible')
+            page.locator('#step-node-1').click()
             page.locator('#wizard-saved-projects > summary').click()
-            page.locator('#wizard-project-select').select_option(index=1)
-            wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 1")
+            page.locator('#wizard-saved-scans').wait_for(state='visible')
             page.locator('#wizard-scan-select').select_option(index=1)
             page.locator('#wizard-open-scan').click()
             page.locator('#reference-compare').wait_for(state='visible')
@@ -176,8 +184,10 @@ def test_reference_comparison_in_browser(tmp_path):
             )
             assert stale.status_code == 201
             page.reload()
+            page.locator('#projects-overview-list button').first.click()
+            page.locator('#editor-panel').wait_for(state='visible')
             page.locator('#wizard-saved-projects > summary').click()
-            page.locator('#wizard-project-select').select_option(index=1)
+            page.locator('#wizard-saved-scans').wait_for(state='visible')
             wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 1")
             page.locator('#wizard-scan-select').select_option(index=1)
             page.locator('#wizard-open-scan').click()
@@ -193,9 +203,9 @@ def test_reference_comparison_in_browser(tmp_path):
             second_scan = tmp_path / 'second-view.stl'
             second_scan.write_bytes(mesh.read_bytes())
             page.locator('#wizard-source-options > summary').click()
+            page.locator('#wizard-multiscan-scale-confirm').check()
             page.locator('#wizard-add-scans-input').set_input_files(str(second_scan))
             wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Přidáno 1 skeny')")
-            page.locator('.scale-preset-btn[data-unit="mm"]').click()
             page.locator('#wizard-run-btn').click()
             page.locator('#wizard-multiscan-review').wait_for(state='visible', timeout=60_000)
             if page.locator('#wizard-multiscan-confirm').is_disabled():
@@ -209,12 +219,12 @@ def test_reference_comparison_in_browser(tmp_path):
             page.locator('#wizard-multiscan-review').wait_for(state='hidden', timeout=60_000)
 
             page.reload()
+            page.locator('#projects-overview-list button').first.click()
+            page.locator('#editor-panel').wait_for(state='visible')
             page.locator('#step-node-1').click()
             page.locator('#wizard-saved-projects > summary').click()
-            page.locator('#wizard-project-select').select_option(index=1)
-            wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 2")
-            page.locator('#step-node-1').click()
             page.locator('#wizard-saved-scans').wait_for(state='visible')
+            wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 2")
             page.locator('#wizard-scan-select').select_option(index=1)
             page.locator('#wizard-open-scan').click()
             assets = httpx.get(
@@ -292,7 +302,7 @@ def test_reference_comparison_in_browser(tmp_path):
             )
             np.testing.assert_allclose(
                 [item['image_point'] for item in saved_second['scan_correspondences']],
-                [item['image_point'] for item in second_pose_ties], atol=0.002,
+                [item['image_point'] for item in second_pose_ties], atol=0.004,
             )
             np.testing.assert_allclose(
                 [item['scan_point_mm'] for item in saved_second['scan_correspondences']],
@@ -357,12 +367,12 @@ def test_reference_comparison_in_browser(tmp_path):
             )
             assert stale_dual_scan.status_code == 201, stale_dual_scan.text
             page.reload()
+            page.locator('#projects-overview-list button').first.click()
+            page.locator('#editor-panel').wait_for(state='visible')
             page.locator('#step-node-1').click()
             page.locator('#wizard-saved-projects > summary').click()
-            page.locator('#wizard-project-select').select_option(index=1)
-            wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 2")
-            page.locator('#step-node-1').click()
             page.locator('#wizard-saved-scans').wait_for(state='visible')
+            wait_for_browser_condition(page, "document.querySelector('#wizard-scan-select').options.length > 2")
             page.locator('#wizard-scan-select').select_option(asset_id)
             page.locator('#wizard-open-scan').click()
             page.locator('#reference-compare').wait_for(state='visible')

@@ -486,7 +486,6 @@ class ActionRanker:
                 (ActionKind.REQUEST_FERRET_PATCH, "ferret_patch", 1.7),
                 (ActionKind.REQUEST_FLIP, "flip", 1.6),
                 (ActionKind.REQUEST_DIMENSION, "dimension", 1.4),
-                (ActionKind.REQUEST_INTENT, "intent", 1.1),
                 (ActionKind.REQUEST_DISASSEMBLY, "disassembly", 0.9),
             ]:
                 actions.append(

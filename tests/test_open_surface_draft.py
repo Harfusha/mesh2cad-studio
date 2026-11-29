@@ -633,7 +633,7 @@ def test_api_returns_and_persists_open_surface_detail_budget(fixture_client, mon
             (output_dir/name).write_bytes(b'candidate')
         (output_dir/'model.cad.json').write_text(json.dumps({'family':'GENERAL_ARBITRARY_BREP'}))
         (output_dir/'validation.json').write_text(json.dumps({
-                'status':'OPEN_SURFACE','brep_valid':True,'step_roundtrip_valid':True,
+                'status':'OPEN_SURFACE','brep_valid':True,'step_roundtrip_valid':True,'solid_count':0,
                 'certified':False,'volume_mm3':None,
             'unknown_regions':[{'status':'UNKNOWN','reason':'UNOBSERVED_SOURCE_SURFACE'}],
             'observed_open_boundaries':boundaries,
@@ -701,7 +701,7 @@ def test_api_publishes_open_surface_as_reviewable_draft(fixture_client,monkeypat
     checked=client.get(f"/api/v1/projects/{pid}/cad/candidates/{data['candidate_id']}/validate")
     assert checked.status_code==200 and checked.json()['status']=='OPEN_SURFACE'
     assert [path.rsplit('/',1)[-1] for path in reads if path.endswith(('.step','.stl','.py'))]==['model.step']
-    assert checked.json()['solid_count']==0 and checked.json()['solids_count']==0
+    assert checked.json()['solid_count']==0
     assert checked.json()['volume_mm3'] is None
     preview=client.get(f"/api/v1/projects/{pid}/cad/candidates/{data['candidate_id']}/preview").json()
     assert preview['frame_id']=='SCAN_CALIBRATED'
@@ -853,7 +853,7 @@ def test_open_surface_draft_over_real_mcp_stdio(tmp_path):
                 checked=await call('cad_validate',{'project_id':result['project_id'],
                     'candidate_id':result['candidate_id']})
                 assert checked['status']=='OPEN_SURFACE', checked
-                assert checked['brep_valid'] is True and checked['solids_count']==0
+                assert checked['brep_valid'] is True and checked['solid_count']==0
                 assert checked['volume_mm3'] is None
                 assert path.read_bytes()==original
     anyio.run(run)
@@ -896,7 +896,7 @@ def test_open_surface_draft_in_browser(tmp_path):
                 try:
                     payload=response.json()
                     assessment=payload.get('result_assessment') if isinstance(payload,dict) else None
-                    summary={key:payload.get(key) for key in ('status','reason','assessment_status','validation_kind','surface_representation','step_roundtrip_valid','solid_count','solids_count','volume_mm3','brep_valid') if isinstance(payload,dict)}
+                    summary={key:payload.get(key) for key in ('status','reason','assessment_status','validation_kind','surface_representation','step_roundtrip_valid','solid_count','volume_mm3','brep_valid') if isinstance(payload,dict)}
                     if isinstance(payload,dict) and isinstance(payload.get('step_geometry_match'),dict):
                         summary['step_geometry_match']={key:payload['step_geometry_match'].get(key) for key in ('matches','representation','triangle_count','vertex_count','solid_count','max_roundtrip_deviation_mm')}
                     if isinstance(assessment,dict):
@@ -979,7 +979,7 @@ def test_open_surface_draft_in_browser(tmp_path):
             validation_body=validation_responses[-1]['body']
             validation_assessment=validation_body.get('result_assessment') or {}
             assert validation_assessment.get('geometry_status')=='OPEN_SURFACE', {
-                key:validation_body.get(key) for key in ('status','reason','validation_kind','surface_representation','step_roundtrip_valid','solid_count','solids_count','volume_mm3','brep_valid','step_geometry_match')
+                key:validation_body.get(key) for key in ('status','reason','validation_kind','surface_representation','step_roundtrip_valid','solid_count','volume_mm3','brep_valid','step_geometry_match')
             }|{'result_assessment':validation_assessment}
             assert 'otevřený povrch' in lineage, (
                 f'lineage={lineage!r}; saved_status={page.locator("#wizard-saved-status").inner_text()!r}; '
@@ -1076,7 +1076,7 @@ def test_api_publishes_large_open_preflight_draft_with_safe_validation(fixture_c
     checked = client.get(f"/api/v1/projects/{pid}/cad/candidates/{candidate['candidate_id']}/validate")
     assert checked.status_code == 200
     assert checked.json()['status'] == 'OPEN_SURFACE'
-    assert checked.json()['solids_count'] == 0
+    assert checked.json()['solid_count'] == 0
     assert checked.json()['volume_mm3'] is None
     with Store(root).connect() as connection:
         stored = connection.execute('SELECT sha256 FROM assets WHERE id=?', (aid,)).fetchone()

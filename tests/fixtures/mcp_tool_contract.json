@@ -1290,7 +1290,7 @@
       "title": "cad_autotune_parametersArguments",
       "type": "object"
     },
-    "description": "Autonomously tune parametric CAD dimensions against scan point cloud to minimize deviation while snapping to manufacturing grid."
+    "description": "Report that Auto-Tune is unavailable until the selected CAD graph is preserved."
   },
   {
     "name": "cad_detect_symmetry_and_patterns",
@@ -3246,6 +3246,6 @@
       "title": "adaptive_workflow_resumeArguments",
       "type": "object"
     },
-    "description": "Resume an interrupted adaptive reconstruction workflow without losing prior artifacts."
+    "description": "Restart an interrupted adaptive workflow from source inputs; earlier artifacts remain in history. Adaptive checkpoints are not restored."
   }
 ]

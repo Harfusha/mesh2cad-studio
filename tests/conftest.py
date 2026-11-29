@@ -46,6 +46,46 @@ def find_chrome():
         raise RuntimeError('CHROMIUM_NOT_INSTALLED')
     return browser
 
+def create_project_in_browser(page, name='Browser E2E project'):
+    page.locator('#studio-primary-nav a[href="#projects-overview"]').click()
+    page.locator('#projects-overview-name').fill(name)
+    page.locator('#projects-overview-create button[type="submit"]').click()
+    page.locator('#editor-panel').wait_for(state='visible')
+
+def open_model_workflow_in_browser(page):
+    if not page.locator('#editor-panel').is_visible():
+        create_project_in_browser(page)
+    page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
+    page.locator('#pipeline-wizard').wait_for(state='visible')
+
+def select_saved_project_in_browser(page, project_id):
+    selector=page.locator('#wizard-project-select')
+    page.locator(f'#wizard-project-select option[value="{project_id}"]').wait_for(state='attached')
+    project_name=page.locator(f'#wizard-project-select option[value="{project_id}"]').inner_text()
+    page.locator('#projects-overview').wait_for(state='visible')
+    page.get_by_role('button',name=f'Otevřít projekt {project_name}').click()
+    page.wait_for_function("id => document.querySelector('#project-list').value===id", arg=project_id, timeout=30_000)
+    page.locator('#studio-primary-nav a[href="#editor-panel"]').click()
+    page.locator('#wizard-saved-projects').wait_for(state='visible')
+    projects=page.locator('#wizard-saved-projects')
+    if projects.get_attribute('open') is None:
+        with page.expect_response(lambda response:response.request.method=='GET' and response.url.endswith('/api/v1/projects')):
+            projects.locator('summary').click()
+        page.wait_for_function("document.querySelector('#wizard-saved-status').textContent!=='Načítám projekty…'")
+    page.locator(f'#wizard-project-select option[value="{project_id}"]').wait_for(state='attached')
+    selector.select_option(project_id)
+    try:
+        page.wait_for_function("id => document.querySelector('#project-list').value===id && document.querySelector('#wizard-scan-select').options.length>1 && !document.querySelector('#wizard-saved-scans').hidden", arg=project_id, timeout=30_000)
+    except Exception as error:
+        raise AssertionError({'status':page.locator('#wizard-saved-status').inner_text(),
+            'project':page.locator('#project').inner_text(),'selected':selector.input_value(),
+            'log':page.locator('#log').inner_text()}) from error
+
+def upload_files_in_browser(page, files):
+    with page.expect_file_chooser() as chooser:
+        page.locator('#wizard-dropzone').click()
+    chooser.value.set_files(files)
+
 @pytest.fixture
 def fixture_client(tmp_path):
     app=create_app(tmp_path/'workspace',token='T'*48)

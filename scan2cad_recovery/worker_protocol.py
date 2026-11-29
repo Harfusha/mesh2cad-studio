@@ -236,6 +236,8 @@ class JobManifest:
 
     @classmethod
     def from_dict(cls, data: dict) -> JobManifest:
+        if "job_class" not in data:
+            raise ValueError("JOB_CLASS_REQUIRED")
         lim_data = data.get("limits", {})
         limits = JobLimits(
             timeout_seconds=lim_data.get("timeout_seconds", 120),
@@ -254,12 +256,7 @@ class JobManifest:
             parameters=data.get("parameters", {}),
             limits=limits,
             output_directory=data.get("output_directory", ""),
-            job_class=data.get(
-                "job_class",
-                JobClass.SAFE.value
-                if lim_data.get("memory_budget_mb", 4096) == 0
-                else JobClass.CPU.value,
-            ),
+            job_class=data["job_class"],
         )
         manifest.validate_resource_policy()
         return manifest

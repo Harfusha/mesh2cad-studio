@@ -59,8 +59,8 @@ def test_cad_compiler_plate_four_holes(tmp_path):
     report = compiler.export_all(out_dir)
 
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
     assert (out_dir / "model.step").is_file()
     assert (out_dir / "model.stl").is_file()
     assert (out_dir / "model.py").is_file()
@@ -72,6 +72,39 @@ def test_cad_compiler_plate_four_holes(tmp_path):
     assert "# Operation" not in py_code
     py_vol = _execute_python_and_get_volume(py_code)
     assert abs(py_vol - report["volume_mm3"]) < 1e-4
+
+
+def test_cad_compiler_exports_torus_segment_with_matching_geometry():
+    compiler = CadCompiler(
+        {
+            "schema_version": 1,
+            "units": "mm",
+            "parameters": {
+                "bend_radius": 50.0,
+                "outer_radius": 12.5,
+                "inner_radius": 9.5,
+                "angle_deg": 90.0,
+            },
+            "features": [
+                {
+                    "id": "elbow",
+                    "operation": "TORUS_SEGMENT",
+                    "parameters": {
+                        "bend_radius": "bend_radius",
+                        "outer_radius": "outer_radius",
+                        "inner_radius": "inner_radius",
+                        "angle_deg": "angle_deg",
+                    },
+                }
+            ],
+            "result_feature_id": "elbow",
+        }
+    )
+
+    brep_volume = float(compiler.compile_geometry().val().Volume())
+    script_volume = _execute_python_and_get_volume(compiler.generate_python_code())
+
+    assert script_volume == pytest.approx(brep_volume, rel=1e-9)
 
 
 def test_cad_compiler_maps_hole_faces_to_their_parameter():
@@ -139,8 +172,8 @@ def test_cad_compiler_sleeve_cylinder_cut(tmp_path):
     out_dir = tmp_path / "sleeve_out"
     report = compiler.export_all(out_dir)
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
 
     py_code = compiler.generate_python_code()
     assert "# Operation" not in py_code
@@ -177,8 +210,8 @@ def test_cad_compiler_mirror(tmp_path):
     report = compiler.export_all(out_dir)
 
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
 
     py_code = compiler.generate_python_code()
     assert "# Operation" not in py_code
@@ -208,7 +241,7 @@ def test_cad_compiler_revolve(tmp_path):
     out_dir = tmp_path / "revolve_out"
     report = compiler.export_all(out_dir)
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
+    assert report["solid_count"] == 1
 
     shape = compiler.compile_to_brep().val()
     bounds = shape.BoundingBox()
@@ -240,8 +273,8 @@ def test_cad_ir_angle_bracket_compiles_orthogonal_arm_holes(tmp_path):
         * parameters["thickness"]
     )
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
     assert report["volume_mm3"] == pytest.approx(expected_volume, rel=1e-6)
 
 
@@ -274,8 +307,8 @@ def test_cad_compiler_mirror(tmp_path):
     report = compiler.export_all(out_dir)
 
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
 
     py_code = compiler.generate_python_code()
     assert "# Operation" not in py_code
@@ -325,8 +358,8 @@ def test_cad_compiler_pocket_and_fillet(tmp_path):
     report = compiler.export_all(out_dir)
 
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
 
     # Standalone Python script execution and volume matching
     py_code = compiler.generate_python_code()
@@ -364,8 +397,8 @@ def test_cad_compiler_mirror(tmp_path):
     report = compiler.export_all(out_dir)
 
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
 
     py_code = compiler.generate_python_code()
     assert "# Operation" not in py_code
@@ -403,8 +436,8 @@ def test_cad_compiler_profile_and_chamfer(tmp_path):
     report = compiler.export_all(out_dir)
 
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
 
     py_code = compiler.generate_python_code()
     assert "# Operation" not in py_code
@@ -441,8 +474,8 @@ def test_cad_compiler_mirror(tmp_path):
     report = compiler.export_all(out_dir)
 
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
 
     py_code = compiler.generate_python_code()
     assert "# Operation" not in py_code
@@ -494,8 +527,8 @@ def test_cad_compiler_union_and_cut_combination(tmp_path):
     report = compiler.export_all(out_dir)
 
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
 
     py_code = compiler.generate_python_code()
     assert "# Operation" not in py_code
@@ -532,8 +565,8 @@ def test_cad_compiler_mirror(tmp_path):
     report = compiler.export_all(out_dir)
 
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
 
     py_code = compiler.generate_python_code()
     assert "# Operation" not in py_code

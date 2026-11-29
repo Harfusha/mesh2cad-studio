@@ -303,11 +303,15 @@ fn wait_for_health(
     }
 }
 
+fn sidecar_args() -> [&'static str; 3] {
+    ["server", "--port", "0"]
+}
+
 fn start_backend(token: &str) -> Result<(ManagedSidecar, u16), String> {
     let job = SidecarJob::new()?;
     let sidecar_command = tauri::api::process::Command::new_sidecar("scan2cad-server")
         .map_err(|error| format!("sidecar command unavailable: {error}"))?
-        .args(["--port", "0"]);
+        .args(sidecar_args());
     let mut sidecar = Command::from(sidecar_command)
         .env("SCAN2CAD_SESSION_TOKEN", token)
         .stdout(Stdio::piped())
@@ -630,6 +634,11 @@ mod tests {
             sidecar_port(output).recv_timeout(Duration::from_secs(1)),
             Ok(43127)
         );
+    }
+
+    #[test]
+    fn starts_packaged_server_with_its_cli_subcommand() {
+        assert_eq!(sidecar_args(), ["server", "--port", "0"]);
     }
 
     #[test]

@@ -15,6 +15,8 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.spatial import cKDTree
 
+from .rust_geometry import mesh_boundary_successors_fast
+
 
 class AutoCleaningError(ValueError):
     """Raised when cleaning input data is completely corrupt or non-finite."""
@@ -97,18 +99,23 @@ def find_mesh_boundary_loops(
     verts = np.asarray(vertices, dtype=np.float64)
     tris = np.asarray(faces, dtype=np.int64)
 
-    # Edge adjacency count: directed edges
-    edge_counts: dict[tuple[int, int], int] = {}
-    for tri in tris:
-        for i in range(3):
-            e = (int(tri[i]), int(tri[(i + 1) % 3]))
-            edge_counts[e] = edge_counts.get(e, 0) + 1
+    native = mesh_boundary_successors_fast(tris, len(verts))
+    if native is not None:
+        successors, order = native
+        boundary_directed = {int(source): int(successors[source]) for source in order}
+    else:
+        # Edge adjacency count: directed edges
+        edge_counts: dict[tuple[int, int], int] = {}
+        for tri in tris:
+            for i in range(3):
+                e = (int(tri[i]), int(tri[(i + 1) % 3]))
+                edge_counts[e] = edge_counts.get(e, 0) + 1
 
-    # Boundary edges are those where the reverse edge does not exist
-    boundary_directed: dict[int, int] = {}
-    for (u, v), count in edge_counts.items():
-        if (v, u) not in edge_counts:
-            boundary_directed[u] = v
+        # Boundary edges are those where the reverse edge does not exist
+        boundary_directed: dict[int, int] = {}
+        for (u, v), count in edge_counts.items():
+            if (v, u) not in edge_counts:
+                boundary_directed[u] = v
 
     # Chain into loops
     loops: list[list[int]] = []

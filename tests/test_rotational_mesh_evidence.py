@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from scan2cad_recovery.scan_cleaning import propose_rotational_mesh, propose_rotational_symmetry, _sector_cost
+from scan2cad_recovery.scan_cleaning import _basis, _sector_cost, propose_rotational_mesh, propose_rotational_symmetry
 pytestmark = pytest.mark.unit
 
 
@@ -36,6 +36,41 @@ def test_sector_similarity_exposes_different_radial_profiles():
     assert min(similarity) < .05
     assert all(.6 < value < .7 for value in sorted(similarity)[1:])
     assert 1.0 - np.mean(similarity) > .45
+
+
+def test_sector_cost_matches_histogram2d_reference_for_rotated_axis():
+    rng = np.random.default_rng(319)
+    points = rng.normal(0.0, 1.0, size=(800, 3))
+    origin = np.array([0.12, -0.08, 0.01])
+    axis = np.array([0.07, -0.11, 0.991])
+    axis /= np.linalg.norm(axis)
+    first, second = _basis(axis)
+    relative = points - origin
+    height = relative @ axis
+    radius = np.hypot(relative @ first, relative @ second)
+    angle = (np.arctan2(relative @ second, relative @ first) + 2 * np.pi) % (2 * np.pi)
+    z_bins = np.linspace(height.min() - 1e-9, height.max() + 1e-9, 5)
+    r_bins = np.linspace(0, max(radius.max(), 1e-9) + 1e-9, 7)
+    matrix, counts, occupied = [], [], 0
+    for sector in range(4):
+        mask = (angle >= sector * np.pi / 2) & (angle < (sector + 1) * np.pi / 2)
+        hist, _, _ = np.histogram2d(height[mask], radius[mask], bins=(z_bins, r_bins))
+        counts.append(int(mask.sum()))
+        hist /= max(float(hist.sum()), 1.0)
+        occupied += int(np.count_nonzero(hist))
+        matrix.append(hist.ravel())
+    matrix = np.asarray(matrix)
+    similarities = []
+    for index in range(4):
+        peers = np.delete(matrix, index, axis=0).mean(axis=0)
+        similarities.append(float(np.clip(1.0 - 0.5 * np.abs(matrix[index] - peers).sum(), 0.0, 1.0)))
+    expected = (float(np.clip(np.mean(np.std(matrix, axis=0)) * 4.0, 0.0, 1.0)), occupied, counts, similarities)
+
+    actual = _sector_cost(points, origin, axis)
+
+    assert actual[0] == pytest.approx(expected[0], abs=1e-15)
+    assert actual[1:3] == expected[1:3]
+    assert actual[3] == pytest.approx(expected[3], abs=1e-15)
 
 
 def test_different_sector_profiles_require_clarification():

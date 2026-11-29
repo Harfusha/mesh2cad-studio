@@ -1,0 +1,89 @@
+{
+  "benchmark": "mesh boundary loop detection; same in-memory open planar grids; warm cache; Python CPU fallback vs production Rust dispatch",
+  "python": "3.11.9",
+  "numpy": "2.4.6",
+  "rust_library": "C:\\Ostatn\u00ed\\Scan2Cad\\crates\\scan2cad-geometry-core\\target\\release\\scan2cad_geometry_core.dll",
+  "results": [
+    {
+      "grid_cells_per_side": 22,
+      "vertices": 529,
+      "faces": 968,
+      "boundary_edges": 88,
+      "runs": 5,
+      "python_cpu_ms": [
+        1.4370999997481704,
+        1.8677000189200044,
+        1.8323000113014132,
+        2.123399986885488,
+        1.9115000031888485
+      ],
+      "rust_dispatch_ms": [
+        1.1837999918498099,
+        0.2316000172868371,
+        0.18129998352378607,
+        0.16080000204965472,
+        0.1345000055152923
+      ],
+      "python_cpu_median_ms": 1.8677000189200044,
+      "python_cpu_p95_ms": 2.08101999014616,
+      "rust_dispatch_median_ms": 0.18129998352378607,
+      "rust_dispatch_p95_ms": 0.9933599969372151,
+      "speedup": 10.30171091369662,
+      "exact_parity": true
+    },
+    {
+      "grid_cells_per_side": 71,
+      "vertices": 5184,
+      "faces": 10082,
+      "boundary_edges": 284,
+      "runs": 5,
+      "python_cpu_ms": [
+        16.09299998381175,
+        17.66489999135956,
+        15.067500004079193,
+        18.053599982522428,
+        17.950400011613965
+      ],
+      "rust_dispatch_ms": [
+        1.8418999970890582,
+        1.953200000571087,
+        1.8893000087700784,
+        1.40460001421161,
+        1.2417999969329685
+      ],
+      "python_cpu_median_ms": 17.66489999135956,
+      "python_cpu_p95_ms": 18.032959988340735,
+      "rust_dispatch_median_ms": 1.8418999970890582,
+      "rust_dispatch_p95_ms": 1.9404200022108853,
+      "speedup": 9.590585818598838,
+      "exact_parity": true
+    },
+    {
+      "grid_cells_per_side": 224,
+      "vertices": 50625,
+      "faces": 100352,
+      "boundary_edges": 896,
+      "runs": 5,
+      "python_cpu_ms": [
+        181.18789998698048,
+        179.50009999913163,
+        181.23069999273866,
+        195.58590001543052,
+        199.79930002591573
+      ],
+      "rust_dispatch_ms": [
+        23.057400016114116,
+        23.948099988047034,
+        22.913299995707348,
+        25.807700003497303,
+        22.309299994958565
+      ],
+      "python_cpu_median_ms": 181.23069999273866,
+      "python_cpu_p95_ms": 198.9566200238187,
+      "rust_dispatch_median_ms": 23.057400016114116,
+      "rust_dispatch_p95_ms": 25.43578000040725,
+      "speedup": 7.859979870500665,
+      "exact_parity": true
+    }
+  ]
+}

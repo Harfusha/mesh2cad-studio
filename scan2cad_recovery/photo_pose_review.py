@@ -1,7 +1,8 @@
 """Hash-bound explicit camera-pose review workflow.
 
 Reviewing a pose is a project revision change; the next projection is
-read-only and must use the exact confirmed revision/source bindings.
+read-only and must use the exact confirmed source bindings. Later unrelated
+project revisions do not invalidate the approval.
 No geometry or CAD candidate is mutated by confirmation.
 """
 
@@ -207,7 +208,6 @@ def confirmed_photo_pose(
         raise Conflict("PHOTO_POSE_SNAPSHOT_INVALID")
     if (
         payload.get("photo_id") != photo_id
-        or payload.get("confirmed_revision") != expected_revision
         or payload.get("asset_id") != asset_id
         or payload.get("registration_workflow_id") != registration_workflow_id
     ):
@@ -269,7 +269,7 @@ def active_photo_pose_confirmation(
     asset_id: str | None = None,
     registration_workflow_id: str | None = None,
 ) -> dict:
-    """Recover a previously approved pose only for the exact current revision.
+    """Recover a previously approved pose while its source bindings remain current.
 
     This permits a browser reload without treating a locally cached workflow ID
     or an old approval as authoritative. Every returned approval is reverified
@@ -277,9 +277,7 @@ def active_photo_pose_confirmation(
     """
     if type(expected_revision) is not int or expected_revision < 0:
         raise ValueError("INVALID_PROJECT_REVISION")
-    # When the browser has not selected an asset yet, discover the *recorded*
-    # source binding of the only receipt valid at this project revision. A
-    # supplied binding is always matched exactly and cannot be substituted.
+    # When no source binding is selected, discover the recorded binding and revalidate it below.
     autodiscover = asset_id is None and registration_workflow_id is None
     matched_id = None
     matched_asset_id = None
@@ -304,7 +302,6 @@ def active_photo_pose_confirmation(
                     continue
                 if (
                     payload.get("photo_id") == photo_id
-                    and payload.get("confirmed_revision") == expected_revision
                     and (
                         autodiscover
                         or (

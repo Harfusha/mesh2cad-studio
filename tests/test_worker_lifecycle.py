@@ -158,11 +158,12 @@ def test_job_manifest_roundtrips_resource_class_and_rejects_limits_over_class_ca
         unbounded.validate_resource_policy()
 
 
-def test_legacy_job_manifest_defaults_to_cpu_resource_class():
+def test_job_manifest_requires_resource_class():
     payload = _manifest().to_dict()
     payload.pop("job_class", None)
 
-    assert JobManifest.from_dict(payload).job_class is JobClass.SAFE
+    with pytest.raises(ValueError, match="JOB_CLASS_REQUIRED"):
+        JobManifest.from_dict(payload)
 
 
 def test_gpu_job_class_allows_only_one_active_worker_per_installation(tmp_path):

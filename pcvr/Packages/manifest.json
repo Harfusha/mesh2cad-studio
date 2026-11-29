@@ -1,17 +1,20 @@
 {
   "dependencies": {
     "com.meta.xr.mrutilitykit": "209.0.0",
+    "com.unity.ugui": "2.5.0",
     "com.unity.xr.management": "4.5.4",
-    "com.unity.xr.openxr": "1.15.1",
-    "com.unity.ugui": "2.0.0",
-    "com.unity.modules.imageconversion": "1.0.0",
-    "com.unity.modules.unitywebrequest": "1.0.0",
-    "com.unity.modules.jsonserialize": "1.0.0",
-    "com.unity.modules.xr": "1.0.0",
+    "com.unity.xr.openxr": "1.17.1",
+    "com.unity.modules.adaptiveperformance": "1.0.0",
     "com.unity.modules.androidjni": "1.0.0",
-    "com.unity.modules.assetbundle": "1.0.0",
     "com.unity.modules.animation": "1.0.0",
+    "com.unity.modules.assetbundle": "1.0.0",
+    "com.unity.modules.imageconversion": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0",
+    "com.unity.modules.particlesystem": "1.0.0",
     "com.unity.modules.physics2d": "1.0.0",
-    "com.unity.modules.particlesystem": "1.0.0"
+    "com.unity.modules.physicscore2d": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0",
+    "com.unity.modules.vectorgraphics": "1.0.0",
+    "com.unity.modules.xr": "1.0.0"
   }
 }

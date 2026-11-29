@@ -47,41 +47,47 @@ class AssemblySeparator:
                 "bodies": [],
             }
 
-        # 1. Euclidean clustering using KD-tree
-        from collections import deque
-        from scipy.spatial import cKDTree  # type: ignore[import-untyped]
+        # 1. Euclidean clustering; use native spatial hashing when available.
+        from .rust_geometry import connected_components_fast
 
-        tree = cKDTree(pts)
+        native_labels = connected_components_fast(
+            pts, self.cluster_tolerance_mm, self.min_body_points
+        )
+        if native_labels is not None:
+            clusters = [[] for _ in range(int(native_labels.max()) + 1)]
+            for index, label in enumerate(native_labels):
+                if label >= 0:
+                    clusters[int(label)].append(index)
+        else:
+            # 1. Euclidean clustering using KD-tree
+            from collections import deque
+            from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
-        visited = np.zeros(n, dtype=bool)
-        clusters: list[list[int]] = []
-
-        for i in range(n):
-            if visited[i]:
-                continue
-
-            # BFS expansion for cluster
-            cluster = []
-            queue = deque([i])
-            visited[i] = True
-
-            while queue:
-                curr = queue.popleft()
-                cluster.append(curr)
-                # Find all neighbors within cluster tolerance
-                neighbors = tree.query_ball_point(
-                    pts[curr], r=self.cluster_tolerance_mm
-                )
-                for nb in neighbors:
-                    if not visited[nb]:
-                        visited[nb] = True
-                        queue.append(nb)
-
-            if len(cluster) >= self.min_body_points:
-                clusters.append(cluster)
-
-        # Sort clusters by size (largest first)
-        clusters.sort(key=len, reverse=True)
+            tree = cKDTree(pts)
+            visited = np.zeros(n, dtype=bool)
+            clusters = []
+            for i in range(n):
+                if visited[i]:
+                    continue
+                # BFS expansion for cluster
+                cluster = []
+                queue = deque([i])
+                visited[i] = True
+                while queue:
+                    curr = queue.popleft()
+                    cluster.append(curr)
+                    # Find all neighbors within cluster tolerance
+                    neighbors = tree.query_ball_point(
+                        pts[curr], r=self.cluster_tolerance_mm
+                    )
+                    for nb in neighbors:
+                        if not visited[nb]:
+                            visited[nb] = True
+                            queue.append(nb)
+                if len(cluster) >= self.min_body_points:
+                    clusters.append(cluster)
+            # Sort clusters by size (largest first)
+            clusters.sort(key=len, reverse=True)
 
         if not clusters:
             return {

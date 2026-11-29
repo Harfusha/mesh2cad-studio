@@ -88,5 +88,5 @@ def test_reconstruction_preserves_two_disconnected_closed_bodies(tmp_path):
     assert result["solid_count"] == 2
     assert validation["surface_topology"]["component_count"] == 2
     assert validation["surface_topology"]["closed_component_count"] == 2
-    assert validation["step_roundtrip"] is True
+    assert validation["step_roundtrip_valid"] is True
     assert len(exported.Solids()) == 2

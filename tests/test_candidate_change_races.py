@@ -95,7 +95,7 @@ def test_proposal_survives_store_reopen_and_preview_keeps_same_hash(tmp_path):
         project_id, proposal["proposal_id"], proposal["revision"]
     )
 
-    assert preview["proposal_sha"] == proposal["proposal_sha"]
+    assert preview["proposal_sha256"] == proposal["proposal_sha256"]
     assert preview["candidate_id"] == candidate_id
     assert preview["diff"]["length"] == {
         "before": parameters["length"],
@@ -150,7 +150,7 @@ def test_confirm_recovers_candidate_committed_before_workflow_status(tmp_path, m
     with pytest.raises(RuntimeError, match="simulated process interruption"):
         service.confirm_change(
             project_id, candidate_id, proposal["revision"], proposal["proposal_id"],
-            proposal["proposal_sha"], True, builder,
+            proposal["proposal_sha256"], True, builder,
         )
 
     monkeypatch.setattr(store, "transaction", real_transaction)
@@ -160,7 +160,7 @@ def test_confirm_recovers_candidate_committed_before_workflow_status(tmp_path, m
 
     recovered = service.confirm_change(
         project_id, candidate_id, proposal["revision"], proposal["proposal_id"],
-        proposal["proposal_sha"], True, duplicate_build,
+        proposal["proposal_sha256"], True, duplicate_build,
     )
 
     assert recovered["status"] == "CONFIRMED"

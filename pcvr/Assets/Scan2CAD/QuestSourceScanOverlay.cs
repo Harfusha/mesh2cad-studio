@@ -33,6 +33,10 @@ namespace Scan2CAD.PCVR
         private readonly HashSet<int> erasedIndices = new HashSet<int>();
         private readonly HashSet<int> selectedIndices = new HashSet<int>();
         private readonly List<int> visibleIndices = new List<int>();
+        public string SourceFrameId { get; private set; }
+        public string LoadedProjectId { get; private set; }
+        public string LoadedAssetId { get; private set; }
+        public string LoadedSourceSha256 { get; private set; }
 
         private void ClearOverlay()
         {
@@ -48,6 +52,8 @@ namespace Scan2CAD.PCVR
             mesh = null;
             edgeMesh = null;
             originalPoints = null;
+            SourceFrameId = null;
+            LoadedProjectId = LoadedAssetId = LoadedSourceSha256 = null;
             erasedIndices.Clear();
             selectedIndices.Clear();
         }
@@ -136,10 +142,10 @@ namespace Scan2CAD.PCVR
                 }
                 var data = JsonUtility.FromJson<Preview>(req.downloadHandler.text);
                 if (data == null || data.status != "PREVIEW_ONLY" ||
-                    data.units != "mm" || data.xyz_mm == null ||
-                    data.xyz_mm.Length != data.point_count * 3)
+                    data.units != "mm" || data.frame_id != "SCAN_CALIBRATED" || data.xyz_mm == null ||
+                    data.xyz_mm.Length != data.point_count * 3 || string.IsNullOrEmpty(data.source_sha256))
                 {
-                    LastStatus = "The source scan needs physical scale calibration";
+                    LastStatus = "The calibrated source preview is incomplete or lacks a source identity.";
                     yield break;
                 }
                 var points = new Vector3[data.point_count];
@@ -161,6 +167,10 @@ namespace Scan2CAD.PCVR
                 mesh = new Mesh { name = "Scan2CAD reference", indexFormat = IndexFormat.UInt32 };
                 mesh.vertices = points;
                 originalPoints = points;
+                SourceFrameId = data.frame_id;
+                LoadedProjectId = project;
+                LoadedAssetId = asset;
+                LoadedSourceSha256 = data.source_sha256;
                 erasedIndices.Clear();
                 selectedIndices.Clear();
                 var indices = new int[points.Length];

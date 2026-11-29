@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "scenario": "complete pairwise registration on rigidly transformed asymmetric scans",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "logical_cpu_count": 16,
+  "python": "3.11.9",
+  "torch": "2.13.0+cu130",
+  "cuda": "13.0",
+  "cuda_device": "NVIDIA GeForce RTX 5070 Ti",
+  "runs_per_backend": 5,
+  "warmups_per_backend": 1,
+  "workloads": [
+    {
+      "point_count_per_scan": 30000,
+      "status": "ALIGNED",
+      "parity_verified": true,
+      "cpu_median_seconds": 0.1921835000102874,
+      "cpu_p95_seconds": 0.21655406000791116,
+      "cuda_median_seconds": 0.14120889999321662,
+      "cuda_p95_seconds": 0.1566608000022825,
+      "speedup": 1.3609871617123246
+    },
+    {
+      "point_count_per_scan": 250000,
+      "status": "ALIGNED",
+      "parity_verified": true,
+      "cpu_median_seconds": 0.8446660999907181,
+      "cpu_p95_seconds": 0.9476641399902291,
+      "cuda_median_seconds": 0.21657359998789616,
+      "cuda_p95_seconds": 0.2342215800017584,
+      "speedup": 3.9001341808878123
+    }
+  ],
+  "limitations": [
+    "Synthetic asymmetric transformed scans; this is complete registration, not real-scan acceptance.",
+    "CUDA context is initialized before timing to measure warm dispatch; cold initialization is in multiscan-voxel-cuda evidence."
+  ]
+}

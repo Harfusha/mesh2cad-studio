@@ -273,10 +273,6 @@ def _global_fixture_alignment(source: np.ndarray, target: np.ndarray, tolerance:
     return (candidates[0][2], candidates[0][3]), False
 
 
-def _grid_indices(points: np.ndarray, cell: float):
-    return np.floor(points / cell).astype(np.int64)
-
-
 def _region_bounds(points: np.ndarray) -> dict:
     low = points.min(axis=0)
     high = points.max(axis=0)
@@ -459,27 +455,9 @@ def propose_fixture_removal(
                     "unknown_regions": [_region_bounds(aligned)],
                 }
 
-    # Bound work by spatial bins, then confirm exact distances. A proposed mask
-    # remains review-only; the original point cloud is returned untouched.
-    cells = defaultdict(list)
-    fixture_grid = _grid_indices(aligned, tolerance)
-    for i, cell in enumerate(fixture_grid):
-        cells[tuple(cell)].append(i)
-    part_grid = _grid_indices(part_mm, tolerance)
-    removed = []
-    for i, (point, cell) in enumerate(zip(part_mm, part_grid)):
-        candidates = []
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                for dz in (-1, 0, 1):
-                    candidates.extend(
-                        cells.get((cell[0] + dx, cell[1] + dy, cell[2] + dz), ())
-                    )
-        if (
-            candidates
-            and np.min(np.linalg.norm(aligned[candidates] - point, axis=1)) <= tolerance
-        ):
-            removed.append(i)
+    # Reuse the exact KDTree distances computed for ambiguity screening above.
+    # The proposal remains review-only; the original point cloud is untouched.
+    removed = np.flatnonzero(distance_to_match <= tolerance).tolist()
     matched_count = len(removed)
     if exclusions and removed:
         selected = np.asarray(removed, dtype=np.int64)
@@ -3061,39 +3039,66 @@ def _rotational_added_points(
     radius_extent = max(float(radii[eligible].max()), 1e-8)
     h_step = extent / 160
     r_step = radius_extent / 120
-    bins: dict[tuple[int, int], dict[int, list[int]]] = defaultdict(
-        lambda: defaultdict(list)
+    source_indices = np.flatnonzero(eligible)
+    # Round to the nearest cell. Truncation splits identical surface points
+    # across adjacent bins when projection noise is close to a cell edge.
+    bin_keys = np.column_stack((
+        np.rint((heights[source_indices] - height_origin) / h_step).astype(np.int64),
+        np.rint(radii[source_indices] / r_step).astype(np.int64),
+    ))
+    unique_bins, bin_ids = np.unique(bin_keys, axis=0, return_inverse=True)
+    first_indices = np.full(len(unique_bins), len(source_indices), dtype=np.int64)
+    np.minimum.at(first_indices, bin_ids, np.arange(len(source_indices)))
+    group_order = np.argsort(first_indices, kind="stable")
+    ordered_group_ids = np.empty(len(unique_bins), dtype=np.int64)
+    ordered_group_ids[group_order] = np.arange(len(unique_bins))
+    sector_ids = (angles[source_indices] / (np.pi / 2)).astype(np.int64) % 4
+    point_group_sector = ordered_group_ids[bin_ids] * 4 + sector_ids
+
+    def grouped_medians(keys: np.ndarray, values: np.ndarray):
+        if not len(keys):
+            return keys, values
+        order = np.lexsort((values, keys))
+        sorted_keys = keys[order]
+        sorted_values = values[order]
+        starts = np.r_[0, np.flatnonzero(np.diff(sorted_keys)) + 1]
+        lengths = np.diff(np.r_[starts, len(order)])
+        medians = (
+            sorted_values[starts + (lengths - 1) // 2]
+            + sorted_values[starts + lengths // 2]
+        ) / 2.0
+        return sorted_keys[starts], medians
+
+    sector_keys, sector_heights = grouped_medians(
+        point_group_sector, heights[source_indices]
     )
-    for i, (h, r, angle) in enumerate(zip(heights, radii, angles)):
-        if not eligible[i]:
-            continue
-        # Round to the nearest cell. Truncation splits identical surface points
-        # across adjacent bins when projection noise is close to a cell edge.
-        h_bin = int(np.rint((h - height_origin) / h_step))
-        r_bin = int(np.rint(r / r_step))
-        bins[(h_bin, r_bin)][int(angle / (np.pi / 2)) % 4].append(i)
-    generated = []
-    for (h_bin, r_bin), sectors in bins.items():
-        if len(sectors) < 3:
-            continue
-        for sector in range(4):
-            if sector in sectors:
-                continue
-            # Each sector contributes one robust estimate. This avoids letting
-            # a densely sampled or first-enumerated sector dictate the result.
-            h = float(
-                np.median([np.median(heights[indices]) for indices in sectors.values()])
-            )
-            r = float(
-                np.median([np.median(radii[indices]) for indices in sectors.values()])
-            )
-            angle = sector * np.pi / 2 + np.pi / 4
-            point = (
-                origin + h * axis + r * (np.cos(angle) * first + np.sin(angle) * second)
-            )
-            if not _excluded(point, excluded_regions):
-                generated.append(point)
-    return np.asarray(generated, dtype=np.float64).reshape((-1, 3))
+    _, sector_radii = grouped_medians(point_group_sector, radii[source_indices])
+    group_ids, sectors = np.divmod(sector_keys, 4)
+    sector_counts = np.bincount(group_ids, minlength=len(unique_bins))
+    observed = np.zeros((len(unique_bins), 4), dtype=bool)
+    observed[group_ids, sectors] = True
+    supported = sector_counts[group_ids] >= 3
+    supported_groups, group_heights = grouped_medians(
+        group_ids[supported], sector_heights[supported]
+    )
+    _, group_radii = grouped_medians(group_ids[supported], sector_radii[supported])
+    group_rows, missing_sectors = np.where(~observed[supported_groups])
+    h = group_heights[group_rows]
+    r = group_radii[group_rows]
+    angles_to_add = missing_sectors * (np.pi / 2) + np.pi / 4
+    generated = (
+        origin
+        + h[:, None] * axis
+        + r[:, None]
+        * (
+            np.cos(angles_to_add)[:, None] * first
+            + np.sin(angles_to_add)[:, None] * second
+        )
+    )
+    keep = np.ones(len(generated), dtype=bool)
+    for center, protected_radius in protected_regions:
+        keep &= np.linalg.norm(generated - center, axis=1) > protected_radius
+    return generated[keep].reshape((-1, 3))
 
 
 def apply_rotational_completion(
@@ -3134,19 +3139,20 @@ def _sector_cost(
     angle = (np.arctan2(y, x) + 2 * np.pi) % (2 * np.pi)
     z_bins = np.linspace(height.min() - 1e-9, height.max() + 1e-9, 5)
     radial_bins = np.linspace(0, max(radius.max(), 1e-9) + 1e-9, 7)
-    sector_stats = []
+    z_index = np.clip(np.searchsorted(z_bins, height, side="right") - 1, 0, 3)
+    r_index = np.clip(np.searchsorted(radial_bins, radius, side="right") - 1, 0, 5)
+    sector_index = (angle / (np.pi / 2)).astype(np.int64)
+    flat_index = z_index * 6 + r_index
+    matrix = np.zeros((4, 24), dtype=np.float64)
     sector_counts = []
     occupied = 0
     for sector in range(4):
-        mask = (angle >= sector * np.pi / 2) & (angle < (sector + 1) * np.pi / 2)
-        hist, _, _ = np.histogram2d(
-            height[mask], radius[mask], bins=(z_bins, radial_bins)
-        )
+        mask = sector_index == sector
         sector_counts.append(int(mask.sum()))
+        hist = np.bincount(flat_index[mask], minlength=24).astype(np.float64)
         hist = hist / max(float(hist.sum()), 1.0)
         occupied += int(np.count_nonzero(hist))
-        sector_stats.append(hist.ravel())
-    matrix = np.asarray(sector_stats)
+        matrix[sector] = hist
     similarities = []
     for i in range(4):
         if not sector_counts[i]:

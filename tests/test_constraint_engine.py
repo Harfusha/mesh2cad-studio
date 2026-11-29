@@ -264,11 +264,13 @@ def test_api_constraint_endpoints(tmp_path):
     r_proj = client.post("/api/v1/projects", json={"name": "Constraint Project"})
     assert r_proj.status_code == 201
     pid = r_proj.json()["id"]
+    project_revision = r_proj.json()["revision"]
 
     # 2. Add constraint
     r_add = client.post(
         f"/api/v1/projects/{pid}/constraints",
         json={
+            "expected_revision": project_revision,
             "type": "HARD",
             "target": "length",
             "operator": "==",

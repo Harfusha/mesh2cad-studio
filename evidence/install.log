@@ -1,23 +1,23 @@
 === Scan2CAD Studio Windows Installation Receipt ===
-Timestamp: 2026-11-26T18:14:28Z
-Installer Path: C:\Ostatní\Scan2Cad\src-tauri\target\release\bundle\nsis\Scan2CAD Studio_1.0.0_x64-setup.exe
-Installer SHA-256: bde55bc0db32b4f60c3bba9c7ad1a8d8ffd2afa0470edc899277799b0f5195d1
-Target Installation Directory: C:\Users\Adam\AppData\Local\Temp\scan2cad-release-install-cgjzayp2\app
+Timestamp: 2026-11-29T16:13:28Z
+Installer Path: C:\Ostatní\Scan2Cad\dist\windows-audit-20261129\target\release\bundle\nsis\Scan2CAD Studio_1.0.0_x64-setup.exe
+Installer SHA-256: 41f0fbd8d83726f96f4f8c9d95601930bfd6c970db3bb623c07e4425790ed10a
+Target Installation Directory: C:\Users\Adam\AppData\Local\Temp\scan2cad-release-install-ys03wle6\app
 Receipt Kind: SELF_REPORTED_HOST_SMOKE
 Clean Environment Verified: False
 Payload Files:
-  - Scan2CAD Studio.exe: 6085632 bytes
-  - scan2cad-server.exe: 1612888215 bytes
-  - uninstall.exe: 76279 bytes
+  - Scan2CAD Studio.exe: 6107136 bytes
+  - scan2cad-server.exe: 1657871757 bytes
+  - uninstall.exe: 76257 bytes
 Installation Status: SUCCESS (NSIS completed and required files verified)
-Server Launched: True (PID 31516)
-Loopback Bound: 127.0.0.1:61947
-Server Process Tree Shutdown Gracefully: False
+Server Launched: True (PID 51284)
+Loopback Bound: 127.0.0.1:58570
+Server Process Tree Shutdown Gracefully: True
 Desktop Binary Tested: True
-Desktop Binary Lifecycle Status: FAIL
-Desktop Restart Passed: False
-Desktop Project Persistence Passed: False
-Desktop Binary Shutdown Gracefully: False
+Desktop Binary Lifecycle Status: PASS
+Desktop Restart Passed: True
+Desktop Project Persistence Passed: True
+Desktop Binary Shutdown Gracefully: True
 Desktop Binary No Orphan Workers: True
-Desktop Binary Error: RuntimeError: Desktop exited during startup (3221225477)
+Desktop Binary Error: Tauri sidecar started; window close ended the application and sidecar
 Uninstallation Status: SUCCESS

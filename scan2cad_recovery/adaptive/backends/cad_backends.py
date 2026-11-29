@@ -29,6 +29,150 @@ from .registry import ReconstructionBackend
 logger = logging.getLogger(__name__)
 
 
+def parametric_box_cad_ir(
+    extents: list[float] | tuple[float, ...] | np.ndarray,
+    center: list[float] | tuple[float, ...] | np.ndarray,
+    point_count: int,
+) -> dict[str, Any]:
+    """Describe an adaptive box hypothesis as an editable CAD feature graph."""
+    size = np.asarray(extents, dtype=np.float64)
+    origin = np.asarray(center, dtype=np.float64)
+    if (
+        size.shape != (3,)
+        or origin.shape != (3,)
+        or not np.isfinite(size).all()
+        or not np.isfinite(origin).all()
+        or np.any(size <= 0)
+        or isinstance(point_count, bool)
+        or not isinstance(point_count, int)
+        or point_count < 0
+    ):
+        raise ValueError("INVALID_ADAPTIVE_BOX_PARAMETERS")
+    return {
+        "schema_version": 1,
+        "units": "mm",
+        "frame_id": "PART_LOCAL",
+        "family": "GENERAL_ARBITRARY",
+        "parameters": {
+            "bbox_x": float(size[0]),
+            "bbox_y": float(size[1]),
+            "bbox_z": float(size[2]),
+            "point_count": float(point_count),
+        },
+        "features": [
+            {
+                "id": "base_box",
+                "operation": "EXTRUDED_RECTANGLE",
+                "parameters": {
+                    "length": "bbox_x",
+                    "width": "bbox_y",
+                    "height": "bbox_z",
+                    "position": [
+                        float(origin[0]),
+                        float(origin[1]),
+                        float(origin[2] - size[2] / 2.0),
+                    ],
+                },
+            }
+        ],
+        "result_feature_id": "base_box",
+    }
+
+
+def parametric_holed_plate_cad_ir(
+    extents: list[float] | tuple[float, ...] | np.ndarray,
+    center: list[float] | tuple[float, ...] | np.ndarray,
+    holes: list[tuple[float, float, float]],
+    point_count: int,
+    hole_depth: float | None = None,
+) -> dict[str, Any]:
+    """Describe an adaptive holed plate with independently editable holes."""
+    if not holes:
+        raise ValueError("ADAPTIVE_HOLED_PLATE_REQUIRES_HOLES")
+    normalized = np.asarray(holes, dtype=np.float64)
+    if (
+        normalized.ndim != 2
+        or normalized.shape[1] != 3
+        or not np.isfinite(normalized).all()
+        or np.any(normalized[:, 2] <= 0)
+        or (
+            hole_depth is not None
+            and (not math.isfinite(hole_depth) or hole_depth <= 0)
+        )
+    ):
+        raise ValueError("INVALID_ADAPTIVE_PLATE_HOLES")
+
+    cad_ir = parametric_box_cad_ir(extents, center, point_count)
+    cad_ir["family"] = "PLATE"
+    previous = "base_box"
+    for index, (x, y, radius) in enumerate(normalized, start=1):
+        feature_id = f"hole_{index}"
+        feature = {
+            "id": feature_id,
+            "operation": "HOLE_PATTERN",
+            "depends_on": [previous],
+            "target": previous,
+            "points": [[float(x), float(y)]],
+            "diameter": float(radius * 2.0),
+            "depth_mode": "BLIND" if hole_depth is not None else "THROUGH",
+        }
+        if hole_depth is not None:
+            feature["depth"] = float(hole_depth)
+        cad_ir["features"].append(feature)
+        previous = feature_id
+    cad_ir["result_feature_id"] = previous
+    return cad_ir
+
+
+def parametric_cylinder_cad_ir(
+    radius: float,
+    height: float,
+    center: list[float] | tuple[float, ...] | np.ndarray,
+    point_count: int,
+) -> dict[str, Any]:
+    """Describe an adaptive cylinder as an editable CAD feature graph."""
+    origin = np.asarray(center, dtype=np.float64)
+    if (
+        not math.isfinite(radius)
+        or not math.isfinite(height)
+        or radius <= 0
+        or height <= 0
+        or origin.shape != (3,)
+        or not np.isfinite(origin).all()
+        or isinstance(point_count, bool)
+        or not isinstance(point_count, int)
+        or point_count < 0
+    ):
+        raise ValueError("INVALID_ADAPTIVE_CYLINDER_PARAMETERS")
+    return {
+        "schema_version": 1,
+        "units": "mm",
+        "frame_id": "PART_LOCAL",
+        "family": "CYLINDER",
+        "parameters": {
+            "radius": float(radius),
+            "height": float(height),
+            "point_count": float(point_count),
+        },
+        "features": [
+            {
+                "id": "cylinder_body",
+                "operation": "CYLINDER",
+                "parameters": {
+                    "radius": "radius",
+                    "height": "height",
+                    "position": [
+                        float(origin[0]),
+                        float(origin[1]),
+                        float(origin[2] - height / 2.0),
+                    ],
+                },
+            }
+        ],
+        "result_feature_id": "cylinder_body",
+    }
+
+
 def _box_surface_residuals(
     pts: np.ndarray, center: np.ndarray, half: np.ndarray
 ) -> np.ndarray:
@@ -207,7 +351,13 @@ class MultiHypothesisCadBackend:
                         "volume_mm3": float(solid_box.Volume()),
                         "source_fit_rms_mm": rms,
                     },
-                    metadata={"family": "plate", "features": ["box"]},
+                    metadata={
+                        "family": "plate",
+                        "features": ["box"],
+                        "parametric_cad_ir": parametric_box_cad_ir(
+                            extents, center, len(pts)
+                        ),
+                    },
                 )
             )
         except Exception as exc:
@@ -253,6 +403,13 @@ class MultiHypothesisCadBackend:
                             "family": "plate",
                             "features": ["box", "evidence_hole"],
                             "hole_info": hole_info,
+                            "parametric_cad_ir": parametric_holed_plate_cad_ir(
+                                extents,
+                                center,
+                                [(0.0, 0.0, hole_r)],
+                                len(pts),
+                                hole_depth=None if hole_info["is_through"] else depth,
+                            ),
                         },
                     )
                 )
@@ -304,6 +461,19 @@ class MultiHypothesisCadBackend:
                                 "family": "plate",
                                 "features": ["box", "holes"],
                                 "holes": holes,
+                                "parametric_cad_ir": parametric_holed_plate_cad_ir(
+                                    extents,
+                                    center,
+                                    [
+                                        (
+                                            float(h["cx"] - center[0]),
+                                            float(h["cy"] - center[1]),
+                                            float(h["radius"]),
+                                        )
+                                        for h in holes
+                                    ],
+                                    len(pts),
+                                ),
                             },
                         )
                     )
@@ -337,7 +507,13 @@ class MultiHypothesisCadBackend:
                         "volume_mm3": float(cyl_solid.Volume()),
                         "source_fit_rms_mm": rms,
                     },
-                    metadata={"family": "cylinder", "features": ["cylinder"]},
+                    metadata={
+                        "family": "cylinder",
+                        "features": ["cylinder"],
+                        "parametric_cad_ir": parametric_cylinder_cad_ir(
+                            radius, height, center, len(pts)
+                        ),
+                    },
                 )
             )
         except Exception as exc:

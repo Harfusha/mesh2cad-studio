@@ -211,18 +211,18 @@ def validate_cad_drawing_parameters(family: str, parameters: dict[str, Any]) -> 
         "COAXIAL_THROUGH_BORE_SLEEVE": ("outer_radius", "bore_radius", "height"),
         "ANGLE_BRACKET_L": ("arm_length_x", "arm_length_z", "width", "thickness", "hole_diameter"),
         "CIRCULAR_FLANGE_BOLT_CIRCLE": ("outer_diameter", "bore_diameter", "pcd", "flange_thickness", "hole_diameter", "hole_count"),
-        "SWEPT_PIPE_ELBOW": ("bend_radius", "outer_diameter", "wall_thickness"),
+        "SWEPT_PIPE_ELBOW": ("bend_radius", "outer_diameter", "wall_thickness", "angle_deg"),
     }
     if family == "STEPPED_ROTARY_SHAFT":
         steps = parameters.get("steps")
         if not isinstance(steps, list) or not steps:
             raise ValueError("CAD_DRAWING_PARAMETERS_UNAVAILABLE")
         for step in steps:
-            if not isinstance(step, dict) or any(
-                not math.isfinite(_val(step.get(key), float("nan")))
-                or _val(step.get(key), 0.0) <= 0.0
-                for key in ("diameter", "length")
-            ):
+            if not isinstance(step, dict) or not math.isfinite(_val(step.get("length"), float("nan"))) or _val(step.get("length"), 0.0) <= 0.0:
+                raise ValueError("CAD_DRAWING_PARAMETERS_INVALID")
+            radius = _val(step.get("radius"), float("nan"))
+            diameter = _val(step.get("diameter"), float("nan"))
+            if not ((math.isfinite(radius) and radius > 0.0) or (math.isfinite(diameter) and diameter > 0.0)):
                 raise ValueError("CAD_DRAWING_PARAMETERS_INVALID")
         return
     keys = required.get(family)
@@ -335,12 +335,12 @@ def export_cad_to_dxf(
 
     elif family == "STEPPED_ROTARY_SHAFT":
         steps = parameters["steps"]
+        diameters = [2.0 * _val(step["radius"]) if "radius" in step else _val(step["diameter"]) for step in steps]
 
         # Front longitudinal view
         curr_x = 0.0
-        max_d = max(_val(s["diameter"]) for s in steps)
-        for s in steps:
-            d = _val(s["diameter"])
+        max_d = max(diameters)
+        for s, d in zip(steps, diameters, strict=True):
             slen = _val(s["length"])
             writer.add_rect(curr_x, -d / 2, curr_x + slen, d / 2, layer="OUTLINE")
             curr_x += slen
@@ -433,14 +433,17 @@ def export_cad_to_dxf(
         d_out = _val(parameters["outer_diameter"])
         t_wall = _val(parameters["wall_thickness"])
         d_in = _val(parameters.get("inner_diameter"), d_out - 2.0 * t_wall)
+        angle_deg = _val(parameters["angle_deg"])
+        if not 0.0 < angle_deg <= 180.0:
+            raise ValueError("CAD_DRAWING_PARAMETERS_INVALID")
         r_out = d_out / 2.0
         r_in = d_in / 2.0
 
-        # Draw 90-degree side profile: 16 linear segments along arc
+        # Draw the declared elbow angle as a segmented side profile.
         n_steps = 16
         for step in range(n_steps):
-            a1 = math.pi / 2.0 * step / n_steps
-            a2 = math.pi / 2.0 * (step + 1) / n_steps
+            a1 = math.radians(angle_deg) * step / n_steps
+            a2 = math.radians(angle_deg) * (step + 1) / n_steps
 
             # Centerline
             writer.add_line(
@@ -486,12 +489,18 @@ def export_cad_to_dxf(
         # End caps
         # At angle 0 (x = r_bend, y = 0)
         writer.add_line(r_bend - r_out, 0.0, r_bend + r_out, 0.0, layer="OUTLINE")
-        # At angle 90 (x = 0, y = r_bend)
-        writer.add_line(0.0, r_bend - r_out, 0.0, r_bend + r_out, layer="OUTLINE")
+        end_x, end_y = math.cos(math.radians(angle_deg)), math.sin(math.radians(angle_deg))
+        writer.add_line(
+            (r_bend - r_out) * end_x,
+            (r_bend - r_out) * end_y,
+            (r_bend + r_out) * end_x,
+            (r_bend + r_out) * end_y,
+            layer="OUTLINE",
+        )
 
         # Annotation
         writer.add_text(
-            f"PIPE ELBOW 90DEG OD={d_out:.1f} ID={d_in:.1f} R_BEND={r_bend:.1f} t={t_wall:.1f} mm",
+            f"PIPE ELBOW {angle_deg:g}DEG OD={d_out:.1f} ID={d_in:.1f} R_BEND={r_bend:.1f} t={t_wall:.1f} mm",
             0.0,
             -r_out - 6.0,
             height=2.5,

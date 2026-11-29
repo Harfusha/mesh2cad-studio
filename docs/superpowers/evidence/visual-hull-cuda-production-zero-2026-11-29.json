@@ -1,0 +1,142 @@
+{
+  "hardware": {
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "python": "3.11.9",
+    "torch": "2.13.0+cu130",
+    "cuda": "13.0",
+    "device": "NVIDIA GeForce RTX 5070 Ti"
+  },
+  "workload": {
+    "bounds_mm": [
+      [
+        -100,
+        -100,
+        -100
+      ],
+      [
+        100,
+        100,
+        100
+      ]
+    ],
+    "resolution_mm": 2.0,
+    "camera_count": 4,
+    "distortion": "zero, 5 coefficients",
+    "runs_after_warmup": 5
+  },
+  "results": [
+    {
+      "max_grid_voxels": 1000,
+      "grid_point_count": 1331,
+      "mask_count": 4,
+      "image_shape": [
+        1024,
+        1024
+      ],
+      "cpu_opencv": {
+        "runs": 5,
+        "median_seconds": 0.002010300027905032,
+        "p95_seconds": 0.0023959200014360246
+      },
+      "cuda_torch": {
+        "runs": 5,
+        "median_seconds": 0.0024053000088315457,
+        "p95_seconds": 0.002485420001903549
+      },
+      "speedup": 0.8357793291996045,
+      "result_count": 1063,
+      "exact_parity": true
+    },
+    {
+      "max_grid_voxels": 5000,
+      "grid_point_count": 5832,
+      "mask_count": 4,
+      "image_shape": [
+        1024,
+        1024
+      ],
+      "cpu_opencv": {
+        "runs": 5,
+        "median_seconds": 0.007473700010450557,
+        "p95_seconds": 0.007828220003284514
+      },
+      "cuda_torch": {
+        "runs": 5,
+        "median_seconds": 0.007019099983153865,
+        "p95_seconds": 0.007422940013930202
+      },
+      "speedup": 1.0647661421532322,
+      "result_count": 4908,
+      "exact_parity": true
+    },
+    {
+      "max_grid_voxels": 20000,
+      "grid_point_count": 21952,
+      "mask_count": 4,
+      "image_shape": [
+        1024,
+        1024
+      ],
+      "cpu_opencv": {
+        "runs": 5,
+        "median_seconds": 0.02861110001686029,
+        "p95_seconds": 0.033065440016798675
+      },
+      "cuda_torch": {
+        "runs": 5,
+        "median_seconds": 0.012507899984484538,
+        "p95_seconds": 0.013553079997655005
+      },
+      "speedup": 2.287442340628804,
+      "result_count": 18862,
+      "exact_parity": true
+    },
+    {
+      "max_grid_voxels": 100000,
+      "grid_point_count": 103823,
+      "mask_count": 4,
+      "image_shape": [
+        1024,
+        1024
+      ],
+      "cpu_opencv": {
+        "runs": 5,
+        "median_seconds": 0.15192599999136291,
+        "p95_seconds": 0.16674210000783204
+      },
+      "cuda_torch": {
+        "runs": 5,
+        "median_seconds": 0.03051069998764433,
+        "p95_seconds": 0.0438838200061582
+      },
+      "speedup": 4.979433446393795,
+      "result_count": 90771,
+      "exact_parity": true
+    },
+    {
+      "max_grid_voxels": 400000,
+      "grid_point_count": 421875,
+      "mask_count": 4,
+      "image_shape": [
+        1024,
+        1024
+      ],
+      "cpu_opencv": {
+        "runs": 5,
+        "median_seconds": 0.7671594000130426,
+        "p95_seconds": 0.7909087599837221
+      },
+      "cuda_torch": {
+        "runs": 5,
+        "median_seconds": 0.0901138000190258,
+        "p95_seconds": 0.11057419999851845
+      },
+      "speedup": 8.513228826784262,
+      "result_count": 367601,
+      "exact_parity": true
+    }
+  ],
+  "cuda_peak_allocated_mb": 48.68896484375,
+  "scope_note": "Production dispatch is measured against its forced OpenCV fallback; unsupported intrinsics, distortions, pixel boundaries and small grids retain CPU behavior."
+}

@@ -1,8 +1,11 @@
 import numpy as np
 from scipy.spatial import cKDTree
+import sys
+from types import SimpleNamespace
 
 from scan2cad_recovery.multiscan_registration import _points, propose_pairwise_alignment
 import pytest
+
 pytestmark = pytest.mark.unit
 
 
@@ -16,9 +19,15 @@ def _asymmetric_cloud(seed=7, count=1800):
 
 def _rotation():
     ax, ay, az = np.deg2rad([19.0, -31.0, 67.0])
-    rx = np.array([[1, 0, 0], [0, np.cos(ax), -np.sin(ax)], [0, np.sin(ax), np.cos(ax)]])
-    ry = np.array([[np.cos(ay), 0, np.sin(ay)], [0, 1, 0], [-np.sin(ay), 0, np.cos(ay)]])
-    rz = np.array([[np.cos(az), -np.sin(az), 0], [np.sin(az), np.cos(az), 0], [0, 0, 1]])
+    rx = np.array(
+        [[1, 0, 0], [0, np.cos(ax), -np.sin(ax)], [0, np.sin(ax), np.cos(ax)]]
+    )
+    ry = np.array(
+        [[np.cos(ay), 0, np.sin(ay)], [0, 1, 0], [-np.sin(ay), 0, np.cos(ay)]]
+    )
+    rz = np.array(
+        [[np.cos(az), -np.sin(az), 0], [np.sin(az), np.cos(az), 0], [0, 0, 1]]
+    )
     return rz @ ry @ rx
 
 
@@ -53,7 +62,11 @@ def test_pairwise_registration_cpu_cuda_pose_parity(monkeypatch):
 
     def sample_cpu(points, minimum, diagonal, cells_per_axis, **_kwargs):
         sampled, backend = original_sampler(
-            points, minimum, diagonal, cells_per_axis, prefer_gpu=False,
+            points,
+            minimum,
+            diagonal,
+            cells_per_axis,
+            prefer_gpu=False,
         )
         sampled_backends.append(backend)
         return sampled, backend
@@ -73,7 +86,12 @@ def test_pairwise_registration_cpu_cuda_pose_parity(monkeypatch):
 
     def sample_cuda(points, minimum, diagonal, cells_per_axis, **_kwargs):
         sampled, backend = original_sampler(
-            points, minimum, diagonal, cells_per_axis, prefer_gpu=True, min_gpu_points=0,
+            points,
+            minimum,
+            diagonal,
+            cells_per_axis,
+            prefer_gpu=True,
+            min_gpu_points=0,
         )
         sampled_backends.append(backend)
         return sampled, backend
@@ -87,12 +105,61 @@ def test_pairwise_registration_cpu_cuda_pose_parity(monkeypatch):
     assert cuda["scale_applied"] is cpu["scale_applied"] is False
 
 
+@pytest.mark.gpu
+def test_voxel_sampling_uses_cuda_for_small_cloud_after_context_warmup():
+    torch = pytest.importorskip("torch")
+    from scan2cad_recovery.gpu_runtime import cuda_is_usable
+    import scan2cad_recovery.multiscan_registration as registration
+
+    if not cuda_is_usable(torch):
+        pytest.skip("CUDA is unavailable")
+    torch.cuda.init()
+    points = np.random.default_rng(20261129).normal(size=(5_000, 3)) * [70.0, 25.0, 3.0]
+    minimum = points.min(axis=0)
+    diagonal = float(np.linalg.norm(np.ptp(points, axis=0)))
+
+    expected, backend = registration._voxel_grid_representatives(
+        points, minimum, diagonal, 54, prefer_gpu=False
+    )
+    actual, selected_backend = registration._voxel_grid_representatives(
+        points, minimum, diagonal, 54
+    )
+
+    assert backend == "cpu"
+    assert selected_backend == "cuda"
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_voxel_sampling_keeps_small_first_call_on_cpu(monkeypatch):
+    import scan2cad_recovery.multiscan_registration as registration
+
+    cold_torch = SimpleNamespace(cuda=SimpleNamespace(is_initialized=lambda: False))
+    monkeypatch.setitem(sys.modules, "torch", cold_torch)
+    monkeypatch.setattr(
+        registration,
+        "cuda_is_usable",
+        lambda *_: pytest.fail("cold small clouds must not initialize CUDA"),
+    )
+    points = np.random.default_rng(11).normal(size=(30_000, 3))
+    minimum = points.min(axis=0)
+    diagonal = float(np.linalg.norm(np.ptp(points, axis=0)))
+
+    _, selected_backend = registration._voxel_grid_representatives(
+        points, minimum, diagonal, 54
+    )
+
+    assert selected_backend == "cpu"
+
+
 def test_scale_conflict_is_not_absorbed_by_similarity_registration():
     cloud = _asymmetric_cloud(count=600)
     proposal = propose_pairwise_alignment(cloud, cloud * 1.08)
     assert proposal["status"] != "ALIGNED"
     assert proposal["reason"] in {
-        "LOW_OVERLAP", "SCALE_CONFLICT", "ALIGNMENT_RESIDUAL_HIGH", "AMBIGUOUS_ALIGNMENT"
+        "LOW_OVERLAP",
+        "SCALE_CONFLICT",
+        "ALIGNMENT_RESIDUAL_HIGH",
+        "AMBIGUOUS_ALIGNMENT",
     }
 
 
@@ -103,7 +170,10 @@ def test_one_percent_scale_conflict_is_not_absorbed_by_similarity_registration()
     assert proposal["status"] != "ALIGNED"
     assert proposal["scale_applied"] is False
     assert proposal["reason"] in {
-        "LOW_OVERLAP", "SCALE_CONFLICT", "ALIGNMENT_RESIDUAL_HIGH", "AMBIGUOUS_ALIGNMENT"
+        "LOW_OVERLAP",
+        "SCALE_CONFLICT",
+        "ALIGNMENT_RESIDUAL_HIGH",
+        "AMBIGUOUS_ALIGNMENT",
     }
 
 
@@ -114,7 +184,10 @@ def test_low_overlap_fails_closed():
     proposal = propose_pairwise_alignment(left, right)
     assert proposal["status"] == "NEEDS_REVIEW"
     assert proposal["reason"] in {
-        "LOW_OVERLAP", "AMBIGUOUS_ALIGNMENT", "SCALE_CONFLICT", "ALIGNMENT_RESIDUAL_HIGH"
+        "LOW_OVERLAP",
+        "AMBIGUOUS_ALIGNMENT",
+        "SCALE_CONFLICT",
+        "ALIGNMENT_RESIDUAL_HIGH",
     }
 
 
@@ -138,10 +211,12 @@ def test_repetitive_spherical_geometry_is_not_given_a_confident_pose():
 
 
 def test_rotationally_symmetric_cylinder_is_not_given_a_confident_pose():
-    theta, height = np.meshgrid(np.linspace(0.0, 2.0 * np.pi, 32, endpoint=False),
-                                np.linspace(-20.0, 20.0, 25))
-    reference = np.column_stack((5.0 * np.cos(theta.ravel()),
-                                 5.0 * np.sin(theta.ravel()), height.ravel()))
+    theta, height = np.meshgrid(
+        np.linspace(0.0, 2.0 * np.pi, 32, endpoint=False), np.linspace(-20.0, 20.0, 25)
+    )
+    reference = np.column_stack(
+        (5.0 * np.cos(theta.ravel()), 5.0 * np.sin(theta.ravel()), height.ravel())
+    )
     moving = reference @ _rotation()
 
     proposal = propose_pairwise_alignment(reference, moving)
@@ -166,10 +241,18 @@ def test_registration_sampling_keeps_similarly_sized_sparse_view_regions():
 
 
 def test_registration_sampling_covers_moderate_clouds_with_uneven_point_density():
-    dense_x, dense_y = np.meshgrid(np.linspace(0.0, 10.0, 30), np.linspace(0.0, 10.0, 30))
-    dense_patch = np.column_stack((dense_x.ravel(), dense_y.ravel(), np.zeros(dense_x.size)))
-    broad_x, broad_y = np.meshgrid(np.linspace(0.0, 100.0, 30), np.linspace(20.0, 120.0, 30))
-    broad_patch = np.column_stack((broad_x.ravel(), broad_y.ravel(), np.zeros(broad_x.size)))
+    dense_x, dense_y = np.meshgrid(
+        np.linspace(0.0, 10.0, 30), np.linspace(0.0, 10.0, 30)
+    )
+    dense_patch = np.column_stack(
+        (dense_x.ravel(), dense_y.ravel(), np.zeros(dense_x.size))
+    )
+    broad_x, broad_y = np.meshgrid(
+        np.linspace(0.0, 100.0, 30), np.linspace(20.0, 120.0, 30)
+    )
+    broad_patch = np.column_stack(
+        (broad_x.ravel(), broad_y.ravel(), np.zeros(broad_x.size))
+    )
     points = np.vstack((dense_patch, broad_patch))
 
     sampled = _points(points)
@@ -183,14 +266,19 @@ def test_same_scale_partial_surfaces_with_bad_fit_are_not_mislabeled_as_scale_co
     rng = np.random.default_rng(90210)
     uv = rng.uniform(-1.0, 1.0, (30_000, 2))
     x, y = uv.T
-    z = .31 * x * x + .19 * np.sin(2.7 * y) + .07 * np.sin(3.1 * x * y) + .025 * x * y * y
+    z = (
+        0.31 * x * x
+        + 0.19 * np.sin(2.7 * y)
+        + 0.07 * np.sin(3.1 * x * y)
+        + 0.025 * x * y * y
+    )
     full = np.column_stack((x, y, z))
-    reference = full[x < .55]
-    moving = full[y > -.65]
-    angle = .31
+    reference = full[x < 0.55]
+    moving = full[y > -0.65]
+    angle = 0.31
     cosine, sine = np.cos(angle), np.sin(angle)
     rotation = np.array([[cosine, -sine, 0.0], [sine, cosine, 0.0], [0.0, 0.0, 1.0]])
-    moving = moving @ rotation.T + np.array([.37, -.21, .14])
+    moving = moving @ rotation.T + np.array([0.37, -0.21, 0.14])
 
     proposal = propose_pairwise_alignment(reference, moving)
 

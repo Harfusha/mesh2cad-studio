@@ -36,6 +36,21 @@ test('manufacturing panel does not claim DFM or expose a DXF-as-G-code action', 
   assert.doesNotMatch(app, /dx\*dy\*dz\*0\.45/);
 });
 
+test('export hub offers candidate-bound Auto-Tune only through explicit review', () => {
+  assert.match(studio, /Export a metrologický přehled/);
+  assert.match(studio, /STEP artefakt; jeho reprezentaci uvádí protokol kandidáta/);
+  assert.match(studio, /nejde o certifikaci/);
+  assert.doesNotMatch(studio, /hub-autotune-script|formální GD&T|přesný analytický model/);
+  assert.doesNotMatch(app, /hub-autotune-script/);
+  assert.match(studio, /id="cad-autotune"/);
+  assert.match(app, /cad\/autotune`,'POST',\{candidate_id:candidateId,expected_revision:expectedRevision\}/);
+  assert.match(app, /showCopilotChangePreview\(preview,`Auto-Tune:/);
+  assert.match(app, /meshLoader=Boolean\(arts\['model\.mesh\.py'\]\)/);
+  assert.match(app, /compileButton\.disabled=!pyArt\|\|meshLoader/);
+  assert.match(app, /nejde o parametrický CAD model/);
+  assert.doesNotMatch(app, /FreeCAD \/ CadQuery Python skript byl zkopírován|Parametrický kód byl zkopírován/);
+});
+
 test('manual cut copy explains that thickened geometry does not identify a fixture', () => {
   assert.match(studio, /Aplikace nepozná, zda zesílený konec patří stojanu, nebo dílu/);
   assert.match(studio, /Odhadnout hranici zesíleného konce/);
@@ -78,8 +93,8 @@ test('additional scans reuse a shared confirmed scale only after explicit user c
   assert.match(upload, /USER_CONFIRMED_SAME_SCALE_AS/);
 
   const projectRoutes = readFileSync(join(__dirname, '..', 'scan2cad_recovery', 'routes', 'projects.py'), 'utf8');
-  assert.match(projectRoutes, /'scale_mm_per_source_unit': float\(row\['scale'\]\)/);
-  assert.match(projectRoutes, /'scale_reference_id': row\['reference_id'\]/);
+  assert.match(projectRoutes, /["']scale_mm_per_source_unit["']:\s*float\(row\[["']scale["']\]\)/);
+  assert.match(projectRoutes, /["']scale_reference_id["']:\s*row\[["']reference_id["']\]/);
 });
 
 test('cleaning plane inputs show useful precision without inventing missing values', () => {
@@ -109,6 +124,22 @@ test('resuming a workflow refreshes the selected project revision label', () => 
   assert.equal(project.revision, 13);
   assert.equal(nodes.project.textContent, 'Testovací projekt · revize 13');
   assert.equal(option.textContent, 'Testovací projekt · rev 13');
+});
+
+test('parametric shaft flange and elbow use the stored proposal IR build route', () => {
+  for (const family of ['STEPPED_ROTARY_SHAFT', 'CIRCULAR_FLANGE_BOLT_CIRCLE', 'SWEPT_PIPE_ELBOW']) {
+    assert.match(studio, new RegExp(`<option value="${family}">`));
+  }
+  assert.match(app, /cad\/build\/parametric-family/);
+  assert.match(app, /usesStoredProposalIr\(state\.proposal\.family\)/);
+});
+
+test('upload and code compilation guard every awaited result with the captured selection', () => {
+  assert.match(app, /const generation=\+\+savedProjectGeneration;\s*let projectGeneration=projectSelectionGeneration/);
+  assert.match(app, /`\/projects\/\$\{projectId\}\/upload\?expected_revision=\$\{expectedRevision\}/);
+  assert.match(app, /if\(!stillSelected\(\)\)return;\s*updateRevision\(assetDoc\.revision\)/);
+  assert.match(app, /candidateSelectionGeneration===candidateGeneration/);
+  assert.match(app, /state\.candidate\?\.candidate_id===recDoc\.candidate_id/);
 });
 
 test('scale step explains the scan based draft without promising automatic measurements', () => {
@@ -241,4 +272,12 @@ test('saved-candidate API requests abort and report a timeout', async () => {
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(outcome)), { name: 'TimeoutError' });
   assert.equal(aborted, true);
+});
+
+test('late project refresh cannot overwrite an in-flight saved-project selection', () => {
+  const refresh = app.match(/async function refreshProjects\(\)\{[\s\S]*?\n\}/)?.[0];
+  assert.ok(refresh);
+  assert.match(refresh, /const generation=savedProjectGeneration/);
+  assert.match(refresh, /updateSaved=generation===savedProjectGeneration/);
+  assert.match(refresh, /if\(updateSaved\)saved\.replaceChildren/);
 });

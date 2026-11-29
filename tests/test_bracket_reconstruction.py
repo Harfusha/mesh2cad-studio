@@ -40,8 +40,8 @@ def test_native_bracket_cad_build(tmp_path):
     }
     report = build_bracket(params, target)
     assert report["brep_valid"] is True
-    assert report["solids"] == 1
-    assert report["step_roundtrip"] is True
+    assert report["solid_count"] == 1
+    assert report["step_roundtrip_valid"] is True
     assert (target / "model.step").is_file()
     assert (target / "model.stl").is_file()
     assert (target / "model.py").is_file()

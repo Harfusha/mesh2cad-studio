@@ -1,7 +1,10 @@
 from __future__ import annotations
 from pathlib import Path
 import hashlib, json
+import sqlite3
+import numpy as np
 import cadquery as cq
+import trimesh
 import pytest
 from scan2cad_recovery.api import create_app
 from scan2cad_recovery import api, scan_cleaning
@@ -164,7 +167,17 @@ def test_full_http_cad_roundtrip(fixture_client, monkeypatch):
     assert resp.status_code == 201, resp.text
     model = resp.json()
     assert model["validation"]["status"] == "INSUFFICIENT_DATA"
-    assert model["validation"]["step_roundtrip"]
+    assert model["validation"]["step_roundtrip_valid"]
+    tuned = c.post(base + "/cad/autotune", json={
+        "expected_revision": model["revision"],
+        "candidate_id": model["candidate_id"],
+    })
+    assert tuned.status_code == 200, tuned.text
+    assert tuned.json()["candidate_id"] == model["candidate_id"]
+    assert tuned.json()["distance_kind"] == "EXACT_POINT_TO_TRIANGLE_UNSIGNED_ON_TESSELLATED_BREP"
+    assert tuned.json()["proposed_rms_mm"] <= tuned.json()["initial_rms_mm"]
+    assert tuned.json()["user_confirmation_required"] is True
+    assert tuned.json()["status"] == "NO_CHANGES"
     from scan2cad_recovery import mcp_server
 
     monkeypatch.setattr(mcp_server, "get_store", lambda: c.app.state.project_store)
@@ -211,21 +224,254 @@ def test_full_http_cad_roundtrip(fixture_client, monkeypatch):
     assert "text/event-stream" in sse_resp.headers["content-type"]
     assert "event: PROJECT_CREATED" in sse_resp.text
     assert "event: CAD_APPROVED_AND_BUILT" in sse_resp.text
+    parameter_proposal = c.post(
+        base + f"/cad/candidates/{model['candidate_id']}/parameter-changes/propose",
+        json={
+            "expected_revision": 4,
+            "feature_id": "holes",
+            "parameter": "hole_diameter",
+            "value": 5.5,
+        },
+    )
+    assert parameter_proposal.status_code == 200, parameter_proposal.text
+    proposed = parameter_proposal.json()
+    preview = c.get(
+        base + f"/candidate-changes/{proposed['proposal_id']}?expected_revision=5"
+    )
+    assert preview.status_code == 200, preview.text
+    confirmed = c.post(
+        base + f"/candidate-changes/{proposed['proposal_id']}/confirm",
+        json={
+            "candidate_id": model["candidate_id"],
+            "expected_revision": 5,
+            "proposal_sha256": proposed["proposal_sha256"],
+            "confirmed": True,
+        },
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    changed_candidate_id = confirmed.json()["candidate_id"]
+    assert changed_candidate_id != model["candidate_id"]
+    tuned_proposal = c.post(base + "/cad/autotune", json={
+        "expected_revision": confirmed.json()["revision"],
+        "candidate_id": changed_candidate_id,
+    })
+    assert tuned_proposal.status_code == 200, tuned_proposal.text
+    tuned_result = tuned_proposal.json()
+    assert tuned_result["status"] == "PROPOSAL"
+    assert tuned_result["candidate_id"] == changed_candidate_id
+    assert tuned_result["autotune"]["changed_parameters"]["hole_diameter"] == pytest.approx(5.0)
+    assert tuned_result["autotune"]["proposed_rms_mm"] < tuned_result["autotune"]["initial_rms_mm"]
+    tuned_preview = c.get(
+        base + f"/candidate-changes/{tuned_result['proposal_id']}?expected_revision={tuned_result['proposal_revision']}"
+    )
+    assert tuned_preview.status_code == 200, tuned_preview.text
+    assert tuned_preview.json()["diff"]["hole_diameter"]["after"] == pytest.approx(5.0)
+    rebuilt = c.post(
+        base + f"/candidate-changes/{tuned_result['proposal_id']}/confirm",
+        json={
+            "candidate_id": changed_candidate_id,
+            "expected_revision": tuned_result["proposal_revision"],
+            "proposal_sha256": tuned_result["proposal_sha256"],
+            "confirmed": True,
+        },
+    )
+    assert rebuilt.status_code == 200, rebuilt.text
+    tuned_candidate_id = rebuilt.json()["candidate_id"]
+    tuned_candidate = c.get(base + f"/cad/candidates/{tuned_candidate_id}")
+    assert tuned_candidate.status_code == 200, tuned_candidate.text
+    cad_ir_response = c.get(
+        tuned_candidate.json()["artifacts"]["model.cad.json"]["url"]
+    )
+    assert cad_ir_response.status_code == 200
+    tuned_ir = cad_ir_response.json()
+    assert tuned_ir["parameters"]["hole_diameter"]["value"] == pytest.approx(5.0)
+    original_ir_response = c.get(model["artifacts"]["model.cad.json"]["url"])
+    assert original_ir_response.status_code == 200
+    assert tuned_ir["features"] == original_ir_response.json()["features"]
+    tuned_step = c.get(tuned_candidate.json()["artifacts"]["model.step"]["url"])
+    assert tuned_step.status_code == 200
+    tuned_step_path = root / "autotuned.step"
+    tuned_step_path.write_bytes(tuned_step.content)
+    tuned_shape = cq.importers.importStep(str(tuned_step_path)).val()
+    assert tuned_shape.isValid() and len(tuned_shape.Solids()) == 1
+    assert sum(face.geomType() == "CYLINDER" for face in tuned_shape.Faces()) == 4
     # Raw hash remains unchanged across analysis and native STEP generation.
     raw = list((root / "project_files" / pid / "raw").glob("*.ply"))[0]
     assert (
         hashlib.sha256(raw.read_bytes()).hexdigest()
         == hashlib.sha256(PLY.read_bytes()).hexdigest()
     )
-
-    # Candidate detail must verify binary payloads before advertising their
-    # stored hashes and download URLs.
     stl = root / "project_files" / pid / "cad" / model["candidate_id"] / "model.stl"
     stl.write_bytes(stl.read_bytes() + b"tampered")
     detail = c.get(f"{base}/cad/candidates/{model['candidate_id']}")
     assert detail.status_code == 409
     assert detail.json()["error"]["code"]
 
+
+def test_parametric_family_build_compiles_the_confirmed_proposal_ir(fixture_client):
+    c, root = fixture_client
+    pid, aid = project_and_import(c)
+    base = f"/api/v1/projects/{pid}"
+    assert c.post(base + "/calibrate", json={
+        "expected_revision": 1, "asset_id": aid,
+        "scale_mm_per_source_unit": 1.0, "reference_id": "known-reference",
+        "user_confirmed": True,
+    }).status_code == 200
+    proposal = c.post(base + "/analyze", json={
+        "expected_revision": 2, "asset_id": aid, "family": "PLATE_FOUR_HOLES",
+    }).json()
+    ir = {
+        "version": "1.0", "units": "mm", "family": "STEPPED_ROTARY_SHAFT",
+        "parameters": {"steps": [{"radius": 5.0, "length": 20.0}]},
+        "features": [{"id": "shaft", "operation": "REVOLVE", "parameters": {
+            "profile": [[0, 0], [5, 0], [5, 20], [0, 20]], "angle_deg": 360.0,
+        }}],
+        "result_feature_id": "shaft",
+    }
+    proposal_path = root / "project_files" / pid / "proposals" / f"{proposal['proposal_id']}.json"
+    stored = {**proposal, "family": ir["family"], "cad_ir": ir,
+              "parameters": {"step_count": 1, "total_length": 20.0,
+                             "max_diameter": 10.0, "steps": ir["parameters"]["steps"],
+                             "profile_points": [[0, 0], [5, 0], [5, 20], [0, 20]]}}
+    raw = (json.dumps(stored, sort_keys=True, allow_nan=False) + "\n").encode()
+    digest = hashlib.sha256(raw).hexdigest()
+    proposal_path.write_bytes(raw)
+    with sqlite3.connect(root / "project.sqlite") as db:
+        db.execute("UPDATE proposals SET sha256=? WHERE id=?", (digest, proposal["proposal_id"]))
+
+    response = c.post(base + "/cad/build/parametric-family", json={
+        "expected_revision": 3, "asset_id": aid, "proposal_id": proposal["proposal_id"],
+        "user_confirmed": True, "family": ir["family"],
+    })
+    assert response.status_code == 201, response.text
+    built = response.json()
+    assert built["validation"]["step_roundtrip_valid"] is True
+    assert c.get(base + "/cad/candidates/" + built["candidate_id"]).json()["cad_ir"] == ir
+    assert c.post(base + "/cad/build/parametric-family", json={
+        "expected_revision": 4, "asset_id": aid, "proposal_id": proposal["proposal_id"],
+        "user_confirmed": True, "family": "SWEPT_PIPE_ELBOW",
+    }).status_code == 409
+
+
+def test_shaft_family_analysis_and_build_use_the_production_workers(fixture_client):
+    c, _ = fixture_client
+    rng = np.random.default_rng(42)
+    points = []
+    for radius, start, length in ((8.0, 0.0, 15.0), (14.0, 15.0, 25.0), (10.0, 40.0, 20.0)):
+        theta = rng.uniform(0, 2 * np.pi, 500)
+        z = rng.uniform(start, start + length, 500)
+        points.append(np.column_stack((radius * np.cos(theta), radius * np.sin(theta), z)))
+    source = trimesh.points.PointCloud(np.vstack(points)).export(file_type="ply")
+    project = c.post("/api/v1/projects", json={"name": "Shaft worker flow"}).json()
+    pid = project["id"]
+    base = f"/api/v1/projects/{pid}"
+    upload = c.post(
+        f"{base}/upload?expected_revision=0&filename=shaft.ply",
+        content=source,
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    assert upload.status_code == 201, upload.text
+    aid = upload.json()["asset_id"]
+    calibration = c.post(base + "/calibrate", json={
+        "expected_revision": 1, "asset_id": aid,
+        "scale_mm_per_source_unit": 1.0, "reference_id": "known-reference",
+        "user_confirmed": True,
+    })
+    assert calibration.status_code == 200, calibration.text
+    analysis = c.post(base + "/analyze", json={
+        "expected_revision": 2, "asset_id": aid, "family": "STEPPED_ROTARY_SHAFT",
+    })
+    assert analysis.status_code == 201, analysis.text
+    proposal = analysis.json()
+    assert len(proposal["parameters"]["steps"]) == 3
+    built = c.post(base + "/cad/build/parametric-family", json={
+        "expected_revision": 3, "asset_id": aid, "proposal_id": proposal["proposal_id"],
+        "user_confirmed": True, "family": "STEPPED_ROTARY_SHAFT",
+    })
+    assert built.status_code == 201, built.text
+    assert built.json()["validation"]["step_roundtrip_valid"] is True
+    candidate_id = built.json()["candidate_id"]
+    dxf = c.get(f"{base}/cad/candidates/{candidate_id}/dxf")
+    assert dxf.status_code == 200, dxf.text
+    assert b"STEPPED SHAFT" in dxf.content
+
+
+@pytest.mark.parametrize(
+    ("family", "factory_module", "factory_name", "factory_options"),
+    [
+        (
+            "CIRCULAR_FLANGE_BOLT_CIRCLE",
+            "test_flange_geometry",
+            "_generate_synthetic_flange_points",
+            {
+                "outer_diam": 100.0,
+                "flange_th": 12.0,
+                "bore_diam": 30.0,
+                "pcd": 65.0,
+                "hole_count": 4,
+                "hole_diam": 8.0,
+            },
+        ),
+        (
+            "SWEPT_PIPE_ELBOW",
+            "test_pipe_geometry",
+            "_generate_synthetic_elbow_points",
+            {"r_bend": 50.0, "outer_diam": 25.0, "wall_th": 3.0, "angle_deg": 90.0},
+        ),
+    ],
+)
+def test_flange_and_elbow_families_build_through_http_workers(
+    fixture_client, family, factory_module, factory_name, factory_options
+):
+    client, _ = fixture_client
+    import importlib
+
+    point_factory = getattr(importlib.import_module(factory_module), factory_name)
+    source = trimesh.points.PointCloud(point_factory(**factory_options)).export(file_type="ply")
+    project = client.post(
+        "/api/v1/projects", json={"name": f"{family} worker flow"}
+    ).json()
+    base = f"/api/v1/projects/{project['id']}"
+    upload = client.post(
+        f"{base}/upload?expected_revision=0&filename=part.ply",
+        content=source,
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    assert upload.status_code == 201, upload.text
+    asset_id = upload.json()["asset_id"]
+    calibration = client.post(
+        base + "/calibrate",
+        json={
+            "expected_revision": 1,
+            "asset_id": asset_id,
+            "scale_mm_per_source_unit": 1.0,
+            "reference_id": "known-reference",
+            "user_confirmed": True,
+        },
+    )
+    assert calibration.status_code == 200, calibration.text
+    analysis = client.post(
+        base + "/analyze",
+        json={"expected_revision": 2, "asset_id": asset_id, "family": family},
+    )
+    assert analysis.status_code == 201, analysis.text
+    proposal = analysis.json()
+    assert proposal["family"] == family
+    assert proposal["status"] == "REVIEW_REQUIRED"
+    built = client.post(
+        base + "/cad/build/parametric-family",
+        json={
+            "expected_revision": 3,
+            "asset_id": asset_id,
+            "proposal_id": proposal["proposal_id"],
+            "user_confirmed": True,
+            "family": family,
+        },
+    )
+    assert built.status_code == 201, built.text
+    candidate = client.get(f"{base}/cad/candidates/{built.json()['candidate_id']}")
+    assert candidate.status_code == 200, candidate.text
+    assert candidate.json()["cad_ir"]["family"] == family
 
 def test_unconfirmed_calibration_and_stale_revision(fixture_client):
     c, root = fixture_client
@@ -255,6 +501,26 @@ def test_unconfirmed_calibration_and_stale_revision(fixture_client):
         == 409
     )
     assert c.get(base).json()["revision"] == 2
+
+
+def test_calibration_rejects_non_scan_asset(fixture_client):
+    c, _ = fixture_client
+    pid, aid = project_and_import(c)
+    with c.app.state.project_store.transaction() as connection:
+        connection.execute("UPDATE assets SET kind='cad_export' WHERE id=?", (aid,))
+
+    response = c.post(
+        f"/api/v1/projects/{pid}/calibrate",
+        json={
+            "expected_revision": 1,
+            "asset_id": aid,
+            "scale_mm_per_source_unit": 1.0,
+            "reference_id": "physical-reference",
+            "user_confirmed": True,
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "CALIBRATION_SOURCE_NOT_SCAN"
 
 
 def test_shared_scale_is_atomic_explicit_and_keeps_source_provenance(fixture_client):

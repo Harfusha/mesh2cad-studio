@@ -8,7 +8,7 @@ Gracefully falls back to optimized NumPy algorithms if the native library is not
 from __future__ import annotations
 
 import ctypes
-from ctypes import c_char_p, c_double, c_int, Structure, POINTER
+from ctypes import c_char_p, c_double, c_int, c_size_t, Structure, POINTER
 import os
 from pathlib import Path
 from typing import Any
@@ -172,6 +172,30 @@ def _get_rust_lib() -> ctypes.CDLL | None:
             lib.s2c_rust_voxel_first_indices.restype = c_int
         if hasattr(lib, "s2c_rust_voxel_version"):
             lib.s2c_rust_voxel_version.restype = c_int
+        if hasattr(lib, "s2c_rust_connected_components"):
+            lib.s2c_rust_connected_components.argtypes = [
+                POINTER(c_double),
+                c_int,
+                c_double,
+                c_int,
+                POINTER(c_int),
+                c_int,
+            ]
+            lib.s2c_rust_connected_components.restype = c_int
+        if hasattr(lib, "s2c_rust_face_components"):
+            lib.s2c_rust_face_components.argtypes = [
+                ctypes.POINTER(ctypes.c_longlong),
+                c_int,
+                c_int,
+                POINTER(c_int),
+                POINTER(c_int),
+            ]
+            lib.s2c_rust_face_components.restype = c_int
+        if hasattr(lib, "s2c_rust_mesh_boundary_successors"):
+            lib.s2c_rust_mesh_boundary_successors.argtypes = [
+                POINTER(c_int), c_int, c_int, POINTER(c_int), POINTER(c_int), POINTER(c_int)
+            ]
+            lib.s2c_rust_mesh_boundary_successors.restype = c_int
 
         lib.s2c_rust_plane_ransac.argtypes = [
             POINTER(c_double),
@@ -249,6 +273,40 @@ def _get_rust_lib() -> ctypes.CDLL | None:
             ]
             lib.s2c_rust_evaluate_reflection_symmetry.restype = c_int
 
+        if hasattr(lib, "s2c_rust_solve_cell_qef_batch"):
+            lib.s2c_rust_solve_cell_qef_batch.argtypes = [
+                POINTER(c_double),
+                POINTER(c_double),
+                POINTER(c_size_t),
+                c_size_t,
+                POINTER(c_double),
+                POINTER(c_double),
+            ]
+            lib.s2c_rust_solve_cell_qef_batch.restype = c_int
+
+        if hasattr(lib, "s2c_rust_farthest_point_indices"):
+            lib.s2c_rust_farthest_point_indices.argtypes = [
+                POINTER(c_double),
+                c_int,
+                POINTER(c_double),
+                c_int,
+                POINTER(c_int),
+            ]
+            lib.s2c_rust_farthest_point_indices.restype = c_int
+
+        if hasattr(lib, "s2c_rust_qef_edge_cell_groups"):
+            lib.s2c_rust_qef_edge_cell_groups.argtypes = [
+                POINTER(c_int),
+                POINTER(c_int),
+                c_int,
+                c_int,
+                POINTER(ctypes.c_longlong),
+                POINTER(c_int),
+                POINTER(c_int),
+                c_int,
+            ]
+            lib.s2c_rust_qef_edge_cell_groups.restype = c_int
+
         _RUST_LIB = lib
         return _RUST_LIB
     except Exception:
@@ -258,6 +316,157 @@ def _get_rust_lib() -> ctypes.CDLL | None:
 def is_rust_available() -> bool:
     """Return True if the native Rust geometry acceleration engine is loaded."""
     return _get_rust_lib() is not None
+
+
+def farthest_point_sample_indices_rust(
+    points: np.ndarray, count: int
+) -> np.ndarray | None:
+    """Return exact farthest-point indices using the native Rust batch loop."""
+    try:
+        pts = np.ascontiguousarray(points, dtype=np.float64)
+        count = int(count)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        pts.ndim != 2
+        or pts.shape[1] != 3
+        or len(pts) == 0
+        or count <= 0
+        or count > np.iinfo(np.int32).max
+        or pts.shape[0] > np.iinfo(np.int32).max
+    ):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_farthest_point_indices", None) if lib else None
+    if native is None:
+        return None
+    center = np.mean(pts, axis=0)
+    delta = pts - center
+    initial = np.ascontiguousarray(np.einsum("ij,ij->i", delta, delta))
+    selected = np.empty(count, dtype=np.int32)
+    rc = native(
+        pts.ctypes.data_as(POINTER(c_double)),
+        c_int(len(pts)),
+        initial.ctypes.data_as(POINTER(c_double)),
+        c_int(count),
+        selected.ctypes.data_as(POINTER(c_int)),
+    )
+    return selected if rc == 0 else None
+
+
+def qef_edge_cell_groups_rust(
+    coords: np.ndarray, axes: np.ndarray, resolution: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """Group Hermite edge indices by first-seen dual-contouring cell in Rust."""
+    try:
+        raw_coords = np.asarray(coords)
+        raw_axes = np.asarray(axes)
+        resolution = int(resolution)
+        int32 = np.iinfo(np.int32)
+        if (
+            raw_coords.ndim != 2
+            or raw_coords.shape[1] != 3
+            or raw_axes.ndim != 1
+            or len(raw_coords) != len(raw_axes)
+            or not np.issubdtype(raw_coords.dtype, np.integer)
+            or not np.issubdtype(raw_axes.dtype, np.integer)
+            or (raw_coords.size and (np.any(raw_coords < int32.min) or np.any(raw_coords > int32.max)))
+            or (raw_axes.size and (np.any(raw_axes < int32.min) or np.any(raw_axes > int32.max)))
+            or resolution < 2
+            or len(raw_axes) == 0
+            or len(raw_axes) > np.iinfo(np.int32).max // 4
+        ):
+            return None
+        edge_coords = np.ascontiguousarray(raw_coords, dtype=np.int32)
+        edge_axes = np.ascontiguousarray(raw_axes, dtype=np.int32)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_qef_edge_cell_groups", None) if lib else None
+    if native is None:
+        return None
+    capacity = len(edge_axes) * 4
+    cell_keys = np.empty(capacity, dtype=np.int64)
+    offsets = np.empty(capacity + 1, dtype=np.int32)
+    edge_ids = np.empty(capacity, dtype=np.int32)
+    result = native(
+        edge_coords.ctypes.data_as(POINTER(c_int)),
+        edge_axes.ctypes.data_as(POINTER(c_int)),
+        len(edge_axes),
+        resolution,
+        cell_keys.ctypes.data_as(POINTER(ctypes.c_longlong)),
+        offsets.ctypes.data_as(POINTER(c_int)),
+        edge_ids.ctypes.data_as(POINTER(c_int)),
+        capacity,
+    )
+    if result < 0 or result > capacity:
+        return None
+    assignment_count = int(offsets[result])
+    if (
+        assignment_count < 0
+        or assignment_count > capacity
+        or offsets[0] != 0
+        or np.any(np.diff(offsets[: result + 1]) <= 0)
+        or np.any(edge_ids[:assignment_count] < 0)
+        or np.any(edge_ids[:assignment_count] >= len(edge_axes))
+    ):
+        return None
+    return (
+        cell_keys[:result].copy(),
+        offsets[: result + 1].copy(),
+        edge_ids[:assignment_count].copy(),
+    )
+
+
+def solve_cell_qef_batch_rust(
+    cells: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+) -> np.ndarray | None:
+    """Solve packed dual-contouring cell QEFs using the native Rust kernel."""
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_solve_cell_qef_batch", None) if lib else None
+    if native is None or not cells:
+        return None
+
+    points: list[np.ndarray] = []
+    normals: list[np.ndarray] = []
+    minima = np.empty((len(cells), 3), dtype=np.float64)
+    maxima = np.empty((len(cells), 3), dtype=np.float64)
+    offsets = np.empty(len(cells) + 1, dtype=np.uintp)
+    offsets[0] = 0
+    for index, (p_cross, n_cross, c_min, c_max) in enumerate(cells):
+        p_arr = np.asarray(p_cross, dtype=np.float64)
+        n_arr = np.asarray(n_cross, dtype=np.float64)
+        min_arr = np.asarray(c_min, dtype=np.float64)
+        max_arr = np.asarray(c_max, dtype=np.float64)
+        if (
+            p_arr.ndim != 2
+            or p_arr.shape[1] != 3
+            or p_arr.shape[0] == 0
+            or n_arr.shape != p_arr.shape
+            or min_arr.shape != (3,)
+            or max_arr.shape != (3,)
+        ):
+            return None
+        points.append(p_arr)
+        normals.append(n_arr)
+        minima[index] = min_arr
+        maxima[index] = max_arr
+    crossing_counts = np.fromiter(map(len, points), dtype=np.uintp, count=len(points))
+    offsets[1:] = np.cumsum(crossing_counts, dtype=np.uintp)
+
+    packed_points = np.concatenate(points).reshape(-1)
+    packed_normals = np.concatenate(normals).reshape(-1)
+    packed_bounds = np.ascontiguousarray(np.concatenate((minima, maxima), axis=1).reshape(-1))
+    vertices = np.empty((len(cells), 3), dtype=np.float64)
+    rc = native(
+        packed_points.ctypes.data_as(POINTER(c_double)),
+        packed_normals.ctypes.data_as(POINTER(c_double)),
+        offsets.ctypes.data_as(POINTER(c_size_t)),
+        c_size_t(len(cells)),
+        packed_bounds.ctypes.data_as(POINTER(c_double)),
+        vertices.ctypes.data_as(POINTER(c_double)),
+    )
+    return vertices if rc == 0 else None
 
 
 def rust_version() -> str:
@@ -404,6 +613,132 @@ def unique_voxel_first_indices(voxel_coords: np.ndarray) -> np.ndarray:
             ).astype(np.intp, copy=True)
 
     return np.unique(coords, axis=0, return_index=True)[1]
+
+
+def connected_components_fast(
+    points: np.ndarray, radius: float, min_points: int
+) -> np.ndarray | None:
+    """Return size-ordered Rust radius components, or None when unavailable."""
+    pts = np.ascontiguousarray(points, dtype=np.float64)
+    try:
+        radius = float(radius)
+        min_points = int(min_points)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        pts.ndim != 2
+        or pts.shape[1] != 3
+        or not np.isfinite(pts).all()
+        or not np.isfinite(radius)
+        or radius <= 0
+        or min_points <= 0
+    ):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_connected_components", None) if lib else None
+    if native is None:
+        return None
+    labels = (c_int * len(pts))()
+    rc = native(
+        pts.ctypes.data_as(POINTER(c_double)),
+        c_int(len(pts)),
+        c_double(radius),
+        c_int(min_points),
+        labels,
+        c_int(len(pts)),
+    )
+    if rc != 0:
+        return None
+    return np.frombuffer(memoryview(labels), dtype=np.int32, count=len(pts)).copy()
+
+
+def mesh_boundary_successors_fast(
+    faces: np.ndarray, vertex_count: int
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Return Rust boundary successors and source order, or None if unavailable."""
+    try:
+        raw_faces = np.asarray(faces)
+        vertex_count = int(vertex_count)
+        if not np.issubdtype(raw_faces.dtype, np.integer):
+            return None
+        if raw_faces.size and (
+            raw_faces.min() < 0 or raw_faces.max() >= vertex_count
+            or raw_faces.max() > np.iinfo(np.int32).max
+        ):
+            return None
+        face_array = np.ascontiguousarray(raw_faces, dtype=np.int32)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        face_array.ndim != 2
+        or face_array.shape[1] != 3
+        or vertex_count < 0
+        or len(face_array) > np.iinfo(np.int32).max
+        or face_array.size > np.iinfo(np.int32).max
+        or vertex_count > np.iinfo(np.int32).max
+        or np.any(face_array < 0)
+        or np.any(face_array >= vertex_count)
+    ):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_mesh_boundary_successors", None) if lib else None
+    if native is None:
+        return None
+    successors = (c_int * vertex_count)()
+    order = (c_int * vertex_count)()
+    out_count = c_int(0)
+    rc = native(
+        face_array.ctypes.data_as(POINTER(c_int)),
+        c_int(len(face_array)),
+        c_int(vertex_count),
+        successors,
+        order,
+        ctypes.byref(out_count),
+    )
+    if rc != 0:
+        return None
+    return (
+        np.frombuffer(memoryview(successors), dtype=np.int32, count=vertex_count).copy(),
+        np.frombuffer(memoryview(order), dtype=np.int32, count=out_count.value).copy(),
+    )
+
+
+def connected_face_components_fast(
+    face_count: int, adjacent_face_pairs: np.ndarray
+) -> tuple[int, np.ndarray] | None:
+    """Return Rust connected-face labels when the native library supports them."""
+    if isinstance(face_count, bool) or not isinstance(face_count, (int, np.integer)):
+        return None
+    face_count = int(face_count)
+    if face_count <= 0 or face_count > np.iinfo(np.int32).max:
+        return None
+    pairs = np.asarray(adjacent_face_pairs)
+    if (
+        pairs.ndim != 2
+        or pairs.shape[1:] != (2,)
+        or not np.issubdtype(pairs.dtype, np.integer)
+        or len(pairs) > np.iinfo(np.int32).max
+        or np.any(pairs < 0)
+        or np.any(pairs >= face_count)
+    ):
+        return None
+    pairs = np.ascontiguousarray(pairs, dtype=np.int64)
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_face_components", None) if lib else None
+    if native is None:
+        return None
+    labels = (c_int * face_count)()
+    component_count = c_int(0)
+    rc = native(
+        pairs.ctypes.data_as(POINTER(ctypes.c_longlong)),
+        c_int(len(pairs)),
+        c_int(face_count),
+        labels,
+        ctypes.byref(component_count),
+    )
+    if rc != 0:
+        return None
+    return component_count.value, np.frombuffer(memoryview(labels), dtype=np.int32).copy()
 
 
 def plane_ransac_fast(
@@ -667,7 +1002,8 @@ def batch_nearest_deviations_fast(
     n_q = q_pts.shape[0]
     out_distances = np.empty(n_q, dtype=np.float64)
 
-    lib = _get_rust_lib()
+    # shortcut: Rust wins only through 1k references on the measured PC; remeasure this crossover when hardware changes.
+    lib = _get_rust_lib() if len(r_pts) <= 1_000 else None
     if lib and hasattr(lib, "s2c_rust_batch_nearest_deviations"):
         stats = BatchNearestResultC()
         c_q = q_pts.ctypes.data_as(POINTER(c_double))

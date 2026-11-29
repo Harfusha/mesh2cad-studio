@@ -198,9 +198,13 @@ def build_reconstruction_assessment_from_validation(
     if not isinstance(validation, dict):
         raise ValueError("INVALID_CANDIDATE_VALIDATION")
 
-    step_roundtrip = validation.get("step_roundtrip_valid")
-    if step_roundtrip is None:
-        step_roundtrip = validation.get("step_roundtrip")
+    if "step_roundtrip" in validation or "solids" in validation or "solids_count" in validation:
+        raise ValueError("NONCANONICAL_CANDIDATE_VALIDATION")
+    if "step_roundtrip_valid" not in validation or "solid_count" not in validation:
+        raise ValueError("INCOMPLETE_CANDIDATE_VALIDATION")
+    step_roundtrip = validation["step_roundtrip_valid"]
+    if step_roundtrip is not None and type(step_roundtrip) is not bool:
+        raise ValueError("INVALID_CANDIDATE_VALIDATION")
 
     surface_status = (
         reported_surface is True
@@ -215,12 +219,7 @@ def build_reconstruction_assessment_from_validation(
         else "INVALID_GEOMETRY"
     )
 
-    if "solids" in validation:
-        raw_solid_count = validation["solids"]
-    elif "solid_count" in validation:
-        raw_solid_count = validation["solid_count"]
-    else:
-        raw_solid_count = validation.get("solids_count", 0)
+    raw_solid_count = validation["solid_count"]
     solid_count = raw_solid_count if type(raw_solid_count) is int else -1
     raw_volume = validation.get("volume_mm3")
     volume_mm3 = raw_volume if type(raw_volume) in (int, float) else None

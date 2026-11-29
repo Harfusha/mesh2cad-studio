@@ -1,0 +1,13 @@
+{
+  "points": 1600,
+  "correctness_parity": true,
+  "median_ms": {
+    "histogram2d": 0.955014,
+    "bincount": 0.586661
+  },
+  "p95_ms": {
+    "histogram2d": 2.027631,
+    "bincount": 1.195622
+  },
+  "speedup": 1.628
+}

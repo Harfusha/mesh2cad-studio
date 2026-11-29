@@ -2424,6 +2424,53 @@
         }
       }
     },
+    "/api/v1/projects/{pid}/cad/build/parametric-family": {
+      "post": {
+        "summary": "Build Parametric Family",
+        "operationId": "build_parametric_family_api_v1_projects__pid__cad_build_parametric_family_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Pid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovedParametricFamily"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{pid}/smart-gpu/reconstruct": {
       "post": {
         "summary": "Smart Gpu Reconstruct",
@@ -2926,6 +2973,15 @@
             "schema": {
               "type": "string",
               "title": "Pid"
+            }
+          },
+          {
+            "name": "candidate_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Candidate Id"
             }
           }
         ],
@@ -6745,6 +6801,53 @@
         ],
         "title": "ApprovedGeneralArbitrary"
       },
+      "ApprovedParametricFamily": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "default": 1
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          },
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "proposal_id": {
+            "type": "string",
+            "title": "Proposal Id"
+          },
+          "user_confirmed": {
+            "type": "boolean",
+            "const": true,
+            "title": "User Confirmed"
+          },
+          "family": {
+            "type": "string",
+            "enum": [
+              "STEPPED_ROTARY_SHAFT",
+              "CIRCULAR_FLANGE_BOLT_CIRCLE",
+              "SWEPT_PIPE_ELBOW"
+            ],
+            "title": "Family"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "asset_id",
+          "proposal_id",
+          "user_confirmed",
+          "family"
+        ],
+        "title": "ApprovedParametricFamily"
+      },
       "ApprovedPlate": {
         "properties": {
           "schema_version": {
@@ -7140,6 +7243,11 @@
             "title": "Schema Version",
             "default": 1
           },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Revision"
+          },
           "type": {
             "type": "string",
             "enum": [
@@ -7181,6 +7289,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "expected_revision",
           "type",
           "target"
         ],

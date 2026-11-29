@@ -135,8 +135,10 @@ def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
         assert torch.allclose(dists_cpu, dists_cached, atol=1e-5), "Cached kNN distance mismatch!"
 
         gpu_knn_record = None
+        cpu_sampled_knn_record = None
+        cuda_input_cpu_knn_record = None
         if cuda_avail:
-            query_count = min(size, 512)
+            query_count = size if size * size <= 40_000_000 else min(size, 512)
             query_indices_cpu = torch.linspace(0, size - 1, query_count, dtype=torch.long)
             query_indices_gpu = query_indices_cpu.cuda()
             reference_gpu = pts_torch.cuda()
@@ -146,6 +148,54 @@ def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
                 query_cpu, k, reference_points=pts_torch,
                 query_indices=query_indices_cpu, algorithm="kdtree",
             )
+            cpu_sampled_times = []
+            for _ in range(runs):
+                t0 = time.perf_counter()
+                sampled_cpu_distances, sampled_cpu_indices = gpu_knn(
+                    query_cpu, k, reference_points=pts_torch,
+                    query_indices=query_indices_cpu, algorithm="kdtree",
+                )
+                cpu_sampled_times.append(time.perf_counter() - t0)
+            cpu_sampled_exact = (
+                torch.allclose(sampled_cpu_distances, oracle_distances, rtol=0, atol=0)
+                and torch.equal(sampled_cpu_indices, oracle_indices)
+            )
+            if not cpu_sampled_exact:
+                raise AssertionError("Sampled CPU kNN differs from its cKDTree oracle")
+            cpu_sampled_knn_record = {
+                "runs": runs,
+                "query_count": query_count,
+                "reference_point_count": size,
+                "execution_device": "cpu",
+                "median_seconds": round(float(np.median(cpu_sampled_times)), 5),
+                "p95_seconds": round(float(np.percentile(cpu_sampled_times, 95)), 5),
+                "exactness_verified": True,
+            }
+            cuda_input_cpu_times = []
+            for _ in range(runs):
+                t0 = time.perf_counter()
+                cuda_input_cpu_distances, cuda_input_cpu_indices = gpu_knn(
+                    query_gpu, k, reference_points=reference_gpu,
+                    query_indices=query_indices_gpu, algorithm="kdtree",
+                )
+                cuda_input_cpu_times.append(time.perf_counter() - t0)
+            cuda_input_cpu_exact = (
+                torch.allclose(
+                    cuda_input_cpu_distances.cpu(), oracle_distances, rtol=0, atol=0
+                )
+                and torch.equal(cuda_input_cpu_indices.cpu(), oracle_indices)
+            )
+            if not cuda_input_cpu_exact:
+                raise AssertionError("CPU kNN on CUDA inputs differs from its cKDTree oracle")
+            cuda_input_cpu_knn_record = {
+                "runs": runs,
+                "query_count": query_count,
+                "reference_point_count": size,
+                "execution_device": "cpu",
+                "median_seconds": round(float(np.median(cuda_input_cpu_times)), 5),
+                "p95_seconds": round(float(np.percentile(cuda_input_cpu_times, 95)), 5),
+                "exactness_verified": True,
+            }
             torch.cuda.reset_peak_memory_stats()
             max_comparisons = max(40_000_000, query_count * size)
             gpu_knn(
@@ -180,6 +230,7 @@ def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
                 "peak_allocated_mb": round(torch.cuda.max_memory_allocated() / (1024 * 1024), 2),
                 "exactness_verified": True,
                 "algorithm_used": stats_tiled.get("algorithm_used"),
+                "execution_device": stats_tiled.get("execution_device"),
             }
 
         rss_peak_bytes = get_rss_bytes()
@@ -197,6 +248,8 @@ def run_benchmark_suite(sizes: list[int] | None = None, runs: int = 3) -> dict:
                 "median_seconds": round(float(np.median(cpu_knn_times)), 5),
                 "p95_seconds": round(float(np.percentile(cpu_knn_times, 95)), 5),
             },
+            "knn_c_kdtree_sampled_queries": cpu_sampled_knn_record,
+            "knn_c_kdtree_cuda_inputs": cuda_input_cpu_knn_record,
             "knn_cached": {
                 "runs": runs,
                 "median_seconds": round(float(np.median(cached_knn_times)), 5),
@@ -227,7 +280,7 @@ def main(argv=None):
     parser.add_argument("--sizes", type=int, nargs="+", default=[1_000, 10_000, 50_000, 100_000, 500_000, 2_000_000])
     args = parser.parse_args(argv)
 
-    print("Running performance benchmark suite (warmups + 3 runs + P95 + memory)...")
+    print(f"Running performance benchmark suite ({args.runs} timed runs + P95 + memory)...")
     report = run_benchmark_suite(sizes=args.sizes, runs=args.runs)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

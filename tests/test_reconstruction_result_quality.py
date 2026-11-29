@@ -259,8 +259,9 @@ class ReconstructionResultQualityTests(unittest.TestCase):
         )
         self.assertIn("'nelze schválit jako BREP'", source)
 
-    def test_validation_builder_prefers_explicit_roundtrip_validity(self):
-        assessment = build_reconstruction_assessment_from_validation(
+    def test_validation_builder_rejects_legacy_or_duplicate_validation_fields(self):
+        with self.assertRaisesRegex(ValueError, "NONCANONICAL_CANDIDATE_VALIDATION"):
+            build_reconstruction_assessment_from_validation(
             {
                 "step_roundtrip_valid": False,
                 "step_roundtrip": True,
@@ -274,9 +275,17 @@ class ReconstructionResultQualityTests(unittest.TestCase):
             candidate_sha256="b" * 64,
         )
 
-        self.assertEqual(assessment["transport_status"], "STEP_ROUNDTRIP_FAILED")
-        self.assertEqual(assessment["geometry_status"], "FAILED")
-        self.assertEqual(assessment["validation_status"], "INVALID")
+        identity = {
+            "source_asset_id": "asset-1", "source_sha256": "a" * 64,
+            "candidate_id": "candidate-1", "candidate_sha256": "b" * 64,
+        }
+        for legacy in ("step_roundtrip", "solids", "solids_count"):
+            with self.subTest(legacy=legacy), self.assertRaisesRegex(
+                ValueError, "NONCANONICAL_CANDIDATE_VALIDATION"
+            ):
+                build_reconstruction_assessment_from_validation(
+                    {"step_roundtrip_valid": True, "solid_count": 1, legacy: 1}, **identity
+                )
 
     def test_candidate_assessment_is_hash_bound_and_unapproved(self):
         assessment = build_reconstruction_assessment(
@@ -452,7 +461,7 @@ class ReconstructionResultQualityTests(unittest.TestCase):
                 "surface_representation": "OPEN_SURFACE",
                 "brep_valid": False,
                 "step_roundtrip_valid": True,
-                "solids": 0,
+                "solid_count": 0,
                 "volume_mm3": None,
             },
             source_asset_id="asset-1",
@@ -483,7 +492,7 @@ def test_classification_rejects_bad_state_types_and_distinguishes_unverified_rou
     assert solid["reason"] == "STEP_ROUNDTRIP_UNVERIFIED"
 
 
-def test_validation_builder_requires_mapping_and_supports_legacy_count_keys():
+def test_validation_builder_requires_canonical_mapping_fields():
     identity = {
         "source_asset_id": "asset-1", "source_sha256": "a" * 64,
         "candidate_id": "candidate-1", "candidate_sha256": "b" * 64,
@@ -491,14 +500,17 @@ def test_validation_builder_requires_mapping_and_supports_legacy_count_keys():
     with pytest.raises(ValueError, match="INVALID_CANDIDATE_VALIDATION"):
         build_reconstruction_assessment_from_validation(None, **identity)
 
-    for count_key in ("solids", "solid_count", "solids_count"):
-        validation = {
-            "step_roundtrip": True, "brep_valid": True,
-            count_key: 1, "volume_mm3": 42.0, "validation_status": "VALID",
-        }
-        assessment = build_reconstruction_assessment_from_validation(validation, **identity)
-        assert assessment["geometry_status"] == "VALID_BREP"
-        assert assessment["solid_count"] == 1
+    assessment = build_reconstruction_assessment_from_validation(
+        {"step_roundtrip_valid": True, "brep_valid": True, "solid_count": 1,
+         "volume_mm3": 42.0, "validation_status": "VALID"}, **identity
+    )
+    assert assessment["geometry_status"] == "VALID_BREP"
+    assert assessment["solid_count"] == 1
+    for legacy in ("step_roundtrip", "solids", "solids_count"):
+        with pytest.raises(ValueError, match="NONCANONICAL_CANDIDATE_VALIDATION"):
+            build_reconstruction_assessment_from_validation(
+                {"step_roundtrip_valid": True, "solid_count": 1, legacy: 1}, **identity
+            )
 
 
 @pytest.mark.parametrize(
@@ -512,6 +524,7 @@ def test_open_surface_assessment_propagates_section_validation(
         {
             "status": "OPEN_SURFACE",
             "step_roundtrip_valid": True,
+            "solid_count": 0,
             "section_validation": {
                 "status": section_status,
                 "certified": False,

@@ -1,252 +1,254 @@
-"""Autonomous Metrology-Guided Parameter Auto-Tuner.
-
-Iteratively optimizes parametric CAD dimensions (lengths, thicknesses, hole radii and coordinates)
-directly against scan point clouds to minimize RMS deviation while snapping to standardized
-engineering manufacturing increments (Design Intent Regularization).
-"""
+"""Candidate-bound dimensional tuning that preserves the plate CAD feature graph."""
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 import math
 from typing import Any
+
 import numpy as np
+import trimesh
+
+from .contracts import family_parameters_match
+
+_PLATE_FEATURES = [
+    {
+        "id": "base",
+        "operation": "EXTRUDED_RECTANGLE",
+        "parameters": {"length": "length", "width": "width", "height": "thickness"},
+    },
+    {
+        "id": "holes",
+        "operation": "HOLE_PATTERN",
+        "depends_on": ["base"],
+        "target": "base",
+        "rows": 2,
+        "columns": 2,
+        "diameter": "hole_diameter",
+        "pitch_x": "pitch_x",
+        "pitch_y": "pitch_y",
+        "depth_mode": "THROUGH",
+    },
+]
 
 
-def _snap_to_grid(val: float, step: float = 0.5) -> float:
-    """Snap floating dimension to nearest engineering increment (e.g. 0.5 mm or 0.1 mm)."""
-    if step <= 0.0:
-        return val
-    snapped = round(val / step) * step
-    return round(snapped, 4)
+def _resolve_parameters(cad_ir: dict[str, Any]) -> dict[str, float]:
+    if cad_ir.get("family") != "PLATE_FOUR_HOLES":
+        raise ValueError("AUTOTUNE_FAMILY_UNSUPPORTED")
+    if (
+        cad_ir.get("units") != "mm"
+        or cad_ir.get("frame_id") != "PART_LOCAL"
+        or cad_ir.get("features") != _PLATE_FEATURES
+        or cad_ir.get("result_feature_id") != "holes"
+    ):
+        raise ValueError("AUTOTUNE_FEATURE_GRAPH_UNSUPPORTED")
+    raw = cad_ir.get("parameters")
+    if not family_parameters_match("PLATE_FOUR_HOLES", raw, cad_ir=True):
+        raise ValueError("AUTOTUNE_PARAMETERS_INVALID")
+    result: dict[str, float] = {}
+    for key, value in raw.items():
+        value = value.get("value") if isinstance(value, dict) else value
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("AUTOTUNE_PARAMETERS_INVALID")
+        number = float(value)
+        if not math.isfinite(number) or not 0 < number <= 5000:
+            raise ValueError("AUTOTUNE_PARAMETERS_INVALID")
+        result[key] = number
+    return result
 
 
-def autotune_parameters(
-    scan_points: np.ndarray,
-    initial_parameters: dict[str, float],
-    family: str = "PLATE_FOUR_HOLES",
-    grid_step_mm: float = 0.5,
-) -> dict[str, Any]:
-    """Run autonomous optimization minimizing scan deviation with manufacturing grid snapping."""
-    pts = np.ascontiguousarray(scan_points, dtype=np.float64)
-    if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) < 10:
-        raise ValueError("INSUFFICIENT_SCAN_POINTS_FOR_AUTOTUNE")
-
-    params = {k: float(v) for k, v in initial_parameters.items()}
-    if not params:
-        raise ValueError("EMPTY_PARAMETERS_FOR_AUTOTUNE")
-
-    # Subsample points if large for fast iterative convergence (< 0.2s)
-    if len(pts) > 4000:
-        rng = np.random.default_rng(42)
-        eval_pts = pts[rng.choice(len(pts), size=4000, replace=False)]
-    else:
-        eval_pts = pts
-
-    def compute_cost(current_p: dict[str, float]) -> float:
-        residuals: list[float] = []
-
-        if "PLATE" in family.upper():
-            w = current_p.get("width", 100.0)
-            h = current_p.get("height", 100.0)
-            t = current_p.get("thickness", 10.0)
-
-            # Bounding limits and span error
-            span_x = float(np.max(eval_pts[:, 0]) - np.min(eval_pts[:, 0]))
-            span_y = float(np.max(eval_pts[:, 1]) - np.min(eval_pts[:, 1]))
-            span_z = float(np.max(eval_pts[:, 2]) - np.min(eval_pts[:, 2]))
-            residuals.append((span_x - w) ** 2)
-            residuals.append((span_y - h) ** 2)
-            residuals.append((span_z - t) ** 2)
-
-            # Hole cylindrical errors
-            for i in range(1, 9):
-                hx_key, hy_key, hr_key = f"hole_{i}_x", f"hole_{i}_y", f"hole_{i}_r"
-                if hx_key in current_p and hy_key in current_p and hr_key in current_p:
-                    hx, hy, hr = current_p[hx_key], current_p[hy_key], current_p[hr_key]
-                    # Select points in neighborhood of hole
-                    dist_to_center = np.hypot(eval_pts[:, 0] - hx, eval_pts[:, 1] - hy)
-                    near_mask = dist_to_center <= (hr * 1.8)
-                    if np.any(near_mask):
-                        hole_err = np.abs(dist_to_center[near_mask] - hr)
-                        residuals.append(float(np.mean(hole_err**2)))
-
-        elif "SLEEVE" in family.upper() or "SHAFT" in family.upper():
-            r_out = current_p.get("outer_radius", current_p.get("radius", 20.0))
-            r_in = current_p.get("inner_radius", 10.0)
-            length = current_p.get("length", current_p.get("height", 50.0))
-
-            rad_xy = np.hypot(eval_pts[:, 0], eval_pts[:, 1])
-            err_out = np.abs(rad_xy - r_out)
-            residuals.append(float(np.mean(err_out**2)))
-
-            if "inner_radius" in current_p:
-                inner_mask = rad_xy < (r_out * 0.75)
-                if np.any(inner_mask):
-                    err_in = np.abs(rad_xy[inner_mask] - r_in)
-                    residuals.append(float(np.mean(err_in**2)))
-
-            z_err = np.maximum(
-                0.0, np.maximum(-eval_pts[:, 2], eval_pts[:, 2] - length)
-            )
-            residuals.append(float(np.mean(z_err**2)))
-
+def _hard_parameter_bounds(
+    parameters: dict[str, float], constraints: list[dict[str, Any]]
+) -> dict[str, tuple[float | None, float | None]]:
+    bounds = {key: (None, None) for key in parameters}
+    for constraint in constraints:
+        if not isinstance(constraint, dict) or constraint.get("type") != "HARD":
+            raise ValueError("AUTOTUNE_CONSTRAINT_UNSUPPORTED")
+        key = constraint.get("target")
+        operator = constraint.get("operator")
+        value = constraint.get("value")
+        if key not in parameters or isinstance(value, bool):
+            raise ValueError("AUTOTUNE_CONSTRAINT_UNSUPPORTED")
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("AUTOTUNE_CONSTRAINT_UNSUPPORTED") from exc
+        if not math.isfinite(number) or number <= 0:
+            raise ValueError("AUTOTUNE_CONSTRAINT_UNSUPPORTED")
+        lower, upper = bounds[key]
+        if operator in ("=", "=="):
+            if (
+                lower is not None
+                and lower != number
+                or upper is not None
+                and upper != number
+            ):
+                raise ValueError("AUTOTUNE_CONSTRAINT_CONFLICT")
+            lower = upper = number
+        elif operator == ">=":
+            lower = number if lower is None else max(lower, number)
+        elif operator == "<=":
+            upper = number if upper is None else min(upper, number)
         else:
-            # General bounding box alignment
-            for dim_key, axis in [
-                ("width", 0),
-                ("height", 1),
-                ("length", 2),
-                ("thickness", 2),
-            ]:
-                if dim_key in current_p:
-                    target_sz = current_p[dim_key]
-                    actual_span = float(
-                        np.max(eval_pts[:, axis]) - np.min(eval_pts[:, axis])
-                    )
-                    residuals.append((actual_span - target_sz) ** 2)
+            raise ValueError("AUTOTUNE_CONSTRAINT_UNSUPPORTED")
+        if lower is not None and upper is not None and lower > upper:
+            raise ValueError("AUTOTUNE_CONSTRAINT_CONFLICT")
+        bounds[key] = (lower, upper)
+    for key, (lower, upper) in bounds.items():
+        if (
+            lower is not None
+            and parameters[key] < lower
+            or upper is not None
+            and parameters[key] > upper
+        ):
+            raise ValueError("AUTOTUNE_PARENT_VIOLATES_CONSTRAINT")
+    return bounds
 
-        if not residuals:
-            return 1.0
-        return float(math.sqrt(np.mean(residuals)))
 
-    initial_rms = compute_cost(params)
+def _candidate_mesh(cad_ir: dict[str, Any]) -> trimesh.Trimesh:
+    from .cad_compiler import CadCompiler
 
-    # Iterative coordinate descent with golden-section fine search
-    tuned = dict(params)
-    param_keys = sorted(tuned.keys())
-
-    for _iteration in range(3):
-        for k in param_keys:
-            base_val = tuned[k]
-            step = max(0.2, abs(base_val) * 0.05)
-            candidates = [
-                base_val,
-                base_val + step,
-                base_val - step,
-                base_val + 2 * step,
-                base_val - 2 * step,
-            ]
-            best_val = base_val
-            best_cost = compute_cost(tuned)
-
-            for cand in candidates:
-                if cand <= 0.0 and (
-                    "radius" in k
-                    or "width" in k
-                    or "height" in k
-                    or "thickness" in k
-                    or "length" in k
-                ):
-                    continue
-                test_p = dict(tuned)
-                test_p[k] = cand
-                cost = compute_cost(test_p)
-                if cost < best_cost:
-                    best_cost = cost
-                    best_val = cand
-            tuned[k] = best_val
-
-    # Apply Design Intent Regularization: Snap to manufacturing grid
-    snapped_tuned = dict(tuned)
-    for k, v in tuned.items():
-        snapped = _snap_to_grid(v, grid_step_mm)
-        test_p = dict(snapped_tuned)
-        test_p[k] = snapped
-        # Only accept snapped value if degradation is within 0.03 mm
-        if compute_cost(test_p) <= (compute_cost(tuned) + 0.03):
-            snapped_tuned[k] = snapped
-
-    optimized_rms = compute_cost(snapped_tuned)
-    improvement_pct = max(
-        0.0, round(100.0 * (initial_rms - optimized_rms) / max(1e-4, initial_rms), 1)
+    shape = CadCompiler(cad_ir).compile_geometry().val()
+    solids = shape.Solids()
+    cylinders = sum(face.geomType() == "CYLINDER" for face in shape.Faces())
+    if not shape.isValid() or len(solids) != 1 or cylinders < 4:
+        raise ValueError("AUTOTUNE_FEATURE_GRAPH_INVALID")
+    vertices, faces = shape.tessellate(0.05, 0.1)
+    if not vertices or not faces or len(faces) > 250_000:
+        raise ValueError("AUTOTUNE_CAD_MESH_LIMIT")
+    return trimesh.Trimesh(
+        vertices=np.asarray([[point.x, point.y, point.z] for point in vertices]),
+        faces=np.asarray(faces, dtype=np.int64),
+        process=False,
     )
 
-    # Delta report
-    deltas = {}
-    for k in param_keys:
-        before = params[k]
-        after = snapped_tuned[k]
-        deltas[k] = {
-            "initial_mm": round(before, 4),
-            "optimized_mm": round(after, 4),
-            "delta_mm": round(after - before, 4),
-        }
 
-    # Generate CadQuery script representation
-    script_code = _generate_tuned_script(family, snapped_tuned)
+def _score(scan_points: np.ndarray, cad_ir: dict[str, Any]) -> float:
+    from .heatmap_generator import HeatmapGenerator
 
+    metrics = HeatmapGenerator(tolerance_band_mm=0.05).generate_heatmap(
+        scan_points, _candidate_mesh(cad_ir)
+    )
+    score = float(metrics["rms_deviation_mm"])
+    if not math.isfinite(score):
+        raise ValueError("AUTOTUNE_SCORE_INVALID")
+    return score
+
+
+def autotune_candidate(
+    cad_ir: dict[str, Any],
+    scan_points: np.ndarray,
+    *,
+    constraints: list[dict[str, Any]] | None = None,
+    grid_step_mm: float = 0.5,
+    max_points: int = 4096,
+) -> dict[str, Any]:
+    """Return a reviewable dimensional proposal scored against the selected scan."""
+    if not isinstance(cad_ir, dict) or not isinstance(cad_ir.get("features"), list):
+        raise ValueError("AUTOTUNE_CAD_IR_INVALID")
+    if (
+        isinstance(grid_step_mm, bool)
+        or not isinstance(grid_step_mm, (int, float))
+        or not math.isfinite(float(grid_step_mm))
+        or not 0.1 <= float(grid_step_mm) <= 2.0
+        or isinstance(max_points, bool)
+        or not isinstance(max_points, int)
+        or not 32 <= max_points <= 4096
+    ):
+        raise ValueError("AUTOTUNE_LIMIT_INVALID")
+    points = np.asarray(scan_points, dtype=np.float64)
+    if (
+        points.ndim != 2
+        or points.shape[1] != 3
+        or len(points) < 10
+        or not np.isfinite(points).all()
+    ):
+        raise ValueError("INSUFFICIENT_SCAN_POINTS_FOR_AUTOTUNE")
+    if len(points) > max_points:
+        indices = np.linspace(0, len(points) - 1, max_points, dtype=np.int64)
+        points = points[indices]
+
+    parameters = _resolve_parameters(cad_ir)
+    bounds = _hard_parameter_bounds(parameters, constraints or [])
+    graph_digest = hashlib.sha256(
+        json.dumps(
+            cad_ir["features"], sort_keys=True, allow_nan=False, separators=(",", ":")
+        ).encode()
+    ).hexdigest()
+    candidate = copy.deepcopy(cad_ir)
+
+    def apply(values: dict[str, float]) -> dict[str, Any]:
+        result = copy.deepcopy(candidate)
+        for key, value in values.items():
+            current = result["parameters"][key]
+            if isinstance(current, dict):
+                current["value"] = value
+            else:
+                result["parameters"][key] = value
+        return result
+
+    best = dict(parameters)
+    initial_score = _score(points, apply(best))
+    best_score = initial_score
+    step = float(grid_step_mm)
+    for key in sorted(parameters):
+        original = parameters[key]
+        maximum_delta = max(step, min(original * 0.05, 2.0 * step))
+        low = max(original - maximum_delta, 0.1)
+        high = original + maximum_delta
+        lower, upper = bounds[key]
+        if lower is not None:
+            low = max(low, lower)
+        if upper is not None:
+            high = min(high, upper)
+        for multiplier in (-2, -1, 1, 2):
+            value = round(original + multiplier * step, 6)
+            if not low <= value <= high:
+                continue
+            trial = dict(best)
+            trial[key] = value
+            try:
+                score = _score(points, apply(trial))
+            except ValueError as exc:
+                if str(exc).startswith(
+                    ("AUTOTUNE_FEATURE_GRAPH_INVALID", "CAD_", "FEATURE_")
+                ):
+                    continue
+                raise
+            if score + 1e-9 < best_score:
+                best, best_score = trial, score
+
+    if (
+        graph_digest
+        != hashlib.sha256(
+            json.dumps(
+                cad_ir["features"],
+                sort_keys=True,
+                allow_nan=False,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
+    ):
+        raise ValueError("AUTOTUNE_FEATURE_GRAPH_CHANGED")
+    changed = {key: value for key, value in best.items() if value != parameters[key]}
     return {
-        "status": "OPTIMIZATION_CONVERGED",
-        "family": family,
-        "grid_step_mm": grid_step_mm,
-        "initial_rms_deviation_mm": round(initial_rms, 4),
-        "optimized_rms_deviation_mm": round(optimized_rms, 4),
-        "deviation_improvement_percent": improvement_pct,
-        "parameters": snapped_tuned,
-        "parameter_deltas": deltas,
-        "cadquery_script": script_code,
+        "status": "PROPOSAL" if changed else "NO_CHANGES",
+        "family": "PLATE_FOUR_HOLES",
+        "parameters": best,
+        "changed_parameters": changed,
+        "initial_rms_mm": initial_score,
+        "proposed_rms_mm": best_score,
+        "improvement_pct": max(
+            0.0, 100.0 * (initial_score - best_score) / max(initial_score, 1e-9)
+        ),
+        "sample_count": len(points),
+        "distance_kind": "EXACT_POINT_TO_TRIANGLE_UNSIGNED_ON_TESSELLATED_BREP",
+        "cad_linear_deflection_mm": 0.05,
+        "result_kind": "GEOMETRIC_DISTANCE_ESTIMATE",
+        "calibrated": False,
+        "certified": False,
+        "feature_graph_sha256": graph_digest,
+        "user_confirmation_required": True,
     }
-
-
-def _generate_tuned_script(family: str, p: dict[str, float]) -> str:
-    """Generate canonical CadQuery Python script using tuned parameters."""
-    if "PLATE" in family.upper():
-        w = p.get("width", 100.0)
-        h = p.get("height", 80.0)
-        t = p.get("thickness", 12.0)
-        holes = []
-        for i in range(1, 9):
-            if f"hole_{i}_x" in p and f"hole_{i}_y" in p and f"hole_{i}_r" in p:
-                holes.append((p[f"hole_{i}_x"], p[f"hole_{i}_y"], p[f"hole_{i}_r"]))
-
-        holes_code = ""
-        for hx, hy, hr in holes:
-            holes_code += f"    .moveTo({hx:.2f}, {hy:.2f}).circle({hr:.2f})\n"
-
-        if holes_code:
-            return f"""import cadquery as cq
-
-# Parametry optimalizované Auto-Tunerem na výrobní tolerance
-width = {w:.2f}
-height = {h:.2f}
-thickness = {t:.2f}
-
-plate = cq.Workplane("XY").box(width, height, thickness)
-model = (
-    plate.faces(">Z")
-    .workplane()
-{holes_code}    .cutThruAll()
-)
-"""
-        return f"""import cadquery as cq
-
-width = {w:.2f}
-height = {h:.2f}
-thickness = {t:.2f}
-
-model = cq.Workplane("XY").box(width, height, thickness)
-"""
-
-    if "SLEEVE" in family.upper() or "SHAFT" in family.upper():
-        r_out = p.get("outer_radius", p.get("radius", 25.0))
-        r_in = p.get("inner_radius", 15.0)
-        length = p.get("length", p.get("height", 60.0))
-        return f"""import cadquery as cq
-
-outer_r = {r_out:.2f}
-inner_r = {r_in:.2f}
-length = {length:.2f}
-
-outer_cyl = cq.Workplane("XY").circle(outer_r).extrude(length)
-bore = cq.Workplane("XY").circle(inner_r).extrude(length)
-model = outer_cyl.cut(bore)
-"""
-
-    # Generic box fallback
-    w = p.get("width", 100.0)
-    h = p.get("height", 100.0)
-    t = p.get("thickness", p.get("length", 20.0))
-    return f"""import cadquery as cq
-
-model = cq.Workplane("XY").box({w:.2f}, {h:.2f}, {t:.2f})
-"""

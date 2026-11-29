@@ -255,6 +255,8 @@ def _validate_cleaning_candidate(
                 return {
                     "status": "INVALID",
                     "reason": "TESSELLATED_CANDIDATE_ARTIFACTS_MISSING",
+                    "step_roundtrip_valid": False,
+                    "solid_count": 0,
                 }
             geometry_match = stored_validation.get("step_geometry_match")
             if (
@@ -288,6 +290,7 @@ def _validate_cleaning_candidate(
                         "reason": str(exc)[:120],
                         "step_roundtrip_valid": False,
                         "surface_representation": "TESSELLATED_AP242",
+                        "solid_count": 0,
                         "certified": False,
                     }
                 return {
@@ -298,7 +301,6 @@ def _validate_cleaning_candidate(
                     "step_geometry_match": geometry_match,
                     "brep_valid": None,
                     "solid_count": 0,
-                    "solids_count": 0,
                     "volume_mm3": None,
                     "unknown_regions": stored_validation.get("unknown_regions", []),
                     "certified": False,
@@ -320,6 +322,7 @@ def _validate_cleaning_candidate(
                         "status": "INVALID",
                         "reason": "TESSELLATED_CANDIDATE_MESH_INVALID",
                         "step_roundtrip_valid": False,
+                        "solid_count": 0,
                     }
                 with tempfile.TemporaryDirectory(
                     prefix="scan2cad-validate-tessellated-"
@@ -337,7 +340,6 @@ def _validate_cleaning_candidate(
                     "step_geometry_match": report,
                     "brep_valid": None,
                     "solid_count": 0,
-                    "solids_count": 0,
                     "volume_mm3": None,
                     "unknown_regions": stored_validation.get("unknown_regions", []),
                     "certified": False,
@@ -349,6 +351,7 @@ def _validate_cleaning_candidate(
                     "reason": str(exc),
                     "step_roundtrip_valid": False,
                     "surface_representation": "TESSELLATED_AP242",
+                    "solid_count": 0,
                     "certified": False,
                 }
             except (ValueError, OSError, TypeError, ImportError) as exc:
@@ -358,6 +361,7 @@ def _validate_cleaning_candidate(
                     "detail": str(exc)[:200],
                     "step_roundtrip_valid": False,
                     "surface_representation": "TESSELLATED_AP242",
+                    "solid_count": 0,
                     "certified": False,
                 }
     raw = store.read_checked(project_id, step_row["relative_path"], step_row["sha256"])
@@ -387,8 +391,8 @@ def _validate_cleaning_candidate(
             else "INVALID"
         ),
         "brep_valid": valid,
+        "step_roundtrip_valid": valid,
         "solid_count": solids,
-        "solids_count": solids,
         "volume_mm3": volume if pure_solid else None,
         "certified": False,
     }

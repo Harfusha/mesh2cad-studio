@@ -1,0 +1,17 @@
+{
+  "fixture_points": 3000,
+  "part_points": 11000,
+  "tolerance_mm": 0.08,
+  "selected_points": 3000,
+  "correctness_parity": true,
+  "median_ms": {
+    "grid": 219.2619,
+    "reused_kdtree_mask": 0.039
+  },
+  "p95_ms": {
+    "grid": 236.0704,
+    "reused_kdtree_mask": 0.0741
+  },
+  "speedup": 5622.1,
+  "note": "KDTree construction/query excluded from both mask timings; production already queries this tree for ambiguity screening."
+}

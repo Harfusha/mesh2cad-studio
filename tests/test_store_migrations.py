@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 
-from scan2cad_recovery.store import Store
+from scan2cad_recovery.store import Store, migrate_project_store
 pytestmark = pytest.mark.unit
 
 
@@ -21,8 +21,10 @@ def test_legacy_schema_migration_is_idempotent_and_preserves_rows(tmp_path):
             "INSERT INTO calibrations VALUES('asset-a','project-a',2.5,'ref-a','2026-01-01')"
         )
 
-    Store(root)
-    Store(root)
+    with pytest.raises(RuntimeError, match="DATABASE_SCHEMA_MIGRATION_REQUIRED"):
+        Store(root)
+    migrate_project_store(root)
+    migrate_project_store(root)
 
     with sqlite3.connect(db) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
@@ -67,7 +69,9 @@ def test_legacy_project_snapshot_and_migration_preserve_working_records(tmp_path
         connection.execute("ALTER TABLE calibrations DROP COLUMN evidence_json")
         connection.execute("PRAGMA user_version=0")
 
-    Store(root)
+    with pytest.raises(RuntimeError, match="DATABASE_SCHEMA_MIGRATION_REQUIRED"):
+        Store(root)
+    migrate_project_store(root)
 
     with sqlite3.connect(root / "project.sqlite") as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 1

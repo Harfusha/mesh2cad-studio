@@ -30,6 +30,8 @@ namespace Scan2CAD
         private Vector3 dragStartCenter = Vector3.zero;
         private Vector3 dragStartExtents = Vector3.zero;
         private bool isDraggingHandle = false;
+        private readonly Vector3[] cornerPositions = new Vector3[8];
+        private readonly Vector3[] wireframePoints = new Vector3[16];
 
         public Vector3 BoxCenter => boxCenter;
         public Vector3 BoxExtents => boxExtents;
@@ -90,23 +92,20 @@ namespace Scan2CAD
             Vector3 min = boxCenter - boxExtents;
             Vector3 max = boxCenter + boxExtents;
 
-            Vector3[] corners = new Vector3[8]
-            {
-                new Vector3(min.x, min.y, min.z),
-                new Vector3(max.x, min.y, min.z),
-                new Vector3(max.x, min.y, max.z),
-                new Vector3(min.x, min.y, max.z),
-                new Vector3(min.x, max.y, min.z),
-                new Vector3(max.x, max.y, min.z),
-                new Vector3(max.x, max.y, max.z),
-                new Vector3(min.x, max.y, max.z)
-            };
+            cornerPositions[0] = new Vector3(min.x, min.y, min.z);
+            cornerPositions[1] = new Vector3(max.x, min.y, min.z);
+            cornerPositions[2] = new Vector3(max.x, min.y, max.z);
+            cornerPositions[3] = new Vector3(min.x, min.y, max.z);
+            cornerPositions[4] = new Vector3(min.x, max.y, min.z);
+            cornerPositions[5] = new Vector3(max.x, max.y, min.z);
+            cornerPositions[6] = new Vector3(max.x, max.y, max.z);
+            cornerPositions[7] = new Vector3(min.x, max.y, max.z);
 
             for (int i = 0; i < 8 && i < cornerHandles.Length; i++)
             {
                 if (cornerHandles[i] != null)
                 {
-                    cornerHandles[i].localPosition = corners[i];
+                    cornerHandles[i].localPosition = cornerPositions[i];
                 }
             }
         }
@@ -119,30 +118,23 @@ namespace Scan2CAD
             Vector3 max = boxCenter + boxExtents;
 
             // 16 points tracing a closed cube path
-            Vector3[] p = new Vector3[16]
-            {
-                new Vector3(min.x, min.y, min.z),
-                new Vector3(max.x, min.y, min.z),
-                new Vector3(max.x, max.y, min.z),
-                new Vector3(min.x, max.y, min.z),
-                new Vector3(min.x, min.y, min.z),
-                new Vector3(min.x, min.y, max.z),
-                new Vector3(max.x, min.y, max.z),
-                new Vector3(max.x, max.y, max.z),
-                new Vector3(min.x, max.y, max.z),
-                new Vector3(min.x, min.y, max.z),
-                new Vector3(max.x, min.y, max.z),
-                new Vector3(max.x, min.y, min.z),
-                new Vector3(max.x, max.y, min.z),
-                new Vector3(max.x, max.y, max.z),
-                new Vector3(min.x, max.y, max.z),
-                new Vector3(min.x, max.y, min.z)
-            };
-
-            for (int i = 0; i < 16; i++)
-            {
-                wireframeRenderer.SetPosition(i, p[i]);
-            }
+            wireframePoints[0] = new Vector3(min.x, min.y, min.z);
+            wireframePoints[1] = new Vector3(max.x, min.y, min.z);
+            wireframePoints[2] = new Vector3(max.x, max.y, min.z);
+            wireframePoints[3] = new Vector3(min.x, max.y, min.z);
+            wireframePoints[4] = new Vector3(min.x, min.y, min.z);
+            wireframePoints[5] = new Vector3(min.x, min.y, max.z);
+            wireframePoints[6] = new Vector3(max.x, min.y, max.z);
+            wireframePoints[7] = new Vector3(max.x, max.y, max.z);
+            wireframePoints[8] = new Vector3(min.x, max.y, max.z);
+            wireframePoints[9] = new Vector3(min.x, min.y, max.z);
+            wireframePoints[10] = new Vector3(max.x, min.y, max.z);
+            wireframePoints[11] = new Vector3(max.x, min.y, min.z);
+            wireframePoints[12] = new Vector3(max.x, max.y, min.z);
+            wireframePoints[13] = new Vector3(max.x, max.y, max.z);
+            wireframePoints[14] = new Vector3(min.x, max.y, max.z);
+            wireframePoints[15] = new Vector3(min.x, max.y, min.z);
+            wireframeRenderer.SetPositions(wireframePoints);
         }
 
         /// <summary>

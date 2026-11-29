@@ -1,0 +1,48 @@
+{
+  "hardware": {
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "python": "3.11.9",
+    "torch": "2.13.0+cu130",
+    "cuda": "13.0",
+    "device": "NVIDIA GeForce RTX 5070 Ti"
+  },
+  "workload": {
+    "bounds_mm": [
+      [
+        -100.0,
+        -100.0,
+        -100.0
+      ],
+      [
+        100.0,
+        100.0,
+        100.0
+      ]
+    ],
+    "resolution_mm": 2.0,
+    "grid_point_count": 1030301,
+    "mask_count": 4,
+    "image_shape": [
+      1024,
+      1024
+    ],
+    "distortion": "zero, 5 coefficients",
+    "max_grid_voxels": 400000
+  },
+  "cpu_opencv": {
+    "runs": 5,
+    "median_seconds": 0.7624752999981865,
+    "p95_seconds": 0.9138796999934129
+  },
+  "cuda_torch_pinhole": {
+    "runs": 5,
+    "median_seconds": 0.056849699991289526,
+    "p95_seconds": 0.06316953999339603
+  },
+  "speedup": 13.412125307873437,
+  "result_count": 366062,
+  "exact_parity": true,
+  "cuda_peak_allocated_mb": 98.34912109375,
+  "scope_note": "Candidate prototype only: pinhole/zero-distortion camera model. Not valid for nonzero distortion or general camera intrinsics."
+}

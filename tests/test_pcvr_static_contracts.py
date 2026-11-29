@@ -31,6 +31,58 @@ def test_meta_xr_humanoid_dependencies_enable_unity_animation_module():
         assert manifest["dependencies"].get(f"com.unity.modules.{module}") == "1.0.0"
 
 
+def test_manual_region_brush_requires_calibrated_source_frame():
+    overlay = _cs_source("QuestSourceScanOverlay.cs")
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    assert "data.frame_id != \"SCAN_CALIBRATED\"" in overlay
+    assert "public string SourceFrameId { get; private set; }" in overlay
+    assert "LoadedSourceSha256 = data.source_sha256" in overlay
+    assert "coordinate_frame_id = overlay.SourceFrameId" in bridge
+    assert "source_sha256 = sourceSha256" in bridge
+    assert "overlay.LoadedAssetId != asset" in bridge
+    assert "overlay.SourceFrameId != body.coordinate_frame_id" in bridge
+    api = (ROOT / "scan2cad_recovery" / "api.py").read_text(encoding="utf-8")
+    assert 'body.get("coordinate_frame_id") != "SCAN_CALIBRATED"' in api
+
+
+def test_pcvr_inspection_discloses_unavailable_vertex_mapped_heatmap():
+    hud = _cs_source("QuestCaptureHud.cs")
+    assert "Mapa odchylek není dostupná" in hud
+    assert "report není navázán na vrcholy zobrazené sítě" in hud
+    api = (ROOT / "scan2cad_recovery" / "api.py").read_text(encoding="utf-8")
+    assert '"pcvr_ready": True' in api
+
+
+def test_pcvr_explains_immutable_calibration_reimport_requirement():
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    assert "CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED" in bridge
+    assert "reimport it as a new source to recalibrate" in bridge
+
+
+def test_analysis_review_consent_is_bound_to_source_selection_generation():
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    assert "pendingAnalysisSelectionGeneration" in bridge
+    assert "selectionGeneration != requestedGeneration" in bridge
+    assert "pendingAnalysisSelectionGeneration != selectionGeneration" in bridge
+    assert "selectionGeneration++" in bridge
+
+
+def test_pcvr_initial_calibration_uses_two_picked_source_coordinates():
+    workspace = _cs_source("QuestVrWorkspace.cs")
+    viewport = _cs_source("QuestVrModelViewport.cs")
+    caliper = _cs_source("QuestVirtualCaliper.cs")
+    bridge = _cs_source("QuestCaptureBridge.cs")
+    assert "TryPickSelectedScanPoint" in workspace
+    assert 'selected.calibrated ? "mm" : "source_units"' in workspace
+    assert "InverseTransformPoint(hit.point)" in viewport
+    assert "calibrationCollider.Raycast(ray" in viewport
+    assert "nominalReferenceMm / sourceDistance" in caliper
+    assert "Read-only measurement" in caliper
+    assert "Point measurement is read-only; it cannot change calibration." in caliper
+    assert "TriggerInitialCalibration(string assetId, int revision" in bridge
+    assert "TriggerCalibration(float measuredMm, float nominalMm)" not in bridge
+
+
 def _balanced_csharp(source: str) -> None:
     """Reject dangling delimiters and unescaped newlines inside C# strings."""
     modes = ("code", "string", "character", "line", "block")
@@ -422,11 +474,8 @@ def test_quest_wrist_menu_and_virtual_caliper_contracts():
 
     caliper = _cs_source("QuestVirtualCaliper.cs")
     assert "class QuestVirtualCaliper" in caliper
-    assert "measuredDistanceMm" in caliper
     assert "nominalReferenceMm" in caliper
-    assert "toleranceBandMm" in caliper
     assert "SubmitCalibrationMeasurement" in caliper
-    assert "snapToVertices" in caliper
     assert "mainCamera" in caliper
 
     gauge = _cs_source("QuestRadiusGauge.cs")
@@ -439,9 +488,19 @@ def test_quest_wrist_menu_and_virtual_caliper_contracts():
     assert "ResetGauge" in gauge
 
     bridge = _cs_source("QuestCaptureBridge.cs")
-    assert "TriggerCalibration(float measuredMm, float nominalMm)" in bridge
+    assert "TriggerInitialCalibration(string assetId, int revision" in bridge
     assert "TriggerCrop(string cropBoundingBoxJson)" in bridge
     assert "TriggerExport(string format, string candidateId)" in bridge
+
+
+def test_virtual_caliper_only_reformats_label_when_its_state_changes():
+    caliper = _cs_source("QuestVirtualCaliper.cs")
+    updater = caliper.split("public void UpdateMeasurement()", 1)[1].split(
+        "public void SubmitCalibrationMeasurement()", 1
+    )[0]
+    assert "lastDisplayState" in updater
+    assert "displayChanged" in updater
+    assert updater.count("measurementText.text =") == 1
 
 
 def test_quest_crop_box_and_point_brush_contracts():
@@ -472,22 +531,31 @@ def test_quest_heatmap_viewer_and_shader_contracts():
     heatmap = _cs_source("QuestHeatmapViewer.cs")
     assert "class QuestHeatmapViewer" in heatmap
     assert "toleranceMm" in heatmap
-    assert "measuredRmsMm" in heatmap
-    assert "inToleranceRatio" in heatmap
-    assert "ApplyHeatmap" in heatmap
-    assert "UpdateSurfaceProbe" in heatmap
-    assert "cachedTriangles" in heatmap
-    assert "cachedDeviations" in heatmap
-    assert "barycentricCoordinate" in heatmap
+    assert "FetchHeatmapRoutine" in heatmap
+    assert "ParsePly" in heatmap
+    assert "candidate_sha256" in heatmap
+    assert "Unsigned geometric distance estimate" in heatmap
 
-    shader = (
-        ROOT / "pcvr" / "Assets" / "Scan2CAD" / "Shaders" / "DeviationHeatmap.shader"
-    ).read_text(encoding="utf-8")
-    assert 'Shader "Scan2CAD/DeviationHeatmap"' in shader
-    assert "_ToleranceMm" in shader
-    assert "_InTolColor" in shader
-    assert "_ExcessColor" in shader
-    assert "_UnderColor" in shader
+    viewport = _cs_source("QuestVrModelViewport.cs")
+    assert "ApplyHeatmapPoints" in viewport
+    assert "ClearHeatmapPoints" in viewport
+    assert "MeshTopology.Points" in viewport
+
+
+def test_quest_heatmap_uses_candidate_bound_unsigned_ply_points():
+    heatmap = _cs_source("QuestHeatmapViewer.cs")
+    viewport = _cs_source("QuestVrModelViewport.cs")
+    assert "metrology/heatmap.ply" in heatmap
+    assert "candidate_sha256" in heatmap
+    assert "distance_kind" in heatmap
+    assert "ApplyHeatmapPoints" in viewport
+    assert "MeshTopology.Points" in viewport
+    assert "Unsigned geometric distance estimate" in heatmap
+    assert "ProbeCurrentPoint" in heatmap
+    assert "Y: inspect nearest scan sample" in heatmap
+    assert "TryPickHeatmapSample" in viewport
+    assert "Button.Four" in _cs_source("QuestCaptureHud.cs")
+    assert '"pcvr_ready": True' in (ROOT / "scan2cad_recovery" / "api.py").read_text(encoding="utf-8")
 
 
 def test_quest_undo_manager_and_feature_lines_contracts():

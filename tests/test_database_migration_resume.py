@@ -2,7 +2,7 @@ import sqlite3
 from pathlib import Path
 import pytest
 
-from scan2cad_recovery.store import Store, SCHEMA_VERSION
+from scan2cad_recovery.store import Store, SCHEMA_VERSION, migrate_project_store
 pytestmark = pytest.mark.unit
 
 
@@ -23,7 +23,7 @@ def test_migration_resume_with_existing_valid_snapshot(tmp_path: Path):
     assert snapshot.is_file()
 
     # Now open Store — should NOT raise DATABASE_SCHEMA_SNAPSHOT_ALREADY_EXISTS, should resume and finish
-    store = Store(tmp_path)
+    store = migrate_project_store(tmp_path)
     with store.connect() as c:
         ver = c.execute("PRAGMA user_version").fetchone()[0]
         assert ver == SCHEMA_VERSION
@@ -44,7 +44,7 @@ def test_migration_resume_with_corrupt_existing_snapshot(tmp_path: Path):
     snapshot.write_bytes(b"NOT A SQLITE FILE")
 
     # Store should detect corruption, recreate valid snapshot, and migrate successfully
-    store = Store(tmp_path)
+    store = migrate_project_store(tmp_path)
     with store.connect() as c:
         ver = c.execute("PRAGMA user_version").fetchone()[0]
         assert ver == SCHEMA_VERSION

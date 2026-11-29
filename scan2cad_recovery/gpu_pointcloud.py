@@ -100,11 +100,11 @@ def gpu_knn(
     query_chunk_size: int = 2048,
     reference_chunk_size: int = 4096,
     algorithm: str = "auto",
-    max_tiled_comparisons: int = 40_000_000,
+    max_tiled_comparisons: int = 1,
     stats: Optional[dict] = None,
     use_tree_cache: bool = True,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
-    """Find nearest neighbors with O(N log N) cKDTree scaling for large clouds and tiled GPU fallback (§13, S2C-316, S2C-418)."""
+    """Use cKDTree by default; tiled PyTorch search remains an explicit option."""
     if points.ndim != 2 or points.shape[1] != 3:
         raise ValueError("Points must be an N by 3 tensor")
     reference_points = points if reference_points is None else reference_points
@@ -176,6 +176,7 @@ def gpu_knn(
 
     if algorithm not in ("auto", "kdtree", "kdtree_cached", "tiled", "exact_tiled"):
         raise ValueError("UNSUPPORTED_KNN_ALGORITHM")
+    # shortcut: keep auto off tiled search until matched benchmarks show a win on target hardware.
     use_kdtree = algorithm in ("kdtree", "kdtree_cached") or (
         algorithm == "auto" and (count * reference_count > max_tiled_comparisons)
     )
@@ -368,6 +369,7 @@ def gpu_knn(
 
         if stats is not None:
             stats["algorithm_used"] = "kdtree_cached" if cache_hit else "kdtree_built"
+            stats["execution_device"] = "cpu"
             stats["cache_hit"] = cache_hit
             stats["device_to_host_bytes"] = device_to_host_bytes
             stats["host_to_device_bytes"] = host_to_device_bytes
@@ -385,6 +387,7 @@ def gpu_knn(
 
     if stats is not None:
         stats["algorithm_used"] = "gpu_tiled"
+        stats["execution_device"] = points.device.type
         stats["cache_hit"] = False
         stats["device_to_host_bytes"] = 0
         stats["host_to_device_bytes"] = 0

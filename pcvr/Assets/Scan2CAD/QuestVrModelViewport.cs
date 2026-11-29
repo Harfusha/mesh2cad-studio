@@ -30,6 +30,11 @@ namespace Scan2CAD.PCVR
         private GameObject geometryRoot;
         private Mesh mesh;
         private Mesh pointsMesh;
+        private Mesh heatmapMesh;
+        private GameObject heatmapNode;
+        private Vector3[] heatmapVertices;
+        private Color[] heatmapColors;
+        private MeshCollider calibrationCollider;
         private readonly System.Collections.Generic.List<Mesh> featureMeshes =
             new System.Collections.Generic.List<Mesh>();
         private string currentModelId;
@@ -60,6 +65,8 @@ namespace Scan2CAD.PCVR
         public string EvidenceStatus { get; private set; } = "No model";
         public float VisualZoom => pivot == null ? 1 : pivot.localScale.x / Mathf.Max(0.00001f, defaultScale);
 
+        public bool IsShowingCandidate(string candidateId) => IsCad && currentModelId == candidateId;
+
         private void Awake()
         {
             var root = new GameObject("Independent VR inspection model (NOT scanning pose)");
@@ -73,11 +80,18 @@ namespace Scan2CAD.PCVR
             if (geometryRoot != null) Destroy(geometryRoot);
             if (mesh != null) Destroy(mesh);
             if (pointsMesh != null) Destroy(pointsMesh);
+            if (heatmapMesh != null) Destroy(heatmapMesh);
+            if (heatmapNode != null) Destroy(heatmapNode);
             foreach (var featureMesh in featureMeshes) if (featureMesh != null) Destroy(featureMesh);
             featureMeshes.Clear();
             geometryRoot = null;
             mesh = null;
             pointsMesh = null;
+            heatmapMesh = null;
+            heatmapNode = null;
+            heatmapVertices = null;
+            heatmapColors = null;
+            calibrationCollider = null;
             currentModelId = null;
             ModelLabel = "No model loaded";
             Units = "unknown";
@@ -126,9 +140,15 @@ namespace Scan2CAD.PCVR
             if (geometryRoot != null) Destroy(geometryRoot);
             if (mesh != null) Destroy(mesh);
             if (pointsMesh != null) Destroy(pointsMesh);
+            if (heatmapMesh != null) Destroy(heatmapMesh);
+            if (heatmapNode != null) Destroy(heatmapNode);
             foreach (var featureMesh in featureMeshes) if (featureMesh != null) Destroy(featureMesh);
             mesh = null;
             pointsMesh = null;
+            heatmapMesh = null;
+            heatmapNode = null;
+            heatmapVertices = null;
+            heatmapColors = null;
             featureMeshes.Clear();
             geometryRoot = new GameObject("Scan2CAD inspected surface");
             geometryRoot.transform.SetParent(pivot, false);
@@ -163,7 +183,8 @@ namespace Scan2CAD.PCVR
                     mesh.triangles = winding;
                     mesh.RecalculateNormals();
                     mesh.RecalculateBounds();
-                    AddMesh("Scan2CAD real triangles", mesh, IsCad ? cadSurface : sourceSurface);
+                    AddMesh("Scan2CAD real triangles", mesh, IsCad ? cadSurface : sourceSurface,
+                        modelType == "SOURCE_SCAN");
                     if (IsCad) AddDirectFeatureTargets(vertices, winding, faceBindings, modelType, label);
                 }
             }
@@ -206,6 +227,74 @@ namespace Scan2CAD.PCVR
             return true;
         }
 
+        public bool ApplyHeatmapPoints(string candidateId, float[] flatPointsMm,
+            Color[] colors, Material material)
+        {
+            if (!IsCad || currentModelId != candidateId || geometryRoot == null ||
+                flatPointsMm == null || flatPointsMm.Length == 0 ||
+                flatPointsMm.Length % 3 != 0 || colors == null ||
+                colors.Length != flatPointsMm.Length / 3 || colors.Length > 500000 ||
+                material == null) return false;
+
+            if (heatmapMesh != null) Destroy(heatmapMesh);
+            if (heatmapNode != null) Destroy(heatmapNode);
+            Bounds ignored = new Bounds();
+            bool initialized = false;
+            Vector3[] vertices = ConvertPositions(flatPointsMm, 0.001f, ref ignored, ref initialized);
+            heatmapVertices = vertices;
+            heatmapColors = colors;
+            heatmapMesh = new Mesh { name = "Unsigned scan-to-CAD distance samples", indexFormat = IndexFormat.UInt32 };
+            heatmapMesh.vertices = vertices;
+            heatmapMesh.colors = colors;
+            var indices = new int[vertices.Length];
+            for (int i = 0; i < indices.Length; ++i) indices[i] = i;
+            heatmapMesh.SetIndices(indices, MeshTopology.Points, 0);
+            heatmapMesh.RecalculateBounds();
+            heatmapNode = new GameObject("Unsigned geometric distance estimate", typeof(MeshFilter), typeof(MeshRenderer));
+            heatmapNode.transform.SetParent(geometryRoot.transform, false);
+            heatmapNode.GetComponent<MeshFilter>().sharedMesh = heatmapMesh;
+            heatmapNode.GetComponent<MeshRenderer>().sharedMaterial = material;
+            return true;
+        }
+
+        public bool TryPickHeatmapSample(Ray ray, float maxDistanceMeters, out Color sampleColor)
+        {
+            sampleColor = default;
+            if (heatmapNode == null || heatmapVertices == null || heatmapColors == null ||
+                heatmapVertices.Length != heatmapColors.Length || maxDistanceMeters <= 0f)
+                return false;
+
+            Vector3 direction = ray.direction.normalized;
+            float bestDistanceSq = maxDistanceMeters * maxDistanceMeters;
+            int bestIndex = -1;
+            for (int i = 0; i < heatmapVertices.Length; ++i)
+            {
+                Vector3 offset = heatmapNode.transform.TransformPoint(heatmapVertices[i]) - ray.origin;
+                float alongRay = Vector3.Dot(offset, direction);
+                if (alongRay < 0f) continue;
+                float distanceSq = (offset - direction * alongRay).sqrMagnitude;
+                if (distanceSq < bestDistanceSq)
+                {
+                    bestDistanceSq = distanceSq;
+                    bestIndex = i;
+                }
+            }
+
+            if (bestIndex < 0) return false;
+            sampleColor = heatmapColors[bestIndex];
+            return true;
+        }
+
+        public void ClearHeatmapPoints()
+        {
+            if (heatmapMesh != null) Destroy(heatmapMesh);
+            if (heatmapNode != null) Destroy(heatmapNode);
+            heatmapMesh = null;
+            heatmapNode = null;
+            heatmapVertices = null;
+            heatmapColors = null;
+        }
+
         private static Vector3[] ConvertPositions(float[] packed, float factor,
             ref Bounds bounds, ref bool initialized)
         {
@@ -231,13 +320,35 @@ namespace Scan2CAD.PCVR
             return result;
         }
 
-        private void AddMesh(string name, Mesh meshValue, Material material)
+        private void AddMesh(string name, Mesh meshValue, Material material,
+            bool calibrationTarget = false)
         {
             var node = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
             node.transform.SetParent(geometryRoot.transform, false);
             node.GetComponent<MeshFilter>().sharedMesh = meshValue;
             if (material != null) node.GetComponent<MeshRenderer>().sharedMaterial = material;
+            if (calibrationTarget)
+            {
+                calibrationCollider = node.AddComponent<MeshCollider>();
+                calibrationCollider.sharedMesh = meshValue;
+            }
         }
+
+        public bool TryRaycastScanPoint(Ray ray, out Vector3 scanPoint, out Vector3 worldPoint)
+        {
+            scanPoint = Vector3.zero;
+            worldPoint = Vector3.zero;
+            if ((Units != "mm" && Units != "source_units") || calibrationCollider == null ||
+                !calibrationCollider.Raycast(ray, out RaycastHit hit, 5f)) return false;
+
+            Vector3 local = geometryRoot.transform.InverseTransformPoint(hit.point);
+            float scale = Units == "mm" ? 1000f : 1f;
+            scanPoint = new Vector3(local.x * scale, local.y * scale, -local.z * scale);
+            worldPoint = hit.point;
+            return IsFinite(scanPoint.x) && IsFinite(scanPoint.y) && IsFinite(scanPoint.z);
+        }
+
+        private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
         private void AddDirectFeatureTargets(Vector3[] vertices, int[] triangles,
             FeatureFaceBinding[] bindings, string modelType, string label)

@@ -9,6 +9,7 @@ from __future__ import annotations
 from itertools import product
 import logging
 import math
+import sys
 from typing import Any
 
 import numpy as np
@@ -16,11 +17,14 @@ from scipy.optimize import least_squares
 from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 from .gpu_runtime import cuda_is_usable
+from .rust_geometry import farthest_point_sample_indices_rust
 
 
 MAX_REGISTRATION_POINTS = 1200
 MIN_REGISTRATION_POINTS = 40
-MIN_GPU_VOXEL_POINTS = 250_000
+# Fresh CUDA initialization costs about 0.6 s here; only million-point cold calls repay it.
+MIN_GPU_VOXEL_POINTS = 1_000_000
+MIN_WARM_GPU_VOXEL_POINTS = 5_000
 INITIAL_SEARCH_GATE_FRACTION = 0.10
 MUTUAL_CORRESPONDENCE_TOLERANCE_FRACTION = 0.02
 MIN_ACCEPTED_OVERLAP_FRACTION = 0.20
@@ -64,6 +68,9 @@ def _points(value) -> np.ndarray:
 
 def _farthest_point_sample(points: np.ndarray, count: int) -> np.ndarray:
     """Cap voxel representatives while keeping broad spatial coverage."""
+    indices = farthest_point_sample_indices_rust(points, count)
+    if indices is not None:
+        return points[indices]
     center = np.mean(points, axis=0)
     nearest_sq = np.einsum("ij,ij->i", points - center, points - center)
     selected = np.empty(count, dtype=np.int64)
@@ -86,11 +93,18 @@ def _voxel_grid_representatives(
     min_gpu_points: int = MIN_GPU_VOXEL_POINTS,
 ) -> tuple[np.ndarray, str]:
     """Pick one original point per voxel; CUDA accelerates only key grouping."""
-    if prefer_gpu and len(points) >= min_gpu_points:
+    if prefer_gpu:
         try:
-            import torch
+            torch = sys.modules.get("torch")
+            use_gpu = len(points) >= min_gpu_points or (
+                len(points) >= MIN_WARM_GPU_VOXEL_POINTS
+                and torch is not None
+                and torch.cuda.is_initialized()
+            )
+            if use_gpu and torch is None:
+                import torch
 
-            if cuda_is_usable(torch):
+            if use_gpu and cuda_is_usable(torch):
                 normalized = np.ascontiguousarray(
                     (points - minimum) / diagonal, dtype=np.float32
                 )

@@ -79,7 +79,9 @@ namespace Scan2CAD.PCVR
         [Serializable] private sealed class AnalysisResponse
         {
             public string proposal_id, family, source_asset_id;
+            public string source_sha256, source_frame_id;
             public int revision;
+            public float confidence;
             public ProposalParameters parameters;
         }
         [Serializable] private sealed class PlateBuildRequest
@@ -172,7 +174,7 @@ namespace Scan2CAD.PCVR
         [Serializable] private sealed class ManualRegionRequest
         {
             public int expected_revision;
-            public string asset_id;
+            public string asset_id, coordinate_frame_id, source_sha256;
             public QuestSourceScanOverlay.BrushStroke[] remove_strokes, keep_strokes;
         }
         [Serializable] private sealed class ManualRegionReview
@@ -207,6 +209,9 @@ namespace Scan2CAD.PCVR
         private int expectedRevision;
         private bool uploading;
         private string pendingChangeId;
+        private AnalysisResponse pendingAnalysis;
+        private string pendingAnalysisProject, pendingAnalysisAsset;
+        private int pendingAnalysisRevision, selectionGeneration, pendingAnalysisSelectionGeneration;
         private string pendingChangeSha;
         private string pendingChangeCandidate;
         private string pendingChangeProject;
@@ -259,6 +264,11 @@ namespace Scan2CAD.PCVR
         public void SetRealtimeRevision(int revision)
         {
             if (revision < expectedRevision) throw new ArgumentException("Revision rollback");
+            if (revision != expectedRevision)
+            {
+                selectionGeneration++;
+                ClearPendingAnalysis();
+            }
             expectedRevision = revision;
         }
 
@@ -294,6 +304,8 @@ namespace Scan2CAD.PCVR
                 throw new ArgumentException("Invalid project selection or revision");
             if (string.IsNullOrEmpty(bearerToken))
                 throw new InvalidOperationException("Configure connection before selecting a project");
+            selectionGeneration++;
+            ClearPendingAnalysis();
             projectId = project;
             ClearPendingParameterChange();
             ClearPendingCleaningReview();
@@ -315,6 +327,8 @@ namespace Scan2CAD.PCVR
             if (uploading || frames.Count > 0 || HasPendingReview)
                 throw new InvalidOperationException(
                     "Upload or explicitly clear pending offline stereopairs before changing source");
+            selectionGeneration++;
+            ClearPendingAnalysis();
             scanAssetId = asset;
             ClearPendingCleaningReview();
             expectedRevision = revision;
@@ -646,17 +660,37 @@ namespace Scan2CAD.PCVR
                 LastStatus = "Select a source scan before analysis.";
                 return;
             }
+            if (pendingAnalysis != null)
+            {
+                if (pendingAnalysisProject != projectId || pendingAnalysisAsset != scanAssetId ||
+                    pendingAnalysisRevision != expectedRevision ||
+                    pendingAnalysisSelectionGeneration != selectionGeneration)
+                {
+                    ClearPendingAnalysis();
+                    LastStatus = "The reviewed proposal expired after the source, project, or revision changed. Analyze again.";
+                    return;
+                }
+                var approvedProposal = pendingAnalysis;
+                ClearPendingAnalysis();
+                LastStatus = "Building the proposal you just reviewed.";
+                StartCoroutine(ReconstructRoutine(approvedProposal));
+                return;
+            }
             StartCoroutine(AnalysisRoutine(family));
         }
 
         private IEnumerator AnalysisRoutine(string family)
         {
+            string requestedProject = projectId;
+            string requestedAsset = scanAssetId;
+            int requestedRevision = expectedRevision;
+            int requestedGeneration = selectionGeneration;
             LastStatus = "Analyzing scan for family " + family + "...";
-            string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/analyze";
+            string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(requestedProject) + "/analyze";
             string payload = JsonUtility.ToJson(new AnalysisRequest
             {
-                expected_revision = expectedRevision,
-                asset_id = scanAssetId,
+                expected_revision = requestedRevision,
+                asset_id = requestedAsset,
                 family = family
             });
             using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
@@ -667,6 +701,13 @@ namespace Scan2CAD.PCVR
                 if (!string.IsNullOrEmpty(bearerToken))
                     req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
                 yield return req.SendWebRequest();
+                if (selectionGeneration != requestedGeneration ||
+                    projectId != requestedProject || scanAssetId != requestedAsset ||
+                    expectedRevision != requestedRevision)
+                {
+                    LastStatus = "Analysis result discarded because the project, source, or revision changed.";
+                    yield break;
+                }
                 if (req.result == UnityWebRequest.Result.Success)
                 {
                     AnalysisResponse proposal = JsonUtility.FromJson<AnalysisResponse>(req.downloadHandler.text);
@@ -675,20 +716,45 @@ namespace Scan2CAD.PCVR
                         LastStatus = "Analysis response did not contain a reviewable proposal.";
                         yield break;
                     }
-                    if (proposal.source_asset_id != scanAssetId || proposal.family != family)
+                    if (proposal.source_asset_id != requestedAsset || proposal.family != family)
                     {
                         LastStatus = "Analysis proposal does not match the selected source and family.";
                         yield break;
                     }
                     expectedRevision = proposal.revision;
-                    LastStatus = "Proposal created. Building the confirmed candidate...";
-                    yield return ReconstructRoutine(proposal);
+                    pendingAnalysis = proposal;
+                    pendingAnalysisProject = requestedProject;
+                    pendingAnalysisAsset = requestedAsset;
+                    pendingAnalysisRevision = expectedRevision;
+                    pendingAnalysisSelectionGeneration = selectionGeneration;
+                    LastStatus = FormatAnalysisProposal(proposal) +
+                        " Press Analyze/Reconstruct again to confirm these dimensions and build.";
                 }
                 else
                 {
                     LastStatus = "Analysis failed: HTTP " + req.responseCode;
                 }
             }
+        }
+
+        private static string FormatAnalysisProposal(AnalysisResponse proposal)
+        {
+            var p = proposal.parameters;
+            string provenance = "Source " + proposal.source_asset_id + " (" + proposal.source_frame_id + "), confidence " +
+                proposal.confidence.ToString("P0") + "; uncertainty not reported. ";
+            if (proposal.family == "PLATE_FOUR_HOLES")
+                return provenance + "Review proposal: " + p.length.ToString("F2") + " × " + p.width.ToString("F2") +
+                    " × " + p.thickness.ToString("F2") + " mm; holes Ø" + p.hole_diameter.ToString("F2") +
+                    ", pitch " + p.pitch_x.ToString("F2") + " × " + p.pitch_y.ToString("F2") + " mm.";
+            if (proposal.family == "COAXIAL_THROUGH_BORE_SLEEVE")
+                return provenance + "Review proposal: sleeve OD " + (2 * p.outer_radius).ToString("F2") +
+                    " mm, bore Ø" + (2 * p.bore_radius).ToString("F2") + " mm, length " + p.height.ToString("F2") + " mm.";
+            if (proposal.family == "ANGLE_BRACKET_L")
+                return provenance + "Review proposal: bracket arms " + p.arm_length_x.ToString("F2") + " × " +
+                    p.arm_length_z.ToString("F2") + " mm, width " + p.width.ToString("F2") +
+                    " mm, thickness " + p.thickness.ToString("F2") + " mm, hole Ø" +
+                    p.hole_diameter.ToString("F2") + " mm.";
+            return provenance + "Review proposal for " + proposal.family + ".";
         }
 
         private IEnumerator ReconstructRoutine(AnalysisResponse proposal)
@@ -831,17 +897,20 @@ namespace Scan2CAD.PCVR
             }
         }
 
-        public void TriggerCalibration(float scaleFactor)
+        public void TriggerInitialCalibration(string assetId, int revision,
+            float scaleMmPerSourceUnit, Action<bool> completed = null)
         {
-            if (string.IsNullOrEmpty(projectId)) return;
-            StartCoroutine(CalibrationRoutine(scaleFactor));
-        }
-
-        public void TriggerCalibration(float measuredMm, float nominalMm)
-        {
-            if (measuredMm <= 0.0001f) return;
-            float scaleFactor = nominalMm / measuredMm;
-            TriggerCalibration(scaleFactor);
+            if (string.IsNullOrEmpty(projectId) ||
+                !Regex.IsMatch(assetId ?? "", @"^asset-[0-9a-f]{24}$") || revision < 0 ||
+                scaleMmPerSourceUnit <= 0 || float.IsNaN(scaleMmPerSourceUnit) ||
+                float.IsInfinity(scaleMmPerSourceUnit))
+            {
+                LastStatus = "Initial calibration needs a valid uncalibrated scan and source-space measurement.";
+                completed?.Invoke(false);
+                return;
+            }
+            StartCoroutine(CalibrationRoutine(projectId, assetId, revision,
+                scaleMmPerSourceUnit, completed));
         }
 
         public void TriggerCrop(string cropBoundingBoxJson)
@@ -916,6 +985,12 @@ namespace Scan2CAD.PCVR
                 LastStatus = "Select a calibrated STL/OBJ source and paint an erase region first.";
                 return;
             }
+            if (overlay.LoadedProjectId != projectId || overlay.LoadedAssetId != scanAssetId ||
+                overlay.SourceFrameId != "SCAN_CALIBRATED" || string.IsNullOrEmpty(overlay.LoadedSourceSha256))
+            {
+                LastStatus = "Reload the selected calibrated source before proposing a brush region.";
+                return;
+            }
             var remove = overlay.GetBrushStrokes(true, radiusMm);
             if (remove.Length == 0)
             {
@@ -933,9 +1008,20 @@ namespace Scan2CAD.PCVR
             int revision = expectedRevision;
             string url = backend.TrimEnd('/') + "/api/v1/projects/" +
                 UnityWebRequest.EscapeURL(project) + "/scan-cleaning/manual-region/propose";
+            string asset = scanAssetId;
+            string sourceSha256 = overlay.LoadedSourceSha256;
+            if (overlay.LoadedProjectId != project || overlay.LoadedAssetId != asset ||
+                overlay.SourceFrameId != "SCAN_CALIBRATED" || string.IsNullOrEmpty(sourceSha256))
+            {
+                changeRequestRunning = false;
+                LastStatus = "Brush proposal requires the calibrated source frame; reload the source scan.";
+                yield break;
+            }
             var body = new ManualRegionRequest
             {
-                expected_revision = revision, asset_id = scanAssetId,
+                expected_revision = revision, asset_id = asset,
+                coordinate_frame_id = overlay.SourceFrameId,
+                source_sha256 = sourceSha256,
                 remove_strokes = remove, keep_strokes = overlay.GetBrushStrokes(false, radiusMm)
             };
             using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
@@ -948,7 +1034,9 @@ namespace Scan2CAD.PCVR
                 yield return req.SendWebRequest();
                 var review = req.result == UnityWebRequest.Result.Success
                     ? JsonUtility.FromJson<ManualRegionReview>(req.downloadHandler.text) : null;
-                if (project != projectId || revision != expectedRevision)
+                if (project != projectId || revision != expectedRevision || asset != scanAssetId ||
+                    overlay.LoadedProjectId != project || overlay.LoadedAssetId != asset ||
+                    overlay.LoadedSourceSha256 != sourceSha256 || overlay.SourceFrameId != body.coordinate_frame_id)
                     LastStatus = "Project changed while brush proposal was being created.";
                 else if (review == null || string.IsNullOrEmpty(review.workflow_id) ||
                     string.IsNullOrEmpty(review.proposal_sha256) || review.revision != revision + 1)
@@ -1048,6 +1136,13 @@ namespace Scan2CAD.PCVR
             pendingCleaningWorkflow = pendingCleaningSha = pendingCleaningMask = null;
             pendingCleaningRevision = 0;
             pendingCleaningReviewable = false;
+        }
+
+        private void ClearPendingAnalysis()
+        {
+            pendingAnalysis = null;
+            pendingAnalysisProject = pendingAnalysisAsset = null;
+            pendingAnalysisRevision = pendingAnalysisSelectionGeneration = 0;
         }
 
         private IEnumerator ProposeParameterChange(string candidateId, string featureId,
@@ -1264,20 +1359,16 @@ namespace Scan2CAD.PCVR
             }
         }
 
-        private IEnumerator CalibrationRoutine(float scaleFactor)
+        private IEnumerator CalibrationRoutine(string requestedProject, string assetId,
+            int requestedRevision, float scaleMmPerSourceUnit, Action<bool> completed)
         {
-            string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(projectId) + "/calibrate";
-            if (string.IsNullOrEmpty(scanAssetId))
-            {
-                LastStatus = "Select a source scan before calibration.";
-                yield break;
-            }
+            string url = backend.TrimEnd('/') + "/api/v1/projects/" + UnityWebRequest.EscapeURL(requestedProject) + "/calibrate";
             string payload = JsonUtility.ToJson(new CalibrationRequest
             {
-                expected_revision = expectedRevision,
-                asset_id = scanAssetId,
-                reference_id = "quest-caliper-" + scanAssetId,
-                scale_mm_per_source_unit = scaleFactor,
+                expected_revision = requestedRevision,
+                asset_id = assetId,
+                reference_id = "quest-source-scale-" + assetId,
+                scale_mm_per_source_unit = scaleMmPerSourceUnit,
                 user_confirmed = true
             });
             using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
@@ -1291,10 +1382,24 @@ namespace Scan2CAD.PCVR
                 if (req.result == UnityWebRequest.Result.Success)
                 {
                     RevisionResponse result = JsonUtility.FromJson<RevisionResponse>(req.downloadHandler.text);
-                    if (result != null) expectedRevision = result.revision;
-                    LastStatus = "Calibration applied: scale " + scaleFactor.ToString("F4");
+                    bool sameProject = projectId == requestedProject;
+                    if (sameProject && expectedRevision == requestedRevision && result != null)
+                        expectedRevision = result.revision;
+                    LastStatus = "Initial source calibration confirmed: " +
+                        scaleMmPerSourceUnit.ToString("F6") + " mm/source unit";
+                    completed?.Invoke(sameProject);
                 }
-                else LastStatus = "Calibration failed: HTTP " + req.responseCode;
+                else if (req.responseCode == 409 && req.downloadHandler != null &&
+                         req.downloadHandler.text.Contains("CALIBRATION_IMMUTABLE_REIMPORT_REQUIRED"))
+                {
+                    LastStatus = "This source already has confirmed calibration. It cannot be overwritten; reimport it as a new source to recalibrate.";
+                    completed?.Invoke(false);
+                }
+                else
+                {
+                    LastStatus = "Calibration failed: HTTP " + req.responseCode;
+                    completed?.Invoke(false);
+                }
             }
         }
     }

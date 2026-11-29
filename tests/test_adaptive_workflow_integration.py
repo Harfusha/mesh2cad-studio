@@ -48,6 +48,76 @@ def _wait_workflow_settled(client: TestClient, pid: str, wid: str, timeout_s: fl
     raise AssertionError(f"Workflow {wid} did not settle within {timeout_s}s: {last}")
 
 
+def test_adaptive_pipeline_applies_per_scan_scale_before_confirmed_registration():
+    from scan2cad_recovery.adaptive.contracts import sha256_of_array
+
+    primary = np.asarray([
+        [0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],
+        [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1], [.5, .5, .5], [.2, .3, .7],
+    ], dtype=np.float32)
+    extra = primary + np.asarray([2, 3, 4], dtype=np.float32)
+    primary_transform = np.eye(4)
+    primary_transform[:3, 3] = [100, 0, 0]
+    extra_transform = np.eye(4)
+    extra_transform[:3, 3] = [0, 200, 0]
+    pipeline = AdaptiveReconstructionPipeline()
+    pipeline.decision_engine.decide_next_step = lambda **_kwargs: DecisionResponse(
+        selected_option=ActionKind.STOP.value, action_id="stop", backend_id="system",
+    )
+    result = pipeline.run(
+        primary,
+        scale_receipt={
+            "asset_hash": sha256_of_array(primary), "scale": 10.0,
+            "units": "mm", "status": "USER_CONFIRMED",
+            "reference_id": "primary-mm", "verified": True,
+        },
+        primary_transform_to_part=primary_transform,
+        primary_source_sha256="a" * 64,
+        registration_workflow_id="registration-1",
+        extra_scan_clouds=[extra * 2],
+        extra_scan_transforms=[extra_transform],
+        extra_scan_calibration_ids=["extra-mm"],
+        extra_scan_source_hashes=["b" * 64],
+        extra_scan_scale_mm=[20.0],
+        max_steps=1,
+    )
+
+    measured = list(result.evidence_map.observations.values())
+    np.testing.assert_allclose(
+        measured[0].samples, primary * 10 + np.asarray([100, 0, 0], dtype=np.float32),
+    )
+    np.testing.assert_allclose(
+        measured[1].samples, extra * 20 + np.asarray([0, 200, 0], dtype=np.float32),
+    )
+    assert measured[0].metadata["registration_workflow_id"] == "registration-1"
+    assert measured[1].metadata["source_asset_sha256"] == "b" * 64
+
+
+def test_adaptive_pipeline_keeps_unconsumed_object_intent_in_review():
+    from scan2cad_recovery.adaptive.contracts import sha256_of_array
+
+    points = np.random.default_rng(7).uniform(-5, 5, size=(100, 3)).astype(np.float32)
+    pipeline = AdaptiveReconstructionPipeline()
+    pipeline.decision_engine.decide_next_step = lambda **_kwargs: DecisionResponse(
+        selected_option=ActionKind.REQUEST_INTENT.value,
+        action_id="intent", backend_id="question_engine",
+    )
+    result = pipeline.run(
+        points,
+        scale_receipt={
+            "asset_hash": sha256_of_array(points), "scale": 1.0,
+            "units": "mm", "status": "USER_CONFIRMED",
+            "reference_id": "test-mm", "verified": True,
+        },
+        max_steps=1,
+    )
+    assert result.status == "REVIEW_REQUIRED"
+    assert result.clarification_request is None
+    assert result.diagnostics["unsupported_action"] == (
+        "OBJECT_INTENT_UNSUPPORTED_NO_GEOMETRY_CONSUMER"
+    )
+
+
 def test_f011_f012_f023_f057_http_workflow_question_cas_and_resume(tmp_path: Path):
     """F-011, F-012, F-023, F-057: Real worker execution, DB calibration gate, CAS & non-skip enforcement."""
     data_dir = tmp_path / "data"
@@ -195,6 +265,7 @@ def test_f067_restart_recovery_and_no_duplicate_candidates(tmp_path: Path):
         }
         res_btn = client2.post(f"/api/v1/projects/{pid}/workflows/{wid}/resume", headers=_AUTH_HEADERS)
         assert res_btn.status_code == 200
+        assert res_btn.json()["resume_mode"] == "RESTART_FROM_SOURCE"
         resumed = _wait_workflow_settled(client2, pid, wid, timeout_s=30.0)
         after_cids = {
             r["candidate_id"] for r in client2.get(f"/api/v1/projects/{pid}/cad/candidates", headers=_AUTH_HEADERS).json()
@@ -219,7 +290,11 @@ def test_f031_f069_f070_action_handlers_prior_candidates_and_rollback():
         ActionKind.SEGMENT_FEATURES.value,
         ActionKind.REFINE_LOCAL.value,
     }
-    assert {e.value for e in ActionKind}.issubset(handled_non_backend | backend_dispatched)
+    explicitly_unsupported = {ActionKind.REQUEST_INTENT.value}
+    assert {e.value for e in ActionKind}.issubset(
+        handled_non_backend | backend_dispatched | explicitly_unsupported
+    )
+    assert ActionKind.REQUEST_INTENT.value not in _CLARIFICATION_SPECS
 
     # Test RETRY_REGISTER ICP alignment + REFINE_LOCAL rollback preserving best_validated (F-070)
     box_mesh = trimesh.creation.box(extents=[20.0, 20.0, 10.0])

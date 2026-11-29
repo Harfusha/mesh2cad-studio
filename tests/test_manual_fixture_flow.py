@@ -284,6 +284,15 @@ def test_manual_region_brush_review_resume_confirm_preserves_source_and_candidat
     assert proposal['unknown_regions']
     assert proposal['mesh_review']['removed_face_count'] == 12
     assert proposal['mesh_review']['mask_sha256']
+    assert proposal['coordinate_frame_id'] == 'SCAN_CALIBRATED'
+    wrong_frame = mcp_server._manual_fixture_region_propose_impl(
+        store, project, asset, proposal['revision'],
+        [{'center': [0, 0, -3], 'radius': 3.0}], coordinate_frame_id='PART_LOCAL')
+    assert wrong_frame['reason'] == 'MANUAL_REGION_FRAME_REQUIRED'
+    stale_source = mcp_server._manual_fixture_region_propose_impl(
+        store, project, asset, proposal['revision'],
+        [{'center': [0, 0, -3], 'radius': 3.0}], source_sha256='0' * 64)
+    assert stale_source['status'] == 'STALE_SOURCE'
 
     stale = mcp_server.scan_cleaning_confirm(project, proposal['workflow_id'], proposal['revision'], True,
         mesh_mask_sha256='0' * 64, proposal_sha256=proposal['proposal_sha256'])
@@ -394,6 +403,34 @@ def test_manual_cut_http_auth_and_revision(tmp_path, monkeypatch):
         assert response.status_code == 200 and response.json()['mesh_review']['removed_face_count'] == 12
     with store.connect() as c:
         assert c.execute('SELECT COUNT(*) FROM workflows WHERE project_id=?', (project,)).fetchone()[0] == 1
+
+
+def test_manual_region_http_requires_explicit_calibrated_frame(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from scan2cad_recovery.api import create_app
+
+    _, project, asset, _ = setup_project(tmp_path, monkeypatch)
+    token = 'manual-region-frame-' + 'x' * 32
+    url = f'/api/v1/projects/{project}/scan-cleaning/manual-region/propose'
+    body = {
+        'asset_id': asset,
+        'expected_revision': 3,
+        'remove_strokes': [{'center': [0, 0, -3], 'radius': 3.0}],
+    }
+    with TestClient(create_app(tmp_path, token=token), base_url='http://127.0.0.1') as client:
+        headers = {'Authorization': f'Bearer {token}'}
+        missing = client.post(url, json=body, headers=headers)
+        wrong = client.post(url, json={**body, 'coordinate_frame_id': 'PART_LOCAL'}, headers=headers)
+        missing_hash = client.post(url, json={**body, 'coordinate_frame_id': 'SCAN_CALIBRATED'}, headers=headers)
+        stale_hash = client.post(url, json={**body, 'coordinate_frame_id': 'SCAN_CALIBRATED', 'source_sha256': '0' * 64}, headers=headers)
+    assert missing.status_code == 422
+    assert missing.json()['detail']['code'] == 'MANUAL_REGION_FRAME_REQUIRED'
+    assert wrong.status_code == 422
+    assert wrong.json()['detail']['code'] == 'MANUAL_REGION_FRAME_REQUIRED'
+    assert missing_hash.status_code == 422
+    assert missing_hash.json()['detail']['code'] == 'MANUAL_REGION_SOURCE_HASH_REQUIRED'
+    assert stale_hash.status_code == 200
+    assert stale_hash.json()['status'] == 'STALE_SOURCE'
 
 
 @pytest.mark.skipif(not HAS_OCP, reason='OpenCASCADE required')

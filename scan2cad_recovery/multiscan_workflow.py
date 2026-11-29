@@ -790,6 +790,66 @@ def _rigid_matrix(value) -> np.ndarray | None:
     return matrix
 
 
+def confirmed_registration_for_asset(store, project_id: str, asset_id: str) -> dict | None:
+    """Return source clouds in the confirmed PART_LOCAL frame for one source asset."""
+    with store.connect() as connection:
+        workflows = connection.execute(
+            "SELECT id,payload FROM workflows WHERE project_id=? "
+            "AND type='MULTISCAN_REGISTRATION' AND status='CONFIRMED' "
+            "ORDER BY updated_at DESC,id DESC",
+            (project_id,),
+        ).fetchall()
+
+    for workflow in workflows:
+        try:
+            payload = json.loads(workflow["payload"])
+        except (TypeError, ValueError) as exc:
+            raise Corrupt("MULTISCAN_CONFIRMED_PAYLOAD_INVALID") from exc
+        if payload.get("derived_asset_id") == asset_id:
+            # This asset already contains the transformed source views.
+            return {
+                "workflow_id": workflow["id"],
+                "already_merged": True,
+                "source_ids": [
+                    source.get("asset_id")
+                    for source in payload.get("sources", [])
+                    if isinstance(source, dict)
+                ],
+            }
+        sources = payload.get("sources")
+        transforms = payload.get("transforms")
+        if not isinstance(sources, list) or asset_id not in [
+            item.get("asset_id") for item in sources if isinstance(item, dict)
+        ]:
+            continue
+        if (
+            not isinstance(transforms, list)
+            or len(transforms) != len(sources)
+            or any(_rigid_matrix(matrix) is None for matrix in transforms)
+        ):
+            raise Corrupt("MULTISCAN_CONFIRMED_TRANSFORMS_INVALID")
+        source_ids = [item.get("asset_id") for item in sources]
+        if not all(isinstance(item, str) and item for item in source_ids) or len(
+            set(source_ids)
+        ) != len(source_ids):
+            raise Corrupt("MULTISCAN_CONFIRMED_SOURCES_INVALID")
+        rows, blocked = _assets(store, project_id, source_ids)
+        if blocked:
+            raise Conflict("MULTISCAN_CONFIRMED_SOURCE_UNAVAILABLE")
+        for source, current in zip(sources, rows):
+            if current["sha256"] != source.get("sha256"):
+                raise Conflict("MULTISCAN_SOURCE_CHANGED")
+            if not _source_record_matches(current, source):
+                raise Conflict("MULTISCAN_CALIBRATION_CHANGED")
+        return {
+            "workflow_id": workflow["id"],
+            "source_ids": source_ids,
+            "sources": rows,
+            "transforms": [_rigid_matrix(matrix) for matrix in transforms],
+        }
+    return None
+
+
 def _alignment_view_records(
     rows: list[dict], transforms: list, pairwise: list[dict]
 ) -> list[dict]:

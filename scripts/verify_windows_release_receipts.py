@@ -7,6 +7,7 @@ from pathlib import Path
 import queue
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -18,7 +19,12 @@ import urllib.request
 import urllib.error
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-BUNDLE_DIR = REPO_ROOT / "src-tauri" / "target" / "release" / "bundle" / "nsis"
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+_cargo_target = Path(os.environ["CARGO_TARGET_DIR"]) if os.environ.get("CARGO_TARGET_DIR") else REPO_ROOT / "src-tauri" / "target"
+if not _cargo_target.is_absolute():
+    _cargo_target = REPO_ROOT / _cargo_target
+BUNDLE_DIR = _cargo_target / "release" / "bundle" / "nsis"
 SERVER_STARTUP_TIMEOUT_SECONDS = 120
 DESKTOP_STARTUP_TIMEOUT_SECONDS = 150
 DESKTOP_CHILD_PROCESS_EXIT_TIMEOUT_SECONDS = 30
@@ -462,11 +468,16 @@ def _project_persistence_snapshot(data_dir: Path, project_details: dict) -> dict
         return None
 
     try:
-        from scan2cad_recovery.store import Store
-
-        store = Store(data_dir)
-        with store.connect() as connection:
-            project = store.project(connection, project_id)
+        if not re.fullmatch(r"project-[a-f0-9]{24}", project_id):
+            return None
+        db = data_dir / "project.sqlite"
+        with sqlite3.connect(db) as connection:
+            connection.row_factory = sqlite3.Row
+            project = connection.execute(
+                "SELECT revision FROM projects WHERE id=?", (project_id,)
+            ).fetchone()
+            if project is None:
+                return None
             assets = [dict(row) for row in connection.execute(
                 "SELECT id,kind,relative_path,sha256 FROM assets WHERE project_id=? ORDER BY id", (project_id,)
             )]
@@ -484,7 +495,33 @@ def _project_persistence_snapshot(data_dir: Path, project_details: dict) -> dict
         if step["sha256"] != expected_step_sha:
             return None
         for item in (*assets, *artifacts):
-            store.verify_checked(project_id, item["relative_path"], item["sha256"])
+            relative = item["relative_path"]
+            if (
+                not isinstance(relative, str)
+                or "\\" in relative
+                or relative.startswith("/")
+                or any(part in ("", ".", "..") for part in relative.split("/"))
+            ):
+                return None
+            project_root = data_dir / "project_files" / project_id
+            current = data_dir
+            for part in ("project_files", project_id):
+                current = current / part
+                if current.is_symlink():
+                    return None
+            for part in relative.split("/"):
+                current = current / part
+                if current.is_symlink():
+                    return None
+            target = current.resolve(strict=True)
+            if not target.is_file() or not target.is_relative_to(data_dir.resolve(strict=True)):
+                return None
+            digest = hashlib.sha256()
+            with target.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            if digest.hexdigest() != item["sha256"]:
+                return None
         return {
             "revision": project["revision"],
             "assets": [(item["id"], item["kind"], item["sha256"]) for item in assets],
@@ -635,14 +672,20 @@ def execute_offline_cad_workflow(port: int, session_token: str) -> tuple[bool, d
         if expected_sha and hashlib.sha256(step_bytes).hexdigest() != expected_sha:
             return False, {"error": "STEP_HASH_MISMATCH", "details": details}
 
-        # Only an actual OCC-parsed closed solid qualifies for this full
-        # synthetic CAD E2E; an OPEN_SURFACE preview is not equivalent.
-        from scan2cad_recovery.services.cad_service import CadService
-        valid, reason = CadService(None).validate_step_bytes(step_bytes)
+        # Validate through the installed sidecar's OCC-backed route; the
+        # verifier host need not have the product's Python dependencies.
+        validation = json_request(
+            f"{base}/{pid}/cad/candidates/{cid}/validate", None, timeout=60.0
+        )
         details["step_sha256"] = hashlib.sha256(step_bytes).hexdigest()
         details["step_size_bytes"] = len(step_bytes)
-        details["step_validation"] = reason
-        if not valid:
+        details["step_validation"] = validation
+        if not (
+            validation.get("status") == "VALID"
+            and validation.get("brep_valid") is True
+            and validation.get("step_roundtrip_valid") is True
+            and validation.get("solid_count") == 1
+        ):
             return False, {"error": "CAD_STEP_ROUNDTRIP_FAILED", "details": details}
         details["workflow"].append("DOWNLOAD_AND_VALIDATE_CLOSED_STEP")
         details["offline_e2e_complete"] = True
@@ -800,6 +843,7 @@ def main():
         f"Loopback Only: {is_safe}",
         f"Backend Startup Smoke Passed: {smoke_passed}",
         f"Offline CAD E2E Passed: {cad_e2e_passed}",
+        f"Offline CAD E2E Details: {json.dumps(cad_details, sort_keys=True)}",
         f"Backend Process Tree Shutdown: {process_tree_shutdown}",
         f"Process Tree Cleanup Forced: {bool(owned_processes) and not process_tree_shutdown}",
     ]

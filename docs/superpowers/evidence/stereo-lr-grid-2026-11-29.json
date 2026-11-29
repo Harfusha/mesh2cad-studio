@@ -1,0 +1,107 @@
+{
+  "method": "alternating full dense stereo runs after exact output comparison",
+  "runs_after_warmup": 6,
+  "platform": "Windows-10-10.0.26300-SP0",
+  "python": "3.11.9",
+  "numpy": "2.4.6",
+  "opencv": "4.14.0",
+  "cuda_cases": [
+    {
+      "candidate": "cuda",
+      "image_size": [
+        640,
+        480
+      ],
+      "status": "SUCCESS",
+      "point_count": 43520,
+      "exact_output_parity": true,
+      "meshgrid_median_ms": 139.61644998926204,
+      "candidate_median_ms": 133.10264999745414,
+      "median_speedup": 1.0489381690892894,
+      "meshgrid_p95_ms": 140.54922497598454,
+      "candidate_p95_ms": 138.43510000879178,
+      "peak_cuda_allocation_mib": 10.853515625
+    },
+    {
+      "candidate": "cuda",
+      "image_size": [
+        1280,
+        720
+      ],
+      "status": "SUCCESS",
+      "point_count": 47360,
+      "exact_output_parity": true,
+      "meshgrid_median_ms": 426.9328500085976,
+      "candidate_median_ms": 410.59125000901986,
+      "median_speedup": 1.039800166221805,
+      "meshgrid_p95_ms": 455.8552749804221,
+      "candidate_p95_ms": 471.7746500027715,
+      "peak_cuda_allocation_mib": 32.544921875
+    },
+    {
+      "candidate": "cuda",
+      "image_size": [
+        1920,
+        1080
+      ],
+      "status": "SUCCESS",
+      "point_count": 49248,
+      "exact_output_parity": true,
+      "meshgrid_median_ms": 1065.1626000035321,
+      "candidate_median_ms": 1060.563050006749,
+      "median_speedup": 1.0043368944418285,
+      "meshgrid_p95_ms": 1163.3249250153312,
+      "candidate_p95_ms": 1163.6866749904584,
+      "peak_cuda_allocation_mib": 73.56591796875
+    }
+  ],
+  "cases": [
+    {
+      "candidate": "broadcast",
+      "image_size": [
+        640,
+        480
+      ],
+      "status": "SUCCESS",
+      "point_count": 43520,
+      "exact_output_parity": true,
+      "meshgrid_median_ms": 139.61644998926204,
+      "candidate_median_ms": 135.64710000355262,
+      "median_speedup": 1.0292623283918747,
+      "meshgrid_p95_ms": 140.54922497598454,
+      "candidate_p95_ms": 143.9591500093229
+    },
+    {
+      "candidate": "broadcast",
+      "image_size": [
+        1280,
+        720
+      ],
+      "status": "SUCCESS",
+      "point_count": 47360,
+      "exact_output_parity": true,
+      "meshgrid_median_ms": 426.9328500085976,
+      "candidate_median_ms": 421.7497499921592,
+      "median_speedup": 1.0122895153264104,
+      "meshgrid_p95_ms": 455.8552749804221,
+      "candidate_p95_ms": 459.8028999971575
+    },
+    {
+      "candidate": "broadcast",
+      "image_size": [
+        1920,
+        1080
+      ],
+      "status": "SUCCESS",
+      "point_count": 49248,
+      "exact_output_parity": true,
+      "meshgrid_median_ms": 1065.1626000035321,
+      "candidate_median_ms": 1074.9623000010615,
+      "median_speedup": 0.9908836802950952,
+      "meshgrid_p95_ms": 1163.3249250153312,
+      "candidate_p95_ms": 1233.9174250228098
+    }
+  ],
+  "torch": "2.13.0+cu130",
+  "cuda_device": "NVIDIA GeForce RTX 5070 Ti"
+}

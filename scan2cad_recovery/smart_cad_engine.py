@@ -784,7 +784,7 @@ class SmartGPUEngine:
             "volume_mm3": round(reported_volume_mm3, 4)
             if reported_volume_mm3 is not None
             else None,
-            "step_roundtrip": step_roundtrip,
+            "step_roundtrip_valid": step_roundtrip,
             "primitives_count": len(refined_primitives),
             "metrological_grade": serializable_metrology["metrological_grade"],
             "metrology_status": serializable_metrology["status"],

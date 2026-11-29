@@ -21,6 +21,7 @@ namespace Scan2CAD.PCVR
         [SerializeField] private QuestStudioOrchestrator orchestrator;
         [SerializeField] private QuestPointBrush pointBrush;
         [SerializeField] private QuestDirectModeler directModeler;
+        [SerializeField] private QuestHeatmapViewer heatmapViewer;
         [SerializeField] private QuestCalibrationSettings calibrationSettings;
         [SerializeField] private QuestJigCalibrationGuide jigGuide;
         [SerializeField] private Text stageLabel;
@@ -69,6 +70,10 @@ namespace Scan2CAD.PCVR
                 if (OVRInput.GetDown(OVRInput.Button.Two)) UploadOffline();
                 if (OVRInput.GetDown(OVRInput.Button.Three)) StartLive();
                 if (OVRInput.GetDown(OVRInput.Button.Four)) FinishLive();
+            }
+            else if (OVRInput.GetDown(OVRInput.Button.Four))
+            {
+                heatmapViewer?.ProbeCurrentPoint();
             }
             if (OVRInput.GetDown(OVRInput.Button.Start)) TogglePanel();
             if (Time.unscaledTime < nextUpdate) return;
@@ -149,6 +154,9 @@ namespace Scan2CAD.PCVR
                     orchestrator.CurrentStage == QuestStudioOrchestrator.StudioStage.Clean &&
                     pointBrush != null)
                     advice.text += "\n" + pointBrush.LastStatus;
+                if (orchestrator != null &&
+                    orchestrator.CurrentStage == QuestStudioOrchestrator.StudioStage.InspectExport)
+                    advice.text += "\nMapa odchylek není dostupná: report není navázán na vrcholy zobrazené sítě.";
                 if (directModeler != null && directModeler.IsInteracting)
                     advice.text += "\n" + directModeler.LastStatus;
                 else if (directModeler != null && directModeler.LastStatus != "No direct edit committed.")
@@ -194,8 +202,8 @@ namespace Scan2CAD.PCVR
         public void CycleLod() => workspace?.CycleLod();
         public void ToggleCalibrationPreset() => calibrationSettings?.TogglePreset();
         public void StartJigCalibration() => jigGuide?.StartCalibration();
-        public void ExportStep() => capture?.TriggerExport("STEP");
-        public void ExportStl() => capture?.TriggerExport("STL");
+        public void ExportStep() => capture?.TriggerExport("STEP", workspace != null ? workspace.SelectedCandidateId : "");
+        public void ExportStl() => capture?.TriggerExport("STL", workspace != null ? workspace.SelectedCandidateId : "");
         public void NextStage() => orchestrator?.NextStage();
         public void PrevStage() => orchestrator?.PrevStage();
 

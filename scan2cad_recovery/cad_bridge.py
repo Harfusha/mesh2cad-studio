@@ -7,6 +7,7 @@ and provides WebSocket/streaming protocol for live parametric updates.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -40,17 +41,62 @@ class FreeCadScriptBridge:
         features = self.data.get("features", [])
         params = self.data.get("parameters", self.data)
 
+        if not isinstance(params, dict) or not isinstance(features, list):
+            raise ValueError("CAD_FREECAD_IR_INVALID")
+        params = {
+            key: value.get("value") if isinstance(value, dict) else value
+            for key, value in params.items()
+        }
+        if features and any(
+            feat.get("operation") not in {
+                "EXTRUDED_RECTANGLE", "BOX", "CYLINDER", "HOLE", "HOLE_PATTERN"
+            }
+            for feat in features
+        ):
+            raise ValueError("CAD_FREECAD_OPERATION_UNSUPPORTED")
+        if not features:
+            required = {"length", "width", "thickness", "pitch_x", "pitch_y", "hole_diameter"}
+            if self.family != "PLATE_FOUR_HOLES" or not required <= params.keys():
+                raise ValueError("CAD_FREECAD_PARAMETERS_UNAVAILABLE")
+            if any(not isinstance(params[k], (int, float)) or not math.isfinite(params[k]) for k in required):
+                raise ValueError("CAD_FREECAD_PARAMETERS_INVALID")
+
         if features:
             for idx, feat in enumerate(features):
                 fid = feat.get("id", f"feature_{idx}")
                 op = feat.get("operation", "")
                 p = feat.get("parameters", {})
+                if not isinstance(p, dict):
+                    raise ValueError("CAD_FREECAD_FEATURE_PARAMETERS_INVALID")
+
+                def value(*names: str) -> float:
+                    raw = next((p[n] for n in names if n in p), None)
+                    if isinstance(raw, str):
+                        raw = params.get(raw)
+                    if isinstance(raw, dict):
+                        raw = raw.get("value")
+                    if not isinstance(raw, (int, float)) or not math.isfinite(raw):
+                        raise ValueError("CAD_FREECAD_FEATURE_PARAMETER_UNRESOLVED")
+                    return float(raw)
+
+                def point() -> list[float]:
+                    raw = p.get("position", p.get("origin", [0.0, 0.0, 0.0]))
+                    if not isinstance(raw, (list, tuple)) or len(raw) != 3:
+                        raise ValueError("CAD_FREECAD_FEATURE_POSITION_INVALID")
+                    result = []
+                    for coordinate in raw:
+                        if isinstance(coordinate, str):
+                            coordinate = params.get(coordinate)
+                        if isinstance(coordinate, dict):
+                            coordinate = coordinate.get("value")
+                        if not isinstance(coordinate, (int, float)) or not math.isfinite(coordinate):
+                            raise ValueError("CAD_FREECAD_FEATURE_POSITION_INVALID")
+                        result.append(float(coordinate))
+                    return result
 
                 if op in ("EXTRUDED_RECTANGLE", "BOX"):
-                    l = float(p.get("length", p.get("dx", 50.0)))
-                    w = float(p.get("width", p.get("dy", 30.0)))
-                    h = float(p.get("height", p.get("dz", 10.0)))
-                    pos = p.get("position", [0.0, 0.0, 0.0])
+                    l, w, h = value("length", "dx"), value("width", "dy"), value("height", "dz")
+                    pos = point()
                     lines.extend(
                         [
                             f"# Feature: {fid} (BOX)",
@@ -59,9 +105,8 @@ class FreeCadScriptBridge:
                         ]
                     )
                 elif op == "CYLINDER":
-                    r = float(p.get("radius", 10.0))
-                    h = float(p.get("height", 20.0))
-                    pos = p.get("position", [0.0, 0.0, 0.0])
+                    r, h = value("radius"), value("height")
+                    pos = point()
                     lines.extend(
                         [
                             f"# Feature: {fid} (CYLINDER)",
@@ -69,10 +114,10 @@ class FreeCadScriptBridge:
                             f"solids.append(c_{idx})",
                         ]
                     )
-                elif "HOLE" in op:
-                    d = float(p.get("diameter", p.get("radius", 5.0) * 2))
-                    pos = p.get("position", [0.0, 0.0, 0.0])
-                    depth = float(p.get("depth", 50.0))
+                elif op == "HOLE":
+                    d = value("diameter") if "diameter" in p else value("radius") * 2
+                    pos = point()
+                    depth = value("depth")
                     lines.extend(
                         [
                             f"# Feature: {fid} (HOLE CUT)",
@@ -81,11 +126,44 @@ class FreeCadScriptBridge:
                             f"    solids[0] = solids[0].cut(h_{idx})",
                         ]
                     )
+                elif op == "HOLE_PATTERN":
+                    target = feat.get("target") or next(iter(feat.get("depends_on", [])), None)
+                    if not features or target != features[0].get("id"):
+                        raise ValueError("CAD_FREECAD_HOLE_PATTERN_TARGET_UNSUPPORTED")
+                    diameter = value("diameter")
+                    points = p.get("points")
+                    if points is None:
+                        pitch_x, pitch_y = value("pitch_x"), value("pitch_y")
+                        points = [
+                            (-pitch_x / 2, -pitch_y / 2),
+                            (-pitch_x / 2, pitch_y / 2),
+                            (pitch_x / 2, -pitch_y / 2),
+                            (pitch_x / 2, pitch_y / 2),
+                        ]
+                    if not isinstance(points, (list, tuple)) or not points:
+                        raise ValueError("CAD_FREECAD_HOLE_PATTERN_POINTS_INVALID")
+                    points = [
+                        [float(pt[0]), float(pt[1])]
+                        for pt in points
+                        if isinstance(pt, (list, tuple)) and len(pt) == 2
+                    ]
+                    if not points:
+                        raise ValueError("CAD_FREECAD_HOLE_PATTERN_POINTS_INVALID")
+                    if any(not math.isfinite(c) for pt in points for c in pt):
+                        raise ValueError("CAD_FREECAD_HOLE_PATTERN_POINTS_INVALID")
+                    lines.extend([
+                        f"# Feature: {fid} (THROUGH HOLE PATTERN)",
+                        f"for hx, hy in {tuple(tuple(pt) for pt in points)!r}:",
+                        f"    cutter = Part.makeCylinder({diameter / 2:.4f}, solids[0].BoundBox.ZLength + 2.0, App.Vector(hx, hy, solids[0].BoundBox.ZMin - 1.0))",
+                        "    solids[0] = solids[0].cut(cutter)",
+                    ])
+                else:
+                    raise ValueError("CAD_FREECAD_OPERATION_UNSUPPORTED")
         else:
             # Fallback to family parameters
-            l = float(params.get("length", 80.0))
-            w = float(params.get("width", 40.0))
-            t = float(params.get("thickness", params.get("height", 8.0)))
+            l = float(params["length"])
+            w = float(params["width"])
+            t = float(params["thickness"])
             lines.extend(
                 [
                     f"# Base plate solid",

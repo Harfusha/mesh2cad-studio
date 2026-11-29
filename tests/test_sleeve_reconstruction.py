@@ -80,7 +80,7 @@ def test_incomplete_or_invalid_sleeves_fail_closed():
 def test_native_sleeve_step_and_editable_python(tmp_path):
     res=build_sleeve({'outer_radius':15.0,'bore_radius':6.0,'height':16.0},tmp_path/'native')
     assert res['status']=='INSUFFICIENT_DATA'
-    assert res['step_roundtrip']
+    assert res['step_roundtrip_valid']
     assert res['volume_mm3']==pytest.approx(math.pi*(15**2-6**2)*16,rel=1e-8)
     imported=cq.importers.importStep(str(tmp_path/'native/model.step')).val()
     assert imported.isValid() and len(imported.Solids())==1
@@ -159,7 +159,7 @@ def test_http_sleeve_build_rebuild_and_persistent_lineage(scene):
             'unlock_parameters':['outer_radius']})
     assert new.status_code==201,new.text
     after=new.json();assert after['parent_candidate_id']==built['candidate_id']
-    assert after['revision']==6 and after['validation']['step_roundtrip']
+    assert after['revision']==6 and after['validation']['step_roundtrip_valid']
     assert after['validation']['volume_mm3']>built['validation']['volume_mm3']
     old_download=c.get(built['artifacts']['model.step']['url'])
     assert old_download.content==original_step

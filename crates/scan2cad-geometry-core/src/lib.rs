@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::raw::{c_char, c_double, c_int};
 
 #[repr(C)]
@@ -108,6 +108,430 @@ fn unique_voxel_first_indices(coords: &[c_int]) -> Option<Vec<c_int>> {
     let mut voxels: Vec<_> = first_by_voxel.into_iter().collect();
     voxels.sort_unstable_by_key(|(key, _)| *key);
     Some(voxels.into_iter().map(|(_, index)| index).collect())
+}
+
+fn farthest_point_indices(
+    points: &[f64],
+    initial_nearest_sq: &[f64],
+    count: usize,
+) -> Option<Vec<c_int>> {
+    if points.is_empty()
+        || points.len() % 3 != 0
+        || initial_nearest_sq.len() != points.len() / 3
+        || count == 0
+        || !points
+            .iter()
+            .chain(initial_nearest_sq)
+            .all(|value| value.is_finite())
+    {
+        return None;
+    }
+
+    let mut nearest_sq = initial_nearest_sq.to_vec();
+    let mut selected = Vec::with_capacity(count);
+    let mut current = 0usize;
+    for index in 1..nearest_sq.len() {
+        if nearest_sq[index] > nearest_sq[current] {
+            current = index;
+        }
+    }
+    for _ in 0..count {
+        selected.push(c_int::try_from(current).ok()?);
+        let base = current * 3;
+        let (x, y, z) = (points[base], points[base + 1], points[base + 2]);
+        for (index, nearest) in nearest_sq.iter_mut().enumerate() {
+            let point = index * 3;
+            let dx = points[point] - x;
+            let dy = points[point + 1] - y;
+            let dz = points[point + 2] - z;
+            *nearest = nearest.min(dx * dx + dy * dy + dz * dz);
+        }
+        current = 0;
+        for index in 1..nearest_sq.len() {
+            if nearest_sq[index] > nearest_sq[current] {
+                current = index;
+            }
+        }
+    }
+    Some(selected)
+}
+
+fn qef_edge_cell_groups(
+    coords: &[c_int],
+    axes: &[c_int],
+    resolution: c_int,
+) -> Option<(Vec<i64>, Vec<c_int>, Vec<c_int>)> {
+    if coords.len() != axes.len().checked_mul(3)?
+        || resolution < 2
+        || axes.len() > c_int::MAX as usize
+        || i64::from(resolution - 1)
+            .checked_mul(i64::from(resolution - 1))
+            .and_then(|area| area.checked_mul(i64::from(resolution - 1)))
+            .is_none()
+        || !coords
+            .chunks_exact(3)
+            .all(|xyz| xyz.iter().all(|&value| value >= 0 && value < resolution))
+    {
+        return None;
+    }
+
+    let width = resolution - 1;
+    let mut group_by_cell = HashMap::with_capacity(axes.len());
+    let mut cell_keys = Vec::with_capacity(axes.len());
+    let mut edge_groups = Vec::with_capacity(axes.len().saturating_mul(4));
+    for (edge_id, (&axis, xyz)) in axes.iter().zip(coords.chunks_exact(3)).enumerate() {
+        let axis = usize::try_from(axis).ok()?;
+        if axis >= 3 || xyz[axis] >= width {
+            return None;
+        }
+        let other_axes = match axis {
+            0 => [1, 2],
+            1 => [0, 2],
+            _ => [0, 1],
+        };
+        for first_offset in [0, -1] {
+            for second_offset in [0, -1] {
+                let mut cell = [xyz[0], xyz[1], xyz[2]];
+                cell[other_axes[0]] += first_offset;
+                cell[other_axes[1]] += second_offset;
+                if cell.iter().any(|&value| value < 0 || value >= width) {
+                    continue;
+                }
+                let key = (cell[0] as i64 * width as i64 + cell[1] as i64) * width as i64
+                    + cell[2] as i64;
+                let group_id = *group_by_cell.entry(key).or_insert_with(|| {
+                    cell_keys.push(key);
+                    cell_keys.len() - 1
+                });
+                edge_groups.push((group_id, edge_id as c_int));
+            }
+        }
+    }
+
+    edge_groups.sort_by_key(|&(group_id, _)| group_id);
+    let mut offsets = vec![0; cell_keys.len() + 1];
+    for &(group_id, _) in &edge_groups {
+        offsets[group_id + 1] += 1;
+    }
+    for group_id in 0..cell_keys.len() {
+        offsets[group_id + 1] += offsets[group_id];
+    }
+    let edge_ids = edge_groups
+        .into_iter()
+        .map(|(_, edge_id)| edge_id)
+        .collect();
+    Some((cell_keys, offsets, edge_ids))
+}
+
+fn find_root(parent: &mut [usize], mut index: usize) -> usize {
+    while parent[index] != index {
+        parent[index] = parent[parent[index]];
+        index = parent[index];
+    }
+    index
+}
+
+fn connected_components(coords: &[f64], radius: f64, min_points: usize) -> Option<Vec<c_int>> {
+    if coords.len() % 3 != 0 || !radius.is_finite() || radius <= 0.0 || min_points == 0 {
+        return None;
+    }
+    let radius_squared = radius * radius;
+    if !radius_squared.is_finite() {
+        return None;
+    }
+    let (points, _) = coords.as_chunks::<3>();
+    let mut cells: HashMap<(i64, i64, i64), Vec<usize>> = HashMap::with_capacity(points.len());
+    let mut keys = Vec::with_capacity(points.len());
+    for point in points {
+        if !point.iter().all(|value| value.is_finite()) {
+            return None;
+        }
+        let mut key = [0_i64; 3];
+        for axis in 0..3 {
+            let cell = (point[axis] / radius).floor();
+            if !cell.is_finite() || cell < i64::MIN as f64 || cell >= i64::MAX as f64 {
+                return None;
+            }
+            key[axis] = cell as i64;
+        }
+        let key = (key[0], key[1], key[2]);
+        keys.push(key);
+    }
+    for (index, key) in keys.iter().copied().enumerate() {
+        cells.entry(key).or_default().push(index);
+    }
+
+    let mut parent: Vec<usize> = (0..points.len()).collect();
+    for (index, point) in points.iter().enumerate() {
+        let (cx, cy, cz) = keys[index];
+        for dx in -1_i64..=1 {
+            for dy in -1_i64..=1 {
+                for dz in -1_i64..=1 {
+                    let Some(x) = cx.checked_add(dx) else {
+                        continue;
+                    };
+                    let Some(y) = cy.checked_add(dy) else {
+                        continue;
+                    };
+                    let Some(z) = cz.checked_add(dz) else {
+                        continue;
+                    };
+                    if let Some(candidates) = cells.get(&(x, y, z)) {
+                        for &other in candidates.iter().filter(|&&other| other > index) {
+                            let delta = [
+                                point[0] - points[other][0],
+                                point[1] - points[other][1],
+                                point[2] - points[other][2],
+                            ];
+                            if delta.iter().map(|value| value * value).sum::<f64>()
+                                <= radius_squared
+                            {
+                                let left = find_root(&mut parent, index);
+                                let right = find_root(&mut parent, other);
+                                if left != right {
+                                    parent[right] = left;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut group_sizes = vec![0; points.len()];
+    for index in 0..points.len() {
+        let root = find_root(&mut parent, index);
+        group_sizes[root] += 1;
+    }
+    let mut groups: Vec<_> = group_sizes
+        .into_iter()
+        .enumerate()
+        .filter(|(_, size)| *size >= min_points)
+        .map(|(root, size)| (root, size))
+        .collect();
+    groups.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
+    let mut labels_by_root = vec![-1; points.len()];
+    for (label, (root, _)) in groups.iter().enumerate() {
+        labels_by_root[*root] = label as c_int;
+    }
+    let mut labels = vec![-1; points.len()];
+    for (index, label) in labels.iter_mut().enumerate() {
+        *label = labels_by_root[find_root(&mut parent, index)];
+    }
+    Some(labels)
+}
+
+fn connected_face_components(face_count: usize, pairs: &[i64]) -> Option<(usize, Vec<c_int>)> {
+    if face_count > c_int::MAX as usize || pairs.len() % 2 != 0 {
+        return None;
+    }
+    let mut parent: Vec<usize> = (0..face_count).collect();
+    let mut size = vec![1usize; face_count];
+    for pair in pairs.chunks_exact(2) {
+        let (mut left, mut right) = (
+            usize::try_from(pair[0]).ok()?,
+            usize::try_from(pair[1]).ok()?,
+        );
+        if left >= face_count || right >= face_count {
+            return None;
+        }
+        while parent[left] != left {
+            parent[left] = parent[parent[left]];
+            left = parent[left];
+        }
+        while parent[right] != right {
+            parent[right] = parent[parent[right]];
+            right = parent[right];
+        }
+        if left != right {
+            if size[left] < size[right] {
+                std::mem::swap(&mut left, &mut right);
+            }
+            parent[right] = left;
+            size[left] += size[right];
+        }
+    }
+
+    let mut labels_by_root = vec![-1; face_count];
+    let mut labels = vec![0; face_count];
+    let mut component_count = 0;
+    for (face, label) in labels.iter_mut().enumerate() {
+        let mut root = face;
+        while parent[root] != root {
+            parent[root] = parent[parent[root]];
+            root = parent[root];
+        }
+        if labels_by_root[root] < 0 {
+            labels_by_root[root] = component_count;
+            component_count += 1;
+        }
+        *label = labels_by_root[root];
+    }
+    Some((component_count as usize, labels))
+}
+
+fn mesh_boundary_successors(
+    faces: &[c_int],
+    vertex_count: usize,
+) -> Option<(Vec<c_int>, Vec<c_int>)> {
+    if faces.len() % 3 != 0
+        || faces
+            .iter()
+            .any(|&index| index < 0 || index as usize >= vertex_count)
+    {
+        return None;
+    }
+    let mut seen = HashSet::with_capacity(faces.len());
+    let mut edges = Vec::with_capacity(faces.len());
+    for face in faces.chunks_exact(3) {
+        for offset in 0..3 {
+            let edge = (face[offset], face[(offset + 1) % 3]);
+            if seen.insert(edge) {
+                edges.push(edge);
+            }
+        }
+    }
+    let mut successors = vec![-1; vertex_count];
+    let mut order = Vec::with_capacity(vertex_count);
+    let mut has_successor = vec![false; vertex_count];
+    for &(from, to) in &edges {
+        if !seen.contains(&(to, from)) {
+            let index = from as usize;
+            if !has_successor[index] {
+                order.push(from);
+                has_successor[index] = true;
+            }
+            successors[index] = to;
+        }
+    }
+    Some((successors, order))
+}
+
+fn jacobi_eigen_symmetric3(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
+    let mut vectors = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    for _ in 0..24 {
+        let (p, q) = [(0, 1), (0, 2), (1, 2)]
+            .into_iter()
+            .max_by(|&(p1, q1), &(p2, q2)| a[p1][q1].abs().total_cmp(&a[p2][q2].abs()))
+            .unwrap();
+        let apq = a[p][q];
+        let scale = a[p][p].abs().max(a[q][q].abs()).max(1.0);
+        if apq.abs() <= 1e-15 * scale {
+            break;
+        }
+        let tau = (a[q][q] - a[p][p]) / (2.0 * apq);
+        let t = if tau >= 0.0 {
+            1.0 / (tau + (1.0 + tau * tau).sqrt())
+        } else {
+            -1.0 / (-tau + (1.0 + tau * tau).sqrt())
+        };
+        let c = 1.0 / (1.0 + t * t).sqrt();
+        let s = t * c;
+        a[p][p] -= t * apq;
+        a[q][q] += t * apq;
+        a[p][q] = 0.0;
+        a[q][p] = 0.0;
+        for r in 0..3 {
+            if r == p || r == q {
+                continue;
+            }
+            let arp = a[r][p];
+            let arq = a[r][q];
+            a[r][p] = c * arp - s * arq;
+            a[p][r] = a[r][p];
+            a[r][q] = s * arp + c * arq;
+            a[q][r] = a[r][q];
+        }
+        for row in &mut vectors {
+            let vrp = row[p];
+            let vrq = row[q];
+            row[p] = c * vrp - s * vrq;
+            row[q] = s * vrp + c * vrq;
+        }
+    }
+    ([a[0][0], a[1][1], a[2][2]], vectors)
+}
+
+fn solve_linear3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Option<[f64; 3]> {
+    for col in 0..3 {
+        let pivot = (col..3).max_by(|&r1, &r2| a[r1][col].abs().total_cmp(&a[r2][col].abs()))?;
+        if !a[pivot][col].is_finite() || a[pivot][col].abs() <= f64::EPSILON {
+            return None;
+        }
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        let divisor = a[col][col];
+        for j in col..3 {
+            a[col][j] /= divisor;
+        }
+        b[col] /= divisor;
+        for row in 0..3 {
+            if row == col {
+                continue;
+            }
+            let factor = a[row][col];
+            for j in col..3 {
+                a[row][j] -= factor * a[col][j];
+            }
+            b[row] -= factor * b[col];
+        }
+    }
+    b.iter().all(|value| value.is_finite()).then_some(b)
+}
+
+fn solve_cell_qef(points: &[f64], normals: &[f64], c_min: [f64; 3], c_max: [f64; 3]) -> [f64; 3] {
+    let count = points.len() / 3;
+    let mut mass = [0.0; 3];
+    for point in points.chunks_exact(3) {
+        for axis in 0..3 {
+            mass[axis] += point[axis] / count as f64;
+        }
+    }
+    if count == 1 {
+        return std::array::from_fn(|axis| mass[axis].clamp(c_min[axis], c_max[axis]));
+    }
+
+    let mut ata = [[0.0; 3]; 3];
+    let mut atb = [0.0; 3];
+    for (point, normal) in points.chunks_exact(3).zip(normals.chunks_exact(3)) {
+        let b = (0..3)
+            .map(|axis| (point[axis] - mass[axis]) * normal[axis])
+            .sum::<f64>();
+        for row in 0..3 {
+            atb[row] += normal[row] * b;
+            for col in 0..3 {
+                ata[row][col] += normal[row] * normal[col];
+            }
+        }
+    }
+    let (eigenvalues, eigenvectors) = jacobi_eigen_symmetric3(ata);
+    let largest_singular = eigenvalues.iter().copied().fold(0.0_f64, f64::max).sqrt();
+    let threshold = (0.1 * largest_singular).max(1e-4);
+    let mut delta = [0.0; 3];
+    for eigen in 0..3 {
+        let value = eigenvalues[eigen].max(0.0);
+        if value.sqrt() > threshold {
+            let projection = (0..3)
+                .map(|row| eigenvectors[row][eigen] * atb[row])
+                .sum::<f64>()
+                / value;
+            for axis in 0..3 {
+                delta[axis] += eigenvectors[axis][eigen] * projection;
+            }
+        }
+    }
+    let mut vertex = std::array::from_fn(|axis| mass[axis] + delta[axis]);
+    if (0..3).any(|axis| vertex[axis] < c_min[axis] || vertex[axis] > c_max[axis]) {
+        for axis in 0..3 {
+            ata[axis][axis] += 0.05;
+        }
+        let delta_reg = solve_linear3(ata, atb).unwrap_or([0.0; 3]);
+        for axis in 0..3 {
+            vertex[axis] = (mass[axis] + delta_reg[axis]).clamp(c_min[axis], c_max[axis]);
+        }
+    }
+    vertex
 }
 
 /// Computes axis-aligned bounding box and extents for points [N * 3].
@@ -978,6 +1402,100 @@ pub unsafe extern "C" fn s2c_rust_voxel_first_indices(
 }
 
 /// # Safety
+/// Caller must provide `count * 3` readable coordinates and `count` writable labels.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_connected_components(
+    coords: *const c_double,
+    count: c_int,
+    radius: c_double,
+    min_points: c_int,
+    out_labels: *mut c_int,
+    out_capacity: c_int,
+) -> c_int {
+    if coords.is_null()
+        || out_labels.is_null()
+        || count < 0
+        || min_points <= 0
+        || out_capacity < count
+    {
+        return -1;
+    }
+    let coords = unsafe { std::slice::from_raw_parts(coords, count as usize * 3) };
+    let Some(labels) = connected_components(coords, radius, min_points as usize) else {
+        return -1;
+    };
+    unsafe {
+        std::ptr::copy_nonoverlapping(labels.as_ptr(), out_labels, labels.len());
+    }
+    0
+}
+
+/// # Safety
+/// Caller provides `pair_count * 2` readable i64 indices, `face_count` writable labels,
+/// and a writable component count.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_face_components(
+    pairs: *const i64,
+    pair_count: c_int,
+    face_count: c_int,
+    out_labels: *mut c_int,
+    out_component_count: *mut c_int,
+) -> c_int {
+    if pair_count < 0 || face_count < 0 || out_component_count.is_null() {
+        return -1;
+    }
+    if face_count > 0 && out_labels.is_null() || pair_count > 0 && pairs.is_null() {
+        return -1;
+    }
+    let pairs = if pair_count == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(pairs, pair_count as usize * 2) }
+    };
+    let Some((count, labels)) = connected_face_components(face_count as usize, pairs) else {
+        return -1;
+    };
+    if !labels.is_empty() {
+        unsafe { std::ptr::copy_nonoverlapping(labels.as_ptr(), out_labels, labels.len()) };
+    }
+    unsafe { *out_component_count = count as c_int };
+    0
+}
+
+/// # Safety
+/// Caller provides `face_count * 3` readable indices, `vertex_count` writable successors,
+/// and `vertex_count` writable ordered boundary sources.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_mesh_boundary_successors(
+    faces: *const c_int,
+    face_count: c_int,
+    vertex_count: c_int,
+    out_successors: *mut c_int,
+    out_order: *mut c_int,
+    out_count: *mut c_int,
+) -> c_int {
+    if faces.is_null()
+        || out_successors.is_null()
+        || out_order.is_null()
+        || out_count.is_null()
+        || face_count < 0
+        || vertex_count < 0
+    {
+        return -1;
+    }
+    let faces = unsafe { std::slice::from_raw_parts(faces, face_count as usize * 3) };
+    let Some((successors, order)) = mesh_boundary_successors(faces, vertex_count as usize) else {
+        return -1;
+    };
+    unsafe {
+        std::ptr::copy_nonoverlapping(successors.as_ptr(), out_successors, successors.len());
+        std::ptr::copy_nonoverlapping(order.as_ptr(), out_order, order.len());
+        *out_count = order.len() as c_int;
+    }
+    0
+}
+
+/// # Safety
 /// Caller must ensure `coords` points to `count` valid `f64` floats and
 /// `out_result` points to writable `PlaneRansacResult`.
 #[no_mangle]
@@ -1168,9 +1686,190 @@ pub unsafe extern "C" fn s2c_rust_evaluate_reflection_symmetry(
     }
 }
 
+/// # Safety
+/// Input buffers must match the dimensions in `offsets`; `vertices` must hold `cell_count * 3` floats.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_solve_cell_qef_batch(
+    points: *const c_double,
+    normals: *const c_double,
+    offsets: *const usize,
+    cell_count: usize,
+    bounds: *const c_double,
+    vertices: *mut c_double,
+) -> c_int {
+    if cell_count == 0
+        || points.is_null()
+        || normals.is_null()
+        || offsets.is_null()
+        || bounds.is_null()
+        || vertices.is_null()
+    {
+        return -1;
+    }
+    let Some(offset_len) = cell_count.checked_add(1) else {
+        return -1;
+    };
+    let Some(bounds_len) = cell_count.checked_mul(6) else {
+        return -1;
+    };
+    let Some(vertices_len) = cell_count.checked_mul(3) else {
+        return -1;
+    };
+    let offsets = unsafe { std::slice::from_raw_parts(offsets, offset_len) };
+    let Some(crossing_count) = offsets.last().copied() else {
+        return -1;
+    };
+    let Some(point_len) = crossing_count.checked_mul(3) else {
+        return -1;
+    };
+    if offsets[0] != 0 || offsets.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return -1;
+    }
+    let points = unsafe { std::slice::from_raw_parts(points, point_len) };
+    let normals = unsafe { std::slice::from_raw_parts(normals, point_len) };
+    let bounds = unsafe { std::slice::from_raw_parts(bounds, bounds_len) };
+    if !points
+        .iter()
+        .chain(normals)
+        .chain(bounds)
+        .all(|value| value.is_finite())
+    {
+        return -1;
+    }
+    let vertices = unsafe { std::slice::from_raw_parts_mut(vertices, vertices_len) };
+    for cell in 0..cell_count {
+        let min = [bounds[cell * 6], bounds[cell * 6 + 1], bounds[cell * 6 + 2]];
+        let max = [
+            bounds[cell * 6 + 3],
+            bounds[cell * 6 + 4],
+            bounds[cell * 6 + 5],
+        ];
+        if (0..3).any(|axis| min[axis] > max[axis]) {
+            return -1;
+        }
+        let start = offsets[cell] * 3;
+        let end = offsets[cell + 1] * 3;
+        let vertex = solve_cell_qef(&points[start..end], &normals[start..end], min, max);
+        vertices[cell * 3..cell * 3 + 3].copy_from_slice(&vertex);
+    }
+    0
+}
+
+/// # Safety
+/// Caller must provide `edge_count * 3` coordinates, `edge_count` axes,
+/// `capacity` writable cell keys and edge IDs, and `capacity + 1` offsets.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_qef_edge_cell_groups(
+    coords: *const c_int,
+    axes: *const c_int,
+    edge_count: c_int,
+    resolution: c_int,
+    out_cell_keys: *mut i64,
+    out_offsets: *mut c_int,
+    out_edge_ids: *mut c_int,
+    capacity: c_int,
+) -> c_int {
+    if coords.is_null()
+        || axes.is_null()
+        || out_cell_keys.is_null()
+        || out_offsets.is_null()
+        || out_edge_ids.is_null()
+        || edge_count < 0
+        || capacity < 0
+    {
+        return -1;
+    }
+    let Some(coord_len) = (edge_count as usize).checked_mul(3) else {
+        return -1;
+    };
+    let coords = unsafe { std::slice::from_raw_parts(coords, coord_len) };
+    let axes = unsafe { std::slice::from_raw_parts(axes, edge_count as usize) };
+    let Some((cell_keys, offsets, edge_ids)) = qef_edge_cell_groups(coords, axes, resolution)
+    else {
+        return -1;
+    };
+    if cell_keys.len() > capacity as usize || edge_ids.len() > capacity as usize {
+        return -2;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(cell_keys.as_ptr(), out_cell_keys, cell_keys.len());
+        std::ptr::copy_nonoverlapping(offsets.as_ptr(), out_offsets, offsets.len());
+        std::ptr::copy_nonoverlapping(edge_ids.as_ptr(), out_edge_ids, edge_ids.len());
+    }
+    c_int::try_from(cell_keys.len()).unwrap_or(-1)
+}
+
+/// # Safety
+/// Caller must provide `point_count * 3` coordinates, `point_count` initial
+/// squared distances, and `count` writable output indices.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_farthest_point_indices(
+    points: *const c_double,
+    point_count: c_int,
+    initial_nearest_sq: *const c_double,
+    count: c_int,
+    out_indices: *mut c_int,
+) -> c_int {
+    if points.is_null()
+        || initial_nearest_sq.is_null()
+        || out_indices.is_null()
+        || point_count <= 0
+        || count <= 0
+    {
+        return -1;
+    }
+    let Some(coord_count) = (point_count as usize).checked_mul(3) else {
+        return -1;
+    };
+    let points = unsafe { std::slice::from_raw_parts(points, coord_count) };
+    let initial = unsafe { std::slice::from_raw_parts(initial_nearest_sq, point_count as usize) };
+    let Some(indices) = farthest_point_indices(points, initial, count as usize) else {
+        return -1;
+    };
+    unsafe {
+        std::ptr::copy_nonoverlapping(indices.as_ptr(), out_indices, indices.len());
+    }
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn farthest_point_indices_keep_first_tie_and_repeat_degenerate_point() {
+        let points = [0.0; 12];
+        let initial = [0.0; 4];
+        assert_eq!(
+            farthest_point_indices(&points, &initial, 7),
+            Some(vec![0; 7])
+        );
+    }
+
+    #[test]
+    fn farthest_point_indices_reject_invalid_dimensions_and_nonfinite_values() {
+        assert_eq!(farthest_point_indices(&[0.0; 4], &[0.0], 1), None);
+        assert_eq!(farthest_point_indices(&[f64::NAN; 3], &[0.0], 1), None);
+        assert_eq!(farthest_point_indices(&[0.0; 3], &[f64::INFINITY], 1), None);
+        assert_eq!(farthest_point_indices(&[0.0; 3], &[0.0], 0), None);
+    }
+
+    #[test]
+    fn qef_edge_cell_groups_preserve_first_cell_and_edge_order() {
+        let result = qef_edge_cell_groups(&[1, 1, 1, 1, 1, 1], &[0, 1], 3).unwrap();
+        assert_eq!(result.0, vec![7, 6, 5, 4, 3, 2]);
+        assert_eq!(result.1, vec![0, 2, 4, 5, 6, 7, 8]);
+        assert_eq!(result.2, vec![0, 1, 0, 1, 0, 0, 1, 1]);
+    }
+
+    #[test]
+    fn qef_edge_cell_groups_filter_boundaries_and_reject_invalid_edges() {
+        let result = qef_edge_cell_groups(&[0, 0, 0], &[0], 3).unwrap();
+        assert_eq!(result, (vec![0], vec![0, 1], vec![0]));
+        assert_eq!(qef_edge_cell_groups(&[3, 0, 0], &[0], 3), None);
+        assert_eq!(qef_edge_cell_groups(&[0, 0, 0], &[3], 3), None);
+        assert_eq!(qef_edge_cell_groups(&[0, 0, 0], &[0], 1), None);
+    }
 
     #[test]
     fn test_compute_bounding_box() {
@@ -1180,6 +1879,49 @@ mod tests {
         assert_eq!(bbox.max_x, 10.0);
         assert_eq!(bbox.extent_x, 15.0);
         assert_eq!(bbox.extent_z, 30.0);
+    }
+
+    #[test]
+    fn mesh_boundary_preserves_python_first_edge_order() {
+        let faces = [
+            0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4, 3, 4, 7, 3, 7, 6, 4, 5, 8, 4, 8, 7,
+        ];
+        let (successors, order) = mesh_boundary_successors(&faces, 9).unwrap();
+        assert_eq!(order, [0, 3, 1, 2, 7, 6, 5, 8]);
+        assert_eq!(
+            order
+                .iter()
+                .map(|&i| successors[i as usize])
+                .collect::<Vec<_>>(),
+            [1, 0, 2, 5, 6, 3, 8, 7]
+        );
+    }
+
+    #[test]
+    fn mesh_boundary_rejects_out_of_range_faces_and_ignores_closed_edges() {
+        assert!(mesh_boundary_successors(&[0, 1, 3], 3).is_none());
+        let (successors, order) =
+            mesh_boundary_successors(&[0, 1, 2, 1, 0, 3, 0, 2, 3, 2, 1, 3], 4).unwrap();
+        assert!(order.is_empty());
+        assert!(successors.iter().all(|&next| next == -1));
+    }
+
+    #[test]
+    fn qef_solution_clamps_regularized_out_of_cell_vertex() {
+        let points = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let normals = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let vertex = solve_cell_qef(&points, &normals, [0.0; 3], [0.5; 3]);
+        assert_eq!(vertex, [0.5; 3]);
+    }
+
+    #[test]
+    fn qef_solution_handles_rank_one_and_single_crossing() {
+        let single = solve_cell_qef(&[2.0, -1.0, 0.5], &[1.0, 0.0, 0.0], [0.0; 3], [1.0; 3]);
+        assert_eq!(single, [1.0, 0.0, 0.5]);
+        let points = [-1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+        let normals = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+        let vertex = solve_cell_qef(&points, &normals, [-2.0; 3], [2.0; 3]);
+        assert!(vertex.iter().all(|value| value.abs() <= 1e-12));
     }
 
     #[test]
@@ -1202,6 +1944,43 @@ mod tests {
     fn voxel_first_indices_keep_first_duplicate_and_lexicographic_order() {
         let coords = vec![1, 0, 0, -1, 0, 0, 1, 0, 0, 0, -2, 1, 0, -2, 1];
         assert_eq!(unique_voxel_first_indices(&coords), Some(vec![1, 3, 0]));
+    }
+
+    #[test]
+    fn connected_components_respect_radius_order_and_minimum_size() {
+        let coords = vec![
+            -2.0, 0.0, 0.0, -1.5, 0.0, 0.0, -1.5, 0.0, 0.0, 10.0, 0.0, 0.0, 10.0, 0.5, 0.0, 30.0,
+            0.0, 0.0,
+        ];
+        assert_eq!(
+            connected_components(&coords, 0.5, 2),
+            Some(vec![0, 0, 0, 1, 1, -1])
+        );
+    }
+
+    #[test]
+    fn connected_face_components_keep_first_face_label_order_and_isolates() {
+        assert_eq!(
+            connected_face_components(6, &[2, 3, 0, 1, 1, 2]),
+            Some((3, vec![0, 0, 0, 0, 1, 2]))
+        );
+        assert_eq!(connected_face_components(3, &[0, 3]), None);
+        assert_eq!(connected_face_components(3, &[0]), None);
+    }
+
+    #[test]
+    fn connected_components_break_equal_sizes_by_first_point() {
+        let coords = vec![0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 10.0, 0.0, 0.0, 10.5, 0.0, 0.0];
+        assert_eq!(
+            connected_components(&coords, 0.5, 2),
+            Some(vec![0, 0, 1, 1])
+        );
+    }
+
+    #[test]
+    fn connected_components_reject_invalid_radius_and_nonfinite_points() {
+        assert_eq!(connected_components(&[0.0, 0.0, 0.0], 0.0, 1), None);
+        assert_eq!(connected_components(&[f64::NAN, 0.0, 0.0], 1.0, 1), None);
     }
 
     #[test]

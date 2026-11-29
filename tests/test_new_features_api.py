@@ -203,6 +203,7 @@ def test_3mf_export_uses_confirmed_hash_checked_candidate(fixture_client):
     assert heatmap.json()["distance_kind"] == "EXACT_POINT_TO_TRIANGLE_UNSIGNED"
     assert heatmap.json()["rms_deviation_mm"] == pytest.approx(0.0, abs=1e-9)
     assert heatmap.json()["calibrated"] is False
+    assert heatmap.json()["pcvr_ready"] is True
 
     heatmap_ply = client.get(
         f"/api/v1/projects/{pid}/metrology/heatmap.ply",
@@ -210,6 +211,7 @@ def test_3mf_export_uses_confirmed_hash_checked_candidate(fixture_client):
     )
     assert heatmap_ply.status_code == 200, heatmap_ply.text
     assert b"element vertex" in heatmap_ply.content
+    assert heatmap_ply.headers["X-Candidate-SHA256"] == heatmap.json()["candidate_sha256"]
 
 
 def test_metrology_report_requires_an_exact_candidate(fixture_client):

@@ -15,26 +15,17 @@ from scan2cad_recovery.workspace_backup import (
     PBKDF2_DEFAULT_ITERATIONS,
     MAGIC_ENC_V2,
 )
+from scan2cad_recovery.store import Store, utc
 pytestmark = pytest.mark.unit
 
 
 def _populate_dummy_workspace(ws: Path):
-    ws.mkdir(parents=True, exist_ok=True)
-    import sqlite3
-    db = ws / "project.sqlite"
-    conn = sqlite3.connect(db)
-    conn.execute("CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL)")
-    conn.execute("CREATE TABLE assets(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL, relative_path TEXT NOT NULL, sha256 TEXT NOT NULL, original_name TEXT NOT NULL, created_at TEXT NOT NULL)")
-    conn.execute("CREATE TABLE calibrations(asset_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, scale REAL NOT NULL, reference_id TEXT NOT NULL, created_at TEXT NOT NULL, evidence_json TEXT NOT NULL)")
-    conn.execute("CREATE TABLE proposals(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, asset_id TEXT NOT NULL, relative_path TEXT NOT NULL, sha256 TEXT NOT NULL, source_sha256 TEXT NOT NULL, scale REAL NOT NULL, created_at TEXT NOT NULL)")
-    conn.execute("CREATE TABLE artifacts(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, candidate_id TEXT NOT NULL, kind TEXT NOT NULL, relative_path TEXT NOT NULL, sha256 TEXT NOT NULL, created_at TEXT NOT NULL)")
-    conn.execute("CREATE TABLE constraints(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, revision INTEGER NOT NULL, document TEXT NOT NULL, created_at TEXT NOT NULL)")
-    conn.execute("CREATE TABLE workflows(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL, current_step TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
-    conn.execute("CREATE TABLE reference_photos(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, relative_path TEXT NOT NULL, sha256 TEXT NOT NULL, original_name TEXT NOT NULL, media_type TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, created_at TEXT NOT NULL)")
-    conn.execute("CREATE TABLE photo_annotations(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, photo_id TEXT NOT NULL, revision INTEGER NOT NULL, document TEXT NOT NULL, created_at TEXT NOT NULL)")
-    conn.execute("INSERT INTO projects VALUES('project-0123456789abcdef01234567', 'Test Project', 1, '2026-11-14T00:00:00Z')")
-    conn.commit()
-    conn.close()
+    store = Store(ws)
+    with store.transaction() as connection:
+        connection.execute(
+            "INSERT INTO projects(id,name,revision,created_at) VALUES(?,?,?,?)",
+            ("project-0123456789abcdef01234567", "Test Project", 1, utc()),
+        )
 
 
 def test_encrypted_backup_defaults_to_250k_iterations(tmp_path: Path):

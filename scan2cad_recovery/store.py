@@ -55,7 +55,7 @@ class Corrupt(ValueError):
 
 
 class Store:
-    def __init__(self, root: Path | str):
+    def __init__(self, root: Path | str, *, _allow_schema_migration: bool = False):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.db = self.root / "project.sqlite"
@@ -66,6 +66,8 @@ class Store:
             has_schema = c.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1"
             ).fetchone()
+            if version < SCHEMA_VERSION and has_schema and not _allow_schema_migration:
+                raise RuntimeError("DATABASE_SCHEMA_MIGRATION_REQUIRED")
             if version < SCHEMA_VERSION and has_schema:
                 self._snapshot_before_migration(c)
             c.execute("PRAGMA journal_mode=WAL")
@@ -342,3 +344,8 @@ class Store:
         finally:
             Path(staged).unlink(missing_ok=True)
         return digest.hexdigest()
+
+
+def migrate_project_store(root: Path | str) -> Store:
+    """Upgrade an existing project database explicitly, preserving a backup."""
+    return Store(root, _allow_schema_migration=True)

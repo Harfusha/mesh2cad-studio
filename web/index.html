@@ -14,40 +14,55 @@
     <p>Nahrajte sken. Připravíme návrh a ukážeme nejistá místa. Pokud bude chybět důležitý údaj, zeptáme se.</p>
   </div>
   <nav id="studio-primary-nav" class="studio-primary-nav" aria-label="Hlavní navigace">
-    <a href="#projects-panel">Projekty</a>
-    <a href="#pipeline-wizard">Nový model</a>
-    <a href="#editor-panel">Editor</a>
+    <a href="#projects-overview">Projekty</a>
+    <a href="#editor-panel">Pracovní prostor</a>
     <a href="#studio-settings-panel">Nastavení</a>
   </nav>
   <button id="studio-mode-toggle" class="studio-mode-toggle" type="button" aria-controls="advanced-tools-section" aria-label="Přepnout pokročilý režim" aria-expanded="false" aria-pressed="false">Pokročilé nástroje</button>
 </header>
 <main>
+<section class="panel full projects-overview" id="projects-overview" aria-labelledby="projects-overview-title" hidden>
+  <div class="projects-overview-heading">
+    <div>
+      <h2 id="projects-overview-title">Vaše projekty</h2>
+      <p class="muted">Otevřete projekt a pokračujte ve zdrojích, návrzích a jejich verzích.</p>
+    </div>
+    <button id="projects-overview-refresh" type="button">Načíst projekty</button>
+  </div>
+  <form id="projects-overview-create" class="projects-overview-create">
+    <label for="projects-overview-name">Nový projekt</label>
+    <input id="projects-overview-name" name="name" maxlength="120" required placeholder="Název projektu">
+    <button type="submit">Vytvořit projekt</button>
+  </form>
+  <p id="projects-overview-status" class="status" role="status" aria-live="polite">Načítám projekty…</p>
+  <div id="projects-overview-list" class="projects-overview-list"></div>
+</section>
 <section class="panel full pipeline-wizard" id="pipeline-wizard">
   <div class="pipeline-heading-row">
     <div>
       <h2 class="wizard-title">Model ze skenu</h2>
       <p class="wizard-description">Ze skenu připravíme návrh. Pokud nebude jasné měřítko nebo tvar, položíme konkrétní otázku.</p>
     </div>
-    <span id="wizard-badge" class="status wizard-badge">Krok 1 / 4: Sken</span>
+    <span id="wizard-badge" class="status wizard-badge">Krok 1 / 4: Import</span>
   </div>
 
   <div class="wizard-stepper">
-    <div class="step-item active" id="step-node-1">
+    <button type="button" class="step-item active" id="step-node-1" aria-current="step">
       <div class="step-circle">1</div>
-      <div class="step-label">Sken</div>
-    </div>
-    <div class="step-item" id="step-node-2">
+      <div class="step-label">Import</div>
+    </button>
+    <button type="button" class="step-item" id="step-node-2">
       <div class="step-circle">2</div>
-      <div class="step-label">Měřítko</div>
-    </div>
-    <div class="step-item" id="step-node-3">
+      <div class="step-label">Příprava</div>
+    </button>
+    <button type="button" class="step-item" id="step-node-3" aria-label="Krok 3: Rekonstrukce">
       <div class="step-circle">3</div>
-      <div class="step-label">Tvorba modelu</div>
-    </div>
-    <div class="step-item" id="step-node-4">
+      <div class="step-label">Rekon-<br>strukce</div>
+    </button>
+    <button type="button" class="step-item" id="step-node-4">
       <div class="step-circle">4</div>
-      <div class="step-label">Výsledek</div>
-    </div>
+      <div class="step-label">Kontrola a export</div>
+    </button>
   </div>
 
   <!-- Step 1 View: Dropzone -->
@@ -226,7 +241,7 @@
     </ul>
     <div class="wizard-run-row">
       <button id="wizard-reconstruction-pause" type="button" hidden>Pozastavit po fázi</button>
-      <button id="wizard-reconstruction-resume" type="button" hidden>Pokračovat od uložené fáze</button>
+      <button id="wizard-reconstruction-resume" type="button" hidden>Znovu spustit od zdrojových dat</button>
       <button id="wizard-reconstruction-cancel" type="button" hidden>Zrušit úlohu</button>
     </div>
     <p class="muted">Pauza se provede po bezpečném dokončení běžící fáze. Návrh zůstává neověřeným kandidátem ke kontrole.</p>
@@ -298,6 +313,7 @@
       </section>
 
       <div class="wizard-copilot-quick-actions">
+        <button type="button" id="cad-autotune" class="copilot-quick-btn" hidden title="Návrh pouze pro vybranou desku se čtyřmi otvory; před přestavbou vyžaduje kontrolu">⚙ Auto-Tune vybraného kandidáta</button>
         <button type="button" class="copilot-quick-btn" data-prompt="Zhodnoť metrologii a přesnost tohoto modelu">🔍 Zhodnotit metrologii</button>
         <button type="button" class="copilot-quick-btn" data-prompt="Uprav průměr všech otvorů na standardní ISO M6 (6.0 mm)">🔩 Zvětšit otvory na M6</button>
         <button type="button" class="copilot-quick-btn" data-prompt="Zvětši tloušťku tělesa o 2 mm">📏 Zvětšit tloušťku o 2 mm</button>
@@ -320,9 +336,15 @@
   </div>
 </section>
 
-<section class="panel full" id="editor-panel"><h2>Náhled skenu a modelu</h2>
+<section class="panel full" id="editor-panel" data-active="false" data-has-project="false" hidden><h2>Pracovní prostor</h2>
 <div id="editor-workspace" class="editor-workspace">
-<aside id="editor-sidebar" class="editor-sidebar" aria-label="Projektová struktura a historie"></aside>
+<aside id="editor-sidebar" class="editor-sidebar" aria-label="Zdroje a verze projektu">
+  <details id="editor-source-tree" class="editor-source-tree" open>
+    <summary>Zdroje a verze</summary>
+    <div id="editor-source-tree-content" class="editor-source-tree-content"></div>
+  </details>
+</aside>
+<div id="editor-left-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Změnit šířku stromu zdrojů" aria-valuemin="210" aria-valuemax="360" aria-valuenow="240"></div>
 <div id="editor-main-column" class="editor-main-column">
 <p class="muted">Otočte náhled tažením a přibližte kolečkem myši.</p>
 <button id="scan-view-load" disabled>Načíst náhled skenu</button>
@@ -441,27 +463,25 @@
 </details>
 <section id="pro-export-hub" class="pro-export-hub" aria-label="Export a výrobní data modelu">
   <div class="pro-hub-header">
-    <h3 class="pro-hub-title">Výrobní centrum dílu & Rychlý export</h3>
+    <h3 class="pro-hub-title">Export a metrologický přehled</h3>
     <span id="metric-dfm-badge" class="metric-badge metric-badge-warn">DFM Nevyhodnoceno</span>
   </div>
   <div class="pro-metrics-grid">
     <div class="metric-card"><span class="metric-label">Rozměry (X × Y × Z)</span><strong id="metric-extents">—</strong></div>
-    <div class="metric-card"><span class="metric-label">Ověřený objem tělesa</span><strong id="metric-volume">—</strong></div>
-    <div class="metric-card"><span class="metric-label">Hmotnost</span><strong id="metric-mass">Materiál nezvolen</strong></div>
-    <div class="metric-card"><span class="metric-label">3D tisk převisy</span><strong id="metric-overhangs">Nevyhodnoceno</strong></div>
+    <div class="metric-card"><span class="metric-label">Objem uzavřeného tělesa</span><strong id="metric-volume">—</strong></div>
   </div>
   <div class="pro-export-buttons">
-    <button type="button" id="hub-export-step" class="hub-btn primary" title="Stáhnout přesný analytický model STEP AP242"><span class="hub-icon">📐</span> STEP AP242</button>
+    <button type="button" id="hub-export-step" class="hub-btn primary" title="Stáhnout STEP artefakt; jeho reprezentaci uvádí protokol kandidáta"><span class="hub-icon">📐</span> STEP</button>
     <button type="button" id="hub-export-stl" class="hub-btn" title="Stáhnout trojúhelníkovou síť pro 3D tisk"><span class="hub-icon">🖨️</span> STL síť</button>
     <button type="button" id="hub-export-dxf" class="hub-btn" title="Stáhnout 2D technický výkres řezů"><span class="hub-icon">📄</span> 2D Výkres DXF</button>
-    <button type="button" id="hub-export-script" class="hub-btn" title="Stáhnout FreeCAD Python parametrický kód"><span class="hub-icon">🐍</span> FreeCAD skript</button>
-    <button type="button" id="hub-copy-script" class="hub-btn" title="Kopírovat Python parametrický kód do schránky"><span class="hub-icon">📋</span> Kopírovat kód</button>
-    <button type="button" id="hub-gdt-report" class="hub-btn" title="Otevřít formální GD&T protokol geometrických tolerancí (ISO 1101 / ASME Y14.5)"><span class="hub-icon">📐</span> GD&T Protokol</button>
-    <button type="button" id="hub-symmetry-detect" class="hub-btn" title="AI Detekce symetrie a rotačních polí (vytvoří polarArray a zrekonstruuje zakryté otvory)"><span class="hub-icon">🔄</span> Symetrie & Pole</button>
-    <button type="button" id="hub-section-slice" class="hub-btn" title="Dynamický 2D řez a parametrický 2D Sketch (vektorizace čar a kružnic)"><span class="hub-icon">✂️</span> 2D Řez & Sketch</button>
+    <button type="button" id="hub-export-script" class="hub-btn" title="Stáhnout přiložený Python artefakt kandidáta"><span class="hub-icon">🐍</span> Python artefakt</button>
+    <button type="button" id="hub-copy-script" class="hub-btn" title="Kopírovat přiložený Python artefakt kandidáta"><span class="hub-icon">📋</span> Kopírovat Python</button>
+    <button type="button" id="hub-gdt-report" class="hub-btn" title="Otevřít přehled dostupných geometrických měření; nejde o certifikaci"><span class="hub-icon">📐</span> Přehled měření</button>
+    <button type="button" id="hub-symmetry-detect" class="hub-btn" title="Připravit návrh symetrie k ruční kontrole; nezachycená geometrie není ověřena"><span class="hub-icon">🔄</span> Návrh symetrie</button>
+    <button type="button" id="hub-section-slice" class="hub-btn" title="Vytvořit 2D řez vybraného kandidáta"><span class="hub-icon">✂️</span> 2D řez</button>
   </div>
   <details id="hub-section-details" class="hub-code-details" hidden>
-    <summary class="hub-code-summary">✂️ 2D Průřez & Parametrický Sketch</summary>
+    <summary class="hub-code-summary">✂️ 2D průřez</summary>
     <div class="section-preview-container">
       <div id="section-svg-wrap" class="section-svg-wrap"></div>
       <div class="section-meta-wrap">
@@ -472,21 +492,25 @@
     </div>
   </details>
   <details id="hub-code-details" class="hub-code-details">
-    <summary class="hub-code-summary">💻 Živý parametrický kód modelu (CadQuery / Python)</summary>
+    <summary class="hub-code-summary">💻 Python artefakt kandidáta</summary>
     <div class="hub-editor-toolbar">
-      <button type="button" id="hub-compile-script" class="hub-btn primary" title="Spustí CadQuery kód a okamžitě přegeneruje 3D STEP model"><span class="hub-icon">⚡</span> Přeložit do 3D (Hot-Reload)</button>
-      <button type="button" id="hub-autotune-script" class="hub-btn" title="AI Auto-Tune: iterativně optimalizuje kóty proti mraku bodů a zaokrouhlí na výrobní rastr"><span class="hub-icon">🎯</span> Auto-Tune parametrů</button>
-      <button type="button" id="hub-regularize-intent" class="hub-btn" title="AI zaokrouhlení kót na čistá strojírenská čísla (Design Intent Snapping)"><span class="hub-icon">🎯</span> AI Výrobní zaokrouhlení</button>
-      <button type="button" id="hub-ask-ai-optimize" class="hub-btn" title="Konzultovat CadQuery kód s AI Copilotem"><span class="hub-icon">🤖</span> Konzultovat s AI</button>
+      <button type="button" id="hub-compile-script" class="hub-btn primary" title="Spustit podporovaný CAD skript a vytvořit kandidáta"><span class="hub-icon">⚡</span> Spustit CAD skript</button>
+      <button type="button" id="hub-ask-ai-optimize" class="hub-btn" title="Konzultovat obsah Python artefaktu s AI Copilotem"><span class="hub-icon">🤖</span> Konzultovat s AI</button>
       <button type="button" id="hub-copy-editor-script" class="hub-btn" title="Kopírovat kód do schránky"><span class="hub-icon">📋</span> Kopírovat</button>
       <span id="hub-code-deviation-badge" class="hub-code-deviation-badge" hidden></span>
     </div>
-    <textarea id="hub-code-editor" class="hub-code-editor" spellcheck="false" placeholder="# Parametrický kód modelu se načte po vygenerování CAD kandidáta..."></textarea>
+    <textarea id="hub-code-editor" class="hub-code-editor" spellcheck="false" placeholder="# Python artefakt se načte po výběru CAD kandidáta..."></textarea>
     <div id="hub-code-status" class="hub-code-status" aria-live="polite"></div>
   </details>
 </section>
 </div>
-<aside id="editor-inspector" class="editor-inspector" aria-label="Kontextová kontrola a návrh"></aside>
+<div id="editor-right-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Změnit šířku panelu vlastností" aria-valuemin="260" aria-valuemax="420" aria-valuenow="300"></div>
+<aside id="editor-inspector" class="editor-inspector" aria-label="Kontextová kontrola a návrh">
+  <details id="editor-inspector-details" open>
+    <summary>Vlastnosti, úpravy a výsledek kontroly</summary>
+    <div id="editor-inspector-content"></div>
+  </details>
+</aside>
 </div>
 </section>
 
@@ -575,6 +599,8 @@
 <option value="GENERAL_ARBITRARY">Jiný tvar</option>
 <option value="ORGANIC_SPLINE_PROFILE">Organický profil</option>
 <option value="STEPPED_ROTARY_SHAFT">Stupňovitá hřídel</option>
+<option value="CIRCULAR_FLANGE_BOLT_CIRCLE">Kruhová příruba s roztečnou kružnicí</option>
+<option value="SWEPT_PIPE_ELBOW">Koleno potrubí</option>
 </select></label>
 <button id="analyze" disabled>Zkontrolovat sken podle tohoto tvaru</button>
 <button id="load-proposal" disabled>Načíst poslední návrh</button>

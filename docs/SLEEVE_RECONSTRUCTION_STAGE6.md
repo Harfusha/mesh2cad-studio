@@ -52,10 +52,9 @@ cd scan2cad_recovery_module
 PYTHONPATH=. python -m pytest -q tests/test_sleeve_reconstruction.py
 PYTHONPATH=. python -m pytest -q tests/test_sleeve_browser_gui.py
 PYTHONPATH=. python demo_sleeve_stage6.py --output evidence/sleeve_stage6
-PYTHONPATH=. python scripts_run_test_shards_stage6.py
 ```
 
-Důkazy: `evidence/sleeve_stage6/first_model.step`, `rebuilt_model.step`, `model.cad.json`, `model.py`, hashovaný záložní archiv, `demo_report.json`, `evidence/testing_stage6_final/SHARD_REPORT.json` a `docs/TEST_REPORT_STAGE6.md`.
+Historický Stage 6 runner je uložen v `docs/archive/historical-test-runners/`; současný sharded runner je `scripts_run_test_shards.py` v kořeni. Důkazy: `evidence/sleeve_stage6/first_model.step`, `rebuilt_model.step`, `model.cad.json`, `model.py`, hashovaný záložní archiv, `demo_report.json`, `evidence/testing_stage6_final/SHARD_REPORT.json` a `docs/TEST_REPORT_STAGE6.md`. Jde o historické výsledky, nikoli validaci současného checkoutu.
 
 ### Otevřené release gates [O]
 

@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from scan2cad_recovery.scan_cleaning import (
     _nearest,
@@ -352,6 +353,36 @@ def test_fixture_registration_keeps_dense_target_correspondences():
     result = propose_fixture_removal(combined, fixture, part_scale=1., fixture_scale=1.)
     assert result['status'] == 'REVIEW_REQUIRED'
     assert set(result['removed_indices']) == set(range(len(fixture)))
+
+
+def test_fixture_grid_mask_matches_existing_exact_nearest_distances():
+    rng = np.random.default_rng(4231)
+    aligned = rng.uniform(-2.0, 2.0, size=(240, 3))
+    tolerance = 0.025
+    part = np.vstack([
+        aligned + rng.normal(0.0, tolerance / 4, size=aligned.shape),
+        aligned + [tolerance, 0.0, 0.0],
+        aligned + [tolerance * 1.01, 0.0, 0.0],
+        rng.uniform(-4.0, 4.0, size=(600, 3)),
+    ])
+    cells = {}
+    for index, cell in enumerate(np.floor(aligned / tolerance).astype(np.int64)):
+        cells.setdefault(tuple(cell), []).append(index)
+    grid_removed = []
+    part_grid = np.floor(part / tolerance).astype(np.int64)
+    for index, (point, cell) in enumerate(zip(part, part_grid)):
+        candidates = [
+            candidate
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+            for dz in (-1, 0, 1)
+            for candidate in cells.get((cell[0] + dx, cell[1] + dy, cell[2] + dz), ())
+        ]
+        if candidates and np.min(np.linalg.norm(aligned[candidates] - point, axis=1)) <= tolerance:
+            grid_removed.append(index)
+
+    exact_removed = np.flatnonzero(cKDTree(aligned).query(part, k=1, workers=1)[0] <= tolerance)
+    np.testing.assert_array_equal(grid_removed, exact_removed)
 
 
 def test_fixture_removal_rejects_two_plausible_placements():

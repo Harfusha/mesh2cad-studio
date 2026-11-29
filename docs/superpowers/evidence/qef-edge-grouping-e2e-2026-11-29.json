@@ -1,0 +1,17 @@
+{
+  "points": 3456,
+  "sign_changing_edges": 4416,
+  "vertices": 4418,
+  "faces": 8832,
+  "watertight": true,
+  "correctness_parity": true,
+  "median_ms": {
+    "python_fallback": 187.3113,
+    "rust_ffi": 157.1548
+  },
+  "p95_ms": {
+    "python_fallback": 194.712,
+    "rust_ffi": 170.9897
+  },
+  "speedup": 1.192
+}

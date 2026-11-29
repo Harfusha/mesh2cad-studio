@@ -65,7 +65,7 @@ def test_nominal_plate_scenario_01(manifest):
     assert prop["parameters"]["width"] == 40.0
     with tempfile.TemporaryDirectory() as tmp:
         res = build(prop["parameters"], Path(tmp) / "cad")
-        assert res["solids"] == 1
+        assert res["solid_count"] == 1
         assert (Path(tmp) / "cad" / "model.step").is_file()
 
 
@@ -76,7 +76,7 @@ def test_thin_plate_scenario_02(manifest):
     assert prop["parameters"]["thickness"] == 2.5
     with tempfile.TemporaryDirectory() as tmp:
         res = build(prop["parameters"], Path(tmp) / "cad")
-        assert res["solids"] == 1
+        assert res["solid_count"] == 1
 
 
 def test_large_plate_scenario_03(manifest):
@@ -86,7 +86,7 @@ def test_large_plate_scenario_03(manifest):
     assert prop["parameters"]["length"] == 120.0
     with tempfile.TemporaryDirectory() as tmp:
         res = build(prop["parameters"], Path(tmp) / "cad")
-        assert res["solids"] == 1
+        assert res["solid_count"] == 1
 
 
 def test_rotated_plate_scenario_04_requires_registration(manifest):
@@ -129,7 +129,7 @@ def test_nominal_sleeve_scenario_08(manifest):
     assert round(prop["parameters"]["bore_radius"]) == 6
     with tempfile.TemporaryDirectory() as tmp:
         res = build_sleeve(prop["parameters"], Path(tmp) / "cad")
-        assert res["solids"] == 1
+        assert res["solid_count"] == 1
 
 
 def test_thin_walled_sleeve_scenario_09(manifest):
@@ -140,7 +140,7 @@ def test_thin_walled_sleeve_scenario_09(manifest):
     assert round(prop["parameters"]["bore_radius"], 1) == 9.5
     with tempfile.TemporaryDirectory() as tmp:
         res = build_sleeve(prop["parameters"], Path(tmp) / "cad")
-        assert res["solids"] == 1
+        assert res["solid_count"] == 1
 
 
 def test_tall_bushing_scenario_10(manifest):
@@ -150,7 +150,7 @@ def test_tall_bushing_scenario_10(manifest):
     assert round(prop["parameters"]["height"]) == 35
     with tempfile.TemporaryDirectory() as tmp:
         res = build_sleeve(prop["parameters"], Path(tmp) / "cad")
-        assert res["solids"] == 1
+        assert res["solid_count"] == 1
 
 
 def test_rotated_sleeve_scenario_11_requires_registration(manifest):
@@ -190,7 +190,7 @@ def test_binary_ply_high_precision_scenario_15(manifest):
     assert prop["family"] == "PLATE_FOUR_HOLES"
     with tempfile.TemporaryDirectory() as tmp:
         res = build(prop["parameters"], Path(tmp) / "cad")
-        assert res["solids"] == 1
+        assert res["solid_count"] == 1
 
 
 def test_all_15_legacy_synthetic_scan_regressions_and_cad_compilation(tmp_path):
@@ -230,5 +230,5 @@ def test_all_15_legacy_synthetic_scan_regressions_and_cad_compilation(tmp_path):
         else:
             recon = bracket_proposal(pts)["parameters"]
             b = build_bracket(recon, step_dir)
-        assert b["solids"] == 1
+        assert b["solid_count"] == 1
         assert (step_dir / "model.step").is_file()

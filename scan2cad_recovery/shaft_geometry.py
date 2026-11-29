@@ -159,9 +159,7 @@ def shaft_proposal(
         "version": "1.0",
         "units": "mm",
         "family": "STEPPED_ROTARY_SHAFT",
-        "parameters": {
-            k: v for k, v in parameters.items() if isinstance(v, (int, float))
-        },
+        "parameters": {"steps": steps},
         "features": [feature],
         "result_feature_id": "shaft_revolve_body",
     }

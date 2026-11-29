@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import rust_geometry
+
 
 def connected_face_components(
     face_count: int,
@@ -29,6 +31,11 @@ def connected_face_components(
         return 0, np.empty(0, dtype=np.int32)
     if not len(pairs):
         return int(face_count), np.arange(face_count, dtype=np.int32)
+
+    if face_count >= 128 and len(pairs) >= 128:
+        native = rust_geometry.connected_face_components_fast(face_count, pairs)
+        if native is not None:
+            return native
 
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components

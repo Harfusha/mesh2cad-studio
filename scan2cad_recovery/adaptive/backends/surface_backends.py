@@ -23,6 +23,7 @@ from ..contracts import (
     ResourceEstimate,
     compute_geometry_hash,
 )
+from ...rust_geometry import qef_edge_cell_groups_rust, solve_cell_qef_batch_rust
 from .registry import ReconstructionBackend
 
 logger = logging.getLogger(__name__)
@@ -81,21 +82,28 @@ def _extract_roi_points(
     return pts_cat, norms_cat
 
 
+def _estimate_local_normals(pts: np.ndarray, idxs: np.ndarray) -> np.ndarray:
+    neighbors = pts[idxs]
+    centered = np.asarray(
+        neighbors - neighbors.mean(axis=1, keepdims=True), dtype=np.float64
+    )
+    covariance = np.einsum("nki,nkj->nij", centered, centered) / (idxs.shape[1] - 1)
+    local_normals = np.linalg.eigh(covariance)[1][:, :, 0]
+    lengths = np.linalg.norm(local_normals, axis=1)
+    valid = lengths > 1e-12
+    normals = np.empty_like(pts, dtype=np.float64)
+    normals[valid] = local_normals[valid] / lengths[valid, None]
+    normals[~valid] = [0.0, 0.0, 1.0]
+    return normals
+
+
 def estimate_consistent_normals(pts: np.ndarray, k: int = 12) -> np.ndarray:
     """Estimate and MST-propagate consistently oriented outward surface normals (F-042)."""
     n_pts = len(pts)
     k_eff = min(max(4, k), max(4, n_pts))
     tree = scipy.spatial.cKDTree(pts)
-    dists, idxs = tree.query(pts, k=k_eff)
-
-    raw_norms = np.zeros_like(pts, dtype=np.float64)
-    for i in range(n_pts):
-        nbrs = pts[idxs[i]]
-        cov = np.cov((nbrs - nbrs.mean(axis=0)).T)
-        _, eigvecs = np.linalg.eigh(cov)
-        n = eigvecs[:, 0]
-        n_norm = float(np.linalg.norm(n))
-        raw_norms[i] = n / n_norm if n_norm > 1e-12 else np.array([0.0, 0.0, 1.0])
+    _, idxs = tree.query(pts, k=k_eff)
+    raw_norms = _estimate_local_normals(pts, idxs)
 
     # Build Riemannian affinity graph and orient via MST starting at extreme coordinate point
     rows: list[int] = []
@@ -1013,6 +1021,10 @@ def run_qef_dual_contouring(
     edges_to_quad: list[
         tuple[int, tuple[int, int, int], bool]
     ] = []  # (axis, idx, sign_u_neg)
+    edge_coordinates = []
+    edge_axis_ids = []
+    edge_points = []
+    edge_normals = []
 
     for axis in range(3):
         sl_u = [slice(None), slice(None), slice(None)]
@@ -1036,36 +1048,81 @@ def run_qef_dual_contouring(
         p_edges = p_u + alpha[:, None] * (p_v - p_u)
         _, nn_idx = tree.query(p_edges)
         n_edges = norms_f[nn_idx]
+        edge_coordinates.append(coords)
+        edge_axis_ids.append(np.full(len(coords), axis, dtype=np.int32))
+        edge_points.append(p_edges)
+        edge_normals.append(n_edges)
 
-        other_axes = [a for a in (0, 1, 2) if a != axis]
-        a1, a2 = other_axes[0], other_axes[1]
-
-        for m, coord in enumerate(coords):
+        for coord in coords:
             ix, iy, iz = int(coord[0]), int(coord[1]), int(coord[2])
-            pe = p_edges[m]
-            ne = n_edges[m]
             u_neg = bool(inside[ix, iy, iz])
             edges_to_quad.append((axis, (ix, iy, iz), u_neg))
+    if not edge_coordinates:
+        raise RuntimeError("DUAL_CONTOURING_NO_SIGN_CHANGES")
+
+    all_edge_coordinates = np.ascontiguousarray(
+        np.concatenate(edge_coordinates), dtype=np.int32
+    )
+    all_edge_axes = np.concatenate(edge_axis_ids)
+    all_edge_points = np.concatenate(edge_points)
+    all_edge_normals = np.concatenate(edge_normals)
+    grouped_edges = qef_edge_cell_groups_rust(
+        all_edge_coordinates, all_edge_axes, res
+    )
+    if grouped_edges is None:
+        # Preserve the original Python path for missing or older native ABIs.
+        for edge_id, (axis, coord) in enumerate(zip(all_edge_axes, all_edge_coordinates)):
+            ix, iy, iz = map(int, coord)
+            other_axes = [a for a in (0, 1, 2) if a != axis]
             for d1 in (0, -1):
                 for d2 in (0, -1):
-                    c = [ix, iy, iz]
-                    c[a1] += d1
-                    c[a2] += d2
-                    _add_crossing((c[0], c[1], c[2]), pe, ne)
-
-    if not cell_crossings:
+                    cell = [ix, iy, iz]
+                    cell[other_axes[0]] += d1
+                    cell[other_axes[1]] += d2
+                    _add_crossing(
+                        tuple(cell), all_edge_points[edge_id], all_edge_normals[edge_id]
+                    )
+        cell_items = [
+            (
+                cell_xyz,
+                (
+                    np.asarray([item[0] for item in items], dtype=np.float64),
+                    np.asarray([item[1] for item in items], dtype=np.float64),
+                ),
+            )
+            for cell_xyz, items in cell_crossings.items()
+        ]
+    else:
+        cell_keys, offsets, edge_ids = grouped_edges
+        width = res - 1
+        cell_items = []
+        for group_id, key in enumerate(cell_keys):
+            x, remainder = divmod(int(key), width * width)
+            y, z = divmod(remainder, width)
+            selected = edge_ids[offsets[group_id]:offsets[group_id + 1]]
+            cell_items.append(
+                ((x, y, z), (all_edge_points[selected], all_edge_normals[selected]))
+            )
+    if not cell_items:
         raise RuntimeError("DUAL_CONTOURING_NO_SIGN_CHANGES")
 
     # Solve per-cell QEF vertices kept strictly in open interior so adjacent cells never pinch
     qef_margin = 0.02 * cell_size
     cell_vert_idx: dict[tuple[int, int, int], int] = {}
     verts: list[np.ndarray] = []
-    for cell_xyz, items in cell_crossings.items():
-        p_arr = np.array([it[0] for it in items], dtype=np.float64)
-        n_arr = np.array([it[1] for it in items], dtype=np.float64)
+    qef_cells = []
+    cell_coordinates = []
+    for cell_xyz, (p_arr, n_arr) in cell_items:
         c_min = g_min + np.array(cell_xyz, dtype=np.float64) * cell_size + qef_margin
         c_max = c_min + cell_size - 2.0 * qef_margin
-        v_pos = _solve_cell_qef(p_arr, n_arr, c_min, c_max)
+        qef_cells.append((p_arr, n_arr, c_min, c_max))
+        cell_coordinates.append(cell_xyz)
+    rust_vertices = solve_cell_qef_batch_rust(qef_cells) if qef_cells else None
+    for index, cell_xyz in enumerate(cell_coordinates):
+        if rust_vertices is None:
+            v_pos = _solve_cell_qef(*qef_cells[index])
+        else:
+            v_pos = rust_vertices[index]
         cell_vert_idx[cell_xyz] = len(verts)
         verts.append(v_pos)
 

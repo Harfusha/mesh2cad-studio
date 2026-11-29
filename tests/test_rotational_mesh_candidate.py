@@ -1,3 +1,6 @@
+import hashlib
+from pathlib import Path
+
 import numpy as np
 import pytest
 import trimesh
@@ -118,7 +121,7 @@ def test_rotational_candidate_over_real_mcp_stdio(tmp_path, fixture):
     import sys
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
-    _,project,_,_,_=_project_with_scans(tmp_path)
+    store,project,_,_,_=_project_with_scans(tmp_path)
     vertices,faces,_=fixture()
     source=trimesh.util.concatenate((trimesh.creation.icosphere(subdivisions=2,radius=.5),
                                    trimesh.Trimesh(vertices=vertices,faces=faces,process=False)))
@@ -148,7 +151,10 @@ def test_rotational_candidate_over_real_mcp_stdio(tmp_path, fixture):
                 assert result['step_path'] and result['unknown_regions']
                 status=await call('scan_cleaning_status',{'project_id':project,'workflow_id':preview['workflow_id']})
                 assert status['proposal']['candidate_id']==result['candidate_id']
-                assert any(item['kind']=='model.step' and item['path']==result['step_path'] for item in status['artifacts'])
+                step_artifact=next(item for item in status['artifacts'] if item['kind']=='model.step')
+                assert 'path' not in step_artifact
+                assert store.path(project,step_artifact['relative_path']).resolve()==Path(result['step_path']).resolve()
+                assert hashlib.sha256(Path(result['step_path']).read_bytes()).hexdigest()==step_artifact['sha256']
     anyio.run(run)
 
 

@@ -26,6 +26,7 @@ def test_runtime_identity_exposes_build_and_loaded_source_digest(tmp_path, monke
         "engine_version": "0.6.0",
         "source_dirty": None,
         "geometry_core_sha256": None,
+        "adaptive_pipeline_sha256": None,
     }
     assert not {"path", "token", "secret", "data_dir"}.intersection(identity)
 
@@ -37,6 +38,70 @@ def test_runtime_identity_marks_unknown_build_and_missing_source(tmp_path, monke
 
     assert identity["build_id"] is None
     assert identity["source_sha256"] is None
+
+
+def test_frozen_release_manifest_ignores_build_target_environment(tmp_path, monkeypatch):
+    import sys
+    from scan2cad_recovery.release_manifest import get_cargo_target_dir
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("CARGO_TARGET_DIR", str(tmp_path / "build-target"))
+
+    assert get_cargo_target_dir(tmp_path) == tmp_path / "src-tauri" / "target"
+
+
+def test_bundled_identity_is_git_free_and_shared_by_rest_and_mcp(tmp_path, monkeypatch):
+    import sys
+    from fastapi.testclient import TestClient
+    from scan2cad_recovery.api import create_app
+    from scan2cad_recovery import mcp_server
+    from scan2cad_recovery import release_manifest
+
+    build_sha = "a" * 40
+    geometry_sha = "b" * 64
+    adaptive_sha = "c" * 64
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "scan2cad-build-metadata.json").write_text(json.dumps({
+        "schema_version": 1,
+        "build_sha": build_sha,
+        "source_dirty": False,
+        "product_version": "1.0.0",
+        "engine_version": "0.6.0",
+        "geometry_core_sha256": geometry_sha,
+        "adaptive_pipeline_sha256": adaptive_sha,
+    }), encoding="utf-8")
+    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+    for name in (
+        "SCAN2CAD_BUILD_SHA", "SCAN2CAD_BUILD_ID", "SCAN2CAD_RELEASE_CHANNEL",
+        "CARGO_TARGET_DIR",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    def fail_if_git_identity_is_read(*_args):
+        raise AssertionError("Git identity was consulted")
+
+    monkeypatch.setattr(
+        release_manifest, "get_working_tree_identity", fail_if_git_identity_is_read
+    )
+    monkeypatch.setattr(
+        mcp_server, "_SERVER_IDENTITY", runtime_identity(Path(mcp_server.__file__))
+    )
+
+    with TestClient(
+        create_app(tmp_path / "api", token="T" * 48),
+        base_url="http://127.0.0.1",
+    ) as client:
+        rest_manifest = client.get("/manifest").json()
+    mcp_status = mcp_server.scan2cad_server_status()
+
+    assert rest_manifest == mcp_status["release_manifest"]
+    assert rest_manifest["build_sha"] == build_sha
+    assert rest_manifest["build_identity_status"] == "VERIFIED_CLEAN_COMMIT"
+    assert rest_manifest["geometry_core_sha256"] == geometry_sha
+    assert rest_manifest["adaptive_pipeline_sha256"] == adaptive_sha
+    assert mcp_status["build_id"] == build_sha
+    assert mcp_status["geometry_core_sha256"] == geometry_sha
+    assert mcp_status["adaptive_pipeline_sha256"] == adaptive_sha
 
 
 def test_mcp_status_tool_returns_loaded_module_identity():

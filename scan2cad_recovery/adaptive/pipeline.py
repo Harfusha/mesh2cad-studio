@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import math
 import time
@@ -170,11 +171,6 @@ _CLARIFICATION_SPECS: dict[str, tuple[str, str, bool]] = {
         "Zadejte nebo změřte známý referenční rozměr (mm).",
         True,
     ),
-    ActionKind.REQUEST_INTENT.value: (
-        "OBJECT_INTENT",
-        "Upřesněte konstrukční záměr nejednoznačného prvku.",
-        True,
-    ),
     ActionKind.REQUEST_DISASSEMBLY.value: (
         "DISASSEMBLY",
         "Rozdělte sestavu pro samostatný sken dílu bez přípravku.",
@@ -270,10 +266,18 @@ class AdaptiveReconstructionPipeline:
         workflow_id: str | None = None,
         project_revision: int = 1,
         sensor_calibration_id: str | None = None,
+        primary_transform_to_part: np.ndarray | None = None,
+        primary_source_sha256: str | None = None,
+        registration_workflow_id: str | None = None,
         extra_scan_clouds: list[np.ndarray] | None = None,
+        extra_scan_calibration_ids: list[str] | None = None,
+        extra_scan_source_hashes: list[str] | None = None,
+        extra_scan_scale_mm: list[float] | None = None,
+        extra_scan_transforms: list[np.ndarray] | None = None,
         quest_observations: list[np.ndarray] | None = None,
         existing_candidates: list[Candidate] | None = None,
         resolved_inputs: dict[str, Any] | None = None,
+        dimension_constraints: list[dict[str, Any]] | None = None,
         on_step_checkpoint: Callable[[int, str, list[Candidate], EvidenceMap], None]
         | None = None,
     ) -> AdaptivePipelineResult:
@@ -290,7 +294,7 @@ class AdaptiveReconstructionPipeline:
         }
         resolved_inputs = resolved_inputs or {}
         dimension_input = resolved_inputs.get("DIMENSION", {})
-        dimension_constraints = (
+        dimension_constraints = dimension_constraints or (
             [dimension_input]
             if isinstance(dimension_input, dict) and "mm" in dimension_input
             else []
@@ -313,6 +317,35 @@ class AdaptiveReconstructionPipeline:
                 status="FAILED",
                 diagnostics={**diagnostics, "error": "INPUT_CONTAINS_NAN_OR_INF"},
             )
+        primary_transform = None
+        if primary_transform_to_part is not None:
+            from .quest_fusion import validate_rigid_se3
+
+            try:
+                primary_transform = validate_rigid_se3(primary_transform_to_part)
+            except ValueError as exc:
+                return AdaptivePipelineResult(
+                    status="FAILED",
+                    diagnostics={**diagnostics, "error": str(exc)},
+                )
+        validated_extra_transforms = None
+        if extra_scan_transforms is not None:
+            from .quest_fusion import validate_rigid_se3
+
+            if len(extra_scan_transforms) != len(extra_scan_clouds or []):
+                return AdaptivePipelineResult(
+                    status="FAILED",
+                    diagnostics={**diagnostics, "error": "SUPPLEMENTAL_TRANSFORM_COUNT_MISMATCH"},
+                )
+            try:
+                validated_extra_transforms = [
+                    validate_rigid_se3(matrix) for matrix in extra_scan_transforms
+                ]
+            except ValueError as exc:
+                return AdaptivePipelineResult(
+                    status="FAILED",
+                    diagnostics={**diagnostics, "error": str(exc)},
+                )
         extents = pts.max(axis=0) - pts.min(axis=0)
         if np.any(extents > 50_000) or np.any(extents < 0):
             return AdaptivePipelineResult(
@@ -344,6 +377,15 @@ class AdaptiveReconstructionPipeline:
 
         if is_scale_confirmed and scale_factor_mm != 1.0:
             pts = (pts * float(scale_factor_mm)).astype(np.float32)
+        if primary_transform is not None:
+            pts = (
+                pts @ primary_transform[:3, :3].T + primary_transform[:3, 3]
+            ).astype(np.float32)
+        if not np.isfinite(pts).all() or float(np.max(np.abs(pts))) > 50_000:
+            return AdaptivePipelineResult(
+                status="FAILED",
+                diagnostics={**diagnostics, "error": "TRANSFORMED_SCAN_OUT_OF_RANGE_MM"},
+            )
 
         # 1. Initialize Evidence Map & ingest content-addressed raw scan (F-024, F-064)
         evidence_map = EvidenceMap(voxel_size_mm=2.0)
@@ -360,6 +402,11 @@ class AdaptiveReconstructionPipeline:
                 "point_count": len(pts),
                 "project_id": project_id,
                 "workflow_id": wf_id,
+                "source_asset_sha256": primary_source_sha256 or scan_hash,
+                "registration_workflow_id": registration_workflow_id,
+                "registration_transform": primary_transform.tolist()
+                if primary_transform is not None
+                else None,
             },
         )
         evidence_map.add_observation(raw_obs)
@@ -402,17 +449,53 @@ class AdaptiveReconstructionPipeline:
                 ):
                     if is_scale_confirmed and scale_factor_mm != 1.0:
                         e_pts = (e_pts * float(scale_factor_mm)).astype(np.float32)
-                    eh = sha256_of_array(e_pts)
+                    if validated_extra_transforms is not None:
+                        matrix = validated_extra_transforms[e_idx]
+                        e_pts = (
+                            e_pts @ matrix[:3, :3].T + matrix[:3, 3]
+                        ).astype(np.float32)
+                    if not np.isfinite(e_pts).all() or float(np.max(np.abs(e_pts))) > 50_000:
+                        return AdaptivePipelineResult(
+                            status="FAILED",
+                            diagnostics={
+                                **diagnostics,
+                                "error": "TRANSFORMED_SUPPLEMENTAL_SCAN_OUT_OF_RANGE_MM",
+                            },
+                        )
+                    eh = (
+                        extra_scan_source_hashes[e_idx]
+                        if extra_scan_source_hashes
+                        and e_idx < len(extra_scan_source_hashes)
+                        else sha256_of_array(e_pts)
+                    )
                     evidence_map.add_observation(
                         Observation(
                             id=f"extra_scan_{eh[:12]}_{e_idx}",
                             asset_hash=eh,
                             source_kind="FERRET_SCAN",
-                            sensor_calibration_id=sensor_calibration_id,
+                            sensor_calibration_id=(
+                                extra_scan_calibration_ids[e_idx]
+                                if extra_scan_calibration_ids
+                                and e_idx < len(extra_scan_calibration_ids)
+                                else sensor_calibration_id
+                            ),
                             frame_id="object_local_mm",
                             transform_revision=project_revision,
                             samples=e_pts,
                             evidence_kind=EvidenceKind.RAW_MEASURED,
+                            metadata={
+                                "source_asset_sha256": eh,
+                                "registration_transform": matrix.tolist()
+                                if validated_extra_transforms is not None
+                                else None,
+                                "registration_workflow_id": registration_workflow_id,
+                                "scale_mm_per_source_unit": (
+                                    extra_scan_scale_mm[e_idx]
+                                    if extra_scan_scale_mm
+                                    and e_idx < len(extra_scan_scale_mm)
+                                    else scale_factor_mm
+                                )
+                            },
                         )
                     )
             evidence_map.refresh_region_metrics()
@@ -468,13 +551,26 @@ class AdaptiveReconstructionPipeline:
         # 2. Closed-loop decision & execution cycle (F-001, F-002, F-026, F-027)
         while step < max_steps:
             step += 1
+            snapshot = {
+                "observations": [
+                    {
+                        "id": obs.id,
+                        "asset_hash": obs.asset_hash,
+                        "samples_sha256": sha256_of_array(obs.samples),
+                        "normals_sha256": sha256_of_array(obs.normals)
+                        if obs.normals is not None else None,
+                        "transform_revision": obs.transform_revision,
+                        "sensor_calibration_id": obs.sensor_calibration_id,
+                        "frame_id": obs.frame_id,
+                        "pose_uncertainty": obs.pose_uncertainty,
+                        "metadata": obs.metadata,
+                    }
+                    for obs in sorted(evidence_map.observations.values(), key=lambda item: item.id)
+                ],
+                "dimension_constraints": dimension_constraints,
+            }
             snap_hash = sha256_of_bytes(
-                ",".join(
-                    sorted(
-                        f"{k}:{o.asset_hash}"
-                        for k, o in evidence_map.observations.items()
-                    )
-                ).encode("ascii")
+                json.dumps(snapshot, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
             )
             loss_before = self.decision_engine.ranker._compute_system_loss(
                 evidence_map, candidates
@@ -499,6 +595,11 @@ class AdaptiveReconstructionPipeline:
             action_trace.append(
                 f"STEP_{step}:{selected_action}:{chosen_backend or 'none'}"
             )
+            if selected_action == ActionKind.REQUEST_INTENT.value:
+                diagnostics["unsupported_action"] = (
+                    "OBJECT_INTENT_UNSUPPORTED_NO_GEOMETRY_CONSUMER"
+                )
+                break
             logger.info(
                 "Adaptive Step %d Decision: %s backend=%s (layer %d)",
                 step,
@@ -646,8 +747,8 @@ class AdaptiveReconstructionPipeline:
             if selected_action == ActionKind.RETRY_REGISTER.value:
                 from .backends.cleaning_backends import global_fpfh_plus_gicp_align
 
-                measured_clouds = [
-                    o.samples
+                measured_observations = [
+                    o
                     for o in evidence_map.observations.values()
                     if o.evidence_kind
                     in (EvidenceKind.RAW_MEASURED, EvidenceKind.REGISTERED_MEASURED)
@@ -656,37 +757,39 @@ class AdaptiveReconstructionPipeline:
                 reg_ok = False
                 rms_b = float("inf")
                 rms_a = float("inf")
-                if len(measured_clouds) >= 2:
+                if len(measured_observations) >= 2:
                     aligned, _se3, rms_b, rms_a, _reg_diag = (
                         global_fpfh_plus_gicp_align(
-                            measured_clouds[1], measured_clouds[0]
+                            measured_observations[1].samples,
+                            measured_observations[0].samples,
                         )
                     )
                     if not (math.isfinite(rms_a) and rms_a <= rms_b):
                         aligned_fallback, fb_b, fb_a = _icp_align_clouds(
-                            measured_clouds[1], measured_clouds[0]
+                            measured_observations[1].samples,
+                            measured_observations[0].samples,
                         )
                         if math.isfinite(fb_a) and fb_a < rms_a:
                             aligned, rms_b, rms_a = aligned_fallback, fb_b, fb_a
+                            _se3 = None
                     if math.isfinite(rms_a) and rms_a <= rms_b + 0.05:
-                        reg_hash = sha256_of_array(aligned)
-                        evidence_map.add_observation(
-                            Observation(
-                                id=f"gicp_reg_{reg_hash[:12]}",
-                                asset_hash=reg_hash,
-                                source_kind="FPFH_GICP_REGISTERED",
-                                sensor_calibration_id=sensor_calibration_id
-                                or "gicp_verified_pair",
-                                frame_id="object_local_mm",
-                                transform_revision=project_revision,
-                                samples=aligned,
-                                evidence_kind=EvidenceKind.REGISTERED_MEASURED,
-                                metadata={
-                                    "rms_before_mm": rms_b,
-                                    "rms_after_mm": rms_a,
-                                },
-                            )
+                        registered = measured_observations[1]
+                        registered.metadata.update(
+                            {
+                                "registration_target_observation_id": measured_observations[0].id,
+                                "registration_transform": np.asarray(_se3).tolist(),
+                                "registration_rms_before_mm": rms_b,
+                                "registration_rms_after_mm": rms_a,
+                            }
                         )
+                        evidence_map.update_observation_pose_or_calibration(
+                            registered.id,
+                            new_transform_revision=max(
+                                project_revision, registered.transform_revision + 1
+                            ),
+                            new_samples=aligned,
+                        )
+                        registered.evidence_kind = EvidenceKind.REGISTERED_MEASURED
                         evidence_map.refresh_region_metrics()
                         reg_ok = True
                 loss_after = self.decision_engine.ranker._compute_system_loss(
@@ -907,6 +1010,8 @@ class AdaptiveReconstructionPipeline:
 
         if clarification_request is not None:
             final_status = "WAITING_FOR_INPUT"
+        elif diagnostics.get("unsupported_action"):
+            final_status = "REVIEW_REQUIRED"
         elif (
             active_cand is not None
             and active_cand.validation_status == "VALIDATED"
@@ -971,7 +1076,7 @@ class AdaptiveReconstructionPipeline:
         quality_metrics: dict[str, Any],
         action_trace: list[str],
     ) -> None:
-        """Persist resumable adaptive pipeline checkpoint via existing ReconstructionCheckpointStore (F-067)."""
+        """Persist an adaptive progress snapshot; this path does not restore it (F-067)."""
         try:
             from ..reconstruction_checkpoints import ReconstructionCheckpointStore
 

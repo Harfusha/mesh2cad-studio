@@ -148,6 +148,13 @@
       "name": "build_general_candidate"
     },
     {
+      "path": "/api/v1/projects/{pid}/cad/build/parametric-family",
+      "methods": [
+        "POST"
+      ],
+      "name": "build_parametric_family"
+    },
+    {
       "path": "/api/v1/projects/{pid}/cad/build/sleeve",
       "methods": [
         "POST"

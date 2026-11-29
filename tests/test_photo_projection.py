@@ -629,7 +629,7 @@ def test_mcp_photo_region_projection_returns_review_only_proposal(tmp_path, monk
     assert result["candidate_created"] is False
 
 
-def test_photo_pose_confirmation_rejects_stale_revision_and_unreviewed_input(tmp_path, monkeypatch):
+def test_photo_pose_confirmation_survives_unrelated_revision_change_and_rejects_unreviewed_input(tmp_path, monkeypatch):
     from scan2cad_recovery import photo_pose_review
     from scan2cad_recovery.store import Conflict
 
@@ -647,10 +647,10 @@ def test_photo_pose_confirmation_rejects_stale_revision_and_unreviewed_input(tmp
             user_confirmed=False)
     with store.transaction() as c:
         store.bump(c, pid, approval["revision"])
-    with pytest.raises(Conflict, match="PHOTO_POSE_CONFIRMATION_STALE"):
-        photo_pose_review.confirmed_photo_pose(
-            store, pid, photo_id, expected_revision=approval["revision"] + 1,
-            confirmed_pose_workflow_id=approval["workflow_id"], asset_id=asset_id)
+    recovered = photo_pose_review.confirmed_photo_pose(
+        store, pid, photo_id, expected_revision=approval["revision"] + 1,
+        confirmed_pose_workflow_id=approval["workflow_id"], asset_id=asset_id)
+    assert recovered["user_confirmed"] is True
 
 
 def test_rest_photo_pose_confirmation_rejects_forged_digest(tmp_path, monkeypatch):
@@ -745,7 +745,7 @@ def test_audit7_photo_pose_confirmation_survives_new_store_instance(tmp_path, mo
     assert recovered["pose"]["projection_matrix"] == _pose()["projection_matrix"]
 
 
-def test_audit7_active_photo_pose_not_reused_after_revision_change(tmp_path, monkeypatch):
+def test_audit7_active_photo_pose_survives_unrelated_revision_change(tmp_path, monkeypatch):
     from scan2cad_recovery.photo_pose_review import active_photo_pose_confirmation
     store, pid, photo_id, asset_id, asset_sha, photo_sha, rev = _project_fixture(tmp_path)
     confirmed = _approve_fixture_pose(monkeypatch, store, pid, photo_id, asset_id,
@@ -754,7 +754,43 @@ def test_audit7_active_photo_pose_not_reused_after_revision_change(tmp_path, mon
         store.bump(conn, pid, confirmed["revision"])
     recovered = active_photo_pose_confirmation(
         store, pid, photo_id, expected_revision=confirmed["revision"] + 1, asset_id=asset_id)
-    assert recovered["status"] == "NOT_CONFIRMED"
+    assert recovered["status"] == "PHOTO_POSE_CONFIRMED"
+    assert recovered["workflow_id"] == confirmed["workflow_id"]
+    assert recovered["pose"]["project_revision"] == confirmed["revision"] + 1
+
+
+def test_audit6_sequential_camera_confirmations_remain_active(tmp_path, monkeypatch):
+    from scan2cad_recovery import photo_pose_review
+
+    store, pid, photo_a, asset_id, asset_sha, photo_sha, revision = _project_fixture(tmp_path)
+    photo_b = "photo-second-camera"
+    photo_hashes = {photo_a: photo_sha, photo_b: "b" * 64}
+
+    def estimate_mock(_store, _pid, photo_id, **kwargs):
+        return _bound_pose(
+            pid, photo_id, asset_id, asset_sha, photo_hashes[photo_id],
+            kwargs["expected_revision"],
+        )
+
+    monkeypatch.setattr(photo_pose_review, "estimate_project_photo_pose", estimate_mock)
+    approvals = []
+    for photo_id in (photo_a, photo_b):
+        review = photo_pose_review.estimate_photo_pose_for_review(
+            store, pid, photo_id, expected_revision=revision, asset_id=asset_id,
+        )
+        approval = photo_pose_review.confirm_photo_pose(
+            store, pid, photo_id, expected_revision=revision, asset_id=asset_id,
+            pose_review_sha256=review["pose_review_sha256"], user_confirmed=True,
+        )
+        approvals.append(approval)
+        revision = approval["revision"]
+
+    for photo_id, approval in zip((photo_a, photo_b), approvals):
+        recovered = photo_pose_review.active_photo_pose_confirmation(
+            store, pid, photo_id, expected_revision=revision, asset_id=asset_id,
+        )
+        assert recovered["status"] == "PHOTO_POSE_CONFIRMED"
+        assert recovered["workflow_id"] == approval["workflow_id"]
 
 
 def test_audit7_photo_pose_snapshot_corruption_is_detected(tmp_path, monkeypatch):

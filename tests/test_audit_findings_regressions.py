@@ -1236,3 +1236,36 @@ def test_f077_independent_holdout_and_lineage_invalidation():
     receipt2 = validate_candidate(cand, em, step_roundtrip_check=True)
     assert "LINEAGE_TRANSFORM_REVISION_MISMATCH" in receipt2.reasons
     assert receipt2.export_eligible is False
+
+
+def test_rc01_occ_surface_validation_is_exact_and_deterministic_across_scales():
+    for index, size in enumerate((20.0, 100.0, 500.0)):
+        samples = _sample_box_points(size, size, size, n_per_face=28)
+        evidence = EvidenceMap(voxel_size_mm=0.1)
+        evidence.add_observation(
+            Observation(
+                id=f"occ_box_{index}",
+                asset_hash=f"{index + 1:064x}",
+                source_kind="FERRET_SCAN",
+                samples=samples,
+            ),
+            carve_free_space=False,
+        )
+        candidate = Candidate(
+            id=f"occ_candidate_{index}",
+            representation=CandidateRepresentation.BREP_SOLID,
+            geometry_ref=cq.Workplane("XY").box(size, size, size).val(),
+            confidence=0.95,
+            evidence_ids=[f"occ_box_{index}"],
+        )
+
+        first = validate_candidate(candidate, evidence)
+        first_metrics = (first.source_fit_rms_mm, first.source_fit_p95_mm)
+        second = validate_candidate(candidate, evidence)
+
+        assert first.validation_status == second.validation_status == "VALIDATED"
+        assert first.details["source_distance_method"] == "B_REP_TESSELLATION_0.05MM"
+        assert first_metrics[0] < 0.1
+        assert first_metrics[1] < 0.1
+        assert second.source_fit_rms_mm == pytest.approx(first_metrics[0], abs=1e-12)
+        assert second.source_fit_p95_mm == pytest.approx(first_metrics[1], abs=1e-12)

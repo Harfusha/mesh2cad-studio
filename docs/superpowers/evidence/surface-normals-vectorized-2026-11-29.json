@@ -1,0 +1,29 @@
+{
+  "benchmark": "consistent point-cloud normals; per-point np.cov vs batched covariance/eigh",
+  "python": "3.11.9",
+  "numpy": "2.4.6",
+  "scipy": "1.17.1",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "sizes": [
+    {
+      "point_count": 4000,
+      "runs": 7,
+      "reference_median_seconds": 0.3445787999953609,
+      "reference_p95_seconds": 0.386857779987622,
+      "production_median_seconds": 0.10336040001129732,
+      "production_p95_seconds": 0.11584451000380794,
+      "speedup": 3.3337603178557584,
+      "max_unoriented_angle_degrees": 1.2074182697257333e-06
+    },
+    {
+      "point_count": 16000,
+      "runs": 7,
+      "reference_median_seconds": 1.4997907999786548,
+      "reference_p95_seconds": 1.6119491699908395,
+      "production_median_seconds": 0.4579096999950707,
+      "production_p95_seconds": 0.4805823899951065,
+      "speedup": 3.2752981646704575,
+      "max_unoriented_angle_degrees": 1.2074182697257333e-06
+    }
+  ]
+}
