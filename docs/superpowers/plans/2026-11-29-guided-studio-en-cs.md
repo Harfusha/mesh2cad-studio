@@ -176,3 +176,28 @@ Primary final gates: 134 Node tests; 20 desktop/packaging/photo Python tests; 83
 The existing browser regression selection also finished with 29 passing cases and two explicit environment/fixture skips across final focused runs. A development wheel built with the pinned uv version included all 32 browser assets with exact source bytes. Its temporary dirty development metadata and the limits of that packaging smoke are documented in the evidence.
 
 Unity compilation, Meta XR runtime, physical Quest rendering/controller behavior and packaged Windows/Tauri acceptance are not available in this environment. The C# harness compiles two pure production classes with a preference I/O fixture; it is not a Unity build. The PCVR README lists the remaining hardware acceptance steps. GitHub Actions outcomes are reported separately in the PR, without inferring successful CI from local tests.
+
+## Professional refinement — follow-up plan
+
+The follow-up request asks for a more intuitive, complete and professionally written experience in the same PR. The aim is to make existing capabilities easier to find and understand, with one consistent workflow. English remains the first-run language and Czech remains an explicit, persistent choice.
+
+### Planned changes
+
+- [ ] Replace the promotional project landing page with a compact working project list and a clear create-project action. Identify the active project in the workspace and reduce repeated headings, instructions and status text.
+- [ ] Add a keyboard-accessible tool finder for the existing scan, calibration, cleaning, reconstruction, modelling, review, export and settings tools. Search opens the relevant view, stage and disclosure; it never runs a modelling operation or bypasses prerequisites. Show useful reasons when a tool requires a project, scan or model.
+- [ ] Refine the review sequence around comparison, quality evidence, confirmation where applicable and export. Preserve the distinction between an open surface and a verified solid, as well as all existing approval and provenance gates.
+- [ ] Make advanced tools easy to reach without exposing every form at once. Keep source/version controls, typed inputs and current selections stable across navigation and language changes.
+- [ ] Edit the full English/Czech copy catalogue for concise, natural language and consistent terminology. Correct instructions that still imply automatic reconstruction after scale/alignment confirmation. Keep technical diagnostics available separately and avoid claims of certification or accuracy that the software has not established.
+- [ ] Refine the VR HUD with readable project/model context, tool-specific instructions, job readiness and a manageable proposal review. Keep explicit capture, scale, approval and tool-operation guards, and retain every existing tool.
+- [ ] Verify the new tool finder and navigation with meaningful behavior tests, exercise the real desktop in Chromium in both languages, inspect responsive screenshots and rerun the applicable regression checks. Compile the pure production C# guidance harness and run PCVR contracts; report Unity/headset/Windows limitations separately.
+- [ ] Publish the refinement in this PR, update evidence with actual results and inspect the hosted CI outcome. Keep the original plan-first commit and leave merging to the project owner.
+
+### Acceptance criteria for this refinement
+
+1. The current project is identifiable, and the next action does not compete with a second equivalent primary action.
+2. A user can find an existing tool by its English or Czech task name, including after changing languages, and reach the actual control without running it.
+3. Search, stage changes and saved-item navigation respect workflow readiness and preserve the current source/model and form values.
+4. All existing capability groups remain reachable; simplifying the main screen does not remove the detailed tools.
+5. Review presents evidence before export, with no change to surface/solid or confirmation requirements.
+6. Desktop and VR instructions describe the actual next operation in plain language, with actionable recovery text where an operation cannot proceed.
+7. Local test results, mocked scenarios and hardware or hosted-CI limitations are reported accurately.
