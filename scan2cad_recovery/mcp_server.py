@@ -36,6 +36,12 @@ from scan2cad_recovery.reference_photos import (
 )
 from scan2cad_recovery.candidate_comparison import annotate_candidate_geometry
 from scan2cad_recovery.candidate_change import CandidateChangeService
+from scan2cad_recovery.compiler_candidate import (
+    COMPILER_ENGINES,
+    checked_compiler_lineage_from_store,
+    compiler_origin_recorded,
+    with_compiler_lineage,
+)
 from scan2cad_recovery.scale_metadata import (
     detect_declared_units_file,
     reference_is_estimated,
@@ -3498,6 +3504,20 @@ def _candidate_validation_response(
             except (ValueError, OSError, TypeError, KeyError, IndexError):
                 lineage = None
 
+    if compiler_origin_recorded(store, project_id, candidate_id) or (
+        isinstance(lineage, dict)
+        and (
+            "artifact_sha256" in lineage
+            or isinstance(lineage.get("engine"), str)
+            and lineage["engine"] in COMPILER_ENGINES
+        )
+    ):
+        # Compiler provenance cannot gain scan evidence or approval through a
+        # separate validation/confirmation entry point, including MCP.
+        lineage = checked_compiler_lineage_from_store(
+            store, project_id, candidate_id
+        )
+
     with store.connect() as c:
         step_row = c.execute(
             "SELECT relative_path,sha256 FROM artifacts WHERE project_id=? AND candidate_id=? AND kind='model.step'",
@@ -4520,6 +4540,9 @@ def cad_compile_ir(project_id: str, cad_ir: dict) -> dict:
             return {"status": "COMPILE_INCOMPLETE", "project_id": project_id}
         store = get_store()
         candidate_id = ident("cad")
+        blobs = with_compiler_lineage(
+            candidate_id, blobs, engine="CAD_IR_COMPILER_V1"
+        )
         artifacts = {}
         written = []
         with store.transaction() as c:

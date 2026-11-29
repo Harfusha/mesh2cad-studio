@@ -54,6 +54,8 @@ def _candidate_store(*, corrupt_step=False):
                     "sha256": step_sha,
                 })
             if "FROM events" in query:
+                if "CAD_COMPILED" in query:
+                    return Cursor([])
                 return Cursor(list(store.confirmation_events))
             raise AssertionError(f"Unexpected query: {query}")
 

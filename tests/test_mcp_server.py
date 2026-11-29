@@ -844,6 +844,9 @@ def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch):
         def fetchone(self):
             return self.row
 
+        def fetchall(self):
+            return self.row
+
     class Connection:
         def __enter__(self):
             return self
@@ -856,6 +859,8 @@ def test_mcp_cad_validate_returns_unknown_regions_from_lineage(monkeypatch):
                 return Cursor({"candidate_id": "cad-test"})
             if "kind='lineage.json'" in query:
                 return Cursor({"relative_path": "cad/cad-test/lineage.json", "sha256": "lineage-sha"})
+            if "FROM events" in query and "CAD_COMPILED" in query:
+                return Cursor([])
             raise AssertionError(f"Unexpected query: {query}")
 
     class FakeStore:
@@ -883,6 +888,9 @@ def test_mcp_cad_validate_does_not_infer_no_unknown_regions_from_missing_lineage
         def fetchone(self):
             return self.row
 
+        def fetchall(self):
+            return self.row
+
     class Connection:
         def __enter__(self):
             return self
@@ -895,6 +903,8 @@ def test_mcp_cad_validate_does_not_infer_no_unknown_regions_from_missing_lineage
                 return Cursor({"candidate_id": "cad-test"})
             if "kind='lineage.json'" in query:
                 return Cursor(None)
+            if "FROM events" in query and "CAD_COMPILED" in query:
+                return Cursor([])
             raise AssertionError(f"Unexpected query: {query}")
 
     class FakeStore:

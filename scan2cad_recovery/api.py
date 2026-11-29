@@ -69,6 +69,7 @@ from .calibration import multi_reference_scale, ReferenceConflict
 from .importers import file_sha256, load_scan, ScanError
 from .reference_photos import ReferencePhotoError, inspect_reference_photo
 from .store import Store, Conflict, Corrupt, utc, ident
+from .compiler_candidate import checked_compiler_origin, with_compiler_lineage
 from .services.project_service import ProjectService
 from .scale_metadata import reference_is_estimated
 from .scale_transfer import SCAN_KINDS, confirmed_scan_scale_source
@@ -719,6 +720,15 @@ def create_app(
                 raise Corrupt("REFERENCED_FILE_MISSING")
         lineage = docs["lineage.json"]
         cad_ir = docs["model.cad.json"]
+        if checked_compiler_origin(candidate_id, kinds, docs):
+            # Compiler input is not a reconstruction family or scan evidence.
+            # Keep payload verification even for metadata-only callers.
+            if not verify_payloads:
+                for name in ("model.step", "model.stl", "model.py"):
+                    store.verify_checked(
+                        pid, kinds[name]["relative_path"], kinds[name]["sha256"]
+                    )
+            return kinds, docs
         ir_family = cad_ir.get("family") if isinstance(cad_ir, dict) else None
         if not isinstance(lineage, dict) or not isinstance(ir_family, str):
             raise Corrupt("CAD_CANDIDATE_FAMILY_MISSING")
@@ -2559,7 +2569,7 @@ def create_app(
         from .cad_bridge import FreeCadScriptBridge
 
         bridge = FreeCadScriptBridge(
-            cad_data, family=cad_data["family"]
+            cad_data, family=cad_data.get("family", "")
         )
         try:
             script_code = bridge.generate_freecad_script(document_name=f"Project_{pid}")
@@ -3283,6 +3293,10 @@ def create_app(
             kinds, docs = candidate_documents(c, pid, cid)
             cad_ir = docs.get("model.cad.json", {})
 
+        if checked_compiler_origin(cid, kinds, docs):
+            # Compiler models are edited through their original definition or
+            # script, not through a reconstruction-family parameter proposal.
+            raise HTTPException(422, detail={"code": "COPILOT_FAMILY_UNSUPPORTED"})
         family = cad_ir["family"]
         params = cad_ir.get("parameters", {})
         metrology = cad_ir.get("metrology", {})
@@ -4498,43 +4512,11 @@ def create_app(
                 raise HTTPException(502, detail={"code": "CAD_WORKER_OUTPUT_MISSING"})
             val = json.loads(val_path.read_text(encoding="utf-8"))
             blobs = {p.name: p.read_bytes() for p in out_dir.iterdir() if p.is_file()}
+            blobs = with_compiler_lineage(
+                candidate_id, blobs, engine="CAD_IR_COMPILER_V1"
+            )
 
-            # Fast live metrology against scan point cloud if available
-            try:
-                with store.connect() as sc:
-                    asset_row = sc.execute(
-                        "SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1",
-                        (pid,),
-                    ).fetchone()
-                if asset_row and "model.stl" in blobs:
-                    import io
-                    import numpy as np
-                    import trimesh
-                    from .rust_geometry import batch_nearest_deviations_fast
-
-                    scan_path = store.path(pid, asset_row["relative_path"])
-                    raw_pts = load_scan(scan_path, asset_row["kind"])
-                    scale = float(asset_row["scale"] or 1.0)
-                    scan_pts = raw_pts * scale
-
-                    cad_mesh = trimesh.load(
-                        io.BytesIO(blobs["model.stl"]), file_type="stl"
-                    )
-                    cad_verts = np.asarray(cad_mesh.vertices, dtype=np.float64)
-
-                    if len(scan_pts) > 5000:
-                        rng = np.random.default_rng(42)
-                        sub_idx = rng.choice(len(scan_pts), size=5000, replace=False)
-                        eval_pts = scan_pts[sub_idx]
-                    else:
-                        eval_pts = scan_pts
-
-                    _, dev_summary = batch_nearest_deviations_fast(
-                        eval_pts, cad_verts, tolerance=0.1
-                    )
-                    val["live_metrology"] = dev_summary
-            except Exception:
-                pass
+            # Explicit compiler input has no bound scan for a deviation claim.
 
         with store.transaction() as c:
             store.check(c, pid, body.expected_revision)
@@ -4635,43 +4617,11 @@ def create_app(
                 raise HTTPException(502, detail={"code": "CAD_WORKER_OUTPUT_MISSING"})
             val = json.loads(val_path.read_text(encoding="utf-8"))
             blobs = {p.name: p.read_bytes() for p in out_dir.iterdir() if p.is_file()}
+            blobs = with_compiler_lineage(
+                candidate_id, blobs, engine="CAD_SCRIPT_COMPILER_V1"
+            )
 
-            # Fast live metrology against scan point cloud if available
-            try:
-                with store.connect() as sc:
-                    asset_row = sc.execute(
-                        "SELECT a.*, cal.scale FROM assets a LEFT JOIN calibrations cal ON a.id=cal.asset_id WHERE a.project_id=? ORDER BY a.created_at DESC LIMIT 1",
-                        (pid,),
-                    ).fetchone()
-                if asset_row and "model.stl" in blobs:
-                    import io
-                    import numpy as np
-                    import trimesh
-                    from .rust_geometry import batch_nearest_deviations_fast
-
-                    scan_path = store.path(pid, asset_row["relative_path"])
-                    raw_pts = load_scan(scan_path, asset_row["kind"])
-                    scale = float(asset_row["scale"] or 1.0)
-                    scan_pts = raw_pts * scale
-
-                    cad_mesh = trimesh.load(
-                        io.BytesIO(blobs["model.stl"]), file_type="stl"
-                    )
-                    cad_verts = np.asarray(cad_mesh.vertices, dtype=np.float64)
-
-                    if len(scan_pts) > 5000:
-                        rng = np.random.default_rng(42)
-                        sub_idx = rng.choice(len(scan_pts), size=5000, replace=False)
-                        eval_pts = scan_pts[sub_idx]
-                    else:
-                        eval_pts = scan_pts
-
-                    _, dev_summary = batch_nearest_deviations_fast(
-                        eval_pts, cad_verts, tolerance=0.1
-                    )
-                    val["live_metrology"] = dev_summary
-            except Exception:
-                pass
+            # Explicit compiler input has no bound scan for a deviation claim.
 
         with store.transaction() as c:
             store.check(c, pid, body.expected_revision)
