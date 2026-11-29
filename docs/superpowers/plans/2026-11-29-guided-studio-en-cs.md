@@ -89,48 +89,48 @@ Catalog parity and interpolation parameters are checked. Unsupported or corrupt 
 - [x] Identify the current repository and baseline.
 - [x] Inspect desktop/VR entry points and current behavior.
 - [x] Commit this plan before implementation.
-- [ ] Open a draft PR containing only the plan.
+- [x] Open a draft PR containing only the plan.
 
 ### 2. Desktop shell and progressive disclosure
 
-- [ ] Reorganize web/index.html and web/studio.css around one guided workspace.
-- [ ] Update web/app/layout.mjs navigation, sidebar/inspector behavior and contextual tools.
-- [ ] Make stage navigation keyboard accessible and keep the 3D viewport dominant.
-- [ ] Provide clear first-use, loading, status and recovery presentation.
+- [x] Reorganize web/index.html and web/studio.css around one guided workspace.
+- [x] Update web/app/layout.mjs navigation, sidebar/inspector behavior and contextual tools.
+- [x] Make stage navigation keyboard accessible and keep the 3D viewport dominant.
+- [x] Provide clear first-use, loading, status and recovery presentation.
 
 ### 3. Workflow behavior
 
-- [ ] Derive stage readiness, completion and next action from actual project/asset/calibration/job/candidate state.
-- [ ] Integrate that state with selection, upload, reconstruction and result transitions in web/app.js.
-- [ ] Avoid silently resetting inputs or ongoing work when changing view/stage/language.
-- [ ] Surface errors near the workflow and retain technical diagnostics separately.
-- [ ] Preserve review, provenance and export restrictions.
+- [x] Derive stage readiness, completion and next action from actual project/asset/calibration/job/candidate state.
+- [x] Integrate that state with selection, upload, reconstruction and result transitions in web/app.js.
+- [x] Avoid silently resetting inputs or ongoing work when changing view/stage/language.
+- [x] Surface errors near the workflow and retain technical diagnostics separately.
+- [x] Preserve review, provenance and export restrictions.
 
 ### 4. English/Czech localization
 
-- [ ] Add deterministic English default and persisted explicit language selection.
-- [ ] Localize static markup and dynamic desktop messages including supporting copy modules.
-- [ ] Add catalog coverage/interpolation checks and language-preservation tests.
-- [ ] Keep user content, identifiers and API payloads untouched.
+- [x] Add deterministic English default and persisted explicit language selection.
+- [x] Localize static markup and dynamic desktop messages including supporting copy modules.
+- [x] Add catalog coverage/interpolation checks and language-preservation tests.
+- [x] Keep user content, identifiers and API payloads untouched.
 
 ### 5. VR redesign
 
-- [ ] Add shared locale handling for runtime controls and guidance.
-- [ ] Simplify HUD and show tools appropriate to the active stage.
-- [ ] Bound stage navigation and explain prerequisites.
-- [ ] Connect wrist menu and main HUD to consistent stage/tool behavior.
-- [ ] Update builder/runtime bindings and document hardware verification steps.
+- [x] Add shared locale handling for runtime controls and guidance.
+- [x] Simplify HUD and show tools appropriate to the active stage.
+- [x] Bound stage navigation and explain prerequisites.
+- [x] Connect wrist menu and main HUD to consistent stage/tool behavior.
+- [x] Update builder/runtime bindings and document hardware verification steps.
 
 ### 6. Verification, evidence and PR completion
 
-- [ ] Run existing applicable frontend tests, syntax/type checks and focused new behavior tests.
-- [ ] Exercise desktop workflows in a browser using the real local UI; distinguish mocked backend responses from real integration checks.
-- [ ] Inspect screenshots at desktop and reduced widths in both languages.
-- [ ] Verify meaningful flows: no project, upload/scale, active/paused/failed job, saved candidate, review/export restrictions, language switch without losing inputs.
-- [ ] Run relevant Python API/contract and PCVR checks without testmon selection.
-- [ ] Run Unity compile/build or explicitly record why it is unavailable; source checks are not a substitute for Unity or headset validation.
-- [ ] Update this plan with completed work, test commands/results and remaining verification limits.
-- [ ] Publish implementation commits and update the PR description with concrete changes and evidence.
+- [x] Run existing applicable frontend tests, syntax/type checks and focused new behavior tests.
+- [x] Exercise desktop workflows in a browser using the real local UI; distinguish mocked backend responses from real integration checks.
+- [x] Inspect screenshots at desktop and reduced widths in both languages.
+- [x] Verify meaningful flows: no project, upload/scale, active/paused/failed job, saved candidate, review/export restrictions, language switch without losing inputs.
+- [x] Run relevant Python API/contract and PCVR checks without testmon selection.
+- [x] Run Unity compile/build or explicitly record why it is unavailable; source checks are not a substitute for Unity or headset validation.
+- [x] Update this plan with completed work, test commands/results and remaining verification limits.
+- [x] Publish implementation commits and update the PR description with concrete changes and evidence.
 
 ## Acceptance scenarios
 
@@ -155,4 +155,24 @@ This PR changes interaction design and localization. It does not certify reconst
 
 ## Implementation and verification record
 
-Pending implementation. This section will be updated with exact commands, outcomes, screenshots and environment limits before the PR is handed back.
+Implementation completed in the existing desktop and PCVR runtimes. The first remote commit remains the plan-only commit `254d415563ab19b8e8cc7a35a0dda2fc131d7ed5` in [PR #3](https://github.com/Harfusha/mesh2cad-studio/pull/3).
+
+### Implemented behavior
+
+- Desktop has separate Projects, Workspace and Settings views, a persistent four-stage guide, a larger preview, a collapsed source/version panel and contextual tools. Reopening an existing project exposes its saved models/scans; opening a model enters Review.
+- Prepare saves an explicit scale confirmation. Build is a separate intentional operation, guarded by source, calibration, alignment, capability and current job readiness. Required units and the primary Prepare/STEP actions are visible at 1366×768 in the verified common flows.
+- Real job progress has visible pause/resume/cancel/retry paths, duplicate-command protection and current-selection guards. Stage completion comes from saved state. Deferred preview success or failure cannot overwrite a different selected project/model.
+- English is the deterministic default. Explicit Czech selection persists. More than 1,500 matching desktop keys cover normal UI, guidance, errors and accessibility text. Stable backend reason/status codes drive localized instructions; original diagnostic payloads remain available separately.
+- Language changes preserve controls, typed values, selection, focus, events and job state. Local validation errors also recompute their message in the selected language. User content, filenames, protocol values and numeric API data remain unchanged.
+- VR uses a runtime-generated task panel, contextual actions, bounded stage transitions, explicit scale selection and confirmation, and a shared stage controller for the main and wrist UI. UI ray interactions suppress painting, measuring and direct-model actions. The checked-in scene no longer contains the old serialized button wall.
+- Review keeps open-surface, uncertainty, source-preservation and approval/export restrictions visible. The work does not change geometry algorithms or assert measurement certification.
+
+### Verification
+
+Exact commands, test scope, screenshots and limitations are recorded in [the verification evidence](../../evidence/guided-studio-2026-11-29/README.md).
+
+Primary final gates: 134 Node tests; 20 desktop/packaging/photo Python tests; 83 PCVR/workspace Python tests; seven Chromium scenarios; 72 compiled C# behavior assertions; TypeScript, JavaScript syntax and Ruff checks. All passed. The browser scenarios include a real CPU reconstruction, real STEP download, saved-model reopen, English/Czech switching, explicit scale without implicit build, failure/retry, keyboard navigation and responsive widths. The failure injection and isolated DOM scenarios are labeled in the evidence.
+
+The existing browser regression selection also finished with 29 passing cases and two explicit environment/fixture skips across final focused runs. A development wheel built with the pinned uv version included all 32 browser assets with exact source bytes. Its temporary dirty development metadata and the limits of that packaging smoke are documented in the evidence.
+
+Unity compilation, Meta XR runtime, physical Quest rendering/controller behavior and packaged Windows/Tauri acceptance are not available in this environment. The C# harness compiles two pure production classes with a preference I/O fixture; it is not a Unity build. The PCVR README lists the remaining hardware acceptance steps. GitHub Actions outcomes are reported separately in the PR, without inferring successful CI from local tests.
