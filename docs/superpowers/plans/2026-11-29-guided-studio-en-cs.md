@@ -183,14 +183,14 @@ The follow-up request asks for a more intuitive, complete and professionally wri
 
 ### Planned changes
 
-- [ ] Replace the promotional project landing page with a compact working project list and a clear create-project action. Identify the active project in the workspace and reduce repeated headings, instructions and status text.
-- [ ] Add a keyboard-accessible tool finder for the existing scan, calibration, cleaning, reconstruction, modelling, review, export and settings tools. Search opens the relevant view, stage and disclosure; it never runs a modelling operation or bypasses prerequisites. Show useful reasons when a tool requires a project, scan or model.
-- [ ] Refine the review sequence around comparison, quality evidence, confirmation where applicable and export. Preserve the distinction between an open surface and a verified solid, as well as all existing approval and provenance gates.
-- [ ] Make advanced tools easy to reach without exposing every form at once. Keep source/version controls, typed inputs and current selections stable across navigation and language changes.
-- [ ] Edit the full English/Czech copy catalogue for concise, natural language and consistent terminology. Correct instructions that still imply automatic reconstruction after scale/alignment confirmation. Keep technical diagnostics available separately and avoid claims of certification or accuracy that the software has not established.
-- [ ] Refine the VR HUD with readable project/model context, tool-specific instructions, job readiness and a manageable proposal review. Keep explicit capture, scale, approval and tool-operation guards, and retain every existing tool.
-- [ ] Verify the new tool finder and navigation with meaningful behavior tests, exercise the real desktop in Chromium in both languages, inspect responsive screenshots and rerun the applicable regression checks. Compile the pure production C# guidance harness and run PCVR contracts; report Unity/headset/Windows limitations separately.
-- [ ] Publish the refinement in this PR, update evidence with actual results and inspect the hosted CI outcome. Keep the original plan-first commit and leave merging to the project owner.
+- [x] Replace the promotional project landing page with a compact working project list and a clear create-project action. Identify the active project in the workspace and reduce repeated headings, instructions and status text.
+- [x] Add a keyboard-accessible tool finder for the existing scan, calibration, cleaning, reconstruction, modelling, review, export and settings tools. Search opens the relevant view, stage and disclosure; it never runs a modelling operation or bypasses prerequisites. Show useful reasons when a tool requires a project, scan or model.
+- [x] Refine the review sequence around comparison, quality evidence, confirmation where applicable and export. Preserve the distinction between an open surface and a verified solid, as well as all existing approval and provenance gates.
+- [x] Make advanced tools easy to reach without exposing every form at once. Keep source/version controls, typed inputs and current selections stable across navigation and language changes.
+- [x] Edit the full English/Czech copy catalogue for concise, natural language and consistent terminology. Correct instructions that still imply automatic reconstruction after scale/alignment confirmation. Keep technical diagnostics available separately and avoid claims of certification or accuracy that the software has not established.
+- [x] Refine the VR HUD with readable project/model context, tool-specific instructions, job readiness and a manageable proposal review. Keep explicit capture, scale, approval and tool-operation guards, and retain every existing tool.
+- [x] Verify the new tool finder and navigation with meaningful behavior tests, exercise the real desktop in Chromium in both languages, inspect responsive screenshots and rerun the applicable regression checks. Compile the pure production C# guidance harness and run PCVR contracts; report Unity/headset/Windows limitations separately.
+- [x] Publish the refinement in this PR, update evidence with actual results and inspect the hosted CI outcome. Keep the original plan-first commit and leave merging to the project owner.
 
 ### Acceptance criteria for this refinement
 
@@ -201,3 +201,16 @@ The follow-up request asks for a more intuitive, complete and professionally wri
 5. Review presents evidence before export, with no change to surface/solid or confirmation requirements.
 6. Desktop and VR instructions describe the actual next operation in plain language, with actionable recovery text where an operation cannot proceed.
 7. Local test results, mocked scenarios and hardware or hosted-CI limitations are reported accurately.
+
+
+### Refinement implementation and verification record
+
+The follow-up plan was published first in commit `5204ba152d1aa66d4ba29b9b4a1d003ed8fe5211`. VR refinement followed in `be03a2dc778bd516bcf67460d5fcbe28ad4dce29`, and desktop/copy/test changes in `525d2e915fcdf4ed09ae9d6ce7aaeb2e12d9c67e`.
+
+The compact desktop shell now identifies the active project, exposes 31 searchable tool destinations and provides real Scan / Model / Compare layer controls. Saved-item refresh is read-only and guarded against stale responses; unchanged question drafts and selected geometry remain intact. Review orders comparison and quality evidence before exports while preserving the original approval and surface/solid restrictions.
+
+English/Czech copy now covers 1,648 keys per language, with hundreds of existing strings rewritten for natural task language and accurate operation descriptions. English remains the first-run default. VR adds readable project/model context, state-aware job controls, explicit tool stop actions and paged proposal review, including revision-bound observation import. UI keyboard/history/mode conflicts and stale desktop mesh clearing were corrected.
+
+Final local verification: 145 Node tests; 20 desktop/API/packaging Python tests; 88 PCVR/workspace Python tests; nine guided/locale browser scenarios and 29 existing browser regressions across final focused runs, with two explicit existing-environment skips; 131 compiled C# helper assertions; TypeScript, browser JavaScript syntax and Ruff. A development wheel built with the pinned uv version included all 35 browser assets with exact source bytes.
+
+[The refinement evidence](../../evidence/professional-refinement-2026-11-29/README.md) contains 14 actual browser screenshots, exact scope, commands and limitations. The new source/copy/navigation capabilities are implemented; physical Quest, Unity and packaged Windows/Tauri acceptance remain unverified in this environment. Hosted CI results are reported separately in the PR. No merge is performed.
