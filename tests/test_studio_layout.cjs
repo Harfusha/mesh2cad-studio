@@ -99,17 +99,23 @@ test('context tools follow the active stage while preserving their inputs and ch
   prepare.inputValue = '8.2';
   prepare.open = true;
   const workspace = element();
+  const inspector = element(); inspector.scrollTop = 240;
   const tools = element(); tools.querySelectorAll = () => [scan, prepare, review];
-  const document = { getElementById: id => ({ 'editor-workspace': workspace, 'advanced-tools-section': tools })[id] || null,
+  const document = { getElementById: id => ({ 'editor-workspace': workspace, 'editor-inspector': inspector, 'advanced-tools-section': tools })[id] || null,
     querySelectorAll: () => [scan, prepare, review] };
   setWorkspaceStage(document, 2);
   assert.deepEqual([scan.hidden, prepare.hidden, review.hidden], [false, false, true]);
   assert.equal(tools.hidden, false);
+  assert.equal(inspector.scrollTop, 0, 'a different task starts at its heading');
+  inspector.scrollTop = 180;
+  setWorkspaceStage(document, 2);
+  assert.equal(inspector.scrollTop, 180, 'refreshing the same task keeps the current tool in view');
   setWorkspaceStage(document, 4);
   assert.deepEqual([scan.hidden, prepare.hidden, review.hidden], [true, true, false]);
   assert.equal(approval.hidden, true, 'stage navigation must not bypass a runtime approval gate');
   assert.equal(prepare.inputValue, '8.2');
   assert.equal(prepare.open, true);
+  assert.equal(inspector.scrollTop, 0, 'scroll from a long advanced tool must not hide the new task');
   setWorkspaceStage(document, 3);
   assert.equal(tools.hidden, true, 'an empty tool disclosure should not be shown');
   setWorkspaceStage(document, 99);

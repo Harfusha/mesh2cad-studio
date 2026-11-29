@@ -1116,11 +1116,26 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
     else if(e.key==='3')setView('right');
     else if(e.key===' '){e.preventDefault();setView('reset');}
   });
- function clearPreview(){
-   setGhostWireframe(null);clearSymmetryHeatmap();clearDeviationHeatmap();
-   points=[];cadPoints=[];proposalPoints=[];uncertaintyPoints=[];
+ function resetCadPreviewData(){
+   cadPoints=[];
    cadMeshVertices=[];cadMeshFaces=[];cadTriangles=[];cadFaceBindings=[];
    selectedCadFaceIndex=null;selectedCadFeatureId=null;cadFeaturePickCallback=null;featureScanPoints=[];
+   cadUnits='source_units';cadSourceKind='CAD_PREVIEW';cadFrameId=null;cadSamplingResolution=null;cadPreviewCaption=null;
+ }
+ function clearCadPreview(){
+   resetCadPreviewData();
+   unknownRegions=[];unknownRegionCount=0;observedOpenBoundaries=[];geometryEvidence=null;ghostLines=[];
+   caliperPoints=[];lastCaliperMeasurement=null;
+   layerVisibility.scan=true;layerVisibility.cad=true;
+   // The scan and its editing overlays remain usable while a different model loads.
+   clearDeviationHeatmap();
+   updatePreviewCaption();
+   draw();
+ }
+ function clearPreview(){
+   setGhostWireframe(null);clearSymmetryHeatmap();clearDeviationHeatmap();
+   points=[];proposalPoints=[];uncertaintyPoints=[];
+   resetCadPreviewData();
    unknownRegions=[];unknownRegionCount=0;observedOpenBoundaries=[];geometryEvidence=null;protectedRegions=[];
    pickCallback=null;selectedPoint=null;fixtureComparison=null;axisGizmo=null;axisGizmoMove=null;
    layerVisibility.scan=true;layerVisibility.cad=true;
@@ -1129,7 +1144,7 @@ const { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, a
    draw();
  }
  document.getElementById('scan-view-reset')?.addEventListener('click',()=>{yaw=.65;pitch=.38;zoom=1;draw()});
- window.scan2cadViewer={setPreview,setCadPreview,setProposalPreview,setUncertaintyPreview,setBoundaryPreview,setAxisGizmo,setFixtureComparison,showFixtureComparison,setSymmetryHeatmap,clearSymmetryHeatmap,setDeviationHeatmap,setDeviationAvailable,clearDeviationHeatmap,setGhostWireframe,clearGhostWireframe:()=>setGhostWireframe(null),setNbvOverlay,clearNbvOverlay:()=>setNbvOverlay(null),setView,setDeviationTolerance,
+ window.scan2cadViewer={setPreview,setCadPreview,clearCadPreview,setProposalPreview,setUncertaintyPreview,setBoundaryPreview,setAxisGizmo,setFixtureComparison,showFixtureComparison,setSymmetryHeatmap,clearSymmetryHeatmap,setDeviationHeatmap,setDeviationAvailable,clearDeviationHeatmap,setGhostWireframe,clearGhostWireframe:()=>setGhostWireframe(null),setNbvOverlay,clearNbvOverlay:()=>setNbvOverlay(null),setView,setDeviationTolerance,
    startCadFeatureSelection(callback){
      if(!gl||cadFaceBindings.length!==cadTriangles.length||!cadFaceBindings.some(Boolean)||typeof callback!=='function')return false;
      pickCallback=null;caliperMode=false;cadFeaturePickCallback=callback;selectedCadFaceIndex=null;selectedCadFeatureId=null;featureScanPoints=[];draw();return true;

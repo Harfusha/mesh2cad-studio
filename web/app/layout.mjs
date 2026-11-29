@@ -54,6 +54,7 @@ export function setWorkspaceStage(document, stage) {
   const selected = Number(stage);
   if (![1, 2, 3, 4].includes(selected)) return;
   const workspace = document.getElementById('editor-workspace');
+  const changed = workspace?.dataset.workflowStage !== String(selected);
   if (workspace) workspace.dataset.workflowStage = String(selected);
   for (const panel of document.querySelectorAll('[data-workflow-stages]')) {
     panel.hidden = !panel.dataset.workflowStages.split(' ').includes(String(selected));
@@ -62,6 +63,11 @@ export function setWorkspaceStage(document, stage) {
   if (tools) {
     const available = [...tools.querySelectorAll('.context-tool')].some(panel => !panel.hidden);
     tools.hidden = !available;
+  }
+  // Each task starts at its heading; reopening a tool in the same task preserves scroll.
+  if (changed) {
+    const inspector = document.getElementById('editor-inspector');
+    if (inspector) inspector.scrollTop = 0;
   }
 }
 
@@ -167,6 +173,17 @@ export function setupEditorWorkspace(document) {
     if (leftResizer) leftResizer.hidden = !expanded;
     if (workspace) workspace.dataset.sourcesCollapsed = String(!expanded);
     document.defaultView?.dispatchEvent(new document.defaultView.Event('resize'));
+  });
+
+  // Narrow layouts keep the current task first, with direct keyboard-safe access to its preview.
+  $('workspace-show-preview')?.addEventListener('click', () => {
+    $('editor-main-column')?.scrollIntoView({ block: 'start' });
+    const control = document.querySelector('#viewer-mode-controls button:not(:disabled)') || $('scan-viewport');
+    control?.focus({ preventScroll: true });
+  });
+  $('workspace-return-to-task')?.addEventListener('click', () => {
+    $('editor-inspector')?.scrollIntoView({ block: 'start' });
+    $('workflow-stage-title')?.focus({ preventScroll: true });
   });
 
   // Dismiss small overlays without collapsing tools that contain ongoing edits.

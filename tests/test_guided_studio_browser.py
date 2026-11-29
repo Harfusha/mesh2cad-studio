@@ -76,7 +76,7 @@ def capture_evidence(page, filename):
     if directory:
         output = Path(directory)
         output.mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(output / filename), full_page=not filename.startswith("desktop-tools-"), animations="disabled")
+        page.screenshot(path=str(output / filename), full_page=not filename.startswith(("desktop-tools-", "desktop-review-")), animations="disabled")
 
 
 def test_first_run_language_switch_preserves_inputs_and_persists(guided_page):
@@ -118,8 +118,10 @@ def test_prepare_confirms_real_scale_without_starting_a_build(guided_page):
     submitted_builds = []
     page.on("request", lambda request: submitted_builds.append(request.url)
             if request.method == "POST" and "reconstruction-jobs" in request.url else None)
-    page.locator("#wizard-prepare-btn").click()
+    page.locator("#wizard-prepare-btn").focus()
+    page.keyboard.press("Enter")
     page.locator("#wizard-step-3").wait_for(state="visible")
+    assert page.locator("#workflow-stage-title").evaluate("el => el === document.activeElement")
     assert submitted_builds == [], "Preparing the scan must not implicitly start reconstruction"
     project = client.get("/api/v1/projects").json()[0]
     assets = client.get(f"/api/v1/projects/{project['id']}/assets").json()
@@ -281,6 +283,9 @@ def test_keyboard_stages_settings_and_narrow_layout_keep_the_working_session(gui
     assert page.locator("#editor-sidebar").is_visible()
     page.locator("#workspace-sources-toggle").click()
     assert page.locator("#editor-sidebar").is_hidden()
+    original = page.evaluate("({ project: state.project.id, asset: state.asset.asset_id })")
+    navigation_mutations = []
+    page.on("request", lambda request: navigation_mutations.append(request.url) if request.method == "POST" else None)
     for width in (1920, 1366, 1024, 390):
         page.set_viewport_size({"width": width, "height": 768})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -289,7 +294,88 @@ def test_keyboard_stages_settings_and_narrow_layout_keep_the_working_session(gui
             for control in ('.scale-preset-btn[data-unit="mm"]', '#wizard-prepare-btn'):
                 bounds = page.locator(control).bounding_box()
                 assert 0 <= bounds["y"] < bounds["y"] + bounds["height"] <= 768
+        else:
+            task = page.locator("#editor-inspector").bounding_box()
+            preview = page.locator("#editor-main-column").bounding_box()
+            assert task["y"] + task["height"] <= preview["y"], "The current task should precede the preview on a narrow screen"
+            page.locator("#workspace-show-preview").click()
+            assert page.locator("#viewer-mode-scan").evaluate("el => el === document.activeElement")
+            page.locator("#workspace-return-to-task").click()
+            assert page.locator("#workflow-stage-title").evaluate("el => el === document.activeElement")
+            page.evaluate("window.scrollTo(0, 0)")
         capture_evidence(page, f"desktop-prepare-{width}-en.png")
+    assert page.evaluate("({ project: state.project.id, asset: state.asset.asset_id })") == original
+    assert navigation_mutations == [], "Responsive navigation must not alter scans or start operations"
+    assert not errors
+
+
+def test_task_changes_reveal_the_heading_without_resetting_tools_in_the_same_step(guided_page):
+    page, _client, errors = guided_page
+    create_project(page)
+    upload_scan(page)
+    page.locator('.scale-preset-btn[data-unit="mm"]').click()
+    page.locator("#wizard-prepare-btn").click()
+    page.locator("#wizard-step-3").wait_for(state="visible")
+    page.locator("#step-node-2").click()
+    page.locator("#advanced-tools-section > summary").click()
+    page.locator("#context-scale > summary").click()
+    page.locator("#scale").fill("2.25")
+    inspector = page.locator("#editor-inspector")
+    inspector.evaluate("el => el.scrollTop = el.scrollHeight")
+    scroll_before = inspector.evaluate("el => el.scrollTop")
+    assert scroll_before > 100, "This scenario must start in the lower part of an expanded task"
+    page.locator("#step-node-2").click()
+    assert inspector.evaluate("el => el.scrollTop") == scroll_before
+    page.locator("#step-node-3").click()
+    assert inspector.evaluate("el => el.scrollTop") == 0
+    task = inspector.bounding_box()
+    title = page.locator("#workflow-stage-title").bounding_box()
+    assert task["y"] <= title["y"] < title["y"] + title["height"] <= task["y"] + task["height"]
+    assert page.locator("#scale").input_value() == "2.25"
+    assert page.locator("#step-node-3").evaluate("el => el === document.activeElement"), "Step navigation retains keyboard focus for arrow-key navigation"
+    assert not errors
+
+
+def test_clearing_a_model_preview_keeps_the_scan_and_removes_model_evidence(guided_page):
+    page, _client, errors = guided_page
+    create_project(page)
+    upload_scan(page)
+    page.wait_for_function("() => window.scan2cadViewer.displayedCount > 0")
+    mutations = []
+    page.on("request", lambda request: mutations.append(request.url) if request.method == "POST" else None)
+    result = page.evaluate("""() => {
+      const viewer = window.scan2cadViewer;
+      const source = { count: viewer.displayedCount, units: viewer.scanUnits };
+      // Deliberate renderer fixture: the source scan is real, this small model tests reset behavior only.
+      viewer.setCadPreview({ status: 'PREVIEW_ONLY', units: 'mm',
+        display_vertices: [[0,0,0], [1,0,0], [0,1,0]], display_faces: [[0,1,2]],
+        display_face_bindings: [{ parameter_key: 'width', feature_id: 'test-face' }],
+        bounds: { min: [0,0,0], max: [1,1,1] } });
+      viewer.setUnknownRegions([{min:[0,0,0], max:[1,1,1], reason:'model-only test region'}]);
+      viewer.setGeometryEvidence({schema_version:1, observed_regions:[{triangle_count:1}], inferred_regions:[], unknown_regions:[{}], completed_regions:[]});
+      viewer.setProposalPreview([[1,0,0]]);
+      viewer.setProtectedRegions([{center:[0,0,0], radius:1}]);
+      viewer.setDeviationAvailable(true);
+      const hadModel = viewer.cadCount > 0 && viewer.startCadFeatureSelection(() => {});
+      viewer.clearCadPreview();
+      return { source, hadModel, count:viewer.displayedCount, units:viewer.scanUnits, model:viewer.cadCount,
+        proposals:viewer.proposalCount, unknown:viewer.unknownRegionCount,
+        canPickModel:viewer.startCadFeatureSelection(() => {}),
+        protected:document.querySelector('#scan-protected-regions').childElementCount,
+        modelEvidence:document.querySelector('#scan-unknown-regions').childElementCount };
+    }""")
+    assert result["hadModel"] is True
+    assert result["count"] == result["source"]["count"]
+    assert result["units"] == result["source"]["units"]
+    assert result["model"] == 0 and result["canPickModel"] is False
+    assert result["unknown"] == 0 and result["modelEvidence"] == 0
+    assert result["proposals"] == 1 and result["protected"] > 0
+    assert page.locator("#viewer-mode-scan").get_attribute("aria-pressed") == "true"
+    assert page.locator("#viewer-mode-model").is_disabled()
+    assert page.locator("#viewer-mode-compare").is_disabled()
+    assert page.locator('#viewer-heatmap-mode option[value="deviation"]').is_disabled()
+    assert not page.locator("#scan-viewport-status").inner_text().startswith("Model preview")
+    assert mutations == [], "Clearing a stale visual model must not change the scan or project"
     assert not errors
 
 
@@ -335,7 +421,28 @@ def test_real_build_review_download_and_reopen_keep_honest_geometry_status(guide
             assert caption.startswith("Model preview")
     assert page.evaluate("({ project: state.project.id, asset: state.asset.asset_id, candidate: state.candidate.candidate_id })") == selected_before_views
     assert view_mutations == [], "View modes only change visible layers, never the model or API"
+    for locale in ("en", "cs"):
+        page.locator("#studio-language").select_option(locale)
+        for width, height in ((1366, 768), (1280, 720), (1024, 768)):
+            page.set_viewport_size({"width": width, "height": height})
+            inspector = page.locator("#editor-inspector").bounding_box()
+            quality = page.locator("#wizard-success-banner").bounding_box()
+            step = page.locator("#wizard-downloads-grid button.is-primary").bounding_box()
+            assert inspector["y"] <= quality["y"] < quality["y"] + quality["height"] < step["y"]
+            assert step["y"] + step["height"] <= min(height, inspector["y"] + inspector["height"]), f"Primary STEP export is clipped at {width}×{height} in {locale}"
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            capture_evidence(page, f"desktop-review-{width}-{locale}.png")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.locator("#studio-language").select_option("en")
     capture_evidence(page, "desktop-review-en.png")
+    page.keyboard.press("Control+k")
+    page.locator("#studio-tool-query").fill("compare")
+    page.locator('[data-tool-id="compare"]').click()
+    assert page.locator("#wizard-review-comparison").get_attribute("open") is not None
+    assert page.locator("#wizard-review-comparison-title").evaluate("el => el === document.activeElement")
+    assert page.locator("#wizard-review-comparison .field-help").is_visible()
+    page.locator("#wizard-review-comparison-title").click()
+    assert view_mutations == [], "Opening comparison guidance only reveals existing controls"
     page.locator("#studio-language").select_option("cs")
     assert page.locator("#wizard-success-title").inner_text().startswith("Otevřený povrch")
     assert "ne uzavřené těleso" in page.locator("#wizard-success-desc").inner_text().lower()
@@ -355,6 +462,7 @@ def test_real_build_review_download_and_reopen_keep_honest_geometry_status(guide
     page.reload(wait_until="networkidle")
     page.locator('#studio-primary-nav a[data-view="projects"]').click()
     page.locator("#projects-overview-list article button").click()
+    page.locator('[data-resume-target="wizard-model-select"]').click()
     page.locator("#editor-sidebar").wait_for(state="visible")
     if page.locator("#wizard-saved-projects").get_attribute("open") is None:
         page.locator("#wizard-saved-projects > summary").click()

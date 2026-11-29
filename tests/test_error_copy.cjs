@@ -2,7 +2,7 @@
 require('../web/app/i18n-core.js').setLocale('cs');
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, savedCandidateValidation, mergeCandidateValidation } = require('../web/error-copy.js');
+const { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, isCompilerCandidate, candidateCannotConfirmReason, savedCandidateValidation, mergeCandidateValidation } = require('../web/error-copy.js');
 
 test('keeps an estimated deviation separate from the confirmed scan scale', () => {
   const label = metrologyStatusLabel({calibrated:true, certified:false, rms_deviation_mm:0.037});
@@ -20,6 +20,17 @@ test('explains why a point cloud needs a surface mesh', () => {
   assert.match(text, /pouze body/);
   assert.match(text, /STL, OBJ nebo PLY/);
   assert.doesNotMatch(text, /SURFACE_TOPOLOGY_REQUIRED/);
+});
+
+test('a custom CAD model explains its supported edit path in both languages', () => {
+  const i18n = require('../web/app/i18n-core.js');
+  const error = {status:422,data:{detail:'COPILOT_FAMILY_UNSUPPORTED'}};
+  assert.match(friendlyErrorMessage(error), /změnou CAD definice nebo skriptu/);
+  i18n.setLocale('en');
+  try {
+    assert.match(friendlyErrorMessage(error), /Edit the CAD definition or script/);
+    assert.doesNotMatch(friendlyErrorMessage(error), /COPILOT_FAMILY_UNSUPPORTED|file could not be read/);
+  } finally { i18n.setLocale('cs'); }
 });
 
 test('explains when scan detail remains too coarse at the safe limit', () => {
@@ -121,6 +132,21 @@ test('uses the sole project scan only when saved lineage omits its source link',
   assert.equal(candidateSourceAssetId({lineage:{}}, projectAssets), 'asset-only');
   assert.equal(candidateSourceAssetId({lineage:{}}, [...projectAssets, {asset_id:'asset-other'}]), '');
 });
+
+for (const engine of ['CAD_IR_COMPILER_V1', 'CAD_SCRIPT_COMPILER_V1']) {
+  test(`${engine} never borrows a project scan and explains the missing scan assessment`, () => {
+    const candidate = {
+      lineage: { schema_version: 1, source_frame_id: 'PARAMETRIC_INPUT', engine },
+      validation: { status: 'VALID', solid_count: 1, brep_valid: true, step_roundtrip_valid: true },
+      result_assessment: null,
+    };
+    assert.equal(isCompilerCandidate(candidate), true);
+    assert.equal(candidateSourceAssetId(candidate, [{ asset_id: 'unrelated-scan' }]), '');
+    assert.match(candidateResultCopy(candidate).description, /CAD definice/);
+    assert.match(candidateCannotConfirmReason(candidate), /nemá posouzení vůči skenu/);
+    assert.doesNotMatch(candidateCannotConfirmReason(candidate), /nepodařilo|selhal/);
+  });
+}
 
 test('opens a saved candidate only from its integrity-checked stored validation', () => {
   assert.equal(savedCandidateValidation({validation:{status:'VALID',step_roundtrip_valid:true}}).status, 'VALID');

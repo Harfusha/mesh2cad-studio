@@ -31,6 +31,7 @@ const { t, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindA
     get PHOTO_REVIEW_REQUIRED(){return t("error.copy.module.photos.are.visual.references.for.review.an.unconfirmed")},
     get POSE_CONFIRMATION_REQUIRED(){return t("error.copy.module.review.and.confirm.the.camera.position.first")},
     get MODEL_IDENTITY_MISMATCH(){return t("error.copy.module.the.running.ai.server.does.not.provide.the")},
+    get COPILOT_FAMILY_UNSUPPORTED(){return t('compiler.editDefinition')},
     get DOWNLOAD_CHECKSUM_MISSING(){return t("error.copy.module.download.stopped.verification.data.is.missing.refresh.the")},
     get DOWNLOAD_CHECKSUM_INVALID(){return t("error.copy.module.download.stopped.file.verification.data.is.invalid.refresh")},
     get DOWNLOAD_CHECKSUM_MISMATCH(){return t("error.copy.module.the.download.does.not.match.the.saved.output")},
@@ -114,6 +115,11 @@ const { t, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindA
     const solidCount = Number.isInteger(validation.solid_count) ? validation.solid_count
       : Number.isInteger(validation.solids_count) ? validation.solids_count : null;
     const openSurface = validation.status === 'OPEN_SURFACE' || solidCount === 0;
+    if (!openSurface && isCompilerCandidate(candidate)) return {
+      state: 'candidate',
+      get title(){return t('app.setWizardResultCopy.model.ready.for.review')},
+      get description(){return t('compiler.reviewDescription')},
+    };
     if (!openSurface) return {
       state: 'candidate',
       get title(){return t("app.setWizardResultCopy.model.ready.for.review")},
@@ -138,7 +144,14 @@ const { t, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindA
     };
   }
 
+  function isCompilerCandidate(candidate) {
+    const lineage = candidate?.lineage;
+    return lineage?.schema_version === 1 && lineage.source_frame_id === 'PARAMETRIC_INPUT'
+      && ['CAD_IR_COMPILER_V1', 'CAD_SCRIPT_COMPILER_V1'].includes(lineage.engine);
+  }
+
   function candidateSourceAssetId(candidate, projectAssets = []) {
+    if (isCompilerCandidate(candidate)) return '';
     const lineage = candidate?.lineage || {};
     if (typeof lineage.source_asset_id === 'string' && lineage.source_asset_id) return lineage.source_asset_id;
     const source = Array.isArray(lineage.source_assets) ? lineage.source_assets[0] : null;
@@ -192,6 +205,7 @@ const { t, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindA
     if (assessment?.geometry_status === 'FAILED' || validation.status === 'INVALID' || validation.brep_valid === false) {
       return t("error.copy.candidateCannotConfirmReason.confirmation.unavailable.geometry.did.not.validate.as.a");
     }
+    if (isCompilerCandidate(candidate)) return t('compiler.noScanAssessment');
     if (assessment?.transport_status !== 'STEP_ROUNDTRIP_VALID' || validation.step_roundtrip_valid === false) {
       return t("error.copy.candidateCannotConfirmReason.confirmation.unavailable.geometry.could.not.be.verified.after");
     }
@@ -212,7 +226,7 @@ const { t, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindA
     return t("error.copy.openSurfaceExplanation.an.open.surface.means.the.scan.does.not");
   }
 
-  return { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, savedCandidateValidation, mergeCandidateValidation, candidateCannotConfirmReason, scaleContextHelp, openSurfaceExplanation };
+  return { friendlyErrorMessage, cleaningConfirmationOutcome, cleaningScoreLabel, fixtureMeshReviewLabel, metrologyStatusLabel, candidateResultCopy, candidateSourceAssetId, isCompilerCandidate, savedCandidateValidation, mergeCandidateValidation, candidateCannotConfirmReason, scaleContextHelp, openSurfaceExplanation };
 });
 
 })();

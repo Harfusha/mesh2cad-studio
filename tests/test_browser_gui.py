@@ -249,6 +249,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 assert not drawer.evaluate('(node) => node.open')
                 page.set_viewport_size({'width':1280,'height':960})
                 create_project_in_browser(page, 'GUI E2E recovery')
+                recovery_project_id=page.locator('#project-list').input_value()
                 nav.get_by_role('link',name='Pracovní prostor').click()
                 upload_files_in_browser(page, str(PLY))
                 wait_for_browser_condition(page, "name => document.querySelector('#wizard-stat-name').textContent.includes(name)",arg=Path(PLY).name)
@@ -455,9 +456,12 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 assert 'Vyberte plochu modelu nebo odpovídající bod v zarovnaném skenu' in page.locator('#cad-feature-select-status').text_content()
                 viewport=page.locator('#scan-viewport');viewport.scroll_into_view_if_needed()
                 box=viewport.bounding_box();assert box is not None
-                for row in range(11):
-                    for column in range(11):
-                        viewport.click(position={'x':box['width']*(column+.5)/11,'y':box['height']*(row+.5)/11})
+                # Hole-wall faces occupy roughly 15–25 px after fitting this model;
+                # the previous 11×11 grid left 60 px gaps and could miss every face.
+                grid_size=31
+                for row in range(grid_size):
+                    for column in range(grid_size):
+                        viewport.click(position={'x':box['width']*(column+.5)/grid_size,'y':box['height']*(row+.5)/grid_size})
                         if 'Vybráno: plocha' in page.locator('#cad-feature-select-status').text_content():
                             break
                     if 'Vybráno: plocha' in page.locator('#cad-feature-select-status').text_content():
@@ -518,7 +522,7 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 # Completely new DOM + JS runtime: persistence must come from SQLite.
                 page=ui_page()
                 page.get_by_role('navigation',name='Hlavní navigace').get_by_role('link',name='Projekty').click()
-                page.locator(".projects-overview-card").filter(has_text="Revize 8").get_by_role("button").click()
+                page.locator(f'.projects-overview-card[data-project-id="{recovery_project_id}"]').get_by_role("button").click()
                 page.locator('#editor-panel').wait_for(state='visible')
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 8')",timeout=85_000)
                 wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length===3")
@@ -552,10 +556,11 @@ def test_chromium_gui_with_same_origin_session(tmp_path):
                 # Completely new DOM + JS runtime: persistence must come from SQLite.
                 page=ui_page()
                 page.get_by_role('navigation',name='Hlavní navigace').get_by_role('link',name='Projekty').click()
-                page.locator(".projects-overview-card").filter(has_text="Revize 8").get_by_role("button").click()
+                page.locator(f'.projects-overview-card[data-project-id="{recovery_project_id}"]').get_by_role("button").click()
                 page.locator('#editor-panel').wait_for(state='visible')
                 wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 8')")
-                reveal_studio_control(page, '#asset-list').select_option(index=1)
+                selected_asset = reveal_studio_control(page, '#asset-list').select_option(index=1)[0]
+                page.wait_for_function("assetId => state.asset?.asset_id === assetId && document.querySelector('#step-node-3').getAttribute('aria-disabled') === 'false'", arg=selected_asset)
                 reveal_studio_control(page, '#load-proposal').click()
                 wait_for_browser_condition(page, "document.querySelector('#proposal').textContent.includes('REVIEW_REQUIRED')")
                 reveal_studio_control(page, '#load-exports').click()

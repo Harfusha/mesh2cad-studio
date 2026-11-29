@@ -60,7 +60,7 @@ test('export hub offers candidate-bound Auto-Tune only through explicit review',
   assert.match(app, /cad\/autotune`,'POST',\{candidate_id:candidateId,expected_revision:expectedRevision\}/);
   assert.match(app, /showCopilotChangePreview\(preview,t\("app.module.auto.tune.estimated.rms.mm.points.this.is"/);
   assert.match(app, /meshLoader=Boolean\(arts\['model\.mesh\.py'\]\)/);
-  assert.match(app, /compileButton\.disabled=!pyArt\|\|meshLoader/);
+  assert.match(app, /compileButton\.disabled=scriptBuildPending\|\|!pyArt\|\|meshLoader/);
   assert.match(localizedCopy('app.updateProExportHub.this.file.loads.a.triangle.mesh.it.is'), /nejde o parametrický CAD model/);
   assert.doesNotMatch(app, /FreeCAD \/ CadQuery Python skript byl zkopírován|Parametrický kód byl zkopírován/);
 });
@@ -168,8 +168,8 @@ test('scale step explains the scan based draft without promising automatic measu
 
 test('main wizard explains that unclear shape as well as scale can require a question', async () => {
   const { messages: layout } = await import('../web/app/locales/layout.mjs');
-  assert.match(layout.en['home.description'], /scans, models and exports together/);
-  assert.match(layout.cs['home.description'], /pohromadě skeny, modely i exporty/);
+  assert.match(layout.en['home.description'], /Open a project to continue.*create one for a new part/);
+  assert.match(layout.cs['home.description'], /Otevřete uložený projekt.*vytvořte nový/);
   const help = localizedCopy('ui.p.use.the.units.selected.when.exporting.from', studio);
   assert.match(help, /tvar nebo měřítko jasné.*vyžádá měření, fotografii nebo další sken/);
   assert.match(messages.en['ui.p.use.the.units.selected.when.exporting.from'], /shape or scale is unclear.*ask for a measurement, photo or another scan/);
@@ -207,11 +207,8 @@ test('viewer does not present a missing scan as a valid zero point comparison', 
   assert.match(localizedCopy('viewer.setCadPreview.comparison.unavailable.the.model.has.no.displayable.points', viewer), /Porovnání není k dispozici: model neobsahuje zobrazitelné body/);
 });
 
-test('opening a saved model loads its source scan for a real visual comparison', () => {
-  assert.match(app, /candidateSourceAssetId\(doc,state\.project\?\.assets\)/);
-  assert.match(app, /sourceAssetId\?api\(`\/projects\/\$\{projectId\}\/assets\/\$\{sourceAssetId\}\/preview/);
-  assert.match(app, /if\(!isCurrent\(\)\)return;\s*if\(results\[0\].status==='fulfilled'/);
-});
+// Source/model requests, response ordering and stale-selection protection run
+// against the production functions in test_guided_selection.cjs.
 
 test('candidate review shows planar fit deviation separately from mesh simplification', () => {
   const start = app.indexOf('function renderCandidate(doc)');
@@ -296,10 +293,5 @@ test('saved-candidate API requests abort and report a timeout', async () => {
   assert.equal(aborted, true);
 });
 
-test('late project refresh cannot overwrite an in-flight saved-project selection', () => {
-  const refresh = app.match(/async function refreshProjects\(\)\{[\s\S]*?\n\}/)?.[0];
-  assert.ok(refresh);
-  assert.match(refresh, /const generation=savedProjectGeneration/);
-  assert.match(refresh, /updateSaved=generation===savedProjectGeneration/);
-  assert.match(refresh, /if\(updateSaved\)saved\.replaceChildren/);
-});
+// Project request ordering and preservation are exercised against the actual
+// controller functions in test_project_library.cjs rather than their spelling.

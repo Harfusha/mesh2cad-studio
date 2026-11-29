@@ -36,7 +36,16 @@
         <h3 id="projects-saved-title" data-i18n="home.saved">Your projects</h3>
         <button id="projects-overview-refresh" type="button" class="quiet-button" data-i18n="home.refresh">Refresh projects</button>
       </div>
+      <div class="projects-search">
+        <label for="projects-overview-search" data-i18n="home.search">Find a project</label>
+        <div class="projects-search-controls">
+          <input id="projects-overview-search" type="search" placeholder="Search project names" data-i18n-placeholder="home.searchPlaceholder" aria-controls="projects-overview-list">
+          <button id="projects-overview-clear" type="button" class="quiet-button" data-i18n="home.clearSearch" hidden>Clear search</button>
+        </div>
+      </div>
       <p id="projects-overview-status" class="status" role="status" aria-live="polite" data-i18n="home.loading">Loading your projects…</p>
+      <p id="projects-overview-feedback" class="project-feedback" role="status" hidden></p>
+      <button id="projects-overview-retry" type="button" class="quiet-button" data-i18n="home.retry" hidden>Try again</button>
       <div id="projects-overview-list" class="projects-overview-list"></div>
     </section>
     <section class="project-start-card" aria-labelledby="project-start-title">
@@ -44,9 +53,10 @@
       <p class="muted" data-i18n="home.startHelp">Keep the scans and model versions for one object together.</p>
       <form id="projects-overview-create" class="projects-overview-create">
         <label for="projects-overview-name" data-i18n="home.projectName">Project name</label>
-        <input id="projects-overview-name" name="name" maxlength="120" required placeholder="e.g. Workshop bracket" data-i18n-placeholder="home.nameExample" aria-describedby="project-name-help">
+        <input id="projects-overview-name" name="name" maxlength="120" required placeholder="e.g. Workshop bracket" data-i18n-placeholder="home.nameExample" aria-describedby="project-name-help projects-create-feedback">
         <p id="project-name-help" class="field-help" data-i18n="home.nameHelp">Choose a name you will recognize later.</p>
-        <button type="submit" class="primary-action" data-i18n="home.create">Create project</button>
+        <p id="projects-create-feedback" class="project-feedback" role="status" hidden></p>
+        <button id="projects-overview-submit" type="submit" class="primary-action" data-i18n="home.create">Create project</button>
       </form>
       <p class="local-note" data-i18n="home.local">Your files stay on this computer.</p>
     </section>
@@ -56,10 +66,16 @@
   <div class="workflow-guidance">
     <h2 id="workflow-stage-title" class="wizard-title" tabindex="-1">Add your first scan</h2>
     <p id="workflow-stage-help" class="wizard-description">Choose a scan of your object. You can add more views of the same object later.</p>
+    <button id="workspace-show-preview" type="button" class="quiet-button workspace-mobile-jump" aria-controls="editor-main-column" data-i18n="workspace.showPreview">Show 3D view</button>
   </div>
 
   <!-- Step 1 View: Dropzone -->
   <div id="wizard-step-1">
+    <section id="wizard-resume" class="wizard-resume" aria-labelledby="wizard-resume-title" hidden>
+      <h3 id="wizard-resume-title" tabindex="-1" data-i18n="home.resumeTitle">Continue this project</h3>
+      <p class="field-help" data-i18n="home.resumeHelp">Open saved work, or add another scan below.</p>
+      <div id="wizard-resume-actions" class="wizard-resume-actions"></div>
+    </section>
     <button type="button" class="wizard-dropzone" id="wizard-dropzone" aria-describedby="wizard-upload-hint">
       <svg aria-hidden="true" class="wizard-dropzone-icon" viewBox="0 0 32 32" fill="none"><path d="M5 22v5h22v-5M16 23V5m-7 7 7-7 7 7"/></svg>
       <span class="wizard-dropzone-label" data-i18n="ui.span.choose.a.scan.or.drop.it.here">Choose a scan or drop it here</span>
@@ -253,11 +269,11 @@
 
   <!-- Step 4 View: Compare, review quality, then export -->
   <div id="wizard-step-4" class="wizard-step-4" hidden>
-    <section id="wizard-review-comparison" class="review-section" aria-labelledby="wizard-review-comparison-title">
-      <h3 id="wizard-review-comparison-title" data-i18n="review.compareTitle">Compare the model with your scan</h3>
+    <details id="wizard-review-comparison" class="review-section review-comparison-help">
+      <summary id="wizard-review-comparison-title" data-i18n="review.compareTitle">Compare the model with your scan</summary>
       <p class="field-help" data-i18n="review.compareHelp">Use Scan and Model to compare the shape. Review the measurements below.</p>
       <button id="wizard-inspect-cad-btn" class="wizard-inspect-cad-btn quiet-button" data-i18n="ui.wizard-inspect-cad-btn.show.in.the.3d.viewer">Show in the 3D viewer</button>
-    </section>
+    </details>
     <section id="wizard-review-quality" class="review-section" aria-labelledby="wizard-review-quality-title">
       <h3 id="wizard-review-quality-title" data-i18n="review.qualityTitle">Quality checks</h3>
     <div id="wizard-success-banner" class="wizard-success-banner" data-state="candidate" role="status" aria-live="polite">
@@ -298,7 +314,6 @@
 
     <section id="wizard-export-section" class="review-section wizard-export-section" aria-labelledby="wizard-export-title">
       <h3 id="wizard-export-title" data-i18n="review.exportsTitle">Export</h3>
-      <p class="field-help" data-i18n="ui.div.download.the.model.after.reviewing.the.result">Download the model after reviewing the result.</p>
       <div class="download-grid" id="wizard-downloads-grid"></div>
     </section>
 
@@ -377,7 +392,12 @@
   </div>
 </aside>
 <div id="editor-left-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sources panel" data-i18n-aria-label="workspace.resizeSources" aria-valuemin="210" aria-valuemax="360" aria-valuenow="224" hidden></div>
+<aside id="editor-inspector" class="editor-inspector" aria-label="Current task" data-i18n-aria-label="workspace.task">
+  <div id="editor-inspector-content"></div>
+  <div id="workflow-next" class="workflow-next"><p id="workflow-next-description" class="field-help"></p><button type="button" id="workflow-next-action" class="primary-action" data-i18n="ui.workflow-next-action.choose.a.scan">Choose a scan</button></div>
+</aside>
 <div id="editor-main-column" class="editor-main-column">
+<button id="workspace-return-to-task" type="button" class="quiet-button workspace-mobile-jump" aria-controls="editor-inspector" data-i18n="workspace.returnToTask">Back to current step</button>
 <div class="viewer-main-toolbar" role="toolbar" aria-label="Preview controls" data-i18n-aria-label="viewer.toolbar">
   <div id="viewer-mode-controls" class="viewer-source-buttons" role="group" aria-label="Preview mode" data-i18n-aria-label="viewer.previewMode">
     <button type="button" id="viewer-mode-scan" data-view-mode="scan" aria-pressed="false" aria-controls="scan-viewport" disabled data-i18n="viewer.scan">Scan</button>
@@ -391,6 +411,10 @@
     <button id="metrology-cert-view" disabled data-i18n="viewer.report">Measurement report</button>
     <button type="button" id="audio-sonification-toggle" title="Listen to changes in surface deviation" data-i18n-title="viewer.audioHelp" data-i18n="viewer.audio">Audio inspection</button>
   </div></details>
+</div>
+<div class="viewer-preview-notice">
+  <p id="viewer-preview-feedback" role="status" hidden></p>
+  <button id="viewer-preview-retry" type="button" class="quiet-button" data-i18n="viewer.retryPreview" hidden>Retry preview</button>
 </div>
 <div class="viewer-viewport-layout">
 <div id="scan-viewport-wrap" class="scan-viewport-wrap">
@@ -548,14 +572,11 @@
     </div>
     <textarea id="hub-code-editor" class="hub-code-editor" spellcheck="false" placeholder="# Python file loads after selecting a CAD candidate…" data-i18n-placeholder="ui.hub-code-editor.python.file.loads.after.selecting.a.cad"></textarea>
     <div id="hub-code-status" class="hub-code-status" aria-live="polite"></div>
+    <button type="button" id="hub-review-script-result" class="hub-btn" hidden data-i18n="compiler.review">Review model</button>
   </details>
 </section>
 </div>
 <div id="editor-right-resizer" class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize task panel" data-i18n-aria-label="workspace.resizeTask" aria-valuemin="300" aria-valuemax="440" aria-valuenow="348"></div>
-<aside id="editor-inspector" class="editor-inspector" aria-label="Current task" data-i18n-aria-label="workspace.task">
-  <div id="editor-inspector-content"></div>
-  <div id="workflow-next" class="workflow-next"><p id="workflow-next-description" class="field-help"></p><button type="button" id="workflow-next-action" class="primary-action" data-i18n="ui.workflow-next-action.choose.a.scan">Choose a scan</button></div>
-</aside>
 </div>
 </section>
 

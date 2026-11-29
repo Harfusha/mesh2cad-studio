@@ -35,7 +35,8 @@ function fixture(api) {
   const $ = id => {
     if (!nodes.has(id)) {
       nodes.set(id, new Proxy({
-        id, value: '', checked: false,
+        id, value: '', checked: false, dataset: {},
+        setAttribute: (...args) => record('attribute', id, ...args),
         classList: { toggle: (...args) => record('class', id, ...args) },
       }, {
         set(node, key, value) { record('node', id, key, value); node[key] = value; return true; },
@@ -47,6 +48,7 @@ function fixture(api) {
     $, api,
     state: { project: { id: 'project-a', revision: 3, assets: [] }, candidate: null },
     projectSelectionGeneration: 1, candidateSelectionGeneration: 1, savedProjectGeneration: 1,
+    candidatePreviewGeneration: 0,
     console: { warn() {} },
     t: key => key,
     bindText: (node, render) => { node.textContent = render(); },
@@ -62,7 +64,7 @@ function fixture(api) {
     report: message => record('report', message),
     window: {
       scan2cadViewer: Object.fromEntries([
-        'setPreview', 'setCadPreview', 'setUnknownRegions', 'setObservedOpenBoundaries', 'setGeometryEvidence',
+        'setPreview', 'setCadPreview', 'setUnknownRegions', 'setObservedOpenBoundaries', 'setGeometryEvidence', 'clear', 'clearCadPreview',
       ].map(method => [method, value => record('viewer', method, value)])),
       Scan2CADErrorCopy: {
         candidateSourceAssetId: doc => doc.asset_id,
@@ -127,15 +129,23 @@ for (const kind of ['project', 'candidate']) {
 
 test('current saved selection applies both previews only after their requests settle', async () => {
   const source = deferred(), cad = deferred();
-  const f = fixture(path => path.includes('/assets/') ? source.promise : cad.promise);
+  const requested = [];
+  const f = fixture(path => { requested.push(path); return path.includes('/assets/') ? source.promise : cad.promise; });
   const work = f.context.loadCandidatePreviews(candidate(), 'project-a', 'candidate-a', () => true);
+  assert.deepEqual(requested, [
+    '/projects/project-a/assets/scan-a/preview?max_points=3000',
+    '/projects/project-a/cad/candidates/candidate-a/preview',
+  ]);
+  assert.equal(f.mutations[0][1], 'clear', 'Previous source and model must be removed before loading another saved version');
+  assert.equal(f.$('viewer-preview-feedback').textContent, 'viewer.loadingModel');
+  f.mutations.length = 0;
   source.resolve({ scan: 'current-source' });
   await Promise.resolve();
   assert.deepEqual(f.mutations, []);
   cad.resolve({ cad: 'current-model' });
   await work;
   assert.deepEqual(f.mutations.filter(item => item[0] === 'viewer').map(item => item[1]),
-    ['setPreview', 'setCadPreview', 'setUnknownRegions', 'setObservedOpenBoundaries']);
+    ['setPreview', 'setCadPreview', 'setUnknownRegions', 'setObservedOpenBoundaries', 'setGeometryEvidence']);
   assert.deepEqual(f.mutations[0][2], { scan: 'current-source' });
   assert.deepEqual(f.mutations[1][2], { cad: 'current-model' });
 });
@@ -184,6 +194,19 @@ test('a current reconstruction still shows metrics and exports when only its pre
   assert.equal(f.mutations.some(item => item[0] === 'viewer' && item[1] === 'setCadPreview'), false);
   assert.deepEqual(f.mutations.filter(item => item[0] === 'stage'), [['stage', 4]]);
   assert.equal(f.context.state.candidate.candidate_id, 'candidate-a');
+  assert.equal(f.$('viewer-preview-feedback').textContent, 'viewer.previewFailed');
+  assert.equal(f.$('viewer-preview-retry').hidden, false);
+});
+
+test('a rejected preview payload clears partially applied mesh data and offers retry', async () => {
+  const f = fixture(async () => ({ malformed: true }));
+  f.context.window.scan2cadViewer.setCadPreview = () => { throw new Error('Invalid mesh payload'); };
+  const result = await f.context.loadModelPreview('project-a', 'candidate-a');
+  assert.equal(result, null);
+  assert.equal(f.mutations.filter(item => item[0] === 'viewer' && item[1] === 'clearCadPreview').length, 2,
+    'Clear both the previous model before loading and any partially applied invalid model');
+  assert.equal(f.$('viewer-preview-feedback').textContent, 'viewer.previewFailed');
+  assert.equal(f.$('viewer-preview-retry').hidden, false);
 });
 
 test('opening a saved model invalidates a previous reconstruction before awaiting its API response', async () => {

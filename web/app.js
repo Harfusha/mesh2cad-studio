@@ -4,6 +4,7 @@ import { mergeCleaningResumeResult } from './cleaning-resume.js';
 import { setupDiagnosticsDrawer, setupEditorWorkspace, setupStudioNavigation, setWorkspaceStage } from './app/layout.mjs';
 import { deriveWorkflow, canVisitStage, nextAction, ACTIVE_JOB_STATES } from './app/workflow.mjs';
 import { setupToolFinder } from './app/tool-finder.mjs';
+import { readProjectSnapshot, filterProjects } from './app/project-library.mjs';
 import { t, localizedError, getLocale, getIntlLocale, onLocaleChange, bindText, appendText, bindAttribute, bindMarkup, translatedOption, setupLocalization } from './app/i18n.mjs';
 import { questionPrompt, questionReason, photoPoseTitle, photoProjectionTitle, photoReviewHints, cleaningGuidance } from './app/backend-copy.mjs';
 const $=id=>document.getElementById(id);
@@ -35,6 +36,7 @@ function syncWorkspaceVisibility(){
 syncWorkspaceVisibility();
 let projectSelectionGeneration=0;
 let candidateSelectionGeneration=0;
+let candidatePreviewGeneration=0;
 window.state = state;
 const photoAnnotationState={photoId:null,projectId:null,annotations:[],points:[],correspondences:[],image:null,cameraPoseProposal:null,confirmedPoseWorkflowId:null};
 let designGeneration=0;
@@ -42,6 +44,16 @@ let savedProjectGeneration=0;
 let savedItemsRefreshGeneration=0;
 let savedQuestionsSignature='';
 let exportHubGeneration=0;
+let projectsRefreshGeneration=0;
+let projectsRefreshPending=false;
+let projectOpenGeneration=0;
+let pendingProjectId='';
+let projectCreatePending=false;
+let compilerBuildPending=false;
+let scriptBuildPending=false;
+let savedResumeSnapshot=null;
+let savedItemsStatus=null;
+let projectFeedbackGeneration=0;
 const plateKeys=['length','width','thickness','hole_diameter','pitch_x','pitch_y'];
 const sleeveKeys=['outer_radius','bore_radius','height'];
 const bracketKeys=['arm_length_x','arm_length_z','width','thickness','hole_diameter'];
@@ -60,6 +72,7 @@ function parameterKeys(family){
 }
 const labels={get length(){return t("app.module.length.mm")},get width(){return t("app.module.width.mm")},get thickness(){return t("app.module.thickness.mm")},get hole_diameter(){return t("app.module.hole.diameter.mm")},get pitch_x(){return t("app.module.x.spacing.mm")},get pitch_y(){return t("app.module.y.spacing.mm")},get outer_radius(){return t("app.module.outer.radius.mm")},get bore_radius(){return t("app.module.through.hole.radius.mm")},get height(){return t("app.module.sleeve.height.mm")},get arm_length_x(){return t("app.module.x.arm.length.mm")},get arm_length_z(){return t("app.module.z.arm.length.mm")},get bbox_x(){return t("app.module.x.dimension.mm")},get bbox_y(){return t("app.module.y.dimension.mm")},get bbox_z(){return t("app.module.z.dimension.mm")},get point_count(){return t("app.module.scan.point.count")},get overall_length_mm(){return t("app.module.overall.length.mm")},get profile_height_mm(){return t("app.module.profile.height.mm")},get extrusion_depth_mm(){return t("app.module.extrusion.depth.mm")},get control_points_count(){return t("app.module.control.point.count")},get total_length_mm(){return t("app.module.total.shaft.length.mm")},get stage_count(){return t("app.module.number.of.steps")},get max_diameter_mm(){return t("app.module.max.diameter.mm")},get min_diameter_mm(){return t("app.module.min.diameter.mm")}};
 function candidateHasEditableParameters(doc){
+ if(window.Scan2CADErrorCopy?.isCompilerCandidate(doc))return false;
  if(!doc?.cad_ir)return false;
  const family=doc.cad_ir.family||'PLATE_FOUR_HOLES';
  if(!['PLATE_FOUR_HOLES','COAXIAL_THROUGH_BORE_SLEEVE','ANGLE_BRACKET_L','GENERAL_ARBITRARY','ORGANIC_SPLINE_PROFILE','STEPPED_ROTARY_SHAFT'].includes(family))return false;
@@ -113,8 +126,10 @@ function controls(){
  applyCleaningCoordinateSpace(state.asset?.calibrated?'MM':'SOURCE_UNITS');
  if($('const-list'))$('const-list').disabled=!state.project;
  if($('const-solve'))$('const-solve').disabled=!state.project;
- if($('compiler-build'))$('compiler-build').disabled=!state.project;
- updateWizardRunAvailability();
+ if($('compiler-build'))$('compiler-build').disabled=!state.project||compilerBuildPending;
+ if($('hub-compile-script'))$('hub-compile-script').disabled=scriptBuildPending||!state.project||!state.candidate?.artifacts?.['model.py']||!!state.candidate?.artifacts?.['model.mesh.py'];
+ if($('hub-code-editor'))$('hub-code-editor').readOnly=scriptBuildPending;
+ updateWizardRunAvailability();renderProjectResume();
 }
 function clearDraft(){designGeneration++;exportHubGeneration++;state.proposal=null;state.candidate=null;state.designProposal=null;state.cleanWorkflow=null;
  bindText($('da-report'),()=>t("app.clearDraft.no.proposal.loaded.yet"));$('da-mounts').value='';
@@ -135,10 +150,13 @@ function clearDraft(){designGeneration++;exportHubGeneration++;state.proposal=nu
  bindText($('validation'),()=>t("app.clearDraft.validation.has.not.run.yet"));$('downloads').replaceChildren();
  if($('pro-export-hub'))$('pro-export-hub').hidden=true;
  if($('hub-code-editor'))$('hub-code-editor').value='';
+ if($('hub-review-script-result')){$('hub-review-script-result').hidden=true;$('hub-review-script-result').onclick=null;}
+ if($('hub-code-status'))bindText($('hub-code-status'),()=>'');
+ if($('hub-code-deviation-badge')){bindText($('hub-code-deviation-badge'),()=>'');$('hub-code-deviation-badge').className='hub-code-deviation-badge';$('hub-code-deviation-badge').hidden=true;}
  for(const id of ['hub-export-step','hub-export-stl','hub-export-dxf','hub-export-script','hub-copy-script'])if($(id))$(id).disabled=true;
  for(const id of ['metric-extents','metric-volume','metric-mass','metric-overhangs'])if($(id))bindText($(id),()=>'—');
  controls()}
-function clearAsset(){window.scan2cadViewer?.clear();state.frame=null;state.asset=null;state.reconstructionJob=null;state.reconstructionJobId=null;state.reconstructionPrompt=null;state.workflowBusy=false;bindText($('asset'),()=>t("app.clearAsset.no.scan.selected.yet"));
+function clearAsset(){resetCandidatePreview();window.scan2cadViewer?.clear();state.frame=null;state.asset=null;state.reconstructionJob=null;state.reconstructionJobId=null;state.reconstructionPrompt=null;state.workflowBusy=false;bindText($('asset'),()=>t("app.clearAsset.no.scan.selected.yet"));
  $('asset-list').replaceChildren(translatedOption(()=>t("app.clearAsset.choose.a.saved.scan"),''));clearDraft()}
 function cleaningInputValue(value,digits=3){if(value===null||value===undefined||value==='')return '';const number=Number(value);return Number.isFinite(number)?number.toFixed(digits):''}
 function revision(){if(!state.project)throw localizedError(()=>(t("app.revision.create.or.open.a.project")));return state.project.revision}
@@ -287,53 +305,126 @@ function projectChoiceName(project){
  return `${current.name}${distinct}`
 }
 function projectChoiceLabel(project){return `${projectChoiceName(project)} · rev ${project.revision}`}
-function renderProjectsOverview(projects){
- const list=$('projects-overview-list'),status=$('projects-overview-status');if(!list||!status)return;
- list.replaceChildren();
- bindText(status,()=>projects.length?t("app.renderProjectsOverview.saved.projects",{p1:projects.length}):t("app.renderProjectsOverview.no.projects.yet.create.a.project.and.add"));
- for(const project of projects){
-  const card=document.createElement('article');card.className='projects-overview-card';
-  const title=document.createElement('h3');bindText(title,()=>projectChoiceName(project));card.append(title);
-  const detail=document.createElement('p');bindText(detail,()=>t("app.renderProjectsOverview.latest.revision",{p1:project.revision}));card.append(detail);
-  const open=document.createElement('button');open.type='button';bindText(open,()=>t("app.renderProjectsOverview.open.project"));bindAttribute(open,'aria-label',()=>t("app.renderProjectsOverview.open.project.2797e6",{p1:projectChoiceName(project)}));
-  open.onclick=()=>run(async()=>{
-   const selector=$('wizard-project-select');selector.value=project.id;
-   if(!selector.value)throw localizedError(()=>(t("app.renderProjectsOverview.the.project.could.not.be.selected.refresh.the")));
-   await selector.onchange();
-   if(state.project?.id===project.id){
-    document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
-    const models=$('wizard-model-select'),scans=$('wizard-scan-select');
-    if(currentWizardStep===1&&(models?.options.length>1||scans?.options.length>1)){
-     if($('editor-workspace')?.dataset.sourcesCollapsed==='true')$('workspace-sources-toggle')?.click();
-     if($('wizard-saved-projects'))$('wizard-saved-projects').open=true;
-     (models?.options.length>1?models:scans)?.focus();
-    }
-   }
-  });
-  card.append(open);list.append(card);
+function projectErrorMessage(error){return window.Scan2CADErrorCopy?.friendlyErrorMessage(error)||t('workflow.failure')}
+function setProjectFeedback(message=null,kind='info',retry=null){
+ const generation=++projectFeedbackGeneration;
+ const feedback=$('projects-overview-feedback'),button=$('projects-overview-retry');
+ if(feedback){
+  bindText(feedback,message||(() => ''));feedback.hidden=!message;
+  feedback.dataset.kind=kind;feedback.setAttribute('role',kind==='error'?'alert':'status');
+ }
+ if(button){button.hidden=!retry;button.onclick=retry?()=>void retry():null;}
+ return generation;
+}
+function setCreateFeedback(message=null,kind='info'){
+ const feedback=$('projects-create-feedback');if(!feedback)return;
+ bindText(feedback,message||(()=>''));feedback.hidden=!message;
+ feedback.dataset.kind=kind;feedback.setAttribute('role',kind==='error'?'alert':'status');
+}
+function syncProjectActions(){
+ const form=$('projects-overview-create');form?.setAttribute('aria-busy',String(projectCreatePending));
+ for(const id of ['projects-overview-name','projects-overview-submit','create'])if($(id))$(id).disabled=projectCreatePending;
+ for(const id of ['project-list','wizard-project-select'])if($(id))$(id).disabled=projectCreatePending;
+ if($('projects-overview-submit'))bindText($('projects-overview-submit'),()=>t(projectCreatePending?'home.creating':'home.create'));
+ for(const id of ['projects-overview-refresh','refresh-projects'])if($(id))$(id).disabled=projectsRefreshPending;
+ $('projects-overview-list')?.setAttribute('aria-busy',String(projectsRefreshPending||Boolean(pendingProjectId)));
+ for(const button of document.querySelectorAll('[data-open-project]')){
+  const id=button.dataset.openProject,opening=id===pendingProjectId;
+  button.disabled=projectCreatePending||opening;
+  button.closest('article')?.setAttribute('aria-busy',String(opening));
+  bindText(button,()=>opening?t('home.opening',{name:projectChoiceName(state.projects.find(item=>item.id===id)||{id,name:button.dataset.projectName})})
+   :t(id===state.project?.id?'home.returnToWorkspace':'app.renderProjectsOverview.open.project'));
+  bindAttribute(button,'aria-label',()=>opening?t('home.opening',{name:button.dataset.projectName})
+   :id===state.project?.id?t('home.returnToWorkspace')+' · '+button.dataset.projectName
+   :t('app.renderProjectsOverview.open.project.2797e6',{p1:button.dataset.projectName}));
  }
 }
-async function refreshProjects(){
- const generation=savedProjectGeneration,list=await api('/projects');state.projects=list;const menu=$('project-list'),saved=$('wizard-project-select');
- const selected=menu.value,savedSelected=saved.value,updateSaved=generation===savedProjectGeneration;
- menu.replaceChildren(translatedOption(()=>t("app.refreshProjects.choose.a.saved.project"),''));
- if(updateSaved)saved.replaceChildren(translatedOption(()=>t("ui.option.choose.a.project"),''));
- for(const project of list){menu.add(translatedOption(()=>projectChoiceLabel(project),project.id));if(updateSaved)saved.add(translatedOption(()=>projectChoiceName(project),project.id));}
- if(list.some(project=>project.id===selected))menu.value=selected;
- if(updateSaved&&list.some(project=>project.id===savedSelected))saved.value=savedSelected;
- renderProjectsOverview(list);return list;
+function renderProjectsOverview(projects){
+ const list=$('projects-overview-list'),status=$('projects-overview-status');if(!list||!status)return;
+ const query=$('projects-overview-search')?.value.trim()||'';
+ const matching=filterProjects(projects,query).sort((a,b)=>(Date.parse(b.created_at)||0)-(Date.parse(a.created_at)||0));
+ const focusedProject=document.activeElement?.dataset.openProject;
+ list.replaceChildren();
+ bindText(status,()=>projectsRefreshPending?t('home.refreshing'):query
+  ?t(matching.length?'home.matches':'home.noMatches',{count:matching.length,total:projects.length,query})
+  :projects.length?t('app.renderProjectsOverview.saved.projects',{p1:projects.length}):t('app.renderProjectsOverview.no.projects.yet.create.a.project.and.add'));
+ if($('projects-overview-clear'))$('projects-overview-clear').hidden=!query;
+ for(const project of matching){
+  const card=document.createElement('article');card.className='projects-overview-card';card.dataset.projectId=project.id;
+  const title=document.createElement('h3');bindText(title,()=>projectChoiceName(project));card.append(title);
+  if(project.id===state.project?.id){const badge=document.createElement('span');badge.className='project-current-badge';bindText(badge,()=>t('home.currentProject'));card.append(badge);}
+  const created=Date.parse(project.created_at);
+  if(Number.isFinite(created)){
+   const detail=document.createElement('p'),date=document.createElement('time');date.dateTime=project.created_at;
+   bindText(date,()=>t('home.created',{date:new Intl.DateTimeFormat(getIntlLocale(),{dateStyle:'medium'}).format(created)}));
+   detail.append(date);card.append(detail);
+  }
+  const open=document.createElement('button');open.type='button';open.dataset.openProject=project.id;open.dataset.projectName=project.name;
+  bindAttribute(open,'aria-label',()=>t('app.renderProjectsOverview.open.project.2797e6',{p1:projectChoiceName(project)}));
+  open.onclick=()=>void openProject(project.id,{enterWorkspace:true});
+  card.append(open);list.append(card);
+ }
+ syncProjectActions();
+ if(focusedProject){const button=[...list.querySelectorAll('[data-open-project]')].find(item=>item.dataset.openProject===focusedProject);button?.focus({preventScroll:true});}
 }
-if($('projects-overview'))run(refreshProjects);
-window.addEventListener('scan2cad:projects-view',()=>run(refreshProjects));
-async function refreshAssets(){const projectId=state.project.id,selectionGeneration=projectSelectionGeneration;const list=await api(`/projects/${projectId}/assets`);if(state.project?.id!==projectId||projectSelectionGeneration!==selectionGeneration)return [];const menu=$('asset-list');
+function renderProjectChoices(list){
+ state.projects=list;
+ const menu=$('project-list'),saved=$('wizard-project-select');
+ const selected=menu.value,savedSelected=saved.value;
+ menu.replaceChildren(translatedOption(()=>t('app.refreshProjects.choose.a.saved.project'),''));
+ saved.replaceChildren(translatedOption(()=>t('ui.option.choose.a.project'),''));
+ for(const project of list){
+  menu.add(translatedOption(()=>projectChoiceLabel(project),project.id));
+  saved.add(translatedOption(()=>projectChoiceName(project),project.id));
+ }
+ if(list.some(project=>project.id===selected))menu.value=selected;
+ if(list.some(project=>project.id===savedSelected))saved.value=savedSelected;
+ renderProjectsOverview(list);
+}
+async function refreshProjects(){
+ const generation=++projectsRefreshGeneration;projectsRefreshPending=true;
+ renderProjectsOverview(state.projects);
+ try{
+  const list=await api('/projects','GET',null,false,20_000);
+  if(generation!==projectsRefreshGeneration)return state.projects;
+  renderProjectChoices(list);return list;
+ }finally{
+  if(generation===projectsRefreshGeneration){projectsRefreshPending=false;renderProjectsOverview(state.projects);}
+ }
+}
+async function refreshProjectLibrary({created=false}={}){
+ const expected=projectsRefreshGeneration+1;
+ const feedbackGeneration=setProjectFeedback(()=>t('home.refreshing'));
+ try{
+  await refreshProjects();
+  if(expected===projectsRefreshGeneration&&feedbackGeneration===projectFeedbackGeneration)setProjectFeedback();
+ }catch(error){
+  if(expected!==projectsRefreshGeneration||feedbackGeneration!==projectFeedbackGeneration)return;
+  setProjectFeedback(()=>t(created?'home.savedRefreshFailed':'home.refreshFailed')+' '+projectErrorMessage(error),'error',()=>refreshProjectLibrary({created}));
+ }
+}
+if($('projects-overview'))void refreshProjectLibrary();
+window.addEventListener('scan2cad:projects-view',()=>void refreshProjectLibrary());
+$('projects-overview-search')?.addEventListener('input',()=>renderProjectsOverview(state.projects));
+$('projects-overview-clear')?.addEventListener('click',()=>{
+ $('projects-overview-search').value='';renderProjectsOverview(state.projects);$('projects-overview-search').focus();
+});
+async function refreshAssets(){const projectId=state.project.id,selectionGeneration=projectSelectionGeneration;const list=await api(`/projects/${projectId}/assets`);if(state.project?.id!==projectId||projectSelectionGeneration!==selectionGeneration)return [];renderAssets(list);return list}
+function renderAssets(list){
+ const menu=$('asset-list'),selected=menu.value;
  menu.replaceChildren(translatedOption(()=>t("app.clearAsset.choose.a.saved.scan"),''));
  for(const a of list)menu.add(translatedOption(()=>a.original_name,a.asset_id));
- fillCleaningAssetSelectors(list);return list}
+ if(list.some(asset=>asset.asset_id===selected))menu.value=selected;
+ fillCleaningAssetSelectors(list);
+}
 async function refreshReferencePhotos(){
  if(!state.project||!$('wizard-reference-photos'))return [];
  const projectId=state.project.id,projectGeneration=projectSelectionGeneration;
  const result=await api(`/projects/${projectId}/reference-photos`);
  if(state.project?.id!==projectId||projectSelectionGeneration!==projectGeneration)return [];
+ return renderReferencePhotos(result,projectId);
+}
+function renderReferencePhotos(result,projectId){
  const gallery=$('wizard-reference-photos');gallery.replaceChildren();
  const compare=$('reference-compare'),choices=$('reference-compare-choices'),preview=$('reference-compare-image');
  const photos=result.photos||[];
@@ -736,7 +827,7 @@ async function uploadReferencePhotos(files){
  await refreshReferencePhotos();
  report(()=>t("app.uploadReferencePhotos.photos.added.these.are.visual.references.not.scale",{p1:files.length}));
 }
-function selectAsset(a){candidateSelectionGeneration++;window.scan2cadViewer?.clear();state.frame=null;state.asset=a;
+function selectAsset(a){candidateSelectionGeneration++;resetCandidatePreview();window.scan2cadViewer?.clear();state.frame=null;state.asset=a;
  if(!Array.isArray(state.pendingMultiscanAssetIds)||!state.pendingMultiscanAssetIds.includes(a.asset_id)){state.pendingMultiscanAssetIds=null;state.pendingMultiscanCalibratedIds=null;}clearDraft();
  document.querySelectorAll('.scale-preset-btn').forEach(btn=>{btn.classList.remove('is-selected');btn.setAttribute('aria-pressed','false')});
  for(const id of ['wizard-scale-input','wizard-scale-reference','wizard-custom-scale-input','wizard-custom-scale-reference'])if($(id))$(id).value='';
@@ -777,6 +868,9 @@ async function refreshCandidates(){
  const projectId=state.project.id,projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
  const list=await api(`/projects/${projectId}/cad/candidates`);
  if(state.project?.id!==projectId||projectSelectionGeneration!==projectGeneration||candidateSelectionGeneration!==candidateGeneration)return [];
+ renderCandidates(list);return list;
+}
+function renderCandidates(list){
  const menu=$('candidate-list'),keep=menu.value;
  menu.replaceChildren(translatedOption(()=>t("app.clearDraft.choose.a.saved.model"),''));
  for(const [index,candidate] of list.entries()){
@@ -789,7 +883,7 @@ async function refreshCandidates(){
   menu.add(translatedOption(()=>label(),candidate.candidate_id));
  }
  if(list.some(c=>c.candidate_id===keep))menu.value=keep;
- controls();return list;
+ controls();
 }
 function renderSavedSurfaceQuestions(questions,assets,projectId){
  const section=$('wizard-saved-questions'),host=$('wizard-saved-questions-list');
@@ -884,7 +978,7 @@ function renderSavedSurfaceQuestions(questions,assets,projectId){
       });
       bindText(status,()=>t("app.renderSavedSurfaceQuestions.answer.submitted.processing.continues"));
       window.scan2cadViewer?.clearNbvOverlay?.();
-      const selector=$('wizard-project-select');if(selector.value===projectId)selector.dispatchEvent(new Event('change'));
+      const selector=$('wizard-project-select');if(selector.value===projectId)void openProject(projectId,{reload:true});
      }catch(err){
       bindText(status,()=>t("copy.error",{p1:err.message||err}));submitBtn.disabled=false;
      }
@@ -904,7 +998,7 @@ function renderSavedSurfaceQuestions(questions,assets,projectId){
        });
        bindText(status,()=>t("app.renderSavedSurfaceQuestions.question.skipped"));
        window.scan2cadViewer?.clearNbvOverlay?.();
-       const selector=$('wizard-project-select');if(selector.value===projectId)selector.dispatchEvent(new Event('change'));
+       const selector=$('wizard-project-select');if(selector.value===projectId)void openProject(projectId,{reload:true});
       }catch(err){
        bindText(status,()=>t("app.renderSavedSurfaceQuestions.the.question.could.not.be.skipped"));skipBtn.disabled=false;
       }
@@ -951,7 +1045,7 @@ function renderSavedSurfaceQuestions(questions,assets,projectId){
     try{
      await api(`/questions/${encodeURIComponent(question.id)}/resolve`,'POST',{answer:JSON.stringify(answer)});
      bindText(status,()=>t("app.renderSavedSurfaceQuestions.answer.saved.processing.can.continue.with.the.same"));
-     const selector=$('wizard-project-select');if(selector.value===projectId)selector.dispatchEvent(new Event('change'));
+     const selector=$('wizard-project-select');if(selector.value===projectId)void openProject(projectId,{reload:true});
     }catch(error){
      const code=error.data?.detail?.code;
      const messages={get INVALID_SURFACE_ANSWER(){return t("app.renderSavedSurfaceQuestions.enter.a.valid.answer")},get SOURCE_CHANGED(){return t("app.renderSavedSurfaceQuestions.the.source.scan.changed.the.question.remains.open")},
@@ -962,6 +1056,35 @@ function renderSavedSurfaceQuestions(questions,assets,projectId){
    });
   });
   host.append(form);
+ }
+}
+function renderProjectResume(snapshot=savedResumeSnapshot){
+ const panel=$('wizard-resume'),actions=$('wizard-resume-actions');if(!panel||!actions)return;
+ savedResumeSnapshot=snapshot;
+ const current=!!snapshot&&!!state.project&&snapshot.projectId===state.project.id;
+ panel.hidden=!current||!!state.asset||!!state.candidate||!!state.reconstructionJob;
+ if(!current){actions.replaceChildren();return;}
+ const groups=[
+  ['home.resumeQuestions',snapshot.questions.filter(item=>item.status==='PENDING').length,'wizard-saved-questions'],
+  ['home.resumeAlignments',window.Scan2CADMultiscanReview.listPendingMultiscanReviews(snapshot.workflows).length,'wizard-multiscan-select'],
+  ['home.resumeEdits',cleaningHistoryOptions(snapshot.workflows).length,'wizard-cleaning-select'],
+  ['home.resumeModels',snapshot.candidates.length,'wizard-model-select'],
+  ['home.resumeScans',snapshot.assets.length,'wizard-scan-select'],
+ ].filter(([,count])=>count>0);
+ panel.hidden=panel.hidden||!groups.length;
+ const signature=JSON.stringify([snapshot.projectId,groups]);
+ if(actions.dataset.signature===signature)return;
+ actions.dataset.signature=signature;actions.replaceChildren();
+ for(const [key,count,target] of groups){
+  const button=document.createElement('button');button.type='button';button.className='quiet-button';button.dataset.resumeTarget=target;
+  bindText(button,()=>t(key,{count}));
+  button.onclick=()=>{
+   if($('editor-workspace')?.dataset.sourcesCollapsed==='true')$('workspace-sources-toggle')?.click();
+   if($('wizard-saved-projects'))$('wizard-saved-projects').open=true;
+   const destination=$(target),focus=destination?.matches('select')?destination:destination?.querySelector('input,select,button,textarea');
+   destination?.scrollIntoView({block:'nearest'});focus?.focus({preventScroll:true});
+  };
+  actions.append(button);
  }
 }
 function renderSavedItems(assets,candidates,workflows,questions,projectId){
@@ -999,7 +1122,9 @@ function renderSavedItems(assets,candidates,workflows,questions,projectId){
  if(signature!==savedQuestionsSignature){renderSavedSurfaceQuestions(questions,assets,projectId);savedQuestionsSignature=signature;}
  else $('wizard-saved-questions').hidden=!$('wizard-saved-questions-list').childElementCount;
  const pendingQuestionCount=questions.filter(question=>question.status==='PENDING').length;
- bindText($('wizard-saved-status'),()=>pendingQuestionCount?t("app.module.this.project.is.waiting.for.an.answer.about"):multiscanReviews.length?t("app.module.this.project.has.a.scan.alignment.waiting.for"):cleanings.options.length>1?t("app.module.choose.a.model.scan.or.unfinished.edit"):candidates.length?t("copy.choose.a.model.to.review"):assets.length?t("app.module.this.project.has.no.model.yet.continue.with"):t("app.module.this.project.has.no.scan.yet"));
+ savedItemsStatus=()=>pendingQuestionCount?t("app.module.this.project.is.waiting.for.an.answer.about"):multiscanReviews.length?t("app.module.this.project.has.a.scan.alignment.waiting.for"):cleanings.options.length>1?t("app.module.choose.a.model.scan.or.unfinished.edit"):candidates.length?t("copy.choose.a.model.to.review"):assets.length?t("app.module.this.project.has.no.model.yet.continue.with"):t("app.module.this.project.has.no.scan.yet");
+ bindText($('wizard-saved-status'),savedItemsStatus);
+ renderProjectResume({assets,candidates,workflows,questions,projectId});
 }
 async function refreshCurrentSavedItems(){
  const project=state.project,projectId=project?.id;if(!projectId)return;
@@ -1018,57 +1143,89 @@ async function refreshCurrentSavedItems(){
 }
 const savedProjects=$('wizard-saved-projects');
 if(savedProjects)savedProjects.addEventListener('toggle',()=>{
- if(savedProjects.open)run(()=>state.project?refreshCurrentSavedItems():refreshProjects());
+ if(savedProjects.open){if(state.project)run(refreshCurrentSavedItems);else void refreshProjectLibrary();}
 });
 $('workspace-sources-toggle')?.addEventListener('click',()=>{
  if($('editor-workspace')?.dataset.sourcesCollapsed==='false')run(refreshCurrentSavedItems);
 });
-if($('wizard-project-select'))$('wizard-project-select').onchange=()=>run(async()=>{
- window.scan2cadViewer?.clearNbvOverlay?.();
- const generation=++savedProjectGeneration,id=$('wizard-project-select').value;
- $('wizard-saved-models').hidden=true;$('wizard-saved-scans').hidden=true;$('wizard-saved-cleaning').hidden=true;$('wizard-saved-multiscan').hidden=true;$('wizard-saved-questions').hidden=true;
- $('wizard-open-model').disabled=true;$('wizard-open-scan').disabled=true;$('wizard-open-cleaning').disabled=true;$('wizard-open-multiscan').disabled=true;
- if(!id){bindText($('wizard-saved-status'),()=>'');return}
- bindText($('wizard-saved-status'),()=>t("app.module.loading.project"));
- const project=await api('/projects/'+id);
- if(generation!==savedProjectGeneration)return;
+function enterProjectWorkspace(){
+ document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
+ if(currentWizardStep===1&&!$('wizard-resume')?.hidden)$('wizard-resume-title')?.focus({preventScroll:true});
+}
+function applyProjectSnapshot(snapshot){
+ const {project,assets,candidates,photos,workflows,questions,reconstruction,job}=snapshot;
  invalidateCleaningReview();clearCleaningExclusions();clearCleaningHistory();
-  projectSelectionGeneration++;state.project=project;syncWorkspaceVisibility();state.multiscan=null;state.reconstructionJobId=null;state.reconstructionPrompt=null;state.reconstructionJob=null;state.workflowBusy=false;clearAsset();setWizardStep(1);updateRevision(project.revision);$('project-list').value=id;
- const assets=await refreshAssets();if(generation!==savedProjectGeneration||state.project?.id!==id)return;
- const candidates=await refreshCandidates();if(generation!==savedProjectGeneration||state.project?.id!==id)return;
- await refreshReferencePhotos();if(generation!==savedProjectGeneration||state.project?.id!==id)return;
- const workflows=await api(`/projects/${id}/workflows`);if(generation!==savedProjectGeneration||state.project?.id!==id)return;
-  const savedReconstruction=workflows.filter(item=>item.type==='SMART_GPU_RECONSTRUCTION'&&['RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED','PAUSED','INTERRUPTED'].includes(item.status)).sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at))[0];
-  if(savedReconstruction){
-   const jobAssetId=savedReconstruction.payload?.asset_id||savedReconstruction.asset_id;
-   const jobAsset=assets.find(asset=>asset.asset_id===jobAssetId);if(jobAsset){selectAsset(jobAsset);$('asset-list').value=jobAsset.asset_id;}
-   state.reconstructionJobId=savedReconstruction.id;
-   state.reconstructionPrompt=()=>t("app.module.reconstruction.finished.review.the.proposal.and.available.evidence");
-   const job=await api(`/projects/${id}/smart-gpu/reconstruction-jobs/${savedReconstruction.id}`);
-   if(generation!==savedProjectGeneration||state.project?.id!==id)return;
-   renderReconstructionProgress(job);setWizardStep(3);
-   if(['RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED'].includes(job.status)){
-    const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
-    const sameProject=()=>state.project?.id===id&&projectSelectionGeneration===projectGeneration;
-    pollReconstructionJob(savedReconstruction.id,id,sameProject).then(result=>{
-     if(result&&sameProject()&&candidateSelectionGeneration===candidateGeneration)showCandidateResult(result,state.reconstructionPrompt);
-    }).catch(error=>{if(sameProject())report(()=>window.Scan2CADErrorCopy?.friendlyErrorMessage(error)||t("app.module.reconstruction.failed"),'error');});
-   }
-  }
- const questions=await api(`/projects/${id}/questions`);if(generation!==savedProjectGeneration||state.project?.id!==id)return;
- renderSavedItems(assets,candidates,workflows,questions,id);
-});
+ projectSelectionGeneration++;candidateSelectionGeneration++;savedProjectGeneration++;savedItemsRefreshGeneration++;
+ savedResumeSnapshot=null;savedItemsStatus=null;state.project=project;state.multiscan=null;
+ $('compiler-downloads')?.replaceChildren();if($('compiler-validation'))bindText($('compiler-validation'),()=>'');
+ state.pendingMultiscanAssetIds=null;state.pendingMultiscanCalibratedIds=null;
+ syncWorkspaceVisibility();clearAsset();updateRevision(project.revision);
+ $('project-list').value=project.id;$('wizard-project-select').value=project.id;
+ renderAssets(assets);renderCandidates(candidates);renderReferencePhotos(photos,project.id);
+ setWizardStep(1);
+ feedbackMessage=()=>'';renderWorkflowFeedback();
+ if(reconstruction&&job){
+  const jobAssetId=reconstruction.payload?.asset_id||reconstruction.asset_id;
+  const jobAsset=assets.find(asset=>asset.asset_id===jobAssetId);
+  if(jobAsset){selectAsset(jobAsset);$('asset-list').value=jobAsset.asset_id;renderCandidates(candidates);}
+  state.reconstructionJobId=reconstruction.id;
+  state.reconstructionPrompt=()=>t('app.module.reconstruction.finished.review.the.proposal.and.available.evidence');
+  renderReconstructionProgress(job);setWizardStep(3);
+ }
+ renderSavedItems(assets,candidates,workflows,questions,project.id);
+ renderProjectsOverview(state.projects);
+ if(reconstruction&&job&&['RUNNING','PAUSE_REQUESTED','CANCEL_REQUESTED'].includes(job.status)){
+  const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
+  const sameProject=()=>state.project?.id===project.id&&projectSelectionGeneration===projectGeneration;
+  pollReconstructionJob(reconstruction.id,project.id,sameProject).then(result=>{
+   if(result&&sameProject()&&candidateSelectionGeneration===candidateGeneration)void showCandidateResult(result,state.reconstructionPrompt);
+  }).catch(error=>{if(sameProject())report(()=>projectErrorMessage(error),'error');});
+ }
+}
+async function openProject(id,{enterWorkspace=false,reload=false}={}){
+ if(!id)return false;
+ const generation=++projectOpenGeneration;
+ if(!reload&&state.project?.id===id){
+  pendingProjectId='';$('project-list').value=id;$('wizard-project-select').value=id;
+  bindText($('wizard-saved-status'),savedItemsStatus||(()=>''));
+  setProjectFeedback();syncProjectActions();
+  if(enterWorkspace)enterProjectWorkspace();
+  return true;
+ }
+ pendingProjectId=id;syncProjectActions();
+ const project=state.projects.find(item=>item.id===id),name=project?.name||id;
+ setProjectFeedback(()=>t('home.opening',{name}));
+ bindText($('wizard-saved-status'),()=>t('home.opening',{name}));
+ try{
+  const snapshot=await readProjectSnapshot(path=>api(path,'GET',null,false,20_000),id);
+  if(generation!==projectOpenGeneration)return false;
+  applyProjectSnapshot(snapshot);setProjectFeedback();
+  if(enterWorkspace)enterProjectWorkspace();
+  return true;
+ }catch(error){
+  if(generation!==projectOpenGeneration)return false;
+  const message=()=>t('home.openFailed',{name})+' '+projectErrorMessage(error);
+  setProjectFeedback(message,'error',()=>openProject(id,{enterWorkspace,reload}));
+  bindText($('wizard-saved-status'),message);
+  $('project-list').value=state.project?.id||'';$('wizard-project-select').value=state.project?.id||'';
+  if(document.body.dataset.studioView!=='projects')report(message,'error');
+  return false;
+ }finally{
+  if(generation===projectOpenGeneration){pendingProjectId='';syncProjectActions();}
+ }
+}
+if($('wizard-project-select'))$('wizard-project-select').onchange=()=>openProject($('wizard-project-select').value);
 if($('wizard-model-select'))$('wizard-model-select').onchange=()=>{
- savedProjectGeneration++;candidateSelectionGeneration++;$('wizard-open-model').disabled=!$('wizard-model-select').value;
+ savedProjectGeneration++;candidateSelectionGeneration++;resetCandidatePreview();$('wizard-open-model').disabled=!$('wizard-model-select').value;
 };
 if($('wizard-scan-select'))$('wizard-scan-select').onchange=()=>{
- savedProjectGeneration++;$('wizard-open-scan').disabled=!$('wizard-scan-select').value;
+ savedProjectGeneration++;resetCandidatePreview();$('wizard-open-scan').disabled=!$('wizard-scan-select').value;
 };
 if($('wizard-multiscan-select'))$('wizard-multiscan-select').onchange=()=>{
- savedProjectGeneration++;$('wizard-open-multiscan').disabled=!$('wizard-multiscan-select').value;
+ savedProjectGeneration++;resetCandidatePreview();$('wizard-open-multiscan').disabled=!$('wizard-multiscan-select').value;
 };
 if($('wizard-cleaning-select'))$('wizard-cleaning-select').onchange=()=>{
- savedProjectGeneration++;$('wizard-open-cleaning').disabled=!$('wizard-cleaning-select').value;
+ savedProjectGeneration++;resetCandidatePreview();$('wizard-open-cleaning').disabled=!$('wizard-cleaning-select').value;
 };
 if($('wizard-open-cleaning'))$('wizard-open-cleaning').onclick=()=>run(async()=>{
  const id=$('wizard-cleaning-select').value;if(!state.project||!id)throw localizedError(()=>(t("app.module.choose.an.unfinished.edit")));
@@ -1077,10 +1234,7 @@ if($('wizard-open-cleaning'))$('wizard-open-cleaning').onclick=()=>run(async()=>
  await openCleaningWorkflow(id);
  if(generation===savedProjectGeneration&&state.project?.id===projectId)$('scan-cleaning-panel').scrollIntoView({block:'start'});
 });
-if($('wizard-open-scan'))$('wizard-open-scan').onclick=()=>run(async()=>{
- const id=$('wizard-scan-select').value;if(!state.project||!id)throw localizedError(()=>(t("app.module.choose.a.saved.scan")));
- savedProjectGeneration++;$('asset-list').value=id;await $('asset-list').onchange();
-});
+if($('wizard-open-scan'))$('wizard-open-scan').onclick=()=>openSavedScan($('wizard-scan-select').value);
 if($('wizard-open-multiscan'))$('wizard-open-multiscan').onclick=()=>run(async()=>{
  const workflowId=$('wizard-multiscan-select').value,projectId=state.project?.id;
  if(!projectId||!workflowId)throw localizedError(()=>(t("app.module.choose.an.unfinished.scan.alignment")));
@@ -1105,12 +1259,7 @@ if($('wizard-open-model'))$('wizard-open-model').onclick=()=>run(async()=>{
  if(!projectId||!id)throw localizedError(()=>(t("app.module.choose.a.saved.model")));
  $('wizard-open-model').disabled=true;bindText($('wizard-saved-status'),()=>t("app.module.loading.saved.model"));
  try{
-   const doc=await api(`/projects/${projectId}/cad/candidates/${id}`,'GET',null,false,15_000);
-    const storedValidation=doc.validation||{};
-    const verifiedValidation=await api(`/projects/${projectId}/cad/candidates/${id}/validate`,'GET',null,false,30_000);
-    doc.validation=window.Scan2CADErrorCopy?.mergeCandidateValidation(storedValidation,verifiedValidation)
-     ||{...storedValidation,...verifiedValidation};
-   doc.result_assessment=doc.validation?.result_assessment??null;
+  const doc=await readCandidateForReview(projectId,id);
   if(generation!==savedProjectGeneration||state.project?.id!==projectId||$('wizard-model-select').value!==id)return;
   const storedCheck=window.Scan2CADErrorCopy?.savedCandidateValidation(doc);
   if(!storedCheck){
@@ -1120,13 +1269,7 @@ if($('wizard-open-model'))$('wizard-open-model').onclick=()=>run(async()=>{
   if(!['VALID','OPEN_SURFACE'].includes(checked.status)){
    bindText($('wizard-saved-status'),()=>t("app.module.the.model.could.not.be.verified.try.another"));return;
   }
-  doc.validation={...doc.validation,...checked,volume_mm3:checked.status==='OPEN_SURFACE'?null:doc.validation?.volume_mm3};
-  const metrology=doc.lineage?.metrology||{},rms=typeof metrology.rms_deviation_mm==='number'?metrology.rms_deviation_mm:NaN;
-  if($('m-stat-grade'))bindText($('m-stat-grade'),()=>window.Scan2CADErrorCopy?.metrologyStatusLabel(metrology)||t("app.module.not.verified"));
-  if($('m-stat-rms'))bindText($('m-stat-rms'),()=>Number.isFinite(rms)?`${rms.toFixed(3)} mm`:t("app.module.not.measured"));
-  if($('m-stat-volume'))bindText($('m-stat-volume'),()=>doc.validation.volume_mm3!=null?`${Math.round(doc.validation.volume_mm3).toLocaleString()} mm³`:'—');
-  if($('m-stat-prims'))bindText($('m-stat-prims'),()=>Number.isFinite(doc.lineage?.primitives_detected_count)?t("app.module.features",{p1:doc.lineage.primitives_detected_count}):t("app.module.unknown"));
-  $('candidate-list').value=id;renderCandidate(doc);setWizardResultCopy(doc);renderWizardDownloads(doc);setWizardStep(4);
+  renderReviewedCandidate(doc,checked);
   bindText($('wizard-saved-status'),()=>checked.status==='OPEN_SURFACE'
    ?t("app.module.open.surface.loaded.for.review.it.is.not")
    :t("app.module.candidate.loaded.for.review"));
@@ -1140,24 +1283,100 @@ if($('wizard-open-model'))$('wizard-open-model').onclick=()=>run(async()=>{
   if(generation===savedProjectGeneration)$('wizard-open-model').disabled=!$('wizard-model-select').value;
  }
 });
-async function loadCandidatePreviews(doc,projectId,id,isCurrent){
- const sourceAssetId=window.Scan2CADErrorCopy?.candidateSourceAssetId(doc,state.project?.assets);
- const results=await Promise.allSettled([
-  sourceAssetId?api(`/projects/${projectId}/assets/${sourceAssetId}/preview?max_points=3000`):Promise.resolve(null),
-  api(`/projects/${projectId}/cad/candidates/${id}/preview`),
- ]);
- if(!isCurrent())return;
- if(results[0].status==='fulfilled'&&results[0].value)window.scan2cadViewer?.setPreview(results[0].value);
- if(results[1].status==='fulfilled')window.scan2cadViewer?.setCadPreview(results[1].value);
+async function readCandidateForReview(projectId,id){
+ const doc=await api(`/projects/${projectId}/cad/candidates/${id}`,'GET',null,false,15_000);
+ const storedValidation=doc.validation||{};
+ const verifiedValidation=await api(`/projects/${projectId}/cad/candidates/${id}/validate`,'GET',null,false,30_000);
+ doc.validation=window.Scan2CADErrorCopy?.mergeCandidateValidation(storedValidation,verifiedValidation)
+  ||{...storedValidation,...verifiedValidation};
+ doc.result_assessment=doc.validation?.result_assessment??null;
+ return doc;
+}
+function renderReviewedCandidate(doc,checked){
+ doc.validation={...doc.validation,...checked,volume_mm3:checked.status==='OPEN_SURFACE'?null:doc.validation?.volume_mm3};
+ const metrology=doc.lineage?.metrology||{},rms=typeof metrology.rms_deviation_mm==='number'?metrology.rms_deviation_mm:NaN;
+ const grade=$('m-stat-grade'),trusted=metrology.calibrated===true&&metrology.certified===true;
+ if(grade){
+  bindText(grade,()=>window.Scan2CADErrorCopy?.metrologyStatusLabel(metrology)||t('app.module.not.verified'));
+  grade.classList.toggle('is-trusted',trusted);grade.classList.toggle('is-estimated',!trusted&&Number.isFinite(rms));
+  grade.classList.toggle('is-unknown',!trusted&&!Number.isFinite(rms));
+ }
+ if($('m-stat-rms'))bindText($('m-stat-rms'),()=>Number.isFinite(rms)?`${rms.toFixed(3)} mm`:t('app.module.not.measured'));
+ if($('m-stat-volume'))bindText($('m-stat-volume'),()=>doc.validation.volume_mm3!=null?`${Math.round(doc.validation.volume_mm3).toLocaleString()} mm³`:'—');
+ if($('m-stat-prims'))bindText($('m-stat-prims'),()=>Number.isFinite(doc.lineage?.primitives_detected_count)?t('app.module.features',{p1:doc.lineage.primitives_detected_count}):t('app.module.unknown'));
+ if($('hub-code-deviation-badge')){bindText($('hub-code-deviation-badge'),()=>'');$('hub-code-deviation-badge').className='hub-code-deviation-badge';$('hub-code-deviation-badge').hidden=true;}
+ $('candidate-list').value=doc.candidate_id;renderCandidate(doc);setWizardResultCopy(doc);renderWizardDownloads(doc);setWizardStep(4);
+}
+function setCandidatePreviewFeedback(key=null,retry=null){
+ const feedback=$('viewer-preview-feedback'),button=$('viewer-preview-retry');
+ if(feedback){
+  bindText(feedback,()=>key?t(key):'');feedback.hidden=!key;
+  feedback.dataset.kind=retry?'error':'info';feedback.setAttribute('role',retry?'alert':'status');
+ }
+ if(button){button.hidden=!retry;button.onclick=retry?()=>void retry():null;}
+}
+function resetCandidatePreview(){
+ candidatePreviewGeneration++;setCandidatePreviewFeedback();
+ if($('hub-review-script-result')){$('hub-review-script-result').hidden=true;$('hub-review-script-result').onclick=null;}
+ if($('hub-code-status'))bindText($('hub-code-status'),()=>'');
+}
+function beginCandidatePreview(clearSource=false){
+ const generation=++candidatePreviewGeneration;
+ if(clearSource)window.scan2cadViewer?.clear();else window.scan2cadViewer?.clearCadPreview?.();
+ setCandidatePreviewFeedback('viewer.loadingModel');return generation;
+}
+function restoreCandidatePreviewEvidence(doc){
  window.scan2cadViewer?.setUnknownRegions(window.Scan2CADUnknownRegionGeometry?.candidateUnknownRegions(doc)||[]);
  window.scan2cadViewer?.setObservedOpenBoundaries(window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(doc)||[]);
- const scanMissing=!!sourceAssetId&&results[0].status!=='fulfilled';
- const cadMissing=results[1].status!=='fulfilled';
- if(scanMissing||cadMissing)bindText($('wizard-saved-status'),()=>t("app.loadSavedCandidatePreviews.model.loaded.for.review",{p1:scanMissing?t("app.loadSavedCandidatePreviews.the.original.scan.could.not.be.loaded"):'',p2:cadMissing?t("app.loadSavedCandidatePreviews.the.model.s.3d.preview.could.not.be"):''}));
+ window.scan2cadViewer?.setGeometryEvidence(doc.validation?.geometry_evidence||doc.lineage?.geometry_evidence||null);
+}
+async function loadModelPreview(projectId,candidateId,stillSelected=()=>true){
+ const projectGeneration=projectSelectionGeneration,selectionGeneration=candidateSelectionGeneration;
+ const generation=beginCandidatePreview();
+ const isCurrent=()=>generation===candidatePreviewGeneration&&state.project?.id===projectId&&
+  projectGeneration===projectSelectionGeneration&&selectionGeneration===candidateSelectionGeneration&&stillSelected();
+ try{
+  const preview=await api(`/projects/${projectId}/cad/candidates/${encodeURIComponent(candidateId)}/preview`,'GET',null,false,20_000);
+  if(!isCurrent())return null;
+  window.scan2cadViewer?.setCadPreview(preview);
+  if(state.candidate?.candidate_id===candidateId)restoreCandidatePreviewEvidence(state.candidate);
+  setCandidatePreviewFeedback();return preview;
+ }catch(error){
+  if(isCurrent()){
+   window.scan2cadViewer?.clearCadPreview?.();
+   setCandidatePreviewFeedback('viewer.previewFailed',()=>{
+    if(isCurrent())return loadModelPreview(projectId,candidateId,stillSelected);
+   });
+  }
+  return null;
+ }
+}
+async function loadCandidatePreviews(doc,projectId,id,isCurrent){
+ const generation=beginCandidatePreview(true);
+ const current=()=>generation===candidatePreviewGeneration&&isCurrent();
+ const sourceAssetId=window.Scan2CADErrorCopy?.candidateSourceAssetId(doc,state.project?.assets);
+ const results=await Promise.allSettled([
+  sourceAssetId?api(`/projects/${projectId}/assets/${sourceAssetId}/preview?max_points=3000`,'GET',null,false,20_000):Promise.resolve(null),
+  api(`/projects/${projectId}/cad/candidates/${id}/preview`,'GET',null,false,20_000),
+ ]);
+ if(!current())return;
+ let scanMissing=!!sourceAssetId&&results[0].status!=='fulfilled';
+ let cadMissing=results[1].status!=='fulfilled';
+ try{if(results[0].status==='fulfilled'&&results[0].value)window.scan2cadViewer?.setPreview(results[0].value);}catch{scanMissing=true;}
+ try{if(results[1].status==='fulfilled')window.scan2cadViewer?.setCadPreview(results[1].value);}catch{cadMissing=true;window.scan2cadViewer?.clearCadPreview?.();}
+ restoreCandidatePreviewEvidence(doc);
+ if(scanMissing||cadMissing){
+  setCandidatePreviewFeedback(cadMissing?'viewer.previewFailed':'viewer.scanPreviewFailed',()=>{
+   if(current())return loadCandidatePreviews(doc,projectId,id,isCurrent);
+  });
+  bindText($('wizard-saved-status'),()=>t('app.loadSavedCandidatePreviews.model.loaded.for.review',{p1:scanMissing?t('app.loadSavedCandidatePreviews.the.original.scan.could.not.be.loaded'):'',p2:cadMissing?t('app.loadSavedCandidatePreviews.the.model.s.3d.preview.could.not.be'):''}));
+ }else setCandidatePreviewFeedback();
 }
 function renderCandidate(doc){
+ const compiled=window.Scan2CADErrorCopy?.isCompilerCandidate(doc)===true;
  state.candidate=doc;
- $('cad-autotune').hidden=doc.cad_ir?.family!=='PLATE_FOUR_HOLES';
+ if($('hub-review-script-result')){$('hub-review-script-result').hidden=true;$('hub-review-script-result').onclick=null;}
+ $('cad-autotune').hidden=compiled||doc.cad_ir?.family!=='PLATE_FOUR_HOLES';
  window.scan2cadViewer?.cancelCadFeatureSelection?.();
  $('cad-feature-select').disabled=true;bindText($('cad-feature-select-status'),()=>t("app.renderCandidate.load.the.cad.surface.preview.to.select.a"));
  $('cad-feature-tree').replaceChildren();$('cad-feature-tree').hidden=true;
@@ -1192,11 +1411,11 @@ function renderCandidate(doc){
  const qualityReview=doc.validation?.simplification_quality_review?.status==='REVIEW_REQUIRED';
  bindText($('lineage'),()=>assessmentCopy()+(open?t("app.renderCandidate.the.model.is.an.open.surface.missing.areas"):
   t("app.renderCandidate.the.model.is.saved.as.a.candidate.for"))+
-  (doc.lineage?.parent_candidate_id?t("app.renderCandidate.created.by.editing.an.earlier.model"):t("app.renderCandidate.the.original.scan.is.preserved"))+
+  (compiled?t('compiler.originHelp'):doc.lineage?.parent_candidate_id?t("app.renderCandidate.created.by.editing.an.earlier.model"):t("app.renderCandidate.the.original.scan.is.preserved"))+
   (Number.isFinite(deviation)?t("app.renderCandidate.estimated.maximum.simplification.deviation.from.samples.mm.this",{p1:deviation.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4})}):'')+
   (Number.isFinite(planarFitDeviation)&&planarFitDeviation>0?t("app.renderCandidate.estimated.surface.fitting.deviation.mm.this.is.not",{p1:planarFitDeviation.toLocaleString(getIntlLocale(),{maximumSignificantDigits:4})}):'')+
   (qualityReview?t("app.renderCandidate.estimated.deviation.exceeded.the.simplification.limit.check.the"):'')+
-  (!candidateHasEditableParameters(doc)?t("app.renderCandidate.this.mesh.cannot.be.edited.through.dimensions.continue"):''));
+  (!compiled&&!candidateHasEditableParameters(doc)?t("app.renderCandidate.this.mesh.cannot.be.edited.through.dimensions.continue"):''));
  $('rebuild-params').replaceChildren();
  for(const key of candidateHasEditableParameters(doc)?parameterKeys(doc.cad_ir.family):[]){
   const label=document.createElement('label');bindText(label,()=>labels[key]+t("app.renderCandidate.locked"));
@@ -1342,33 +1561,57 @@ async function loadAssetPreview(assetId, options={}){
  if(assetId===$('asset-list')?.value)renderCleaningRegionStrokes();
  return doc;
 }
-async function createProject(name){
- if(!name)throw localizedError(()=>(t("app.createProject.enter.a.project.name")));
- clearCleaningHistory();
-  projectSelectionGeneration++;state.project=await api('/projects','POST',{name});syncWorkspaceVisibility();clearAsset();updateRevision(0);
- await refreshProjects();$('project-list').value=state.project.id;$('wizard-project-select').value=state.project.id;
- renderSavedItems([],[],[],[],state.project.id);setWizardStep(1);report(()=>t('workflow.importHelp'));
+async function createProject(name,{enterWorkspace=false}={}){
+ if(projectCreatePending)return null;
+ if(!name){
+  const message=()=>t('app.createProject.enter.a.project.name');
+  setCreateFeedback(message,'error');$('projects-overview-name')?.setAttribute('aria-invalid','true');
+  if(document.body.dataset.studioView==='projects')$('projects-overview-name')?.focus();else report(message,'error');
+  return null;
+ }
+ projectCreatePending=true;
+ const generation=++projectOpenGeneration;
+ pendingProjectId='';projectsRefreshGeneration++;projectsRefreshPending=false;
+ setProjectFeedback();setCreateFeedback(()=>t('home.creating'));$('projects-overview-name')?.removeAttribute('aria-invalid');syncProjectActions();
+ let createdProject=null;
+ try{
+  const project=await api('/projects','POST',{name},false,20_000);
+  createdProject=project;
+  // The project is saved once POST succeeds. A later list refresh must never turn
+  // that success into a creation error or invite a second POST.
+  projectsRefreshGeneration++;projectsRefreshPending=false;
+  renderProjectChoices([...state.projects.filter(item=>item.id!==project.id),project]);
+  if(generation===projectOpenGeneration){
+   applyProjectSnapshot({project,assets:[],candidates:[],photos:{photos:[]},workflows:[],questions:[],reconstruction:null,job:null});
+   report(()=>t('workflow.importHelp'));
+   if(enterWorkspace)enterProjectWorkspace();
+  }
+  if($('projects-overview-name')?.value.trim()===name)$('projects-overview-name').value='';
+  setCreateFeedback();
+  void refreshProjectLibrary({created:true});
+  return project;
+ }catch(error){
+  const message=()=>t(createdProject?'home.savedOpenFailed':'home.createFailed')+' '+projectErrorMessage(error);
+  setCreateFeedback(message,'error');
+  if(createdProject){
+   if($('projects-overview-name')?.value.trim()===name)$('projects-overview-name').value='';
+   setProjectFeedback(message,'error',()=>openProject(createdProject.id,{enterWorkspace:true,reload:true}));
+  }
+  if(document.body.dataset.studioView!=='projects')report(message,'error');
+  return null;
+ }finally{projectCreatePending=false;syncProjectActions();}
 }
-$('create').onclick=()=>run(()=>createProject($('name').value.trim()));
+$('create').onclick=()=>createProject($('name').value.trim());
 $('projects-overview-create')?.addEventListener('submit',event=>{
- event.preventDefault();
- run(async()=>{
-  await createProject($('projects-overview-name').value.trim());
-  document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();
- });
+ event.preventDefault();void createProject($('projects-overview-name').value.trim(),{enterWorkspace:true});
 });
-$('projects-overview-refresh')?.addEventListener('click',()=>run(async()=>{
- const projects=await refreshProjects();
- bindText($('projects-overview-status'),()=>projects.length?t("app.renderProjectsOverview.saved.projects",{p1:projects.length}):t("app.renderProjectsOverview.no.projects.yet.create.a.project.and.add"));
-}));
-$('refresh-projects').onclick=()=>run(async()=>{const list=await refreshProjects();report(()=>t("app.module.projects.found")+list.length)});
-$('project-list').onchange=()=>run(async()=>{
- savedProjectGeneration++;
- invalidateCleaningReview();clearCleaningExclusions();clearCleaningHistory();
- const id=$('project-list').value;if(!id)return;
-  projectSelectionGeneration++;state.project=await api('/projects/'+id);syncWorkspaceVisibility();clearAsset();updateRevision(state.project.revision);await refreshAssets();await refreshReferencePhotos();setWizardStep(1);
- report(()=>t("app.module.project.restored.choose.a.saved.scan"));
+$('projects-overview-name')?.addEventListener('input',()=>{
+ if(projectCreatePending)return;
+ $('projects-overview-name').removeAttribute('aria-invalid');setCreateFeedback();
 });
+$('projects-overview-refresh')?.addEventListener('click',()=>void refreshProjectLibrary());
+$('refresh-projects').onclick=()=>refreshProjectLibrary();
+$('project-list').onchange=()=>openProject($('project-list').value);
 $('upload').onclick=()=>run(async()=>{
  const file=$('file').files[0];if(!file)throw localizedError(()=>(t('copy.choose.a.scan')));
  const output=await api(`/projects/${state.project.id}/upload?expected_revision=${revision()}&filename=${encodeURIComponent(file.name)}`,
@@ -1377,19 +1620,29 @@ $('upload').onclick=()=>run(async()=>{
  selectAsset({asset_id:output.asset_id,sha256:output.sha256,original_name:file.name,calibrated:false});
  report(()=>t("app.module.original.scan.saved.without.modification.sample.count")+output.point_count);
 });
-$('asset-list').onchange=()=>run(async()=>{
- invalidateCleaningReview();clearCleaningExclusions();
- const id=$('asset-list').value;if(!id)return;
- const list=await refreshAssets();$('asset-list').value=id;
- const a=list.find(x=>x.asset_id===id);if(!a)throw localizedError(()=>(t("copy.the.scan.was.not.found")));
- selectAsset(a);
- bindText($('wizard-stat-name'),()=>t("copy.scan")+a.original_name);
- bindText($('wizard-stat-details'),()=>a.source_kind==='DERIVED_CAD'?t("app.module.derived.model.in.mm.this.is.not.a"):a.calibrated?t("app.selectAsset.scale.is.saved.in.the.project"):t("app.module.scale.is.not.confirmed.yet"));
- setWizardStep(2);
- const photos=await refreshReferencePhotos();
- await loadAssetPreview(id);
- report(()=>t("app.module.scan.and.reference.data.loaded.reference.photos")+photos.length+'.');
-});
+async function openSavedScan(id){
+ const projectId=state.project?.id,projectGeneration=projectSelectionGeneration,generation=++savedProjectGeneration;
+ candidateSelectionGeneration++;resetCandidatePreview();
+ const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration&&generation===savedProjectGeneration;
+ return run(async()=>{
+  if(!projectId||!id)throw localizedError(()=>t('app.module.choose.a.saved.scan'));
+  // The advanced selector may have been cleared by Add another scan. Read the
+  // selected saved ID directly, then commit it only after its source is available.
+  const list=await api(`/projects/${projectId}/assets`,'GET',null,false,20_000);
+  if(!isCurrent())return;
+  const asset=list.find(item=>item.asset_id===id);
+  if(!asset)throw localizedError(()=>t('copy.the.scan.was.not.found'));
+  invalidateCleaningReview();clearCleaningExclusions();renderAssets(list);$('asset-list').value=id;selectAsset(asset);
+  bindText($('wizard-stat-name'),()=>t('copy.scan')+asset.original_name);
+  bindText($('wizard-stat-details'),()=>asset.source_kind==='DERIVED_CAD'?t('app.module.derived.model.in.mm.this.is.not.a'):asset.calibrated?t('app.selectAsset.scale.is.saved.in.the.project'):t('app.module.scale.is.not.confirmed.yet'));
+  setWizardStep(2);
+  const photos=await refreshReferencePhotos();
+  if(!isCurrent())return;
+  await loadAssetPreview(id);
+  if(isCurrent())report(()=>t('app.module.scan.and.reference.data.loaded.reference.photos')+photos.length+'.');
+ },isCurrent);
+}
+$('asset-list').onchange=()=>openSavedScan($('asset-list').value);
 $('calibrate').onclick=()=>run(async()=>{
  if(!state.asset)throw localizedError(()=>(t("copy.choose.a.scan")));
  if(!$('cal-confirm').checked)throw localizedError(()=>(t("app.module.scale.requires.explicit.confirmation")));
@@ -1682,9 +1935,8 @@ $('cad-view-load').onclick=()=>{
  const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration&&candidateSelectionGeneration===candidateGeneration;
  return run(async()=>{
  if(!cid)throw localizedError(()=>(t("copy.choose.a.cad.model.first")));
- const data=await api(`/projects/${projectId}/cad/candidates/${cid}/preview`);
- if(!isCurrent())return;
- window.scan2cadViewer?.setCadPreview(data);
+ const data=await loadModelPreview(projectId,cid,isCurrent);
+ if(!data||!isCurrent())return;
  const editable=new Set(parameterKeys(state.candidate?.cad_ir?.family||''));
  const hasEditableBinding=cid===state.candidate?.candidate_id&&Array.isArray(data.display_face_bindings)&&data.display_face_bindings.some(binding=>binding&&editable.has(binding.parameter_key)&&state.candidate.cad_ir.parameters?.[binding.parameter_key]);
  $('cad-feature-select').disabled=!hasEditableBinding;
@@ -1805,27 +2057,43 @@ if($('const-solve'))$('const-solve').onclick=()=>run(async()=>{
  bindText($('const-report'),()=>JSON.stringify(sol,null,2));
  report(()=>t("app.module.constraints.solved.status",{p1:sol.status}));
 });
-if($('compiler-build'))$('compiler-build').onclick=()=>run(async()=>{
- if(!state.project)throw localizedError(()=>(t("app.revision.create.or.open.a.project")));
- if(!$('compiler-confirm').checked)throw localizedError(()=>(t("app.module.explicitly.confirm.building.the.cad.model")));
- const raw=$('compiler-ir-json').value.trim();
- const cad_ir=JSON.parse(raw);
- const res=await api(`/projects/${state.project.id}/cad/compile`,'POST',{
-  expected_revision:revision(),
-  cad_ir,
-  user_confirmed:true
- });
- updateRevision(res.revision);
- bindText($('compiler-validation'),()=>JSON.stringify(res.validation,null,2));
- const links=$('compiler-downloads');links.replaceChildren();
- for(const [name,meta] of Object.entries(res.artifacts||{})){
-  const a=document.createElement('a');
-  a.href='/api/v1'+meta.url;
-  bindText(a,()=>name+' ('+meta.sha256.slice(0,8)+')');
-  links.appendChild(a);
- }
- report(()=>t("app.module.cad.model.compiled.and.verified",{p1:res.candidate_id}));
-});
+if($('compiler-build'))$('compiler-build').onclick=()=>{
+ if(compilerBuildPending)return;
+ const projectId=state.project?.id,projectGeneration=projectSelectionGeneration;
+ const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===projectGeneration;
+ return run(async()=>{
+  if(!projectId)throw localizedError(()=>t('app.revision.create.or.open.a.project'));
+  if(!$('compiler-confirm').checked)throw localizedError(()=>t('app.module.explicitly.confirm.building.the.cad.model'));
+  const cad_ir=JSON.parse($('compiler-ir-json').value.trim());
+  compilerBuildPending=true;controls();bindText($('compiler-validation'),()=>t('compiler.building'));
+  try{
+   const res=await api(`/projects/${projectId}/cad/compile`,'POST',{expected_revision:revision(),cad_ir,user_confirmed:true});
+   if(!isCurrent())return;
+   updateRevision(res.revision);$('compiler-confirm').checked=false;
+   bindText($('compiler-validation'),()=>JSON.stringify(res.validation,null,2));
+   const links=$('compiler-downloads');links.replaceChildren();
+   const review=document.createElement('button');review.type='button';review.id='compiler-review-model';
+   bindText(review,()=>t('compiler.review'));
+   review.onclick=()=>run(async()=>{
+    if(!isCurrent())return;
+    review.disabled=true;
+    try{
+     await refreshCurrentSavedItems();
+     if(!isCurrent())return;
+     const selector=$('wizard-model-select');selector.value=res.candidate_id;
+     if(!selector.value)throw localizedError(()=>t('app.module.the.model.could.not.be.loaded.or.verified'));
+     selector.onchange();await $('wizard-open-model').onclick();
+    }finally{review.disabled=false;}
+   },isCurrent);
+   links.append(review);
+   for(const [name,meta] of Object.entries(res.artifacts||{})){
+    const link=document.createElement('a');link.href=meta.url;link.download=name;
+    bindText(link,()=>name+' ('+meta.sha256.slice(0,8)+')');links.append(link);
+   }
+   report(()=>t('app.module.cad.model.compiled.and.verified',{p1:res.candidate_id}));
+  }finally{compilerBuildPending=false;controls();}
+ },isCurrent);
+};
 
 let termWs=null;
 function termConnect(){
@@ -1940,11 +2208,14 @@ function renderWorkflowState() {
 }
 function setWizardStep(n) {
  if(!Number.isInteger(n)||n<1||n>4)return;
+ const previous=$('wizard-step-'+currentWizardStep);
+ const moveFocus=n!==currentWizardStep&&document.body.dataset.studioView==='workspace'&&previous?.contains(document.activeElement);
  currentWizardStep=n;
  for(let i=1;i<=4;i++){const view=$('wizard-step-'+i);if(view)view.hidden=i!==n;}
  setWorkspaceStage(document,n);
  renderWorkflowState();
  renderWorkflowFeedback();
+ if(moveFocus)$('workflow-stage-title')?.focus({preventScroll:true});
 }
 window.jumpToWizardStep = n => {
  const flow=workflowReadiness();
@@ -2326,7 +2597,7 @@ async function showCandidateResult(recDoc, reportMessage) {
  if(!operation.projectId||!stillSelected())return;
  updateRevision(recDoc.revision);
  state.candidate=recDoc;
- if(recDoc.candidate_id)renderCandidate(recDoc);
+ if(recDoc.candidate_id){window.scan2cadViewer?.clearCadPreview?.();renderCandidate(recDoc);}
  if(recDoc.artifacts)showDownloads(recDoc.artifacts);
  renderWizardDownloads(recDoc);
  await refreshCandidates();
@@ -2336,13 +2607,7 @@ async function showCandidateResult(recDoc, reportMessage) {
  if ($('chk-vision')) $('chk-vision').className = $('wizard-design-intent')?.checked?'done':'';
  if ($('chk-brep')) $('chk-brep').className = recDoc.validation?'done':'';
  if ($('chk-metrology')) $('chk-metrology').className = recDoc.metrology?'done':'';
- if (recDoc.candidate_id) {
-  try {
-   const cadPv = await api(`/projects/${operation.projectId}/cad/candidates/${encodeURIComponent(operation.candidateId)}/preview`);
-   if(!stillSelected())return;
-   window.scan2cadViewer?.setCadPreview(cadPv);
- } catch (error) { console.warn('CAD preview error:', error); }
- }
+ if (recDoc.candidate_id) await loadModelPreview(operation.projectId,operation.candidateId,stillSelected);
  if(!stillSelected())return;
  window.scan2cadViewer?.setUnknownRegions(window.Scan2CADUnknownRegionGeometry?.candidateUnknownRegions(recDoc)||[]);
  window.scan2cadViewer?.setObservedOpenBoundaries(window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(recDoc)||[]);
@@ -2656,6 +2921,7 @@ function resetWizardProgress(){
 }
 
 if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
+ const focusOrigin=document.activeElement,startStep=currentWizardStep;
  const projectId=state.project?.id,assetId=state.asset?.asset_id,generation=projectSelectionGeneration;
  const isCurrent=()=>state.project?.id===projectId&&projectSelectionGeneration===generation&&state.asset?.asset_id===assetId;
  return run(async()=>{
@@ -2722,7 +2988,14 @@ if($('wizard-prepare-btn'))$('wizard-prepare-btn').onclick=()=>{
    if(!isCurrent())return;
    setWizardStep(3);report(()=>t('workflow.scaleSaved'));
   }finally{
-   if(state.project?.id===projectId&&projectSelectionGeneration===generation){state.workflowBusy=false;updateWizardRunAvailability();}
+   if(state.project?.id===projectId&&projectSelectionGeneration===generation){
+    state.workflowBusy=false;updateWizardRunAvailability();
+    if(document.body.dataset.studioView==='workspace'&&
+      [ $('wizard-prepare-btn'),$('workflow-next-action') ].includes(focusOrigin)&&
+      (document.activeElement===document.body||document.activeElement===focusOrigin)){
+     (currentWizardStep!==startStep?$('workflow-stage-title'):focusOrigin)?.focus({preventScroll:true});
+    }
+   }
   }
  },isCurrent);
 };
@@ -2914,7 +3187,7 @@ function updateProExportHub(recDoc){
    const meshLoader=Boolean(arts['model.mesh.py']);
    const compileButton=$('hub-compile-script');
    if(compileButton){
-    compileButton.disabled=!pyArt||meshLoader;
+    compileButton.disabled=scriptBuildPending||!pyArt||meshLoader;
     bindAttribute(compileButton,"title",()=>meshLoader
      ?t("app.updateProExportHub.this.file.only.loads.a.mesh.it.cannot")
      :t("app.updateProExportHub.run.a.supported.cad.script.and.create.a"));
@@ -2938,7 +3211,7 @@ function updateProExportHub(recDoc){
    $('hub-code-editor').value='';$('hub-code-editor').dataset.candidateId=recDoc.candidate_id||'';
    fetch(`/api/v1/projects/${pid}/artifacts/${pyArt.id}`,{credentials:'same-origin'})
     .then(r=>r.ok?r.text():'')
-    .then(text=>{if(text&&generation===exportHubGeneration&&state.project?.id===pid&&state.candidate?.candidate_id===recDoc.candidate_id&&$('hub-code-editor'))$('hub-code-editor').value=text})
+    .then(text=>{if(text&&generation===exportHubGeneration&&state.project?.id===pid&&state.candidate?.candidate_id===recDoc.candidate_id&&$('hub-code-editor')&&!$('hub-code-editor').value)$('hub-code-editor').value=text})
     .catch(()=>{});
   }
   $('hub-copy-script').onclick=async()=>{
@@ -2959,20 +3232,53 @@ function updateProExportHub(recDoc){
 
 if ($('hub-compile-script')) {
  $('hub-compile-script').onclick = () => {
+  if(scriptBuildPending)return;
   const editor = $('hub-code-editor');
   const status = $('hub-code-status');
   if (!editor || !editor.value.trim() || !state.project?.id) {
    if (status) bindText(status,()=>t("app.module.the.code.is.empty.or.no.project.is"));
    return;
   }
+  const review=$('hub-review-script-result');
+  if(review){review.hidden=true;review.onclick=null;}
+  scriptBuildPending=true;controls();$('hub-compile-script').setAttribute('aria-busy','true');
   if (status) bindText(status,()=>t("app.module.running.the.cad.script"));
   const projectId=state.project.id,expectedRevision=state.project.revision,scriptCode=editor.value;
   const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
-  let candidateId=state.candidate?.candidate_id||null;
+  let candidateId=state.candidate?.candidate_id||null,savedId=null;
   const stillSelected=()=>state.project?.id===projectId&&
    projectSelectionGeneration===projectGeneration&&candidateSelectionGeneration===candidateGeneration&&
    (state.candidate?.candidate_id||null)===candidateId;
-  run(async () => {
+  const reviewSavedResult=async()=>{
+   const doc=await readCandidateForReview(projectId,savedId);
+   if(!stillSelected())return;
+   const checked=window.Scan2CADErrorCopy?.savedCandidateValidation(doc);
+   if(!checked||!['VALID','OPEN_SURFACE'].includes(checked.status))throw localizedError(()=>t('app.module.the.model.could.not.be.verified.try.another'));
+   candidateId=doc.candidate_id;
+   renderReviewedCandidate(doc,checked);
+   if(review)review.hidden=true;
+   await loadCandidatePreviews(doc,projectId,doc.candidate_id,stillSelected);
+   if(!stillSelected())return;
+   if(status)bindText(status,()=>t('app.module.model.compiled.and.updated.in.the.3d.viewer',{p1:Math.round(doc.validation?.volume_mm3||0)}));
+   report(()=>t('app.module.cad.model.compiled.from.code.and.updated'));
+   // Saved-list availability must not turn a successful compilation into a retry of the POST.
+   void refreshCurrentSavedItems().catch(()=>{});
+  };
+  const offerSavedReview=()=>{
+   if(status)bindText(status,()=>t('compiler.savedReviewFailed'));
+   report(()=>t('compiler.savedReviewFailed'),'error');
+   if(review){
+    review.hidden=false;review.disabled=false;
+    review.onclick=()=>run(async()=>{
+     if(!stillSelected()||scriptBuildPending)return;
+     scriptBuildPending=true;review.disabled=true;review.setAttribute('aria-busy','true');controls();
+     try{await reviewSavedResult();}
+     catch{if(stillSelected())offerSavedReview();}
+     finally{scriptBuildPending=false;review.disabled=false;review.setAttribute('aria-busy','false');controls();}
+    },stillSelected);
+   }
+  };
+  return run(async () => {
    try {
     const res = await api(`/projects/${projectId}/cad/compile-script`, 'POST', {
      script_code: scriptCode,
@@ -2981,44 +3287,17 @@ if ($('hub-compile-script')) {
     });
     if(!stillSelected())return;
     updateRevision(res.revision);
-    state.candidate = {
-     ...state.candidate,
-     candidate_id: res.candidate_id,
-     artifacts: res.artifacts,
-     validation: res.validation,
-    };
-    candidateId=res.candidate_id;
-    try {
-     const cadPv = await api(`/projects/${projectId}/cad/candidates/${res.candidate_id}/preview`);
-     if(stillSelected())window.scan2cadViewer?.setCadPreview(cadPv);
-    } catch (e) {
-     console.warn('CAD preview reload error:', e);
-    }
-    if(!stillSelected())return;
-    renderWizardDownloads({
-     candidate_id: res.candidate_id,
-     artifacts: res.artifacts,
-    });
-    updateProExportHub({candidate_id:res.candidate_id,artifacts:res.artifacts,validation:res.validation});
-    const lm = res.validation?.live_metrology;
-    const devBadge = $('hub-code-deviation-badge');
-    if (devBadge && lm && typeof lm.rms_deviation_mm === 'number') {
-     const rms = lm.rms_deviation_mm;
-     const pct = lm.inlier_percent ?? 0;
-     const isPrecise = rms <= 0.05;
-     const isMedium = rms <= 0.20;
-     bindText(devBadge,()=>t("copy.rms.mm.match",{p1:isPrecise ? '🟢' : (isMedium ? '🟡' : '🔴'),p2:rms.toFixed(3),p3:pct}));
-     devBadge.className = `hub-code-deviation-badge ${isPrecise ? 'badge-precise' : (isMedium ? 'badge-medium' : 'badge-coarse')}`;
-     devBadge.hidden = false;
-    }
-    if (status) bindText(status,()=>t("app.module.model.compiled.and.updated.in.the.3d.viewer",{p1:Math.round(res.validation?.volume_mm3 || 0)}));
-    report(()=>t("app.module.cad.model.compiled.from.code.and.updated"));
+    savedId=res.candidate_id;
+    await reviewSavedResult();
    } catch (err) {
     if(!stillSelected())return;
-    if (status) bindText(status,()=>t("copy.compilation.failed",{p1:err.message}));
-    report(()=>t("app.module.code.compilation.failed",{p1:err.message}));
+    if(savedId){offerSavedReview();return;}
+    if(status)bindText(status,()=>window.Scan2CADErrorCopy?.friendlyErrorMessage(err)||t('copy.compilation.failed',{p1:err.message}));
+    throw err;
+   }finally{
+    scriptBuildPending=false;$('hub-compile-script').setAttribute('aria-busy','false');controls();
    }
-  });
+  },stillSelected);
  };
 }
 
@@ -3228,6 +3507,9 @@ function showCopilotChangePreview(preview, intent) {
 
 async function confirmCopilotChange() {
  const pending = pendingCopilotChange;
+ const projectGeneration=projectSelectionGeneration,candidateGeneration=candidateSelectionGeneration;
+ const isCurrent=()=>pendingCopilotChange===pending&&state.project?.id===pending?.projectId&&
+  projectSelectionGeneration===projectGeneration&&candidateSelectionGeneration===candidateGeneration;
  if (!pending || pending.projectId !== state.project?.id) {
   report(()=>t("app.confirmCopilotChange.the.proposal.is.no.longer.available.for.the"));
   return;
@@ -3240,6 +3522,7 @@ async function confirmCopilotChange() {
     proposal_sha256: pending.proposalSha256,
     confirmed: true,
    });
+   if(!isCurrent())return;
    updateRevision(result.revision);
    state.candidate = {
     ...state.candidate,
@@ -3247,12 +3530,8 @@ async function confirmCopilotChange() {
     artifacts: result.artifacts,
     validation: result.validation,
    };
-   try {
-    const cadPv = await api(`/projects/${pending.projectId}/cad/candidates/${result.candidate_id}/preview`);
-    window.scan2cadViewer?.setCadPreview(cadPv);
-   } catch (error) {
-    console.warn('CAD preview reload error:', error);
-   }
+   await loadModelPreview(pending.projectId,result.candidate_id,isCurrent);
+   if(!isCurrent())return;
    renderWizardDownloads({candidate_id: result.candidate_id, artifacts: result.artifacts});
    if (result.validation?.volume_mm3 && $('m-stat-volume')) {
     bindText($('m-stat-volume'),()=>`${Math.round(result.validation.volume_mm3).toLocaleString()} mm³`);
@@ -3428,14 +3707,7 @@ async function sendCopilotMessage() {
      validation: res.validation,
     };
 
-    // Reload 3D CAD Preview
-    try {
-     const cadPv = await api(`/projects/${projectId}/cad/candidates/${res.candidate_id}/preview`);
-     if (!isCurrent()) return;
-     window.scan2cadViewer?.setCadPreview(cadPv);
-    } catch (e) {
-     console.warn('CAD preview reload error:', e);
-    }
+    await loadModelPreview(projectId,res.candidate_id,isCurrent);
     if (!isCurrent()) return;
 
     // Update downloads grid
