@@ -45,6 +45,10 @@ namespace Scan2CAD
         [SerializeField] private string lastActionDescription = "None";
         private readonly Stack<ReversibleAction> undoStack = new Stack<ReversibleAction>();
         private readonly Stack<ReversibleAction> redoStack = new Stack<ReversibleAction>();
+        private Scan2CAD.PCVR.QuestVrHudPointer uiPointer;
+        public void SetUiPointer(Scan2CAD.PCVR.QuestVrHudPointer pointer) { uiPointer = pointer; }
+        public bool CanUseHistory => workspace != null && !workspace.Readiness.Busy &&
+            !workspace.Readiness.ReviewPending && !workspace.Readiness.CapturePending;
 
         public bool CanUndo => undoStack.Count > 0;
         public bool CanRedo => redoStack.Count > 0;
@@ -64,7 +68,7 @@ namespace Scan2CAD
         {
             // Only capture undo/redo shortcuts when in inspection or editing modes
             // to avoid collision with live capture controller bindings
-            if (workspace != null && !workspace.IsInspectionMode) return;
+            if (!CanUseHistory || !workspace.IsInspectionMode || (uiPointer != null && uiPointer.IsPointingAtUI)) return;
 
             // Left X button triggers Undo
             if (OVRInput.GetDown(OVRInput.Button.Three))
@@ -72,7 +76,8 @@ namespace Scan2CAD
                 Undo();
             }
             // Left Y button triggers Redo
-            else if (OVRInput.GetDown(OVRInput.Button.Four))
+            else if (OVRInput.GetDown(OVRInput.Button.Four) &&
+                !(GetComponent<QuestHeatmapViewer>() is QuestHeatmapViewer comparison && comparison.enabled))
             {
                 Redo();
             }
@@ -103,7 +108,7 @@ namespace Scan2CAD
 
         public bool Undo()
         {
-            if (undoStack.Count == 0) return false;
+            if (!CanUseHistory || undoStack.Count == 0) return false;
 
             var action = undoStack.Pop();
             action.ExecuteUndo();
@@ -116,7 +121,7 @@ namespace Scan2CAD
 
         public bool Redo()
         {
-            if (redoStack.Count == 0) return false;
+            if (!CanUseHistory || redoStack.Count == 0) return false;
 
             var action = redoStack.Pop();
             action.ExecuteRedo();

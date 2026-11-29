@@ -245,7 +245,7 @@ namespace Scan2CAD.PCVR
                     QuestUiText.Number(pendingAnalysis.parameters.bbox_y), QuestUiText.Number(pendingAnalysis.parameters.bbox_z),
                     pendingAnalysis.parameters.point_count.ToString("N0", QuestUiText.Culture))
                 : FormatAnalysisProposal(pendingAnalysis);
-        public void RejectAnalysisProposal() { ClearPendingAnalysis(); ReportStatus("Analysis proposal rejected; source retained."); }
+        public void RejectAnalysisProposal() { ClearPendingAnalysis(); ReportStatus("Analysis proposal discarded; source retained."); }
         public string ProjectId => projectId;
         public string ScanAssetId => scanAssetId;
         public int CurrentRevision => expectedRevision;
@@ -1162,7 +1162,7 @@ namespace Scan2CAD.PCVR
                     expectedRevision = Math.Max(expectedRevision, result.revision);
                     ClearPendingCleaningReview();
                     sourceOverlay?.ClearCleanupReview();
-                    LastStatus = "Brush proposal rejected; source scan remains unchanged.";
+                    LastStatus = "Brush proposal discarded; source scan remains unchanged.";
                 }
             }
             changeRequestRunning = false;
@@ -1362,7 +1362,7 @@ namespace Scan2CAD.PCVR
                 if (req.result == UnityWebRequest.Result.Success)
                 {
                     ClearPendingParameterChange();
-                    ReportDirectStatus("Parameter proposal rejected.");
+                    ReportDirectStatus("Parameter proposal discarded.");
                 }
                 else ReportDirectStatus("Could not reject proposal: HTTP " + req.responseCode);
             }

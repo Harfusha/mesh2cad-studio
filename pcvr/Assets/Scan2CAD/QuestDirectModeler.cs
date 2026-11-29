@@ -38,7 +38,13 @@ namespace Scan2CAD
         {
             isInteracting = false; selectedTarget = null; selectedFeatureId = ""; currentDeltaMm = 0;
         }
-        private void OnDisable() { editArmed = false; CancelInteraction(); }
+        public void CancelEdit()
+        {
+            editArmed = false; CancelInteraction();
+            OVRInput.SetControllerVibration(0, 0, OVRInput.Controller.RTouch);
+        }
+        private void OnDisable() => CancelEdit();
+        private void OnApplicationFocus(bool focused) { if (!focused) CancelEdit(); }
 
         public bool IsInteracting => isInteracting;
         public string SelectedFeatureId => selectedFeatureId;
@@ -57,7 +63,8 @@ namespace Scan2CAD
 
         private void HandlePinchGesture()
         {
-            if (rightHandAnchor == null || (uiPointer != null && uiPointer.IsPointingAtUI))
+            if (rightHandAnchor == null || workspace == null || workspace.Readiness.Busy || workspace.Readiness.ReviewPending ||
+                (uiPointer != null && uiPointer.IsPointingAtUI))
             {
                 if (isInteracting) CancelInteraction();
                 return;
@@ -102,7 +109,7 @@ namespace Scan2CAD
 
         public void ArmParameterEdit()
         {
-            if (workspace == null || bridge == null || !workspace.IsInspectionMode ||
+            if (workspace == null || bridge == null || !workspace.IsInspectionMode || workspace.Readiness.Busy || workspace.Readiness.ReviewPending ||
                 string.IsNullOrEmpty(workspace.SelectedCandidateId))
             {
                 lastStatus = "Open inspection and select a CAD candidate before editing.";

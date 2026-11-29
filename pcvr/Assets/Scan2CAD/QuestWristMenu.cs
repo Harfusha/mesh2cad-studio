@@ -57,6 +57,7 @@ namespace Scan2CAD
             primaryLabel.GetComponentInParent<Button>().interactable = hud != null && hud.CanRunRecommendedAction;
             openLabel.text = QuestUiText.T("show_workspace");
             undoLabel.text = QuestUiText.T("undo");
+            undoLabel.GetComponentInParent<Button>().interactable = undoManager != null && undoManager.CanUseHistory && undoManager.CanUndo;
             languageLabel.text = QuestUiText.T("language");
         }
 

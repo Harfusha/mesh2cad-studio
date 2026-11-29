@@ -118,11 +118,16 @@ namespace Scan2CAD.PCVR
         private string status = "Connecting to local Scan2CAD...";
         private float cancelArmedUntil;
         private string cancelArmedWorkflow;
-        private float acceptArmedUntil;
-        private string acceptArmedWorkflow;
+        private string acceptArmedContext;
         private string selectCandidateAfterRefresh;
+        private QuestVrHudPointer uiPointer;
+        private bool controllerModeSwitchEnabled;
+
+        public void SetUiContext(QuestVrHudPointer pointer, bool allowCaptureSwitch)
+        { uiPointer = pointer; controllerModeSwitchEnabled = allowCaptureSwitch; }
 
         public bool IsInspectionMode { get; private set; }
+        public event Action ModelSelectionChanging;
         public string Status => status;
         public string ProjectChoiceLabel
         {
@@ -135,6 +140,10 @@ namespace Scan2CAD.PCVR
             }
         }
         public string DisplayProjectName => catalog == null ? QuestUiText.T("no_project") : catalog.project_name;
+        public string ModelPositionLabel => ModelCount == 0 ? QuestUiText.T("no_model") :
+            QuestUiText.T("model_position", selectedModelIndex + 1, ModelCount, QuestHudText.ShortLabel(SelectedModelLabel));
+        public string SelectedModelDetails => SelectedModelLabel + "\n" + SelectedIdentifier() + "\n" + SelectedModelStatus;
+        public int AvailableModelCount => ModelCount;
         public string ProjectLabel => catalog == null ? "No project" :
             catalog.project_name + " | revision " + catalog.revision;
         public string SelectedModelLabel
@@ -146,7 +155,7 @@ namespace Scan2CAD.PCVR
                 int candidateCount = catalog.candidates?.Length ?? 0;
                 if (selectedModelIndex < sourceCount) return catalog.assets[selectedModelIndex].label;
                 return selectedModelIndex < sourceCount + candidateCount
-                    ? "CAD " + SelectedCandidateId
+                    ? QuestUiText.T("model_version", selectedModelIndex - sourceCount + 1)
                     : QuestUiText.T("unverified_observations");
             }
         }
@@ -174,6 +183,38 @@ namespace Scan2CAD.PCVR
                       " / " + workflows[Mathf.Clamp(selectedWorkflowIndex, 0, workflows.Length - 1)].status;
             }
         }
+        private WorkflowItem SelectedWorkflow => catalog?.workflows != null && catalog.workflows.Length > 0
+            ? catalog.workflows[Mathf.Clamp(selectedWorkflowIndex, 0, catalog.workflows.Length - 1)] : null;
+        public bool HasWorkflows => SelectedWorkflow != null;
+        public bool HasMultipleWorkflows => (catalog?.workflows?.Length ?? 0) > 1;
+        public string SelectedJobLabel => SelectedWorkflow == null ? QuestUiText.T("no_jobs") :
+            QuestUiText.T("job_identity", selectedWorkflowIndex + 1, catalog.workflows.Length,
+                QuestUiText.T(QuestGuidedWorkflow.JobStatusKey(SelectedWorkflow.status)));
+        public bool IsJobCancellationArmed => SelectedWorkflow != null &&
+            cancelArmedWorkflow == SelectedWorkflow.workflow_id && Time.unscaledTime <= cancelArmedUntil;
+        public bool CanControlSelectedJob(string action) => IsInspectionMode && !IsBusy &&
+            bridge != null && !bridge.IsGuidedOperationRunning && !Readiness.ReviewPending &&
+            SelectedWorkflow != null && QuestGuidedWorkflow.CanControlJob(SelectedWorkflow.type, SelectedWorkflow.status, action);
+        public string ModeChangeBlockedReason => QuestGuidedWorkflow.ModeBlockedReason(Readiness);
+        public bool CanChangeMode => ModeChangeBlockedReason == null;
+        private ObservationItem SelectedObservation
+        {
+            get
+            {
+                int index = selectedModelIndex - (catalog?.assets?.Length ?? 0) - (catalog?.candidates?.Length ?? 0);
+                return catalog?.observations != null && index >= 0 && index < catalog.observations.Length
+                    ? catalog.observations[index] : null;
+            }
+        }
+        private string ObservationReviewContext => SelectedObservation == null || catalog == null ? null :
+            catalog.project_id + "|" + catalog.revision + "|" + SelectedObservation.workflow_id + "|" + SelectedObservation.sha256;
+        public bool ObservationReviewPending => !string.IsNullOrEmpty(acceptArmedContext) &&
+            acceptArmedContext == ObservationReviewContext && SelectedObservation != null && !SelectedObservation.accepted;
+        public bool CanReviewObservation => IsInspectionMode && !IsBusy && bridge != null &&
+            !bridge.IsGuidedOperationRunning && !bridge.HasPendingAnalysis && !bridge.HasPendingReview &&
+            SelectedObservation != null && !SelectedObservation.accepted && SelectedObservation.point_count >= 10 &&
+            !string.IsNullOrEmpty(SelectedObservation.sha256);
+        public void CancelObservationReview() { acceptArmedContext = null; }
         public int PendingQuestions => catalog?.pending_questions ?? 0;
         public int AnalysisProposalCount => catalog?.proposals?.Length ?? 0;
         public bool IsBusy => busy || loadingProjects || runningCatalog;
@@ -187,7 +228,7 @@ namespace Scan2CAD.PCVR
             IsBusy || (bridge != null && bridge.IsGuidedOperationRunning),
             (realtime != null && realtime.IsSessionActive) ||
                 (bridge != null && (bridge.IsOfflineUploading || bridge.FrameCount > 0)),
-            bridge != null && (bridge.HasPendingReview || bridge.HasPendingAnalysis), IsInspectionMode);
+            ObservationReviewPending || (bridge != null && (bridge.HasPendingReview || bridge.HasPendingAnalysis)), IsInspectionMode);
         public QuestVrModelViewport Viewport => viewport;
         public bool SelectedSourceIsCalibrated =>
             catalog?.assets != null && selectedModelIndex >= 0 &&
@@ -244,9 +285,10 @@ namespace Scan2CAD.PCVR
 
         private void Update()
         {
-            if (OVRInput.GetDown(OVRInput.Button.SecondaryThumbstick))
+            bool pointingAtUi = uiPointer != null && uiPointer.IsPointingAtUI;
+            if (!pointingAtUi && controllerModeSwitchEnabled && OVRInput.GetDown(OVRInput.Button.SecondaryThumbstick))
                 ToggleInspectionMode();
-            if (IsInspectionMode)
+            if (IsInspectionMode && !pointingAtUi)
             {
                 if (OVRInput.GetDown(OVRInput.Button.DpadLeft))
                     PreviousModel();
@@ -277,6 +319,8 @@ namespace Scan2CAD.PCVR
 
         public void ToggleInspectionMode()
         {
+            string blocked = ModeChangeBlockedReason;
+            if (blocked != null) { status = QuestUiText.T(blocked); return; }
             if (!IsInspectionMode && realtime != null && realtime.IsSessionActive)
             {
                 status = "Finish live capture before entering model inspection.";
@@ -333,8 +377,9 @@ namespace Scan2CAD.PCVR
 
         private void NavigateModel(int delta)
         {
-            if (!IsInspectionMode || IsBusy || ModelCount == 0 ||
+            if (!IsInspectionMode || IsBusy || ModelCount == 0 || ObservationReviewPending ||
                 (bridge != null && (bridge.IsGuidedOperationRunning || bridge.HasPendingReview || bridge.HasPendingAnalysis))) return;
+            ModelSelectionChanging?.Invoke();
             selectedModelIndex = (selectedModelIndex + delta + ModelCount) % ModelCount;
             StartCoroutine(LoadSelectedModel());
         }
@@ -361,7 +406,7 @@ namespace Scan2CAD.PCVR
             return IsInspectionMode && !busy && !loadingProjects && !runningCatalog &&
                 (realtime == null || !realtime.IsSessionActive) &&
                 bridge != null && !bridge.IsOfflineUploading && bridge.FrameCount == 0 &&
-                !bridge.HasPendingReview && !bridge.HasPendingAnalysis && !bridge.IsGuidedOperationRunning;
+                !bridge.HasPendingReview && !bridge.HasPendingAnalysis && !bridge.IsGuidedOperationRunning && !ObservationReviewPending;
         }
 
         public void RefreshProjects()
@@ -694,7 +739,7 @@ namespace Scan2CAD.PCVR
 
         public void NextWorkflow()
         {
-            if (catalog?.workflows == null || catalog.workflows.Length == 0) return;
+            if (IsBusy || Readiness.ReviewPending || catalog?.workflows == null || catalog.workflows.Length == 0) return;
             selectedWorkflowIndex = (selectedWorkflowIndex + 1) % catalog.workflows.Length;
             cancelArmedWorkflow = null;
             cancelArmedUntil = 0;
@@ -702,7 +747,8 @@ namespace Scan2CAD.PCVR
 
         public void AcceptReviewedObservations()
         {
-            if (!IsInspectionMode || busy || catalog == null || bridge == null ||
+            if (!IsInspectionMode || IsBusy || catalog == null || bridge == null ||
+                bridge.IsGuidedOperationRunning || bridge.HasPendingReview || bridge.HasPendingAnalysis ||
                 (realtime != null && realtime.IsSessionActive))
             {
                 status = "Finish capturing before reviewing stereo observations.";
@@ -728,18 +774,13 @@ namespace Scan2CAD.PCVR
                 status = "Observation not ready for explicit review import.";
                 return;
             }
-            if (acceptArmedWorkflow != observed.workflow_id ||
-                Time.unscaledTime > acceptArmedUntil)
+            if (!ObservationReviewPending)
             {
-                acceptArmedWorkflow = observed.workflow_id;
-                acceptArmedUntil = Time.unscaledTime + 10f;
-                status = "WARNING: Points are NOT calibrated/verified. " +
-                    "Original scan is preserved; new scan requires independent registration. " +
-                    "Press Accept again within 10 seconds to acknowledge the risk.";
+                acceptArmedContext = ObservationReviewContext;
+                status = QuestUiText.T("observation_review");
                 return;
             }
-            acceptArmedWorkflow = null;
-            acceptArmedUntil = 0;
+            acceptArmedContext = null;
             var body = new ObservationAcceptRequest
             {
                 expected_revision = catalog.revision,
@@ -822,8 +863,7 @@ namespace Scan2CAD.PCVR
         public void ResumeSelectedWorkflow() => ChangeWorkflow("resume");
         public void CancelSelectedWorkflow()
         {
-            if (!IsInspectionMode || catalog?.workflows == null ||
-                catalog.workflows.Length == 0 || busy) return;
+            if (!CanControlSelectedJob("cancel")) return;
             string id = catalog.workflows[Mathf.Clamp(
                 selectedWorkflowIndex, 0, catalog.workflows.Length - 1)].workflow_id;
             if (cancelArmedWorkflow != id || cancelArmedUntil <= 0 ||
@@ -831,7 +871,7 @@ namespace Scan2CAD.PCVR
             {
                 cancelArmedWorkflow = id;
                 cancelArmedUntil = Time.unscaledTime + 8f;
-                status = "Press CANCEL again within eight seconds to stop " + id + ".";
+                status = QuestUiText.T("cancel_job_hint");
                 return;
             }
             cancelArmedWorkflow = null;
@@ -841,8 +881,7 @@ namespace Scan2CAD.PCVR
 
         private void ChangeWorkflow(string action)
         {
-            if (!IsInspectionMode || catalog?.workflows == null ||
-                catalog.workflows.Length == 0 || busy) return;
+            if (!CanControlSelectedJob(action)) return;
             string id = catalog.workflows[Mathf.Clamp(
                 selectedWorkflowIndex, 0, catalog.workflows.Length - 1)].workflow_id;
             StartCoroutine(Post(

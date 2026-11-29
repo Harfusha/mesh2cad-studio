@@ -72,7 +72,7 @@ Only for optional preselection, provide the real current project revision; the b
 3. Automatic sampling defaults off, to prevent accidental recording of a moving untracked object.
 4. For rotating parts, securely mount an accurately sized AprilTag 36h11 to the same moving fixture, position the virtual marker anchor to reflect its physical offset from the part, and explicitly enable **QuestMarkerConfig**. With successful two-camera tracking, the server adjusts the part's pose each frame and the Unity client can sample continuously.
 5. Check the live status, sparse green experimental points and yellow next-view marker. **Red open edges are only candidates for incomplete scan boundaries, not confirmed missing geometry.**
-6. Select the **Quest observations (UNVERIFIED)** model inside the VR workspace to manipulate the new point cloud in 3D. Press **Accept review*** twice within 10 seconds to explicitly acknowledge its uncertainty and import it as a separate uncalibrated source. Use normal multiscan registration and independent dimensional validation before CAD export.
+6. Select **Captured points · unverified** in the VR workspace to inspect the new point cloud. Choose **Review captured points**, read the proposal pages, then choose **Import unverified points** to import a separate uncalibrated source. This explicit review is bound to the selected project, revision and capture. Use normal multiscan registration and independent dimensional validation before CAD export.
 
 ## Enable optional stereo geometry and AprilTag tracking on Windows
 
@@ -231,8 +231,9 @@ unverified and therefore cannot be called complete.
 
 ## Guided interface and language
 
-The companion now opens a compact **current task** card. Open the workspace to
-see **Add scans → Prepare → Build → Review & export**, the current instruction,
+The companion opens a compact **current task** card with the current project and
+model, the next action and the instruction for any active tool. Open **Workspace** to
+see **Add scans → Prepare → Build model → Review & export**, the current instruction,
 one recommended action, and context-specific tools. Back and Next stop at the
 ends of the workflow. A stage is available only when its required project,
 source, confirmed scale or CAD candidate exists; visiting a step does not count
@@ -243,41 +244,60 @@ The initial language is **English**, regardless of Windows language. Use
 The explicit choice is saved locally using `scan2cad.ui.language`; switching
 preserves the selected project/model, pending scale choice and ongoing operation.
 Project names, filenames, protocol identifiers and technical diagnostics remain
-unchanged. Technical details have previous/next pages, so long paths and errors
-remain readable.
+unchanged. Long display names are shortened in the header; complete names and
+model identifiers remain in **Technical details**. Details have previous/next
+pages and keep a stable snapshot while reading; **Refresh details** loads current
+messages. A background refresh does not repeatedly revive an old error banner.
 
 ### First model
 
 1. Create or open a project and import a PLY, OBJ or STL scan in desktop Studio.
-   The VR workspace provides **Open desktop Studio** and **Refresh projects**.
+   The VR workspace provides **Open on PC** and **Refresh projects**.
 2. Select the source in VR. In **Prepare**, choose the units used by the scanner
    export and explicitly confirm. No unit is preselected. If units are unknown,
    establish a measured reference in desktop Studio instead of guessing.
-3. In **Build**, analyze the scan. Read the proposed dimensions/extent, then
+3. In **Build model**, analyze the scan. Read the proposed dimensions/extent, then
    confirm the proposal to start reconstruction. The general reconstruction path
    is the default. The completed candidate is selected for review.
 4. Rotate and inspect the result in **Review & export**. Export remains subject
    to the backend's model and geometry checks. A rendered preview, tracked probe
    measurement or distance heatmap is not certified metrology.
 
-**More tools** contains the appropriate capture, cleanup, model editing,
-background job, distance comparison and measurement controls. Cleanup and
-parameter edits still require explicit proposal review; original sources and
-existing candidate versions are retained. The wrist palette opens the complete
-proposal review instead of confirming a hidden change.
+The tool sections describe their contents: **Capture & projects**, **Cleanup &
+measurement**, **Model tools & jobs**, and **Inspect & measure**. **Background
+jobs** shows the selected job and its status, with pause/resume/stop available
+only in supported states. Stopping a job still requires a second, explicitly
+labelled **Stop job now** action.
+
+Cleanup, parameter edits, reconstruction and importing unverified captures have
+a dedicated proposal review area. Long proposals use readable pages; the primary
+action advances the review until the last page before offering apply/import.
+Discard remains available throughout. Original sources and existing candidate
+versions are retained. The wrist palette opens the complete review instead of
+confirming a hidden change. Captured-point import has no time pressure: its review
+is bound to project/revision/capture identity and invalidates if that context changes.
+
+An active tool has a visible status and **Stop tool** action. Measurements and
+direct edits also use the main action to finish the tool. Starting another tool,
+changing the selected model, or leaving the stage ends the previous tool. Local
+undo history is cleared when switching models/projects so a brush stroke cannot
+be applied to another scan. After cleanup review, the companion returns to model
+view when the operation and explicit review are complete.
 
 ### Controls
 
 Aim the right controller at a UI button and release its trigger to activate it.
 A canceled press, lost focus or disabled UI does not activate the button. UI
-interaction suppresses brush, caliper, radius-gauge and direct-edit input.
+interaction suppresses brush, caliper, radius-gauge, direct-edit and history input.
 
 In model view, grips move/resize the preview, the right stick rotates it, the
 left stick moves it, and clicking the left stick resets the view. Clicking the
-right stick switches physical capture/model view when capture guards allow it.
+right stick switches physical capture/model view in **Add scans** when capture,
+operation and proposal guards allow it; aiming at UI suppresses that shortcut.
 Preview zoom does not change physical calibration. In physical capture, **A**
 captures a stereo pair, **B** uploads queued pairs, **X** starts live capture and
-**Y** finishes it. In distance comparison, **Y** probes a scan sample. Explicitly
+**Y** finishes it. In distance comparison, **Y** probes a scan sample and does not
+also trigger Redo. Explicitly
 activated measurement tools record a point with **A**. **Menu** hides/restores
 the main panel while the wrist palette remains available.
 
@@ -302,3 +322,7 @@ substitutes for Unity and hardware validation. Before release:
   proposal guards; confirm physical alignment is unchanged by preview zoom.
 - Check cleanup and parameter before/after review, distance comparison and file
   export paths. Keep uncertified estimates clearly distinct from model approval.
+- Review multi-page proposals and captured-point import in both languages. Verify
+  that switching language preserves the pending proposal, all pages remain
+  reachable, and no apply/import action appears before the final page has been
+  displayed. Check model/job identity, active-tool exit, and stop-job confirmation.

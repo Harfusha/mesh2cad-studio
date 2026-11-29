@@ -38,5 +38,38 @@ namespace Scan2CAD.PCVR
             if (requestedStage == 2 && !state.ScaleConfirmed) return "scale_first";
             return null;
         }
+
+        public static string ModeBlockedReason(QuestWorkflowReadiness state)
+        {
+            if (state.Busy) return "busy";
+            if (state.ReviewPending) return "review_pending";
+            if (state.CapturePending) return "capture_pending";
+            if (!state.HasProject) return "project_first";
+            if (state.InspectionMode && !state.HasSource) return "capture_source";
+            if (state.InspectionMode && !state.ScaleConfirmed) return "scale_first";
+            return null;
+        }
+
+        // Mirrors the local workflow API; backend validation remains authoritative.
+        public static bool CanControlJob(string type, string status, string action)
+        {
+            if (string.IsNullOrEmpty(status)) return false;
+            if (action == "pause") return status == "RUNNING";
+            if (action == "resume") return status == "PAUSED" ||
+                (type == "SMART_GPU_RECONSTRUCTION" && status == "INTERRUPTED");
+            if (action != "cancel") return false;
+            if (type == "SMART_GPU_RECONSTRUCTION")
+                return status == "RUNNING" || status == "PAUSE_REQUESTED" || status == "PAUSED" || status == "INTERRUPTED";
+            return status != "COMPLETED" && status != "FAILED_TERMINAL" && status != "CANCELLED";
+        }
+
+        public static string JobStatusKey(string status) => status switch
+        {
+            "RUNNING" => "job_running", "PAUSED" => "job_paused", "PAUSE_REQUESTED" => "job_pausing",
+            "CANCEL_REQUESTED" => "job_cancelling", "COMPLETED" => "job_complete", "CANCELLED" => "job_cancelled",
+            "WAITING_FOR_INPUT" => "job_input", "REVIEW_REQUIRED" => "job_review", "INTERRUPTED" => "job_interrupted",
+            "FAILED" => "job_failed", "FAILED_TERMINAL" => "job_failed", "FAILED_RETRYABLE" => "job_failed",
+            "PENDING" => "job_queued", "QUEUED" => "job_queued", _ => "job_unknown"
+        };
     }
 }

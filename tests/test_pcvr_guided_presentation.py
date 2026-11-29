@@ -65,7 +65,7 @@ def test_new_scripts_have_unique_unity_metadata():
         guid = match[1]
         assert guid not in guids, (meta, guids.get(guid))
         guids[guid] = meta
-    for name in ('QuestGuidedWorkflow', 'QuestUiText'):
+    for name in ('QuestGuidedWorkflow', 'QuestUiText', 'QuestHudText'):
         assert (SOURCES / f'{name}.cs.meta').is_file()
 
 
@@ -88,3 +88,56 @@ def test_units_are_explicit_and_bound_to_the_current_source_revision():
     assert 'unitRevision == capture.CurrentRevision' in hud
     assert 'capture.TriggerInitialCalibration(unitAssetId, unitRevision, selectedUnitScale' in hud
     assert 'if (!UnitSelectionCurrent)' in hud
+
+
+def test_review_text_has_bounded_pages_and_explicit_actions():
+    hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
+    assert 'reviewPages.AddRange(QuestHudText.Pages(text))' in hud
+    assert 'reviewText.text = reviewPages.Count == 0 ? "" : reviewPages[reviewPage]' in hud
+    assert 'RequiresReview && !ReviewFullyShown' in hud
+    assert 'highestReviewPage = Math.Max(highestReviewPage, reviewPage)' in hud
+    assert 'if (text.Length > 0) detailsOpen = false;' in hud
+    assert 'workspace.ObservationReviewPending' in hud
+    assert 'CancelObservationReview' in hud
+
+
+def test_observation_review_cannot_transfer_to_a_different_project_revision_or_capture():
+    workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
+    assert 'catalog.project_id + "|" + catalog.revision + "|" + SelectedObservation.workflow_id + "|" + SelectedObservation.sha256' in workspace
+    assert 'acceptArmedContext == ObservationReviewContext' in workspace
+    assert 'if (!ObservationReviewPending)' in workspace
+    assert 'ObservationReviewPending || (bridge != null' in workspace
+    assert 'public bool risk_acknowledged = true;' in workspace
+    assert 'public bool user_confirmed = true;' in workspace
+
+
+def test_controller_shortcuts_respect_ui_focus_and_distance_probe_ownership():
+    workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
+    undo = (SOURCES / 'QuestUndoManager.cs').read_text()
+    assert '!pointingAtUi && controllerModeSwitchEnabled' in workspace
+    assert 'string blocked = ModeChangeBlockedReason;' in workspace
+    assert 'workspace.Readiness.ReviewPending' in undo
+    assert 'uiPointer.IsPointingAtUI' in undo
+    assert 'comparison.enabled' in undo
+    wrist = (SOURCES / 'QuestWristMenu.cs').read_text()
+    assert 'undoManager.CanUseHistory && undoManager.CanUndo' in wrist
+
+
+def test_job_controls_use_selected_job_state_and_show_confirmation():
+    hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
+    workspace = (SOURCES / 'QuestVrWorkspace.cs').read_text()
+    assert 'workspace.SelectedJobLabel' in hud
+    for action in ('pause', 'resume', 'cancel'):
+        assert f'workspace.CanControlSelectedJob("{action}")' in hud
+    assert 'IsJobCancellationArmed ? "confirm_cancel_job" : "workflow_cancel"' in hud
+    assert 'if (!CanControlSelectedJob(action)) return;' in workspace
+
+
+def test_active_tools_are_named_and_can_stop_without_changing_stage():
+    hud = (SOURCES / 'QuestCaptureHud.cs').read_text()
+    assert 'private void StopActiveTool()' in hud
+    assert 'if (Measuring || Editing) { StopActiveTool(); return; }' in hud
+    assert 'directModeler?.CancelEdit()' in hud
+    assert 'returnToModelAfterTool && !Busy && !RequiresReview && !CapturePending' in hud
+    assert 'CompactIdentity()' in hud
+    assert 'workspace.ModelPositionLabel' in hud

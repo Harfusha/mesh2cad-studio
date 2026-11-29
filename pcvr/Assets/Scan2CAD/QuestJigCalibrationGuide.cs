@@ -44,6 +44,13 @@ namespace Scan2CAD.PCVR
             currentStep = CalibrationStep.PromptSeat0;
         }
 
+        public void CancelCalibration()
+        {
+            if ((int)currentStep < 1 || (int)currentStep > 4) return;
+            capturedPointsMm.Clear();
+            currentStep = CalibrationStep.Idle;
+        }
+
         public void CaptureCurrentProbePoint()
         {
             if (probeTip == null)
@@ -135,19 +142,19 @@ namespace Scan2CAD.PCVR
             switch (currentStep)
             {
                 case CalibrationStep.PromptSeat0:
-                    return "Dotkněte se hrotem sondy lůžka 0 (Počátek jig) a stiskněte spoušť";
+                    return QuestUiText.T("jig_origin");
                 case CalibrationStep.PromptSeatX:
-                    return "Dotkněte se hrotem sondy lůžka X (+100 mm) a stiskněte spoušť";
+                    return QuestUiText.T("jig_x");
                 case CalibrationStep.PromptSeatY:
-                    return "Dotkněte se hrotem sondy lůžka Y (+100 mm) a stiskněte spoušť";
+                    return QuestUiText.T("jig_y");
                 case CalibrationStep.PromptSeatDiagonal:
-                    return "Dotkněte se hrotem sondy lůžka XY (Diagonála) a stiskněte spoušť";
+                    return QuestUiText.T("jig_diagonal");
                 case CalibrationStep.Completed:
-                    return "Kalibrace prostoru dokončena. CAD model a heatmapa jsou přesně zarovnány.";
+                    return QuestUiText.T("jig_complete");
                 case CalibrationStep.Failed:
-                    return "Chyba kalibrace: naměřené rozteče neodpovídají 100 mm. Opakujte měření.";
+                    return QuestUiText.T("jig_failed");
                 default:
-                    return "Stiskněte Kalibrovat jig pro zahájení prostorové kalibrace";
+                    return QuestUiText.T("jig_idle");
             }
         }
     }
