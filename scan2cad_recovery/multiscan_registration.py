@@ -564,20 +564,16 @@ def optimize_pose_graph(
         np.clip([edge["weight"] for edge in relative_edges], 0.01, 10.0)
     )
 
-    def _state_to_poses(x: np.ndarray) -> list[np.ndarray]:
-        res = [poses_np[0].copy()]
-        for k in range(1, n_views):
-            base = (k - 1) * 6
-            r = Rotation.from_rotvec(x[base : base + 3]).as_matrix()
-            t = x[base + 3 : base + 6]
-            mat = np.eye(4, dtype=np.float64)
-            mat[:3, :3] = r
-            mat[:3, 3] = t
-            res.append(mat)
-        return res
+    def _state_to_poses(x: np.ndarray) -> np.ndarray:
+        state = x.reshape(-1, 6)
+        result = np.broadcast_to(np.eye(4), (n_views, 4, 4)).copy()
+        result[0] = poses_np[0]
+        result[1:, :3, :3] = Rotation.from_rotvec(state[:, :3]).as_matrix()
+        result[1:, :3, 3] = state[:, 3:]
+        return result
 
     def _residuals(x: np.ndarray) -> np.ndarray:
-        poses = np.stack(_state_to_poses(x))
+        poses = _state_to_poses(x)
         sources = poses[edge_sources]
         targets = poses[edge_targets]
         source_inverse = sources[:, :3, :3].transpose(0, 2, 1)

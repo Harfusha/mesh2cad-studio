@@ -1,0 +1,43 @@
+{
+  "scenario": "full pose optimizer, scalar versus batched state conversion",
+  "limitations": [
+    "Synthetic graphs on one host; real scan distributions unverified."
+  ],
+  "platform": "Windows-10-10.0.26300-SP0",
+  "logical_cpus": 16,
+  "runs_per_backend": 11,
+  "cases": [
+    {
+      "views": 3,
+      "rotated": false,
+      "scalar_median_s": 0.013875600008759648,
+      "batched_median_s": 0.014710300019942224,
+      "speedup": 0.9432574447801197,
+      "parity": true
+    },
+    {
+      "views": 6,
+      "rotated": false,
+      "scalar_median_s": 0.056221800041384995,
+      "batched_median_s": 0.04017669998575002,
+      "speedup": 1.399363314093141,
+      "parity": true
+    },
+    {
+      "views": 10,
+      "rotated": false,
+      "scalar_median_s": 0.18879290000768378,
+      "batched_median_s": 0.10795309999957681,
+      "speedup": 1.7488418582553338,
+      "parity": true
+    },
+    {
+      "views": 6,
+      "rotated": true,
+      "scalar_median_s": 0.060688800003845245,
+      "batched_median_s": 0.041298799973446876,
+      "speedup": 1.4695051682582836,
+      "parity": true
+    }
+  ]
+}

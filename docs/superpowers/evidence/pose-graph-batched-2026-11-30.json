@@ -1,0 +1,66 @@
+{
+  "scenario": "complete pose-graph optimization, alternating paired runs",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "logical_cpus": 16,
+  "runs_per_backend": 9,
+  "cases": [
+    {
+      "views": 3,
+      "rotated_with_drift": false,
+      "edges": 3,
+      "parity": true,
+      "scalar_median_s": 0.03026929998304695,
+      "batched_median_s": 0.017128499981481582,
+      "scalar_p95_s": 0.042868860031012444,
+      "batched_p95_s": 0.04719427999807521,
+      "speedup": 1.7671891885321247
+    },
+    {
+      "views": 6,
+      "rotated_with_drift": false,
+      "edges": 6,
+      "parity": true,
+      "scalar_median_s": 0.1397990999976173,
+      "batched_median_s": 0.05341300001600757,
+      "scalar_p95_s": 0.18891590002458541,
+      "batched_p95_s": 0.07917808000929653,
+      "speedup": 2.6173234971958195
+    },
+    {
+      "views": 10,
+      "rotated_with_drift": false,
+      "edges": 10,
+      "parity": true,
+      "scalar_median_s": 0.525174500013236,
+      "batched_median_s": 0.16383879998466,
+      "scalar_p95_s": 0.6210890400223433,
+      "batched_p95_s": 0.23208523999201133,
+      "speedup": 3.2054342442840604
+    },
+    {
+      "views": 3,
+      "rotated_with_drift": true,
+      "edges": 3,
+      "parity": true,
+      "scalar_median_s": 0.028643500001635402,
+      "batched_median_s": 0.016801699995994568,
+      "scalar_p95_s": 0.033573920011986044,
+      "batched_p95_s": 0.020787759975064546,
+      "speedup": 1.704797729305002
+    },
+    {
+      "views": 6,
+      "rotated_with_drift": true,
+      "edges": 6,
+      "parity": true,
+      "scalar_median_s": 0.14788389997556806,
+      "batched_median_s": 0.05657499999506399,
+      "scalar_p95_s": 0.192436840001028,
+      "batched_p95_s": 0.0837320599821396,
+      "speedup": 2.6139443214930713
+    }
+  ],
+  "limitations": [
+    "Synthetic loop graphs on one host; real scan distributions unverified."
+  ]
+}
