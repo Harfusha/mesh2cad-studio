@@ -74,6 +74,66 @@ def _rel_transform(p_from: np.ndarray, p_to: np.ndarray) -> np.ndarray:
     return rel
 
 
+@pytest.mark.parametrize("case", ["near_pi", "disconnected", "duplicate", "dense"])
+def test_grouped_pose_graph_matches_dense_solver_for_difficult_graphs(
+    monkeypatch, case
+):
+    import scan2cad_recovery.multiscan_registration as registration
+
+    rng = np.random.default_rng(20261201)
+    poses = []
+    for i in range(7):
+        angles = [
+            179.999 if case == "near_pi" and i % 2 else i * 7.0,
+            -i * 3.0,
+            i * 11.0,
+        ]
+        poses.append(_make_pose(angles, (rng.normal(size=3) * 2).tolist()))
+    pairs = [(i, i + 1) for i in range(6)] + [(0, 6)]
+    if case == "disconnected":
+        pairs = [(0, 1), (1, 2), (3, 4), (4, 5)]
+    elif case == "duplicate":
+        pairs += [(1, 2), (2, 1), (1, 2)]
+    elif case == "dense":
+        pairs = [(i, j) for i in range(7) for j in range(i + 1, 7)]
+    edges = []
+    for k, (i, j) in enumerate(pairs):
+        relative = _rel_transform(poses[i], poses[j])
+        relative[:3, 3] += rng.normal(scale=0.005, size=3)
+        edges.append(
+            {
+                "from_idx": i,
+                "to_idx": j,
+                "relative_matrix": relative,
+                "weight": (0.01, 1.0, 10.0)[k % 3],
+            }
+        )
+    original = registration.least_squares
+    observed = []
+
+    def grouped(fun, x0, **kwargs):
+        observed.append(callable(kwargs.get("jac")))
+        return original(fun, x0, **kwargs)
+
+    monkeypatch.setattr(registration, "least_squares", grouped)
+    actual = optimize_pose_graph(poses, edges, max_nfev=30)
+
+    def dense(fun, x0, **kwargs):
+        kwargs["jac"] = "2-point"
+        return original(fun, x0, **kwargs)
+
+    monkeypatch.setattr(registration, "least_squares", dense)
+    expected = optimize_pose_graph(poses, edges, max_nfev=30)
+    assert observed == [case != "dense"]
+    assert actual["status"] == expected["status"]
+    assert actual["iterations"] == expected["iterations"]
+    np.testing.assert_allclose(
+        actual["optimized_poses"], expected["optimized_poses"], atol=1e-10, rtol=1e-10
+    )
+    for key in ("final_translation_rms_coordinate_units", "final_rotation_rms_degrees"):
+        assert actual[key] == pytest.approx(expected[key], rel=1e-9, abs=1e-10)
+
+
 def test_pgo_batched_residuals_match_per_edge_calculation(monkeypatch):
     import scan2cad_recovery.multiscan_registration as registration
 
