@@ -86,6 +86,20 @@ def test_native_voxel_boundaries_multiple_scales(size, offset):
     np.testing.assert_array_equal(result, expected)
 
 
+def test_native_voxel_downsample_is_stable_across_concurrent_calls():
+    from concurrent.futures import ThreadPoolExecutor
+
+    rng = np.random.default_rng(20261202)
+    clouds = [rng.normal(size=(6000, 3)) + [i * 100.0, -i * 20.0, i] for i in range(4)]
+    expected = [rust_geometry.voxel_downsample_rust(cloud, 0.125) for cloud in clouds]
+    if any(item is None for item in expected):
+        pytest.skip("native voxel ABI unavailable")
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        results = list(executor.map(lambda index: rust_geometry.voxel_downsample_rust(clouds[index % 4], 0.125), range(12)))
+    for index, result in enumerate(results):
+        np.testing.assert_array_equal(result, expected[index % 4])
+
+
 def test_rust_version_and_availability() -> None:
     available = is_rust_available()
     assert available is True

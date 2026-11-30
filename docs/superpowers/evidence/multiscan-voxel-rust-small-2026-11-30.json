@@ -1,0 +1,74 @@
+{
+  "scenario": "full balanced multiscan CPU sampling",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "logical_cpus": 16,
+  "rust_dll": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan2cad_geometry_core.dll",
+  "rust_dll_sha256": "d37b13e46dd47d3ad177f4160f01bd971d958a5c1f238a63809e7930d7a26b25",
+  "runs_per_backend": 31,
+  "warmups_per_backend": 1,
+  "cases": [
+    {
+      "points_per_view": 10,
+      "views": 2,
+      "numpy_median_s": 0.0004346999921835959,
+      "rust_median_s": 0.0002707000239752233,
+      "numpy_p95_s": 0.0005884499987587333,
+      "rust_p95_s": 0.000371450005332008,
+      "speedup": 1.605836548516092,
+      "exact_points_and_metadata": true
+    },
+    {
+      "points_per_view": 30,
+      "views": 2,
+      "numpy_median_s": 0.00037779996637254953,
+      "rust_median_s": 0.00019500002963468432,
+      "numpy_p95_s": 0.0008750999986659735,
+      "rust_p95_s": 0.0003153000143356621,
+      "speedup": 1.9374354305500623,
+      "exact_points_and_metadata": true
+    },
+    {
+      "points_per_view": 100,
+      "views": 2,
+      "numpy_median_s": 0.0011075999937020242,
+      "rust_median_s": 0.0004799999878741801,
+      "numpy_p95_s": 0.0017343500221613795,
+      "rust_p95_s": 0.0007078999769873917,
+      "speedup": 2.3075000451715715,
+      "exact_points_and_metadata": true
+    },
+    {
+      "points_per_view": 300,
+      "views": 2,
+      "numpy_median_s": 0.0019123000092804432,
+      "rust_median_s": 0.0006339999963529408,
+      "numpy_p95_s": 0.0026197000115644187,
+      "rust_p95_s": 0.0009505500202067196,
+      "speedup": 3.0162460887710902,
+      "exact_points_and_metadata": true
+    },
+    {
+      "points_per_view": 1000,
+      "views": 2,
+      "numpy_median_s": 0.00557669997215271,
+      "rust_median_s": 0.0014475000207312405,
+      "numpy_p95_s": 0.009227700007613748,
+      "rust_p95_s": 0.002878950006561354,
+      "speedup": 3.8526424126305034,
+      "exact_points_and_metadata": true
+    },
+    {
+      "points_per_view": 3000,
+      "views": 2,
+      "numpy_median_s": 0.012019799964036793,
+      "rust_median_s": 0.002267200034111738,
+      "numpy_p95_s": 0.013391299988143146,
+      "rust_p95_s": 0.002741799980867654,
+      "speedup": 5.301605408958105,
+      "exact_points_and_metadata": true
+    }
+  ],
+  "limitations": [
+    "Synthetic point clouds on one host; real scan distributions and CUDA dispatch unmeasured."
+  ]
+}

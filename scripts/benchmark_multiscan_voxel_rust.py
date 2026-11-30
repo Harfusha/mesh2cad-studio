@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -18,19 +19,32 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--sizes", nargs="+", type=int, default=[10000, 50000, 100000])
+    parser.add_argument("--runs", type=int, default=11)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=ROOT / "docs/superpowers/evidence/multiscan-voxel-rust-2026-11-30.json",
+    )
+    args = parser.parse_args()
+    if args.runs < 5 or any(size < 2 for size in args.sizes):
+        parser.error(
+            "Require at least five measured pairs and at least two points per view"
+        )
     native = workflow.voxel_downsample_rust
     dll = geometry._find_rust_library()
     assert dll is not None and native(np.zeros((1, 3)), 1.0) is not None
     records = []
     try:
-        for count in (10000, 50000, 100000):
+        for count in args.sizes:
             rng = np.random.default_rng(42 + count)
             cloud = rng.normal(size=(count, 3)) * [20.0, 8.0, 2.0]
             rows = [{"points": cloud}, {"points": cloud + [50.0, 0.0, 0.0]}]
             transforms = [np.eye(4)] * 2
             timings = {"numpy": [], "rust": []}
             outputs = {}
-            for index in range(12):
+            for index in range(args.runs + 1):
                 for mode in ("numpy", "rust") if index % 2 == 0 else ("rust", "numpy"):
                     workflow.voxel_downsample_rust = (
                         (lambda *_: None) if mode == "numpy" else native
@@ -69,15 +83,14 @@ def main():
         "logical_cpus": os.cpu_count(),
         "rust_dll": str(dll),
         "rust_dll_sha256": hashlib.sha256(dll.read_bytes()).hexdigest(),
-        "runs_per_backend": 11,
+        "runs_per_backend": args.runs,
         "warmups_per_backend": 1,
         "cases": records,
         "limitations": [
             "Synthetic point clouds on one host; real scan distributions and CUDA dispatch unmeasured."
         ],
     }
-    output = ROOT / "docs/superpowers/evidence/multiscan-voxel-rust-2026-11-30.json"
-    output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
 
 
