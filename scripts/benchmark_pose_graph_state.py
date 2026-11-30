@@ -66,7 +66,9 @@ def main():
         assert results["scalar"]["iterations"] == results["batched"]["iterations"]
         for key, value in results["scalar"].items():
             if isinstance(value, float):
-                assert math.isclose(value, results["batched"][key], rel_tol=1e-10, abs_tol=1e-10), key
+                assert math.isclose(
+                    value, results["batched"][key], rel_tol=1e-10, abs_tol=1e-10
+                ), key
         np.testing.assert_allclose(
             results["scalar"]["optimized_poses"],
             results["batched"]["optimized_poses"],
