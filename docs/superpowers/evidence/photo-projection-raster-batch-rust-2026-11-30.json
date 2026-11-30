@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-30",
+  "repository_revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "candidate": "batch photo depth-buffer triangle rasterization per bounded face chunk",
+  "implementation": {
+    "rust_export": "s2c_rust_rasterize_triangles_depth",
+    "python_bridge": "rasterize_triangles_depth_into_rust",
+    "caller": "scan2cad_recovery.photo_projection._build_triangle_depth_buffer",
+    "fallback": "existing scalar Rust bridge then NumPy rasterizer when batch ABI is unavailable or rejects input",
+    "budget_behavior": "processes triangles in order and stops immediately after total raster checks exceed the caller-provided remaining limit"
+  },
+  "benchmark": {
+    "command": "uv run python scripts/benchmark_photo_projection_raster_rust.py --repeats 5 --dll crates/scan2cad-geometry-core/target/release/scan2cad_geometry_core.dll",
+    "python": "3.11.9",
+    "platform": "Windows 10 10.0.26300",
+    "faces": 12000,
+    "sample_grid_cells": 1000000,
+    "repeats": 5,
+    "order": "alternating backend order after warm-up",
+    "seconds": {
+      "python": [4.036614000011468, 2.9879146000021137, 2.0567477000004146, 1.9691203999973368, 2.025121999991825],
+      "rust_scalar": [2.0185275999829173, 1.5895536000025459, 1.200759300001664, 0.9303407999977935, 1.4095917000086047],
+      "rust_batch": [1.6038184000062756, 1.183097600005567, 0.9111108999932185, 0.8717405999777839, 0.9136837999976706]
+    },
+    "median_seconds": {
+      "python": 2.0567477000004146,
+      "rust_scalar": 1.4095917000086047,
+      "rust_batch": 0.9136837999976706
+    },
+    "scalar_to_batch_speedup": 1.5427565860445358,
+    "python_to_batch_speedup": 2.25104976142256,
+    "exact_result_parity": true,
+    "mask_sha256": "828bc9469ffcf3bd4cc6dd8c1fe586e4d1dc74859e04d85e3fbe04bd9cb7647f"
+  },
+  "release_dll_sha256": "d796a0c3e58924b440566376487cbfa04302ff4ff3e8fe236d7b6b155613cc69",
+  "validation": {
+    "rust_unit": "32 passed",
+    "python_unit_integration": "54 passed",
+    "ruff_check": "passed",
+    "ruff_format_changed_files": "photo_projection.py and benchmark script passed; dirty rust_geometry.py and test module have pre-existing formatting differences outside this change",
+    "cargo_fmt_check": "passed",
+    "warnings": ["existing Starlette/httpx TestClient deprecation"]
+  },
+  "limits": [
+    "Synthetic photo-projection density scene only; real scan and PCVR workflows remain separate validation gates.",
+    "The release DLL is under the crate target directory. The pre-existing dirty package DLL was preserved, so normal packaged runtime activation is not established.",
+    "This benchmark does not establish CUDA superiority; CUDA metrology scaling remains slower than the active CPU/Rust path in the separately recorded screen."
+  ]
+}

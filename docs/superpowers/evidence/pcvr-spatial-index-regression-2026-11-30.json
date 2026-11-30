@@ -1,0 +1,36 @@
+{
+  "test": "PCVR PointCloudSpatialIndex regression harness",
+  "command": "dotnet run --project pcvr/Tests/SpatialIndexRegression/SpatialIndexRegression.csproj --configuration Release",
+  "exit_code": 0,
+  "result": "PASS: 497 spatial-index regression checks",
+  "randomized_parity": {
+    "seed": 20261130,
+    "queries": 160,
+    "points_per_query": 10007,
+    "radii_mm": [5, 25, 50],
+    "comparison": "indexed exact sphere result set versus full scan"
+  },
+  "coverage": [
+    "invalid and non-finite inputs",
+    "negative coordinates and exact cell boundaries",
+    "inclusive radius boundary",
+    "unique candidate enumeration",
+    "large and unrepresentable queries request fallback"
+  ],
+  "production_source": "pcvr/Assets/Scan2CAD/PointCloudSpatialIndex.cs",
+  "production_source_sha256": "2c202621e528779b99098bfd040741e0b05500da85e307427f94c3345cc341b2",
+  "dotnet_sdk": "10.0.404",
+  "unity_editmode": {
+    "status": "not_run",
+    "reason": "Unity Test Framework is absent; adding Unity asmdef tests would require a source assembly boundary because test asmdefs cannot reference predefined Assembly-CSharp code.",
+    "unverified": [
+      "QuestSourceScanOverlay transform and handedness integration",
+      "Unity mesh and selection/erase state integration",
+      "physical Quest runtime"
+    ]
+  },
+  "references": [
+    "https://docs.unity3d.com/6000.5/Documentation/Manual/com.unity.test-framework.html",
+    "https://docs.unity3d.com/6000.5/Documentation/Manual/assembly-definition-file-format.html"
+  ]
+}

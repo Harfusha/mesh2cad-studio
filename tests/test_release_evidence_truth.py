@@ -120,8 +120,10 @@ def test_audit5_v1_or_incomplete_offline_receipt_is_not_release_evidence():
 
 
 def test_audit5_unidentified_build_does_not_have_invented_sha(tmp_path, monkeypatch):
+    from scan2cad_recovery import runtime_identity
     from scan2cad_recovery.release_manifest import get_build_sha
     monkeypatch.delenv("SCAN2CAD_BUILD_SHA", raising=False)
+    monkeypatch.setattr(runtime_identity, "_build_metadata", lambda: {})
     assert get_build_sha(tmp_path) is None
 
 

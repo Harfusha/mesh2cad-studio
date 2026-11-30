@@ -492,6 +492,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         if not wf:
             raise KeyError("WORKFLOW_NOT_FOUND")
         payload = json.loads(wf["payload"]) if wf["payload"] else {}
+        resume_requested = str(wf["current_step"]).startswith("RESUME_")
         asset_rows = c.execute(
             "SELECT * FROM assets WHERE project_id=? AND kind IN ('ply','stl','obj','quest_stereo','mesh') ORDER BY created_at DESC, id DESC",
             (pid,),
@@ -817,36 +818,17 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
                 "diagnostics": {"idempotent_resume": True},
             }
 
-    job_dir = _job_checkpoint_dir(store, pid, wid)
+    job_dir = _job_checkpoint_dir(store, pid, wid) / input_fingerprint
     ckpt_store = ReconstructionCheckpointStore(
         job_dir,
         source_sha256=primary_row["sha256"],
         parameters={
+            "input_fingerprint": input_fingerprint,
             "scale_mm": scale_mm,
             "profile": profile.value,
             "project_revision": project["revision"],
         },
     )
-
-    def _on_step(
-        step_num: int, action_name: str, cands: list[Candidate], em_obj: Any
-    ) -> None:
-        try:
-            surf = em_obj.get_surface_cloud()
-            ckpt_store.save(
-                "point_cloud_analyzed",
-                {"points": surf if len(surf) > 0 else pts},
-                {
-                    "stage_name": f"step_{step_num}_{action_name}",
-                    "stage_index": step_num,
-                    "action": action_name,
-                    "candidate_count": len(cands),
-                    "candidate_hashes": [c.geometry_hash for c in cands],
-                    "dirty_regions": sorted(list(em_obj.dirty_regions)),
-                },
-            )
-        except Exception as exc:
-            logger.debug("Checkpoint save skipped on step %d: %s", step_num, exc)
 
     if scale_receipt is not None:
         extra_clouds = [(cloud / scale_mm).astype(np.float32) for cloud in extra_clouds]
@@ -883,10 +865,16 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         quest_observations=quest_clouds or None,
         existing_candidates=seed_candidates or None,
         resolved_inputs=resolved_inputs,
-        on_step_checkpoint=_on_step,
+        checkpoint_store=ckpt_store,
+        resume_from_checkpoint=resume_requested,
     )
     if unregistered_asset_ids:
         res.diagnostics["supplemental_scans_not_registered"] = unregistered_asset_ids
+    resume_mode = (
+        "RESUME_FROM_CHECKPOINT"
+        if res.diagnostics.get("checkpoint_resumed")
+        else "RESTART_FROM_SOURCE"
+    )
 
     # Persist best surface/solid candidate artifact if not already saved identically (F-067!)
     published_cid: str | None = None
@@ -1080,6 +1068,7 @@ def run_adaptive_workflow_worker(store: Store, pid: str, wid: str) -> dict[str, 
         "quality_metrics": res.quality_metrics,
         "action_trace": res.action_trace,
         "diagnostics": res.diagnostics,
+        "resume_mode": resume_mode,
     }
 
 
@@ -1473,10 +1462,7 @@ def resume_adaptive_workflow(
     reconstruction_threads: dict[str, threading.Thread] | None = None,
     run_async: bool = True,
 ) -> dict[str, Any]:
-    """Restart an interrupted adaptive job from source inputs; keep prior artifacts as history.
-
-    Adaptive checkpoints are progress snapshots only and are not restored by this operation.
-    """
+    """Resume an interrupted adaptive job from its latest valid checkpoint when available."""
     with store.transaction() as c:
         store.project(c, pid)
         wf = c.execute(
@@ -1487,12 +1473,12 @@ def resume_adaptive_workflow(
         if wf["status"] in ("COMPLETED", "CANCELLED"):
             raise Conflict("WORKFLOW_ALREADY_TERMINAL")
         c.execute(
-            "UPDATE workflows SET status='RUNNING', current_step='RESTART_FROM_SOURCE', updated_at=? WHERE id=? AND project_id=?",
+            "UPDATE workflows SET status='RUNNING', current_step='RESUME_FROM_CHECKPOINT', updated_at=? WHERE id=? AND project_id=?",
             (utc(), wid, pid),
         )
         store.event(c, pid, "WORKFLOW_RESUMED", {
             "workflow_id": wid,
-            "resume_mode": "RESTART_FROM_SOURCE",
+            "resume_mode": "RESUME_FROM_CHECKPOINT",
         })
 
     if run_async:
@@ -1514,9 +1500,9 @@ def resume_adaptive_workflow(
             "workflow_id": wid,
             "project_id": pid,
             "status": "RUNNING",
-            "current_step": "RESTART_FROM_SOURCE",
-            "resume_mode": "RESTART_FROM_SOURCE",
+            "current_step": "RESUME_FROM_CHECKPOINT",
+            "resume_mode": "RESUME_FROM_CHECKPOINT",
         }
 
     result = run_adaptive_workflow_worker(store, pid, wid)
-    return {**result, "resume_mode": "RESTART_FROM_SOURCE"}
+    return {**result, "resume_mode": result.get("resume_mode", "RESTART_FROM_SOURCE")}

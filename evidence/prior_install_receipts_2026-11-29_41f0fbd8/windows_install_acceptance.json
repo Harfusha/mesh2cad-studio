@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "status": "PASS",
+  "installer_sha256": "41f0fbd8d83726f96f4f8c9d95601930bfd6c970db3bb623c07e4425790ed10a",
+  "receipt_kind": "SELF_REPORTED_HOST_SMOKE",
+  "vm_attestation_verified": false,
+  "clean_environment": false,
+  "installed": true,
+  "launched": true,
+  "shutdown": true,
+  "desktop_binary_tested": true,
+  "desktop_lifecycle_passed": true,
+  "desktop_restart_passed": true,
+  "desktop_project_persistence_passed": true,
+  "tokens_redacted": true,
+  "evidence_path": "evidence/install.log",
+  "evidence_sha256": "b0a94c51de160d4ac65c19b57f69c08dcb8587ce554546d1a9b18fdd1a173c23"
+}

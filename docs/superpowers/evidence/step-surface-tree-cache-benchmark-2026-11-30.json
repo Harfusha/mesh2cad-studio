@@ -1,0 +1,143 @@
+{
+  "baseline_revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "python": "3.11.9",
+  "numpy": "2.4.6",
+  "scipy": "1.17.1",
+  "method": "HEAD implementation vs current lazy cKDTree cache; synthetic fake OCP face adapter; OCP extraction cost excluded",
+  "repeats": 5,
+  "results": [
+    {
+      "face_count": 16,
+      "center_collision": false,
+      "exact_output_parity": true,
+      "baseline_median_seconds": 0.0023722000187262893,
+      "candidate_median_seconds": 0.0020204000174999237,
+      "speedup": 1.1741239349530836,
+      "baseline_samples_seconds": [
+        0.0016111000441014767,
+        0.0017078000237233937,
+        0.003434399957768619,
+        0.0029980999534018338,
+        0.0023722000187262893
+      ],
+      "candidate_samples_seconds": [
+        0.003888999985065311,
+        0.001844199956394732,
+        0.0020204000174999237,
+        0.0019326000474393368,
+        0.0032279000151902437
+      ]
+    },
+    {
+      "face_count": 64,
+      "center_collision": false,
+      "exact_output_parity": true,
+      "baseline_median_seconds": 0.00960659998236224,
+      "candidate_median_seconds": 0.01014739996753633,
+      "speedup": 0.9467055613354926,
+      "baseline_samples_seconds": [
+        0.010200400021858513,
+        0.008690399990882725,
+        0.011036299983970821,
+        0.008652999997138977,
+        0.00960659998236224
+      ],
+      "candidate_samples_seconds": [
+        0.01098899997305125,
+        0.009658300026785582,
+        0.009788099967408925,
+        0.010603200003970414,
+        0.01014739996753633
+      ]
+    },
+    {
+      "face_count": 256,
+      "center_collision": false,
+      "exact_output_parity": true,
+      "baseline_median_seconds": 0.03436389996204525,
+      "candidate_median_seconds": 0.03249630000209436,
+      "speedup": 1.0574711570188153,
+      "baseline_samples_seconds": [
+        0.0376926000462845,
+        0.03583449998404831,
+        0.030275999975856394,
+        0.03436389996204525,
+        0.026412100007291883
+      ],
+      "candidate_samples_seconds": [
+        0.03704189998097718,
+        0.03249630000209436,
+        0.03370369999902323,
+        0.03133470000466332,
+        0.030838400009088218
+      ]
+    },
+    {
+      "face_count": 32,
+      "center_collision": true,
+      "exact_output_parity": true,
+      "baseline_median_seconds": 0.022370400023646653,
+      "candidate_median_seconds": 0.014878800022415817,
+      "speedup": 1.5035083467715329,
+      "baseline_samples_seconds": [
+        0.023324100009631366,
+        0.022229599999263883,
+        0.020842999976594,
+        0.022370400023646653,
+        0.023179899959359318
+      ],
+      "candidate_samples_seconds": [
+        0.017114699992816895,
+        0.01218309998512268,
+        0.015193599974736571,
+        0.011570100032258779,
+        0.014878800022415817
+      ]
+    },
+    {
+      "face_count": 64,
+      "center_collision": true,
+      "exact_output_parity": true,
+      "baseline_median_seconds": 0.07833530002972111,
+      "candidate_median_seconds": 0.04901309998240322,
+      "speedup": 1.5982523051560749,
+      "baseline_samples_seconds": [
+        0.07916869997279719,
+        0.07833530002972111,
+        0.07789340004092082,
+        0.07192879996728152,
+        0.083716600027401
+      ],
+      "candidate_samples_seconds": [
+        0.04901309998240322,
+        0.049864300002809614,
+        0.04594360000919551,
+        0.06492199999047443,
+        0.045814899960532784
+      ]
+    },
+    {
+      "face_count": 128,
+      "center_collision": true,
+      "exact_output_parity": true,
+      "baseline_median_seconds": 0.2878882000222802,
+      "candidate_median_seconds": 0.1799672999768518,
+      "speedup": 1.5996694958434654,
+      "baseline_samples_seconds": [
+        0.29473950003739446,
+        0.2925915999803692,
+        0.2878882000222802,
+        0.27127779996953905,
+        0.2599326999625191
+      ],
+      "candidate_samples_seconds": [
+        0.18561449996195734,
+        0.180197199981194,
+        0.1799672999768518,
+        0.16583080001873896,
+        0.16473170003155246
+      ]
+    }
+  ]
+}

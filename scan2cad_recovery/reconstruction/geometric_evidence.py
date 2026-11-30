@@ -10,6 +10,7 @@ from ..geometry import GeometryError, circle_feature_evidence
 from ..geometry_evidence import stable_geometry_feature_id
 from ..mesh_components import connected_face_components
 from ..planar_patches import group_coplanar_triangle_patches
+from ..rust_geometry import pocket_pair_candidates_rust
 from .errors import GeneralReconstructionError
 from .mesh_conditioning import _automatic_planar_patch_tolerance
 
@@ -405,44 +406,113 @@ def _detect_pockets_evidence(
     pockets: list[dict[str, Any]] = []
     if len(planar_features) < 2:
         return pockets
-    for idx, f_floor in enumerate(planar_features):
-        n_floor = np.asarray(f_floor.get("normal", [0, 0, 1]), dtype=np.float64)
-        floor_faces = list(f_floor.get("support_face_indices", []))
+    prepared = [
+        (
+            feature,
+            np.asarray(feature.get("normal", [0, 0, 1]), dtype=np.float64),
+            list(feature.get("support_face_indices", [])),
+            float(feature.get("distance_mm", 0.0)),
+        )
+        for feature in planar_features
+    ]
+    facet_normals: list[np.ndarray | None] = [None] * len(prepared)
+    facet_normals_ready = [False] * len(prepared)
+    has_normals = normals is not None and len(normals) > 0
+
+    def make_pocket(idx: int, jdx: int, depth: float) -> dict[str, Any]:
+        f_floor, n_floor, floor_faces, dist_floor = prepared[idx]
+        f_top = prepared[jdx][0]
+        return {
+            "feature_id": f"pocket_{f_floor['feature_id'].removeprefix('plane_')}",
+            "kind": "POCKET",
+            "status": "PROPOSED",
+            "depth_mm": round(depth, 4),
+            "floor_plane_id": f_floor["feature_id"],
+            "reference_plane_id": f_top["feature_id"],
+            "normal": n_floor.tolist(),
+            "distance_mm": dist_floor,
+            "confidence": 0.9,
+            "fit_residual_mm": f_floor.get("fit_residual_mm", 0.05),
+            "uncertainty_mm": 0.05,
+            "support_face_indices": floor_faces,
+        }
+
+    if len(prepared) >= 32 and sum(bool(row[2]) for row in prepared) >= 6:
+        try:
+            feature_normals = np.stack([row[1] for row in prepared])
+            feature_distances = np.asarray([row[3] for row in prepared])
+            has_faces = np.asarray([bool(row[2]) for row in prepared], dtype=np.uint8)
+            facet_vectors = np.zeros((len(prepared), 3), dtype=np.float64)
+            facet_valid = np.zeros(len(prepared), dtype=np.uint8)
+            top_bounds = np.zeros(len(prepared), dtype=np.uint8)
+            rust_compatible = all(
+                all(
+                    isinstance(face, (int, np.integer)) and face >= 0 for face in row[2]
+                )
+                for row in prepared
+            )
+            if has_normals and rust_compatible:
+                for index, (_, _, faces, _) in enumerate(prepared):
+                    if faces and max(faces) < len(normals):
+                        top_bounds[index] = 1
+                        avg = np.mean(normals[faces], axis=0)
+                        magnitude = float(np.linalg.norm(avg))
+                        if magnitude > 1e-6:
+                            facet_vectors[index] = avg / magnitude
+                            facet_valid[index] = 1
+            if rust_compatible:
+                pairs = pocket_pair_candidates_rust(
+                    feature_normals,
+                    feature_distances,
+                    has_faces,
+                    facet_vectors,
+                    facet_valid,
+                    top_bounds,
+                )
+                if pairs is not None:
+                    return [
+                        make_pocket(floor, top, depth) for floor, top, depth in pairs
+                    ]
+        except (TypeError, ValueError, IndexError, OverflowError):
+            pass
+
+    def facet_normal(index: int) -> np.ndarray | None:
+        if not facet_normals_ready[index]:
+            faces = prepared[index][2]
+            if has_normals and faces and max(faces) < len(normals):
+                avg = np.mean(normals[faces], axis=0)
+                magnitude = float(np.linalg.norm(avg))
+                if magnitude > 1e-6:
+                    facet_normals[index] = avg / magnitude
+            facet_normals_ready[index] = True
+        return facet_normals[index]
+
+    for idx, (f_floor, n_floor, floor_faces, dist_floor) in enumerate(prepared):
         if not floor_faces:
             continue
-        n_floor_facets = None
-        if normals is not None and len(normals) > 0 and max(floor_faces) < len(normals):
-            avg_fn = np.mean(normals[floor_faces], axis=0)
-            fn_norm = float(np.linalg.norm(avg_fn))
-            if fn_norm > 1e-6:
-                n_floor_facets = avg_fn / fn_norm
+        n_floor_facets = facet_normal(idx)
 
-        for jdx, f_top in enumerate(planar_features):
+        for jdx, (f_top, n_top, top_faces, dist_top) in enumerate(prepared):
             if idx == jdx:
                 continue
-            n_top = np.asarray(f_top.get("normal", [0, 0, 1]), dtype=np.float64)
-            top_faces = list(f_top.get("support_face_indices", []))
             if not top_faces:
                 continue
 
             # If mesh facet normals are available, verify floor and top outward normals align (both pointing out of pocket)
             if (
                 n_floor_facets is not None
-                and normals is not None
-                and len(normals) > 0
+                and has_normals
                 and max(top_faces) < len(normals)
             ):
-                avg_tn = np.mean(normals[top_faces], axis=0)
-                tn_norm = float(np.linalg.norm(avg_tn))
-                if tn_norm > 1e-6:
-                    n_top_facets = avg_tn / tn_norm
-                    if float(np.dot(n_floor_facets, n_top_facets)) < 0.7:
-                        # Opposing faces (e.g. opposite sides of a box) have dot ~ -1.0; reject them
-                        continue
+                n_top_facets = facet_normal(jdx)
+                if (
+                    n_top_facets is not None
+                    and float(np.dot(n_floor_facets, n_top_facets)) < 0.7
+                ):
+                    # Opposing faces (e.g. opposite sides of a box) have dot ~ -1.0; reject them
+                    continue
 
             if float(np.dot(n_floor, n_top)) > 0.98:
-                dist_floor = float(f_floor.get("distance_mm", 0.0))
-                dist_top = float(f_top.get("distance_mm", 0.0))
                 # Compute signed depth along outward normal
                 if n_floor_facets is not None:
                     facet_dir = np.sign(np.dot(n_floor_facets, n_floor))
@@ -451,23 +521,7 @@ def _detect_pockets_evidence(
                     depth = dist_top - dist_floor
 
                 if depth > 0.8:
-                    pocket_id = f"pocket_{f_floor['feature_id'].removeprefix('plane_')}"
-                    pockets.append(
-                        {
-                            "feature_id": pocket_id,
-                            "kind": "POCKET",
-                            "status": "PROPOSED",
-                            "depth_mm": round(depth, 4),
-                            "floor_plane_id": f_floor["feature_id"],
-                            "reference_plane_id": f_top["feature_id"],
-                            "normal": n_floor.tolist(),
-                            "distance_mm": dist_floor,
-                            "confidence": 0.9,
-                            "fit_residual_mm": f_floor.get("fit_residual_mm", 0.05),
-                            "uncertainty_mm": 0.05,
-                            "support_face_indices": floor_faces,
-                        }
-                    )
+                    pockets.append(make_pocket(idx, jdx, depth))
                     break
     return pockets
 

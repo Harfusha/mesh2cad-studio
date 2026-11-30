@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "scenario": "complete pairwise partial-scan ICP, exact output parity",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "logical_cpu_count": 16,
+  "python": "3.11.9",
+  "rust_dll": "C:\\Ostatn\u00ed\\Scan2Cad\\crates\\scan2cad-geometry-core\\target\\release\\scan2cad_geometry_core.dll",
+  "runs_per_backend": 9,
+  "workloads": [
+    {
+      "input_reference_points": 648,
+      "input_moving_points": 576,
+      "sampled_reference_points": 648,
+      "sampled_moving_points": 576,
+      "status": "ALIGNED",
+      "exact_parity": true,
+      "scipy_median_seconds": 0.08824219997040927,
+      "scipy_p95_seconds": 0.103895920002833,
+      "rust_median_seconds": 0.14444479998201132,
+      "rust_p95_seconds": 0.1579892399837263,
+      "speedup": 0.6109060345640596
+    },
+    {
+      "input_reference_points": 972,
+      "input_moving_points": 864,
+      "sampled_reference_points": 972,
+      "sampled_moving_points": 864,
+      "status": "ALIGNED",
+      "exact_parity": true,
+      "scipy_median_seconds": 0.10709550004685298,
+      "scipy_p95_seconds": 0.1360895999940112,
+      "rust_median_seconds": 0.197770600032527,
+      "rust_p95_seconds": 0.2585084000136703,
+      "speedup": 0.5415137539616058
+    },
+    {
+      "input_reference_points": 1458,
+      "input_moving_points": 1296,
+      "sampled_reference_points": 1200,
+      "sampled_moving_points": 1200,
+      "status": "ALIGNED",
+      "exact_parity": true,
+      "scipy_median_seconds": 0.1544187999679707,
+      "scipy_p95_seconds": 0.17074003998422996,
+      "rust_median_seconds": 0.2502649000380188,
+      "rust_p95_seconds": 0.3155495000304654,
+      "speedup": 0.6170214038984783
+    },
+    {
+      "input_reference_points": 2430,
+      "input_moving_points": 2160,
+      "sampled_reference_points": 1200,
+      "sampled_moving_points": 1200,
+      "status": "ALIGNED",
+      "exact_parity": true,
+      "scipy_median_seconds": 0.14463450002949685,
+      "scipy_p95_seconds": 0.15874615997308866,
+      "rust_median_seconds": 0.2484935999964364,
+      "rust_p95_seconds": 0.2639848200022243,
+      "speedup": 0.5820451715117453
+    }
+  ],
+  "limitations": [
+    "Synthetic partial scans; real-scanner distributions and packaged release acceptance remain unverified."
+  ]
+}

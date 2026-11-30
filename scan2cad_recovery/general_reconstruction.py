@@ -7,7 +7,6 @@ import math
 import os
 import tempfile
 import time
-from collections import Counter
 from pathlib import Path
 from typing import Any
 import numpy as np
@@ -26,8 +25,9 @@ try:
     )
     from OCP.gp import gp_Pnt, gp_Dir, gp_Pln
     from OCP.TopoDS import TopoDS, TopoDS_Shell, TopoDS_Compound
-    from OCP.TopExp import TopExp_Explorer
-    from OCP.TopAbs import TopAbs_SHELL, TopAbs_SOLID
+    from OCP.TopExp import TopExp, TopExp_Explorer
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID
+    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
 
     HAS_OCP = True
 except ImportError:
@@ -123,6 +123,7 @@ def _step_surface_geometry_report(
 
     source_centers = np.asarray([row.mean(axis=0) for row in source])
     tree = cKDTree(source_centers)
+    source_trees = [None] * len(source)
     matched = np.zeros(len(source), dtype=bool)
     unmatched = 0
     max_deviation = 0.0
@@ -136,7 +137,10 @@ def _step_surface_geometry_report(
         for index in candidates:
             if matched[index] or len(source[index]) != len(row):
                 continue
-            deviations = cKDTree(source[index]).query(row, k=1)[0]
+            source_tree = source_trees[index]
+            if source_tree is None:
+                source_tree = source_trees[index] = cKDTree(source[index])
+            deviations = source_tree.query(row, k=1)[0]
             deviation = float(np.max(deviations))
             if deviation < best_deviation:
                 best, best_deviation = index, deviation
@@ -2853,6 +2857,25 @@ def _brep_boundary_loop_count(shape) -> int:
     return len({find(vertex_id) for vertex_id in vertex_parent})
 
 
+def _brep_boundary_edge_count(shape) -> int:
+    """Count face-edge occurrences in native OCP containers, including seam behavior."""
+    edge_faces = TopTools_IndexedDataMapOfShapeListOfShape()
+    TopExp.MapShapesAndAncestors_s(shape.wrapped, TopAbs_EDGE, TopAbs_FACE, edge_faces)
+    boundary_edges = 0
+    for index in range(1, edge_faces.Extent() + 1):
+        faces = edge_faces.FindFromIndex(index)
+        if faces.Size() == 1:
+            boundary_edges += 1
+        elif faces.Size() == 2:
+            first_face = TopoDS.Face_s(faces.First())
+            second_face = TopoDS.Face_s(faces.Last())
+            if first_face.IsSame(second_face) and BRep_Tool.IsClosed_s(
+                TopoDS.Edge_s(edge_faces.FindKey(index)), first_face
+            ):
+                boundary_edges += 1
+    return boundary_edges
+
+
 def _analytic_cylinder_geometry_report(
     shape, fit: dict[str, Any], vertices: np.ndarray
 ) -> dict[str, Any]:
@@ -2901,6 +2924,31 @@ def _analytic_cylinder_geometry_report(
 def _edge_connected_face_components(faces: np.ndarray) -> list[list[int]]:
     """Partition faces by shared edges; point-only contacts stay separate shells."""
     triangles = np.asarray(faces, dtype=np.int64)
+    if len(triangles) >= 256:
+        face_count = len(triangles)
+        edge_faces = np.tile(np.arange(face_count, dtype=np.int64), 3)
+        edges = np.concatenate(
+            (triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]])
+        )
+        edges.sort(axis=1)
+        _, edge_ids, edge_counts = np.unique(
+            edges, axis=0, return_inverse=True, return_counts=True
+        )
+        if np.any(edge_counts > 2):
+            raise GeneralReconstructionError("NONMANIFOLD_EDGE_IN_INDEXED_SHELL")
+
+        ordered_faces = edge_faces[np.argsort(edge_ids, kind="stable")]
+        starts = np.cumsum(edge_counts) - edge_counts
+        pair_starts = starts[edge_counts == 2]
+        adjacent = np.column_stack(
+            (ordered_faces[pair_starts], ordered_faces[pair_starts + 1])
+        )
+        _, labels = connected_face_components(face_count, adjacent)
+        groups: dict[int, list[int]] = {}
+        for face_index, label in enumerate(labels):
+            groups.setdefault(int(label), []).append(face_index)
+        return list(groups.values())
+
     parent = np.arange(len(triangles), dtype=np.int64)
     rank = np.zeros(len(triangles), dtype=np.uint8)
 
@@ -3656,10 +3704,7 @@ def reconstruct_arbitrary_scan(
     cylinder_geometry_report = None
 
     def boundary_count(shape):
-        counts = Counter(
-            edge.hashCode() for face in shape.Faces() for edge in face.Edges()
-        )
-        return sum(count == 1 for count in counts.values())
+        return _brep_boundary_edge_count(shape)
 
     if analytic_cylinder:
         sewed_shape = _make_analytic_cylinder_face(vertices, cylinder_fit)

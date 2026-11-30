@@ -3,12 +3,53 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
-AUDIT_PATH = Path(r"C:\Users\Adam\Downloads\mesh2cad-studio_HLOUBKOVY_AUDIT_2026-11-24.md")
 DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
+AUDIT_PATH = Path(r"C:\Users\Adam\Downloads\mesh2cad-studio_HLOUBKOVY_AUDIT_2026-11-24.md")
 JSON_OUT = DOCS_DIR / "AUDIT_FINDINGS_AND_REQUIREMENTS_REGISTRY.json"
 MD_OUT = DOCS_DIR / "AUDIT_FINDINGS_AND_REQUIREMENTS_REGISTRY.md"
+
+
+def preserve_followup_audits(data: dict, existing: dict) -> dict:
+    data["followup_audits"] = existing.get("followup_audits", [])
+    return data
+
+
+def render_followup_status(data: dict) -> list[str]:
+    lines: list[str] = []
+    for audit in data.get("followup_audits", []):
+        lines.extend(
+            [
+                "",
+                f"## Follow-up audit `{audit['audit_id']}` — `{audit['overall_status']}`",
+                "",
+                f"- Source SHA-256: `{audit['source_sha256']}`",
+                f"- Reviewed HEAD: `{audit['reviewed_head']}`; worktree: `{audit['worktree_status']}`",
+                "",
+                "| Kind | ID | Status | Evidence / blocker |",
+                "|---|---|---|---|",
+            ]
+        )
+        for kind, key in (
+            ("prior finding", "prior_findings"),
+            ("follow-up finding", "findings"),
+            ("acceptance gate", "gates"),
+        ):
+            for item in audit.get(key, []):
+                evidence = str(item.get("evidence", "-")).replace("|", "\\|").replace("\n", " ")
+                lines.append(
+                    f"| {kind} | {item['id']} | `{item['status']}` | {evidence} |"
+                )
+    return lines
+
+
+def update_followup_section(markdown: str, data: dict) -> str:
+    marker = "## Follow-up audit `"
+    prefix = markdown.split(marker, 1)[0].rstrip()
+    section = "\n".join(render_followup_status(data)).strip()
+    return f"{prefix}\n\n{section}\n" if section else f"{prefix}\n"
 
 
 def parse_audit_document(text: str) -> dict:
@@ -158,6 +199,12 @@ def parse_audit_document(text: str) -> dict:
 
 
 def main():
+    if sys.argv[1:] == ["--render-followups-only"]:
+        data = json.loads(JSON_OUT.read_text(encoding="utf-8"))
+        markdown = MD_OUT.read_text(encoding="utf-8")
+        MD_OUT.write_text(update_followup_section(markdown, data), encoding="utf-8")
+        print(f"Rendered follow-up audit status from {JSON_OUT}")
+        return
     if not AUDIT_PATH.exists():
         raise FileNotFoundError(f"Audit file not found: {AUDIT_PATH}")
     text = AUDIT_PATH.read_text(encoding="utf-8")
@@ -173,6 +220,7 @@ def main():
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
 
     # If JSON already exists, preserve non-empty statuses and fields across all sections
+    existing = {}
     if JSON_OUT.exists():
         try:
             existing = json.loads(JSON_OUT.read_text(encoding="utf-8"))
@@ -194,6 +242,7 @@ def main():
         except Exception as e:
             print(f"Note: existing JSON load skipped: {e}")
 
+    preserve_followup_audits(data, existing)
     JSON_OUT.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Wrote {JSON_OUT}")
 
@@ -244,6 +293,7 @@ def main():
     for t in data["acceptance_scenarios_t"]:
         md_lines.append(f"| {t['id']} | {t['title']} | `{t['status']}` | {t['test_result'] or '-'} |")
 
+    md_lines.extend(render_followup_status(data))
     MD_OUT.write_text("\n".join(md_lines), encoding="utf-8")
     print(f"Wrote {MD_OUT}")
 

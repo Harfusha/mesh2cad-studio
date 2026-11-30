@@ -199,6 +199,8 @@ def test_b10_a21_a22_envelope_poisson_and_multiscale_detail_transfer():
     res = pb.execute(req)
     assert res.status == "SUCCESS"
     assert res.diagnostic_details["algorithm"] == "ENVELOPE_CONSTRAINED_SCREENED_POISSON"
+    assert res.diagnostic_details["normal_source"] == "ESTIMATED_MST"
+    assert res.diagnostic_details["vertex_support_fraction"] > 0.0
     mesh = res.candidates[0].geometry_ref
     assert isinstance(mesh, trimesh.Trimesh)
 
@@ -207,15 +209,51 @@ def test_b10_a21_a22_envelope_poisson_and_multiscale_detail_transfer():
     assert np.all(mesh.vertices >= train_pts.min(axis=0) - support_thresh - 0.5)
     assert np.all(mesh.vertices <= train_pts.max(axis=0) + support_thresh + 0.5)
 
-    # Held-out RMS stays accurate
-    v_tree = scipy.spatial.KDTree(mesh.vertices)
-    d_hold, _ = v_tree.query(hold_pts, k=1)
-    assert float(np.sqrt(np.mean(d_hold ** 2))) < 2.2
+    # Independent held-out surface distance beats a sparse measured-point baseline.
+    d_hold = trimesh.proximity.closest_point(mesh, hold_pts)[1]
+    d_baseline = scipy.spatial.KDTree(train_pts).query(hold_pts, k=1)[0]
+    holdout_rms = float(np.sqrt(np.mean(d_hold ** 2)))
+    baseline_rms = float(np.sqrt(np.mean(d_baseline ** 2)))
+    assert holdout_rms < 2.2
+    assert holdout_rms < baseline_rms * 0.25
 
     # Standalone detail transfer never worsens fit
     refined, d_stats = remesh_and_transfer_details(mesh, train_pts, detail_iterations=1)
     assert isinstance(refined, trimesh.Trimesh)
     assert "rms_before_mm" in d_stats
+
+
+def test_a15_poisson_failure_is_reported_without_hull_substitution(monkeypatch):
+    """A-15: Screened Poisson failure must remain explicit; no convex-hull fallback."""
+    import sys
+    from types import SimpleNamespace
+
+    class FailingMeshSet:
+        def add_mesh(self, _mesh):
+            pass
+
+        def generate_surface_reconstruction_screened_poisson(self, **_kwargs):
+            raise RuntimeError("synthetic Poisson failure")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "pymeshlab",
+        SimpleNamespace(MeshSet=FailingMeshSet, Mesh=lambda **_kwargs: object()),
+    )
+    pts = np.random.default_rng(15).normal(size=(64, 3)).astype(np.float32)
+    req = ReconstructionRequest(
+        request_id="req_poisson_failure",
+        observations=[Observation(id="obs_failure", asset_hash=sha256_of_array(pts), source_kind="FERRET_SCAN", samples=pts)],
+        target_regions=[],
+        profile=TargetProfile.MAX_QUALITY,
+    )
+
+    res = PoissonSurfaceBackend().execute(req)
+
+    assert res.status == "FAILED"
+    assert res.failure_code == "POISSON_EXECUTION_FAILED"
+    assert res.candidates == []
+    assert "no hull substitution" in res.warnings[0]
 
 
 def test_a18_universal_csg_search_in_multi_hypothesis_cad():

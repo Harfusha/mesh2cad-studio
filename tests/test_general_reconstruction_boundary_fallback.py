@@ -1,3 +1,5 @@
+from collections import Counter
+
 import numpy as np
 import pytest
 
@@ -49,3 +51,30 @@ def test_unpatched_triangle_shell_boundary_mismatch_still_fails(monkeypatch):
             source_boundary_count=3,
             boundary_count=lambda _shape: 6,
         )
+
+
+@pytest.mark.skipif(not reconstruction.HAS_OCP, reason="OpenCASCADE is required")
+def test_brep_boundary_edge_count_matches_face_edge_occurrences():
+    import cadquery as cq
+
+    sheet = reconstruction._make_indexed_surface_shell(
+        np.asarray(
+            [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]]
+        ),
+        np.asarray([[0, 1, 2], [0, 2, 3]]),
+        [],
+        projected_vertices={},
+    )[0]
+    shapes = [
+        cq.Workplane("XY").box(1, 1, 1).val(),
+        cq.Workplane("XY").cylinder(2, 1).val(),
+        cq.Shape(sheet),
+    ]
+    for shape in shapes:
+        expected = sum(
+            count == 1
+            for count in Counter(
+                edge.hashCode() for face in shape.Faces() for edge in face.Edges()
+            ).values()
+        )
+        assert reconstruction._brep_boundary_edge_count(shape) == expected

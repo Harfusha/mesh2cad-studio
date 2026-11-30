@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "benchmark": "full CPU metrology with packaged versus parallel indexed Rust",
+  "device": "NVIDIA GeForce RTX 5070 Ti; CPU execution",
+  "torch": "2.13.0+cu130",
+  "cuda_runtime": "13.0",
+  "cpu_logical_count": 16,
+  "baseline_library": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-rust-parallel-20261130\\scan2cad_geometry_core-before-parallel-703b12d6.dll",
+  "baseline_sha256": "703b12d6b503590fd4e3d277e0b98273d90489330c433d8ee932d8123dd14e95",
+  "candidate_library": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan2cad_geometry_core.dll",
+  "candidate_sha256": "af329d2bff2e36e77ac15e1ce1cb7619b04d13eb633f8a6550d89703efb295f6",
+  "warmup_runs_per_path": 1,
+  "parity": "distance arrays allclose at 1e-12 mm and exact candidate evaluation counts",
+  "cases": [
+    {
+      "grid_side": 65,
+      "vertex_count": 4225,
+      "face_count": 8192,
+      "query_point_count": 1089,
+      "exact_triangle_evaluations": 36740,
+      "input_sha256": "b42d865a7b19418fec549f2f76c1ef250b48bd78dc51000a34e0865869dc19ea",
+      "repeats": 5,
+      "packaged_seconds": [
+        0.014424499997403473,
+        0.01678379997611046,
+        0.017828999960329384,
+        0.01738519995706156,
+        0.017411099979653955
+      ],
+      "parallel_candidate_seconds": [
+        0.015806699986569583,
+        0.015782500035129488,
+        0.017811099998652935,
+        0.017104099970310926,
+        0.0170710000093095
+      ],
+      "packaged_median_seconds": 0.01738519995706156,
+      "parallel_candidate_median_seconds": 0.0170710000093095,
+      "speedup": 1.0184054799121733,
+      "distance_parity_atol_mm": 1e-12,
+      "distance_parity_passed": true,
+      "evaluation_count_parity_passed": true
+    },
+    {
+      "grid_side": 129,
+      "vertex_count": 16641,
+      "face_count": 32768,
+      "query_point_count": 4225,
+      "exact_triangle_evaluations": 260096,
+      "input_sha256": "78c5f50fd4a5d8cf5d46a1abb99db97161c119046e998ab187eb0dc2b4305b2b",
+      "repeats": 5,
+      "packaged_seconds": [
+        0.12509049999061972,
+        0.12470220000250265,
+        0.1255513000069186,
+        0.12564479996217415,
+        0.12453719996847212
+      ],
+      "parallel_candidate_seconds": [
+        0.12135529995430261,
+        0.12493270001141354,
+        0.12205289996927604,
+        0.1211032000137493,
+        0.12297609995584935
+      ],
+      "packaged_median_seconds": 0.12509049999061972,
+      "parallel_candidate_median_seconds": 0.12205289996927604,
+      "speedup": 1.024887569423654,
+      "distance_parity_atol_mm": 1e-12,
+      "distance_parity_passed": true,
+      "evaluation_count_parity_passed": true
+    },
+    {
+      "grid_side": 257,
+      "vertex_count": 66049,
+      "face_count": 131072,
+      "query_point_count": 16641,
+      "exact_triangle_evaluations": 2016276,
+      "input_sha256": "4dbb85f53da6862a46939a0fa56f6a0b34d5df272a4e3cd8cc3252676080448c",
+      "repeats": 5,
+      "packaged_seconds": [
+        0.7977146999910474,
+        0.8063096000114456,
+        0.8171178000047803,
+        0.8242980999639258,
+        0.8243174999952316
+      ],
+      "parallel_candidate_seconds": [
+        0.7696297999937087,
+        0.7700351999956183,
+        0.7761098999762908,
+        0.7706916999886744,
+        0.764571400010027
+      ],
+      "packaged_median_seconds": 0.8171178000047803,
+      "parallel_candidate_median_seconds": 0.7700351999956183,
+      "speedup": 1.0611434386498564,
+      "distance_parity_atol_mm": 1e-12,
+      "distance_parity_passed": true,
+      "evaluation_count_parity_passed": true
+    },
+    {
+      "grid_side": 513,
+      "vertex_count": 263169,
+      "face_count": 524288,
+      "query_point_count": 66049,
+      "exact_triangle_evaluations": 15496320,
+      "input_sha256": "737a46a11856d3ad8a0e7545bf1a9cb7fa54e8ce172ecbd2eb788bce45998c24",
+      "repeats": 5,
+      "packaged_seconds": [
+        4.983128499996383,
+        5.027826000005007,
+        5.040112399961799,
+        4.958818999992218,
+        4.975135300017428
+      ],
+      "parallel_candidate_seconds": [
+        4.6323660999769345,
+        4.647608599974774,
+        4.577095899963751,
+        4.598629399959464,
+        4.192748499976005
+      ],
+      "packaged_median_seconds": 4.983128499996383,
+      "parallel_candidate_median_seconds": 4.598629399959464,
+      "speedup": 1.0836116735217471,
+      "distance_parity_atol_mm": 1e-12,
+      "distance_parity_passed": true,
+      "evaluation_count_parity_passed": true
+    }
+  ]
+}

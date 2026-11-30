@@ -6,93 +6,435 @@
   "logical_cpu_count": 16,
   "python": "3.11.9",
   "rust_engine": "Scan2CAD Native Geometry Core (Rust 1.99.1)",
-  "runs_per_implementation": 7,
+  "runs_per_implementation": 15,
   "warmups_per_implementation": 1,
   "cell_count": 3872,
   "crossing_count": 15720,
   "parity_verified": true,
   "max_abs_vertex_delta": 1.0658141036401503e-14,
   "python_reference": {
-    "median_seconds": 0.2395455999940168,
-    "p95_seconds": 0.3049055999959819
+    "median_seconds": 0.2602077999908943,
+    "p95_seconds": 0.2836497400014195
   },
   "rust_batch": {
-    "median_seconds": 0.012048899981891736,
-    "p95_seconds": 0.01412758000951726
+    "median_seconds": 0.01131649999297224,
+    "p95_seconds": 0.014683780013001524
   },
-  "speedup": 19.88111780776912,
+  "speedup": 22.993664132239495,
+  "grouped_rust_qef": {
+    "median_seconds": 0.0015808999887667596,
+    "p95_seconds": 0.0019195899891201404,
+    "speedup_vs_packed_rust_batch": 7.158264326258931,
+    "max_abs_delta_vs_packed_rust_batch": 0.0
+  },
+  "box_silhouette_renderer": {
+    "calls_from_t01": 192,
+    "parity_verified": true,
+    "reference_median_seconds": 0.011854699987452477,
+    "cached_vectorized_median_seconds": 0.008343499997863546,
+    "speedup": 1.420830585544198,
+    "reference_p95_seconds": 0.013546710007358341,
+    "cached_vectorized_p95_seconds": 0.010732660011854021
+  },
+  "t01_current_rust_profile": {
+    "total_seconds": 0.9901817000000004,
+    "top_self": [
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\surface_backends.py",
+        "line": 105,
+        "function": "estimate_consistent_normals",
+        "calls": 1,
+        "self_seconds": 0.0147235,
+        "cumulative_seconds": 0.019617000000000002
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\cad_backends.py",
+        "line": 928,
+        "function": "loss_fn",
+        "calls": 46,
+        "self_seconds": 0.0146493,
+        "cumulative_seconds": 0.0886229
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\cad_backends.py",
+        "line": 776,
+        "function": "_render_box_silhouette_mask",
+        "calls": 192,
+        "self_seconds": 0.0117456,
+        "cumulative_seconds": 0.027188900000000002
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\surface_backends.py",
+        "line": 1380,
+        "function": "execute",
+        "calls": 1,
+        "self_seconds": 0.0087504,
+        "cumulative_seconds": 0.1614245
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\surface_backends.py",
+        "line": 961,
+        "function": "run_qef_dual_contouring",
+        "calls": 1,
+        "self_seconds": 0.006581900000000001,
+        "cumulative_seconds": 0.05835750000000001
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\evidence_map.py",
+        "line": 755,
+        "function": "evaluate_free_space_violations",
+        "calls": 4,
+        "self_seconds": 0.0041143,
+        "cumulative_seconds": 0.0046244
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\evidence_map.py",
+        "line": 114,
+        "function": "add_observation",
+        "calls": 6,
+        "self_seconds": 0.0041003,
+        "cumulative_seconds": 0.0090192
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\photogrammetry.py",
+        "line": 696,
+        "function": "triangulate_stereo_views",
+        "calls": 3,
+        "self_seconds": 0.0030689000000000003,
+        "cumulative_seconds": 0.0694532
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\photogrammetry.py",
+        "line": 140,
+        "function": "compute_stereo_disparity_with_lr_check",
+        "calls": 3,
+        "self_seconds": 0.0030216,
+        "cumulative_seconds": 0.0877895
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\cad_backends.py",
+        "line": 176,
+        "function": "_box_surface_residuals",
+        "calls": 46,
+        "self_seconds": 0.0028832000000000003,
+        "cumulative_seconds": 0.0064321000000000005
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\photogrammetry.py",
+        "line": 898,
+        "function": "triangulate_dense_stereo_views",
+        "calls": 3,
+        "self_seconds": 0.0023729000000000003,
+        "cumulative_seconds": 0.16533450000000002
+      },
+      {
+        "file": "scan2cad_recovery\\rust_geometry.py",
+        "line": 551,
+        "function": "qef_cell_grouped_rust",
+        "calls": 1,
+        "self_seconds": 0.0019723,
+        "cumulative_seconds": 0.0023550000000000003
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\pipeline.py",
+        "line": 257,
+        "function": "run",
+        "calls": 1,
+        "self_seconds": 0.0013426,
+        "cumulative_seconds": 0.9824686
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\validation.py",
+        "line": 160,
+        "function": "validate_candidate",
+        "calls": 4,
+        "self_seconds": 0.0012035000000000001,
+        "cumulative_seconds": 0.25622520000000004
+      },
+      {
+        "file": "scan2cad_recovery\\rust_geometry.py",
+        "line": 383,
+        "function": "qef_edge_cell_groups_rust",
+        "calls": 1,
+        "self_seconds": 0.0011764,
+        "cumulative_seconds": 0.0014139
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\evidence_map.py",
+        "line": 457,
+        "function": "partition_regions",
+        "calls": 2,
+        "self_seconds": 0.0010264,
+        "cumulative_seconds": 0.0029039
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\photogrammetry.py",
+        "line": 1101,
+        "function": "compute_visual_hull",
+        "calls": 1,
+        "self_seconds": 0.0009499,
+        "cumulative_seconds": 0.0030483000000000003
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\decision\\action_ranker.py",
+        "line": 64,
+        "function": "rank_actions",
+        "calls": 4,
+        "self_seconds": 0.0009086000000000001,
+        "cumulative_seconds": 0.007997200000000001
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\cad_backends.py",
+        "line": 854,
+        "function": "execute",
+        "calls": 1,
+        "self_seconds": 0.0008176,
+        "cumulative_seconds": 0.14615450000000002
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\photogrammetry.py",
+        "line": 305,
+        "function": "match_features",
+        "calls": 3,
+        "self_seconds": 0.0007265,
+        "cumulative_seconds": 0.0018217
+      }
+    ],
+    "top_cumulative": [
+      {
+        "file": "scan2cad_recovery\\adaptive\\pipeline.py",
+        "line": 257,
+        "function": "run",
+        "calls": 1,
+        "self_seconds": 0.0013426,
+        "cumulative_seconds": 0.9824686
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\registry.py",
+        "line": 130,
+        "function": "execute_backend",
+        "calls": 3,
+        "self_seconds": 0.0003889,
+        "cumulative_seconds": 0.48780060000000003
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\validation.py",
+        "line": 160,
+        "function": "validate_candidate",
+        "calls": 4,
+        "self_seconds": 0.0012035000000000001,
+        "cumulative_seconds": 0.25622520000000004
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\decision\\decision_engine.py",
+        "line": 80,
+        "function": "decide_next_step",
+        "calls": 4,
+        "self_seconds": 0.0001396,
+        "cumulative_seconds": 0.18874280000000002
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\decision\\decision_engine.py",
+        "line": 240,
+        "function": "_consult_local_decision_model",
+        "calls": 2,
+        "self_seconds": 5.9300000000000005e-05,
+        "cumulative_seconds": 0.1804311
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\decision\\local_model_client.py",
+        "line": 83,
+        "function": "query_local_reasoning",
+        "calls": 2,
+        "self_seconds": 5.2000000000000004e-05,
+        "cumulative_seconds": 0.1802029
+      },
+      {
+        "file": "scan2cad_recovery\\model_manager.py",
+        "line": 1319,
+        "function": "query_llm_with_metadata",
+        "calls": 2,
+        "self_seconds": 0.0001259,
+        "cumulative_seconds": 0.17967580000000002
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\photogrammetry_backend.py",
+        "line": 155,
+        "function": "execute",
+        "calls": 1,
+        "self_seconds": 0.0004801,
+        "cumulative_seconds": 0.1727392
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\photogrammetry.py",
+        "line": 898,
+        "function": "triangulate_dense_stereo_views",
+        "calls": 3,
+        "self_seconds": 0.0023729000000000003,
+        "cumulative_seconds": 0.16533450000000002
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\surface_backends.py",
+        "line": 1380,
+        "function": "execute",
+        "calls": 1,
+        "self_seconds": 0.0087504,
+        "cumulative_seconds": 0.1614245
+      },
+      {
+        "file": "scan2cad_recovery\\gpu_scheduler.py",
+        "line": 288,
+        "function": "lease_vram",
+        "calls": 4,
+        "self_seconds": 9.32e-05,
+        "cumulative_seconds": 0.1525678
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\cad_backends.py",
+        "line": 854,
+        "function": "execute",
+        "calls": 1,
+        "self_seconds": 0.0008176,
+        "cumulative_seconds": 0.14615450000000002
+      },
+      {
+        "file": "scan2cad_recovery\\model_manager.py",
+        "line": 81,
+        "function": "query_hardware",
+        "calls": 2,
+        "self_seconds": 8.48e-05,
+        "cumulative_seconds": 0.0940295
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\validation.py",
+        "line": 141,
+        "function": "_source_surface_distances",
+        "calls": 4,
+        "self_seconds": 0.00041610000000000003,
+        "cumulative_seconds": 0.0891972
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\cad_backends.py",
+        "line": 928,
+        "function": "loss_fn",
+        "calls": 46,
+        "self_seconds": 0.0146493,
+        "cumulative_seconds": 0.0886229
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\photogrammetry.py",
+        "line": 140,
+        "function": "compute_stereo_disparity_with_lr_check",
+        "calls": 3,
+        "self_seconds": 0.0030216,
+        "cumulative_seconds": 0.0877895
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\validation.py",
+        "line": 43,
+        "function": "_sample_candidate_surface",
+        "calls": 4,
+        "self_seconds": 0.00025780000000000003,
+        "cumulative_seconds": 0.0841249
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\photogrammetry.py",
+        "line": 696,
+        "function": "triangulate_stereo_views",
+        "calls": 3,
+        "self_seconds": 0.0030689000000000003,
+        "cumulative_seconds": 0.0694532
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\photogrammetry.py",
+        "line": 289,
+        "function": "extract_features",
+        "calls": 6,
+        "self_seconds": 8.170000000000001e-05,
+        "cumulative_seconds": 0.0593098
+      },
+      {
+        "file": "scan2cad_recovery\\adaptive\\backends\\surface_backends.py",
+        "line": 961,
+        "function": "run_qef_dual_contouring",
+        "calls": 1,
+        "self_seconds": 0.006581900000000001,
+        "cumulative_seconds": 0.05835750000000001
+      }
+    ]
+  },
   "batch_crossover": [
     {
       "cell_count": 1,
-      "python_median_seconds": 4.680000711232424e-05,
-      "rust_median_seconds": 2.9699993319809437e-05,
-      "speedup": 1.5757581696528313
+      "python_median_seconds": 7.789998198859394e-05,
+      "rust_median_seconds": 4.2100000428035855e-05,
+      "speedup": 1.8503558478996505
     },
     {
       "cell_count": 4,
-      "python_median_seconds": 0.0002536000101827085,
-      "rust_median_seconds": 4.099999205209315e-05,
-      "speedup": 6.185367301059308
+      "python_median_seconds": 0.0002151999797206372,
+      "rust_median_seconds": 3.959998139180243e-05,
+      "speedup": 5.434345475858875
     },
     {
       "cell_count": 8,
-      "python_median_seconds": 0.0003251000016462058,
-      "rust_median_seconds": 4.3100008042529225e-05,
-      "speedup": 7.5429220645483674
+      "python_median_seconds": 0.00043609997374005616,
+      "rust_median_seconds": 6.370001938194036e-05,
+      "speedup": 6.84615135083766
     },
     {
       "cell_count": 16,
-      "python_median_seconds": 0.0008622999885119498,
-      "rust_median_seconds": 8.140000863932073e-05,
-      "speedup": 10.593364827917364
+      "python_median_seconds": 0.0010897000029217452,
+      "rust_median_seconds": 7.790001109242439e-05,
+      "speedup": 13.988444772220529
     },
     {
       "cell_count": 32,
-      "python_median_seconds": 0.0020927999867126346,
-      "rust_median_seconds": 0.00011590000940486789,
-      "speedup": 18.056944062894402
+      "python_median_seconds": 0.002000599983148277,
+      "rust_median_seconds": 0.0001188000023830682,
+      "speedup": 16.840066860414552
     },
     {
       "cell_count": 64,
-      "python_median_seconds": 0.004064600012497976,
-      "rust_median_seconds": 0.00020199999562464654,
-      "speedup": 20.121782675930138
+      "python_median_seconds": 0.003980399982538074,
+      "rust_median_seconds": 0.0002114000089932233,
+      "speedup": 18.82875975972958
     },
     {
       "cell_count": 128,
-      "python_median_seconds": 0.008617400017101318,
-      "rust_median_seconds": 0.00038240000139921904,
-      "speedup": 22.535041803268456
+      "python_median_seconds": 0.008521400013705716,
+      "rust_median_seconds": 0.0004048999981023371,
+      "speedup": 21.045690426385136
     },
     {
       "cell_count": 256,
-      "python_median_seconds": 0.01639979999163188,
-      "rust_median_seconds": 0.0006998000026214868,
-      "speedup": 23.43498132351727
+      "python_median_seconds": 0.017563700006576255,
+      "rust_median_seconds": 0.0007399000169243664,
+      "speedup": 23.737937025039482
     },
     {
       "cell_count": 512,
-      "python_median_seconds": 0.033844900026451796,
-      "rust_median_seconds": 0.0013745000178460032,
-      "speedup": 24.62342640016155
+      "python_median_seconds": 0.03201580001041293,
+      "rust_median_seconds": 0.0015401999989990145,
+      "speedup": 20.7867809578108
     },
     {
       "cell_count": 1024,
-      "python_median_seconds": 0.06721870001638308,
-      "rust_median_seconds": 0.0028464999923016876,
-      "speedup": 23.614509115817654
+      "python_median_seconds": 0.06352709999191575,
+      "rust_median_seconds": 0.0026855999894905835,
+      "speedup": 23.65471411994079
     },
     {
       "cell_count": 2048,
-      "python_median_seconds": 0.13096620002761483,
-      "rust_median_seconds": 0.00630870001623407,
-      "speedup": 20.759617621792405
+      "python_median_seconds": 0.14398930000606924,
+      "rust_median_seconds": 0.006266899988986552,
+      "speedup": 22.976160503457212
     },
     {
       "cell_count": 3872,
-      "python_median_seconds": 0.2604057999851648,
-      "rust_median_seconds": 0.011446999997133389,
-      "speedup": 22.74882502405668
+      "python_median_seconds": 0.2447659999888856,
+      "rust_median_seconds": 0.01192690001334995,
+      "speedup": 20.522180928398452
     }
   ],
   "smallest_measured_faster_batch": 1,

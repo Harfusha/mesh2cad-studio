@@ -10158,7 +10158,7 @@ def adaptive_workflow_resolve(
 
 @mcp.tool()
 def adaptive_workflow_resume(project_id: str, workflow_id: str) -> dict[str, Any]:
-    """Restart an interrupted adaptive workflow from source inputs; earlier artifacts remain in history. Adaptive checkpoints are not restored."""
+    """Resume an interrupted adaptive workflow from its latest matching checkpoint, or restart from source if none exists."""
     from scan2cad_recovery.adaptive.workflow_service import (
         record_mcp_access,
         resume_adaptive_workflow,

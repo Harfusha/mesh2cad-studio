@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "benchmark": "exact 2D point-to-segment minima through _sampled_distances",
+  "script": "scripts/benchmark_mesh_sections_rust_small_pairs.py --dll scan2cad_recovery/scan2cad_geometry_core.dll --include-large-pairs --repeats 7",
+  "runtime_dll": "scan2cad_recovery/scan2cad_geometry_core.dll",
+  "runtime_dll_sha256": "41bcd820ad411c9d428053779f96559d49a234e1c615c421dbf1e171c61d0b5d",
+  "python": "3.11.9",
+  "numpy": "2.4.6",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "repeats": 7,
+  "method": "Alternating AABB branch-and-bound and production Rust dispatch; medians include _sampled_distances setup; every output array compared with exact equality.",
+  "results": [
+    {"queries": 128, "segments": 32, "pair_evaluations": 4096, "aabb_median_seconds": 0.0056119, "rust_median_seconds": 0.0000435, "speedup": 129.0092, "exact_result_parity": true},
+    {"queries": 256, "segments": 64, "pair_evaluations": 16384, "aabb_median_seconds": 0.0272059, "rust_median_seconds": 0.0001284, "speedup": 211.8840, "exact_result_parity": true},
+    {"queries": 512, "segments": 128, "pair_evaluations": 65536, "aabb_median_seconds": 0.0963547, "rust_median_seconds": 0.0003054, "speedup": 315.5033, "exact_result_parity": true},
+    {"queries": 1024, "segments": 64, "pair_evaluations": 65536, "aabb_median_seconds": 0.1018412, "rust_median_seconds": 0.0002999, "speedup": 339.5838, "exact_result_parity": true},
+    {"queries": 2048, "segments": 128, "pair_evaluations": 262144, "aabb_median_seconds": 0.3556093, "rust_median_seconds": 0.0010006, "speedup": 355.3961, "exact_result_parity": true},
+    {"queries": 5000, "segments": 500, "pair_evaluations": 2500000, "aabb_median_seconds": 2.7785056, "rust_median_seconds": 0.0095841, "speedup": 289.9078, "exact_result_parity": true},
+    {"queries": 10000, "segments": 500, "pair_evaluations": 5000000, "aabb_median_seconds": 5.3488651, "rust_median_seconds": 0.0188884, "speedup": 283.1825, "exact_result_parity": true}
+  ],
+  "decision": "Raised the Rust dispatch ceiling to the largest measured workload, 5,000,000 exact pairs. Caller max_pair_evaluations remains an independent upper bound. NumPy temporary batches remain capped at 65,536 pairs.",
+  "limits": ["Synthetic points and segments; no full reconstruction timing.", "No measurement above 5,000,000 pairs; AABB fallback remains above the ceiling."]
+}

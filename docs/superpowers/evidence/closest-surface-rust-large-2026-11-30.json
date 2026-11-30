@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "benchmark": "bounded closest-surface mesh search: trimesh NumPy versus paired Rust",
+  "revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "repeats": 7,
+  "query_count_limit": 4096,
+  "parity": "exact search-completeness and candidate-pair counts; distances within 1e-12 mm",
+  "cases": [
+    {
+      "subdivisions": 4,
+      "face_count": 5120,
+      "query_count": 2562,
+      "candidate_pairs": 20496,
+      "input_sha256": "91db96736e5a70d6856b6976890e2f9594a8bfe216128111706c3a9e99c1426c",
+      "numpy_seconds": [
+        0.011405700002796948,
+        0.008256800007075071,
+        0.00848670001141727,
+        0.008155300049111247,
+        0.008404699969105422,
+        0.008158200012985617,
+        0.008403999963775277
+      ],
+      "rust_seconds": [
+        0.007173499965574592,
+        0.00540629995521158,
+        0.005279299977701157,
+        0.005082299991045147,
+        0.005225999979302287,
+        0.004996699979528785,
+        0.0053619000245817006
+      ],
+      "numpy_median_seconds": 0.008403999963775277,
+      "rust_median_seconds": 0.005279299977701157,
+      "speedup": 1.5918777109223397,
+      "distance_parity_atol": 1e-12,
+      "completeness_parity": true,
+      "candidate_pair_count_parity": true
+    },
+    {
+      "subdivisions": 5,
+      "face_count": 20480,
+      "query_count": 4096,
+      "candidate_pairs": 32768,
+      "input_sha256": "a71578b5f83a27b296f156c2e7495e0ad88177f6b8091307dbfad8022697b0ee",
+      "numpy_seconds": [
+        0.017419499985408038,
+        0.01739860000088811,
+        0.017842600005678833,
+        0.02076889999443665,
+        0.019555000006221235,
+        0.017943400016520172,
+        0.01948760001687333
+      ],
+      "rust_seconds": [
+        0.012176899996120483,
+        0.012281899980735034,
+        0.01251369999954477,
+        0.012464400031603873,
+        0.012487500032875687,
+        0.01246490003541112,
+        0.012480100034736097
+      ],
+      "numpy_median_seconds": 0.017943400016520172,
+      "rust_median_seconds": 0.01246490003541112,
+      "speedup": 1.4395141529852116,
+      "distance_parity_atol": 1e-12,
+      "completeness_parity": true,
+      "candidate_pair_count_parity": true
+    }
+  ]
+}

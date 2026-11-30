@@ -1,0 +1,77 @@
+{
+  "candidate": "exact 2D point-to-segment distances in Rust, with bounded NumPy fallback",
+  "baseline_revision": "978f88b6710c895d63e57934f5f456deb1887e20",
+  "benchmark_script": "scripts/benchmark_small_segment_distances.py",
+  "environment": {
+    "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+    "gpu": "NVIDIA GeForce RTX 5070 Ti",
+    "python": "3.11.9",
+    "numpy": "2.4.6"
+  },
+  "rust_paired_cases": [
+    {
+      "queries": 1224,
+      "segments": 16,
+      "baseline_median_ms": 59.001,
+      "rust_ffi_median_ms": 0.132,
+      "speedup": 447.99,
+      "max_abs_error": 0.0
+    },
+    {
+      "queries": 1224,
+      "segments": 16,
+      "baseline_median_ms": 58.91,
+      "rust_ffi_median_ms": 0.144,
+      "speedup": 407.96,
+      "max_abs_error": 0.0
+    },
+    {
+      "queries": 1224,
+      "segments": 16,
+      "baseline_median_ms": 62.467,
+      "rust_ffi_median_ms": 0.141,
+      "speedup": 444.29,
+      "max_abs_error": 0.0
+    }
+  ],
+  "fixture_integration": {
+    "captured_distance_calls": 36,
+    "all_distance_arrays_bit_identical": true,
+    "paired_full_runs": 15,
+    "validation_report_parity": true,
+    "cad_stage_median_seconds": {
+      "numpy": 0.6025598,
+      "rust_ffi": 0.5816225,
+      "improvement_percent": 3.48
+    },
+    "total_pipeline_median_seconds": {
+      "numpy": 0.6612911,
+      "rust_ffi": 0.625466,
+      "improvement_percent": 5.42
+    }
+  },
+  "cuda_screen": {
+    "device": "NVIDIA GeForce RTX 5070 Ti",
+    "direct_h2d_kernel_d2h_median_ms": 0.567,
+    "direct_p95_ms": 1.051,
+    "distance_parity_max_abs_error": 0.0,
+    "warm_full_cad_stage_median_seconds": {
+      "cpu": 0.6705871,
+      "cuda": 0.699112,
+      "cuda_regression_percent": 4.25
+    },
+    "decision": "not promoted; full CAD stage was slower on the measured workload"
+  },
+  "verification": {
+    "python_mesh_section_and_backend_tests": "16 passed",
+    "focused_mesh_adaptive_open_draft_suite": "68 passed, including browser E2E",
+    "rust_geometry_core_suite": "25 passed",
+    "ruff_check": "passed",
+    "rustfmt_check": "passed"
+  },
+  "compatibility": {
+    "older_or_missing_rust_export": "falls back to exact chunked NumPy path",
+    "packaged_dll_replaced": false,
+    "installer_with_new_abi": "not verified"
+  }
+}

@@ -4,17 +4,18 @@ import hashlib
 import json
 from pathlib import Path
 
-from scan2cad_recovery.runtime_identity import runtime_identity
+from scan2cad_recovery import runtime_identity as runtime_identity_module
 import pytest
 pytestmark = pytest.mark.integration
 
 
 def test_runtime_identity_exposes_build_and_loaded_source_digest(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime_identity_module, "_build_metadata", lambda: {})
     module_source = tmp_path / "mcp_server.py"
     module_source.write_bytes(b"loaded MCP source\n")
     monkeypatch.setenv("SCAN2CAD_BUILD_ID", "release-test-42")
 
-    identity = runtime_identity(module_source)
+    identity = runtime_identity_module.runtime_identity(module_source)
 
     assert identity == {
         "status": "OK",
@@ -32,9 +33,10 @@ def test_runtime_identity_exposes_build_and_loaded_source_digest(tmp_path, monke
 
 
 def test_runtime_identity_marks_unknown_build_and_missing_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime_identity_module, "_build_metadata", lambda: {})
     monkeypatch.delenv("SCAN2CAD_BUILD_ID", raising=False)
 
-    identity = runtime_identity(tmp_path / "missing.py")
+    identity = runtime_identity_module.runtime_identity(tmp_path / "missing.py")
 
     assert identity["build_id"] is None
     assert identity["source_sha256"] is None
@@ -84,7 +86,7 @@ def test_bundled_identity_is_git_free_and_shared_by_rest_and_mcp(tmp_path, monke
         release_manifest, "get_working_tree_identity", fail_if_git_identity_is_read
     )
     monkeypatch.setattr(
-        mcp_server, "_SERVER_IDENTITY", runtime_identity(Path(mcp_server.__file__))
+        mcp_server, "_SERVER_IDENTITY", runtime_identity_module.runtime_identity(Path(mcp_server.__file__))
     )
 
     with TestClient(

@@ -9,7 +9,10 @@ import numpy as np
 import torch
 from .gpu_pointcloud import get_torch_device
 from .gpu_runtime import cuda_is_usable
-from .triangle_distance import _bounded_candidate_faces, point_triangle_distance
+from . import rust_geometry
+from .triangle_distance import point_triangle_distance
+
+CPU_POINT_TRIANGLE_PAIR_BATCH_LIMIT = 65_536
 
 
 def _point_triangle_distances_torch(
@@ -150,6 +153,7 @@ class GPUMetrologyInspector:
         exact_query_started = time.perf_counter()
         use_cuda = self.device.type == "cuda" and cuda_is_usable(torch)
         gpu_pair_batch_limit = 65_536
+        cpu_pair_batch_limit = CPU_POINT_TRIANGLE_PAIR_BATCH_LIMIT
         peak_candidate_pair_batch = 0
 
         def evaluate_cuda_pairs(
@@ -247,6 +251,70 @@ class GPUMetrologyInspector:
                 evaluations,
             )
 
+        def evaluate_cpu_candidate_chunk(
+            point_chunk: np.ndarray, nearest_distances: np.ndarray
+        ):
+            radii_query = nearest_distances + maximum_radius
+            radii_query += (
+                np.finfo(np.float64).eps * np.maximum(radii_query, 1.0) * 16.0
+            )
+            counts = np.asarray(
+                tree.query_ball_point(
+                    point_chunk, radii_query, workers=1, return_length=True
+                ),
+                dtype=np.int64,
+            ).reshape(-1)
+            if np.any(counts > candidate_limit):
+                raise ValueError("DEVIATION_CANDIDATE_RESOURCE_LIMIT")
+            if np.any(counts < 1):
+                raise ValueError("DEVIATION_SPATIAL_INDEX_INVARIANT_FAILED")
+            if int(counts.sum()) > cpu_pair_batch_limit and len(point_chunk) > 1:
+                midpoint = len(point_chunk) // 2
+                left, left_peak, left_evaluations = evaluate_cpu_candidate_chunk(
+                    point_chunk[:midpoint], nearest_distances[:midpoint]
+                )
+                right, right_peak, right_evaluations = evaluate_cpu_candidate_chunk(
+                    point_chunk[midpoint:], nearest_distances[midpoint:]
+                )
+                return (
+                    np.concatenate((left, right)),
+                    max(left_peak, right_peak),
+                    left_evaluations + right_evaluations,
+                )
+            candidate_lists = tree.query_ball_point(
+                point_chunk, radii_query, workers=1, return_sorted=False
+            )
+            peak = int(counts.max(initial=0))
+            face_ids = np.concatenate(
+                [np.asarray(items, dtype=np.int64) for items in candidate_lists]
+            )
+            query_ids = np.repeat(np.arange(len(point_chunk), dtype=np.int64), counts)
+            minimums = np.full(len(point_chunk), float("inf"), dtype=np.float64)
+            indexed_minima = rust_geometry.point_triangle_minima_indexed_rust(
+                point_chunk, vertices_local, faces_np, query_ids, face_ids, minimums
+            )
+            for first in range(
+                0, 0 if indexed_minima else len(face_ids), cpu_pair_batch_limit
+            ):
+                batch_faces = face_ids[first : first + cpu_pair_batch_limit]
+                batch_queries = query_ids[first : first + cpu_pair_batch_limit]
+                triangles = vertices_local[faces_np[batch_faces]]
+                distances = rust_geometry.point_triangle_distances_rust(
+                    point_chunk[batch_queries], triangles
+                )
+                if distances is None:
+                    for query_index, face_index in zip(batch_queries, batch_faces):
+                        minimums[query_index] = min(
+                            minimums[query_index],
+                            point_triangle_distance(
+                                point_chunk[query_index],
+                                vertices_local[faces_np[face_index]],
+                            ),
+                        )
+                else:
+                    np.minimum.at(minimums, batch_queries, distances)
+            return minimums, peak, len(face_ids)
+
         for point_start in range(0, len(points_local), chunk_size):
             point_stop = min(point_start + chunk_size, len(points_local))
             point_chunk = points_local[point_start:point_stop]
@@ -263,25 +331,13 @@ class GPUMetrologyInspector:
                 peak_candidate_faces = max(peak_candidate_faces, peak)
                 exact_triangle_evaluations += evaluations
             else:
-                for local_index, (point, nearest_distance) in enumerate(
-                    zip(point_chunk, nearest_centroid_distance)
-                ):
-                    candidate_faces = _bounded_candidate_faces(
-                        tree,
-                        point,
-                        float(nearest_distance),
-                        maximum_radius,
-                        candidate_limit=candidate_limit,
-                    )
-                    peak_candidate_faces = max(
-                        peak_candidate_faces, len(candidate_faces)
-                    )
-                    best = float("inf")
-                    for face_index in candidate_faces:
-                        triangle = vertices_local[faces_np[face_index]]
-                        best = min(best, point_triangle_distance(point, triangle))
-                        exact_triangle_evaluations += 1
-                    dist_np[point_start + local_index] = best
+                distances, peak, evaluations = evaluate_cpu_candidate_chunk(
+                    point_chunk,
+                    np.asarray(nearest_centroid_distance, dtype=np.float64),
+                )
+                dist_np[point_start:point_stop] = distances
+                peak_candidate_faces = max(peak_candidate_faces, peak)
+                exact_triangle_evaluations += evaluations
         exact_query_seconds = time.perf_counter() - exact_query_started
 
         n = len(points_local)

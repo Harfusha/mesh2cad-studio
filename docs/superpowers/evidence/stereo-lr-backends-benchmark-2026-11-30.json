@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-30",
+  "scenario": "Stereo LR validation: NumPy, Rust FFI, and admitted CUDA with host transfers",
+  "hardware": {
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "logical_cpus": 16,
+    "cuda_device": "NVIDIA GeForce RTX 5070 Ti",
+    "cuda_lease_backend": "cuda",
+    "cuda_lease_mb": 512
+  },
+  "rust_library_sha256": "c1a057edb1618ea3fd4f5dd00a534737f36da7cb5d03dd5adb104a0bb82c83e3",
+  "results": [
+    {
+      "shape": [
+        480,
+        640
+      ],
+      "repetitions": 21,
+      "parity": "exact",
+      "median_seconds": {
+        "numpy": 0.004981999984011054,
+        "rust": 0.003090200014412403,
+        "cuda": 0.002408800006378442
+      },
+      "rust_speedup_vs_numpy": 1.612193372848189,
+      "cuda_speedup_vs_rust": 1.2828794446320289
+    },
+    {
+      "shape": [
+        720,
+        1280
+      ],
+      "repetitions": 21,
+      "parity": "exact",
+      "median_seconds": {
+        "numpy": 0.013928100001066923,
+        "rust": 0.008796799986157566,
+        "cuda": 0.004395199997816235
+      },
+      "rust_speedup_vs_numpy": 1.5833143896625872,
+      "cuda_speedup_vs_rust": 2.0014561318093094
+    },
+    {
+      "shape": [
+        1080,
+        1920
+      ],
+      "repetitions": 21,
+      "parity": "exact",
+      "median_seconds": {
+        "numpy": 0.03541770001174882,
+        "rust": 0.020365600008517504,
+        "cuda": 0.008878699969500303
+      },
+      "rust_speedup_vs_numpy": 1.7390943550367324,
+      "cuda_speedup_vs_rust": 2.293759230346387
+    }
+  ],
+  "scope_note": "Kernel-only; OpenCV StereoSGBM remains CPU-bound and excluded."
+}

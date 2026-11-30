@@ -1,0 +1,377 @@
+{
+  "profile": "warm single cProfile run of photo projection after batched Rust visibility",
+  "faces": 12000,
+  "image": [
+    1000,
+    1000
+  ],
+  "python": "3.11.9",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "profiled_result_regions": 1,
+  "total_calls": 1344,
+  "total_seconds": 0.05491819999999999,
+  "top_functions": [
+    {
+      "function": "_run",
+      "path": "scripts\\benchmark_photo_projection_raster_rust.py",
+      "line": 34,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 0.00037830000000000003,
+      "cumulative_seconds": 0.0549178
+    },
+    {
+      "function": "propose_photo_region_projection",
+      "path": "scan2cad_recovery\\photo_projection.py",
+      "line": 789,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 0.006930700000000001,
+      "cumulative_seconds": 0.054524500000000004
+    },
+    {
+      "function": "_find_depth_ties",
+      "path": "scan2cad_recovery\\photo_projection.py",
+      "line": 673,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 0.0026239,
+      "cumulative_seconds": 0.0187702
+    },
+    {
+      "function": "_build_triangle_depth_buffer",
+      "path": "scan2cad_recovery\\photo_projection.py",
+      "line": 552,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 0.0033487,
+      "cumulative_seconds": 0.0162056
+    },
+    {
+      "function": "unique",
+      "path": ".venv\\Lib\\site-packages\\numpy\\lib\\_arraysetops_impl.py",
+      "line": 145,
+      "calls": 4,
+      "primitive_calls": 4,
+      "self_seconds": 0.00010580000000000001,
+      "cumulative_seconds": 0.0160062
+    },
+    {
+      "function": "_unique1d",
+      "path": ".venv\\Lib\\site-packages\\numpy\\lib\\_arraysetops_impl.py",
+      "line": 350,
+      "calls": 4,
+      "primitive_calls": 4,
+      "self_seconds": 0.0021235,
+      "cumulative_seconds": 0.015698300000000002
+    },
+    {
+      "function": "<method 'argsort' of 'numpy.ndarray' objects>",
+      "path": "~",
+      "line": 0,
+      "calls": 3,
+      "primitive_calls": 3,
+      "self_seconds": 0.0128126,
+      "cumulative_seconds": 0.0128126
+    },
+    {
+      "function": "<method 'reduce' of 'numpy.ufunc' objects>",
+      "path": "~",
+      "line": 0,
+      "calls": 63,
+      "primitive_calls": 63,
+      "self_seconds": 0.0064143,
+      "cumulative_seconds": 0.0064143
+    },
+    {
+      "function": "clip_rasterize_polygons_to_image_rust",
+      "path": "scan2cad_recovery\\rust_geometry.py",
+      "line": 1510,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 0.0040679,
+      "cumulative_seconds": 0.0042247000000000005
+    },
+    {
+      "function": "_project_camera_polygons",
+      "path": "scan2cad_recovery\\photo_projection.py",
+      "line": 435,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 0.0031880000000000003,
+      "cumulative_seconds": 0.0040413
+    },
+    {
+      "function": "_wrapreduction",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 66,
+      "calls": 7,
+      "primitive_calls": 7,
+      "self_seconds": 1.8e-05,
+      "cumulative_seconds": 0.0032659000000000004
+    },
+    {
+      "function": "_project_face_centroids",
+      "path": "scan2cad_recovery\\photo_projection.py",
+      "line": 163,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 0.0014757000000000001,
+      "cumulative_seconds": 0.0029018000000000004
+    },
+    {
+      "function": "classify_triangle_visibility_batch_rust",
+      "path": "scan2cad_recovery\\rust_geometry.py",
+      "line": 1360,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 0.0018961000000000002,
+      "cumulative_seconds": 0.0020736
+    },
+    {
+      "function": "max",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 3011,
+      "calls": 2,
+      "primitive_calls": 2,
+      "self_seconds": 2.3e-06,
+      "cumulative_seconds": 0.0016188
+    },
+    {
+      "function": "min",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 3149,
+      "calls": 2,
+      "primitive_calls": 2,
+      "self_seconds": 2.7e-06,
+      "cumulative_seconds": 0.0016146
+    },
+    {
+      "function": "take_along_axis",
+      "path": ".venv\\Lib\\site-packages\\numpy\\lib\\_shape_base_impl.py",
+      "line": 62,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 0.0013991000000000001,
+      "cumulative_seconds": 0.0014262
+    },
+    {
+      "function": "sort",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 939,
+      "calls": 3,
+      "primitive_calls": 3,
+      "self_seconds": 6.1e-06,
+      "cumulative_seconds": 0.0013091
+    },
+    {
+      "function": "<method 'all' of 'numpy.ndarray' objects>",
+      "path": "~",
+      "line": 0,
+      "calls": 29,
+      "primitive_calls": 29,
+      "self_seconds": 2.3400000000000003e-05,
+      "cumulative_seconds": 0.0012546
+    },
+    {
+      "function": "full",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\numeric.py",
+      "line": 323,
+      "calls": 7,
+      "primitive_calls": 7,
+      "self_seconds": 0.0012091,
+      "cumulative_seconds": 0.0012441000000000002
+    },
+    {
+      "function": "_all",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\_methods.py",
+      "line": 64,
+      "calls": 33,
+      "primitive_calls": 33,
+      "self_seconds": 2.2100000000000002e-05,
+      "cumulative_seconds": 0.0012391000000000001
+    },
+    {
+      "function": "<method 'sort' of 'numpy.ndarray' objects>",
+      "path": "~",
+      "line": 0,
+      "calls": 4,
+      "primitive_calls": 4,
+      "self_seconds": 0.0011979,
+      "cumulative_seconds": 0.0011979
+    },
+    {
+      "function": "<method 'mean' of 'numpy.ndarray' objects>",
+      "path": "~",
+      "line": 0,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 1.0500000000000001e-05,
+      "cumulative_seconds": 0.0010348
+    },
+    {
+      "function": "_mean",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\_methods.py",
+      "line": 115,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 2.3400000000000003e-05,
+      "cumulative_seconds": 0.0010243000000000001
+    },
+    {
+      "function": "_inside_polygon",
+      "path": "scan2cad_recovery\\photo_projection.py",
+      "line": 188,
+      "calls": 4,
+      "primitive_calls": 4,
+      "self_seconds": 0.0009801,
+      "cumulative_seconds": 0.0009853000000000002
+    },
+    {
+      "function": "_clip_camera_triangles",
+      "path": "scan2cad_recovery\\photo_projection.py",
+      "line": 376,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 0.0005839,
+      "cumulative_seconds": 0.0009683000000000001
+    },
+    {
+      "function": "<built-in method builtins.sum>",
+      "path": "~",
+      "line": 0,
+      "calls": 3,
+      "primitive_calls": 3,
+      "self_seconds": 3.34e-05,
+      "cumulative_seconds": 0.0008259000000000001
+    },
+    {
+      "function": "<genexpr>",
+      "path": "scan2cad_recovery\\photo_projection.py",
+      "line": 947,
+      "calls": 4,
+      "primitive_calls": 4,
+      "self_seconds": 8.8e-06,
+      "cumulative_seconds": 0.0007873
+    },
+    {
+      "function": "_wrapreduction_any_all",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 86,
+      "calls": 22,
+      "primitive_calls": 22,
+      "self_seconds": 6.050000000000001e-05,
+      "cumulative_seconds": 0.0007006
+    },
+    {
+      "function": "_project_vertices",
+      "path": "scan2cad_recovery\\photo_projection.py",
+      "line": 348,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 0.0005156000000000001,
+      "cumulative_seconds": 0.0006505
+    },
+    {
+      "function": "all",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 2548,
+      "calls": 10,
+      "primitive_calls": 10,
+      "self_seconds": 1.27e-05,
+      "cumulative_seconds": 0.0006249000000000001
+    },
+    {
+      "function": "column_stack",
+      "path": ".venv\\Lib\\site-packages\\numpy\\lib\\_shape_base_impl.py",
+      "line": 625,
+      "calls": 3,
+      "primitive_calls": 3,
+      "self_seconds": 0.0006141,
+      "cumulative_seconds": 0.0006190000000000001
+    },
+    {
+      "function": "<method 'flatten' of 'numpy.ndarray' objects>",
+      "path": "~",
+      "line": 0,
+      "calls": 4,
+      "primitive_calls": 4,
+      "self_seconds": 0.000517,
+      "cumulative_seconds": 0.000517
+    },
+    {
+      "function": "_wrapfunc",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 48,
+      "calls": 15,
+      "primitive_calls": 15,
+      "self_seconds": 1.5e-05,
+      "cumulative_seconds": 0.00041390000000000003
+    },
+    {
+      "function": "nonzero",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\fromnumeric.py",
+      "line": 1993,
+      "calls": 13,
+      "primitive_calls": 13,
+      "self_seconds": 9.3e-06,
+      "cumulative_seconds": 0.0003149
+    },
+    {
+      "function": "<method 'nonzero' of 'numpy.ndarray' objects>",
+      "path": "~",
+      "line": 0,
+      "calls": 13,
+      "primitive_calls": 13,
+      "self_seconds": 0.0002923,
+      "cumulative_seconds": 0.0002923
+    },
+    {
+      "function": "_valid_projection_inputs",
+      "path": "scan2cad_recovery\\photo_projection.py",
+      "line": 83,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 6.48e-05,
+      "cumulative_seconds": 0.000265
+    },
+    {
+      "function": "<method 'astype' of 'numpy.ndarray' objects>",
+      "path": "~",
+      "line": 0,
+      "calls": 7,
+      "primitive_calls": 7,
+      "self_seconds": 0.00020820000000000002,
+      "cumulative_seconds": 0.00020820000000000002
+    },
+    {
+      "function": "<built-in method numpy.ascontiguousarray>",
+      "path": "~",
+      "line": 0,
+      "calls": 8,
+      "primitive_calls": 8,
+      "self_seconds": 0.0001843,
+      "cumulative_seconds": 0.0001843
+    },
+    {
+      "function": "<method 'any' of 'numpy.ndarray' objects>",
+      "path": "~",
+      "line": 0,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 1.9e-06,
+      "cumulative_seconds": 0.00017900000000000001
+    },
+    {
+      "function": "_any",
+      "path": ".venv\\Lib\\site-packages\\numpy\\_core\\_methods.py",
+      "line": 55,
+      "calls": 1,
+      "primitive_calls": 1,
+      "self_seconds": 8.000000000000001e-07,
+      "cumulative_seconds": 0.00017710000000000002
+    }
+  ],
+  "rust_dll_sha256": "dc3810f26625b1d9ef2e4ec6663d206a2b5495c38284a287c4202658e02d19da"
+}

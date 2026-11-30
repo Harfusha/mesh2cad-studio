@@ -31,6 +31,36 @@ def test_nearest_surface_search_expands_past_centroid_neighbors_for_long_triangl
     assert exact[0] == pytest.approx(0., abs=1e-10)
 
 
+def test_nearest_surface_search_uses_paired_rust_distance_with_numpy_fallback(monkeypatch):
+    from scan2cad_recovery import rust_geometry
+    from scan2cad_recovery.scan_cleaning import _closest_surface_distances
+
+    rng = np.random.default_rng(907)
+    points = rng.normal(size=(64, 3))
+    triangles = rng.normal(size=(128, 3, 3))
+    triangles[::17, 2] = triangles[::17, 1]
+    native = rust_geometry.point_triangle_distances_rust
+
+    monkeypatch.setattr(rust_geometry, "point_triangle_distances_rust", lambda *_: None)
+    expected, expected_complete = _closest_surface_distances(
+        points, triangles, initial_neighbors=8, max_neighbors=128
+    )
+    calls = []
+
+    def record_native(query_points, candidate_triangles):
+        calls.append(len(query_points))
+        return native(query_points, candidate_triangles)
+
+    monkeypatch.setattr(rust_geometry, "point_triangle_distances_rust", record_native)
+    actual, actual_complete = _closest_surface_distances(
+        points, triangles, initial_neighbors=8, max_neighbors=128
+    )
+
+    assert calls
+    np.testing.assert_array_equal(actual_complete, expected_complete)
+    np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12)
+
+
 def test_reduction_preserves_watertight_topology_and_reports_only_estimate():
     source = trimesh.creation.icosphere(subdivisions=3, radius=10.)
     result = prepare_reviewed_mesh(source.vertices, source.faces, max_faces=1100)

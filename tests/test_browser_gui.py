@@ -1056,7 +1056,7 @@ def test_chromium_guided_wizard_upload_scale_and_step_download(tmp_path):
                         f"validation={page.locator('#validation').inner_text()} "
                         f"reconstruction={reconstruct_responses}"
                     ) from error
-                step=page.locator('#wizard-downloads-grid button[aria-label="CAD model (STEP)"]')
+                step=page.get_by_role('button', name='Model (STEP)')
                 assert step.count()==1, (
                     f"downloads={page.locator('#wizard-downloads-grid').inner_text()} "
                     f"validation={page.locator('#wizard-success-desc').inner_text()}"
@@ -2494,6 +2494,7 @@ def test_chromium_first_user_and_advanced_e2e_scale_risk_export_and_return_to_pr
             page.locator('.scale-preset-btn[data-unit="mm"]').click()
             prepare_model_in_browser(page)
             run_btn = page.locator('#wizard-run-btn')
+            page.wait_for_function("() => typeof window.state?.cadReconstructionAvailable === 'boolean'", timeout=15_000)
             assert run_btn.is_enabled()
             run_btn.click()
 
@@ -2535,15 +2536,11 @@ def test_chromium_first_user_and_advanced_e2e_scale_risk_export_and_return_to_pr
             wait_for_browser_condition(page, "document.querySelector('#wizard-step-1').style.display !== 'none'")
             reveal_studio_control(page, '#wizard-project-select')
             wait_for_browser_condition(page, "document.querySelectorAll('#wizard-project-select option').length >= 2")
-            active_project_id = page.evaluate('window.state.project.id')
-            saved_project_select = page.locator('#wizard-project-select')
-            saved_project_select.select_option('')
-            saved_project_select.select_option(active_project_id)
             wait_for_browser_condition(page, "document.querySelector('#wizard-saved-scans').hidden===false", timeout=10_000)
             page.locator('#wizard-scan-select').select_option(index=1)
             assert page.locator('#wizard-open-scan').is_enabled()
             page.locator('#wizard-open-scan').click()
-            wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').style.display!=='none'")
+            wait_for_browser_condition(page, "document.querySelector('#wizard-step-2').hidden===false")
 
             browser.close()
     finally:

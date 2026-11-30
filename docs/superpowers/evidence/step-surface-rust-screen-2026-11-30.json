@@ -1,0 +1,59 @@
+{
+  "baseline_revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "python": "3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]",
+  "numpy": "2.4.6",
+  "scipy": "1.17.1",
+  "method": "temporary Rust C ABI directed vertex-set deviation; center cKDTree lookup and greedy report remain Python; times include extraction, packing, FFI, exact winner recomputation, and report",
+  "repeats": 5,
+  "results": [
+    {
+      "faces": 16,
+      "center_collision": false,
+      "exact_output_parity": true,
+      "python_median_s": 0.002196399960666895,
+      "rust_wrapper_median_s": 0.0022823000326752663,
+      "speedup": 0.9623624980157929
+    },
+    {
+      "faces": 64,
+      "center_collision": false,
+      "exact_output_parity": true,
+      "python_median_s": 0.008450200024526566,
+      "rust_wrapper_median_s": 0.008197100018151104,
+      "speedup": 1.0308767742024636
+    },
+    {
+      "faces": 256,
+      "center_collision": false,
+      "exact_output_parity": true,
+      "python_median_s": 0.03127500001573935,
+      "rust_wrapper_median_s": 0.03268910001497716,
+      "speedup": 0.9567409320357578
+    },
+    {
+      "faces": 32,
+      "center_collision": true,
+      "exact_output_parity": true,
+      "python_median_s": 0.003997600055299699,
+      "rust_wrapper_median_s": 0.004310600052122027,
+      "speedup": 0.9273883002278898
+    },
+    {
+      "faces": 64,
+      "center_collision": true,
+      "exact_output_parity": true,
+      "python_median_s": 0.007656399975530803,
+      "rust_wrapper_median_s": 0.007852000009734184,
+      "speedup": 0.9750891449362081
+    },
+    {
+      "faces": 128,
+      "center_collision": true,
+      "exact_output_parity": true,
+      "python_median_s": 0.017913199961185455,
+      "rust_wrapper_median_s": 0.01415959995938465,
+      "speedup": 1.265092235131474
+    }
+  ]
+}

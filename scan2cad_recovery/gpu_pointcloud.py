@@ -667,6 +667,7 @@ class GPUPointCloud:
                 query_indices=torch.arange(i, i + len(chunk), device=self.device),
                 query_chunk_size=len(chunk),
                 reference_chunk_size=min(4096, n),
+                algorithm="kdtree_cached" if n > chunk_size else "auto",
             )
             # Exclude self distance (index 0)
             mean_dists[i : i + chunk_size] = topk_dists[:, 1:].mean(dim=1)
@@ -725,6 +726,7 @@ class GPUPointCloud:
                 query_indices=torch.arange(i, i + len(chunk), device=self.device),
                 query_chunk_size=len(chunk),
                 reference_chunk_size=min(4096, n),
+                algorithm="kdtree_cached" if n > chunk_size else "auto",
             )  # [chunk_len, k]
 
             # Gather neighbors: [chunk_len, k, 3]

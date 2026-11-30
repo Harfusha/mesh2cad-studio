@@ -1,4 +1,5 @@
 """Tests for global multi-scan pose graph optimization (PGO)."""
+
 from __future__ import annotations
 
 import math
@@ -31,6 +32,47 @@ def _rel_transform(p_from: np.ndarray, p_to: np.ndarray) -> np.ndarray:
     return rel
 
 
+def test_pgo_batched_residuals_match_per_edge_calculation(monkeypatch):
+    import scan2cad_recovery.multiscan_registration as registration
+
+    poses = [_make_pose([5 * i, -3 * i, 17 * i], [i * 3, i * -2, i]) for i in range(4)]
+    edges = [
+        {
+            "from_idx": i,
+            "to_idx": j,
+            "relative_matrix": _rel_transform(poses[i], poses[j]),
+            "weight": weight,
+        }
+        for i, j, weight in [(0, 1, 0.001), (1, 3, 0.7), (3, 2, 20.0), (0, 3, 1.0)]
+    ]
+    original = registration.least_squares
+
+    def checked(fun, x0, **kwargs):
+        x = x0 + np.linspace(-0.02, 0.02, len(x0))
+        current = [poses[0]]
+        for row in x.reshape(-1, 6):
+            mat = np.eye(4)
+            mat[:3, :3] = Rotation.from_rotvec(row[:3]).as_matrix()
+            mat[:3, 3] = row[3:]
+            current.append(mat)
+        expected = []
+        for edge in edges:
+            src, dst = current[edge["from_idx"]], current[edge["to_idx"]]
+            relative = edge["relative_matrix"]
+            rotation = relative[:3, :3].T @ src[:3, :3].T @ dst[:3, :3]
+            translation = src[:3, :3].T @ (dst[:3, 3] - src[:3, 3]) - relative[:3, 3]
+            weight = math.sqrt(max(0.01, min(10.0, edge["weight"])))
+            expected.extend(
+                np.r_[Rotation.from_matrix(rotation).as_rotvec() * 50, translation]
+                * weight
+            )
+        np.testing.assert_allclose(fun(x), expected, atol=1e-12, rtol=1e-12)
+        return original(fun, x0, **kwargs)
+
+    monkeypatch.setattr(registration, "least_squares", checked)
+    assert optimize_pose_graph(poses, edges)["status"] == "OPTIMIZED"
+
+
 def test_pgo_unchanged_on_single_or_empty():
     p0 = np.eye(4)
     res = optimize_pose_graph([p0], [])
@@ -51,9 +93,16 @@ def test_pgo_rejects_edges_outside_the_pose_graph():
     p1 = _make_pose([0, 0, 0], [1, 0, 0])
 
     with pytest.raises(ValueError, match="INVALID_POSE_GRAPH_INPUT"):
-        optimize_pose_graph([p0, p1], [{
-            "from_idx": 0, "to_idx": 2, "relative_matrix": np.eye(4),
-        }])
+        optimize_pose_graph(
+            [p0, p1],
+            [
+                {
+                    "from_idx": 0,
+                    "to_idx": 2,
+                    "relative_matrix": np.eye(4),
+                }
+            ],
+        )
 
 
 def test_pgo_reports_translation_and_rotation_errors_in_separate_units():
@@ -78,9 +127,16 @@ def test_pgo_reports_cpu_when_cuda_is_available_but_solver_is_cpu(monkeypatch):
     monkeypatch.setattr(registration, "cuda_is_usable", lambda: True)
     p0 = _make_pose([0, 0, 0], [0, 0, 0])
     p1 = _make_pose([0, 0, 10], [10, 0, 0])
-    result = optimize_pose_graph([p0, p1], [{
-        "from_idx": 0, "to_idx": 1, "relative_matrix": _rel_transform(p0, p1),
-    }])
+    result = optimize_pose_graph(
+        [p0, p1],
+        [
+            {
+                "from_idx": 0,
+                "to_idx": 1,
+                "relative_matrix": _rel_transform(p0, p1),
+            }
+        ],
+    )
 
     assert result["acceleration"] == "CPU"
     assert result["device"] == "cpu"
@@ -93,9 +149,24 @@ def test_pgo_exact_triangle_consistency():
     p2 = _make_pose([0, 0, 30], [100, 20, 0])
 
     edges = [
-        {"from_idx": 0, "to_idx": 1, "relative_matrix": _rel_transform(p0, p1), "weight": 1.0},
-        {"from_idx": 1, "to_idx": 2, "relative_matrix": _rel_transform(p1, p2), "weight": 1.0},
-        {"from_idx": 0, "to_idx": 2, "relative_matrix": _rel_transform(p0, p2), "weight": 1.0},
+        {
+            "from_idx": 0,
+            "to_idx": 1,
+            "relative_matrix": _rel_transform(p0, p1),
+            "weight": 1.0,
+        },
+        {
+            "from_idx": 1,
+            "to_idx": 2,
+            "relative_matrix": _rel_transform(p1, p2),
+            "weight": 1.0,
+        },
+        {
+            "from_idx": 0,
+            "to_idx": 2,
+            "relative_matrix": _rel_transform(p0, p2),
+            "weight": 1.0,
+        },
     ]
 
     res = optimize_pose_graph([p0, p1, p2], edges)
@@ -135,7 +206,12 @@ def test_pgo_loop_closure_drift_relaxation():
         {"from_idx": 0, "to_idx": 1, "relative_matrix": rel_01, "weight": 1.0},
         {"from_idx": 1, "to_idx": 2, "relative_matrix": rel_12, "weight": 1.0},
         {"from_idx": 2, "to_idx": 3, "relative_matrix": rel_23, "weight": 1.0},
-        {"from_idx": 0, "to_idx": 3, "relative_matrix": rel_03, "weight": 2.0},  # strong loop closure
+        {
+            "from_idx": 0,
+            "to_idx": 3,
+            "relative_matrix": rel_03,
+            "weight": 2.0,
+        },  # strong loop closure
     ]
 
     res = optimize_pose_graph(initial_poses, edges)

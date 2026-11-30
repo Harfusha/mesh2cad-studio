@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import platform
+import statistics
+import sys
+import time
+from pathlib import Path
+
+from benchmark_photo_projection_raster_rust import _run, _scene
+from scan2cad_recovery import photo_projection, rust_geometry
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--dll",
+        type=Path,
+        default=Path(
+            "crates/scan2cad-geometry-core/target/release/scan2cad_geometry_core.dll"
+        ),
+    )
+    parser.add_argument("--repeats", type=int, default=21)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    dll = args.dll.resolve(strict=True)
+    if args.repeats < 1:
+        parser.error("--repeats must be positive")
+
+    rust_geometry._RUST_LIB = None
+    rust_geometry._find_rust_library = lambda: dll
+    lib = rust_geometry._get_rust_lib()
+    if lib is None or not hasattr(lib, "s2c_rust_clip_rasterize_polygons_to_image"):
+        raise RuntimeError(f"DLL does not expose fused rasterizer: {dll}")
+
+    vertices, faces = _scene()
+    clipper = photo_projection.clip_polygons_to_image_rust
+    fused = photo_projection.clip_rasterize_polygons_to_image_rust
+    ffi_calls = {"separate": 0, "fused": 0}
+
+    def count_separate(*values):
+        result = clipper(*values)
+        if result is None:
+            raise RuntimeError("Separate Rust clipping unexpectedly fell back")
+        ffi_calls["separate"] += 1
+        return result
+
+    def count_fused(*values):
+        result = fused(*values)
+        if result is None:
+            raise RuntimeError("Fused Rust rasterizer unexpectedly fell back")
+        ffi_calls["fused"] += 1
+        return result
+
+    backends = {
+        "separate_rust_clip_raster": (count_separate, lambda *values: None),
+        "fused_rust_clip_raster": (lambda *values: None, count_fused),
+    }
+    timings = {name: [] for name in backends}
+    results = {}
+
+    def select(backend):
+        photo_projection.clip_polygons_to_image_rust = backend[0]
+        photo_projection.clip_rasterize_polygons_to_image_rust = backend[1]
+
+    for name, backend in backends.items():
+        select(backend)
+        results[name] = _run(vertices, faces)
+    ffi_calls = {name: 0 for name in ffi_calls}
+
+    for repeat in range(args.repeats):
+        names = tuple(backends)
+        order = names[repeat % 2 :] + names[: repeat % 2]
+        for name in order:
+            select(backends[name])
+            start = time.perf_counter()
+            result = _run(vertices, faces)
+            timings[name].append(time.perf_counter() - start)
+            results[name] = result
+    photo_projection.clip_polygons_to_image_rust = clipper
+    photo_projection.clip_rasterize_polygons_to_image_rust = fused
+
+    if results["separate_rust_clip_raster"] != results["fused_rust_clip_raster"]:
+        raise AssertionError("Fused and separate Rust projection outputs differ")
+    medians = {name: statistics.median(values) for name, values in timings.items()}
+    payload = {
+        "benchmark": "photo projection separate versus fused Rust clip and raster",
+        "faces": len(faces),
+        "image": [1000, 1000],
+        "repeats": args.repeats,
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "cpu": platform.processor(),
+        "seconds": timings,
+        "median_seconds": medians,
+        "separate_to_fused_speedup": medians["separate_rust_clip_raster"]
+        / medians["fused_rust_clip_raster"],
+        "paired_speedups": [
+            separate / fused
+            for separate, fused in zip(
+                timings["separate_rust_clip_raster"],
+                timings["fused_rust_clip_raster"],
+                strict=True,
+            )
+        ],
+        "exact_result_parity": True,
+        "rust_ffi_calls": ffi_calls,
+        "rust_dll": str(dll),
+        "rust_dll_sha256": hashlib.sha256(dll.read_bytes()).hexdigest(),
+    }
+    output = json.dumps(payload, indent=2) + "\n"
+    if args.output:
+        args.output.write_text(output, encoding="utf-8")
+    print(output, end="")
+
+
+if __name__ == "__main__":
+    main()

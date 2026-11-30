@@ -866,7 +866,7 @@ def test_open_surface_draft_in_browser(tmp_path):
     import sys
     import time
     import httpx
-    from conftest import ROOT, find_chrome
+    from conftest import ROOT, find_chrome, select_saved_project_in_browser, reveal_studio_control
     playwright=pytest.importorskip('playwright.sync_api');chrome=find_chrome()
     if not chrome:pytest.skip('Chromium unavailable')
     source=tmp_path/'open.stl';open_mesh().export(source)
@@ -887,7 +887,7 @@ def test_open_surface_draft_in_browser(tmp_path):
         assert capabilities['cad_reconstruction'] is True
         with playwright.sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=chrome,headless=True)
-            page=browser.new_page(accept_downloads=True);page.goto(base+'/studio/')
+            page=browser.new_page(accept_downloads=True);page.goto(base+'/studio/');page.locator('#studio-language').select_option('cs')
             validation_responses=[];page_errors=[];console_errors=[];failed_requests=[];network_responses=[]
             page.on('response',lambda response:network_responses.append((response.status,response.url)))
             def capture_validation_response(response):
@@ -917,13 +917,17 @@ def test_open_surface_draft_in_browser(tmp_path):
                     f"page_errors={page_errors}; console={console_errors}; "
                     f"failed_requests={failed_requests}; responses={network_responses}"
                 ) from exc
-            page.reload();page.locator('#wizard-saved-projects > summary').click()
+            page.reload()
             page.locator('#wizard-project-select option:nth-child(2)').wait_for(state='attached')
-            page.locator('#wizard-project-select').select_option(index=1)
+            project_id=page.locator('#wizard-project-select option:nth-child(2)').get_attribute('value')
+            select_saved_project_in_browser(page,project_id)
+            page.locator('#wizard-project-select option:nth-child(2)').wait_for(state='attached')
             page.locator('#wizard-scan-select option:nth-child(2)').wait_for(state='attached')
             page.locator('#wizard-scan-select').select_option(index=1);page.locator('#wizard-open-scan').click()
             page.locator('#wizard-step-2').wait_for(state='visible')
             page.locator('.scale-preset-btn[data-unit="mm"]').click()
+            page.locator('#wizard-prepare-btn').click()
+            page.locator('#wizard-step-3').wait_for(state='visible')
             page.locator('#wizard-run-btn:not(:disabled)').wait_for(state='attached')
             page.locator('#wizard-run-btn').click()
             page.locator('#wizard-step-4').wait_for(state='visible',timeout=90000)
@@ -937,9 +941,8 @@ def test_open_surface_draft_in_browser(tmp_path):
             import cadquery as cq
             shape=cq.importers.importStep(str(step)).val()
             assert shape.isValid() and len(shape.Solids())==0 and len(shape.Faces())==len(open_mesh().faces)
-            page.reload();page.locator('#wizard-saved-projects > summary').click()
+            page.reload();select_saved_project_in_browser(page,project_id)
             page.locator('#wizard-project-select option:nth-child(2)').wait_for(state='attached')
-            page.locator('#wizard-project-select').select_option(index=1)
             page.locator('#wizard-scan-select option:nth-child(2)').wait_for(state='attached')
             page.locator('#wizard-scan-select').select_option(index=1);page.locator('#wizard-open-scan').click()
             page.locator('#wizard-step-2').wait_for(state='visible')
@@ -954,9 +957,8 @@ def test_open_surface_draft_in_browser(tmp_path):
             assert page.locator('#wizard-run-btn').is_disabled()
             assert page.locator('.scale-preset-btn[aria-pressed="true"]').count()==0
             page.reload()
-            page.locator('#wizard-saved-projects > summary').click()
+            select_saved_project_in_browser(page,project_id)
             page.locator('#wizard-project-select option:nth-child(2)').wait_for(state='attached')
-            page.locator('#wizard-project-select').select_option(index=1)
             page.locator('#wizard-model-select option:nth-child(2)').wait_for(state='attached')
             page.locator('#wizard-model-select').select_option(index=1)
             page.route('**/validate',lambda route:route.fulfill(status=200,content_type='application/json',body='{"status":"INVALID"}'))
@@ -969,8 +971,7 @@ def test_open_surface_draft_in_browser(tmp_path):
             assert page.locator('#wizard-step-4').is_visible(),f"{page.locator('#wizard-saved-status').inner_text()} responses={validation_responses} errors={page_errors} console={console_errors}"
             assert 'otevřený povrch' in page.locator('#wizard-success-desc').inner_text()
             assert page.get_by_role('button',name='Otevřený povrch (STEP)').count()==1
-            page.locator('#advanced-tools-section > summary').click()
-            page.locator('#refresh-candidates').click()
+            reveal_studio_control(page,'#refresh-candidates').click()
             page.locator('#candidate-list option:nth-child(2)').wait_for(state='attached')
             page.locator('#candidate-list').select_option(index=1)
             page.locator('#load-candidate').click()

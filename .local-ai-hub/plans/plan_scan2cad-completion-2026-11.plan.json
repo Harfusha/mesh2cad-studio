@@ -118,7 +118,10 @@
         "Zachovat stávající Audit2 úkoly S2C-201–230 bez duplicit a bez odstranění práce.",
         "Pro každou položku propojit požadavek, produkční implementaci, pozitivní/negativní test a aktuální důkaz.",
         "Neověřené live, GPU, clean-install a fyzické výsledky zůstávají blocked/unknown až do přímého ověření.",
-        "S2C-065/103 vyžaduje přesný proposal hash, aktuální revision, explicitní confirmation, idempotenci a zachování starších kandidátů."
+        "S2C-065/103 vyžaduje přesný proposal hash, aktuální revision, explicitní confirmation, idempotenci a zachování starších kandidátů.",
+        "Dokončit P0–P2 priority z goal-objective.md: passthrough empty/black-frame advice, Windows PCVR standalone build metadata/output, ISO technical drawing PDF, selectable CNC postprocessors, and provenance-gated real-scan/CMM intake.",
+        "Keep docs/superpowers/specs/scan2cad-goal-objective-2026-11-27-design.md and docs/superpowers/plans/2026-11-27-scan2cad-goal-objective.md linked as working specifications; preserve pre-existing worktree changes.",
+        "Physical CMM acceptance remains blocked until genuine scan files, measured physical reference scale, and authentic calibration/CMM records are supplied and independently inspected."
       ],
       "blocker": null,
       "clarifications": [
@@ -246,19 +249,19 @@
       "depends_on": [],
       "description": "Aktuální stav k 20. 11. 2026: S2C-013 pád desktopu 0xc0000005 v vertdll.dll+0xdc7e trvale opraven v src-tauri/build.rs sanitizací windows.lib a přepnutím na Synchronization.lib (0 výskytů vertdll v dumpbin); ukončení procesů Tauri + Uvicorn sidecar zajištěno přes Win32 Job Object s KILL_ON_JOB_CLOSE. Kompletní CI regresní sada bez testmon selekce: 1 824 non-browser testů passed (100%), 89 browser testů passed (100%), celkem 1 913 testů prošlo bez jediné chyby. Obsahová revize všech 129 řádků auditní matice S2C-001–139 dokončena se 171/171 platnými lokátory na disku. Výkonnostní benchmark dokončen pro 1k, 10k i 50k bodů na RTX 5070 Ti (peak VRAM 60.86 MB, RSS ~1 GB, exactness ověřena). Vytvořeny kompletní příručky BEGINNER_GUIDE, EXPERT_GUIDE, WINDOWS_CLEAN_INSTALL_GUIDE a TROUBLESHOOTING_AND_FAQ. Fyzická CMM přejímka (0/15) a čistá VM atestace zůstávají BLOCKED pro externí hardware mimo dosah agenta.",
       "kind": "code",
-      "next_action": "Čeká se na nezávislou fyzickou přejímku CMM (0/15) a čistou VM atestaci uživatelem.",
+      "next_action": "Implement the five objective items in priority order from the linked design and implementation plan; first fix PCVR passthrough status, then build output/metadata, PDF, CAM serializers, and real-data intake. Verify each slice, retain exact evidence, and keep Unity hardware/CMM gates open until directly verified.",
       "spec_refs": [
         {
-          "path": "docs/SCAN2CAD_PRODUCT_SPEC.md",
+          "path": "docs/superpowers/specs/scan2cad-goal-objective-2026-11-27-design.md",
           "revision": {
-            "content_sha256": "d3a210c2fae5523cdab7125299dbfe23ad024b611b6a401daf0dfa9856b3338a",
+            "content_sha256": "f66978c2a29ee18dc38abecc49a9d7ea6a7ffbbe164e6e0dedab2c1d53fe2753",
             "kind": "working"
           }
         },
         {
-          "path": "docs/SCAN2CAD_AUDIT_TRACEABILITY.md",
+          "path": "docs/superpowers/plans/2026-11-27-scan2cad-goal-objective.md",
           "revision": {
-            "content_sha256": "ba35be16fa7a5b3b122dffa68830a533ce94c0c89c944c8d239a1c6ada8e93e0",
+            "content_sha256": "07ecdcb27d6982337cf9a13b447e20b6435b45253c70dd3ab1142918acf35f03",
             "kind": "working"
           }
         }

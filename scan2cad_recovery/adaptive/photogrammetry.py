@@ -137,6 +137,63 @@ def _require_cv2():
         raise RuntimeError("OPENCV_NOT_INSTALLED") from exc
 
 
+_STEREO_CUDA_MIN_PIXELS = 307_200
+
+
+def _stereo_lr_consistency_cuda(
+    disp_left: np.ndarray,
+    disp_right: np.ndarray,
+    *,
+    num_disparities: int,
+    lr_tolerance: float,
+    min_disp: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    from ..gpu_scheduler import GPUScheduler
+
+    if GPUScheduler.task_backend() != "cuda":
+        return None
+    try:
+        import torch
+
+        left = np.ascontiguousarray(disp_left, dtype=np.float32)
+        right = np.ascontiguousarray(disp_right, dtype=np.float32)
+        height, width = left.shape
+        device = torch.device("cuda")
+        left_gpu = torch.as_tensor(left, device=device)
+        right_gpu = torch.as_tensor(right, device=device)
+        left_float64 = left_gpu.to(torch.float64)
+        x = torch.arange(width, dtype=torch.float64, device=device)[None, :]
+        rounded_x = torch.round(x - left_float64)
+        int32_min = torch.iinfo(torch.int32).min
+        representable = (
+            torch.isfinite(rounded_x)
+            & (rounded_x >= int32_min)
+            & (rounded_x <= torch.iinfo(torch.int32).max)
+        )
+        xr = torch.where(representable, rounded_x, int32_min).to(torch.int32)
+        in_bounds = (xr >= 0) & (xr < width)
+        xr_clamped = xr.clamp(0, width - 1)
+        yy = torch.arange(height, dtype=torch.int64, device=device)[:, None]
+        matched = right_gpu[yy, xr_clamped.to(torch.int64)]
+        lr_error = (left_gpu - matched).abs()
+        valid = (
+            torch.isfinite(left_gpu)
+            & (left_float64 > min_disp)
+            & (left_float64 < float(num_disparities))
+            & in_bounds
+            & (matched > 0.0)
+            & (lr_error.to(torch.float64) <= lr_tolerance)
+        )
+        return (
+            valid.cpu().numpy(),
+            lr_error.cpu().numpy(),
+            yy.expand(height, width).cpu().numpy().copy(),
+            xr_clamped.cpu().numpy(),
+        )
+    except (ImportError, RuntimeError):
+        return None
+
+
 def compute_stereo_disparity_with_lr_check(
     gray1: np.ndarray,
     gray2: np.ndarray,
@@ -166,20 +223,46 @@ def compute_stereo_disparity_with_lr_check(
     g1_flip = np.ascontiguousarray(gray1[:, ::-1])
     disp_r = sgbm.compute(g2_flip, g1_flip).astype(np.float32)[:, ::-1] / 16.0
 
-    yy = np.broadcast_to(np.arange(h)[:, None], (h, w)).copy()
-    xr = np.round(np.arange(w)[None, :] - disp_l).astype(np.int32)
-    in_x = (xr >= 0) & (xr < w)
-    xr_clamped = np.clip(xr, 0, w - 1)
-    disp_r_matched = disp_r[yy, xr_clamped]
-    lr_err = np.abs(disp_l - disp_r_matched)
-    valid_lr = (
-        np.isfinite(disp_l)
-        & (disp_l > min_disp)
-        & (disp_l < float(n_disp))
-        & in_x
-        & (disp_r_matched > 0.0)
-        & (lr_err <= lr_tolerance)
+    cuda_result = (
+        _stereo_lr_consistency_cuda(
+            disp_l,
+            disp_r,
+            num_disparities=n_disp,
+            lr_tolerance=lr_tolerance,
+            min_disp=min_disp,
+        )
+        if disp_l.size >= _STEREO_CUDA_MIN_PIXELS
+        else None
     )
+    if cuda_result is not None:
+        valid_lr, lr_err, yy, xr_clamped = cuda_result
+    else:
+        from ..rust_geometry import stereo_lr_consistency_rust
+
+        rust_result = stereo_lr_consistency_rust(
+            disp_l,
+            disp_r,
+            num_disparities=n_disp,
+            lr_tolerance=lr_tolerance,
+            min_disp=min_disp,
+        )
+        if rust_result is not None:
+            valid_lr, lr_err, yy, xr_clamped = rust_result
+        else:
+            yy = np.broadcast_to(np.arange(h)[:, None], (h, w)).copy()
+            xr = np.round(np.arange(w)[None, :] - disp_l).astype(np.int32)
+            in_x = (xr >= 0) & (xr < w)
+            xr_clamped = np.clip(xr, 0, w - 1)
+            disp_r_matched = disp_r[yy, xr_clamped]
+            lr_err = np.abs(disp_l - disp_r_matched)
+            valid_lr = (
+                np.isfinite(disp_l)
+                & (disp_l > min_disp)
+                & (disp_l < float(n_disp))
+                & in_x
+                & (disp_r_matched > 0.0)
+                & (lr_err <= lr_tolerance)
+            )
     return disp_l, valid_lr, lr_err, yy, xr_clamped
 
 

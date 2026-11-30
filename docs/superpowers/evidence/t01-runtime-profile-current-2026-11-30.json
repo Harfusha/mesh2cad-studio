@@ -1,0 +1,557 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-30",
+  "scenario": "T01 scan plus four photos auto registration",
+  "command": "uv run python -m cProfile -o %TEMP%\\scan2cad-t01-current-20261130.prof -m pytest -m \"unit or integration\" tests/test_adaptive_reconstruction_e2e.py -k test_t01_scan_plus_four_photos_auto_registration --no-testmon --tb=short -q",
+  "result": "1 passed, 23 deselected; pytest reported 2.12s; cProfile includes pytest startup and instrumentation overhead",
+  "hardware": {
+    "platform": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.9"
+  },
+  "profiled_calls": 4945214,
+  "profiled_seconds": 10.932126899999961,
+  "top_application_functions_by_cumulative_time": [
+    {
+      "file": "scan2cad_recovery/adaptive/pipeline.py",
+      "line": 257,
+      "function": "run",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0007107000000000001,
+      "cumulative_seconds": 1.571712
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/decision/decision_engine.py",
+      "line": 80,
+      "function": "decide_next_step",
+      "primitive_calls": 4,
+      "calls": 4,
+      "self_seconds": 0.00011470000000000001,
+      "cumulative_seconds": 0.9341819
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/decision/decision_engine.py",
+      "line": 240,
+      "function": "_consult_local_decision_model",
+      "primitive_calls": 2,
+      "calls": 2,
+      "self_seconds": 6.18e-05,
+      "cumulative_seconds": 0.928892
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/decision/local_model_client.py",
+      "line": 83,
+      "function": "query_local_reasoning",
+      "primitive_calls": 2,
+      "calls": 2,
+      "self_seconds": 4.85e-05,
+      "cumulative_seconds": 0.9287258
+    },
+    {
+      "file": "scan2cad_recovery/model_manager.py",
+      "line": 1319,
+      "function": "query_llm_with_metadata",
+      "primitive_calls": 2,
+      "calls": 2,
+      "self_seconds": 0.0001296,
+      "cumulative_seconds": 0.9283982000000001
+    },
+    {
+      "file": "scan2cad_recovery/gpu_scheduler.py",
+      "line": 288,
+      "function": "lease_vram",
+      "primitive_calls": 4,
+      "calls": 4,
+      "self_seconds": 0.0001027,
+      "cumulative_seconds": 0.9014438
+    },
+    {
+      "file": "scan2cad_recovery/gpu_scheduler.py",
+      "line": 88,
+      "function": "_shared_gpu_reservation",
+      "primitive_calls": 2,
+      "calls": 2,
+      "self_seconds": 8.400000000000001e-05,
+      "cumulative_seconds": 0.7479773000000001
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/registry.py",
+      "line": 130,
+      "function": "execute_backend",
+      "primitive_calls": 3,
+      "calls": 3,
+      "self_seconds": 0.00037440000000000005,
+      "cumulative_seconds": 0.42479950000000005
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/validation.py",
+      "line": 160,
+      "function": "validate_candidate",
+      "primitive_calls": 4,
+      "calls": 4,
+      "self_seconds": 0.0009883000000000001,
+      "cumulative_seconds": 0.1730959
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/pipeline.py",
+      "line": 227,
+      "function": "__init__",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 2.51e-05,
+      "cumulative_seconds": 0.1626427
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/registry.py",
+      "line": 77,
+      "function": "register",
+      "primitive_calls": 12,
+      "calls": 12,
+      "self_seconds": 5.2400000000000007e-05,
+      "cumulative_seconds": 0.1625924
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/surface_backends.py",
+      "line": 282,
+      "function": "probe",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.59e-05,
+      "cumulative_seconds": 0.161356
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/photogrammetry_backend.py",
+      "line": 155,
+      "function": "execute",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.00039860000000000004,
+      "cumulative_seconds": 0.1604757
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/photogrammetry.py",
+      "line": 898,
+      "function": "triangulate_dense_stereo_views",
+      "primitive_calls": 3,
+      "calls": 3,
+      "self_seconds": 0.0023587,
+      "cumulative_seconds": 0.1543292
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/surface_backends.py",
+      "line": 1380,
+      "function": "execute",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.008072900000000001,
+      "cumulative_seconds": 0.15058570000000002
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/cad_backends.py",
+      "line": 854,
+      "function": "execute",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0004883,
+      "cumulative_seconds": 0.10244220000000001
+    },
+    {
+      "file": "scan2cad_recovery/model_manager.py",
+      "line": 81,
+      "function": "query_hardware",
+      "primitive_calls": 2,
+      "calls": 2,
+      "self_seconds": 8.060000000000001e-05,
+      "cumulative_seconds": 0.09942580000000001
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/photogrammetry.py",
+      "line": 140,
+      "function": "compute_stereo_disparity_with_lr_check",
+      "primitive_calls": 3,
+      "calls": 3,
+      "self_seconds": 0.0029888000000000002,
+      "cumulative_seconds": 0.0734572
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/photogrammetry.py",
+      "line": 696,
+      "function": "triangulate_stereo_views",
+      "primitive_calls": 3,
+      "calls": 3,
+      "self_seconds": 0.0024906000000000004,
+      "cumulative_seconds": 0.0657976
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/cad_backends.py",
+      "line": 928,
+      "function": "loss_fn",
+      "primitive_calls": 46,
+      "calls": 46,
+      "self_seconds": 0.0120017,
+      "cumulative_seconds": 0.0657423
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/validation.py",
+      "line": 141,
+      "function": "_source_surface_distances",
+      "primitive_calls": 4,
+      "calls": 4,
+      "self_seconds": 0.0001377,
+      "cumulative_seconds": 0.059097800000000006
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/photogrammetry.py",
+      "line": 289,
+      "function": "extract_features",
+      "primitive_calls": 6,
+      "calls": 6,
+      "self_seconds": 7.08e-05,
+      "cumulative_seconds": 0.0571329
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/surface_backends.py",
+      "line": 961,
+      "function": "run_qef_dual_contouring",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0065358000000000005,
+      "cumulative_seconds": 0.054269000000000005
+    },
+    {
+      "file": "scan2cad_recovery/gpu_scheduler.py",
+      "line": 180,
+      "function": "_release_shared_gpu_reservation",
+      "primitive_calls": 2,
+      "calls": 2,
+      "self_seconds": 2.71e-05,
+      "cumulative_seconds": 0.0538447
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/validation.py",
+      "line": 43,
+      "function": "_sample_candidate_surface",
+      "primitive_calls": 4,
+      "calls": 4,
+      "self_seconds": 0.00020480000000000002,
+      "cumulative_seconds": 0.0479156
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/validation.py",
+      "line": 122,
+      "function": "_verify_step_roundtrip",
+      "primitive_calls": 2,
+      "calls": 2,
+      "self_seconds": 0.00028900000000000003,
+      "cumulative_seconds": 0.044380800000000005
+    },
+    {
+      "file": "scan2cad_recovery/network_policy.py",
+      "line": 176,
+      "function": "safe_local_urlopen",
+      "primitive_calls": 4,
+      "calls": 4,
+      "self_seconds": 7.05e-05,
+      "cumulative_seconds": 0.024576900000000002
+    },
+    {
+      "file": "scan2cad_recovery/gpu_runtime.py",
+      "line": 6,
+      "function": "cuda_is_usable",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 1.04e-05,
+      "cumulative_seconds": 0.019929000000000002
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/surface_backends.py",
+      "line": 105,
+      "function": "estimate_consistent_normals",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0138224,
+      "cumulative_seconds": 0.0196219
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/cad_backends.py",
+      "line": 776,
+      "function": "_render_box_silhouette_mask",
+      "primitive_calls": 192,
+      "calls": 192,
+      "self_seconds": 0.008639,
+      "cumulative_seconds": 0.018904
+    }
+  ],
+  "top_application_functions_by_self_time": [
+    {
+      "file": "scan2cad_recovery/adaptive/backends/surface_backends.py",
+      "line": 105,
+      "function": "estimate_consistent_normals",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0138224,
+      "cumulative_seconds": 0.0196219
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/cad_backends.py",
+      "line": 928,
+      "function": "loss_fn",
+      "primitive_calls": 46,
+      "calls": 46,
+      "self_seconds": 0.0120017,
+      "cumulative_seconds": 0.0657423
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/cad_backends.py",
+      "line": 776,
+      "function": "_render_box_silhouette_mask",
+      "primitive_calls": 192,
+      "calls": 192,
+      "self_seconds": 0.008639,
+      "cumulative_seconds": 0.018904
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/surface_backends.py",
+      "line": 1380,
+      "function": "execute",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.008072900000000001,
+      "cumulative_seconds": 0.15058570000000002
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/surface_backends.py",
+      "line": 961,
+      "function": "run_qef_dual_contouring",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0065358000000000005,
+      "cumulative_seconds": 0.054269000000000005
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/evidence_map.py",
+      "line": 755,
+      "function": "evaluate_free_space_violations",
+      "primitive_calls": 4,
+      "calls": 4,
+      "self_seconds": 0.0030441,
+      "cumulative_seconds": 0.0034619000000000004
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/photogrammetry.py",
+      "line": 140,
+      "function": "compute_stereo_disparity_with_lr_check",
+      "primitive_calls": 3,
+      "calls": 3,
+      "self_seconds": 0.0029888000000000002,
+      "cumulative_seconds": 0.0734572
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/evidence_map.py",
+      "line": 114,
+      "function": "add_observation",
+      "primitive_calls": 6,
+      "calls": 6,
+      "self_seconds": 0.0027931,
+      "cumulative_seconds": 0.0068322
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/photogrammetry.py",
+      "line": 696,
+      "function": "triangulate_stereo_views",
+      "primitive_calls": 3,
+      "calls": 3,
+      "self_seconds": 0.0024906000000000004,
+      "cumulative_seconds": 0.0657976
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/photogrammetry.py",
+      "line": 898,
+      "function": "triangulate_dense_stereo_views",
+      "primitive_calls": 3,
+      "calls": 3,
+      "self_seconds": 0.0023587,
+      "cumulative_seconds": 0.1543292
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/cad_backends.py",
+      "line": 176,
+      "function": "_box_surface_residuals",
+      "primitive_calls": 46,
+      "calls": 46,
+      "self_seconds": 0.0019883,
+      "cumulative_seconds": 0.004971000000000001
+    },
+    {
+      "file": "scan2cad_recovery/rust_geometry.py",
+      "line": 577,
+      "function": "qef_cell_grouped_rust",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0015199,
+      "cumulative_seconds": 0.0019504000000000001
+    },
+    {
+      "file": "scan2cad_recovery/rust_geometry.py",
+      "line": 409,
+      "function": "qef_edge_cell_groups_rust",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0011834,
+      "cumulative_seconds": 0.0036431000000000002
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/evidence_map.py",
+      "line": 457,
+      "function": "partition_regions",
+      "primitive_calls": 2,
+      "calls": 2,
+      "self_seconds": 0.0010586,
+      "cumulative_seconds": 0.0030691000000000004
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/validation.py",
+      "line": 160,
+      "function": "validate_candidate",
+      "primitive_calls": 4,
+      "calls": 4,
+      "self_seconds": 0.0009883000000000001,
+      "cumulative_seconds": 0.1730959
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/photogrammetry.py",
+      "line": 1101,
+      "function": "compute_visual_hull",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0008032,
+      "cumulative_seconds": 0.0027025
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/decision/action_ranker.py",
+      "line": 64,
+      "function": "rank_actions",
+      "primitive_calls": 4,
+      "calls": 4,
+      "self_seconds": 0.0007573,
+      "cumulative_seconds": 0.0050216
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/pipeline.py",
+      "line": 257,
+      "function": "run",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0007107000000000001,
+      "cumulative_seconds": 1.571712
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/photogrammetry.py",
+      "line": 305,
+      "function": "match_features",
+      "primitive_calls": 3,
+      "calls": 3,
+      "self_seconds": 0.0007102,
+      "cumulative_seconds": 0.0019942000000000002
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/decision/tabular_predictor.py",
+      "line": 161,
+      "function": "predict",
+      "primitive_calls": 95,
+      "calls": 95,
+      "self_seconds": 0.0005956000000000001,
+      "cumulative_seconds": 0.0018323
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/decision/action_ranker.py",
+      "line": 511,
+      "function": "_extract_aggregate_features",
+      "primitive_calls": 98,
+      "calls": 98,
+      "self_seconds": 0.0005772,
+      "cumulative_seconds": 0.0011760000000000002
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/cad_backends.py",
+      "line": 914,
+      "function": "_silhouette_iou",
+      "primitive_calls": 2,
+      "calls": 2,
+      "self_seconds": 0.0005213,
+      "cumulative_seconds": 0.0028171000000000003
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/cad_backends.py",
+      "line": 854,
+      "function": "execute",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.0004883,
+      "cumulative_seconds": 0.10244220000000001
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/contracts.py",
+      "line": 14,
+      "function": "sha256_of_array",
+      "primitive_calls": 44,
+      "calls": 44,
+      "self_seconds": 0.0004597,
+      "cumulative_seconds": 0.009165900000000001
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/photogrammetry_backend.py",
+      "line": 155,
+      "function": "execute",
+      "primitive_calls": 1,
+      "calls": 1,
+      "self_seconds": 0.00039860000000000004,
+      "cumulative_seconds": 0.1604757
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/backends/registry.py",
+      "line": 130,
+      "function": "execute_backend",
+      "primitive_calls": 3,
+      "calls": 3,
+      "self_seconds": 0.00037440000000000005,
+      "cumulative_seconds": 0.42479950000000005
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/photogrammetry.py",
+      "line": 203,
+      "function": "normalized_to_mm",
+      "primitive_calls": 24,
+      "calls": 24,
+      "self_seconds": 0.0003351,
+      "cumulative_seconds": 0.0004241
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/decision/tabular_predictor.py",
+      "line": 120,
+      "function": "extract_features",
+      "primitive_calls": 95,
+      "calls": 95,
+      "self_seconds": 0.0002995,
+      "cumulative_seconds": 0.0003839
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/validation.py",
+      "line": 122,
+      "function": "_verify_step_roundtrip",
+      "primitive_calls": 2,
+      "calls": 2,
+      "self_seconds": 0.00028900000000000003,
+      "cumulative_seconds": 0.044380800000000005
+    },
+    {
+      "file": "scan2cad_recovery/adaptive/evidence_map.py",
+      "line": 733,
+      "function": "<listcomp>",
+      "primitive_calls": 4,
+      "calls": 4,
+      "self_seconds": 0.0002654,
+      "cumulative_seconds": 0.0002654
+    }
+  ]
+}

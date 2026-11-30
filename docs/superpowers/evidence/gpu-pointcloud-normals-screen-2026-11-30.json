@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "candidate": "CUDA acceleration of GPUPointCloud.estimate_normals",
+  "decision": "No rewrite selected: warmed CUDA and CPU medians are near parity, with small output deltas and no material speedup.",
+  "method": "Three warmups per device, then six alternating CPU/CUDA full-method runs; synchronization after each CUDA run.",
+  "platform": "Windows",
+  "device": "NVIDIA GeForce RTX 5070 Ti",
+  "torch": "2.13.0+cu130",
+  "cuda_runtime": "13.0",
+  "python": "3.11.9",
+  "seed": 20261130,
+  "dtype": "float32",
+  "k_neighbors": 25,
+  "chunk_size": 2048,
+  "warmups_per_device": 3,
+  "alternating_runs_per_device": 6,
+  "results": [
+    {
+      "point_count": 1024,
+      "cpu_median_seconds": 0.022437,
+      "cuda_median_seconds": 0.021475,
+      "cuda_speedup": 1.045,
+      "max_normal_abs_error": 0.0000107735395,
+      "max_curvature_abs_error": 0.000000149011612
+    },
+    {
+      "point_count": 2048,
+      "cpu_median_seconds": 0.044929,
+      "cuda_median_seconds": 0.044851,
+      "cuda_speedup": 1.002,
+      "max_normal_abs_error": 0.000235073268,
+      "max_curvature_abs_error": 0.000000178813934
+    },
+    {
+      "point_count": 4096,
+      "cpu_median_seconds": 0.087331,
+      "cuda_median_seconds": 0.082442,
+      "cuda_speedup": 1.059,
+      "max_normal_abs_error": 0.0000202059746,
+      "max_curvature_abs_error": 0.000000178813934
+    },
+    {
+      "point_count": 8192,
+      "cpu_median_seconds": 0.187611,
+      "cuda_median_seconds": 0.183704,
+      "cuda_speedup": 1.021,
+      "max_normal_abs_error": 0.000031888485,
+      "max_curvature_abs_error": 0.000000178813934
+    }
+  ],
+  "limitations": [
+    "Synthetic Gaussian clouds only; captured scan distributions and larger production clouds remain unmeasured.",
+    "CUDA uses tiled pairwise neighbor search while CPU uses cKDTree; larger point counts may change the scaling result.",
+    "Normal outputs are numerically close but not bitwise identical; no tolerance or quality acceptance was established here."
+  ]
+}

@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 from scipy.spatial import cKDTree
+from . import rust_geometry
 from .scan_units import normalize_scan_points
 
 logger = logging.getLogger(__name__)
@@ -236,17 +237,30 @@ def _global_fixture_alignment(source: np.ndarray, target: np.ndarray, tolerance:
     )[1]
     matches = np.asarray(matches).reshape(len(sample), -1)
     rng = np.random.default_rng(4917)
-    candidates = []
-    for _ in range(1024):
+    source_triplets = np.empty((1024, 3), dtype=np.int32)
+    target_triplets = np.empty_like(source_triplets)
+    for attempt in range(len(source_triplets)):
         chosen = rng.choice(len(sample), 3, replace=False)
-        dest = matches[chosen, rng.integers(0, matches.shape[1], size=3)]
-        if len(set(map(int, dest))) != 3:
-            continue
+        source_triplets[attempt] = chosen
+        target_triplets[attempt] = matches[
+            chosen, rng.integers(0, matches.shape[1], size=3)
+        ]
+    rust_candidates = rust_geometry.fixture_alignment_candidate_indices_rust(
+        sample, target, source_triplets, target_triplets, tolerance
+    )
+    candidate_indices = range(len(source_triplets)) if rust_candidates is None else rust_candidates
+    candidates = []
+    for attempt in candidate_indices:
+        chosen = source_triplets[attempt]
+        dest = target_triplets[attempt]
         src3, dst3 = sample[chosen], target[dest]
-        source_lengths = np.linalg.norm(src3[:, None] - src3[None, :], axis=2)
-        target_lengths = np.linalg.norm(dst3[:, None] - dst3[None, :], axis=2)
-        if np.max(np.abs(source_lengths - target_lengths)) > tolerance * 3:
-            continue
+        if rust_candidates is None:
+            if len(set(map(int, dest))) != 3:
+                continue
+            source_lengths = np.linalg.norm(src3[:, None] - src3[None, :], axis=2)
+            target_lengths = np.linalg.norm(dst3[:, None] - dst3[None, :], axis=2)
+            if np.max(np.abs(source_lengths - target_lengths)) > tolerance * 3:
+                continue
         rotation, translation = _rigid_fit(src3, dst3)
         aligned = sample @ rotation + translation
         distances = target_tree.query(aligned, k=1, workers=1)[0]
@@ -1163,10 +1177,15 @@ def _closest_surface_distances(
         face_ids = np.asarray(face_ids, dtype=np.int64).reshape(len(active), neighbors)
         candidates = triangles[face_ids].reshape(-1, 3, 3)
         repeated_points = np.repeat(points[active], neighbors, axis=0)
-        nearest = closest_point(candidates, repeated_points)
-        candidate_distances = np.linalg.norm(nearest - repeated_points, axis=1).reshape(
-            len(active), neighbors
+        candidate_distances = rust_geometry.point_triangle_distances_rust(
+            repeated_points, candidates
         )
+        if candidate_distances is None:
+            nearest = closest_point(candidates, repeated_points)
+            candidate_distances = np.linalg.norm(
+                nearest - repeated_points, axis=1
+            )
+        candidate_distances = candidate_distances.reshape(len(active), neighbors)
         best = candidate_distances.min(axis=1)
         result[active] = best
 
@@ -2325,31 +2344,44 @@ def propose_cross_consensus(
     basis = np.column_stack((u, v, np.cross(u, v)))
     groups, centers, protected = [], [], set()
     if all(tree is not None for tree in trees):
-        for anchor in indices[0]:
-            canonical = folded[anchor]
-            group = [int(anchor)]
-            for q in range(1, 4):
-                distance, nearest = trees[q].query(
-                    canonical, k=2, distance_upper_bound=tolerance
-                )
-                if (
-                    not np.isfinite(distance[0])
-                    or distance[1] <= distance[0] + tolerance * 0.1
-                ):
-                    break
-                candidate = int(indices[q][nearest[0]])
-                back_distance, back = trees[0].query(
-                    folded[candidate], k=2, distance_upper_bound=tolerance
-                )
-                if (
-                    not np.isfinite(back_distance[0])
-                    or int(indices[0][back[0]]) != anchor
-                    or back_distance[1] <= back_distance[0] + tolerance * 0.1
-                ):
-                    break
-                group.append(candidate)
-            if len(group) != 4:
-                continue
+        anchors = indices[0]
+        strict_candidates = np.full((len(anchors), 3), -1, dtype=np.int64)
+        active_positions = np.arange(len(anchors), dtype=np.int64)
+        for q in range(1, 4):
+            if not len(active_positions):
+                break
+            distances, nearest = trees[q].query(
+                folded[anchors[active_positions]],
+                k=2,
+                distance_upper_bound=tolerance,
+            )
+            forward_ok = np.isfinite(distances[:, 0]) & (
+                distances[:, 1] > distances[:, 0] + tolerance * 0.1
+            )
+            forward_rows = np.flatnonzero(forward_ok)
+            if not len(forward_rows):
+                active_positions = active_positions[:0]
+                break
+
+            candidates = indices[q][nearest[forward_rows, 0]]
+            back_distances, back = trees[0].query(
+                folded[candidates], k=2, distance_upper_bound=tolerance
+            )
+            back_rows = np.flatnonzero(np.isfinite(back_distances[:, 0]))
+            mutual_ok = np.zeros(len(candidates), dtype=bool)
+            mutual_ok[back_rows] = (
+                anchors[back[back_rows, 0]]
+                == anchors[active_positions[forward_rows[back_rows]]]
+            ) & (
+                back_distances[back_rows, 1]
+                > back_distances[back_rows, 0] + tolerance * 0.1
+            )
+            accepted_rows = forward_rows[mutual_ok]
+            active_positions = active_positions[accepted_rows]
+            strict_candidates[active_positions, q - 1] = candidates[mutual_ok]
+
+        for anchor_position in active_positions:
+            group = [int(anchors[anchor_position]), *strict_candidates[anchor_position]]
             median = (
                 origin + np.median((folded[group] - origin) @ basis, axis=0) @ basis.T
             )

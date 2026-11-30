@@ -768,6 +768,46 @@ def test_api_cad_compile_endpoint(tmp_path):
     assert "model.stl" in data["artifacts"]
     assert "model.py" in data["artifacts"]
     assert data["validation"]["brep_valid"] is True
+    assert data["validation"]["step_roundtrip_valid"] is True
+
+    # A fresh project can compile and revise a saved recipe without any scan asset.
+    with app.state.project_store.connect() as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM assets WHERE project_id=?", (pid,)
+        ).fetchone()[0] == 0
+    first_step = client.get(
+        f"/api/v1/projects/{pid}/artifacts/{data['artifacts']['model.step']['id']}"
+    )
+    assert first_step.status_code == 200
+
+    revised_ir = {
+        **ir,
+        "parameters": {**ir["parameters"], "length": 90.0},
+    }
+    revised = client.post(
+        f"/api/v1/projects/{pid}/cad/compile",
+        json={
+            "expected_revision": data["revision"],
+            "cad_ir": revised_ir,
+            "user_confirmed": True,
+        },
+    )
+    assert revised.status_code == 201, revised.text
+    revised_data = revised.json()
+    assert revised_data["validation"]["brep_valid"] is True
+    assert revised_data["validation"]["step_roundtrip_valid"] is True
+    revised_step = client.get(
+        f"/api/v1/projects/{pid}/artifacts/"
+        f"{revised_data['artifacts']['model.step']['id']}"
+    )
+    assert revised_step.status_code == 200
+    assert revised_step.content != first_step.content
+    revised_cad = client.get(
+        f"/api/v1/projects/{pid}/artifacts/"
+        f"{revised_data['artifacts']['model.cad.json']['id']}"
+    )
+    assert revised_cad.status_code == 200
+    assert revised_cad.json()["parameters"]["length"] == 90.0
 
 
 def test_cad_compiler_positioned_features_and_cut(tmp_path):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+import scan2cad_recovery.auto_cleaning as auto_cleaning
 from scan2cad_recovery.auto_cleaning import (
     AutoCleaningError,
     auto_clean_hobby_scan,
@@ -32,6 +33,27 @@ def test_statistical_outlier_removal_removes_floating_dust():
     assert len(outliers) >= 8
     assert metrics["removed_outliers"] >= 8
     assert metrics["retained_points"] == len(inliers)
+
+
+def test_statistical_outlier_parallelizes_large_neighbor_queries(monkeypatch):
+    from scipy.spatial import cKDTree as SciPyKDTree
+
+    query_workers = []
+
+    class TrackedTree:
+        def __init__(self, points):
+            self.tree = SciPyKDTree(points)
+
+        def query(self, *args, **kwargs):
+            query_workers.append(kwargs.get("workers", 1))
+            return self.tree.query(*args, **kwargs)
+
+    monkeypatch.setattr(auto_cleaning, "cKDTree", TrackedTree)
+    rng = np.random.default_rng(20261130)
+    statistical_outlier_removal(rng.normal(size=(1_000, 3)))
+    statistical_outlier_removal(rng.normal(size=(5_000, 3)))
+
+    assert query_workers == [1, -1]
 
 
 def test_fill_small_mesh_holes():

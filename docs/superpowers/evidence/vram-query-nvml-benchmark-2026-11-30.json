@@ -1,0 +1,20 @@
+{
+  "samples_per_backend": 31,
+  "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+  "total_vram_mb": 16303,
+  "nvidia_smi": {
+    "median_ms": 49.5526,
+    "p95_ms": 66.7049
+  },
+  "nvml_fastpath": {
+    "median_ms": 0.0643,
+    "p95_ms": 0.0892
+  },
+  "median_speedup": 770.65,
+  "used_vram_delta_nvml_minus_nvidia_smi_mb": [
+    307,
+    307,
+    307
+  ],
+  "identity_parity": true
+}

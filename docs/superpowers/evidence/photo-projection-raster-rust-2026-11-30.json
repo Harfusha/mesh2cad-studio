@@ -1,0 +1,59 @@
+{
+  "date": "2026-11-30",
+  "benchmark": "scripts/benchmark_photo_projection_raster_rust.py --repeats 3",
+  "scene": {
+    "triangles": 12000,
+    "image_width": 1000,
+    "image_height": 1000,
+    "sample_grid_cells": 1000000
+  },
+  "method": {
+    "warmups_per_backend": 1,
+    "paired_repeats": 3,
+    "order": "alternating Python fallback and Rust FFI",
+    "parity": "complete projection result equality and mask SHA-256 equality"
+  },
+  "python_fallback_seconds": [
+    2.032939400000032,
+    1.8908653999969829,
+    2.0398095000127796,
+    2.1142489000048954,
+    1.8794841000053566
+  ],
+  "rust_seconds": [
+    0.9498468000092544,
+    0.89524139999412,
+    0.9314799999992829,
+    0.9487832999730017,
+    0.918724299990572
+  ],
+  "python_median_seconds": 2.032939400000032,
+  "rust_median_seconds": 0.9314799999992829,
+  "median_speedup": 2.182483145104132,
+  "previous_five_run_batch": {
+    "python_seconds": [
+    2.835081800003536,
+    2.7700517999764998,
+    2.7566753000137396,
+    2.6788862999819685,
+    2.599792199995136
+    ],
+    "rust_seconds": [
+    1.5277459000062663,
+    1.4208576999953948,
+    1.421482499979902,
+    1.352717500005383,
+    1.5297404000011738
+    ],
+    "python_median_seconds": 2.7566753000137396,
+    "rust_median_seconds": 1.421482499979902,
+    "median_speedup": 1.9392959815212045
+  },
+  "exact_result_parity": true,
+  "mask_sha256": "828bc9469ffcf3bd4cc6dd8c1fe586e4d1dc74859e04d85e3fbe04bd9cb7647f",
+  "release_dll_sha256": "4108219e9f872354f21f668303c3b2856b58c8a8301e99662a133c67d6074de5",
+  "limitations": [
+    "Benchmark uses the freshly built crate release DLL, not the preexisting dirty packaged runtime DLL.",
+    "No PC/VR packaged-runtime activation was performed."
+  ]
+}

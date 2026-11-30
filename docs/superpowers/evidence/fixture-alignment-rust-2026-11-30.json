@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "benchmark": "fixture alignment exact Python/Rust candidate screen",
+  "revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "working_tree_dirty": true,
+  "implementation_paths": [
+    "scan2cad_recovery/scan_cleaning.py",
+    "scan2cad_recovery/rust_geometry.py",
+    "crates/scan2cad-geometry-core/src/lib.rs"
+  ],
+  "python": "3.11.9",
+  "cpu": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+  "rust_runtime_dll_sha256": "35242a8d6d6a14a0f5280428386e480360aa29b59ef074b9e1deef840b571d1d",
+  "repetitions": 7,
+  "parity": "exact transform and ambiguity result equality against the Python fallback",
+  "run_to_run_note": "A separate earlier seven-run screen measured 1.009x at 100000 points; the latest measured 1.067x. Large-case gain is small and CPU-noisy.",
+  "cases": [
+    {
+      "point_count": 48,
+      "python_median_ms": 51.4776,
+      "rust_median_ms": 25.963,
+      "speedup": 1.983,
+      "exact_result_parity": true
+    },
+    {
+      "point_count": 128,
+      "python_median_ms": 52.8491,
+      "rust_median_ms": 20.4561,
+      "speedup": 2.584,
+      "exact_result_parity": true
+    },
+    {
+      "point_count": 512,
+      "python_median_ms": 58.7352,
+      "rust_median_ms": 34.3652,
+      "speedup": 1.709,
+      "exact_result_parity": true
+    },
+    {
+      "point_count": 2048,
+      "python_median_ms": 81.4387,
+      "rust_median_ms": 50.7267,
+      "speedup": 1.605,
+      "exact_result_parity": true
+    },
+    {
+      "point_count": 10000,
+      "python_median_ms": 116.0091,
+      "rust_median_ms": 88.6813,
+      "speedup": 1.308,
+      "exact_result_parity": true
+    },
+    {
+      "point_count": 20000,
+      "python_median_ms": 161.4236,
+      "rust_median_ms": 142.7823,
+      "speedup": 1.131,
+      "exact_result_parity": true
+    },
+    {
+      "point_count": 30000,
+      "python_median_ms": 203.0805,
+      "rust_median_ms": 178.5846,
+      "speedup": 1.137,
+      "exact_result_parity": true
+    },
+    {
+      "point_count": 50000,
+      "python_median_ms": 296.4178,
+      "rust_median_ms": 274.957,
+      "speedup": 1.078,
+      "exact_result_parity": true
+    },
+    {
+      "point_count": 100000,
+      "python_median_ms": 588.209,
+      "rust_median_ms": 551.1629,
+      "speedup": 1.067,
+      "exact_result_parity": true
+    }
+  ],
+  "limits": [
+    "Synthetic transformed point clouds; production size and feature distributions need broader workload capture.",
+    "The checked-in runtime DLL predates this new export; release packaging rebuilds and copies the Rust DLL, while source checkout falls back until that rebuild."
+  ]
+}

@@ -9,13 +9,14 @@ pytestmark = pytest.mark.unit
 def test_photo_pose_action_is_explained_as_a_review_only_estimate():
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     javascript = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    messages = (ROOT / "web" / "app" / "locales" / "messages.js").read_text(encoding="utf-8")
 
     assert 'id="photo-camera-pose-estimate"' in html
-    assert "Odhad je orientační" in html
+    assert 'data-i18n="ui.photo-camera-pose-help.the.estimate.uses.saved.points.it.does"' in html
     assert 'id="photo-camera-pose-result"' in html
     assert "estimatePhotoCameraPose" in javascript
     assert "/camera-pose" in javascript
-    assert "Měřítko ani sken se nezměnily" in javascript
+    assert "Výsledek je odhad; neurčuje měřítko ani nemění sken." in messages
 
 
 def test_audit6_camera_pose_requires_explicit_confirm_and_receipt_in_browser():
@@ -79,15 +80,17 @@ def test_photo_pose_estimate_discards_result_after_source_change():
 
 def test_audit12_photo_projection_ui_explains_boundary_uncertainty_and_limits():
     js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    backend_copy = (ROOT / "web" / "app" / "backend-copy.mjs").read_text(encoding="utf-8")
     assert "region.partial_roi_or_image_face_uncertain" in js
     assert "region.roi_is_convex===false" in js
-    assert "PHOTO_ROI_PRECHECK_BUDGET_EXCEEDED" in js
-    assert "PHOTO_MASK_RLE_LIMIT_EXCEEDED" in js
-    assert "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED" in js
+    assert "PHOTO_ROI_PRECHECK_BUDGET_EXCEEDED" in backend_copy
+    assert "PHOTO_MASK_RLE_LIMIT_EXCEEDED" in backend_copy
+    assert "PHOTO_NEAR_PLANE_CLIPPING_REQUIRED" in backend_copy
 
 
 def test_audit17_photo_ui_describes_zero_area_or_edge_on_faces_as_unknown():
     js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    messages = (ROOT / "web" / "app" / "locales" / "messages.js").read_text(encoding="utf-8")
     assert "region.degenerate_projected_face_uncertain" in js
-    assert "Bez prokazatelné plochy v obraze" in js
-    assert " (nejisté)." in js
+    assert "Bez prokazatelné plochy v obraze" in messages
+    assert " (nejisté)." in messages

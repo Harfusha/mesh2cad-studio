@@ -1,6 +1,6 @@
 # Scan2CAD Studio — Parametrický rebuild a vícebodová kalibrace [D]
 
-**Datum:** 2026-11-06. **Provedení:** offline Linux/zdrojový Python, verze modulu 0.2.0; není kompletní v10.0 ani Windows RELEASED. `MASTER_SPEC_v10_UNCHANGED.md` a `IMPLEMENTATION_PLAN_UNCHANGED.md` zůstávají autentickým zadáním.
+**Datum:** 2026-11-06. **Provedení:** offline Linux/zdrojový Python, verze modulu 0.2.0; není kompletní v10.0 ani Windows RELEASED. `MASTER_SPEC_v10_UNCHANGED.md` a archivní `archive/plans/IMPLEMENTATION_PLAN_UNCHANGED.md` zůstávají autentickým zadáním.
 
 ## Proč byly funkce přidány
 

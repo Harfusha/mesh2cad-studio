@@ -7,7 +7,13 @@ import time
 import httpx
 import pytest
 
-from conftest import ROOT, find_chrome
+from conftest import (
+    ROOT,
+    find_chrome,
+    open_existing_project_in_browser,
+    reveal_studio_control,
+    select_saved_scan_in_browser,
+)
 from test_manual_fixture_flow import setup_project
 from test_browser_gui import wait_for_browser_condition
 pytestmark = pytest.mark.browser
@@ -42,10 +48,8 @@ def test_manual_cut_preview_change_and_candidate_in_browser(tmp_path, monkeypatc
         with playwright.sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=chrome, headless=True)
             page = browser.new_page(); page.goto(base + '/studio/')
-            page.locator('#advanced-tools-section > summary').click()
-            page.locator('#refresh-projects').click(); page.locator('#project-list').select_option(project)
-            wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
-            page.locator('#asset-list').select_option(asset)
+            open_existing_project_in_browser(page, project)
+            select_saved_scan_in_browser(page, asset)
             page.locator('#scan-cleaning-panel > summary').click()
             page.locator('#cleaning-kind').select_option('manual')
             for key, value in {'px':'0', 'py':'0', 'pz':'2', 'nx':'0', 'ny':'0', 'nz':'1'}.items():
@@ -57,12 +61,13 @@ def test_manual_cut_preview_change_and_candidate_in_browser(tmp_path, monkeypatc
             assert page.evaluate('window.scan2cadViewer.uncertaintyCount') > 0
             assert page.locator('#clean-accept').is_disabled()
             page.reload()
-            page.locator('#wizard-saved-projects > summary').click()
-            wait_for_browser_condition(page, "document.querySelector('#wizard-project-select').options.length > 1")
-            page.locator('#wizard-project-select').select_option(project)
-            wait_for_browser_condition(page, "document.querySelector('#wizard-cleaning-select').options.length > 1")
-            page.locator('#wizard-cleaning-select').select_option(index=1)
-            page.locator('#wizard-open-cleaning').click()
+            open_existing_project_in_browser(page, project)
+            page.locator('#scan-cleaning-panel > summary').click()
+            page.get_by_text('Pokračovat v rozpracovaném návrhu', exact=True).click()
+            page.locator('#clean-history-refresh').click()
+            wait_for_browser_condition(page, "document.querySelector('#clean-history').options.length > 1")
+            page.locator('#clean-history').select_option(index=1)
+            page.locator('#clean-history-load').click()
             wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('může obsahovat')")
             assert page.locator('#clean-comparison').is_visible()
             assert page.locator('#clean-accept').is_disabled()
@@ -84,18 +89,17 @@ def test_manual_cut_preview_change_and_candidate_in_browser(tmp_path, monkeypatc
             page.locator('#clean-adjust').click()
             page.locator('#clean-comparison').wait_for(state='visible',timeout=30000)
             page.reload()
-            page.locator('#advanced-tools-section > summary').click()
-            page.locator('#refresh-projects').click(); page.locator('#project-list').select_option(project)
+            open_existing_project_in_browser(page, project)
             wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#scan-cleaning-panel > summary').click()
             page.get_by_text('Pokračovat v rozpracovaném návrhu', exact=True).click()
             page.locator('#clean-history-refresh').click(timeout=1000)
             wait_for_browser_condition(page, "document.querySelector('#clean-history').options.length > 1")
             assert 'workflow-' not in page.locator('#clean-history').inner_text()
-            page.locator('#project-list').select_option(other)
+            open_existing_project_in_browser(page, other)
             wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('jiný test')")
             assert page.locator('#clean-history option').count() == 1
-            page.locator('#project-list').select_option(project)
+            open_existing_project_in_browser(page, project)
             wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#clean-history-refresh').click()
             wait_for_browser_condition(page, "document.querySelector('#clean-history').options.length > 1")
@@ -128,23 +132,24 @@ def test_manual_cut_preview_change_and_candidate_in_browser(tmp_path, monkeypatc
             wait_for_browser_condition(page, 'window.scan2cadViewer.displayedCount > 0', timeout=10000)
             assert 'hranici' in page.locator('#clean-review').inner_text()
             assert page.locator('#asset-list option').count() == 3
-            page.reload(); page.locator('#advanced-tools-section > summary').click()
-            page.locator('#refresh-projects').click(); page.locator('#project-list').select_option(project)
+            page.reload()
+            open_existing_project_in_browser(page, project)
             wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#scan-cleaning-panel > summary').click()
             page.get_by_text('Pokračovat v rozpracovaném návrhu', exact=True).click()
             page.locator('#clean-history-refresh').click()
             wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('nejsou rozpracované')")
             assert page.locator('#clean-history option').count() == 1
-            page.locator('#refresh-candidates').click()
+            reveal_studio_control(page, '#refresh-candidates').click()
             wait_for_browser_condition(page, "document.querySelector('#candidate-list').options.length > 2")
             page.locator('#candidate-list').select_option(index=2)
-            assert page.get_by_role('button', name='Pokračovat v úpravě vybraného modelu').count() == 1
-            page.get_by_role('button', name='Pokračovat v úpravě vybraného modelu').click()
+            continue_editing = page.get_by_role('button', name='Upravit vybraný model')
+            assert continue_editing.count() == 1
+            continue_editing.click()
             wait_for_browser_condition(page, "document.querySelector('#wizard-stat-details').textContent.includes('nejde o nový sken')", timeout=30000)
             assert page.locator('#asset-list').input_value() == derived_id
             assert page.locator('#asset-list option').count() == 3
-            page.locator('#asset-list').select_option(asset)
+            select_saved_scan_in_browser(page, asset)
             page.locator('#cleaning-kind').select_option('manual')
             for key, value in {'px': '0', 'py': '0', 'pz': '2.1', 'nx': '0', 'ny': '0', 'nz': '1'}.items():
                 page.locator('#clean-cut-' + key).fill(value)

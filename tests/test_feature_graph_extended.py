@@ -70,6 +70,170 @@ def test_feature_graph_pocket_detection():
     assert any(abs(n["measurements"]["depth_mm"] - 5.0) < 0.1 for n in pocket_nodes)
 
 
+def test_pocket_pair_detection_checks_aligned_facet_normals():
+    from scan2cad_recovery.reconstruction.geometric_evidence import (
+        _detect_pockets_evidence,
+    )
+
+    features = [
+        {
+            "feature_id": "plane_floor",
+            "normal": [0, 0, 1],
+            "support_face_indices": [0, 1],
+            "distance_mm": 0.0,
+        },
+        {
+            "feature_id": "plane_top",
+            "normal": [0, 0, 1],
+            "support_face_indices": [2, 3],
+            "distance_mm": 5.0,
+        },
+    ]
+    aligned = np.tile([0.0, 0.0, 1.0], (4, 1))
+    pockets = _detect_pockets_evidence(features, aligned)
+    assert len(pockets) == 1
+    assert pockets[0]["depth_mm"] == 5.0
+    assert pockets[0]["support_face_indices"] == [0, 1]
+
+    opposed = aligned.copy()
+    opposed[2:] *= -1
+    assert _detect_pockets_evidence(features, opposed) == []
+
+
+def test_pocket_pair_rust_dispatch_preserves_python_output(monkeypatch):
+    from scan2cad_recovery.reconstruction import geometric_evidence
+
+    features = [
+        {
+            "feature_id": "plane_floor",
+            "normal": [0.0, 0.0, 1.0],
+            "support_face_indices": [0],
+            "distance_mm": 0.0,
+        },
+        {
+            "feature_id": "plane_top",
+            "normal": [0.0, 0.0, 1.0],
+            "support_face_indices": [1],
+            "distance_mm": 5.0,
+        },
+        *(
+            {
+                "feature_id": f"plane_unused_{index}",
+                "normal": [1.0, 0.0, 0.0] if index < 4 else [0.0, 0.0, 1.0],
+                "support_face_indices": [index + 2] if index < 4 else [],
+                "distance_mm": -10.0 if index < 4 else 0.0,
+            }
+            for index in range(30)
+        ),
+    ]
+    normals = np.tile([0.0, 0.0, 1.0], (6, 1))
+    calls = []
+
+    def rust_candidates(*args):
+        calls.append(args)
+        return [(0, 1, 5.0)]
+
+    monkeypatch.setattr(
+        geometric_evidence,
+        "pocket_pair_candidates_rust",
+        rust_candidates,
+    )
+    actual = geometric_evidence._detect_pockets_evidence(features, normals)
+    assert len(calls) == 1
+    assert actual == [
+        {
+            "feature_id": "pocket_floor",
+            "kind": "POCKET",
+            "status": "PROPOSED",
+            "depth_mm": 5.0,
+            "floor_plane_id": "plane_floor",
+            "reference_plane_id": "plane_top",
+            "normal": [0.0, 0.0, 1.0],
+            "distance_mm": 0.0,
+            "confidence": 0.9,
+            "fit_residual_mm": 0.05,
+            "uncertainty_mm": 0.05,
+            "support_face_indices": [0],
+        }
+    ]
+    monkeypatch.setattr(geometric_evidence, "pocket_pair_candidates_rust", lambda *args: None)
+    assert geometric_evidence._detect_pockets_evidence(features, normals) == actual
+
+
+def test_pocket_pair_skips_rust_for_sparse_supported_planes(monkeypatch):
+    from scan2cad_recovery.reconstruction import geometric_evidence
+
+    features = [
+        {
+            "feature_id": "plane_floor",
+            "normal": [0.0, 0.0, 1.0],
+            "support_face_indices": [0],
+            "distance_mm": 0.0,
+        },
+        {
+            "feature_id": "plane_top",
+            "normal": [0.0, 0.0, 1.0],
+            "support_face_indices": [1],
+            "distance_mm": 5.0,
+        },
+        *(
+            {
+                "feature_id": f"plane_unused_{index}",
+                "normal": [0.0, 0.0, 1.0],
+                "support_face_indices": [],
+                "distance_mm": 0.0,
+            }
+            for index in range(30)
+        ),
+    ]
+    monkeypatch.setattr(
+        geometric_evidence,
+        "pocket_pair_candidates_rust",
+        lambda *args: pytest.fail("sparse pocket features should use Python"),
+    )
+
+    pockets = geometric_evidence._detect_pockets_evidence(
+        features, np.tile([0.0, 0.0, 1.0], (2, 1))
+    )
+
+    assert len(pockets) == 1
+    assert pockets[0]["floor_plane_id"] == "plane_floor"
+    assert pockets[0]["reference_plane_id"] == "plane_top"
+
+
+def test_pocket_pair_native_runtime_matches_python_when_available(monkeypatch):
+    from scan2cad_recovery import rust_geometry
+    from scan2cad_recovery.reconstruction import geometric_evidence
+
+    rust_geometry._RUST_LIB = None
+    library = rust_geometry._get_rust_lib()
+    if library is None or not hasattr(library, "s2c_rust_pocket_pair_candidates"):
+        pytest.skip("Rust pocket-pair export is not present in this runtime")
+    features = [
+        {
+            "feature_id": f"plane_{index}",
+            "normal": [0.0, 0.0, 1.0] if index < 2 else [1.0, 0.0, 0.0],
+            "support_face_indices": [index] if index < 6 else [],
+            "distance_mm": 5.0 if index == 1 else (-10.0 if 2 <= index < 6 else 0.0),
+        }
+        for index in range(32)
+    ]
+    normals = np.tile([0.0, 0.0, 1.0], (6, 1))
+    native = geometric_evidence.pocket_pair_candidates_rust
+    monkeypatch.setattr(geometric_evidence, "pocket_pair_candidates_rust", lambda *args: None)
+    expected = geometric_evidence._detect_pockets_evidence(features, normals)
+    calls = []
+
+    def call_native(*args):
+        calls.append(args)
+        return native(*args)
+
+    monkeypatch.setattr(geometric_evidence, "pocket_pair_candidates_rust", call_native)
+    actual = geometric_evidence._detect_pockets_evidence(features, normals)
+    assert len(calls) == 1
+    assert actual == expected
+
+
 def test_feature_graph_groove_and_hole_fillet_combo():
     """build_scan_feature_graph correctly binds GROOVE_CANDIDATE and HOLE_WITH_FILLET."""
     primitives = {

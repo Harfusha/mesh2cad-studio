@@ -1,0 +1,72 @@
+{
+  "scenario": "dual contouring full topology emission on deterministic 24-sample cube",
+  "hardware": {
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD"
+  },
+  "runtime": {
+    "python": "3.11.9",
+    "numpy": "2.4.6",
+    "rust": "Scan2CAD Native Geometry Core (Rust 1.99.1)"
+  },
+  "runs_per_backend": 7,
+  "points": 3456,
+  "sign_changing_edges": 4416,
+  "vertices": 4418,
+  "faces": 8832,
+  "watertight": true,
+  "correctness_parity": true,
+  "median_ms": {
+    "python_fallback": 218.6937,
+    "rust_group_python_qef_faces": 193.5607,
+    "rust_group_batch_qef_rust_faces": 178.5003,
+    "rust_full": 107.219
+  },
+  "p95_ms": {
+    "python_fallback": 269.4648,
+    "rust_group_python_qef_faces": 206.798,
+    "rust_group_batch_qef_rust_faces": 198.9034,
+    "rust_full": 111.1714
+  },
+  "speedup_vs_python_fallback": 2.04,
+  "face_emission_speedup_vs_rust_group_batch_qef": 1.084,
+  "grouped_qef_speedup_vs_rust_group_batch_qef": 1.805,
+  "timings_ms": {
+    "python_fallback": [
+      218.52019999641925,
+      218.360600003507,
+      206.08169998740777,
+      251.630800019484,
+      218.69370000786148,
+      242.15440000989474,
+      277.1080000093207
+    ],
+    "rust_group_python_qef_faces": [
+      197.6968999952078,
+      170.45199999120086,
+      193.56069999048486,
+      193.2035000063479,
+      209.8563000035938,
+      199.66199999907985,
+      179.20159999630414
+    ],
+    "rust_group_batch_qef_rust_faces": [
+      155.52800000295974,
+      178.50030001136474,
+      176.84559998451732,
+      165.54300001007505,
+      191.64499998441897,
+      202.0141999819316,
+      183.57619998278096
+    ],
+    "rust_full": [
+      98.25389998150058,
+      107.21899999771267,
+      103.86529998504557,
+      96.01410001050681,
+      112.3492999759037,
+      107.61179999099113,
+      108.42289999709465
+    ]
+  }
+}

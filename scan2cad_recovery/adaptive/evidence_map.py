@@ -8,7 +8,11 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable
 import numpy as np
 
-from ..rust_geometry import unique_voxel_first_indices
+from ..rust_geometry import (
+    sensor_ray_voxels_cuda,
+    sensor_ray_voxels_rust,
+    unique_voxel_first_indices,
+)
 from .contracts import (
     Candidate,
     EvidenceKind,
@@ -32,6 +36,36 @@ _MEASURED_KINDS = frozenset(
         EvidenceKind.MULTIVIEW_TRIANGULATED,
     }
 )
+
+
+def _python_sensor_ray_coords(
+    point: np.ndarray,
+    origin: np.ndarray,
+    voxel_size: float,
+    inv_voxel_size: float,
+) -> Iterable[tuple[int, int, int]]:
+    direction = point - origin
+    dist = float(np.linalg.norm(direction))
+    if not math.isfinite(dist) or dist < voxel_size * 2.0:
+        return
+    unit_dir = direction / dist
+    max_t = dist - voxel_size * 1.5
+    if max_t <= 0.0:
+        return
+    ray_step = voxel_size * 0.5
+    cur_t = max(voxel_size, max_t - ray_step * 2000)
+    visited: set[tuple[int, int, int]] = set()
+    n_steps = 0
+    while cur_t < max_t and n_steps < 2000:
+        n_steps += 1
+        sample_p = origin + unit_dir * cur_t
+        coord = tuple(
+            int(math.floor(sample_p[i] * inv_voxel_size)) for i in range(3)
+        )
+        if coord not in visited:
+            visited.add(coord)
+            yield coord
+        cur_t += ray_step
 
 
 @dataclass
@@ -386,73 +420,67 @@ class EvidenceMap:
         sampled_pts = surface_pts[::step]
 
         origin = sensor_origin.astype(np.float32)
-        ray_step = self.voxel_size_mm * 0.5
-        max_ray_steps = 2000
 
-        for pt in sampled_pts:
-            direction = pt - origin
-            dist = float(np.linalg.norm(direction))
-            if not math.isfinite(dist) or dist < self.voxel_size_mm * 2.0:
-                continue
-
-            unit_dir = direction / dist
-            max_t = dist - (self.voxel_size_mm * 1.5)
-            if max_t <= 0.0:
-                continue
-
-            # Clip starting offset so ultra-distant cameras stay bounded (F-038)
-            start_t = max(self.voxel_size_mm, max_t - ray_step * max_ray_steps)
-            cur_t = start_t
-            visited: set[tuple[int, int, int]] = set()
-            n_steps = 0
-            while cur_t < max_t and n_steps < max_ray_steps:
-                n_steps += 1
-                sample_p = origin + unit_dir * cur_t
-                coord = (
-                    int(math.floor(sample_p[0] * self.inv_voxel_size)),
-                    int(math.floor(sample_p[1] * self.inv_voxel_size)),
-                    int(math.floor(sample_p[2] * self.inv_voxel_size)),
+        native_rays = sensor_ray_voxels_rust(
+            sampled_pts, origin, self.voxel_size_mm, self.inv_voxel_size
+        )
+        if native_rays is None:
+            native_rays = sensor_ray_voxels_cuda(
+                sampled_pts, origin, self.voxel_size_mm, self.inv_voxel_size
+            )
+        if native_rays is None:
+            ray_groups = (
+                _python_sensor_ray_coords(
+                    pt, origin, self.voxel_size_mm, self.inv_voxel_size
                 )
-                if coord not in visited:
-                    visited.add(coord)
-                    voxel = self.voxels.get(coord)
-                    if voxel is None:
-                        if len(self.voxels) < self.max_voxels:
-                            vx = EvidenceVoxel(
-                                coord=coord, state=VoxelState.KNOWN_FREE_SPACE
-                            )
-                            vx.carved_by_obs_ids.add(obs_id)
-                            self.voxels[coord] = vx
-                    elif voxel.state == VoxelState.UNKNOWN:
-                        voxel.state = VoxelState.KNOWN_FREE_SPACE
-                        voxel.carved_by_obs_ids.add(obs_id)
-                    elif voxel.state == VoxelState.PRIOR_HYPOTHESIS:
-                        voxel.state = VoxelState.KNOWN_FREE_SPACE
-                        voxel.carved_by_obs_ids.add(obs_id)
-                        voxel.conflict_count += 1
-                        voxel.observation_ids.add(f"CONFLICT:{obs_id}")
-                        self.conflicts.append(
-                            {
-                                "coord": coord,
-                                "obs_id": obs_id,
-                                "calibration_id": calibration_id,
-                                "reason": "FREE_SPACE_RAY_DISPROVES_PRIOR",
-                            }
+                for pt in sampled_pts
+            )
+        else:
+            coords, counts = native_rays
+            ray_groups = (
+                coords[i, : int(count)] for i, count in enumerate(counts)
+            )
+
+        for ray_coords in ray_groups:
+            for raw_coord in ray_coords:
+                coord = tuple(int(value) for value in raw_coord)
+                voxel = self.voxels.get(coord)
+                if voxel is None:
+                    if len(self.voxels) < self.max_voxels:
+                        vx = EvidenceVoxel(
+                            coord=coord, state=VoxelState.KNOWN_FREE_SPACE
                         )
-                    elif voxel.state == VoxelState.OBSERVED_SURFACE:
-                        # Conflict: calibrated ray passes through observed surface (do not ignore or clear surface)
-                        voxel.conflict_count += 1
-                        voxel.observation_ids.add(f"CONFLICT:{obs_id}")
-                        self.conflicts.append(
-                            {
-                                "coord": coord,
-                                "obs_id": obs_id,
-                                "calibration_id": calibration_id,
-                                "reason": "FREE_SPACE_RAY_INTERSECTS_SURFACE",
-                            }
-                        )
-                        break  # Unknown behind first hit (F-039)
-                cur_t += ray_step
+                        vx.carved_by_obs_ids.add(obs_id)
+                        self.voxels[coord] = vx
+                elif voxel.state == VoxelState.UNKNOWN:
+                    voxel.state = VoxelState.KNOWN_FREE_SPACE
+                    voxel.carved_by_obs_ids.add(obs_id)
+                elif voxel.state == VoxelState.PRIOR_HYPOTHESIS:
+                    voxel.state = VoxelState.KNOWN_FREE_SPACE
+                    voxel.carved_by_obs_ids.add(obs_id)
+                    voxel.conflict_count += 1
+                    voxel.observation_ids.add(f"CONFLICT:{obs_id}")
+                    self.conflicts.append(
+                        {
+                            "coord": coord,
+                            "obs_id": obs_id,
+                            "calibration_id": calibration_id,
+                            "reason": "FREE_SPACE_RAY_DISPROVES_PRIOR",
+                        }
+                    )
+                elif voxel.state == VoxelState.OBSERVED_SURFACE:
+                    # Calibrated rays stop at the first measured surface.
+                    voxel.conflict_count += 1
+                    voxel.observation_ids.add(f"CONFLICT:{obs_id}")
+                    self.conflicts.append(
+                        {
+                            "coord": coord,
+                            "obs_id": obs_id,
+                            "calibration_id": calibration_id,
+                            "reason": "FREE_SPACE_RAY_INTERSECTS_SURFACE",
+                        }
+                    )
+                    break
 
     def partition_regions(
         self, target_region_size_mm: float = 25.0, max_regions: int = 512

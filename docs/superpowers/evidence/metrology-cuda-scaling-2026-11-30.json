@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "benchmark": "full exact metrology CPU/Rust versus CUDA scale sweep",
+  "revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "device": "NVIDIA GeForce RTX 5070 Ti",
+  "torch": "2.13.0+cu130",
+  "cuda_runtime": "13.0",
+  "rust_runtime_dll": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan2cad_geometry_core.dll",
+  "rust_runtime_sha256": "41bcd820ad411c9d428053779f96559d49a234e1c615c421dbf1e171c61d0b5d",
+  "repeats": 5,
+  "parity": "distance arrays within 1e-12 mm; exact triangle evaluation counts",
+  "cases": [
+    {
+      "grid_side": 65,
+      "vertex_count": 4225,
+      "face_count": 8192,
+      "query_point_count": 1089,
+      "exact_triangle_evaluations": 36740,
+      "max_abs_error": 0.0,
+      "cpu_seconds": [
+        0.019197799992980435,
+        0.01801349999732338,
+        0.017075899988412857,
+        0.016430399991804734,
+        0.017444900004193187
+      ],
+      "cuda_seconds": [
+        0.02347899999585934,
+        0.022771299991291016,
+        0.02158719999715686,
+        0.02413099998375401,
+        0.022112400009064004
+      ],
+      "cpu_median_seconds": 0.017444900004193187,
+      "cuda_median_seconds": 0.022771299991291016,
+      "cuda_speedup": 0.7660915279700793,
+      "cuda_peak_allocated_bytes": 16022528,
+      "cuda_peak_reserved_bytes": 35651584
+    },
+    {
+      "grid_side": 129,
+      "vertex_count": 16641,
+      "face_count": 32768,
+      "query_point_count": 4225,
+      "exact_triangle_evaluations": 260096,
+      "max_abs_error": 0.0,
+      "cpu_seconds": [
+        0.12765770000987686,
+        0.12729740000213496,
+        0.10471139999572188,
+        0.1234178000013344,
+        0.12624039998627268
+      ],
+      "cuda_seconds": [
+        0.16418000002158806,
+        0.14670029998524114,
+        0.14432530000340194,
+        0.15522210000199266,
+        0.1465254999930039
+      ],
+      "cpu_median_seconds": 0.12624039998627268,
+      "cuda_median_seconds": 0.14670029998524114,
+      "cuda_speedup": 0.8605326642070477,
+      "cuda_peak_allocated_bytes": 27776512,
+      "cuda_peak_reserved_bytes": 35651584
+    },
+    {
+      "grid_side": 257,
+      "vertex_count": 66049,
+      "face_count": 131072,
+      "query_point_count": 16641,
+      "exact_triangle_evaluations": 2016276,
+      "max_abs_error": 0.0,
+      "cpu_seconds": [
+        0.8595519999798853,
+        0.8521727999905124,
+        0.8298786999948788,
+        0.8374989999865647,
+        0.8567265000019688
+      ],
+      "cuda_seconds": [
+        1.0122022999858018,
+        1.1283175999997184,
+        1.1143797999829985,
+        0.9684699000208639,
+        1.0284539999847766
+      ],
+      "cpu_median_seconds": 0.8521727999905124,
+      "cuda_median_seconds": 1.0284539999847766,
+      "cuda_speedup": 0.8285959313718713,
+      "cuda_peak_allocated_bytes": 27317760,
+      "cuda_peak_reserved_bytes": 33554432
+    },
+    {
+      "grid_side": 513,
+      "vertex_count": 263169,
+      "face_count": 524288,
+      "query_point_count": 66049,
+      "exact_triangle_evaluations": 15496320,
+      "max_abs_error": 0.0,
+      "cpu_seconds": [
+        5.3954644999757875,
+        5.307137900002999,
+        5.424680999974953,
+        5.217773300013505,
+        5.34554740000749
+      ],
+      "cuda_seconds": [
+        7.074668100016424,
+        7.952792700001737,
+        7.289210100017954,
+        7.005320700001903,
+        7.112949300004402
+      ],
+      "cpu_median_seconds": 5.34554740000749,
+      "cuda_median_seconds": 7.112949300004402,
+      "cuda_speedup": 0.7515233378655155,
+      "cuda_peak_allocated_bytes": 26332160,
+      "cuda_peak_reserved_bytes": 37748736
+    }
+  ]
+}

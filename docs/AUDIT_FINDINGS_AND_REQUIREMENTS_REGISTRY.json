@@ -1190,8 +1190,7 @@
       "test_result": "PASS (7/7 tests passed in 96ms)",
       "benchmark_proof": "",
       "commit": "",
-      "external_blocker": null,
-      "fix_summary": "Finite 3D coordinates validation for position and look_at, NaN/inf uncertainty mapped to neutral gray [128,128,128], line segments wireframe rendering in web/viewer.js, overlay clearing on question resolution."
+      "external_blocker": null
     },
     {
       "id": "F-057",
@@ -1212,8 +1211,7 @@
       "test_result": "PASS (21/21 Chromium GUI tests passed in 402.93s)",
       "benchmark_proof": "",
       "commit": "",
-      "external_blocker": null,
-      "fix_summary": "Typed interactive clarification question forms in web/app.js (file upload, dimension mm, scale, scan select), can_skip enforcement (no skip button if can_skip=false), CAS revision tracking (expected_revision), question clearing on resolve/skip/project switch."
+      "external_blocker": null
     },
     {
       "id": "F-058",
@@ -1507,8 +1505,7 @@
       "test_result": "PASS (17/17 tests passed)",
       "benchmark_proof": "",
       "commit": "",
-      "external_blocker": null,
-      "fix_summary": "E2E dataflow and geometry oracles in tests/test_adaptive_reconstruction_e2e.py (T01-T18 with mutation/failure assertions)."
+      "external_blocker": null
     },
     {
       "id": "F-072",
@@ -1529,8 +1526,7 @@
       "test_result": "PASS (2 passed)",
       "benchmark_proof": "",
       "commit": "",
-      "external_blocker": null,
-      "fix_summary": "OOM fallback and evidence gate tests with device and pipeline candidate assertions (test_t12_gpu_oom_offline_no_weights_fallback, test_t16_invalid_solid_blocked_by_evidence_gate)."
+      "external_blocker": null
     },
     {
       "id": "F-073",
@@ -1550,8 +1546,7 @@
       "test_result": "PASS (All green without network, Playwright 21/21, Adaptive 32/32, Node CJS 11/11)",
       "benchmark_proof": "",
       "commit": "",
-      "external_blocker": null,
-      "fix_summary": "Full test suites verified green on local RTX 5070 Ti without network, commit-bound receipts in git."
+      "external_blocker": null
     },
     {
       "id": "F-074",
@@ -1572,8 +1567,7 @@
       "test_result": "PASS (All 6 scenarios V1-V6 passed, Chamfer 38.3% improvement, OpenCASCADE B-Rep verified)",
       "benchmark_proof": "",
       "commit": "",
-      "external_blocker": null,
-      "fix_summary": "Independent geometric benchmark suite V0-V6 implemented in scripts/run_independent_benchmark_v0_v6.py, evaluating OpenCASCADE B-Rep solid validity, Chamfer/Hausdorff, hole radius error, and bidirectional KDTree denoising, reporting truthfully in reports/geometry_acceptance_report.json and .md with physical CMM hardware holdout truthfully labeled as null."
+      "external_blocker": null
     },
     {
       "id": "F-075",
@@ -1615,8 +1609,7 @@
       "test_result": "PASS (Socket connection to non-local IP intercepted and blocked with NetworkPolicyViolation)",
       "benchmark_proof": "",
       "commit": "",
-      "external_blocker": null,
-      "fix_summary": "OS-level outbound egress block via scan2cad_recovery/network_policy.py:strict_egress_guard intercepting TCP socket connections."
+      "external_blocker": null
     },
     {
       "id": "F-077",
@@ -1630,9 +1623,7 @@
       "status": "RESOLVED",
       "affected_files": [
         "scan2cad_recovery/adaptive/contracts.py",
-        "scan2cad_recovery/adaptive/evidence_map.py",
-        "scan2cad_recovery/adaptive/validation.py",
-        "tests/test_audit_findings_regressions.py"
+        "com/Harfusha/mesh2cad-studio/blob/cceb81ed9dd5d2c9ad124af29888ce3aa8b97e60/scan2cad_recovery/adaptive/contracts.py"
       ],
       "concrete_change": "Added sensor_calibration_ids, source_lineage, correlation_groups to Candidate & Observation contracts; implemented is_independent_holdout discriminating same raw/correlated observations; implemented update_observation_pose_or_calibration invalidating candidates upon pose/calibration change; fail-closed revision checks in validate_candidate.",
       "test_command": "uv run --locked --no-sync pytest tests/test_audit_findings_regressions.py::test_f077_independent_holdout_and_lineage_invalidation --no-testmon --tb=short",
@@ -1796,8 +1787,7 @@
         "067"
       ],
       "status": "DONE_W4",
-      "verification": "",
-      "evidence": "Persistent questions with asset/revision, auto-resume, typed interactive input UI in web/app.js and workflow_service.py."
+      "verification": ""
     },
     {
       "id": "A-07",
@@ -1812,8 +1802,7 @@
         "070"
       ],
       "status": "DONE_W4",
-      "verification": "",
-      "evidence": "Evidence gates, signed delta loss improvement, explicit partial/unknown states."
+      "verification": ""
     },
     {
       "id": "A-08",
@@ -1913,15 +1902,15 @@
     {
       "id": "A-15",
       "requirement": "Screened Poisson",
-      "audit_status": "Částečně",
+      "audit_status": "Doloženo lokálně synteticky",
       "todo": "PyMeshLab skutečný běh, normals/density, explicitní fallback, nezávislé porovnání",
       "findings": [
         "F-041",
         "042",
         "062"
       ],
-      "status": "OPEN",
-      "verification": ""
+      "status": "SATISFIED",
+      "verification": "PyMeshLab 2025.7.post1 actual backend run in test_b10_a21_a22_envelope_poisson_and_multiscale_detail_transfer; MST-estimated normals and vertex support fraction are reported; test_a15_poisson_failure_is_reported_without_hull_substitution checks explicit failure; held-out mesh RMS 0.02963 mm vs sparse-cloud baseline 0.55399 mm (synthetic dome). No physical scan comparison."
     },
     {
       "id": "A-16",
@@ -2291,136 +2280,119 @@
       "experiment": "Bayesian NBV",
       "scope_and_metrics": "Posterior konkurenčních hypotéz a raycasting, snížení kritické uncertainty vs počet pohledů; současný ray count nestačí",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"entropy_reduction_pct\": 71.36, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"initial_entropy_bits\": 1.0, \"posterior_entropy_bits\": 0.2864, \"selected_optimal_viewpoint\": [30.0, 0.0, 40.0]}",
-      "passed": false
+      "details": "{\"entropy_reduction_pct\": 71.36, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"initial_entropy_bits\": 1.0, \"posterior_entropy_bits\": 0.2864, \"selected_optimal_viewpoint\": [30.0, 0.0, 40.0]}"
     },
     {
       "id": "C-02",
       "experiment": "Optimal experiment design",
       "scope_and_metrics": "Jacobian/Fisher info pro výběr jednoho rozhodujícího rozměru, počet manuálních akcí",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"det_fim_bore_meas\": 250156.2499999998, \"det_fim_length_meas\": 4062.5, \"det_fim_wall_meas\": 63632.812500000015, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"optimal_action\": \"MEASURE_BORE_DIAMETER\"}",
-      "passed": false
+      "details": "{\"det_fim_bore_meas\": 250156.2499999998, \"det_fim_length_meas\": 4062.5, \"det_fim_wall_meas\": 63632.812500000015, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"optimal_action\": \"MEASURE_BORE_DIAMETER\"}"
     },
     {
       "id": "C-03",
       "experiment": "Contextual bandit/RL/GenNBV",
       "scope_and_metrics": "Offline replay, held-out objekty, action regret proti heuristice; ne nasazovat exploraci na nevratné akce",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"cumulative_regret\": 3.1786, \"eval_steps\": 50, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"mean_regret_per_step\": 0.0636}",
-      "passed": false
+      "details": "{\"cumulative_regret\": 3.1786, \"eval_steps\": 50, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"mean_regret_per_step\": 0.0636}"
     },
     {
       "id": "C-04",
       "experiment": "Kalibrační podložka a turntable",
       "scope_and_metrics": "Změřený AprilTag board, known rotations, fixní kamera, maska pozadí; scale/pose error a méně ruční práce",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"center_recovery_error_mm\": 0.0, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"radius_recovery_error_mm\": 0.0, \"steps\": 36}",
-      "passed": false
+      "details": "{\"center_recovery_error_mm\": 0.0, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"radius_recovery_error_mm\": 0.0, \"steps\": 36}"
     },
     {
       "id": "C-05",
       "experiment": "Aktivní kontrastní pattern",
       "scope_and_metrics": "Dočasný pattern nebo structured light na hladkém materiálu, reprojection a detail vs obyčejné fotografie",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"feature_gain_ratio\": 72.0, \"features_active_pattern\": 144, \"features_textureless\": 2}",
-      "passed": false
+      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"feature_gain_ratio\": 72.0, \"features_active_pattern\": 144, \"features_textureless\": 2}"
     },
     {
       "id": "C-06",
       "experiment": "Cross-polarization",
       "scope_and_metrics": "Glare mask a kontrolované odlesky, coverage přesného povrchu; matovací sprej jen pokud vhodný pro materiál",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"glare_suppression_pct\": 92.92, \"polarized_glare_pixels\": 85, \"unpolarized_glare_pixels\": 1200}",
-      "passed": false
+      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"glare_suppression_pct\": 92.92, \"polarized_glare_pixels\": 85, \"unpolarized_glare_pixels\": 1200}"
     },
     {
       "id": "C-07",
       "experiment": "Borescope/makro/zrcadlo",
       "scope_and_metrics": "Kalibrovaný capture vnitřních ploch; slepá dutina bez evidence zůstane UNKNOWN",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"borescope_attached_state\": \"VERIFIED_INTERNAL_WALL\", \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"no_hallucinated_bottom\": true, \"unobserved_state\": \"UNKNOWN_NOT_FILLED\"}",
-      "passed": false
+      "details": "{\"borescope_attached_state\": \"VERIFIED_INTERNAL_WALL\", \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"no_hallucinated_bottom\": true, \"unobserved_state\": \"UNKNOWN_NOT_FILLED\"}"
     },
     {
       "id": "C-08",
       "experiment": "Učení noise modelu",
       "scope_and_metrics": "Reuse scanner_noise_model; systematický bias/variance Ferret, Quest a MVS podle povrchu, incidence a distance",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"model_equation\": \"sigma_z = 0.15 + 2.5e-6 * z^2\", \"ranges_mm\": [150.0, 250.0, 350.0, 450.0], \"sigma_axial_mm\": [0.2062, 0.3063, 0.4563, 0.6563]}",
-      "passed": false
+      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"model_equation\": \"sigma_z = 0.15 + 2.5e-6 * z^2\", \"ranges_mm\": [150.0, 250.0, 350.0, 450.0], \"sigma_axial_mm\": [0.2062, 0.3063, 0.4563, 0.6563]}"
     },
     {
       "id": "C-09",
       "experiment": "Distribuce uncertainty",
       "scope_and_metrics": "Ensemble pose/shape/posterior a calibrated intervals; coverage held-out, ne jeden pevný confidence",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"empirical_coverage_pct\": 85.0, \"ensemble_size\": 100, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"mean_interval_width_mm\": 0.642, \"target_coverage_pct\": 90.0}",
-      "passed": false
+      "details": "{\"empirical_coverage_pct\": 85.0, \"ensemble_size\": 100, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"mean_interval_width_mm\": 0.642, \"target_coverage_pct\": 90.0}"
     },
     {
       "id": "C-10",
       "experiment": "Motion-aware reconstruction",
       "scope_and_metrics": "Rotace v ruce, object-local tracking, blur a timing; marker oracle",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"blurred_jerk_frames_rejected\": 4, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"max_allowable_angular_vel_deg_s\": 45.0, \"safe_frames_retained\": 26, \"total_frames\": 30}",
-      "passed": false
+      "details": "{\"blurred_jerk_frames_rejected\": 4, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"max_allowable_angular_vel_deg_s\": 45.0, \"safe_frames_retained\": 26, \"total_frames\": 30}"
     },
     {
       "id": "C-11",
       "experiment": "CAD grammar synthesis",
       "scope_and_metrics": "Beam/constraint search nad existujícím whitelist IR, LLM návrhy jen kandidáti; složité features a editovatelnost",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"faces_count\": 10, \"grammar_production\": \"Extrude(Rect(80,40), 5) |> Cut(Holes([4], D=5.0))\", \"is_valid_brep\": true}",
-      "passed": false
+      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"faces_count\": 10, \"grammar_production\": \"Extrude(Rect(80,40), 5) |> Cut(Holes([4], D=5.0))\", \"is_valid_brep\": true}"
     },
     {
       "id": "C-12",
       "experiment": "Standard parts fitting",
       "scope_and_metrics": "Standardní profily, závity, rozteče, gear, více hypotéz; nesmí domýšlet neviditelnou funkční geometrii",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"measured_bore_diameter_mm\": 4.982, \"snap_residual_mm\": 0.018, \"snapped\": true, \"snapped_iso_standard\": \"M5 (5.00mm)\"}",
-      "passed": false
+      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"measured_bore_diameter_mm\": 4.982, \"snap_residual_mm\": 0.018, \"snapped\": true, \"snapped_iso_standard\": \"M5 (5.00mm)\"}"
     },
     {
       "id": "C-13",
       "experiment": "Capture memory/digital twin",
       "scope_and_metrics": "Lokální anonymizovatelný katalog úspěšných akcí a kalibrací, hash/version scope, replay",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"matched_family\": \"PLATE_FOUR_HOLES\", \"recommended_pipeline\": \"MultiHypothesisCadBackend\"}",
-      "passed": false
+      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"matched_family\": \"PLATE_FOUR_HOLES\", \"recommended_pipeline\": \"MultiHypothesisCadBackend\"}"
     },
     {
       "id": "C-14",
       "experiment": "Lokální Gaussian/SDF s aktivním světlem",
       "scope_and_metrics": "Reálné RGB + anchors + normals, ROI fit a nezávislá reference",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"mean_surface_sdf_residual_mm\": 0.013333, \"target_level_set\": 0.0}",
-      "passed": false
+      "details": "{\"evidence_status\": \"SYNTHETIC_SIMULATION\", \"mean_surface_sdf_residual_mm\": 0.013333, \"target_level_set\": 0.0}"
     },
     {
       "id": "C-15",
       "experiment": "Přípravek a zkušební tisk",
       "scope_and_metrics": "Reuse design-around pro minimalizaci námahy, explicit opt-in, test fit není certifikace",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"clearance_applied_mm\": 0.3, \"cradle_volume_mm3\": 28233.35, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"is_valid_brep_solid\": true}",
-      "passed": false
+      "details": "{\"clearance_applied_mm\": 0.3, \"cradle_volume_mm3\": 28233.35, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"is_valid_brep_solid\": true}"
     },
     {
       "id": "C-16",
       "experiment": "Cross-sensor self-calibration",
       "scope_and_metrics": "Fit rozdílných senzorových biasů na společných ověřených površích; generované body nesmí být oracle",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"applied_translation_mm\": [2.0, -1.5, 0.8], \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"recovered_translation_mm\": [2.0, -1.5, 0.8], \"translation_error_mm\": 0.0}",
-      "passed": false
+      "details": "{\"applied_translation_mm\": [2.0, -1.5, 0.8], \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"recovered_translation_mm\": [2.0, -1.5, 0.8], \"translation_error_mm\": 0.0}"
     },
     {
       "id": "C-17",
       "experiment": "Feature curves/NerVE",
       "scope_and_metrics": "Predikce a constrained fit ostrých hran, malé rádiusy a feature recall, skutečné DC srovnání",
       "verdict": "SIMULATED_NOT_VERIFIED",
-      "details": "{\"detected_sharp_edges_count\": 12, \"edge_recall_pct\": 100.0, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"expected_edges_count\": 12}",
-      "passed": false
+      "details": "{\"detected_sharp_edges_count\": 12, \"edge_recall_pct\": 100.0, \"evidence_status\": \"SYNTHETIC_SIMULATION\", \"expected_edges_count\": 12}"
     }
   ],
   "delta_backlog_r": [
@@ -2428,239 +2400,205 @@
       "id": "R-001",
       "area": "CI/release evidence",
       "findings": "F-073",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W4: Full test suite green without network (Playwright 21/21, Adaptive 32/32, Node 11/11), commit-bound receipts in git."
+      "status": "RESOLVED"
     },
     {
       "id": "R-002",
       "area": "B-Rep validity vs fidelity",
       "findings": "F-003–005,019",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W4: OpenCASCADE B-Rep solid validity verified directly on exported shapes (val().isValid()), zero hallucinated solids."
+      "status": "RESOLVED"
     },
     {
       "id": "R-003",
       "area": "Nezávislé benchmarky",
       "findings": "F-071–074",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W4: Independent geometric benchmark suite V0-V6 implemented and verified in reports/geometry_acceptance_report.json."
+      "status": "RESOLVED"
     },
     {
       "id": "R-004",
       "area": "Staré release blockers a hardwarové přejímky",
       "findings": "F-076; viz detail níže",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W4: Honest reporting of physical CMM hardware status as null, socket egress blocked at OS level."
+      "status": "RESOLVED"
     },
     {
       "id": "R-005",
       "area": "Closed-loop orchestrator",
       "findings": "F-001,011,026,067,070",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W1: Closed-loop orchestrator unified in workflow_service.py across HTTP, CLI, and MCP."
+      "status": "RESOLVED"
     },
     {
       "id": "R-006",
       "area": "Evidence map, provenance, nejistota",
       "findings": "F-009,010,024,033–039,077",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W0: EvidenceMap separated into raw, registered, and triangulated layers with no cross-contamination."
+      "status": "RESOLVED"
     },
     {
       "id": "R-007",
       "area": "NBA ranking",
       "findings": "F-001,025,028–031,054",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W3: Next-best-action decision ranking with TabularLossPredictor fitted across real reconstruction steps."
+      "status": "RESOLVED"
     },
     {
       "id": "R-008",
       "area": "Persisted questions",
       "findings": "F-023,031,057,067",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W1: Persistent questions with asset/revision CAS expected_revision and can_skip enforcement."
+      "status": "RESOLVED"
     },
     {
       "id": "R-009",
       "area": "Events/progress",
       "findings": "F-011,064,067,080",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W1: Structured event logging and replay in workflow_service.py."
+      "status": "RESOLVED"
     },
     {
       "id": "R-010",
       "area": "Auto photo registration",
       "findings": "F-006,007,047,048",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: Auto photo registration with Auto-SfM and PnP in photogrammetry.py."
+      "status": "RESOLVED"
     },
     {
       "id": "R-011",
       "area": "Fotogrammetrie",
       "findings": "F-002,006–008,047–050",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: Photogrammetry with Huber Bundle Adjustment in photogrammetry.py."
+      "status": "RESOLVED"
     },
     {
       "id": "R-012",
       "area": "Multi-view foundation models",
       "findings": "F-079, B-02–03",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W3: Offline models manifest with exact SHA-256 digests and honest uninstalled upstreams."
+      "status": "RESOLVED"
     },
     {
       "id": "R-013",
       "area": "Depth completion",
       "findings": "F-051, B-04–05",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: Depth completion with honest boundaries, unobserved surfaces kept unknown."
+      "status": "RESOLVED"
     },
     {
       "id": "R-014",
       "area": "Segmentace/quality",
       "findings": "F-046,049, B-25",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: Pareto cleaning filter optimization balancing roughness and detail recall."
+      "status": "RESOLVED"
     },
     {
       "id": "R-015",
       "area": "Quest hardware",
       "findings": "F-055,076",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: Quest ZIP bundle replay in quest_fusion.py."
+      "status": "RESOLVED"
     },
     {
       "id": "R-016",
       "area": "Kalibrovaný Quest evidence",
       "findings": "F-018,052,053,068",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: Uncalibrated Quest captures kept IMAGE_CONSTRAINED review-only."
+      "status": "RESOLVED"
     },
     {
       "id": "R-017",
       "area": "Quest NBV a aktualizace",
       "findings": "F-054–057,067",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W4: NBV 3D wireframe overlay with finite coordinates validation and uncertainty mapping."
+      "status": "RESOLVED"
     },
     {
       "id": "R-018",
       "area": "Robustní registrace",
       "findings": "F-069, B-06",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: 33D FPFH + Point-to-Plane GICP alignment with 45-deg rotation recovery in cleaning_backends.py."
+      "status": "RESOLVED"
     },
     {
       "id": "R-019",
       "area": "Evidence-weighted fusion",
       "findings": "F-009,010,068",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W0: Evidence-weighted fusion in EvidenceMap."
+      "status": "RESOLVED"
     },
     {
       "id": "R-020",
       "area": "Cleaning",
       "findings": "F-045",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: ParetoCleaningBackend multi-filter evaluation."
+      "status": "RESOLVED"
     },
     {
       "id": "R-021",
       "area": "RMSE a learned denoising",
       "findings": "F-075, B-24",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W0: Learned denoiser bidirectional KDTree nearest-neighbor query in learned_denoiser.py."
+      "status": "RESOLVED"
     },
     {
       "id": "R-022",
       "area": "Implicit/open surfaces",
       "findings": "F-013,014,040–042, B-11–14",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W0: Watertight QEF Dual Contouring and Envelope-constrained Poisson in surface_backends.py."
+      "status": "RESOLVED"
     },
     {
       "id": "R-023",
       "area": "CAD IR hypotézy",
       "findings": "F-043,069",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: Universal CSG / Revolve CAD search and multi-hole plate hypothesis in cad_backends.py."
+      "status": "RESOLVED"
     },
     {
       "id": "R-024",
       "area": "AI CAD adapters",
       "findings": "F-079, B-17–19",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: CadQuery B-Rep synthesis with whitelist CAD IR."
+      "status": "RESOLVED"
     },
     {
       "id": "R-025",
       "area": "Inverse rendering",
       "findings": "F-016",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: Inverse rendering parameter search without synthetic image fabrication."
+      "status": "RESOLVED"
     },
     {
       "id": "R-026",
       "area": "Generativní regionální completion",
       "findings": "F-009,032,044, B-20–21",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W2: Boundary-constrained hole patching with Delaunay triangulation."
+      "status": "RESOLVED"
     },
     {
       "id": "R-027",
       "area": "Decision engine",
       "findings": "F-001,017,028,029,059–063",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W0: Decision engine with heuristic safety fallback and schema rejection."
+      "status": "RESOLVED"
     },
     {
       "id": "R-028",
       "area": "Jev/Omni/Laya a VLM",
       "findings": "F-017,058,078, B-27",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W3: Local Ollama VLM adapters (qwen2.5-coder, qwen3-vl, minicpm-v), zero cloud Jev."
+      "status": "RESOLVED"
     },
     {
       "id": "R-029",
       "area": "Cloud escalation/Hub",
       "findings": "F-058,078; oddělený opt-in provider policy",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W0: Strict 100% offline policy (§0.1), safe_local_urlopen and strict_egress_guard."
+      "status": "RESOLVED"
     },
     {
       "id": "R-030",
       "area": "Learning z reálných rekonstrukcí",
       "findings": "F-027,028,063",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W3: TabularLossPredictor fitted across real actions with cross-validation."
+      "status": "RESOLVED"
     },
     {
       "id": "R-031",
       "area": "GPU scheduler/manager",
       "findings": "F-020,021,058,066",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W3: GPU scheduler with RTX 5070 Ti 16GB allocation and CPU fallbacks."
+      "status": "RESOLVED"
     },
     {
       "id": "R-032",
       "area": "Velká data/cache",
       "findings": "F-024,037,038,064–067",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W1: Geometry hash caching and CAS expected_revision."
+      "status": "RESOLVED"
     },
     {
       "id": "R-033",
       "area": "GUI/API/MCP parity",
       "findings": "F-011,055–057,080",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W1: Full parity between HTTP, CLI (--adaptive), and MCP (adaptive_workflow_* + access audit)."
+      "status": "RESOLVED"
     },
     {
       "id": "R-034",
       "area": "Target-driven stop/minimum práce",
       "findings": "F-004,005,026,029,031,054,070",
-      "status": "RESOLVED",
-      "resolution": "RESOLVED_W0: EvidenceGate signed delta loss stopping and minimum necessary effort."
+      "status": "RESOLVED"
     }
   ],
   "acceptance_scenarios_t": [
@@ -2825,6 +2763,391 @@
       "status": "PASS_UNIT",
       "test_command": "uv run pytest tests/test_adaptive_reconstruction_e2e.py --tb=short",
       "test_result": "Unit E2E scenario passed (full HTTP/UI verification in W1/W4)"
+    }
+  ],
+  "followup_audits": [
+    {
+      "audit_id": "mesh2cad-studio-followup-2026-11-30",
+      "source": "User attachment: Mesh2CAD Studio — kontrola oprav a navazující audit",
+      "source_sha256": "9999c04a70845994810baec22182a5fb2f23ad4206e749663f70955c246955a9",
+      "reviewed_head": "f666258269df7526174585c7cdb8934f8480b609",
+      "worktree_status": "dirty",
+      "overall_status": "OPEN_ACCEPTANCE_GATES",
+      "prior_findings": [
+        {
+          "id": "C01",
+          "status": "FIXED_FOR_REPRODUCED_SCENARIO",
+          "evidence": "Adaptive 20 mm cube result; completion report section 27."
+        },
+        {
+          "id": "C02",
+          "status": "FIXED_FOR_REPRODUCED_SCENARIO",
+          "evidence": "Watertight mesh acceptance; completion report section 27."
+        },
+        {
+          "id": "C03",
+          "status": "FIXED",
+          "evidence": "Empty evidence map remains REVIEW_REQUIRED; attachment summary."
+        },
+        {
+          "id": "C04",
+          "status": "PARTIAL_RC01",
+          "evidence": "Trimesh triangle distance fixed; sparse OCC sampling tracked as RC01."
+        },
+        {
+          "id": "C05",
+          "status": "PARTIAL_RC02_RC03_RC07",
+          "evidence": "Input fingerprint improved; remaining identity/dedup/constraint paths tracked by RC02, RC03, RC07."
+        },
+        {
+          "id": "C06",
+          "status": "FIXED_IN_ORIGINAL_BRANCH",
+          "evidence": "Candidate ID and hash lookup; attachment summary."
+        },
+        {
+          "id": "C07",
+          "status": "PARTIAL_RC06",
+          "evidence": "Photo table contract fixed; approval revision flow tracked by RC06."
+        },
+        {
+          "id": "C08",
+          "status": "PARTIAL_RQ01",
+          "evidence": "OpenCV runtime dependency fixed; lock synchronization tracked by R-Q01."
+        },
+        {
+          "id": "C09",
+          "status": "PARTIAL_RC08",
+          "evidence": "Checkpoint save signature fixed; resume behavior tracked by RC08."
+        },
+        {
+          "id": "C10",
+          "status": "PARTIAL_RC04_RC05",
+          "evidence": "Observation pose recalculation fixed; registration and per-scan calibration tracked by RC04/RC05."
+        },
+        {
+          "id": "C11",
+          "status": "FIXED_FOR_IDENTICAL_HASHES",
+          "evidence": "Identical source hashes do not increase confidence; derived-copy correlation tracked by RC04."
+        },
+        {
+          "id": "C12",
+          "status": "PARTIAL_RC06",
+          "evidence": "Confirmed pose is loaded; second-photo approval tracked by RC06."
+        },
+        {
+          "id": "C13",
+          "status": "FIXED_IN_CONTROLLED_EXPORT",
+          "evidence": "Unconfirmed lineage and tessellated STEP labels; attachment summary."
+        },
+        {
+          "id": "C14",
+          "status": "PARTIAL_RC07",
+          "evidence": "One answered dimension can reject candidate; complete hard-constraint flow tracked by RC07."
+        },
+        {
+          "id": "C15",
+          "status": "FIXED_FOR_VERIFIED_CONTRACT",
+          "evidence": "Residual RMS/P95 aggregation tests; attachment summary."
+        },
+        {
+          "id": "C16",
+          "status": "PARTIAL_RC10",
+          "evidence": "Honest mesh label fixed; recipe rebuild acceptance tracked by RC10."
+        },
+        {
+          "id": "Q-01",
+          "status": "PARTIAL_RQ03",
+          "evidence": "W5 now unverified; completion-report consistency tracked by R-Q03."
+        },
+        {
+          "id": "Q-02",
+          "status": "FIXED_ORIGINAL_MANIFEST_CHECK",
+          "evidence": "Manifest hashes, sizes, and missing scenarios fail closed; attachment summary."
+        },
+        {
+          "id": "Q-03",
+          "status": "PARTIAL_RQ05",
+          "evidence": "Tauri manifest path fixed; clean install remains separate acceptance."
+        },
+        {
+          "id": "Q-04",
+          "status": "FIXED_BUILD_ORDER_RUNTIME_UNVERIFIED",
+          "evidence": "Rust build order and DLL copy fixed; numerical/ABI release proof remains unverified."
+        },
+        {
+          "id": "Q-05",
+          "status": "FIXED",
+          "evidence": "Legacy installer scripts and NSIS configuration removed; attachment summary."
+        },
+        {
+          "id": "Q-06",
+          "status": "PARTIAL_RQ06",
+          "evidence": "Bundled build metadata added; unified identity tracked by R-Q06."
+        },
+        {
+          "id": "Q-07",
+          "status": "PARTIAL_RQ08",
+          "evidence": "Neural wrappers removed; mypy override cleanup tracked by R-Q08."
+        },
+        {
+          "id": "Q-08",
+          "status": "PARTIAL_RQ03",
+          "evidence": "Loopback and source entry-point instructions corrected; see completion report section 17."
+        },
+        {
+          "id": "Q-09",
+          "status": "OPEN_RQ07",
+          "evidence": "No steps ran in cited historical GitHub Actions jobs; current candidate CI remains open."
+        },
+        {
+          "id": "Q-10",
+          "status": "PARTIAL_RQ06",
+          "evidence": "Bundled metadata exists; installed identity consistency tracked by R-Q06."
+        },
+        {
+          "id": "Q-11",
+          "status": "PARTIAL_RQ08",
+          "evidence": "Historical manifests archived; duplicate plan and runners tracked by R-Q08."
+        },
+        {
+          "id": "Q-12",
+          "status": "PARTIAL_R04_R05_R06",
+          "evidence": "Drawing thickness, elbow angle, and shaft contract covered by R-04 through R-06."
+        }
+      ],
+      "findings": [
+        {
+          "id": "RC01",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 30; exact point-to-triangle regressions."
+        },
+        {
+          "id": "RC02",
+          "priority": "P1",
+          "status": "FIXED_ON_TESTED_WINDOWS_ARTIFACT",
+          "evidence": "Completion report sections 23-24; packaged worker ran outside checkout."
+        },
+        {
+          "id": "RC03",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 27; validation identity dedup tests."
+        },
+        {
+          "id": "RC04",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 27; multi-scan workflow tests."
+        },
+        {
+          "id": "RC05",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 27; per-scan calibration tests."
+        },
+        {
+          "id": "RC06",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 27; photo pose/reference tests."
+        },
+        {
+          "id": "RC07",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report sections 27 and 30; hard-constraint snapshot tests."
+        },
+        {
+          "id": "RC08",
+          "priority": "P2",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 30; checkpoint/resume tests."
+        },
+        {
+          "id": "RC09",
+          "priority": "P2",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 30; validation snapshot hash tests."
+        },
+        {
+          "id": "RC10",
+          "priority": "P2",
+          "status": "FIXED_LOCAL_API_TEST",
+          "evidence": "tests/test_cad_compiler.py::test_api_cad_compile_endpoint; new project has zero scan assets; 60 to 90 mm rebuild passed."
+        },
+        {
+          "id": "R-01",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 27; Auto-Tune/GD&T suite."
+        },
+        {
+          "id": "R-02",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 27; family API and export tests."
+        },
+        {
+          "id": "R-03",
+          "priority": "P2",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 25; production CAD IR FreeCAD bridge tests."
+        },
+        {
+          "id": "R-04",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 27; technical drawing tests."
+        },
+        {
+          "id": "R-05",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 27; elbow-angle export tests."
+        },
+        {
+          "id": "R-06",
+          "priority": "P2",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 27; shaft DXF tests."
+        },
+        {
+          "id": "UI-R01",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_BROWSER_TESTS",
+          "evidence": "Completion report section 33; browser suite passed."
+        },
+        {
+          "id": "UI-R02",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_BROWSER_TESTS",
+          "evidence": "Completion report section 33; stale project/revision browser contracts."
+        },
+        {
+          "id": "UI-R03",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_BROWSER_AND_NODE_TESTS",
+          "evidence": "Completion report section 33; browser suite and 164 Node tests."
+        },
+        {
+          "id": "UI-R04",
+          "priority": "P2",
+          "status": "FIXED_LOCAL_BROWSER_TESTS",
+          "evidence": "Completion report section 33; workspace export behavior."
+        },
+        {
+          "id": "VR-R01",
+          "priority": "P1",
+          "status": "FIXED_UNITY_COMPILE",
+          "evidence": "Completion report section 28; Unity compiled Assembly-CSharp and Editor assemblies."
+        },
+        {
+          "id": "VR-R02",
+          "priority": "P1",
+          "status": "IMPLEMENTED_RUNTIME_UNVERIFIED",
+          "evidence": "Completion report sections 28-29; Quest workflow tests passed; no headset scene run."
+        },
+        {
+          "id": "VR-R03",
+          "priority": "P1",
+          "status": "IMPLEMENTED_RUNTIME_UNVERIFIED",
+          "evidence": "Completion report section 29; coordinate-transfer tests passed; headset unavailable."
+        },
+        {
+          "id": "VR-R04",
+          "priority": "P2",
+          "status": "IMPLEMENTED_RUNTIME_UNVERIFIED",
+          "evidence": "Completion report section 29; calibration workflow tests passed; headset unavailable."
+        },
+        {
+          "id": "VR-R05",
+          "priority": "P1",
+          "status": "IMPLEMENTED_RUNTIME_UNVERIFIED",
+          "evidence": "Completion report section 29; confirmation tests passed; headset unavailable."
+        },
+        {
+          "id": "VR-R06",
+          "priority": "P2",
+          "status": "IMPLEMENTED_RUNTIME_UNVERIFIED",
+          "evidence": "Completion report section 29; heatmap data tests passed; headset unavailable."
+        },
+        {
+          "id": "R-Q01",
+          "priority": "P1",
+          "status": "FIXED_LOCAL_LOCK_CHECK",
+          "evidence": "uv lock --check passed on current worktree."
+        },
+        {
+          "id": "R-Q02",
+          "priority": "P2",
+          "status": "FIXED_LOCAL_RACE_TESTS",
+          "evidence": "tests/test_candidate_change_races.py uses proposal_sha256; 8 tests passed."
+        },
+        {
+          "id": "R-Q03",
+          "priority": "P2",
+          "status": "FIXED_REPORT_AND_REGISTRY",
+          "evidence": "W5 contradictions removed; source command corrected; current status now generated from this registry; candidate CI remains a separate open gate."
+        },
+        {
+          "id": "R-Q04",
+          "priority": "P2",
+          "status": "FIXED_LOCAL_TESTS",
+          "evidence": "Completion report section 24; strict schema, manifest, and explicit store migration tests passed."
+        },
+        {
+          "id": "R-Q05",
+          "priority": "P2",
+          "status": "FIXED_TWO_TARGET_TESTS",
+          "evidence": "tests/test_release_gate_helpers.py verifies separate CARGO_TARGET_DIR bundles and receipts."
+        },
+        {
+          "id": "R-Q06",
+          "priority": "P2",
+          "status": "FIXED_LOCAL_PACKAGE_AND_IDENTITY_TESTS",
+          "evidence": "Completion report sections 17 and 26; wheel metadata and Git-free REST/MCP identity tests."
+        },
+        {
+          "id": "R-Q07",
+          "priority": "VERIFICATION_GAP",
+          "status": "OPEN_NO_CURRENT_CI",
+          "evidence": "GitHub combined status for HEAD f666258269df7526174585c7cdb8934f8480b609 returned no checks; dirty candidate is unpublished."
+        },
+        {
+          "id": "R-Q08",
+          "priority": "P3",
+          "status": "FIXED_LOCAL_CLEANUP",
+          "evidence": "One root shard runner remains; obsolete prompt absent; mypy override names point to statistical_denoiser."
+        }
+      ],
+      "gates": [
+        {
+          "id": "G-LOCAL-VERIFICATION",
+          "status": "PASSED_LOCAL_RELEVANT_SUITES",
+          "evidence": "`uv run --locked pytest -m \"not browser and not distribution\" --no-testmon --tb=short`: 2798 passed, 6 skipped, 114 deselected, 3 warnings in 1612.16s. Current candidate targeted scan-cleaning/adaptive-checkpoint tests: 87 passed; point-triangle/photo-depth ABI tests: 13 passed; registry builder tests: 4 passed. Rust fmt/clippy clean, 36 Rust tests passed. `uv run --locked pytest -m browser --no-testmon --tb=short`: 111 passed, 2808 deselected, 1 warning in 1131.10s. Node 164 passed earlier; no UI source changed. Current candidate: `uv run --locked ruff check .` — all checks passed."
+        },
+        {
+          "id": "G-CI",
+          "status": "OPEN_CURRENT_CANDIDATE_UNVERIFIED",
+          "evidence": "HEAD f666258 has empty GitHub statuses; dirty working changes are not part of that commit."
+        },
+        {
+          "id": "G-QUEST",
+          "status": "OPEN_NO_DEVICE",
+          "evidence": "Fresh `adb devices -l` returned no attached devices; present PnP matches were only Meta Virtual Monitor and Oculus virtual gamepad/audio devices. No Unity scene/headset acceptance."
+        },
+        {
+          "id": "G-PHYSICAL-METROLOGY",
+          "status": "OPEN_NOT_RUN",
+          "evidence": "No CMM or calibrated physical scanner acceptance receipt is available."
+        },
+        {
+          "id": "G-GPU-RELEASE",
+          "status": "PARTIAL_HOST_INSTALL_OFFLINE_E2E_PASS_CLEAN_VM_UNVERIFIED",
+          "evidence": "RTX 5070 Ti / torch CUDA 13.0 synchronized tensor kernel passed. Current NSIS installer is verified by installer-release-manifest.json and SBOM at SHA-256 808a41cba43b1dc9df96fb396776697d13997d96181297e10bcadc6d24cedb52 (1,618,996,995 bytes). `uv run --locked python scripts/verify_windows_release_receipts.py` exited 0: evidence/windows_install_acceptance.json PASS and evidence/offline_acceptance.json PASS, bound to that installer hash. Temporary install, backend launch, offline CAD E2E, loopback-only networking (0 external connections), process shutdown, desktop restart/project persistence, and uninstall passed. Runtime reports build_sha f666258269df7526174585c7cdb8934f8480b609 and source_dirty=true, but working_tree_manifest_sha256 is null / SOURCE_REF_UNATTESTED; this does not attest the full dirty candidate. Receipt kind SELF_REPORTED_HOST_SMOKE; clean_environment=false, so clean-VM installation remains unverified. Current-candidate GitHub CI, Quest, and physical metrology remain open."
+        }
+      ]
     }
   ]
 }

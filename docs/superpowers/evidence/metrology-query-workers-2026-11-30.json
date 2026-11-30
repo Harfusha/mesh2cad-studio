@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "benchmark": "CPU exact metrology cKDTree worker scaling",
+  "revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "device": "NVIDIA GeForce RTX 5070 Ti",
+  "torch": "2.13.0+cu130",
+  "cuda_runtime": "13.0",
+  "cpu_logical_count": 16,
+  "repeats": 5,
+  "parity": "distance arrays within 1e-12 mm and exact candidate-evaluation counts",
+  "cases": [
+    {
+      "grid_side": 65,
+      "query_point_count": 1089,
+      "face_count": 8192,
+      "exact_triangle_evaluations": 36740,
+      "input_sha256": "b42d865a7b19418fec549f2f76c1ef250b48bd78dc51000a34e0865869dc19ea",
+      "workers_1_seconds": [
+        0.013651799992658198,
+        0.012464300030842423,
+        0.010622800036799163,
+        0.010313300008419901,
+        0.010161499958485365
+      ],
+      "workers_all_seconds": [
+        0.0171272000297904,
+        0.016083399998024106,
+        0.015973900037351996,
+        0.014744499989319593,
+        0.015340099984314293
+      ],
+      "workers_1_median_seconds": 0.010622800036799163,
+      "workers_all_median_seconds": 0.015973900037351996,
+      "all_worker_speedup": 0.665009797980438,
+      "distance_parity": true,
+      "candidate_count_parity": true
+    },
+    {
+      "grid_side": 129,
+      "query_point_count": 4225,
+      "face_count": 32768,
+      "exact_triangle_evaluations": 260096,
+      "input_sha256": "78c5f50fd4a5d8cf5d46a1abb99db97161c119046e998ab187eb0dc2b4305b2b",
+      "workers_1_seconds": [
+        0.0858948000241071,
+        0.08306610002182424,
+        0.07867650000844151,
+        0.09869220003020018,
+        0.08395980001660064
+      ],
+      "workers_all_seconds": [
+        0.09556940000038594,
+        0.08653730002697557,
+        0.08574740000767633,
+        0.10392189997946844,
+        0.10401099995942786
+      ],
+      "workers_1_median_seconds": 0.08395980001660064,
+      "workers_all_median_seconds": 0.09556940000038594,
+      "all_worker_speedup": 0.8785217864322846,
+      "distance_parity": true,
+      "candidate_count_parity": true
+    },
+    {
+      "grid_side": 257,
+      "query_point_count": 16641,
+      "face_count": 131072,
+      "exact_triangle_evaluations": 2016276,
+      "input_sha256": "4dbb85f53da6862a46939a0fa56f6a0b34d5df272a4e3cd8cc3252676080448c",
+      "workers_1_seconds": [
+        0.7568080000346527,
+        0.6881704000406899,
+        0.6136846999870613,
+        0.5907081000041217,
+        0.5684490999556147
+      ],
+      "workers_all_seconds": [
+        0.4973617999930866,
+        0.5004695000243373,
+        0.6272371999802999,
+        0.7079471999895759,
+        0.5988166999886744
+      ],
+      "workers_1_median_seconds": 0.6136846999870613,
+      "workers_all_median_seconds": 0.5988166999886744,
+      "all_worker_speedup": 1.0248289668585866,
+      "distance_parity": true,
+      "candidate_count_parity": true
+    },
+    {
+      "grid_side": 513,
+      "query_point_count": 66049,
+      "face_count": 524288,
+      "exact_triangle_evaluations": 15496320,
+      "input_sha256": "737a46a11856d3ad8a0e7545bf1a9cb7fa54e8ce172ecbd2eb788bce45998c24",
+      "workers_1_seconds": [
+        3.3100242000073195,
+        4.4826117000193335,
+        4.397075399989262,
+        4.397626899997704,
+        4.4515389000298455
+      ],
+      "workers_all_seconds": [
+        4.139435700024478,
+        4.110448200022802,
+        4.243921799992677,
+        4.208127499965485,
+        4.068764699972235
+      ],
+      "workers_1_median_seconds": 4.397626899997704,
+      "workers_all_median_seconds": 4.139435700024478,
+      "all_worker_speedup": 1.062373525930527,
+      "distance_parity": true,
+      "candidate_count_parity": true
+    }
+  ]
+}

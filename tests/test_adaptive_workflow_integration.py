@@ -265,7 +265,7 @@ def test_f067_restart_recovery_and_no_duplicate_candidates(tmp_path: Path):
         }
         res_btn = client2.post(f"/api/v1/projects/{pid}/workflows/{wid}/resume", headers=_AUTH_HEADERS)
         assert res_btn.status_code == 200
-        assert res_btn.json()["resume_mode"] == "RESTART_FROM_SOURCE"
+        assert res_btn.json()["resume_mode"] == "RESUME_FROM_CHECKPOINT"
         resumed = _wait_workflow_settled(client2, pid, wid, timeout_s=30.0)
         after_cids = {
             r["candidate_id"] for r in client2.get(f"/api/v1/projects/{pid}/cad/candidates", headers=_AUTH_HEADERS).json()

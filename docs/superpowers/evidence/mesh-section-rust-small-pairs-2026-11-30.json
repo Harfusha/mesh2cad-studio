@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-30",
+  "repository_revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "candidate": "reuse exact Rust 2D point-to-segment minima for small mesh-section workloads",
+  "implementation": {
+    "existing_rust_export": "s2c_rust_point_segment_distances_2d",
+    "existing_python_bridge": "point_segment_distances_2d_rust",
+    "caller": "scan2cad_recovery.mesh_sections._sampled_distances",
+    "dispatch": "2D points only, point_count * segment_count <= 65,536, and pair count <= max_pair_evaluations",
+    "fallback": "existing exact bounded AABB branch-and-bound path",
+    "budget_guard_test": "65,535 caller limit does not invoke the all-pairs Rust path for a 65,536-pair workload"
+  },
+  "benchmark": {
+    "command": "uv run python scripts/benchmark_mesh_sections_rust_small_pairs.py --repeats 7 --dll crates/scan2cad-geometry-core/target/release/scan2cad_geometry_core.dll",
+    "python": "3.11.9",
+    "platform": "Windows 10 10.0.26300",
+    "repeats": 7,
+    "order": "alternating AABB and Rust order after warm-up",
+    "seed": 20261130,
+    "results": [
+      {"points": 128, "segments": 32, "pair_evaluations": 4096, "aabb_median_seconds": 0.008907300012651831, "rust_median_seconds": 0.00005780000356025994, "speedup": 154.105527058756, "exact_result_parity": true},
+      {"points": 256, "segments": 64, "pair_evaluations": 16384, "aabb_median_seconds": 0.02886329998727888, "rust_median_seconds": 0.00009469999349676806, "speedup": 304.786715621751, "exact_result_parity": true},
+      {"points": 512, "segments": 128, "pair_evaluations": 65536, "aabb_median_seconds": 0.16147960000671446, "rust_median_seconds": 0.0003265999839641154, "speedup": 494.4262337271173, "exact_result_parity": true},
+      {"points": 1024, "segments": 64, "pair_evaluations": 65536, "aabb_median_seconds": 0.15077150001889095, "rust_median_seconds": 0.00033329997677356005, "speedup": 452.35976755354915, "exact_result_parity": true}
+    ],
+    "independent_7_repeat_speedups": [
+      {"points": 128, "segments": 32, "speedup": 122.46712047826956, "exact_result_parity": true},
+      {"points": 256, "segments": 64, "speedup": 297.61147852404775, "exact_result_parity": true},
+      {"points": 512, "segments": 128, "speedup": 299.707018754407, "exact_result_parity": true},
+      {"points": 1024, "segments": 64, "speedup": 332.1170309757456, "exact_result_parity": true}
+    ]
+  },
+  "release_dll_sha256": "d796a0c3e58924b440566376487cbfa04302ff4ff3e8fe236d7b6b155613cc69",
+  "validation": {
+    "unit_tests": "4 passed across the new bounded Rust dispatch test and adaptive mesh-section suite",
+    "correctness_cases": ["random 2D segments", "degenerate point segment", "microscopic nonzero segment", "Rust-disabled AABB fallback"],
+    "budget_behavior": "Rust dispatch omitted when max_pair_evaluations is one below pair count",
+    "warnings": ["existing Starlette/httpx TestClient deprecation"]
+  },
+  "limits": [
+    "Synthetic nearest-section samples only; full scan reconstructions and larger AABB workloads remain separate benchmarks.",
+    "Dispatch remains capped at 65,536 exact pairs until matched larger-workload measurements justify increasing it.",
+    "The target release DLL was used; packaged PC/VR DLL activation remains unverified."
+  ]
+}

@@ -555,6 +555,14 @@ def optimize_pose_graph(
         x0.extend(rotvec.tolist())
         x0.extend(t_vec.tolist())
     x0_arr = np.asarray(x0, dtype=np.float64)
+    edge_sources = np.array(
+        [edge["from_idx"] for edge in relative_edges], dtype=np.intp
+    )
+    edge_targets = np.array([edge["to_idx"] for edge in relative_edges], dtype=np.intp)
+    edge_matrices = np.stack([edge["relative_matrix"] for edge in relative_edges])
+    edge_weights = np.sqrt(
+        np.clip([edge["weight"] for edge in relative_edges], 0.01, 10.0)
+    )
 
     def _state_to_poses(x: np.ndarray) -> list[np.ndarray]:
         res = [poses_np[0].copy()]
@@ -569,38 +577,21 @@ def optimize_pose_graph(
         return res
 
     def _residuals(x: np.ndarray) -> np.ndarray:
-        current_poses = _state_to_poses(x)
-        res_list = []
-        for edge in relative_edges:
-            i = int(edge["from_idx"])
-            j = int(edge["to_idx"])
-            t_rel_target = np.asarray(edge["relative_matrix"], dtype=np.float64)
-            w = float(edge.get("weight", edge.get("confidence", 1.0)))
-            w = max(0.01, min(10.0, w))
-            w_sqrt = math.sqrt(w)
-
-            p_i = current_poses[i]
-            p_j = current_poses[j]
-
-            r_i = p_i[:3, :3]
-            t_i = p_i[:3, 3]
-            r_j = p_j[:3, :3]
-            t_j = p_j[:3, 3]
-
-            r_model_rel = r_i.T @ r_j
-            t_model_rel = r_i.T @ (t_j - t_i)
-
-            r_target = t_rel_target[:3, :3]
-            t_target = t_rel_target[:3, 3]
-
-            r_diff = r_target.T @ r_model_rel
-            rot_err = Rotation.from_matrix(r_diff).as_rotvec()
-            trans_err = t_model_rel - t_target
-
-            res_vec = np.concatenate([rot_err * 50.0, trans_err]) * w_sqrt
-            res_list.append(res_vec)
-
-        return np.concatenate(res_list) if res_list else np.zeros(1)
+        poses = np.stack(_state_to_poses(x))
+        sources = poses[edge_sources]
+        targets = poses[edge_targets]
+        source_inverse = sources[:, :3, :3].transpose(0, 2, 1)
+        model_rotations = source_inverse @ targets[:, :3, :3]
+        model_translations = (
+            source_inverse @ (targets[:, :3, 3] - sources[:, :3, 3])[..., None]
+        )[..., 0]
+        rotation_delta = edge_matrices[:, :3, :3].transpose(0, 2, 1) @ model_rotations
+        rotation_errors = Rotation.from_matrix(rotation_delta).as_rotvec() * 50.0
+        translation_errors = model_translations - edge_matrices[:, :3, 3]
+        return (
+            np.concatenate((rotation_errors, translation_errors), axis=1)
+            * edge_weights[:, None]
+        ).ravel()
 
     initial_metrics = pose_error_metrics(poses_np)
 

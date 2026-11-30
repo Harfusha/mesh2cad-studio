@@ -49,5 +49,6 @@ def test_supported_installer_manifest_matches_built_artifacts():
     sidecar_manifest = get_cargo_target_dir(root) / "release" / "sidecar-manifest.json"
     sidecar_record = json.loads(sidecar_manifest.read_text(encoding="utf-8"))["sidecar"]
     sidecar = next((root / "src-tauri" / "binaries").glob("scan2cad-server-*.exe"))
+    assert manifest["sidecar"] == sidecar_record, "Installer manifest must match the packaged sidecar"
     assert sidecar.stat().st_size == sidecar_record["size_bytes"]
     assert hashlib.sha256(sidecar.read_bytes()).hexdigest() == sidecar_record["sha256"]

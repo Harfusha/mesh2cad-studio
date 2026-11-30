@@ -63,7 +63,9 @@ def statistical_outlier_removal(
 
     tree = cKDTree(pts)
     # k_neighbors + 1 because point 0 is the query point itself
-    dists, _ = tree.query(pts, k=min(k_neighbors + 1, n_pts))
+    dists, _ = tree.query(
+        pts, k=min(k_neighbors + 1, n_pts), workers=-1 if n_pts >= 2_500 else 1
+    )
     # Exclude distance to self (column 0)
     mean_dists = np.mean(dists[:, 1:], axis=1)
 

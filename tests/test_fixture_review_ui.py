@@ -8,7 +8,7 @@ import time
 import httpx
 import pytest
 
-from conftest import ROOT, PLY, find_chrome
+from conftest import ROOT, PLY, find_chrome, create_project_in_browser, reveal_studio_control
 from test_browser_gui import wait_for_browser_condition
 pytestmark = pytest.mark.browser
 
@@ -38,14 +38,15 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             browser = pw.chromium.launch(executable_path=chrome, headless=True)
             page = browser.new_page()
             page.goto(url + '/studio/')
+            page.locator('#studio-language').select_option('cs')
             page.evaluate("""async () => { window.__scan2cadTestModule = await import('/studio/app.js') }""")
-            page.locator('#advanced-tools-section > summary').click()
-            page.locator('#name').fill('fixture review')
-            page.locator('#create').click()
+            create_project_in_browser(page, 'fixture review')
             wait_for_browser_condition(page, "document.querySelector('#project').textContent.includes('revize 0')")
-            page.locator('#scan-cleaning-panel > summary').click()
+            page.locator('#wizard-file-input').set_input_files(str(PLY))
+            wait_for_browser_condition(page, "name => document.querySelector('#asset').textContent.includes(name)", arg=PLY.name)
+            reveal_studio_control(page, '#scan-cleaning-panel > summary')
             page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
-                kind:'FIXTURE_REMOVAL', status:'REVIEW_REQUIRED', workflow_id:'test', revision:0,
+                kind:'FIXTURE_REMOVAL', status:'REVIEW_REQUIRED', workflow_id:'test', revision:window.__scan2cadTestModule.state.project.revision,
                 coordinate_space:'MM', confidence:.9, removed_count:2,
                 removed_preview:[{index:0,point:[1,2,3]},{index:1,point:[4,5,6]}],
                 mesh_review:{status:'REVIEW_ONLY',mask_sha256:'a'.repeat(64),after_preview:{display_points:[[0,0,0]],new_boundary_preview:[]}},
@@ -61,7 +62,7 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             page.locator('#clean-confirm-faces').uncheck()
             assert page.locator('#clean-accept').is_disabled()
             page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
-                kind:'FIXTURE_REMOVAL', status:'REVIEW_REQUIRED', workflow_id:'test', revision:0,
+                kind:'FIXTURE_REMOVAL', status:'REVIEW_REQUIRED', workflow_id:'test', revision:window.__scan2cadTestModule.state.project.revision,
                 coordinate_space:'MM', confidence:.9, removed_count:2,
                 removed_preview:[{index:0,point:[1,2,3]}], unknown_regions:[]
             })""")
@@ -71,12 +72,10 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             assert page.locator('#clean-accept').is_disabled()
             page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
                 kind:'ROTATIONAL_AXIS', status:'NEEDS_REVIEW', reason:'CALIBRATION_CHANGED',
-                question:'Měřítko se změnilo. Vytvořte nový návrh.', workflow_id:'test', revision:0
+                question:'Měřítko se změnilo. Vytvořte nový návrh.', workflow_id:'test', revision:window.__scan2cadTestModule.state.project.revision
             })""")
             assert 'Vytvořte nový návrh' in page.locator('#clean-review').inner_text()
             assert not page.locator('#clean-adjust').is_visible()
-            page.locator('#wizard-file-input').set_input_files(str(PLY))
-            wait_for_browser_condition(page, "name => document.querySelector('#asset').textContent.includes(name)", arg=PLY.name)
             page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
                 kind:'MIRROR_PLANE', status:'REVIEW_REQUIRED', workflow_id:'test', revision:window.__scan2cadTestModule.state.project.revision,
                 asset_id:window.__scan2cadTestModule.state.asset.asset_id, coordinate_space:'SOURCE_UNITS', plane:{point:[0,0,0],normal:[1,0,0]},
@@ -110,12 +109,14 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             page.locator('#clean-confirm-faces').check()
             page.locator('#clean-confirm').check()
             assert page.locator('#clean-accept').is_enabled()
-            page.locator('#reference').fill('measured test reference')
-            page.locator('#cal-confirm').check()
-            page.locator('#calibrate').click()
-            wait_for_browser_condition(page, "document.querySelector('#log').textContent.includes('Měřítko potvrzeno')")
+            page.locator('.scale-preset-btn[data-unit="mm"]').click()
+            with page.expect_response(lambda response: response.request.method == 'POST' and '/calibrate' in response.url) as calibration:
+                page.locator('#wizard-prepare-btn').click()
+            assert calibration.value.ok, calibration.value.text()
+            page.wait_for_function("() => window.__scan2cadTestModule.state.asset?.calibrated === true")
             assert not page.locator('#clean-adjust').is_visible()
             assert 'nový návrh' in page.locator('#clean-review').inner_text()
+            reveal_studio_control(page, '#scan-cleaning-panel > summary')
             page.evaluate("""() => window.__scan2cadTestModule.renderCleaningReview({
               kind:'MANUAL_FIXTURE_CUT', status:'REVIEW_REQUIRED', reason:'UNIQUE_TERMINAL_PROFILE_CHANGE',
               message:'Zjednodušení překročilo bezpečný limit, proto zůstaly zachovány všechny zbývající naskenované plochy.',
@@ -132,7 +133,7 @@ def test_fixture_review_only_offers_controls_that_affect_the_mesh(tmp_path):
             assert page.locator('#clean-comparison').is_visible()
             review = page.locator('#clean-review').inner_text()
             assert 'všechny zbývající naskenované plochy' in review
-            assert 'Jsou oranžové plochy pouze spodní přípravek' in review
+            assert 'přípravku' in review and 'svislého dílu' in review
             page.locator('#clean-confirm').check()
             assert page.locator('#clean-accept').is_disabled()
             page.locator('#clean-confirm-faces').check()

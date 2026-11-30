@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "benchmark": "mesh plane section segments",
+  "grid_side": 129,
+  "face_count": 32768,
+  "output_segment_count": 2264,
+  "coplanar_face_count": 0,
+  "ambiguous_face_count": 0,
+  "repeats": 7,
+  "python_seconds": [
+    0.4710768999939319,
+    0.4609952000027988,
+    0.48665979999350384,
+    0.5135781000135466,
+    0.5662860000156797,
+    0.5169234999921173,
+    0.46465169999282807
+  ],
+  "rust_seconds": [
+    0.00109790000715293,
+    0.0015958999865688384,
+    0.000981399993179366,
+    0.0008898999949451536,
+    0.0011000999948009849,
+    0.0008817999914754182,
+    0.0008842000097502023
+  ],
+  "python_median_seconds": 0.48665979999350384,
+  "rust_median_seconds": 0.000981399993179366,
+  "median_speedup": 495.88323148129393,
+  "parity": "exact counts; coordinates within 1e-12 mm",
+  "rust_library": "C:\\Ostatn\u00ed\\Scan2Cad\\target\\s2c-section-segments\\release\\scan2cad_geometry_core.dll"
+}

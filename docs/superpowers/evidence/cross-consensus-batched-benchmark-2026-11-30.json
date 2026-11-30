@@ -1,0 +1,75 @@
+{
+  "baseline_revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "repeats": 5,
+  "cases": [
+    {
+      "base_points_per_quadrant": 128,
+      "total_points": 512,
+      "strict_group_count": 128,
+      "exact_output_parity": true,
+      "baseline_median_seconds": 0.03162680001696572,
+      "candidate_median_seconds": 0.012977000034879893,
+      "speedup": 2.4371426317298637,
+      "baseline_samples_seconds": [
+        0.03895570000167936,
+        0.026524599990807474,
+        0.03162680001696572,
+        0.0324467999744229,
+        0.02678320003906265
+      ],
+      "candidate_samples_seconds": [
+        0.013432800013106316,
+        0.012600000016391277,
+        0.014655400009360164,
+        0.012977000034879893,
+        0.012387299968395382
+      ]
+    },
+    {
+      "base_points_per_quadrant": 1024,
+      "total_points": 4096,
+      "strict_group_count": 1024,
+      "exact_output_parity": true,
+      "baseline_median_seconds": 0.22587600001133978,
+      "candidate_median_seconds": 0.09921939997002482,
+      "speedup": 2.276530598648845,
+      "baseline_samples_seconds": [
+        0.21997590002138168,
+        0.24250629998277873,
+        0.2291743999812752,
+        0.22539790003793314,
+        0.22587600001133978
+      ],
+      "candidate_samples_seconds": [
+        0.09921939997002482,
+        0.10496869997587055,
+        0.09751799999503419,
+        0.10701620002510026,
+        0.09611659997608513
+      ]
+    },
+    {
+      "base_points_per_quadrant": 4096,
+      "total_points": 16384,
+      "strict_group_count": 4096,
+      "exact_output_parity": true,
+      "baseline_median_seconds": 0.9059198999893852,
+      "candidate_median_seconds": 0.4059828000026755,
+      "speedup": 2.2314243361625543,
+      "baseline_samples_seconds": [
+        0.9059198999893852,
+        0.8902643999899738,
+        1.0334231999586336,
+        0.9110184000455774,
+        0.7999542000470683
+      ],
+      "candidate_samples_seconds": [
+        0.4099005999742076,
+        0.4059828000026755,
+        0.4386083999997936,
+        0.4017644000123255,
+        0.3667538000154309
+      ]
+    }
+  ]
+}

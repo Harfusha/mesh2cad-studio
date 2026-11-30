@@ -1,0 +1,634 @@
+{
+  "baseline_revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "python": "3.11.9",
+  "numpy": "2.4.6",
+  "rust_library": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-pocket-cargo-target\\release\\scan2cad_geometry_core.dll",
+  "cuda_device": "NVIDIA GeForce RTX 5070 Ti",
+  "method": "current cached Python fallback versus current Rust ABI path; both include feature packing and output dictionaries",
+  "results": [
+    {
+      "case": "parallel_no_match",
+      "feature_count": 8,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 6.920000305399299e-05,
+      "rust_dispatch_median_seconds": 7.110001752153039e-05,
+      "speedup_vs_cached_python": 0.973276877646872,
+      "python_samples_seconds": [
+        0.00010079995263367891,
+        6.920000305399299e-05,
+        6.659998325631022e-05
+      ],
+      "rust_samples_seconds": [
+        7.569999434053898e-05,
+        7.110001752153039e-05,
+        6.480002775788307e-05
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 16,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.00022819999139755964,
+      "rust_dispatch_median_seconds": 0.00021109997760504484,
+      "speedup_vs_cached_python": 1.08100433731219,
+      "python_samples_seconds": [
+        0.00026789994444698095,
+        0.00022819999139755964,
+        0.00021279999054968357
+      ],
+      "rust_samples_seconds": [
+        0.0002538000117056072,
+        0.00013930001296103,
+        0.00021109997760504484
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 24,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.0005151999648660421,
+      "rust_dispatch_median_seconds": 0.0005030999891459942,
+      "speedup_vs_cached_python": 1.0240508367741918,
+      "python_samples_seconds": [
+        0.0004191999905742705,
+        0.0005204000044614077,
+        0.0005151999648660421
+      ],
+      "rust_samples_seconds": [
+        0.00047339999582618475,
+        0.0005030999891459942,
+        0.000506000011228025
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 32,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.0007618999807164073,
+      "rust_dispatch_median_seconds": 0.00015839998377487063,
+      "speedup_vs_cached_python": 4.809975118427246,
+      "python_samples_seconds": [
+        0.0010201000259257853,
+        0.00057640002341941,
+        0.0007618999807164073
+      ],
+      "rust_samples_seconds": [
+        0.0002266999799758196,
+        9.599997429177165e-05,
+        0.00015839998377487063
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 64,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.004235500004142523,
+      "rust_dispatch_median_seconds": 0.0002620000159367919,
+      "speedup_vs_cached_python": 16.166029566823944,
+      "python_samples_seconds": [
+        0.004112700000405312,
+        0.00426689995219931,
+        0.004235500004142523
+      ],
+      "rust_samples_seconds": [
+        0.00028600002406165004,
+        0.00023410003632307053,
+        0.0002620000159367919
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 128,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.014707399997860193,
+      "rust_dispatch_median_seconds": 0.0003687000134959817,
+      "speedup_vs_cached_python": 39.88988190807452,
+      "python_samples_seconds": [
+        0.015160600014496595,
+        0.013472499966155738,
+        0.014707399997860193
+      ],
+      "rust_samples_seconds": [
+        0.00036720000207424164,
+        0.00041989999590441585,
+        0.0003687000134959817
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 256,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.05539090000092983,
+      "rust_dispatch_median_seconds": 0.0006593000143766403,
+      "speedup_vs_cached_python": 84.01471074333467,
+      "python_samples_seconds": [
+        0.0518261999823153,
+        0.05539090000092983,
+        0.060159699991345406
+      ],
+      "rust_samples_seconds": [
+        0.0006593000143766403,
+        0.00043489999370649457,
+        0.0009279000223614275
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 512,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.1974406999652274,
+      "rust_dispatch_median_seconds": 0.002011599950492382,
+      "speedup_vs_cached_python": 98.15107617043815,
+      "python_samples_seconds": [
+        0.21731969999382272,
+        0.1974406999652274,
+        0.13692489999812096
+      ],
+      "rust_samples_seconds": [
+        0.002011599950492382,
+        0.002202300005592406,
+        0.0012032000231556594
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 1024,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.6765658999793231,
+      "rust_dispatch_median_seconds": 0.0028939999756403267,
+      "speedup_vs_cached_python": 233.78227563033275,
+      "python_samples_seconds": [
+        0.6765658999793231,
+        0.7253544999985024,
+        0.6120124000008218
+      ],
+      "rust_samples_seconds": [
+        0.0028939999756403267,
+        0.0027731999871321023,
+        0.00300319999223575
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 32,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.002192600048147142,
+      "rust_dispatch_median_seconds": 0.0003027999773621559,
+      "speedup_vs_cached_python": 7.241083923611859,
+      "python_samples_seconds": [
+        0.0021729000145569444,
+        0.0022086999961175025,
+        0.002192600048147142
+      ],
+      "rust_samples_seconds": [
+        0.00030830001924186945,
+        0.00028360000578686595,
+        0.0003027999773621559
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 64,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.00793999998131767,
+      "rust_dispatch_median_seconds": 0.0005258000455796719,
+      "speedup_vs_cached_python": 15.100797438243205,
+      "python_samples_seconds": [
+        0.007850599999073893,
+        0.00793999998131767,
+        0.00798870000289753
+      ],
+      "rust_samples_seconds": [
+        0.0005258000455796719,
+        0.0005010999739170074,
+        0.0006600000197067857
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 128,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.031357200001366436,
+      "rust_dispatch_median_seconds": 0.0010313999955542386,
+      "speedup_vs_cached_python": 30.402559760062985,
+      "python_samples_seconds": [
+        0.031357200001366436,
+        0.03048549999948591,
+        0.034722099953796715
+      ],
+      "rust_samples_seconds": [
+        0.0010313999955542386,
+        0.0009854999952949584,
+        0.001074100029654801
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 256,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.1958249999443069,
+      "rust_dispatch_median_seconds": 0.003086400043684989,
+      "speedup_vs_cached_python": 63.447705149233606,
+      "python_samples_seconds": [
+        0.19859119999455288,
+        0.19541420001769438,
+        0.1958249999443069
+      ],
+      "rust_samples_seconds": [
+        0.0027688000118359923,
+        0.0032866999972611666,
+        0.003086400043684989
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 512,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.8286998000112362,
+      "rust_dispatch_median_seconds": 0.008464300015475601,
+      "speedup_vs_cached_python": 97.90529618469252,
+      "python_samples_seconds": [
+        0.8286998000112362,
+        0.8538216999731958,
+        0.8020631999825127
+      ],
+      "rust_samples_seconds": [
+        0.007840799982659519,
+        0.008524300006683916,
+        0.008464300015475601
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 1024,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 2.9812023999984376,
+      "rust_dispatch_median_seconds": 0.01779579999856651,
+      "speedup_vs_cached_python": 167.52280876603356,
+      "python_samples_seconds": [
+        2.984338799957186,
+        2.9812023999984376,
+        2.9068523999885656
+      ],
+      "rust_samples_seconds": [
+        0.01779579999856651,
+        0.017619699996430427,
+        0.01795690000290051
+      ]
+    },
+    {
+      "case": "early_match",
+      "feature_count": 32,
+      "facet_normals_available": true,
+      "output_count": 31,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.0014983000000938773,
+      "rust_dispatch_median_seconds": 0.00032240001019090414,
+      "speedup_vs_cached_python": 4.6473323595947855,
+      "python_samples_seconds": [
+        0.0020835999748669565,
+        0.0014983000000938773,
+        0.0014848000137135386
+      ],
+      "rust_samples_seconds": [
+        0.00035940000088885427,
+        0.00032240001019090414,
+        0.00030559999868273735
+      ]
+    },
+    {
+      "case": "early_match",
+      "feature_count": 128,
+      "facet_normals_available": true,
+      "output_count": 127,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.027579399989917874,
+      "rust_dispatch_median_seconds": 0.001994399994146079,
+      "speedup_vs_cached_python": 13.828419610343136,
+      "python_samples_seconds": [
+        0.03029600001173094,
+        0.027579399989917874,
+        0.024011200002860278
+      ],
+      "rust_samples_seconds": [
+        0.0027163999620825052,
+        0.001994399994146079,
+        0.0016909000114537776
+      ]
+    },
+    {
+      "case": "early_match",
+      "feature_count": 512,
+      "facet_normals_available": true,
+      "output_count": 511,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 0.4072912000119686,
+      "rust_dispatch_median_seconds": 0.007153799990192056,
+      "speedup_vs_cached_python": 56.93354588755202,
+      "python_samples_seconds": [
+        0.3840745000052266,
+        0.4072912000119686,
+        0.41323589999228716
+      ],
+      "rust_samples_seconds": [
+        0.0064128999947570264,
+        0.007153799990192056,
+        0.007576300005894154
+      ]
+    },
+    {
+      "case": "early_match",
+      "feature_count": 1024,
+      "facet_normals_available": true,
+      "output_count": 1023,
+      "exact_output_parity": true,
+      "python_cached_median_seconds": 1.6359501000260934,
+      "rust_dispatch_median_seconds": 0.018049599952064455,
+      "speedup_vs_cached_python": 90.63636337485578,
+      "python_samples_seconds": [
+        1.612386399996467,
+        1.676844000001438,
+        1.6359501000260934
+      ],
+      "rust_samples_seconds": [
+        0.018049599952064455,
+        0.017733699991367757,
+        0.019042500003706664
+      ]
+    }
+  ],
+  "cuda_method": "warm CUDA device; includes NumPy-to-device copies, float64 pair matrices, result copyback, Python feature packing and output dictionaries",
+  "cuda_results": [
+    {
+      "case": "parallel_no_match",
+      "feature_count": 32,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.0010623999987728894,
+      "speedup_vs_cached_python": 0.7171498320749524,
+      "speedup_vs_rust": 0.14909637044223303,
+      "samples_seconds": [
+        0.0036530999932438135,
+        0.001032100000884384,
+        0.0010623999987728894
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 64,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.0018134000129066408,
+      "speedup_vs_cached_python": 2.3356677919912308,
+      "speedup_vs_rust": 0.14447999011362114,
+      "samples_seconds": [
+        0.0018016999820247293,
+        0.0018134000129066408,
+        0.002959400007966906
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 128,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.001761100022122264,
+      "speedup_vs_cached_python": 8.35125763052153,
+      "speedup_vs_rust": 0.2093577927798043,
+      "samples_seconds": [
+        0.0017388000269420445,
+        0.002098299970384687,
+        0.001761100022122264
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 256,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.00254690001020208,
+      "speedup_vs_cached_python": 21.74836066553509,
+      "speedup_vs_rust": 0.25886372128300755,
+      "samples_seconds": [
+        0.00254690001020208,
+        0.002663400024175644,
+        0.0021517000277526677
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 512,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.001485800021328032,
+      "speedup_vs_cached_python": 132.8851104664487,
+      "speedup_vs_rust": 1.3538833770471894,
+      "samples_seconds": [
+        0.001485800021328032,
+        0.0014708000235259533,
+        0.0015131000545807183
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 1024,
+      "facet_normals_available": false,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.002335999975912273,
+      "speedup_vs_cached_python": 289.6258163337974,
+      "speedup_vs_rust": 1.2388698653603964,
+      "samples_seconds": [
+        0.002012800017837435,
+        0.002335999975912273,
+        0.002431900007650256
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 32,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.0011882000253535807,
+      "speedup_vs_cached_python": 1.8453122381433,
+      "speedup_vs_rust": 0.254839228161142,
+      "samples_seconds": [
+        0.0012083000037819147,
+        0.0011764999944716692,
+        0.0011882000253535807
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 64,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.001420399989001453,
+      "speedup_vs_cached_python": 5.589974685158595,
+      "speedup_vs_rust": 0.37017744976843564,
+      "samples_seconds": [
+        0.001424300018697977,
+        0.001420399989001453,
+        0.0013774000108242035
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 128,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.001862300036009401,
+      "speedup_vs_cached_python": 16.83788830749297,
+      "speedup_vs_rust": 0.5538312708001429,
+      "samples_seconds": [
+        0.001862300036009401,
+        0.0019325999892316759,
+        0.0018498999997973442
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 256,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.004549800010863692,
+      "speedup_vs_cached_python": 43.04035330711895,
+      "speedup_vs_rust": 0.678359496310937,
+      "samples_seconds": [
+        0.004254699975717813,
+        0.004581900022458285,
+        0.004549800010863692
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 512,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.008100399980321527,
+      "speedup_vs_cached_python": 102.30356550595208,
+      "speedup_vs_rust": 1.044923711920165,
+      "samples_seconds": [
+        0.008100399980321527,
+        0.007688699988648295,
+        0.009800200001336634
+      ]
+    },
+    {
+      "case": "parallel_no_match",
+      "feature_count": 1024,
+      "facet_normals_available": true,
+      "output_count": 0,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.009526600013487041,
+      "speedup_vs_cached_python": 312.9345617300901,
+      "speedup_vs_rust": 1.8680116697848717,
+      "samples_seconds": [
+        0.008443100028671324,
+        0.009526600013487041,
+        0.011608499975409359
+      ]
+    },
+    {
+      "case": "early_match",
+      "feature_count": 32,
+      "facet_normals_available": true,
+      "output_count": 31,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.0017260999884456396,
+      "speedup_vs_cached_python": 0.8680261920649817,
+      "speedup_vs_rust": 0.18677945214589028,
+      "samples_seconds": [
+        0.0019307999755255878,
+        0.0016570999869145453,
+        0.0017260999884456396
+      ]
+    },
+    {
+      "case": "early_match",
+      "feature_count": 128,
+      "facet_normals_available": true,
+      "output_count": 127,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.003700800007209182,
+      "speedup_vs_cached_python": 7.452280570739577,
+      "speedup_vs_rust": 0.5389105032049759,
+      "samples_seconds": [
+        0.0036703000077977777,
+        0.004007600015029311,
+        0.003700800007209182
+      ]
+    },
+    {
+      "case": "early_match",
+      "feature_count": 512,
+      "facet_normals_available": true,
+      "output_count": 511,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.007432999962475151,
+      "speedup_vs_cached_python": 54.7949955695066,
+      "speedup_vs_rust": 0.96243778101808,
+      "samples_seconds": [
+        0.007597899995744228,
+        0.007432999962475151,
+        0.005618499999400228
+      ]
+    },
+    {
+      "case": "early_match",
+      "feature_count": 1024,
+      "facet_normals_available": true,
+      "output_count": 1023,
+      "exact_output_parity": true,
+      "cuda_median_seconds": 0.016835800022818148,
+      "speedup_vs_cached_python": 97.1709154188594,
+      "speedup_vs_rust": 1.0720963617767614,
+      "samples_seconds": [
+        0.016835800022818148,
+        0.014381099957972765,
+        0.01816750003490597
+      ]
+    }
+  ]
+}

@@ -764,30 +764,32 @@ class PointCloudCompletionBackend:
         )
 
 
+_BOX_CORNER_SIGNS = np.array(
+    [
+        [-1, -1, -1], [-1, -1, 1], [-1, 1, -1], [-1, 1, 1],
+        [1, -1, -1], [1, -1, 1], [1, 1, -1], [1, 1, 1],
+    ],
+    dtype=np.float64,
+)
+
+
 def _render_box_silhouette_mask(
     center: np.ndarray,
     dims: np.ndarray,
     cam: CameraParameters,
     h: int,
     w: int,
+    rvec: np.ndarray | None = None,
 ) -> np.ndarray | None:
     """Project a parametric box into calibrated image frame and rasterize filled 2D silhouette."""
     import cv2
 
-    hx, hy, hz = dims[0] * 0.5, dims[1] * 0.5, dims[2] * 0.5
-    corners = np.array(
-        [
-            [center[0] + sx * hx, center[1] + sy * hy, center[2] + sz * hz]
-            for sx in (-1, 1)
-            for sy in (-1, 1)
-            for sz in (-1, 1)
-        ],
-        dtype=np.float64,
-    )
+    corners = center + _BOX_CORNER_SIGNS * (dims * 0.5)
     cam_pts = (cam.r_mat @ corners.T + cam.t_vec.reshape(3, 1)).T
     if np.any(cam_pts[:, 2] <= 5.0):
         return None
-    rvec, _ = cv2.Rodrigues(cam.r_mat)
+    if rvec is None:
+        rvec, _ = cv2.Rodrigues(cam.r_mat)
     proj, _ = cv2.projectPoints(corners, rvec, cam.t_vec, cam.k_matrix, cam.dist_coeffs)
     uv = np.round(proj.reshape(-1, 2)).astype(np.int32)
     if len(uv) < 3:
@@ -901,6 +903,8 @@ class InverseRenderingOptimizerBackend:
                 ],
             )
 
+        view_rvecs = [cv2.Rodrigues(cam.r_mat)[0] for _, cam in views]
+
         pts = np.vstack(all_pts).astype(np.float64)
         min_b = pts.min(axis=0)
         max_b = pts.max(axis=0)
@@ -909,9 +913,9 @@ class InverseRenderingOptimizerBackend:
 
         def _silhouette_iou(dims: np.ndarray) -> float:
             ious: list[float] = []
-            for obs_mask, cam in views:
+            for (obs_mask, cam), rvec in zip(views, view_rvecs):
                 pred = _render_box_silhouette_mask(
-                    center, dims, cam, obs_mask.shape[0], obs_mask.shape[1]
+                    center, dims, cam, obs_mask.shape[0], obs_mask.shape[1], rvec
                 )
                 if pred is None:
                     ious.append(0.0)
@@ -927,9 +931,9 @@ class InverseRenderingOptimizerBackend:
             pts_res = _box_surface_residuals(pts, center, half)
             # Combine 3D surface fit residual + rendered pixel silhouette discrepancy
             sil_errs = []
-            for obs_mask, cam in views:
+            for (obs_mask, cam), rvec in zip(views, view_rvecs):
                 pred = _render_box_silhouette_mask(
-                    center, dims, cam, obs_mask.shape[0], obs_mask.shape[1]
+                    center, dims, cam, obs_mask.shape[0], obs_mask.shape[1], rvec
                 )
                 if pred is None:
                     sil_errs.append(50.0)

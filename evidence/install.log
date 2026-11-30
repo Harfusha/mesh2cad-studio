@@ -1,17 +1,17 @@
 === Scan2CAD Studio Windows Installation Receipt ===
-Timestamp: 2026-11-29T16:13:28Z
-Installer Path: C:\Ostatní\Scan2Cad\dist\windows-audit-20261129\target\release\bundle\nsis\Scan2CAD Studio_1.0.0_x64-setup.exe
-Installer SHA-256: 41f0fbd8d83726f96f4f8c9d95601930bfd6c970db3bb623c07e4425790ed10a
-Target Installation Directory: C:\Users\Adam\AppData\Local\Temp\scan2cad-release-install-ys03wle6\app
+Timestamp: 2026-11-30T14:06:32Z
+Installer Path: C:\Ostatní\Scan2Cad\src-tauri\target\release\bundle\nsis\Scan2CAD Studio_1.0.0_x64-setup.exe
+Installer SHA-256: 808a41cba43b1dc9df96fb396776697d13997d96181297e10bcadc6d24cedb52
+Target Installation Directory: C:\Users\Adam\AppData\Local\Temp\scan2cad-release-install-x03hucq5\app
 Receipt Kind: SELF_REPORTED_HOST_SMOKE
 Clean Environment Verified: False
 Payload Files:
-  - Scan2CAD Studio.exe: 6107136 bytes
-  - scan2cad-server.exe: 1657871757 bytes
+  - Scan2CAD Studio.exe: 6206464 bytes
+  - scan2cad-server.exe: 1658090301 bytes
   - uninstall.exe: 76257 bytes
 Installation Status: SUCCESS (NSIS completed and required files verified)
-Server Launched: True (PID 51284)
-Loopback Bound: 127.0.0.1:58570
+Server Launched: True (PID 109504)
+Loopback Bound: 127.0.0.1:49996
 Server Process Tree Shutdown Gracefully: True
 Desktop Binary Tested: True
 Desktop Binary Lifecycle Status: PASS

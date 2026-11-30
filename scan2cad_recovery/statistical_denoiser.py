@@ -67,7 +67,7 @@ class StatisticalDenoiser:
         noisy = clean + rng.normal(0, noise_std, clean.shape).astype(np.float32)
         denoised = self.denoise(noisy)
         assert isinstance(denoised, np.ndarray)
-        from scipy.spatial import cKDTree  # type: ignore[import-untyped]
+        from scipy.spatial import cKDTree
 
         clean_tree = cKDTree(clean)
         noisy_to_clean, _ = clean_tree.query(noisy)

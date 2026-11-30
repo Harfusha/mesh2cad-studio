@@ -1,6 +1,6 @@
 # Scan2CAD Studio Recovery 0.5.0 — potvrzená registrace a izolovaná geometrie [D]
 
-Datum: 6. 11. 2026. Autoritativní podklady zůstávají `docs/MASTER_SPEC_v10_UNCHANGED.md` a `docs/IMPLEMENTATION_PLAN_UNCHANGED.md`, byteově nezměněné. **[S]** = doložený požadavek v10, **[D]** = zatím neschválené rozhodnutí prototypu, **[O]** = neověřeno.
+Datum: 6. 11. 2026. Autoritativní podklady zůstávají `docs/MASTER_SPEC_v10_UNCHANGED.md` a archivní `docs/archive/plans/IMPLEMENTATION_PLAN_UNCHANGED.md`, byteově nezměněné. **[S]** = doložený požadavek v10, **[D]** = zatím neschválené rozhodnutí prototypu, **[O]** = neověřeno.
 
 ## 1. Registrace rámce po kalibraci
 

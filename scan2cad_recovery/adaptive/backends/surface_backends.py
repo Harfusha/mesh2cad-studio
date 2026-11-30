@@ -23,7 +23,12 @@ from ..contracts import (
     ResourceEstimate,
     compute_geometry_hash,
 )
-from ...rust_geometry import qef_edge_cell_groups_rust, solve_cell_qef_batch_rust
+from ...rust_geometry import (
+    qef_dual_contouring_faces_rust,
+    qef_cell_grouped_rust,
+    qef_edge_cell_groups_rust,
+    solve_cell_qef_batch_rust,
+)
 from .registry import ReconstructionBackend
 
 logger = logging.getLogger(__name__)
@@ -336,8 +341,10 @@ class PoissonSurfaceBackend:
                 warnings=["Need at least 15 points for Poisson surface generation."],
             )
 
+        normal_source = "INPUT"
         if normals is None or len(normals) != len(pts):
             normals = estimate_consistent_normals(pts, k=12)
+            normal_source = "ESTIMATED_MST"
 
         try:
             import pymeshlab
@@ -382,6 +389,7 @@ class PoissonSurfaceBackend:
         support_thresh = max(median_spacing * 3.5, 2.0)
         vert_dists, _ = p_tree.query(mesh.vertices)
         supported_verts = vert_dists <= support_thresh
+        vertex_support_fraction = float(np.mean(supported_verts))
 
         # Envelope constraint: block Poisson exterior ballooning outside scan hull margin
         min_env = pts.min(axis=0) - support_thresh
@@ -442,6 +450,8 @@ class PoissonSurfaceBackend:
                 "detail_transfer": detail_stats,
                 "source_fit_rms_mm": rms_mm,
                 "support_threshold_mm": support_thresh,
+                "normal_source": normal_source,
+                "vertex_support_fraction": vertex_support_fraction,
             },
         )
 
@@ -1018,9 +1028,6 @@ def run_qef_dual_contouring(
             cell_crossings.setdefault(cell_xyz, []).append((p_e, n_e))
 
     # Sign-changing edges per axis -> accumulate onto 4 adjacent cells
-    edges_to_quad: list[
-        tuple[int, tuple[int, int, int], bool]
-    ] = []  # (axis, idx, sign_u_neg)
     edge_coordinates = []
     edge_axis_ids = []
     edge_points = []
@@ -1053,10 +1060,6 @@ def run_qef_dual_contouring(
         edge_points.append(p_edges)
         edge_normals.append(n_edges)
 
-        for coord in coords:
-            ix, iy, iz = int(coord[0]), int(coord[1]), int(coord[2])
-            u_neg = bool(inside[ix, iy, iz])
-            edges_to_quad.append((axis, (ix, iy, iz), u_neg))
     if not edge_coordinates:
         raise RuntimeError("DUAL_CONTOURING_NO_SIGN_CHANGES")
 
@@ -1069,6 +1072,9 @@ def run_qef_dual_contouring(
     grouped_edges = qef_edge_cell_groups_rust(
         all_edge_coordinates, all_edge_axes, res
     )
+    qef_margin = 0.02 * cell_size
+    grouped_cell_keys = None
+    grouped_vertices = None
     if grouped_edges is None:
         # Preserve the original Python path for missing or older native ABIs.
         for edge_id, (axis, coord) in enumerate(zip(all_edge_axes, all_edge_coordinates)):
@@ -1094,40 +1100,90 @@ def run_qef_dual_contouring(
         ]
     else:
         cell_keys, offsets, edge_ids = grouped_edges
+        grouped_cell_keys = cell_keys
+        grouped_vertices = qef_cell_grouped_rust(
+            all_edge_points,
+            all_edge_normals,
+            cell_keys,
+            offsets,
+            edge_ids,
+            g_min,
+            cell_size,
+            qef_margin,
+            res,
+        )
         width = res - 1
-        cell_items = []
-        for group_id, key in enumerate(cell_keys):
-            x, remainder = divmod(int(key), width * width)
-            y, z = divmod(remainder, width)
-            selected = edge_ids[offsets[group_id]:offsets[group_id + 1]]
-            cell_items.append(
-                ((x, y, z), (all_edge_points[selected], all_edge_normals[selected]))
+    cell_vertex_ids = np.full((res - 1) ** 3, -1, dtype=np.int32)
+    width = res - 1
+    if grouped_vertices is not None:
+        cell_vertex_ids[grouped_cell_keys] = np.arange(len(grouped_cell_keys), dtype=np.int32)
+        verts = grouped_vertices
+        cell_vert_idx = None
+    else:
+        if grouped_edges is not None:
+            cell_items = []
+            for group_id, key in enumerate(grouped_cell_keys):
+                x, remainder = divmod(int(key), width * width)
+                y, z = divmod(remainder, width)
+                selected = edge_ids[offsets[group_id]:offsets[group_id + 1]]
+                cell_items.append(
+                    ((x, y, z), (all_edge_points[selected], all_edge_normals[selected]))
+                )
+        if not cell_items:
+            raise RuntimeError("DUAL_CONTOURING_NO_SIGN_CHANGES")
+        cell_vert_idx = {}
+        verts = []
+        qef_cells = []
+        cell_coordinates = []
+        for cell_xyz, (p_arr, n_arr) in cell_items:
+            c_min = g_min + np.array(cell_xyz, dtype=np.float64) * cell_size + qef_margin
+            c_max = c_min + cell_size - 2.0 * qef_margin
+            qef_cells.append((p_arr, n_arr, c_min, c_max))
+            cell_coordinates.append(cell_xyz)
+        rust_vertices = solve_cell_qef_batch_rust(qef_cells) if qef_cells else None
+        for index, cell_xyz in enumerate(cell_coordinates):
+            if rust_vertices is None:
+                v_pos = _solve_cell_qef(*qef_cells[index])
+            else:
+                v_pos = rust_vertices[index]
+            cell_vert_idx[cell_xyz] = len(verts)
+            verts.append(v_pos)
+        for (x, y, z), vertex_id in cell_vert_idx.items():
+            cell_vertex_ids[(x * width + y) * width + z] = vertex_id
+    edge_signs = inside[
+        all_edge_coordinates[:, 0],
+        all_edge_coordinates[:, 1],
+        all_edge_coordinates[:, 2],
+    ]
+    faces = qef_dual_contouring_faces_rust(
+        all_edge_coordinates,
+        all_edge_axes,
+        edge_signs,
+        cell_vertex_ids,
+        res,
+    )
+    if faces is None:
+        if cell_vert_idx is None:
+            cell_vert_idx = {}
+            for index, key in enumerate(grouped_cell_keys):
+                x, remainder = divmod(int(key), width * width)
+                y, z = divmod(remainder, width)
+                cell_vert_idx[(x, y, z)] = index
+        edges_to_quad = [
+            (
+                int(axis),
+                tuple(map(int, coord)),
+                bool(edge_signs[edge_id]),
             )
-    if not cell_items:
-        raise RuntimeError("DUAL_CONTOURING_NO_SIGN_CHANGES")
+            for edge_id, (axis, coord) in enumerate(
+                zip(all_edge_axes, all_edge_coordinates)
+            )
+        ]
+        faces = []
+    else:
+        edges_to_quad = []
 
-    # Solve per-cell QEF vertices kept strictly in open interior so adjacent cells never pinch
-    qef_margin = 0.02 * cell_size
-    cell_vert_idx: dict[tuple[int, int, int], int] = {}
-    verts: list[np.ndarray] = []
-    qef_cells = []
-    cell_coordinates = []
-    for cell_xyz, (p_arr, n_arr) in cell_items:
-        c_min = g_min + np.array(cell_xyz, dtype=np.float64) * cell_size + qef_margin
-        c_max = c_min + cell_size - 2.0 * qef_margin
-        qef_cells.append((p_arr, n_arr, c_min, c_max))
-        cell_coordinates.append(cell_xyz)
-    rust_vertices = solve_cell_qef_batch_rust(qef_cells) if qef_cells else None
-    for index, cell_xyz in enumerate(cell_coordinates):
-        if rust_vertices is None:
-            v_pos = _solve_cell_qef(*qef_cells[index])
-        else:
-            v_pos = rust_vertices[index]
-        cell_vert_idx[cell_xyz] = len(verts)
-        verts.append(v_pos)
-
-    # Emit dual quads around every boundary sign-changing edge
-    faces: list[tuple[int, int, int]] = []
+    # Keep Python fallback for missing or older native ABIs.
     for axis, (ix, iy, iz), u_neg in edges_to_quad:
         if axis == 0:
             if iy == 0 or iz == 0:
@@ -1167,7 +1223,7 @@ def run_qef_dual_contouring(
             faces.append((i0, i2, i1))
             faces.append((i0, i3, i2))
 
-    if not faces:
+    if len(faces) == 0:
         raise RuntimeError("DUAL_CONTOURING_EMPTY_FACES")
 
     mesh = trimesh.Trimesh(

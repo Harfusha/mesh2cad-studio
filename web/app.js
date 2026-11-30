@@ -1484,7 +1484,8 @@ function renderCadFeatureTree(preview,candidateId){
 let activeDeviationArtifact=null,deviationLoadedHash=null,deviationLoadRequest=0;
 function showDownloads(artifacts,target='downloads'){
  const deviation=artifacts?.['deviation_heatmap.ply'],projectId=$('project-list')?.value||'';
- activeDeviationArtifact=deviation?.id&&deviation?.sha256?{url:`/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(deviation.id)}`,sha256:deviation.sha256}:null;
+ const deviationUrl=deviation?.url||(deviation?.id&&projectId?`/api/v1/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(deviation.id)}`:'');
+ activeDeviationArtifact=deviationUrl&&deviation?.sha256?{url:deviationUrl,sha256:deviation.sha256}:null;
  deviationLoadedHash=null;deviationLoadRequest++;
  window.scan2cadViewer?.setDeviationAvailable?.(Boolean(activeDeviationArtifact));
  $(target).replaceChildren();
@@ -2343,7 +2344,7 @@ async function uploadScanFile(file) {
    const projName = t("copy.project") + file.name.replace(/\.[^/.]+$/, '');
    const created=await api('/projects', 'POST', { name: projName });
    if(!stillSelected())return;
-    state.project=created;syncWorkspaceVisibility();projectId=created.id;expectedRevision=created.revision||0;
+    state.project=created;syncWorkspaceVisibility();document.querySelector('#studio-primary-nav a[href="#editor-panel"]')?.click();projectId=created.id;expectedRevision=created.revision||0;
    projectSelectionGeneration++;
    projectGeneration=projectSelectionGeneration;
    updateRevision(expectedRevision);
@@ -2598,7 +2599,6 @@ async function showCandidateResult(recDoc, reportMessage) {
  updateRevision(recDoc.revision);
  state.candidate=recDoc;
  if(recDoc.candidate_id){window.scan2cadViewer?.clearCadPreview?.();renderCandidate(recDoc);}
- if(recDoc.artifacts)showDownloads(recDoc.artifacts);
  renderWizardDownloads(recDoc);
  await refreshCandidates();
  if(!stillSelected())return;
@@ -2609,6 +2609,7 @@ async function showCandidateResult(recDoc, reportMessage) {
  if ($('chk-metrology')) $('chk-metrology').className = recDoc.metrology?'done':'';
  if (recDoc.candidate_id) await loadModelPreview(operation.projectId,operation.candidateId,stillSelected);
  if(!stillSelected())return;
+ if(recDoc.artifacts)showDownloads(recDoc.artifacts);
  window.scan2cadViewer?.setUnknownRegions(window.Scan2CADUnknownRegionGeometry?.candidateUnknownRegions(recDoc)||[]);
  window.scan2cadViewer?.setObservedOpenBoundaries(window.Scan2CADUnknownRegionGeometry?.candidateObservedOpenBoundaries(recDoc)||[]);
  window.scan2cadViewer?.setGeometryEvidence(recDoc.validation?.geometry_evidence||null);
@@ -3441,10 +3442,18 @@ if (viewportCanvas) {
 }
 
 if ($('wizard-new-scan-btn')) {
- $('wizard-new-scan-btn').onclick = () => {
+ $('wizard-new-scan-btn').onclick = () => run(async () => {
   if ($('wizard-file-input')) $('wizard-file-input').value = '';
   setWizardStep(1);
- };
+  const projectId=state.project?.id,selectionGeneration=projectSelectionGeneration,savedGeneration=savedProjectGeneration;
+  if(!projectId)return;
+  const assets=await api(`/projects/${projectId}/assets`);
+  if(selectionGeneration!==projectSelectionGeneration||savedGeneration!==savedProjectGeneration||state.project?.id!==projectId)return;
+  const scans=$('wizard-scan-select');scans.replaceChildren(new Option('Vyberte sken…',''));
+  for(const asset of assets)scans.add(new Option(asset.original_name,asset.asset_id));
+  $('wizard-saved-scans').hidden=!assets.length;
+  $('wizard-open-scan').disabled=true;
+ });
 }
 if ($('wizard-inspect-cad-btn')) {
  $('wizard-inspect-cad-btn').onclick = () => {

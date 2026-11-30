@@ -1,0 +1,206 @@
+import multiprocessing
+import os
+
+import numpy as np
+import pytest
+import trimesh
+import cadquery as cq
+
+from scan2cad_recovery.adaptive.checkpoint import (
+    restore_pipeline_state,
+    serialize_pipeline_state,
+)
+from scan2cad_recovery.adaptive.contracts import (
+    BackendResult,
+    Candidate,
+    CandidateRepresentation,
+    EvidenceKind,
+    Observation,
+    sha256_of_array,
+)
+from scan2cad_recovery.adaptive.decision.decision_engine import DecisionResponse
+from scan2cad_recovery.adaptive.decision.action_ranker import ActionRanker
+from scan2cad_recovery.adaptive.evidence_map import EvidenceMap
+from scan2cad_recovery.adaptive.pipeline import AdaptiveReconstructionPipeline
+
+pytestmark = pytest.mark.unit
+
+
+def _run_checkpoint_process(directory, points, mode, result_queue):
+    pipeline = AdaptiveReconstructionPipeline(
+        checkpoint_dir=directory if mode != "baseline" else None
+    )
+    backend_calls = 0
+
+    def decide(**kwargs):
+        completed = max(
+            (candidate.metadata.get("phase", 0) for candidate in kwargs["candidates"]),
+            default=0,
+        )
+        action = "STOP" if completed >= 2 else "RUN_BACKEND"
+        return DecisionResponse(
+            selected_option=action,
+            action_id=f"action-{completed + 1}",
+            backend_id="checkpoint-test" if action == "RUN_BACKEND" else "",
+            target_region_ids=list(kwargs["evidence_map"].regions),
+        )
+
+    def execute(_backend_id, request):
+        nonlocal backend_calls
+        backend_calls += 1
+        candidate = Candidate(
+            id=f"candidate-{backend_calls}",
+            region_ids=[region.id for region in request.target_regions],
+            representation=CandidateRepresentation.POINT_CLOUD,
+            geometry_ref=request.observations[0].samples.copy(),
+            confidence=0.5,
+            metadata={"phase": backend_calls},
+        )
+        return BackendResult(
+            backend_id="checkpoint-test", status="SUCCESS", candidates=[candidate]
+        )
+
+    pipeline.decision_engine.decide_next_step = decide
+    pipeline.registry.available_backend_ids = lambda: {"checkpoint-test"}
+    pipeline.registry.execute_backend = execute
+
+    def stop_process(step, _action, _candidates, _evidence):
+        if mode == "crash" and step == 2:
+            os._exit(71)
+
+    result = pipeline.run(
+        points,
+        scale_verified=False,
+        max_steps=3,
+        workflow_id="workflow-resume-test",
+        resume_from_checkpoint=(mode == "resume"),
+        on_step_checkpoint=stop_process if mode == "crash" else None,
+    )
+    result_queue.put(
+        {
+            "backend_calls": backend_calls,
+            "candidate_ids": [candidate.id for candidate in result.candidates],
+            "candidate_hashes": [
+                candidate.geometry_hash for candidate in result.candidates
+            ],
+            "candidate_statuses": [
+                candidate.validation_status for candidate in result.candidates
+            ],
+            "action_trace": result.action_trace,
+            "quality_metrics": result.quality_metrics,
+            "checkpoint_resumed": result.diagnostics["checkpoint_resumed"],
+        }
+    )
+
+
+def test_pipeline_checkpoint_restores_observations_candidates_and_decisions():
+    points = np.asarray([[0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype=np.float32)
+    evidence = EvidenceMap()
+    evidence.add_observation(
+        Observation(
+            id="raw",
+            asset_hash="a" * 64,
+            source_kind="FERRET_SCAN",
+            samples=points,
+            evidence_kind=EvidenceKind.RAW_MEASURED,
+            metadata={"registration_transform": np.eye(4).tolist()},
+        )
+    )
+    evidence.partition_regions()
+    candidate = Candidate(
+        id="mesh",
+        region_ids=list(evidence.regions),
+        representation=CandidateRepresentation.ORGANIC_MESH,
+        geometry_ref=trimesh.creation.icosphere(subdivisions=1),
+        metrics={"score": 2.0},
+        metadata={"family": "mesh"},
+    )
+    solid = Candidate(
+        id="solid",
+        region_ids=list(evidence.regions),
+        representation=CandidateRepresentation.BREP_SOLID,
+        geometry_ref=cq.Workplane("XY").box(2, 3, 4).val(),
+        is_solid=True,
+    )
+    evidence.register_candidate(candidate)
+    evidence.register_candidate(solid)
+    ranker = ActionRanker()
+    ranker.executed_action_hashes.add("completed-action")
+    ranker.action_failure_counts["failed-action"] = 1
+    ranker.consecutive_stagnant_iterations = 2
+    ranker.last_loss = 4.5
+
+    arrays, state = serialize_pipeline_state(
+        evidence,
+        [candidate, solid],
+        step=2,
+        action_trace=["STEP_1", "STEP_2"],
+        ranker=ranker,
+    )
+    restored, candidates, restored_state = restore_pipeline_state(arrays, state)
+
+    assert (
+        restored.observations["raw"].metadata["registration_transform"]
+        == np.eye(4).tolist()
+    )
+    assert restored.revision == evidence.revision
+    assert len(restored.voxels) == len(evidence.voxels)
+    np.testing.assert_array_equal(
+        candidates[0].geometry_ref.vertices, candidate.geometry_ref.vertices
+    )
+    np.testing.assert_array_equal(
+        candidates[0].geometry_ref.faces, candidate.geometry_ref.faces
+    )
+    assert len(candidates[1].geometry_ref.Solids()) == 1
+    assert candidates[1].geometry_ref.Volume() == pytest.approx(
+        solid.geometry_ref.Volume()
+    )
+    assert restored_state["step"] == 2
+    assert restored_state["action_trace"] == ["STEP_1", "STEP_2"]
+    assert restored_state["ranker"]["executed_action_hashes"] == ["completed-action"]
+    assert restored_state["ranker"]["action_failure_counts"] == {"failed-action": 1}
+
+
+def test_new_process_continues_after_two_completed_backend_steps(tmp_path):
+    points = np.random.default_rng(3).normal(size=(80, 3)).astype(np.float32)
+    checkpoint_dir = tmp_path / "adaptive"
+    context = multiprocessing.get_context("spawn")
+    baseline_queue = context.Queue()
+    baseline_process = context.Process(
+        target=_run_checkpoint_process,
+        args=(checkpoint_dir / "baseline", points, "baseline", baseline_queue),
+    )
+    baseline_process.start()
+    baseline_process.join(60)
+    assert baseline_process.exitcode == 0
+    baseline = baseline_queue.get(timeout=5)
+
+    crashed_queue = context.Queue()
+    crashed_process = context.Process(
+        target=_run_checkpoint_process,
+        args=(checkpoint_dir, points, "crash", crashed_queue),
+    )
+    crashed_process.start()
+    crashed_process.join(60)
+    assert crashed_process.exitcode == 71
+    assert list((checkpoint_dir / "workflow-resume-test").glob("adaptive_step_*.s2ccp"))
+
+    resumed_queue = context.Queue()
+    resumed_process = context.Process(
+        target=_run_checkpoint_process,
+        args=(checkpoint_dir, points, "resume", resumed_queue),
+    )
+    resumed_process.start()
+    resumed_process.join(60)
+    assert resumed_process.exitcode == 0
+    resumed = resumed_queue.get(timeout=5)
+    assert resumed["backend_calls"] == 0
+    assert resumed["checkpoint_resumed"] is True
+    for key in (
+        "candidate_ids",
+        "candidate_hashes",
+        "candidate_statuses",
+        "action_trace",
+        "quality_metrics",
+    ):
+        assert resumed[key] == baseline[key]

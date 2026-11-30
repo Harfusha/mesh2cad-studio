@@ -22,6 +22,8 @@ def test_all_browser_modules_and_catalogs_are_included_in_wheel_data() -> None:
         for path in ROOT.glob(pattern)
     }
     for path in (ROOT / "web").rglob("*"):
+        if path.is_relative_to(ROOT / "web" / "dist"):
+            continue
         if path.suffix not in {".js", ".mjs", ".html", ".css"}:
             continue
         assert path.resolve() in packaged, f"Installed Studio would be missing {path.relative_to(ROOT)}"

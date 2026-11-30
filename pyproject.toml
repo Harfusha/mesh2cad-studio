@@ -95,6 +95,7 @@ select = ["F821"]
 
 [tool.mypy]
 python_version = "3.11"
+follow_imports = "silent"
 
 [[tool.mypy.overrides]]
 module = [

@@ -1,4 +1,5 @@
 """Reproduction and regression tests for exact mesh sections and spatial segment queries (§S2C-407, §S2C-417)."""
+import heapq
 from pathlib import Path
 import numpy as np
 import pytest
@@ -71,6 +72,28 @@ def test_r11_random_exact_segment_distances_vs_brute_force():
     assert computed_dists is not None
 
     np.testing.assert_allclose(computed_dists, brute_dists, atol=1e-9, err_msg="Computed distances deviate from brute force")
+
+
+def test_small_segment_distance_path_is_exact_and_budgeted(monkeypatch):
+    points = np.array([[1.0, 0.0, 0.0], [3.0, 4.0, 0.0], [10.0, 0.0, 0.0]])
+    segments = np.array(
+        [
+            [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
+            [[3.0, 4.0, 1.0], [3.0, 4.0, 1.0]],
+            [[9.0, 0.0, 0.0], [9.0, 3.0, 0.0]],
+        ]
+    )
+
+    def unexpected_tree(*args, **kwargs):
+        raise AssertionError("small segment sets should use the exact vectorized path")
+
+    monkeypatch.setattr(heapq, "heappop", unexpected_tree)
+    distances = mesh_sections._sampled_distances(
+        points, segments, max_pair_evaluations=9
+    )
+
+    np.testing.assert_allclose(distances, [0.0, 1.0, 1.0], atol=1e-12)
+    assert mesh_sections._sampled_distances(points, segments, max_pair_evaluations=8) is None
 
 
 def test_mesh_sections_translation_rotation_invariance():

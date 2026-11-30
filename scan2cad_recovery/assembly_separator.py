@@ -54,7 +54,7 @@ class AssemblySeparator:
             pts, self.cluster_tolerance_mm, self.min_body_points
         )
         if native_labels is not None:
-            clusters = [[] for _ in range(int(native_labels.max()) + 1)]
+            clusters: list[list[int]] = [[] for _ in range(int(native_labels.max()) + 1)]
             for index, label in enumerate(native_labels):
                 if label >= 0:
                     clusters[int(label)].append(index)

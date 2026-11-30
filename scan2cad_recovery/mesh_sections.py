@@ -7,6 +7,11 @@ from typing import Any
 
 import numpy as np
 
+from . import rust_geometry
+
+_SMALL_SECTION_PAIR_EVALUATION_LIMIT = 5_000_000
+_SECTION_NUMPY_PAIR_CHUNK_LIMIT = 65_536
+
 MAX_AUTOMATIC_SECTION_FACE_COUNT = 100_000
 
 
@@ -31,6 +36,15 @@ def _validated_mesh(vertices, faces, name):
 
 
 def _section_segments(vertices, faces, origin, normal, plane_tolerance_mm):
+    rust_result = rust_geometry.section_segments_rust(
+        vertices, faces, origin, normal, plane_tolerance_mm
+    )
+    if rust_result is not None:
+        return rust_result
+    return _section_segments_python(vertices, faces, origin, normal, plane_tolerance_mm)
+
+
+def _section_segments_python(vertices, faces, origin, normal, plane_tolerance_mm):
     intersections = []
     coplanar_faces = 0
     ambiguous_faces = 0
@@ -146,6 +160,46 @@ def _sampled_distances(points, segments, max_pair_evaluations):
     # Degenerate segments are points, but *nonzero* microscopic segments must
     # remain segments. Arbitrarily clamping squared lengths breaks exactness.
     squared_lengths = np.einsum("ij,ij->i", directions, directions)
+    pair_evaluations = len(points) * len(segments)
+    # shortcut: cap all-pairs Rust at 5,000,000; NumPy temporary arrays stay at 65,536 pairs.
+    if (
+        points.ndim == 2
+        and points.shape[1] == 2
+        and pair_evaluations <= _SMALL_SECTION_PAIR_EVALUATION_LIMIT
+        and pair_evaluations <= max_pair_evaluations
+    ):
+        rust_distances = rust_geometry.point_segment_distances_2d_rust(points, segments)
+        if rust_distances is not None:
+            return rust_distances
+    if len(segments) <= 16:
+        if pair_evaluations > max_pair_evaluations:
+            return None
+        distances = np.empty(len(points), dtype=np.float64)
+        chunk_size = max(1, _SECTION_NUMPY_PAIR_CHUNK_LIMIT // len(segments))
+        for first in range(0, len(points), chunk_size):
+            queries = points[first : first + chunk_size]
+            offsets = queries[:, None, :] - starts[None, :, :]
+            projected_lengths = np.einsum("qsd,sd->qs", offsets, directions)
+            projections = np.clip(
+                np.divide(
+                    projected_lengths,
+                    squared_lengths[None, :],
+                    out=np.zeros_like(projected_lengths),
+                    where=squared_lengths[None, :] > 0,
+                ),
+                0.0,
+                1.0,
+            )
+            residuals = (
+                starts[None, :, :]
+                + projections[:, :, None] * directions[None, :, :]
+                - queries[:, None, :]
+            )
+            distances[first : first + len(queries)] = np.sqrt(
+                np.min(np.einsum("qsd,qsd->qs", residuals, residuals), axis=1)
+            )
+        return distances
+
     segment_mins = np.minimum(starts, ends)
     segment_maxs = np.maximum(starts, ends)
     midpoints = (starts + ends) * 0.5

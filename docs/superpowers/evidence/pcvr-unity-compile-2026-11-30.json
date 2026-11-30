@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "verification": "Unity PCVR project batch import and C# script compilation",
+  "unity_editor": "6000.5.4f1 (d550df8bd089)",
+  "project": "pcvr",
+  "command_mode": "-batchmode -nographics -quit",
+  "script_compilation_seconds": 0.828316,
+  "domain_reloads": 1,
+  "compile_errors": 0,
+  "shutdown": "Batchmode quit successfully invoked",
+  "physical_android_or_quest_device_connected": false,
+  "limitations": [
+    "No Unity Play Mode, XR simulation, IL2CPP player, emulator or headset runtime was exercised.",
+    "Unity config and dashboard endpoints had DNS errors; batch import and C# compilation still completed."
+  ],
+  "log_path": "C:/Users/Adam/AppData/Local/Temp/scan2cad-unity-compile-20261130.log"
+}

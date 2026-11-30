@@ -17,7 +17,9 @@ def test_checkpoint_round_trips_arrays_and_state_across_store_instances(tmp_path
         {"face_count": 1},
     )
 
-    arrays, state = ReconstructionCheckpointStore(tmp_path, **context).load("mesh_prepared")
+    arrays, state = ReconstructionCheckpointStore(tmp_path, **context).load(
+        "mesh_prepared"
+    )
 
     np.testing.assert_array_equal(arrays["vertices"], [[1.0, 2.0, 3.0]])
     assert state == {"face_count": 1}
@@ -76,3 +78,18 @@ def test_checkpoint_payload_corruption_fails_closed(tmp_path):
 
     with pytest.raises(ValueError, match="CHECKPOINT_INVALID"):
         store.load("scan_loaded")
+
+
+def test_adaptive_steps_keep_every_completed_checkpoint(tmp_path):
+    store = ReconstructionCheckpointStore(
+        tmp_path, source_sha256="d" * 64, parameters={"workflow_id": "wf"}
+    )
+
+    store.save("adaptive_step_000001", {"points": np.ones((2, 3))}, {"step": 1})
+    store.save("adaptive_step_000002", {"points": np.full((2, 3), 2)}, {"step": 2})
+
+    latest = store.load_latest()
+    assert latest is not None
+    assert latest[0] == "adaptive_step_000002"
+    assert latest[2]["step"] == 2
+    assert store.load("adaptive_step_000001")[1]["step"] == 1

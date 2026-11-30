@@ -122,4 +122,6 @@ def test_localized_czech_error_copy_codes():
         "INVALID_GEOMETRY",
     ]
     for code in required_codes:
-        assert f"{code}:" in content, f"Missing Czech error message mapping for {code}"
+        assert re.search(rf"\bget\s+{re.escape(code)}\s*\(\s*\)\s*\{{\s*return\s+t\(", content), (
+            f"Missing localized error message mapping for {code}"
+        )

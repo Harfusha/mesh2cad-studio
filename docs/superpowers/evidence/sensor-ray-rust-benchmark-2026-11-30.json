@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "scope": "Rust coordinate generation + ctypes output allocation/decode, plus full EvidenceMap mutation comparison",
+  "results": [
+    {
+      "name": "short",
+      "sampled_rays": 500,
+      "unique_voxels": 20639,
+      "exact_parity": true,
+      "python_median_s": 0.10961750004207715,
+      "rust_ffi_and_decode_median_s": 0.0053313999669626355,
+      "speedup": 20.56073465156425
+    },
+    {
+      "name": "typical",
+      "sampled_rays": 500,
+      "unique_voxels": 324301,
+      "exact_parity": true,
+      "python_median_s": 1.412932999955956,
+      "rust_ffi_and_decode_median_s": 0.10745329997735098,
+      "speedup": 13.149275082792004
+    },
+    {
+      "name": "clipped",
+      "sampled_rays": 500,
+      "unique_voxels": 601463,
+      "exact_parity": true,
+      "python_median_s": 2.5754057000158355,
+      "rust_ffi_and_decode_median_s": 2.919450399989728,
+      "speedup": 0.8821542917889261
+    }
+  ],
+  "full_map_candidate": {
+    "candidate": "rust",
+    "sampled_rays": 500,
+    "free_voxels": 319954,
+    "exact_map_parity": true,
+    "python_median_s": 3.6272495000157505,
+    "candidate_median_s": 2.265274600009434,
+    "speedup": 1.6012405295148961
+  },
+  "cuda_typical": {
+    "typical": {
+      "available": true,
+      "device": "NVIDIA GeForce RTX 5070 Ti",
+      "exact_parity": true,
+      "cuda_median_s": 0.675266400037799,
+      "python_median_s": 1.757990299956873,
+      "speedup_vs_python_coordinate_path": 2.6034025976391937
+    },
+    "clipped": {
+      "available": true,
+      "device": "NVIDIA GeForce RTX 5070 Ti",
+      "exact_parity": true,
+      "cuda_median_s": 1.166571500012651,
+      "python_median_s": 3.240734099992551,
+      "speedup_vs_python_coordinate_path": 2.777998690999571
+    }
+  }
+}

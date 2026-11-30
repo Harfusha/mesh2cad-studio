@@ -1,14 +1,20 @@
-"""Measure complete dual-contouring output with Rust and Python edge grouping."""
+"""Measure complete dual-contouring output with Rust and Python topology loops."""
 
 from __future__ import annotations
 
 import json
+import platform
 import statistics
+import sys
 import time
+from pathlib import Path
 
 import numpy as np
 
 from scan2cad_recovery.adaptive.backends import surface_backends
+from scan2cad_recovery.rust_geometry import rust_version
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def cube_surface(samples: int = 24) -> tuple[np.ndarray, np.ndarray]:
@@ -30,6 +36,8 @@ def cube_surface(samples: int = 24) -> tuple[np.ndarray, np.ndarray]:
 def main() -> None:
     points, normals = cube_surface()
     native_group = surface_backends.qef_edge_cell_groups_rust
+    native_grouped_qef = surface_backends.qef_cell_grouped_rust
+    native_faces = surface_backends.qef_dual_contouring_faces_rust
     edge_count = 0
 
     def count_edges(coords, axes, resolution):
@@ -51,23 +59,38 @@ def main() -> None:
     np.testing.assert_array_equal(native_mesh.vertices, fallback_mesh.vertices)
     np.testing.assert_array_equal(native_mesh.faces, fallback_mesh.faces)
 
-    timings = {"python_fallback": [], "rust_ffi": []}
-    for _ in range(7):
-        start = time.perf_counter()
-        surface_backends.qef_edge_cell_groups_rust = lambda *_: None
-        try:
-            mesh = surface_backends.run_qef_dual_contouring(points, normals, resolution=32)
-        finally:
-            surface_backends.qef_edge_cell_groups_rust = native_group
-        timings["python_fallback"].append((time.perf_counter() - start) * 1000)
-        np.testing.assert_array_equal(mesh.vertices, native_mesh.vertices)
+    modes = {
+        "python_fallback": (lambda *_: None, lambda *_: None, lambda *_: None),
+        "rust_group_python_qef_faces": (native_group, lambda *_: None, lambda *_: None),
+        "rust_group_batch_qef_rust_faces": (native_group, lambda *_: None, native_faces),
+        "rust_full": (native_group, native_grouped_qef, native_faces),
+    }
+    timings = {name: [] for name in modes}
+    for run in range(7):
+        names = list(modes)
+        names = names[run % len(names) :] + names[: run % len(names)]
+        for name in names:
+            (
+                surface_backends.qef_edge_cell_groups_rust,
+                surface_backends.qef_cell_grouped_rust,
+                surface_backends.qef_dual_contouring_faces_rust,
+            ) = modes[name]
+            try:
+                start = time.perf_counter()
+                mesh = surface_backends.run_qef_dual_contouring(points, normals, resolution=32)
+                timings[name].append((time.perf_counter() - start) * 1000)
+            finally:
+                surface_backends.qef_edge_cell_groups_rust = native_group
+                surface_backends.qef_cell_grouped_rust = native_grouped_qef
+                surface_backends.qef_dual_contouring_faces_rust = native_faces
+            np.testing.assert_array_equal(mesh.vertices, native_mesh.vertices)
+            np.testing.assert_array_equal(mesh.faces, native_mesh.faces)
 
-        start = time.perf_counter()
-        mesh = surface_backends.run_qef_dual_contouring(points, normals, resolution=32)
-        timings["rust_ffi"].append((time.perf_counter() - start) * 1000)
-        np.testing.assert_array_equal(mesh.vertices, native_mesh.vertices)
-
-    print(json.dumps({
+    report = {
+        "scenario": "dual contouring full topology emission on deterministic 24-sample cube",
+        "hardware": {"platform": platform.platform(), "processor": platform.processor()},
+        "runtime": {"python": sys.version.split()[0], "numpy": np.__version__, "rust": rust_version()},
+        "runs_per_backend": 7,
         "points": len(points),
         "sign_changing_edges": edge_count,
         "vertices": len(native_mesh.vertices),
@@ -76,8 +99,15 @@ def main() -> None:
         "correctness_parity": True,
         "median_ms": {name: round(statistics.median(values), 4) for name, values in timings.items()},
         "p95_ms": {name: round(float(np.percentile(values, 95)), 4) for name, values in timings.items()},
-        "speedup": round(statistics.median(timings["python_fallback"]) / statistics.median(timings["rust_ffi"]), 3),
-    }, indent=2))
+        "speedup_vs_python_fallback": round(statistics.median(timings["python_fallback"]) / statistics.median(timings["rust_full"]), 3),
+        "face_emission_speedup_vs_rust_group_batch_qef": round(statistics.median(timings["rust_group_python_qef_faces"]) / statistics.median(timings["rust_group_batch_qef_rust_faces"]), 3),
+        "grouped_qef_speedup_vs_rust_group_batch_qef": round(statistics.median(timings["rust_group_python_qef_faces"]) / statistics.median(timings["rust_full"]), 3),
+        "timings_ms": timings,
+    }
+    out = ROOT / "docs" / "superpowers" / "evidence" / "qef-topology-rust-benchmark-2026-11-29.json"
+    out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+    print(f"Evidence: {out.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

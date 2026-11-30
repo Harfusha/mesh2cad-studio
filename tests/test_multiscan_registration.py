@@ -3,6 +3,7 @@ from scipy.spatial import cKDTree
 import sys
 from types import SimpleNamespace
 
+import scan2cad_recovery.multiscan_registration as registration
 from scan2cad_recovery.multiscan_registration import _points, propose_pairwise_alignment
 import pytest
 

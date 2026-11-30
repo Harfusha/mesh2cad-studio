@@ -11,6 +11,7 @@ namespace Scan2CAD.PCVR
 {
     public sealed class QuestSourceScanOverlay : MonoBehaviour
     {
+        private const float PointCloudSpatialCellSizeMm = 25f;
         [Serializable] public sealed class BrushStroke
         {
             public float[] center;
@@ -30,9 +31,11 @@ namespace Scan2CAD.PCVR
         private Mesh cleanupReviewMesh;
         private int requestGeneration;
         private Vector3[] originalPoints;
+        private PointCloudSpatialIndex pointSpatialIndex;
         private readonly HashSet<int> erasedIndices = new HashSet<int>();
         private readonly HashSet<int> selectedIndices = new HashSet<int>();
         private readonly List<int> visibleIndices = new List<int>();
+        private readonly List<int> brushCandidates = new List<int>(1024);
         public string SourceFrameId { get; private set; }
         public string LoadedProjectId { get; private set; }
         public string LoadedAssetId { get; private set; }
@@ -52,6 +55,8 @@ namespace Scan2CAD.PCVR
             mesh = null;
             edgeMesh = null;
             originalPoints = null;
+            pointSpatialIndex = null;
+            brushCandidates.Clear();
             SourceFrameId = null;
             LoadedProjectId = LoadedAssetId = LoadedSourceSha256 = null;
             erasedIndices.Clear();
@@ -167,6 +172,8 @@ namespace Scan2CAD.PCVR
                 mesh = new Mesh { name = "Scan2CAD reference", indexFormat = IndexFormat.UInt32 };
                 mesh.vertices = points;
                 originalPoints = points;
+                pointSpatialIndex = PointCloudSpatialIndex.TryCreate(
+                    data.xyz_mm, PointCloudSpatialCellSizeMm);
                 SourceFrameId = data.frame_id;
                 LoadedProjectId = project;
                 LoadedAssetId = asset;
@@ -222,8 +229,11 @@ namespace Scan2CAD.PCVR
 
             float rSq = radiusMeters * radiusMeters;
             int count = 0;
-            for (int i = 0; i < originalPoints.Length; i++)
+            bool indexed = TryCollectBrushCandidates(localCenter, radiusMeters);
+            int workCount = indexed ? brushCandidates.Count : originalPoints.Length;
+            for (int position = 0; position < workCount; position++)
             {
+                int i = indexed ? brushCandidates[position] : position;
                 if ((originalPoints[i] - localCenter).sqrMagnitude <= rSq)
                 {
                     if (restore)
@@ -254,14 +264,49 @@ namespace Scan2CAD.PCVR
             Vector3 localCenter = scanNode.transform.InverseTransformPoint(center);
             float radiusSquared = radiusMeters * radiusMeters;
             int added = 0;
-            for (int i = 0; i < originalPoints.Length; i++)
+            bool indexed = TryCollectBrushCandidates(localCenter, radiusMeters);
+            int workCount = indexed ? brushCandidates.Count : originalPoints.Length;
+            for (int position = 0; position < workCount; position++)
             {
+                int i = indexed ? brushCandidates[position] : position;
                 if (!erasedIndices.Contains(i) &&
                     (originalPoints[i] - localCenter).sqrMagnitude <= radiusSquared &&
                     selectedIndices.Add(i)) added++;
             }
             if (added > 0) ApplySelection();
             return added;
+        }
+
+        private bool TryCollectBrushCandidates(Vector3 localCenter, float radiusMeters)
+        {
+            brushCandidates.Clear();
+            if (pointSpatialIndex == null || originalPoints == null ||
+                !pointSpatialIndex.TryGetCellRange(
+                    localCenter.x * 1000f,
+                    localCenter.y * 1000f,
+                    -localCenter.z * 1000f,
+                    radiusMeters * 1000f,
+                    out PointCloudCellRange range))
+                return false;
+
+            int maximumCandidates = Mathf.Max(1, originalPoints.Length / 8);
+            for (int x = range.MinX; x <= range.MaxX; x++)
+            for (int y = range.MinY; y <= range.MaxY; y++)
+            for (int z = range.MinZ; z <= range.MaxZ; z++)
+            {
+                int point = pointSpatialIndex.GetCellHead(x, y, z);
+                while (point >= 0)
+                {
+                    if (brushCandidates.Count == maximumCandidates)
+                    {
+                        brushCandidates.Clear();
+                        return false;
+                    }
+                    brushCandidates.Add(point);
+                    point = pointSpatialIndex.GetNextPoint(point);
+                }
+            }
+            return true;
         }
 
         public HashSet<int> GetSelectedIndices() => new HashSet<int>(selectedIndices);

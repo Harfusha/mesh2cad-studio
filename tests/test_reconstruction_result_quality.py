@@ -220,8 +220,9 @@ class ReconstructionResultQualityTests(unittest.TestCase):
         self.assertIn("expected_revision:revision()", source)
         self.assertIn("$('candidate-confirm')", source)
         self.assertIn("cad/candidates/${id}/validate", source)
-        self.assertIn("if(recDoc.candidate_id)renderCandidate(recDoc);", source)
-        self.assertIn("updated.result_assessment=updated.validation?.result_assessment??null;", source)
+        self.assertIn("doc.result_assessment=doc.validation?.result_assessment??null;", source)
+        self.assertIn("candidate.result_assessment=response.result_assessment;", source)
+        self.assertIn("renderCandidate(candidate);", source)
 
     def test_confirmation_contract_requires_current_revision_and_sha256(self):
         body = ConfirmCandidate(expected_revision=7, candidate_sha256="a" * 64)
@@ -243,21 +244,24 @@ class ReconstructionResultQualityTests(unittest.TestCase):
         ui_path = Path(__file__).resolve().parents[1] / "web" / "app.js"
         source = ui_path.read_text(encoding="utf-8")
 
+        geometry_start = source.index("const geometryLabel=")
+        validation_start = source.index("const validationLabel=", geometry_start)
+        approval_start = source.index("const approvalLabel=", validation_start)
         for status in (
             "VALID_BREP", "OPEN_SURFACE", "INSUFFICIENT_DATA", "AMBIGUOUS",
             "FAILED", "REVIEW_REQUIRED",
         ):
             with self.subTest(geometry_status=status):
-                self.assertIn(f"{status}:", source)
+                self.assertIn(status, source[geometry_start:validation_start])
         for status in ("VALID", "INVALID", "INSUFFICIENT_DATA", "REVIEW_REQUIRED"):
             with self.subTest(validation_status=status):
-                self.assertIn(f"{status}:", source)
+                self.assertIn(status, source[validation_start:approval_start])
 
         self.assertIn(
             "assessment?.geometry_status==='VALID_BREP'&&assessment.validation_status==='VALID'&&assessment.transport_status==='STEP_ROUNDTRIP_VALID'",
             source,
         )
-        self.assertIn("'nelze schválit jako BREP'", source)
+        self.assertIn("app.renderCandidate.cannot.be.approved.as.a.brep.solid", source)
 
     def test_validation_builder_rejects_legacy_or_duplicate_validation_fields(self):
         with self.assertRaisesRegex(ValueError, "NONCANONICAL_CANDIDATE_VALIDATION"):

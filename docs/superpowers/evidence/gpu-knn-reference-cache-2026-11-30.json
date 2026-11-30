@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-30",
+  "hardware": {
+    "gpu": "NVIDIA GeForce RTX 5070 Ti",
+    "torch": "2.13.0+cu130",
+    "cuda_runtime": "13.0"
+  },
+  "method": {
+    "input": "torch.randn((point_count, 3), device='cuda', dtype=torch.float32), torch.manual_seed(431)",
+    "timing": "CUDA synchronized around full GPUPointCloud method; 1 warmup and 4 measured runs per path; tree cache cleared before each run",
+    "normal_estimation": {
+      "k_neighbors": 30,
+      "chunk_size": 2048,
+      "viewpoint": [0.0, 0.0, 10.0]
+    },
+    "outlier_filter": {
+      "nb_neighbors": 20,
+      "std_ratio": 2.0,
+      "chunk_size": 2048
+    }
+  },
+  "chunk_cache_comparison": [
+    {
+      "point_count": 10000,
+      "normal_estimation": {
+        "auto_median_seconds": 0.067747,
+        "cached_tree_median_seconds": 0.060877,
+        "speedup": 1.113,
+        "exact_normals_and_curvatures": true
+      },
+      "outlier_filter": {
+        "auto_median_seconds": 0.055018,
+        "cached_tree_median_seconds": 0.047660,
+        "speedup": 1.154,
+        "identical_output_points": true
+      }
+    },
+    {
+      "point_count": 25000,
+      "normal_estimation": {
+        "auto_median_seconds": 0.242426,
+        "cached_tree_median_seconds": 0.166815,
+        "speedup": 1.453,
+        "exact_normals_and_curvatures": true
+      },
+      "outlier_filter": {
+        "auto_median_seconds": 0.185517,
+        "cached_tree_median_seconds": 0.133977,
+        "speedup": 1.385,
+        "identical_output_points": true
+      }
+    }
+  ],
+  "single_chunk_screen": {
+    "timing": "Four measured runs after one warmup; CUDA synchronized; cache cleared each run",
+    "point_counts": [512, 1000, 2000],
+    "median_seconds": {
+      "512_normals": {"auto": 0.005465, "cached": 0.004473},
+      "512_outliers": {"auto": 0.003479, "cached": 0.003227},
+      "1000_normals": {"auto": 0.007482, "cached": 0.007093},
+      "1000_outliers": {"auto": 0.005426, "cached": 0.005344},
+      "2000_normals": {"auto": 0.013392, "cached": 0.011561},
+      "2000_outliers": {"auto": 0.008542, "cached": 0.009759}
+    },
+    "decision": "Keep auto for single-chunk calls: cached mode has no reference-tree reuse there and measured one outlier-filter regression at 2000 points."
+  },
+  "cuda_tiled_screen": {
+    "status": "rejected_for_auto_dispatch",
+    "point_count_10000": {
+      "cached_tree_median_seconds": 0.068984,
+      "tiled_cuda_median_seconds": 0.270522,
+      "normal_max_abs_difference": 0.214073,
+      "minimum_normal_dot": 0.954896
+    },
+    "point_count_25000": {
+      "cached_tree_median_seconds": 0.181018,
+      "tiled_cuda_median_seconds": 1.611388,
+      "normal_max_abs_difference": 0.000002682,
+      "minimum_normal_dot": 0.999999404
+    },
+    "limitation": "Exploratory four-run screen; one cold initial sample per path was retained. At 10000 points, CUDA tiled neighbor output did not meet exact parity. Cause of changed neighbors was not isolated."
+  },
+  "decision": "Use the existing immutable-reference cKDTree cache only when chunking causes repeated queries over the same tensor. Keep single-chunk calls on auto and leave CUDA tiled dispatch opt-in.",
+  "limitations": [
+    "Synthetic Gaussian clouds and one Windows GPU host; real scans and other hardware remain unmeasured.",
+    "CUDA tensor kNN still transfers/query-processes on CPU; normal covariance and eigendecomposition remain on CUDA.",
+    "This benchmark does not cover full reconstruction or Rust FFI paths."
+  ]
+}

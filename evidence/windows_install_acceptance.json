@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "status": "PASS",
-  "installer_sha256": "41f0fbd8d83726f96f4f8c9d95601930bfd6c970db3bb623c07e4425790ed10a",
+  "installer_sha256": "808a41cba43b1dc9df96fb396776697d13997d96181297e10bcadc6d24cedb52",
   "receipt_kind": "SELF_REPORTED_HOST_SMOKE",
   "vm_attestation_verified": false,
   "clean_environment": false,
@@ -14,5 +14,5 @@
   "desktop_project_persistence_passed": true,
   "tokens_redacted": true,
   "evidence_path": "evidence/install.log",
-  "evidence_sha256": "b0a94c51de160d4ac65c19b57f69c08dcb8587ce554546d1a9b18fdd1a173c23"
+  "evidence_sha256": "b4ee7275dd9768d0f73c76c20bdc9e46b4c05992023c9a71d9d952ce568eeb4a"
 }

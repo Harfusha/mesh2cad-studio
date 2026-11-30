@@ -5,7 +5,7 @@ mechanical intent interpretation, hypothesis generation, and CAD IR synthesis.
 """
 
 from __future__ import annotations
-import atexit, base64, hashlib, json, math, os, re, shutil, subprocess, time, urllib.request, urllib.error
+import atexit, base64, ctypes, hashlib, json, math, os, re, shutil, subprocess, time, urllib.request, urllib.error
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,6 +13,65 @@ import threading
 from typing import Any, Literal
 from .gpu_runtime import cuda_is_usable
 from .network_policy import safe_local_urlopen
+
+
+_nvml_lock = threading.Lock()
+_nvml_initialized = False
+_nvml_library = None
+_nvml_device = None
+
+
+def _query_nvml_memory_mb() -> tuple[int, int, str] | None:
+    """Read GPU memory through NVML without spawning nvidia-smi."""
+    global _nvml_initialized, _nvml_library, _nvml_device
+    if os.name != "nt":
+        return None
+    try:
+        with _nvml_lock:
+            if not _nvml_initialized:
+                _nvml_initialized = True
+                library = ctypes.WinDLL("nvml.dll")
+                if library.nvmlInit_v2() != 0:
+                    return None
+                count = ctypes.c_uint()
+                if (
+                    library.nvmlDeviceGetCount_v2(ctypes.byref(count)) != 0
+                    or count.value == 0
+                ):
+                    return None
+                device = ctypes.c_void_p()
+                if library.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(device)) != 0:
+                    return None
+                _nvml_library, _nvml_device = library, device
+            if _nvml_library is None or _nvml_device is None:
+                return None
+
+            class MemoryInfo(ctypes.Structure):
+                _fields_ = [
+                    ("total", ctypes.c_ulonglong),
+                    ("free", ctypes.c_ulonglong),
+                    ("used", ctypes.c_ulonglong),
+                ]
+
+            memory = MemoryInfo()
+            if (
+                _nvml_library.nvmlDeviceGetMemoryInfo(
+                    _nvml_device, ctypes.byref(memory)
+                )
+                != 0
+            ):
+                return None
+            name = ctypes.create_string_buffer(96)
+            if _nvml_library.nvmlDeviceGetName(_nvml_device, name, len(name)) != 0:
+                return None
+            mib = 1024 * 1024
+            return (
+                int(memory.total // mib),
+                int(memory.used // mib),
+                name.value.decode("utf-8", errors="replace"),
+            )
+    except Exception:
+        return None
 
 
 @dataclass
@@ -80,7 +139,18 @@ class VramBudget:
 
     @classmethod
     def query_hardware(cls) -> VramBudget:
-        """Query real GPU VRAM via nvidia-smi with safe fallback (§32.3)."""
+        """Query real GPU VRAM via NVML, nvidia-smi, then CUDA (§32.3)."""
+        nvml = _query_nvml_memory_mb()
+        if nvml is not None:
+            total, used, name = nvml
+            reserve = 2560
+            return cls(
+                total_vram_mb=total,
+                gui_reserve_mb=reserve,
+                usable_budget_mb=max(0, total - reserve),
+                current_used_mb=used,
+                device_name=name,
+            )
         try:
             res = subprocess.run(
                 [

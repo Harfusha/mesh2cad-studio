@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-30",
+  "scenario": "Fused stereo LR consistency kernel, NumPy baseline versus Rust ctypes bridge",
+  "hardware": {
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "logical_cpus": 16
+  },
+  "rust_library_sha256": "c1a057edb1618ea3fd4f5dd00a534737f36da7cb5d03dd5adb104a0bb82c83e3",
+  "results": [
+    {
+      "shape": [
+        480,
+        640
+      ],
+      "repetitions": 21,
+      "parity": "exact",
+      "median_seconds": {
+        "numpy": 0.007865699997637421,
+        "rust": 0.004451599961612374
+      },
+      "speedup": 1.7669377449604562
+    },
+    {
+      "shape": [
+        1080,
+        1920
+      ],
+      "repetitions": 21,
+      "parity": "exact",
+      "median_seconds": {
+        "numpy": 0.06308990000979975,
+        "rust": 0.03065889998106286
+      },
+      "speedup": 2.057800509762862
+    }
+  ],
+  "scope_note": "Kernel-only benchmark; OpenCV StereoSGBM remains CPU-bound and was excluded."
+}

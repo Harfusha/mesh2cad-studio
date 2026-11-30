@@ -7,6 +7,17 @@ import math
 
 import numpy as np
 
+from scan2cad_recovery.rust_geometry import (
+    classify_photo_depth_ties_rust,
+    classify_triangle_visibility_batch_rust,
+    clip_polygons_to_image_rust,
+    clip_rasterize_polygons_to_image_rust,
+    rasterize_triangle_depth_into_rust,
+    rasterize_triangles_depth_into_rust,
+    rasterize_triangle_samples_rust,
+    triangle_visibility_batch_rust_available,
+)
+
 
 _MIN_CONFIDENCE = 0.7
 _MAX_ANNOTATIONS = 64
@@ -573,25 +584,90 @@ def _build_triangle_depth_buffer(
             rotation,
             translation,
         )
-        for face_index in np.flatnonzero(counts >= 3):
-            polygon_count = int(counts[face_index])
-            clipped_uv, clipped_depth = _clip_polygon_to_image(
-                polygon_uv[face_index, :polygon_count],
-                camera_polygons[face_index, :polygon_count, 2],
-            )
-            for fan_index in range(1, len(clipped_uv) - 1):
-                cells, depths, checks = _rasterize_triangle_samples(
-                    clipped_uv[[0, fan_index, fan_index + 1]],
-                    clipped_depth[[0, fan_index, fan_index + 1]],
+        checks = clip_rasterize_polygons_to_image_rust(
+            polygon_uv,
+            camera_polygons[:, :, 2],
+            counts,
+            image_width,
+            image_height,
+            sample_step,
+            depth_buffer,
+            _MAX_DEPTH_RASTER_TESTS - raster_tests,
+        )
+        if checks is not None:
+            raster_tests += checks
+            if raster_tests > _MAX_DEPTH_RASTER_TESTS:
+                return None, sample_step, raster_tests
+            continue
+        batch_uv = []
+        batch_depths = []
+        face_indices = np.flatnonzero(counts >= 3)
+        clipped_batch = clip_polygons_to_image_rust(
+            polygon_uv[face_indices],
+            camera_polygons[face_indices, :, 2],
+            counts[face_indices],
+        )
+        if clipped_batch is None:
+            for face_index in face_indices:
+                polygon_count = int(counts[face_index])
+                clipped_uv, clipped_depth = _clip_polygon_to_image(
+                    polygon_uv[face_index, :polygon_count],
+                    camera_polygons[face_index, :polygon_count, 2],
+                )
+                for fan_index in range(1, len(clipped_uv) - 1):
+                    batch_uv.append(clipped_uv[[0, fan_index, fan_index + 1]])
+                    batch_depths.append(clipped_depth[[0, fan_index, fan_index + 1]])
+        else:
+            clipped_uvs, clipped_depths, clipped_counts = clipped_batch
+            for face_index in range(len(face_indices)):
+                polygon_count = int(clipped_counts[face_index])
+                for fan_index in range(1, polygon_count - 1):
+                    batch_uv.append(
+                        clipped_uvs[face_index, [0, fan_index, fan_index + 1]]
+                    )
+                    batch_depths.append(
+                        clipped_depths[face_index, [0, fan_index, fan_index + 1]]
+                    )
+        if not batch_uv:
+            continue
+        batch_uv = np.asarray(batch_uv, dtype=np.float64)
+        batch_depths = np.asarray(batch_depths, dtype=np.float64)
+        checks = rasterize_triangles_depth_into_rust(
+            batch_uv,
+            batch_depths,
+            image_width,
+            image_height,
+            sample_step,
+            depth_buffer,
+            _MAX_DEPTH_RASTER_TESTS - raster_tests,
+        )
+        if checks is None:
+            for triangle_uv, triangle_depth in zip(batch_uv, batch_depths, strict=True):
+                checks = rasterize_triangle_depth_into_rust(
+                    triangle_uv,
+                    triangle_depth,
                     image_width,
                     image_height,
                     sample_step,
+                    depth_buffer,
                 )
+                if checks is None:
+                    cells, depths, checks = _rasterize_triangle_samples(
+                        triangle_uv,
+                        triangle_depth,
+                        image_width,
+                        image_height,
+                        sample_step,
+                    )
+                    if len(cells):
+                        np.minimum.at(depth_buffer, cells, depths)
                 raster_tests += checks
                 if raster_tests > _MAX_DEPTH_RASTER_TESTS:
                     return None, sample_step, raster_tests
-                if len(cells):
-                    np.minimum.at(depth_buffer, cells, depths)
+        else:
+            raster_tests += checks
+            if raster_tests > _MAX_DEPTH_RASTER_TESTS:
+                return None, sample_step, raster_tests
     return depth_buffer, sample_step, raster_tests
 
 
@@ -611,10 +687,7 @@ def _find_depth_ties(
 
     # 1. Exact duplicate faces by vertex index (vectorized O(N log N) via numpy unique)
     sorted_faces = np.sort(triangles[vis_idx], axis=1)
-    _, inv, counts = np.unique(
-        sorted_faces, axis=0, return_inverse=True, return_counts=True
-    )
-    tied_mask = counts[inv] > 1
+    tied_mask = None
 
     # Two *different* faces at practically the same depth in the same
     # coarse image tile are also ambiguous. The older implementation only
@@ -637,16 +710,25 @@ def _find_depth_ties(
         depths = np.asarray(depth, dtype=np.float64)[vis_idx]
         if not np.isfinite(depths).all():
             raise ValueError("INVALID_PHOTO_VISIBILITY_DEPTH")
-        order = np.lexsort((depths, cells))
-        cell_ordered = cells[order]
-        depth_ordered = depths[order]
-        tol_ordered = tolerances[order]
-        conflicts = (cell_ordered[:-1] == cell_ordered[1:]) & (
-            np.abs(np.diff(depth_ordered))
-            <= np.maximum(tol_ordered[:-1], tol_ordered[1:])
+        tied_mask = classify_photo_depth_ties_rust(
+            sorted_faces, cells, depths, tolerances
         )
-        tied_mask[order[:-1][conflicts]] = True
-        tied_mask[order[1:][conflicts]] = True
+    if tied_mask is None:
+        _, inv, counts = np.unique(
+            sorted_faces, axis=0, return_inverse=True, return_counts=True
+        )
+        tied_mask = counts[inv] > 1
+        if vis_cells is not None:
+            order = np.lexsort((depths, cells))
+            cell_ordered = cells[order]
+            depth_ordered = depths[order]
+            tol_ordered = tolerances[order]
+            conflicts = (cell_ordered[:-1] == cell_ordered[1:]) & (
+                np.abs(np.diff(depth_ordered))
+                <= np.maximum(tol_ordered[:-1], tol_ordered[1:])
+            )
+            tied_mask[order[:-1][conflicts]] = True
+            tied_mask[order[1:][conflicts]] = True
 
     # 2. Duplicate faces by quantized 3D coordinates (if different vertex indices but identical geometry)
     if points is not None and not np.all(tied_mask):
@@ -961,41 +1043,102 @@ def propose_photo_region_projection(
         visible = np.zeros(len(candidate_indices), dtype=bool)
         hidden = np.zeros(len(candidate_indices), dtype=bool)
         region_raster_tests = 0
-        for local_index, face_index in enumerate(candidate_indices):
-            if near_plane_crossing[face_index]:
-                continue
-            face = triangles[face_index]
-            camera_triangle = (rotation @ points[face].T).T + translation
-            cells, face_depths, checks = _rasterize_triangle_samples(
-                vertex_uv[face],
-                camera_triangle[:, 2],
-                image_width,
-                image_height,
-                sample_step,
-            )
-            region_raster_tests += checks
-            total_raster_tests += checks
-            if total_raster_tests > _MAX_DEPTH_RASTER_TESTS:
-                return {
-                    "status": "PHOTO_VISIBILITY_RASTER_BUDGET_EXCEEDED",
-                    "regions": [],
-                    "unknown_regions": len(annotations),
-                    "geometry_changed": False,
-                    "candidate_created": False,
-                    "needs_user_confirmation": True,
-                    "raster_tests": total_raster_tests,
-                    "raster_test_limit": _MAX_DEPTH_RASTER_TESTS,
-                }
-            if not len(cells):
-                continue
-            nearest = z_min[cells]
-            tolerance = np.maximum(1e-4, face_depths * 1e-4)
-            sample_visible = np.isfinite(nearest) & (
-                np.abs(face_depths - nearest) <= tolerance
-            )
-            sample_hidden = np.isfinite(nearest) & (face_depths > nearest + tolerance)
-            visible[local_index] = bool(np.all(sample_visible))
-            hidden[local_index] = bool(np.all(sample_hidden))
+        batched = False
+        if triangle_visibility_batch_rust_available():
+            valid_local = np.flatnonzero(~near_plane_crossing[candidate_indices])
+            batch_visible = np.zeros(len(candidate_indices), dtype=bool)
+            batch_hidden = np.zeros(len(candidate_indices), dtype=bool)
+            batch_checks = 0
+            batch_failed = False
+            for start in range(0, len(valid_local), _FACE_CHUNK_SIZE):
+                local_indices = valid_local[start : start + _FACE_CHUNK_SIZE]
+                face_indices = candidate_indices[local_indices]
+                face_vertices = triangles[face_indices]
+                triangle_uv = vertex_uv[face_vertices]
+                camera_triangles = (
+                    rotation @ points[face_vertices].transpose(0, 2, 1)
+                ).transpose(0, 2, 1) + translation
+                result = classify_triangle_visibility_batch_rust(
+                    triangle_uv,
+                    camera_triangles[:, :, 2],
+                    image_width,
+                    image_height,
+                    sample_step,
+                    z_min,
+                    _MAX_DEPTH_RASTER_TESTS - total_raster_tests - batch_checks,
+                )
+                if result is None:
+                    batch_failed = True
+                    break
+                checks, local_visible, local_hidden = result
+                batch_checks += checks
+                batch_visible[local_indices] = local_visible
+                batch_hidden[local_indices] = local_hidden
+                if total_raster_tests + batch_checks > _MAX_DEPTH_RASTER_TESTS:
+                    return {
+                        "status": "PHOTO_VISIBILITY_RASTER_BUDGET_EXCEEDED",
+                        "regions": [],
+                        "unknown_regions": len(annotations),
+                        "geometry_changed": False,
+                        "candidate_created": False,
+                        "needs_user_confirmation": True,
+                        "raster_tests": total_raster_tests + batch_checks,
+                        "raster_test_limit": _MAX_DEPTH_RASTER_TESTS,
+                    }
+            if not batch_failed:
+                region_raster_tests = batch_checks
+                total_raster_tests += batch_checks
+                visible = batch_visible
+                hidden = batch_hidden
+                batched = True
+        if not batched:
+            for local_index, face_index in enumerate(candidate_indices):
+                if near_plane_crossing[face_index]:
+                    continue
+                face = triangles[face_index]
+                camera_triangle = (rotation @ points[face].T).T + translation
+                samples = rasterize_triangle_samples_rust(
+                    vertex_uv[face],
+                    camera_triangle[:, 2],
+                    image_width,
+                    image_height,
+                    sample_step,
+                )
+                if samples is None:
+                    cells, face_depths, checks = _rasterize_triangle_samples(
+                        vertex_uv[face],
+                        camera_triangle[:, 2],
+                        image_width,
+                        image_height,
+                        sample_step,
+                    )
+                else:
+                    cells, face_depths, checks = samples
+                region_raster_tests += checks
+                total_raster_tests += checks
+                if total_raster_tests > _MAX_DEPTH_RASTER_TESTS:
+                    return {
+                        "status": "PHOTO_VISIBILITY_RASTER_BUDGET_EXCEEDED",
+                        "regions": [],
+                        "unknown_regions": len(annotations),
+                        "geometry_changed": False,
+                        "candidate_created": False,
+                        "needs_user_confirmation": True,
+                        "raster_tests": total_raster_tests,
+                        "raster_test_limit": _MAX_DEPTH_RASTER_TESTS,
+                    }
+                if not len(cells):
+                    continue
+                nearest = z_min[cells]
+                tolerance = np.maximum(1e-4, face_depths * 1e-4)
+                sample_visible = np.isfinite(nearest) & (
+                    np.abs(face_depths - nearest) <= tolerance
+                )
+                sample_hidden = np.isfinite(nearest) & (
+                    face_depths > nearest + tolerance
+                )
+                visible[local_index] = bool(np.all(sample_visible))
+                hidden[local_index] = bool(np.all(sample_hidden))
 
         vis_indices = candidate_indices[visible]
         vis_tol = np.maximum(1e-4, depth[vis_indices] * 1e-4)

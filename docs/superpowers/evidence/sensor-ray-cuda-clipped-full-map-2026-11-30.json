@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "scope": "Rust coordinate generation + ctypes output allocation/decode, plus full EvidenceMap mutation comparison",
+  "results": [],
+  "full_map_candidate": {
+    "candidate": "cuda",
+    "sampled_rays": 500,
+    "free_voxels": 601463,
+    "exact_map_parity": true,
+    "python_median_s": 7.282875900040381,
+    "candidate_median_s": 6.034358600038104,
+    "speedup": 1.2069014095374433
+  },
+  "cuda_typical": {}
+}

@@ -79,7 +79,7 @@ class HeatmapGenerator:
                 raise ValueError("EXACT_MESH_DISTANCE_UNAVAILABLE") from exc
             distance_kind = "EXACT_POINT_TO_TRIANGLE_UNSIGNED"
         else:
-            from scipy.spatial import cKDTree
+            from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
             ref_pts = (
                 np.asarray(reference_mesh_or_points.vertices, dtype=np.float64)

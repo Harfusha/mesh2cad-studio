@@ -106,32 +106,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Locked Python build tools are missing." }
     $torchCudaVersion = & $buildPython -c "import torch; print(torch.version.cuda or '')"
     if ($LASTEXITCODE -ne 0 -or $torchCudaVersion -ne "13.0") { throw "The release environment must contain the CUDA 13.0 PyTorch wheel; found CUDA runtime: '$torchCudaVersion'." }
-    $buildSha = (& git -C $repoRoot rev-parse HEAD).Trim()
-    if ($LASTEXITCODE -ne 0 -or $buildSha -notmatch '^[0-9a-fA-F]{40}$') { throw "Could not identify the source commit for build metadata." }
-    $sourceDirty = [bool](& git -C $repoRoot status --porcelain)
-    $geometryHash = (Get-FileHash -LiteralPath $geometryRuntime -Algorithm SHA256).Hash.ToLowerInvariant()
-    $adaptiveRoot = Join-Path $repoRoot "scan2cad_recovery/adaptive"
-    $adaptiveRecords = @(Get-ChildItem -LiteralPath $adaptiveRoot -Filter "*.py" -File -Recurse | Sort-Object FullName | ForEach-Object {
-        $relative = [System.IO.Path]::GetRelativePath($adaptiveRoot, $_.FullName).Replace("\", "/")
-        "${relative}:$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())"
-    })
-    $adaptiveHasher = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        $adaptiveHash = [Convert]::ToHexString($adaptiveHasher.ComputeHash([System.Text.Encoding]::UTF8.GetBytes([string]::Join("`n", $adaptiveRecords)))).ToLowerInvariant()
-    } finally {
-        $adaptiveHasher.Dispose()
-    }
     $buildMetadataPath = Join-Path $outputPath "scan2cad-build-metadata.json"
-    $buildMetadata = [ordered]@{
-        schema_version = 1
-        build_sha = $buildSha.ToLowerInvariant()
-        product_version = "1.0.0"
-        engine_version = "0.6.0"
-        source_dirty = $sourceDirty
-        geometry_core_sha256 = $geometryHash
-        adaptive_pipeline_sha256 = $adaptiveHash
-    }
-    [System.IO.File]::WriteAllText($buildMetadataPath, ($buildMetadata | ConvertTo-Json -Depth 3 -Compress), [System.Text.UTF8Encoding]::new($false))
+    $metadataGenerator = Join-Path $repoRoot "scripts/generate_build_metadata.py"
+    & $buildPython $metadataGenerator --root $repoRoot --output $buildMetadataPath --geometry-runtime $geometryRuntime
+    if ($LASTEXITCODE -ne 0) { throw "Could not generate build metadata." }
     if (Test-Path -LiteralPath $rootBuildMetadataPath) { throw "Refusing to overwrite existing build metadata: $rootBuildMetadataPath" }
     Copy-Item -LiteralPath $buildMetadataPath -Destination $rootBuildMetadataPath
     $createdRootBuildMetadata = $true

@@ -7,6 +7,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytestmark = pytest.mark.unit
 
+import scan2cad_recovery.gpu_pointcloud as gpu_pointcloud
 from scan2cad_recovery.gpu_pointcloud import GPUPointCloud
 
 
@@ -26,6 +27,40 @@ def test_statistical_outlier_filter_is_chunk_invariant_and_keeps_source_immutabl
     np.testing.assert_array_equal(small_chunks.cpu_points(), large_chunks.cpu_points())
     np.testing.assert_array_equal(source, original)
     assert not np.any(np.all(small_chunks.cpu_points() == [1000.0, 1000.0, 1000.0], axis=1))
+
+
+def test_chunked_pointcloud_processing_reuses_reference_tree(monkeypatch):
+    source = np.random.default_rng(42).normal(size=(128, 3)).astype(np.float32)
+    original = gpu_pointcloud.gpu_knn
+    algorithms = []
+
+    def record_algorithm(*args, **kwargs):
+        algorithms.append(kwargs.get("algorithm", "auto"))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(gpu_pointcloud, "gpu_knn", record_algorithm)
+    cloud = GPUPointCloud(source, device=torch.device("cpu"))
+
+    cloud.filter_statistical_outliers(nb_neighbors=8, chunk_size=17)
+    assert algorithms == ["kdtree_cached"] * 8
+
+    algorithms.clear()
+    normals, curvatures = cloud.estimate_normals(
+        k_neighbors=8, chunk_size=17, viewpoint=(0.0, 0.0, 10.0)
+    )
+    assert algorithms == ["kdtree_cached"] * 8
+    assert torch.isfinite(normals).all()
+    assert torch.isfinite(curvatures).all()
+
+    algorithms.clear()
+    cloud.filter_statistical_outliers(nb_neighbors=8, chunk_size=len(source))
+    assert algorithms == ["auto"]
+
+    algorithms.clear()
+    cloud.estimate_normals(
+        k_neighbors=8, chunk_size=len(source), viewpoint=(0.0, 0.0, 10.0)
+    )
+    assert algorithms == ["auto"]
 
 
 def test_statistical_outlier_filter_preserves_explicitly_protected_sparse_detail():

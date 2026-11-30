@@ -78,9 +78,9 @@ def test_general_arbitrary_browser_gui_flow(tmp_path):
                 jobs = client.get('/api/v1/projects/' + page.locator('#project-list').input_value() + '/workflows', headers={'Authorization': 'Bearer ' + token}).json()
                 assert any(job['type'] == 'SMART_GPU_RECONSTRUCTION' and job['status'] == 'COMPLETED' for job in jobs)
 
-                downloads = page.locator('#downloads a').all_inner_texts()
-                assert 'model.step' in downloads
-                assert 'model.stl' in downloads
+                downloads = page.locator('#downloads').text_content()
+                assert 'model.step' in downloads, page.locator('#downloads').evaluate('(element) => element.innerHTML')
+                assert 'model.stl' in downloads, page.locator('#downloads').evaluate('(element) => element.innerHTML')
                 page.locator('#viewer-layer-options').evaluate('(element) => { element.open = true; }')
                 assert not page.locator('#viewer-heatmap-mode option[value="deviation"]').is_disabled()
                 reveal_studio_control(page, '#viewer-heatmap-mode')

@@ -6,6 +6,7 @@ import pytest
 
 import scan2cad_recovery.rust_geometry as rust_geometry
 from scan2cad_recovery.rust_geometry import (
+    batch_nearest_indices_rust,
     batch_nearest_deviations_fast,
     compute_bounding_box_fast,
     compute_plane_deviations_fast,
@@ -292,6 +293,24 @@ def test_batch_nearest_deviations_fast() -> None:
     assert abs(summary["max_deviation_mm"] - 2.0) < 1e-4
     assert summary["inlier_count"] == 1
     assert summary["inlier_percent"] == 50.0
+
+
+def test_batch_nearest_indices_rust_matches_scipy_when_native_available():
+    from scipy.spatial import cKDTree
+
+    rng = np.random.default_rng(20261130)
+    ref_pts = rng.normal(size=(500, 3))
+    ref_pts[1] = ref_pts[0]
+    query_pts = rng.normal(size=(300, 3))
+    query_pts[0] = ref_pts[0]
+
+    native = batch_nearest_indices_rust(query_pts, ref_pts)
+    if native is None:
+        pytest.skip("Rust nearest-index ABI is unavailable")
+    distances, indices = native
+    expected_distances, expected_indices = cKDTree(ref_pts).query(query_pts, workers=1)
+    np.testing.assert_allclose(distances, expected_distances, rtol=1e-12, atol=1e-12)
+    np.testing.assert_array_equal(indices, expected_indices)
 
 
 def test_large_nearest_batches_skip_slower_rust_index(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "benchmark": "paired exact point-triangle FFI: serial versus scoped Rust workers",
+  "revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "baseline_library": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan2cad_geometry_core.dll",
+  "baseline_sha256": "af329d2bff2e36e77ac15e1ce1cb7619b04d13eb633f8a6550d89703efb295f6",
+  "candidate_library": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-direct-pairs-parallel-20261130\\release\\scan2cad_geometry_core.dll",
+  "candidate_sha256": "6bd1015251d0e189e078e0628f10f0f46f16d70846b8494565e6d32907320779",
+  "cpu_logical_count": 16,
+  "repeats": 7,
+  "warmup_runs_per_path": 1,
+  "parity": "paired outputs allclose at 1e-12",
+  "cases": [
+    {
+      "pair_count": 16384,
+      "input_sha256": "8050941ad2dc9467b51c1429f773342bdea74bfda1dafd4d13ded1f3a0b14681",
+      "baseline_seconds": [
+        0.0010155999916605651,
+        0.0006782999844290316,
+        0.0007617000374011695,
+        0.0008083000429905951,
+        0.0008374000317417085,
+        0.0008354000165127218,
+        0.0008425000123679638
+      ],
+      "candidate_seconds": [
+        0.0008982999715954065,
+        0.0008859999943524599,
+        0.0008776999893598258,
+        0.0008866999996826053,
+        0.0008777999901212752,
+        0.0008856999920681119,
+        0.0008845999836921692
+      ],
+      "baseline_median_seconds": 0.0008354000165127218,
+      "candidate_median_seconds": 0.0008856999920681119,
+      "speedup": 0.9432087885222404,
+      "distance_parity_atol": 1e-12,
+      "parity_passed": true
+    },
+    {
+      "pair_count": 49152,
+      "input_sha256": "4b9af85cb36ffd632c7152881340c3f6154871457b285b5a9188e11cf14f8724",
+      "baseline_seconds": [
+        0.0024982000468298793,
+        0.0025271999766118824,
+        0.0025242000119760633,
+        0.002624699962325394,
+        0.002598599996417761,
+        0.002665499981958419,
+        0.0027294999454170465
+      ],
+      "candidate_seconds": [
+        0.002751199994236231,
+        0.002737599948886782,
+        0.0031236999784596264,
+        0.0023406000109389424,
+        0.002804500050842762,
+        0.0027677000034600496,
+        0.002821400004904717
+      ],
+      "baseline_median_seconds": 0.002598599996417761,
+      "candidate_median_seconds": 0.0027677000034600496,
+      "speedup": 0.9389023352130332,
+      "distance_parity_atol": 1e-12,
+      "parity_passed": true
+    },
+    {
+      "pair_count": 65536,
+      "input_sha256": "3e7e34e8a0721af7c5ba86dd718a351f9bc60dce76e35c43f6c185264082873e",
+      "baseline_seconds": [
+        0.003488000016659498,
+        0.003571000008378178,
+        0.0035983999841846526,
+        0.0036005000001750886,
+        0.0033030000049620867,
+        0.0033767000422813,
+        0.0032974000205285847
+      ],
+      "candidate_seconds": [
+        0.002093199989758432,
+        0.002061899984255433,
+        0.0017707999795675278,
+        0.002083999977912754,
+        0.0017949999892152846,
+        0.0018427000031806529,
+        0.0018270000000484288
+      ],
+      "baseline_median_seconds": 0.003488000016659498,
+      "candidate_median_seconds": 0.0018427000031806529,
+      "speedup": 1.8928745919785757,
+      "distance_parity_atol": 1e-12,
+      "parity_passed": true
+    },
+    {
+      "pair_count": 262144,
+      "input_sha256": "d94a2d74693cb86927a614e20a0ef43f6b90ee0d1b59dba2b9d5f59188acbe5a",
+      "baseline_seconds": [
+        0.013874399999622256,
+        0.016298700007610023,
+        0.015304700005799532,
+        0.01429729996016249,
+        0.014969700016081333,
+        0.013606900000013411,
+        0.014513299975078553
+      ],
+      "candidate_seconds": [
+        0.012298499990720302,
+        0.007724099967163056,
+        0.008839500020258129,
+        0.007223499997053295,
+        0.006806100020185113,
+        0.007253400050103664,
+        0.006829200021456927
+      ],
+      "baseline_median_seconds": 0.014513299975078553,
+      "candidate_median_seconds": 0.007253400050103664,
+      "speedup": 2.0008961142121384,
+      "distance_parity_atol": 1e-12,
+      "parity_passed": true
+    },
+    {
+      "pair_count": 1048576,
+      "input_sha256": "efeed92dcc70c426554ead62672a685aee55e92eee6ded87a386a8b3bf0b27fe",
+      "baseline_seconds": [
+        0.0551407000166364,
+        0.05387599999085069,
+        0.05482040002243593,
+        0.05342189996736124,
+        0.053972399968188256,
+        0.05585790000623092,
+        0.05519560002721846
+      ],
+      "candidate_seconds": [
+        0.023320799984503537,
+        0.026088499987963587,
+        0.022812000010162592,
+        0.023263000010047108,
+        0.02355879999231547,
+        0.024721599998883903,
+        0.026322600024286658
+      ],
+      "baseline_median_seconds": 0.05482040002243593,
+      "candidate_median_seconds": 0.02355879999231547,
+      "speedup": 2.326960627889261,
+      "distance_parity_atol": 1e-12,
+      "parity_passed": true
+    }
+  ]
+}

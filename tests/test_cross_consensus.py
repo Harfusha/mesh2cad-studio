@@ -31,6 +31,29 @@ def test_consensus_uses_all_four_parts_and_preserves_input():
     assert result['candidate_created'] is False
 
 
+def test_many_strict_pairs_keep_quadrant_index_order():
+    count = 25
+    index = np.arange(count)
+    base = np.column_stack(
+        (1.0 + index % 5 * 0.25, 2.0 + index // 5 * 0.3, index * 0.005)
+    )
+    quadrants = [
+        base * [-1, -1, 1],
+        base * [1, -1, 1],
+        base * [-1, 1, 1],
+        base,
+    ]
+    points = np.vstack(quadrants)
+
+    result = propose(points)
+
+    expected = np.column_stack(
+        (index, count + index, 2 * count + index, 3 * count + index)
+    )
+    assert result["group_count"] == count
+    assert np.array_equal(result["supporting_indices"], expected)
+
+
 def test_missing_or_ambiguous_correspondence_remains_unknown():
     points = cloud()
     missing = propose(points[:-1])

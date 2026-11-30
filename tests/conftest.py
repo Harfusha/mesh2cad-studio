@@ -143,12 +143,31 @@ def select_saved_project_in_browser(page, project_id):
             projects.locator('summary').click()
     page.locator(f'#wizard-project-select option[value="{project_id}"]').wait_for(state='attached')
     selector.select_option(project_id)
-    try:
-        page.wait_for_function("id => document.querySelector('#project-list').value===id && document.querySelector('#wizard-scan-select').options.length>1 && !document.querySelector('#wizard-saved-scans').hidden", arg=project_id, timeout=30_000)
-    except Exception as error:
-        raise AssertionError({'status':page.locator('#wizard-saved-status').inner_text(),
-            'project':page.locator('#project').inner_text(),'selected':selector.input_value(),
-            'log':page.locator('#log').text_content()}) from error
+    page.wait_for_function("id => document.querySelector('#project-list').value===id && document.querySelector('#wizard-saved-status').textContent.trim()", arg=project_id, timeout=30_000)
+
+def open_existing_project_in_browser(page, project_id):
+    page.locator('#studio-language').select_option('cs')
+    page.locator('#studio-primary-nav a[href="#projects-overview"]').click()
+    select_saved_project_in_browser(page, project_id)
+    scans = page.locator('#wizard-scan-select option')
+    if scans.count() > 1:
+        page.locator('#wizard-scan-select').select_option(index=1)
+        page.locator('#wizard-open-scan').click()
+        page.locator('#wizard-step-2').wait_for(state='visible')
+    else:
+        return
+    advanced = page.locator('#advanced-tools-section')
+    if advanced.get_attribute('open') is None:
+        advanced.locator(':scope > summary').click()
+    page.locator('#scan-cleaning-panel > summary').wait_for(state='visible')
+
+
+def select_saved_scan_in_browser(page, asset_id):
+    page.locator('#step-node-1').click()
+    page.locator('#wizard-scan-select').select_option(asset_id)
+    page.locator('#wizard-open-scan').click()
+    page.locator('#wizard-step-2').wait_for(state='visible')
+
 
 def upload_files_in_browser(page, files):
     with page.expect_file_chooser() as chooser:

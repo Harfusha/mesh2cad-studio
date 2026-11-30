@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "benchmark": "bounded closest-surface mesh search: trimesh NumPy versus paired Rust",
+  "revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "repeats": 7,
+  "query_count_limit": 512,
+  "parity": "exact search-completeness and candidate-pair counts; distances within 1e-12 mm",
+  "cases": [
+    {
+      "subdivisions": 2,
+      "face_count": 320,
+      "query_count": 162,
+      "candidate_pairs": 1296,
+      "input_sha256": "277db3fd8472f334bf54ffb1abf901c0c58e5a2be4b622f64c561e4f4c1c520a",
+      "numpy_seconds": [
+        0.0010597999789752066,
+        0.0010133000323548913,
+        0.0009904999751597643,
+        0.0007260999991558492,
+        0.0009839000413194299,
+        0.001105200033634901,
+        0.002299999992828816
+      ],
+      "rust_seconds": [
+        0.0006589999538846314,
+        0.0006084000342525542,
+        0.0006370000191964209,
+        0.0004611000185832381,
+        0.0010115000186488032,
+        0.0007199000101536512,
+        0.0009865999454632401
+      ],
+      "numpy_median_seconds": 0.0010133000323548913,
+      "rust_median_seconds": 0.0006589999538846314,
+      "speedup": 1.5376329336318677,
+      "distance_parity_atol": 1e-12,
+      "completeness_parity": true,
+      "candidate_pair_count_parity": true
+    },
+    {
+      "subdivisions": 3,
+      "face_count": 1280,
+      "query_count": 512,
+      "candidate_pairs": 4096,
+      "input_sha256": "5ee605b837600d05a40ff871fcc83d7cee02f08052ebdc6eefa25d10b25af293",
+      "numpy_seconds": [
+        0.0025254999636672437,
+        0.002488899976015091,
+        0.002424200007226318,
+        0.002494000014849007,
+        0.0023666999768465757,
+        0.0025517999893054366,
+        0.0024716000189073384
+      ],
+      "rust_seconds": [
+        0.001493200019467622,
+        0.001609099970664829,
+        0.0015990000101737678,
+        0.001636599947232753,
+        0.0017800999921746552,
+        0.0016497999895364046,
+        0.0014418999780900776
+      ],
+      "numpy_median_seconds": 0.002488899976015091,
+      "rust_median_seconds": 0.001609099970664829,
+      "speedup": 1.546765285805553,
+      "distance_parity_atol": 1e-12,
+      "completeness_parity": true,
+      "candidate_pair_count_parity": true
+    },
+    {
+      "subdivisions": 4,
+      "face_count": 5120,
+      "query_count": 512,
+      "candidate_pairs": 4096,
+      "input_sha256": "7af945259701b5e89cba30efe51b19998184b44d067ff13b6d5e1b7827ae70a7",
+      "numpy_seconds": [
+        0.00414999999338761,
+        0.004009699972812086,
+        0.004518500005360693,
+        0.004512200015597045,
+        0.003565100021660328,
+        0.003997799998614937,
+        0.003125299990642816
+      ],
+      "rust_seconds": [
+        0.0032412000000476837,
+        0.0031690000323578715,
+        0.0033203999628312886,
+        0.00253510003676638,
+        0.003272400004789233,
+        0.0031436000135727227,
+        0.0033026000019162893
+      ],
+      "numpy_median_seconds": 0.004009699972812086,
+      "rust_median_seconds": 0.0032412000000476837,
+      "speedup": 1.2371035334916378,
+      "distance_parity_atol": 1e-12,
+      "completeness_parity": true,
+      "candidate_pair_count_parity": true
+    }
+  ]
+}

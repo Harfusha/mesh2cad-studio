@@ -8,6 +8,7 @@ import trimesh
 from scan2cad_recovery import mcp_server
 from test_rotational_mesh_evidence import mesh, subdivided_mesh, edge_split_mesh
 from test_scan_cleaning_mcp import _project_with_scans
+from conftest import ROOT, find_chrome, open_existing_project_in_browser
 pytestmark = pytest.mark.browser
 
 
@@ -167,7 +168,6 @@ def test_rotational_review_and_step_in_browser(tmp_path, monkeypatch, fixture):
     import time
     import httpx
     import pytest
-    from conftest import ROOT, find_chrome
     playwright=pytest.importorskip('playwright.sync_api');chrome=find_chrome()
     if not chrome:pytest.skip('Chromium unavailable')
     _,project,_,_,_=_project_with_scans(tmp_path)
@@ -198,8 +198,7 @@ def test_rotational_review_and_step_in_browser(tmp_path, monkeypatch, fixture):
             from test_browser_gui import wait_for_browser_condition
             browser=pw.chromium.launch(executable_path=chrome,headless=True)
             page=browser.new_page(accept_downloads=True);page.goto(base+'/studio/')
-            page.locator('#advanced-tools-section > summary').click();page.locator('#refresh-projects').click()
-            page.locator('#project-list').select_option(project)
+            open_existing_project_in_browser(page, project)
             wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#scan-cleaning-panel > summary').click()
             page.get_by_text('Pokračovat v rozpracovaném návrhu',exact=True).click()

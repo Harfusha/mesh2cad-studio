@@ -27,6 +27,7 @@ _STAGE_ORDER = (
     "cpu_features_analyzed",
 )
 _STAGES = frozenset(_STAGE_ORDER)
+_ADAPTIVE_STAGE = re.compile(r"adaptive_step_(\d{6})\Z")
 _KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}\Z")
 
 
@@ -60,7 +61,7 @@ class ReconstructionCheckpointStore:
         _canonical_json(self.context)
 
     def _path(self, stage: str) -> Path:
-        if stage not in _STAGES:
+        if stage not in _STAGES and not _ADAPTIVE_STAGE.fullmatch(stage):
             raise ValueError("CHECKPOINT_STAGE_INVALID")
         return self.directory / f"{stage}.s2ccp"
 
@@ -147,6 +148,13 @@ class ReconstructionCheckpointStore:
             raise ValueError("CHECKPOINT_INVALID") from exc
 
     def load_latest(self) -> tuple[str, dict[str, np.ndarray], dict] | None:
+        adaptive_steps = [
+            int(match.group(1))
+            for path in self.directory.glob("adaptive_step_*.s2ccp")
+            if (match := _ADAPTIVE_STAGE.fullmatch(path.stem))
+        ]
+        if adaptive_steps:
+            return self._load_adaptive_step(max(adaptive_steps))
         for stage in reversed(_STAGE_ORDER):
             loaded = self.load(stage)
             if loaded is not None:
@@ -159,6 +167,16 @@ class ReconstructionCheckpointStore:
         if latest is None:
             return {}
         latest_stage = latest[0]
+        if _ADAPTIVE_STAGE.fullmatch(latest_stage):
+            latest_index = int(latest_stage.rsplit("_", 1)[1])
+            chain = {}
+            for step in range(1, latest_index + 1):
+                stage = f"adaptive_step_{step:06d}"
+                loaded = self.load(stage)
+                if loaded is None:
+                    raise ValueError("CHECKPOINT_CHAIN_INCOMPLETE")
+                chain[stage] = loaded
+            return chain
         if latest_stage == "cpu_features_analyzed":
             chain = {}
             for stage in ("mesh_prepared", "cpu_features_analyzed"):
@@ -174,3 +192,12 @@ class ReconstructionCheckpointStore:
                 raise ValueError("CHECKPOINT_CHAIN_INCOMPLETE")
             chain[stage] = loaded
         return chain
+
+    def _load_adaptive_step(
+        self, step: int
+    ) -> tuple[str, dict[str, np.ndarray], dict]:
+        stage = f"adaptive_step_{step:06d}"
+        loaded = self.load(stage)
+        if loaded is None:
+            raise ValueError("CHECKPOINT_CHAIN_INCOMPLETE")
+        return stage, loaded[0], loaded[1]

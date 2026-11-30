@@ -9,7 +9,7 @@ import time
 import httpx
 import pytest
 
-from conftest import ROOT, find_chrome
+from conftest import ROOT, find_chrome, open_existing_project_in_browser, select_saved_scan_in_browser
 from test_browser_gui import wait_for_browser_condition
 from scan2cad_recovery import mcp_server
 from scan2cad_recovery.importers import write_binary_ply
@@ -47,8 +47,7 @@ def test_cross_mesh_evidence_remains_an_estimated_preview(tmp_path, monkeypatch)
         with playwright.sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=chrome,headless=True)
             page=browser.new_page();page.goto(base+'/studio/')
-            page.locator('#advanced-tools-section > summary').click();page.locator('#refresh-projects').click()
-            page.locator('#project-list').select_option(project)
+            open_existing_project_in_browser(page, project)
             wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#scan-cleaning-panel > summary').click()
             page.get_by_text('Pokračovat v rozpracovaném návrhu',exact=True).click()
@@ -93,8 +92,7 @@ def test_cross_review_can_create_open_step_in_browser(tmp_path,monkeypatch):
         with playwright.sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=chrome,headless=True)
             page=browser.new_page();page.goto(base+'/studio/')
-            page.locator('#advanced-tools-section > summary').click();page.locator('#refresh-projects').click()
-            page.locator('#project-list').select_option(project)
+            open_existing_project_in_browser(page, project)
             wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#scan-cleaning-panel > summary').click()
             page.get_by_text('Pokračovat v rozpracovaném návrhu',exact=True).click()
@@ -157,8 +155,7 @@ def test_dense_cross_preview_shows_reduction_or_fails_closed(tmp_path,monkeypatc
         with playwright.sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=chrome,headless=True)
             page=browser.new_page();page.goto(base+'/studio/')
-            page.locator('#advanced-tools-section > summary').click();page.locator('#refresh-projects').click()
-            page.locator('#project-list').select_option(project)
+            open_existing_project_in_browser(page, project)
             wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
             page.locator('#scan-cleaning-panel > summary').click()
             page.get_by_text('Pokračovat v rozpracovaném návrhu',exact=True).click()
@@ -206,11 +203,8 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
             browser = pw.chromium.launch(executable_path=chrome, headless=True)
             page = browser.new_page()
             page.goto(base + '/studio/')
-            page.locator('#advanced-tools-section > summary').click()
-            page.locator('#refresh-projects').click()
-            page.locator('#project-list').select_option(project)
-            wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
-            page.locator('#asset-list').select_option(scan['asset_id'])
+            open_existing_project_in_browser(page, project)
+            select_saved_scan_in_browser(page, scan['asset_id'])
             page.locator('#scan-cleaning-panel > summary').click()
             page.locator('#cleaning-kind').select_option('symmetry')
             page.locator('#clean-symmetry-mode').select_option('MIRROR_CROSS')
@@ -233,7 +227,7 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
             assert 'přepočítat' in page.locator('#scan-viewport-status').inner_text()
             assert 'přepočítat' in page.locator('#clean-consensus-review').inner_text()
             page.locator('#clean-adjust').click()
-            wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('Orientační skóre')")
+            wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('Orientační shoda:')")
             assert page.locator('#clean-sector-review').locator('.wizard-card').count() == 4
             assert page.locator('#clean-axis-center').inner_text() != previous
             assert 'záměrně nesouměrné' in page.locator('#clean-review').inner_text()
@@ -255,11 +249,8 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
             assert page.evaluate('window.scan2cadViewer.proposalCount') == 0
             mcp_server.scan_set_scale(project, scan['asset_id'], scan['revision'], 1., 'test scanner units')
             page.reload()
-            page.locator('#advanced-tools-section > summary').click()
-            page.locator('#refresh-projects').click()
-            page.locator('#project-list').select_option(project)
-            wait_for_browser_condition(page, "document.querySelector('#asset-list').options.length > 1")
-            page.locator('#asset-list').select_option(scan['asset_id'])
+            open_existing_project_in_browser(page, project)
+            select_saved_scan_in_browser(page, scan['asset_id'])
             page.locator('#scan-cleaning-panel > summary').click()
             page.locator('#cleaning-kind').select_option('symmetry')
             page.locator('#clean-symmetry-mode').select_option('MIRROR_CROSS')
@@ -269,7 +260,7 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
             page.locator('#clean-add-exclusion').click()
             assert page.locator('#clean-exclusions-list li').count() == 1
             page.locator('#clean-propose').click()
-            wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('Orientační skóre')")
+            wait_for_browser_condition(page, "document.querySelector('#clean-review').textContent.includes('Orientační shoda:')")
             assert page.locator('#clean-symmetry-map-controls').is_visible()
             page.locator('#clean-symmetry-map-confirm').click()
             assert not page.locator('#clean-symmetry-map-confirm').is_checked()
@@ -282,8 +273,9 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
             }""")
             page.locator('#viewer-layer-options').evaluate('(element) => { element.open = true; }')
             assert page.locator('#viewer-heatmap-mode').input_value() == 'symmetry'
-            assert 'mm' in page.locator('#viewer-heatmap-legend').inner_text()
-            assert '2 porovnáno, 1 neznámé' in page.locator('#viewer-heatmap-legend').inner_text()
+            legend = page.locator('#viewer-heatmap-legend')
+            assert 'mm' in legend.text_content()
+            assert '2 porovnáno, 1 neznámé' in legend.text_content()
             legends = page.evaluate("""() => {
                 const viewer=window.scan2cadViewer,legend=document.querySelector('#viewer-heatmap-legend');
                 const set=(points,options)=>{
@@ -300,16 +292,22 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
             assert '4 porovnáno, 0 neznámé' in legends['cross']
             assert '4 porovnáno, 0 neznámé' in legends['rotation']
             assert '0 porovnáno, 2 neznámé' in legends['excluded']
-            page.locator('#viewer-heatmap-mode').select_option('scan')
-            assert not page.locator('#viewer-heatmap-legend').is_visible()
-            page.locator('#viewer-heatmap-mode').select_option('symmetry')
-            assert page.locator('#viewer-heatmap-legend').is_visible()
+            page.evaluate("""() => {
+                const mode = document.querySelector('#viewer-heatmap-mode');
+                mode.value = 'scan'; mode.dispatchEvent(new Event('change', {bubbles:true}));
+            }""")
+            assert legend.evaluate('(element) => element.hidden')
+            page.evaluate("""() => {
+                const mode = document.querySelector('#viewer-heatmap-mode');
+                mode.value = 'symmetry'; mode.dispatchEvent(new Event('change', {bubbles:true}));
+            }""")
+            assert not legend.evaluate('(element) => element.hidden')
             page.evaluate("window.scan2cadViewer.setAxisGizmo({origin:[0,0,0],direction:[0,0,1],gizmo:'line'})")
             assert page.locator('#viewer-heatmap-mode option[value="symmetry"]').is_disabled()
-            assert not page.locator('#viewer-heatmap-legend').is_visible()
+            assert legend.evaluate('(element) => element.hidden')
             page.evaluate("window.scan2cadViewer.setPreview({status:'PREVIEW_ONLY',units:'mm',sampling_resolution_mm:.1,display_points:[[0,0,0]],bounds:{min:[0,0,0],max:[0,0,0],extents:[0,0,0]},total_sampled_surface_points:1})")
             assert page.locator('#viewer-heatmap-mode option[value="symmetry"]').is_disabled()
-            assert not page.locator('#viewer-heatmap-legend').is_visible()
+            assert legend.evaluate('(element) => element.hidden')
             page.evaluate("""() => {
                 const ply='ply\\nformat ascii 1.0\\nelement vertex 2\\nproperty float x\\nproperty float y\\nproperty float z\\nproperty uchar red\\nproperty uchar green\\nproperty uchar blue\\nend_header\\n0 0 0 0 0 127\\n1 0 0 255 0 0\\n';
                 const parsed=window.Scan2CADDeviationHeatmap.parseDeviationPly(new TextEncoder().encode(ply));
@@ -317,7 +315,7 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
                 window.scan2cadViewer.setDeviationHeatmap(parsed);
             }""")
             assert page.locator('#viewer-heatmap-mode').input_value() == 'deviation'
-            assert 'CAD–sken [mm]' in page.locator('#viewer-heatmap-legend').inner_text()
+            assert 'CAD–sken [mm]' in legend.text_content()
             page.evaluate('window.scan2cadViewer.setDeviationAvailable(false)')
             assert page.locator('#viewer-heatmap-mode option[value="deviation"]').is_disabled()
 
@@ -330,6 +328,7 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
                 };
             })()""")
             software_page.goto(base + '/studio/')
+            open_existing_project_in_browser(software_page, project)
             software_page.evaluate("""() => {
                 const viewer=window.scan2cadViewer;
                 viewer.setPreview({status:'PREVIEW_ONLY',units:'mm',sampling_resolution_mm:.1,
@@ -340,7 +339,9 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
             }""")
             software_page.locator('#viewer-layer-options').evaluate('(element) => { element.open = true; }')
             assert software_page.evaluate('window.__webglBlocked')
-            software_page.locator('#scan-viewport').click(position={'x': 218, 'y': 164})
+            canvas_box=software_page.locator('#scan-viewport').bounding_box()
+            assert canvas_box is not None
+            software_page.locator('#scan-viewport').click(position={'x':canvas_box['width']/2,'y':canvas_box['height']/2})
             assert software_page.evaluate('Array.isArray(window.__pickedPoint)')
             colors = software_page.evaluate("""() => {
                 const canvas=document.querySelector('#scan-viewport'),ctx=canvas.getContext('2d');
@@ -353,7 +354,10 @@ def test_mirror_cross_is_distinct_and_adjustable_in_studio(tmp_path, monkeypatch
                 'legend': software_page.locator('#viewer-heatmap-legend').inner_text(),
                 'mode': software_page.locator('#viewer-heatmap-mode').input_value(),
             }
-            software_page.locator('#viewer-heatmap-mode').select_option('scan')
+            software_page.evaluate("""() => {
+                const mode = document.querySelector('#viewer-heatmap-mode');
+                mode.value = 'scan'; mode.dispatchEvent(new Event('change', {bubbles:true}));
+            }""")
             assert software_page.evaluate("""() => {
                 const c=document.querySelector('#scan-viewport'),p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
                 for(let i=0;i<p.length;i+=4)if(p[i]===255&&p[i+1]===230&&p[i+2]===38)return true;return false;

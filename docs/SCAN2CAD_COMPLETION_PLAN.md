@@ -83,7 +83,7 @@
 
 ## Podklady a rozsah aktualizace
 
-- [Produktové zadání](SCAN2CAD_PRODUCT_SPEC.md), [plán produktových kroků](superpowers/plans/2026-11-08-scan2cad-product-improvement.md), [plán fillet/groove](superpowers/plans/2026-11-18-s2c-051-fillet-groove-evidence.md), [původní plán W1–W8](IMPLEMENTATION_PLAN_UNCHANGED.md) a [aktuální auditní matice](SCAN2CAD_AUDIT_TRACEABILITY.md) zachovávají požadavky a detaily jednotlivých ID.
+- [Produktové zadání](SCAN2CAD_PRODUCT_SPEC.md), [plán produktových kroků](superpowers/plans/2026-11-08-scan2cad-product-improvement.md), [plán fillet/groove](superpowers/plans/2026-11-18-s2c-051-fillet-groove-evidence.md), [archivní plán W1–W8](archive/plans/IMPLEMENTATION_PLAN_UNCHANGED.md) a [aktuální auditní matice](SCAN2CAD_AUDIT_TRACEABILITY.md) zachovávají požadavky a detaily jednotlivých ID.
 - Externí podklady v `C:/Users/Adam/Downloads/`: `scan2cad-detailni-audit-plan.md`, navazující plány Auditů 2–5 a `scan2cad-audit17-plan-pro-agenta.md`. Pro přejímku rozhodují dohledatelné důkazy v odpovídajícím rozsahu a pro konkrétní revizi nebo artefakt.
 - Kontrola při aktualizaci přehledu na `0874351…` s lokálními změnami: `uv run --locked --no-sync pytest -m "unit or integration" tests/test_mesh_sections.py tests/test_mesh_section_acceptance.py tests/test_scan_tolerance_policy.py tests/test_path_policy.py tests/test_release_gate.py --no-testmon --tb=short -q` → **36 prošlo, 10 nevybráno, 1 varování**. Výsledky platí pro tuto cílenou sadu. Celou přejímku a všech 105 řádků tato aktualizace znovu neověřovala.
 

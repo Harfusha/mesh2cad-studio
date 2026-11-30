@@ -280,6 +280,8 @@ class AdaptiveReconstructionPipeline:
         dimension_constraints: list[dict[str, Any]] | None = None,
         on_step_checkpoint: Callable[[int, str, list[Candidate], EvidenceMap], None]
         | None = None,
+        checkpoint_store: Any | None = None,
+        resume_from_checkpoint: bool = False,
     ) -> AdaptivePipelineResult:
         """Execute closed-loop adaptive reconstruction with strict calibration, action identity, and validation gates."""
         start_time = time.perf_counter()
@@ -291,6 +293,7 @@ class AdaptiveReconstructionPipeline:
             "backends_probed": len(self.registry.list_capabilities()),
             "profile": profile.value,
             "workflow_id": wf_id,
+            "checkpoint_resumed": False,
         }
         resolved_inputs = resolved_inputs or {}
         dimension_input = resolved_inputs.get("DIMENSION", {})
@@ -335,7 +338,10 @@ class AdaptiveReconstructionPipeline:
             if len(extra_scan_transforms) != len(extra_scan_clouds or []):
                 return AdaptivePipelineResult(
                     status="FAILED",
-                    diagnostics={**diagnostics, "error": "SUPPLEMENTAL_TRANSFORM_COUNT_MISMATCH"},
+                    diagnostics={
+                        **diagnostics,
+                        "error": "SUPPLEMENTAL_TRANSFORM_COUNT_MISMATCH",
+                    },
                 )
             try:
                 validated_extra_transforms = [
@@ -378,14 +384,80 @@ class AdaptiveReconstructionPipeline:
         if is_scale_confirmed and scale_factor_mm != 1.0:
             pts = (pts * float(scale_factor_mm)).astype(np.float32)
         if primary_transform is not None:
-            pts = (
-                pts @ primary_transform[:3, :3].T + primary_transform[:3, 3]
-            ).astype(np.float32)
+            pts = (pts @ primary_transform[:3, :3].T + primary_transform[:3, 3]).astype(
+                np.float32
+            )
         if not np.isfinite(pts).all() or float(np.max(np.abs(pts))) > 50_000:
             return AdaptivePipelineResult(
                 status="FAILED",
-                diagnostics={**diagnostics, "error": "TRANSFORMED_SCAN_OUT_OF_RANGE_MM"},
+                diagnostics={
+                    **diagnostics,
+                    "error": "TRANSFORMED_SCAN_OUT_OF_RANGE_MM",
+                },
             )
+
+        if checkpoint_store is None and self.checkpoint_dir is not None:
+            from ..reconstruction_checkpoints import ReconstructionCheckpointStore
+
+            photo_hashes = []
+            for photo in reference_photos or []:
+                if isinstance(photo.get("image_bytes"), (bytes, bytearray)):
+                    photo_hashes.append(sha256_of_bytes(bytes(photo["image_bytes"])))
+                elif isinstance(photo.get("image_bgr"), np.ndarray):
+                    photo_hashes.append(sha256_of_array(photo["image_bgr"]))
+                else:
+                    photo_hashes.append(
+                        sha256_of_bytes(str(sorted(photo.items())).encode("utf-8"))
+                    )
+            checkpoint_inputs = {
+                "project_id": project_id,
+                "workflow_id": wf_id,
+                "scan_hash": scan_hash,
+                "profile": profile.value,
+                "max_steps": max_steps,
+                "project_revision": project_revision,
+                "scale_receipt": scale_receipt,
+                "primary_source_sha256": primary_source_sha256,
+                "primary_transform": primary_transform.tolist()
+                if primary_transform is not None
+                else None,
+                "registration_workflow_id": registration_workflow_id,
+                "extra_scan_hashes": [
+                    sha256_of_array(np.asarray(cloud, dtype=np.float32))
+                    for cloud in extra_scan_clouds or []
+                ],
+                "extra_scan_calibration_ids": extra_scan_calibration_ids,
+                "extra_scan_source_hashes": extra_scan_source_hashes,
+                "extra_scan_scale_mm": extra_scan_scale_mm,
+                "extra_scan_transforms": [
+                    matrix.tolist() for matrix in validated_extra_transforms or []
+                ],
+                "quest_hashes": [
+                    sha256_of_array(np.asarray(cloud, dtype=np.float32))
+                    for cloud in quest_observations or []
+                ],
+                "candidate_hashes": [
+                    candidate.geometry_hash for candidate in existing_candidates or []
+                ],
+                "photo_hashes": photo_hashes,
+                "dimension_constraints": dimension_constraints,
+                "resolved_inputs": resolved_inputs,
+            }
+            checkpoint_fingerprint = sha256_of_bytes(
+                json.dumps(
+                    checkpoint_inputs,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    default=str,
+                ).encode("utf-8")
+            )
+            checkpoint_store = ReconstructionCheckpointStore(
+                self.checkpoint_dir / wf_id,
+                source_sha256=scan_hash,
+                parameters={"input_fingerprint": checkpoint_fingerprint},
+            )
+        elif resume_from_checkpoint and checkpoint_store is None:
+            diagnostics["checkpoint_resume_fallback"] = "CHECKPOINT_UNAVAILABLE"
 
         # 1. Initialize Evidence Map & ingest content-addressed raw scan (F-024, F-064)
         evidence_map = EvidenceMap(voxel_size_mm=2.0)
@@ -451,10 +523,13 @@ class AdaptiveReconstructionPipeline:
                         e_pts = (e_pts * float(scale_factor_mm)).astype(np.float32)
                     if validated_extra_transforms is not None:
                         matrix = validated_extra_transforms[e_idx]
-                        e_pts = (
-                            e_pts @ matrix[:3, :3].T + matrix[:3, 3]
-                        ).astype(np.float32)
-                    if not np.isfinite(e_pts).all() or float(np.max(np.abs(e_pts))) > 50_000:
+                        e_pts = (e_pts @ matrix[:3, :3].T + matrix[:3, 3]).astype(
+                            np.float32
+                        )
+                    if (
+                        not np.isfinite(e_pts).all()
+                        or float(np.max(np.abs(e_pts))) > 50_000
+                    ):
                         return AdaptivePipelineResult(
                             status="FAILED",
                             diagnostics={
@@ -494,7 +569,7 @@ class AdaptiveReconstructionPipeline:
                                     if extra_scan_scale_mm
                                     and e_idx < len(extra_scan_scale_mm)
                                     else scale_factor_mm
-                                )
+                                ),
                             },
                         )
                     )
@@ -532,7 +607,9 @@ class AdaptiveReconstructionPipeline:
             for seed in existing_candidates:
                 if not seed.region_ids:
                     seed.region_ids = list(evidence_map.regions.keys())
-                vr = validate_candidate(seed, evidence_map, dimension_constraints=dimension_constraints)
+                vr = validate_candidate(
+                    seed, evidence_map, dimension_constraints=dimension_constraints
+                )
                 validation_receipts.append(vr)
                 if vr.validation_status != "REJECTED":
                     candidates.append(seed)
@@ -548,6 +625,79 @@ class AdaptiveReconstructionPipeline:
         clarification_request: ClarificationRequest | None = None
         available_backends = self.registry.available_backend_ids()
 
+        if resume_from_checkpoint and checkpoint_store is not None:
+            latest = checkpoint_store.load_latest()
+            if latest is not None and latest[0].startswith("adaptive_step_"):
+                from .checkpoint import restore_pipeline_state
+
+                _, saved_arrays, saved_state = latest
+                evidence_map, candidates, saved_state = restore_pipeline_state(
+                    saved_arrays, saved_state
+                )
+                ranker_state = saved_state["ranker"]
+                ranker = self.decision_engine.ranker
+                ranker.executed_action_hashes = set(
+                    ranker_state["executed_action_hashes"]
+                )
+                ranker.action_failure_counts = dict(
+                    ranker_state["action_failure_counts"]
+                )
+                ranker.consecutive_stagnant_iterations = ranker_state[
+                    "consecutive_stagnant_iterations"
+                ]
+                ranker.last_loss = ranker_state["last_loss"]
+                predictor = ranker.loss_predictor
+                predictor.weights = ranker_state["loss_predictor"]["weights"]
+                predictor.model_version = ranker_state["loss_predictor"][
+                    "model_version"
+                ]
+                predictor.is_trained = ranker_state["loss_predictor"]["is_trained"]
+                predictor.train_record_count = ranker_state["loss_predictor"][
+                    "train_record_count"
+                ]
+                action_trace = list(saved_state["action_trace"])
+                execution_receipts = [
+                    ExecutionReceipt(**item)
+                    for item in saved_state["execution_receipts"]
+                ]
+                validation_receipts = [
+                    ValidationReceipt(**item)
+                    for item in saved_state["validation_receipts"]
+                ]
+                step = int(saved_state["step"])
+                diagnostics["checkpoint_resumed"] = True
+                best_validated = next(
+                    (
+                        candidate
+                        for candidate in candidates
+                        if candidate.validation_status == "VALIDATED"
+                    ),
+                    None,
+                )
+
+        def checkpoint_step(step_num: int, action_name: str) -> None:
+            if checkpoint_store is not None:
+                from .checkpoint import serialize_pipeline_state
+
+                try:
+                    arrays, state = serialize_pipeline_state(
+                        evidence_map,
+                        candidates,
+                        step=step_num,
+                        action_trace=action_trace,
+                        ranker=self.decision_engine.ranker,
+                        execution_receipts=execution_receipts,
+                        validation_receipts=validation_receipts,
+                    )
+                    checkpoint_store.save(
+                        f"adaptive_step_{step_num:06d}", arrays, state
+                    )
+                except Exception as exc:
+                    diagnostics["checkpoint_error"] = type(exc).__name__
+                    logger.warning("Adaptive step checkpoint skipped: %s", exc)
+            if on_step_checkpoint is not None:
+                on_step_checkpoint(step_num, action_name, candidates, evidence_map)
+
         # 2. Closed-loop decision & execution cycle (F-001, F-002, F-026, F-027)
         while step < max_steps:
             step += 1
@@ -558,19 +708,24 @@ class AdaptiveReconstructionPipeline:
                         "asset_hash": obs.asset_hash,
                         "samples_sha256": sha256_of_array(obs.samples),
                         "normals_sha256": sha256_of_array(obs.normals)
-                        if obs.normals is not None else None,
+                        if obs.normals is not None
+                        else None,
                         "transform_revision": obs.transform_revision,
                         "sensor_calibration_id": obs.sensor_calibration_id,
                         "frame_id": obs.frame_id,
                         "pose_uncertainty": obs.pose_uncertainty,
                         "metadata": obs.metadata,
                     }
-                    for obs in sorted(evidence_map.observations.values(), key=lambda item: item.id)
+                    for obs in sorted(
+                        evidence_map.observations.values(), key=lambda item: item.id
+                    )
                 ],
                 "dimension_constraints": dimension_constraints,
             }
             snap_hash = sha256_of_bytes(
-                json.dumps(snapshot, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+                json.dumps(
+                    snapshot, sort_keys=True, separators=(",", ":"), default=str
+                ).encode("utf-8")
             )
             loss_before = self.decision_engine.ranker._compute_system_loss(
                 evidence_map, candidates
@@ -615,7 +770,9 @@ class AdaptiveReconstructionPipeline:
                 # F-005: Hard gate — validate unvalidated candidates before leaving loop!
                 for c in candidates:
                     if c.validation_report_id is None or evidence_map.dirty_regions:
-                        vr = validate_candidate(c, evidence_map, dimension_constraints=dimension_constraints)
+                        vr = validate_candidate(
+                            c, evidence_map, dimension_constraints=dimension_constraints
+                        )
                         validation_receipts.append(vr)
                 if selected_action == ActionKind.EXPORT_REVIEW.value:
                     has_export = any(
@@ -701,7 +858,9 @@ class AdaptiveReconstructionPipeline:
             if selected_action == ActionKind.VALIDATE.value:
                 validated_any = False
                 for cand in candidates:
-                    vr = validate_candidate(cand, evidence_map, dimension_constraints=dimension_constraints)
+                    vr = validate_candidate(
+                        cand, evidence_map, dimension_constraints=dimension_constraints
+                    )
                     validation_receipts.append(vr)
                     validated_any = True
                     if cand.validation_status == "VALIDATED":
@@ -741,6 +900,7 @@ class AdaptiveReconstructionPipeline:
                     if validation_receipts
                     else None,
                 )
+                checkpoint_step(step, selected_action)
                 continue
 
             # F-031 & B-06: Global FPFH + Point-to-Plane GICP rigid registration across measured scans
@@ -776,7 +936,9 @@ class AdaptiveReconstructionPipeline:
                         registered = measured_observations[1]
                         registered.metadata.update(
                             {
-                                "registration_target_observation_id": measured_observations[0].id,
+                                "registration_target_observation_id": measured_observations[
+                                    0
+                                ].id,
                                 "registration_transform": np.asarray(_se3).tolist(),
                                 "registration_rms_before_mm": rms_b,
                                 "registration_rms_after_mm": rms_a,
@@ -815,8 +977,7 @@ class AdaptiveReconstructionPipeline:
                 self.decision_engine.ranker.record_execution(
                     exec_action, loss_after, success=reg_ok
                 )
-                if on_step_checkpoint is not None:
-                    on_step_checkpoint(step, selected_action, candidates, evidence_map)
+                checkpoint_step(step, selected_action)
                 continue
 
             # Dispatch EXACT backend chosen by DecisionEngine / ActionRanker (F-001, F-002!)
@@ -869,7 +1030,9 @@ class AdaptiveReconstructionPipeline:
                     cand.producing_actions.append(chosen_action_id)
                     cand.evidence_ids = [o.id for o in req.observations]
                     # Run immediate validation so region residuals and violations are measured (F-003, F-070)
-                    vr = validate_candidate(cand, evidence_map, dimension_constraints=dimension_constraints)
+                    vr = validate_candidate(
+                        cand, evidence_map, dimension_constraints=dimension_constraints
+                    )
                     validation_receipts.append(vr)
                     # F-070 Rollback gate: reject REFINE_LOCAL regressions relative to best prior valid/reviewable candidate
                     best_prior = best_validated or (
@@ -977,15 +1140,16 @@ class AdaptiveReconstructionPipeline:
                 if validation_receipts
                 else None,
             )
-            if on_step_checkpoint is not None:
-                on_step_checkpoint(step, selected_action, candidates, evidence_map)
+            checkpoint_step(step, selected_action)
 
         elapsed = time.perf_counter() - start_time
 
         # Ensure every candidate returned has a ValidationReceipt (F-004, F-005)
         for cand in candidates:
             if cand.validation_report_id is None:
-                vr = validate_candidate(cand, evidence_map, dimension_constraints=dimension_constraints)
+                vr = validate_candidate(
+                    cand, evidence_map, dimension_constraints=dimension_constraints
+                )
                 validation_receipts.append(vr)
 
         # Rollback/select best candidate according to geometric fidelity + validation (never naive is_solid+conf! F-004, F-070)
@@ -1046,11 +1210,6 @@ class AdaptiveReconstructionPipeline:
             "free_space_conflicts": len(evidence_map.conflicts),
         }
 
-        if self.checkpoint_dir is not None:
-            self._save_checkpoint(
-                scan_hash, wf_id, final_status, pts, quality_metrics, action_trace
-            )
-
         return AdaptivePipelineResult(
             status=final_status,
             candidates=candidates,
@@ -1066,38 +1225,3 @@ class AdaptiveReconstructionPipeline:
             quality_metrics=quality_metrics,
             diagnostics=diagnostics,
         )
-
-    def _save_checkpoint(
-        self,
-        source_sha256: str,
-        workflow_id: str,
-        status: str,
-        points: np.ndarray,
-        quality_metrics: dict[str, Any],
-        action_trace: list[str],
-    ) -> None:
-        """Persist an adaptive progress snapshot; this path does not restore it (F-067)."""
-        try:
-            from ..reconstruction_checkpoints import ReconstructionCheckpointStore
-
-            ckpt_dir = self.checkpoint_dir / workflow_id
-            store = ReconstructionCheckpointStore(
-                ckpt_dir,
-                source_sha256=source_sha256,
-                parameters={"workflow_id": workflow_id},
-            )
-            clean_metrics = {
-                k: (None if isinstance(v, float) and not math.isfinite(v) else v)
-                for k, v in quality_metrics.items()
-            }
-            store.save(
-                "point_cloud_analyzed",
-                {"points": np.asarray(points, dtype=np.float32)},
-                {
-                    "status": status,
-                    "action_trace": action_trace,
-                    "quality_metrics": clean_metrics,
-                },
-            )
-        except Exception as exc:
-            logger.warning("Adaptive checkpoint persistence skipped: %s", exc)

@@ -40,6 +40,19 @@ test('explains when scan detail remains too coarse at the safe limit', () => {
   assert.doesNotMatch(text, /SIMPLIFICATION_DEVIATION_TOO_HIGH/);
 });
 
+test('maps key backend error codes to Czech user-facing copy', () => {
+  for (const code of [
+    'MISSING_SCALE', 'UNKNOWN_GEOMETRY', 'UNITS_NOT_DECLARED', 'PHOTO_REVIEW_REQUIRED',
+    'POSE_CONFIRMATION_REQUIRED', 'MODEL_IDENTITY_MISMATCH', 'CALIBRATION_CONFIRMATION_REQUIRED',
+    'OPEN_SURFACE', 'INVALID_GEOMETRY'
+  ]) {
+    const message = friendlyErrorMessage({status:422,data:{detail:{code}}});
+    assert.notEqual(message, code);
+    assert.doesNotMatch(message, new RegExp(code));
+    assert.match(message, /[áčďéěíňóřšťúůýž]/i);
+  }
+});
+
 test('face evidence is described as advisory rather than an applied removal mask', () => {
   const label = fixtureMeshReviewLabel({status:'REVIEW_ONLY', face_count:100, proposed_face_count:4, uncertain_face_count:2});
   assert.match(label, /4 možných shod/);

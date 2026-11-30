@@ -8,7 +8,8 @@ Gracefully falls back to optimized NumPy algorithms if the native library is not
 from __future__ import annotations
 
 import ctypes
-from ctypes import c_char_p, c_double, c_int, c_size_t, Structure, POINTER
+from ctypes import c_char_p, c_double, c_float, c_int, c_int64, c_size_t, c_ubyte, Structure, POINTER
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -107,11 +108,13 @@ class SymmetryEvalResultC(Structure):
 
 
 _RUST_LIB: ctypes.CDLL | None = None
+_STEREO_RUST_LIB: ctypes.CDLL | None = None
 _ROOT = Path(__file__).resolve().parents[1]
 
 
 def _find_rust_library() -> Path | None:
     candidates = [
+        _ROOT / "scan2cad_recovery" / "scan2cad_geometry_core.dll",
         _ROOT
         / "crates"
         / "scan2cad-geometry-core"
@@ -124,7 +127,6 @@ def _find_rust_library() -> Path | None:
         / "target"
         / "debug"
         / "scan2cad_geometry_core.dll",
-        _ROOT / "scan2cad_recovery" / "scan2cad_geometry_core.dll",
         Path("scan2cad_geometry_core.dll"),
     ]
     for path in candidates:
@@ -161,6 +163,18 @@ def _get_rust_lib() -> ctypes.CDLL | None:
             POINTER(c_int),
         ]
         lib.s2c_rust_voxel_downsample.restype = c_int
+        if hasattr(lib, "s2c_rust_sensor_ray_voxels"):
+            lib.s2c_rust_sensor_ray_voxels.argtypes = [
+                POINTER(ctypes.c_float),
+                c_int,
+                POINTER(ctypes.c_float),
+                c_double,
+                c_double,
+                POINTER(c_int),
+                c_int,
+                POINTER(c_size_t),
+            ]
+            lib.s2c_rust_sensor_ray_voxels.restype = c_int
         if hasattr(lib, "s2c_rust_voxel_first_indices"):
             lib.s2c_rust_voxel_first_indices.argtypes = [
                 POINTER(c_int),
@@ -251,6 +265,74 @@ def _get_rust_lib() -> ctypes.CDLL | None:
             ]
             lib.s2c_rust_batch_nearest_deviations.restype = c_int
 
+        if hasattr(lib, "s2c_rust_batch_nearest_indices"):
+            lib.s2c_rust_batch_nearest_indices.argtypes = [
+                POINTER(c_double),
+                c_int,
+                POINTER(c_double),
+                c_int,
+                POINTER(c_size_t),
+                POINTER(c_double),
+            ]
+            lib.s2c_rust_batch_nearest_indices.restype = c_int
+
+        if hasattr(lib, "s2c_rust_point_segment_distances_2d"):
+            lib.s2c_rust_point_segment_distances_2d.argtypes = [
+                POINTER(c_double),
+                c_int,
+                POINTER(c_double),
+                c_int,
+                POINTER(c_double),
+            ]
+            lib.s2c_rust_point_segment_distances_2d.restype = c_int
+
+        if hasattr(lib, "s2c_rust_pocket_pair_candidates"):
+            lib.s2c_rust_pocket_pair_candidates.argtypes = [
+                POINTER(c_double), POINTER(c_double), POINTER(c_ubyte),
+                POINTER(c_double), POINTER(c_ubyte), POINTER(c_ubyte), c_int,
+                POINTER(c_int), POINTER(c_double),
+            ]
+            lib.s2c_rust_pocket_pair_candidates.restype = c_int
+
+        if hasattr(lib, "s2c_rust_fixture_alignment_candidates"):
+            lib.s2c_rust_fixture_alignment_candidates.argtypes = [
+                POINTER(c_double),
+                c_int,
+                POINTER(c_double),
+                c_int,
+                POINTER(c_int),
+                POINTER(c_int),
+                c_int,
+                c_double,
+                POINTER(c_int),
+            ]
+            lib.s2c_rust_fixture_alignment_candidates.restype = c_int
+
+        if hasattr(lib, "s2c_rust_section_segments"):
+            lib.s2c_rust_section_segments.argtypes = [
+                POINTER(c_double),
+                c_int,
+                POINTER(c_int64),
+                c_int,
+                POINTER(c_double),
+                POINTER(c_double),
+                c_double,
+                POINTER(c_double),
+                c_int,
+                POINTER(c_int),
+            ]
+            lib.s2c_rust_section_segments.restype = c_int
+
+        if hasattr(lib, "s2c_rust_point_triangle_distances"):
+            lib.s2c_rust_point_triangle_distances.argtypes = [
+                POINTER(c_double),
+                c_int,
+                POINTER(c_double),
+                c_int,
+                POINTER(c_double),
+            ]
+            lib.s2c_rust_point_triangle_distances.restype = c_int
+
         if hasattr(lib, "s2c_rust_fit_circle_2d"):
             lib.s2c_rust_fit_circle_2d.argtypes = [
                 POINTER(c_double),
@@ -284,6 +366,15 @@ def _get_rust_lib() -> ctypes.CDLL | None:
             ]
             lib.s2c_rust_solve_cell_qef_batch.restype = c_int
 
+        if hasattr(lib, "s2c_rust_solve_grouped_cell_qef"):
+            lib.s2c_rust_solve_grouped_cell_qef.argtypes = [
+                POINTER(c_double), POINTER(c_double), c_int,
+                POINTER(ctypes.c_longlong), POINTER(c_int), POINTER(c_int),
+                c_int, c_int, POINTER(c_double), POINTER(c_double),
+                POINTER(c_double), c_int, POINTER(c_double),
+            ]
+            lib.s2c_rust_solve_grouped_cell_qef.restype = c_int
+
         if hasattr(lib, "s2c_rust_farthest_point_indices"):
             lib.s2c_rust_farthest_point_indices.argtypes = [
                 POINTER(c_double),
@@ -307,6 +398,13 @@ def _get_rust_lib() -> ctypes.CDLL | None:
             ]
             lib.s2c_rust_qef_edge_cell_groups.restype = c_int
 
+        if hasattr(lib, "s2c_rust_qef_dual_contouring_faces"):
+            lib.s2c_rust_qef_dual_contouring_faces.argtypes = [
+                POINTER(c_int), POINTER(c_int), POINTER(c_int), c_int,
+                POINTER(c_int), c_int, POINTER(c_int), c_int,
+            ]
+            lib.s2c_rust_qef_dual_contouring_faces.restype = c_int
+
         _RUST_LIB = lib
         return _RUST_LIB
     except Exception:
@@ -316,6 +414,97 @@ def _get_rust_lib() -> ctypes.CDLL | None:
 def is_rust_available() -> bool:
     """Return True if the native Rust geometry acceleration engine is loaded."""
     return _get_rust_lib() is not None
+
+
+def stereo_lr_consistency_rust(
+    disp_left: np.ndarray,
+    disp_right: np.ndarray,
+    *,
+    num_disparities: int,
+    lr_tolerance: float,
+    min_disp: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """Fused Rust pass for stereo left-right consistency and index outputs."""
+    left = np.asarray(disp_left, dtype=np.float32)
+    right = np.asarray(disp_right, dtype=np.float32)
+    if left.ndim != 2 or right.shape != left.shape or left.size == 0:
+        return None
+    height, width = left.shape
+    if height > np.iinfo(np.int32).max or width > np.iinfo(np.int32).max:
+        return None
+    global _STEREO_RUST_LIB
+    lib = _STEREO_RUST_LIB
+    if lib is None:
+        candidates = [
+            _get_rust_lib(),
+            _ROOT
+            / "crates"
+            / "scan2cad-geometry-core"
+            / "target"
+            / "release"
+            / "scan2cad_geometry_core.dll",
+            _ROOT
+            / "crates"
+            / "scan2cad-geometry-core"
+            / "target"
+            / "debug"
+            / "scan2cad_geometry_core.dll",
+        ]
+        for candidate in candidates:
+            if candidate is None:
+                continue
+            try:
+                lib = (
+                    candidate
+                    if isinstance(candidate, ctypes.CDLL)
+                    else ctypes.CDLL(str(candidate))
+                )
+            except OSError:
+                continue
+            if hasattr(lib, "s2c_rust_stereo_lr_consistency"):
+                break
+            lib = None
+        if lib is not None:
+            lib.s2c_rust_stereo_lr_consistency.argtypes = [
+                POINTER(c_float),
+                POINTER(c_float),
+                c_int,
+                c_int,
+                c_int,
+                c_double,
+                c_double,
+                POINTER(c_ubyte),
+                POINTER(c_float),
+                POINTER(c_int64),
+                POINTER(c_int),
+            ]
+            lib.s2c_rust_stereo_lr_consistency.restype = c_int
+            _STEREO_RUST_LIB = lib
+    if lib is None:
+        return None
+
+    left = np.ascontiguousarray(left)
+    right = np.ascontiguousarray(right)
+    valid = np.empty(left.shape, dtype=np.uint8)
+    error = np.empty(left.shape, dtype=np.float32)
+    yy = np.empty(left.shape, dtype=np.int64)
+    xr = np.empty(left.shape, dtype=np.int32)
+    result = lib.s2c_rust_stereo_lr_consistency(
+        left.ctypes.data_as(POINTER(c_float)),
+        right.ctypes.data_as(POINTER(c_float)),
+        c_int(height),
+        c_int(width),
+        c_int(num_disparities),
+        c_double(lr_tolerance),
+        c_double(min_disp),
+        valid.ctypes.data_as(POINTER(c_ubyte)),
+        error.ctypes.data_as(POINTER(c_float)),
+        yy.ctypes.data_as(POINTER(c_int64)),
+        xr.ctypes.data_as(POINTER(c_int)),
+    )
+    if result != 1:
+        return None
+    return valid.view(np.bool_), error, yy, xr
 
 
 def farthest_point_sample_indices_rust(
@@ -418,6 +607,59 @@ def qef_edge_cell_groups_rust(
     )
 
 
+def qef_dual_contouring_faces_rust(
+    coords: np.ndarray,
+    axes: np.ndarray,
+    negative: np.ndarray,
+    cell_vertex_ids: np.ndarray,
+    resolution: int,
+) -> np.ndarray | None:
+    """Emit oriented dual-contouring triangles in Rust, preserving edge order."""
+    try:
+        raw_coords, raw_axes, raw_negative, raw_ids = map(
+            np.asarray, (coords, axes, negative, cell_vertex_ids)
+        )
+        resolution = int(resolution)
+        limit = np.iinfo(np.int32)
+        arrays = (raw_coords, raw_axes, raw_negative, raw_ids)
+        if (
+            raw_coords.ndim != 2 or raw_coords.shape[1] != 3
+            or raw_axes.shape != (len(raw_coords),)
+            or raw_negative.shape != (len(raw_coords),)
+            or raw_ids.ndim != 1
+            or resolution < 2
+            or not all(np.issubdtype(array.dtype, np.integer) or array.dtype == np.bool_ for array in arrays)
+            or any(array.size and (np.any(array < limit.min) or np.any(array > limit.max)) for array in arrays)
+            or len(raw_ids) != (resolution - 1) ** 3
+            or (raw_negative.size and np.any((raw_negative != 0) & (raw_negative != 1)))
+            or resolution > np.iinfo(np.int32).max
+            or len(raw_coords) > (np.iinfo(np.int32).max // 6)
+        ):
+            return None
+        edge_coords = np.ascontiguousarray(raw_coords, dtype=np.int32)
+        edge_axes = np.ascontiguousarray(raw_axes, dtype=np.int32)
+        edge_negative = np.ascontiguousarray(raw_negative, dtype=np.int32)
+        ids = np.ascontiguousarray(raw_ids, dtype=np.int32)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_qef_dual_contouring_faces", None) if lib else None
+    if native is None:
+        return None
+    faces = np.empty(len(edge_coords) * 6, dtype=np.int32)
+    result = native(
+        edge_coords.ctypes.data_as(POINTER(c_int)),
+        edge_axes.ctypes.data_as(POINTER(c_int)),
+        edge_negative.ctypes.data_as(POINTER(c_int)),
+        c_int(len(edge_coords)),
+        ids.ctypes.data_as(POINTER(c_int)),
+        c_int(resolution),
+        faces.ctypes.data_as(POINTER(c_int)),
+        c_int(len(faces)),
+    )
+    return faces[: result * 3].reshape(-1, 3) if result >= 0 else None
+
+
 def solve_cell_qef_batch_rust(
     cells: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
 ) -> np.ndarray | None:
@@ -464,6 +706,80 @@ def solve_cell_qef_batch_rust(
         offsets.ctypes.data_as(POINTER(c_size_t)),
         c_size_t(len(cells)),
         packed_bounds.ctypes.data_as(POINTER(c_double)),
+        vertices.ctypes.data_as(POINTER(c_double)),
+    )
+    return vertices if rc == 0 else None
+
+
+def qef_cell_grouped_rust(
+    points: np.ndarray,
+    normals: np.ndarray,
+    cell_keys: np.ndarray,
+    offsets: np.ndarray,
+    edge_ids: np.ndarray,
+    origin: np.ndarray,
+    cell_size: np.ndarray,
+    margin: np.ndarray,
+    resolution: int,
+) -> np.ndarray | None:
+    """Solve cell QEFs directly from Rust edge groups, without Python cell copies."""
+    try:
+        pts = np.asarray(points)
+        nrms = np.asarray(normals)
+        keys = np.asarray(cell_keys)
+        group_offsets = np.asarray(offsets)
+        selected_edges = np.asarray(edge_ids)
+        origin_arr, size_arr, margin_arr = (
+            np.ascontiguousarray(value, dtype=np.float64) for value in (origin, cell_size, margin)
+        )
+        resolution = int(resolution)
+        int32, int64 = np.iinfo(np.int32), np.iinfo(np.int64)
+        if (
+            pts.ndim != 2 or pts.shape[1] != 3 or len(pts) == 0
+            or nrms.shape != pts.shape
+            or keys.ndim != 1 or len(keys) == 0
+            or group_offsets.shape != (len(keys) + 1,)
+            or selected_edges.ndim != 1 or len(selected_edges) == 0
+            or any(not np.issubdtype(value.dtype, np.integer) for value in (keys, group_offsets, selected_edges))
+            or (keys.size and (np.any(keys < 0) or np.any(keys > int64.max)))
+            or any(value.size and (np.any(value < int32.min) or np.any(value > int32.max)) for value in (group_offsets, selected_edges))
+            or group_offsets[0] != 0 or group_offsets[-1] != len(selected_edges)
+            or np.any(np.diff(group_offsets) <= 0)
+            or np.any(selected_edges < 0) or np.any(selected_edges >= len(pts))
+            or origin_arr.shape != (3,) or size_arr.shape != (3,) or margin_arr.shape != (3,)
+            or resolution < 2 or resolution > int32.max or len(pts) > int32.max
+            or len(keys) > int32.max or len(selected_edges) > int32.max
+            or np.any(keys >= (resolution - 1) ** 3)
+            or not np.isfinite(pts).all() or not np.isfinite(nrms).all()
+            or not np.isfinite(origin_arr).all() or not np.isfinite(size_arr).all() or not np.isfinite(margin_arr).all()
+            or np.any(size_arr <= 0) or np.any(margin_arr < 0) or np.any(margin_arr >= size_arr * 0.5)
+        ):
+            return None
+        packed_points = np.ascontiguousarray(pts, dtype=np.float64)
+        packed_normals = np.ascontiguousarray(nrms, dtype=np.float64)
+        packed_keys = np.ascontiguousarray(keys, dtype=np.int64)
+        packed_offsets = np.ascontiguousarray(group_offsets, dtype=np.int32)
+        packed_edges = np.ascontiguousarray(selected_edges, dtype=np.int32)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_solve_grouped_cell_qef", None) if lib else None
+    if native is None:
+        return None
+    vertices = np.empty((len(packed_keys), 3), dtype=np.float64)
+    rc = native(
+        packed_points.ctypes.data_as(POINTER(c_double)),
+        packed_normals.ctypes.data_as(POINTER(c_double)),
+        c_int(len(packed_points)),
+        packed_keys.ctypes.data_as(POINTER(ctypes.c_longlong)),
+        packed_offsets.ctypes.data_as(POINTER(c_int)),
+        packed_edges.ctypes.data_as(POINTER(c_int)),
+        c_int(len(packed_edges)),
+        c_int(len(packed_keys)),
+        origin_arr.ctypes.data_as(POINTER(c_double)),
+        size_arr.ctypes.data_as(POINTER(c_double)),
+        margin_arr.ctypes.data_as(POINTER(c_double)),
+        c_int(resolution),
         vertices.ctypes.data_as(POINTER(c_double)),
     )
     return vertices if rc == 0 else None
@@ -613,6 +929,113 @@ def unique_voxel_first_indices(voxel_coords: np.ndarray) -> np.ndarray:
             ).astype(np.intp, copy=True)
 
     return np.unique(coords, axis=0, return_index=True)[1]
+
+
+def sensor_ray_voxels_rust(
+    points: np.ndarray,
+    origin: np.ndarray,
+    voxel_size: float,
+    inv_voxel_size: float,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Return per-ray Rust voxel arrays, or None when exact Python arithmetic is required."""
+    pts = np.ascontiguousarray(points, dtype=np.float32)
+    org = np.ascontiguousarray(origin, dtype=np.float32)
+    if pts.ndim != 2 or pts.shape[1] != 3 or org.shape != (3,) or len(pts) > 999:
+        return None
+    if not len(pts):
+        return np.empty((0, 2000, 3), dtype=np.int32), np.empty(0, dtype=np.uintp)
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_sensor_ray_voxels", None) if lib else None
+    if native is None:
+        return None
+    coords = np.empty((len(pts), 2000, 3), dtype=np.int32)
+    counts = np.empty(len(pts), dtype=np.uintp)
+    rc = native(
+        pts.ctypes.data_as(POINTER(ctypes.c_float)),
+        c_int(len(pts)),
+        org.ctypes.data_as(POINTER(ctypes.c_float)),
+        c_double(voxel_size),
+        c_double(inv_voxel_size),
+        coords.ctypes.data_as(POINTER(c_int)),
+        c_int(coords.size),
+        counts.ctypes.data_as(POINTER(c_size_t)),
+    )
+    return (coords, counts) if rc == 0 else None
+
+
+def sensor_ray_voxels_cuda(
+    points: np.ndarray,
+    origin: np.ndarray,
+    voxel_size: float,
+    inv_voxel_size: float,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Generate exact ordered ray voxels on CUDA; return None on unavailable CUDA."""
+    try:
+        import torch
+
+        from .gpu_runtime import cuda_is_usable
+
+        if not cuda_is_usable(torch):
+            return None
+        pts = np.ascontiguousarray(points, dtype=np.float32)
+        org = np.ascontiguousarray(origin, dtype=np.float32)
+        if pts.ndim != 2 or pts.shape[1] != 3 or org.shape != (3,) or len(pts) > 999:
+            return None
+        if not len(pts):
+            return np.empty((0, 2000, 3), dtype=np.int32), np.empty(0, dtype=np.uintp)
+
+        units = np.zeros_like(pts)
+        times = np.zeros((len(pts), 2000), dtype=np.float32)
+        counts = np.zeros(len(pts), dtype=np.int32)
+        ray_step = voxel_size * 0.5
+        for i, point in enumerate(pts):
+            direction = point - org
+            dist = float(np.linalg.norm(direction))
+            if not np.isfinite(dist) or dist < voxel_size * 2.0:
+                continue
+            max_t = dist - voxel_size * 1.5
+            if max_t <= 0.0:
+                continue
+            units[i] = direction / dist
+            cur_t = max(voxel_size, max_t - ray_step * 2000)
+            steps = 0
+            while cur_t < max_t and steps < 2000:
+                times[i, steps] = cur_t
+                steps += 1
+                cur_t += ray_step
+            counts[i] = steps
+        max_count = int(counts.max(initial=0))
+        coords = np.empty((len(pts), 2000, 3), dtype=np.int32)
+        if max_count:
+            device = torch.device("cuda")
+            unit_gpu = torch.as_tensor(units, device=device)
+            time_gpu = torch.as_tensor(times[:, :max_count], device=device)
+            origin_gpu = torch.as_tensor(org, device=device)
+            scale_gpu = torch.as_tensor(inv_voxel_size, dtype=torch.float32, device=device)
+            scaled_gpu = (
+                origin_gpu[None, None, :] + unit_gpu[:, None, :] * time_gpu[:, :, None]
+            ) * scale_gpu
+            if not bool(
+                torch.isfinite(scaled_gpu).all()
+                and (scaled_gpu >= np.float32(np.iinfo(np.int32).min)).all()
+                and (scaled_gpu < np.float32(2_147_483_648.0)).all()
+            ):
+                return None
+            coords_gpu = torch.floor(scaled_gpu).to(torch.int32)
+            coords_host = coords_gpu.cpu().numpy()
+            for i, count in enumerate(counts):
+                seen: set[tuple[int, int, int]] = set()
+                unique_count = 0
+                for raw in coords_host[i, : int(count)]:
+                    coord = (int(raw[0]), int(raw[1]), int(raw[2]))
+                    if coord not in seen:
+                        seen.add(coord)
+                        coords[i, unique_count] = raw
+                        unique_count += 1
+                counts[i] = unique_count
+        return coords, counts.astype(np.uintp)
+    except Exception:
+        return None
 
 
 def connected_components_fast(
@@ -984,6 +1407,939 @@ def fit_sphere_ransac_fast(
                 else 0.0,
             }
     return best_res
+
+
+def fixture_alignment_candidate_indices_rust(
+    sample: np.ndarray,
+    target: np.ndarray,
+    source_triplets: np.ndarray,
+    target_triplets: np.ndarray,
+    tolerance: float,
+) -> np.ndarray | None:
+    """Screen seeded fixture-alignment triplets by rigid-distance parity."""
+    try:
+        sample = np.ascontiguousarray(sample, dtype=np.float64)
+        target = np.ascontiguousarray(target, dtype=np.float64)
+        source_triplets = np.ascontiguousarray(source_triplets, dtype=np.int32)
+        target_triplets = np.ascontiguousarray(target_triplets, dtype=np.int32)
+        tolerance = float(tolerance)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        sample.ndim != 2
+        or sample.shape[1] != 3
+        or target.ndim != 2
+        or target.shape[1] != 3
+        or source_triplets.ndim != 2
+        or source_triplets.shape[1] != 3
+        or target_triplets.shape != source_triplets.shape
+        or len(source_triplets) == 0
+        or not math.isfinite(tolerance)
+        or tolerance <= 0.0
+    ):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_fixture_alignment_candidates", None) if lib else None
+    if native is None:
+        return None
+    out_indices = np.empty(len(source_triplets), dtype=np.int32)
+    result_count = native(
+        sample.ctypes.data_as(POINTER(c_double)),
+        c_int(sample.size),
+        target.ctypes.data_as(POINTER(c_double)),
+        c_int(target.size),
+        source_triplets.ctypes.data_as(POINTER(c_int)),
+        target_triplets.ctypes.data_as(POINTER(c_int)),
+        c_int(len(source_triplets)),
+        c_double(tolerance),
+        out_indices.ctypes.data_as(POINTER(c_int)),
+    )
+    if result_count < 0 or result_count > len(out_indices):
+        return None
+    return out_indices[:result_count].copy()
+
+
+def pocket_pair_candidates_rust(
+    normals: np.ndarray,
+    distances: np.ndarray,
+    has_faces: np.ndarray,
+    facet_normals: np.ndarray,
+    facet_valid: np.ndarray,
+    top_face_in_bounds: np.ndarray,
+) -> list[tuple[int, int, float]] | None:
+    try:
+        raw_normals = np.asarray(normals, dtype=np.float64)
+        raw_distances = np.asarray(distances, dtype=np.float64)
+        raw_has_faces = np.asarray(has_faces)
+        raw_facets = np.asarray(facet_normals, dtype=np.float64)
+        raw_facet_valid = np.asarray(facet_valid)
+        raw_top_bounds = np.asarray(top_face_in_bounds)
+        count = len(raw_distances)
+        if (
+            count < 2
+            or raw_normals.shape != (count, 3)
+            or raw_facets.shape != (count, 3)
+            or raw_has_faces.shape != (count,)
+            or raw_facet_valid.shape != (count,)
+            or raw_top_bounds.shape != (count,)
+            or count > np.iinfo(np.int32).max
+            or any(
+                values.size and np.any((values != 0) & (values != 1))
+                for values in (raw_has_faces, raw_facet_valid, raw_top_bounds)
+            )
+        ):
+            return None
+        packed = (
+            np.ascontiguousarray(raw_normals),
+            np.ascontiguousarray(raw_distances),
+            np.ascontiguousarray(raw_has_faces, dtype=np.uint8),
+            np.ascontiguousarray(raw_facets),
+            np.ascontiguousarray(raw_facet_valid, dtype=np.uint8),
+            np.ascontiguousarray(raw_top_bounds, dtype=np.uint8),
+        )
+    except (TypeError, ValueError, OverflowError):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_pocket_pair_candidates", None) if lib else None
+    if native is None:
+        return None
+    out_pairs = np.empty((count, 2), dtype=np.int32)
+    out_depths = np.empty(count, dtype=np.float64)
+    result = native(
+        packed[0].ctypes.data_as(POINTER(c_double)),
+        packed[1].ctypes.data_as(POINTER(c_double)),
+        packed[2].ctypes.data_as(POINTER(c_ubyte)),
+        packed[3].ctypes.data_as(POINTER(c_double)),
+        packed[4].ctypes.data_as(POINTER(c_ubyte)),
+        packed[5].ctypes.data_as(POINTER(c_ubyte)),
+        c_int(count),
+        out_pairs.ctypes.data_as(POINTER(c_int)),
+        out_depths.ctypes.data_as(POINTER(c_double)),
+    )
+    if result < 0 or result > count:
+        return None
+    return [
+        (int(floor), int(top), float(depth))
+        for (floor, top), depth in zip(out_pairs[:result], out_depths[:result])
+    ]
+
+
+def point_segment_distances_2d_rust(
+    points: np.ndarray, segments: np.ndarray
+) -> np.ndarray | None:
+    """Compute exact 2D point-to-segment distances through the optional Rust ABI."""
+    try:
+        pts = np.ascontiguousarray(points, dtype=np.float64)
+        lines = np.ascontiguousarray(segments, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        pts.ndim != 2
+        or pts.shape[1] != 2
+        or lines.ndim != 3
+        or lines.shape[1:] != (2, 2)
+        or not len(pts)
+        or not len(lines)
+        or pts.size > np.iinfo(np.int32).max
+        or lines.size > np.iinfo(np.int32).max
+    ):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_point_segment_distances_2d", None) if lib else None
+    if native is None:
+        return None
+    distances = np.empty(len(pts), dtype=np.float64)
+    rc = native(
+        pts.ctypes.data_as(POINTER(c_double)),
+        c_int(pts.size),
+        lines.ctypes.data_as(POINTER(c_double)),
+        c_int(lines.size),
+        distances.ctypes.data_as(POINTER(c_double)),
+    )
+    return distances if rc == 0 and np.isfinite(distances).all() else None
+
+
+def section_segments_rust(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    origin: np.ndarray,
+    normal: np.ndarray,
+    plane_tolerance_mm: float,
+) -> tuple[np.ndarray, int, int] | None:
+    """Compute exact mesh/plane intersections through the optional Rust ABI."""
+    try:
+        points = np.ascontiguousarray(vertices, dtype=np.float64)
+        raw_triangles = np.asarray(faces)
+        if not np.issubdtype(raw_triangles.dtype, np.integer):
+            return None
+        triangles = np.ascontiguousarray(raw_triangles, dtype=np.int64)
+        plane_origin = np.ascontiguousarray(origin, dtype=np.float64)
+        plane_normal = np.ascontiguousarray(normal, dtype=np.float64)
+        tolerance = float(plane_tolerance_mm)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        points.ndim != 2
+        or points.shape[1] != 3
+        or triangles.ndim != 2
+        or triangles.shape[1] != 3
+        or not len(points)
+        or not len(triangles)
+        or plane_origin.shape != (3,)
+        or plane_normal.shape != (3,)
+        or not np.isfinite(points).all()
+        or not np.isfinite(plane_origin).all()
+        or not np.isfinite(plane_normal).all()
+        or not np.isfinite(tolerance)
+        or tolerance < 0.0
+        or np.any(triangles < 0)
+        or np.any(triangles >= len(points))
+        or points.size > np.iinfo(np.int32).max
+        or triangles.size > np.iinfo(np.int32).max // 2
+    ):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_section_segments", None) if lib else None
+    if native is None:
+        return None
+    output = np.empty((len(triangles), 2, 3), dtype=np.float64)
+    counts = np.zeros(3, dtype=np.int32)
+    rc = native(
+        points.ctypes.data_as(POINTER(c_double)),
+        c_int(points.size),
+        triangles.ctypes.data_as(POINTER(c_int64)),
+        c_int(triangles.size),
+        plane_origin.ctypes.data_as(POINTER(c_double)),
+        plane_normal.ctypes.data_as(POINTER(c_double)),
+        c_double(tolerance),
+        output.ctypes.data_as(POINTER(c_double)),
+        c_int(output.size),
+        counts.ctypes.data_as(POINTER(c_int)),
+    )
+    if rc != 0 or counts[0] < 0 or counts[0] > len(triangles):
+        return None
+    segments = output[: counts[0]]
+    if not np.isfinite(segments).all():
+        return None
+    return segments, int(counts[1]), int(counts[2])
+
+
+def point_triangle_minima_indexed_rust(
+    points: Any,
+    vertices: Any,
+    faces: Any,
+    query_ids: Any,
+    face_ids: Any,
+    minima: Any,
+) -> bool:
+    try:
+        queries = np.ascontiguousarray(points, dtype=np.float64)
+        vertex_values = np.ascontiguousarray(vertices, dtype=np.float64)
+        face_values = np.asarray(faces)
+        query_values = np.asarray(query_ids)
+        face_id_values = np.asarray(face_ids)
+        output = np.asarray(minima)
+        if not all(
+            np.issubdtype(values.dtype, np.integer)
+            for values in (face_values, query_values, face_id_values)
+        ):
+            return False
+        face_values = np.ascontiguousarray(face_values, dtype=np.int64)
+        query_values = np.ascontiguousarray(query_values, dtype=np.int64)
+        face_id_values = np.ascontiguousarray(face_id_values, dtype=np.int64)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+    int_max = np.iinfo(np.int32).max
+    if (
+        queries.ndim != 2
+        or queries.shape[1] != 3
+        or vertex_values.ndim != 2
+        or vertex_values.shape[1] != 3
+        or face_values.ndim != 2
+        or face_values.shape[1] != 3
+        or not len(queries)
+        or not len(vertex_values)
+        or not len(face_values)
+        or query_values.ndim != 1
+        or face_id_values.ndim != 1
+        or not len(query_values)
+        or len(query_values) != len(face_id_values)
+        or output.dtype != np.float64
+        or output.shape != (len(queries),)
+        or not output.flags.c_contiguous
+        or np.isnan(output).any()
+        or queries.size > int_max
+        or vertex_values.size > int_max
+        or face_values.size > int_max
+        or len(query_values) > int_max
+    ):
+        return False
+
+    lib = _get_rust_lib()
+    native = (
+        getattr(lib, "s2c_rust_indexed_point_triangle_minima", None) if lib else None
+    )
+    if native is None:
+        return False
+    if native.argtypes is None:
+        native.argtypes = [
+            POINTER(c_double),
+            c_int,
+            POINTER(c_double),
+            c_int,
+            POINTER(c_int64),
+            c_int,
+            POINTER(c_int64),
+            POINTER(c_int64),
+            c_int,
+            POINTER(c_double),
+        ]
+        native.restype = c_int
+    rc = native(
+        queries.ctypes.data_as(POINTER(c_double)),
+        c_int(queries.size),
+        vertex_values.ctypes.data_as(POINTER(c_double)),
+        c_int(vertex_values.size),
+        face_values.ctypes.data_as(POINTER(c_int64)),
+        c_int(face_values.size),
+        query_values.ctypes.data_as(POINTER(c_int64)),
+        face_id_values.ctypes.data_as(POINTER(c_int64)),
+        c_int(len(query_values)),
+        output.ctypes.data_as(POINTER(c_double)),
+    )
+    return bool(rc == 0)
+
+
+def triangle_visibility_batch_rust_available() -> bool:
+    lib = _get_rust_lib()
+    return bool(lib and getattr(lib, "s2c_rust_classify_triangle_visibility_batch", None))
+
+
+def classify_triangle_visibility_batch_rust(
+    triangles_uv: Any,
+    triangle_depths: Any,
+    image_width: int,
+    image_height: int,
+    sample_step: int,
+    occlusion_depth: Any,
+    max_checks: int,
+) -> tuple[int, Any, Any] | None:
+    try:
+        uv = np.ascontiguousarray(triangles_uv, dtype=np.float64)
+        depths = np.ascontiguousarray(triangle_depths, dtype=np.float64)
+        occlusion = np.asarray(occlusion_depth)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    int_max = np.iinfo(np.int32).max
+    if (
+        uv.ndim != 3
+        or uv.shape[1:] != (3, 2)
+        or depths.shape != (len(uv), 3)
+        or not np.isfinite(uv).all()
+        or not np.isfinite(depths).all()
+        or np.any(depths <= 0.0)
+        or not isinstance(image_width, (int, np.integer))
+        or not isinstance(image_height, (int, np.integer))
+        or not isinstance(sample_step, (int, np.integer))
+        or not isinstance(max_checks, (int, np.integer))
+        or not 0 < image_width <= int_max
+        or not 0 < image_height <= int_max
+        or not 0 < sample_step <= int_max
+        or not 0 <= max_checks <= int_max
+        or occlusion.dtype != np.float64
+        or occlusion.ndim != 1
+        or not occlusion.flags.c_contiguous
+        or np.shares_memory(occlusion, uv)
+        or np.shares_memory(occlusion, depths)
+    ):
+        return None
+    grid_width = (image_width + sample_step - 1) // sample_step
+    grid_height = (image_height + sample_step - 1) // sample_step
+    if occlusion.size < grid_width * grid_height:
+        return None
+    if not len(uv):
+        return 0, np.empty(0, dtype=bool), np.empty(0, dtype=bool)
+    lib = _get_rust_lib()
+    native = (
+        getattr(lib, "s2c_rust_classify_triangle_visibility_batch", None)
+        if lib
+        else None
+    )
+    if native is None:
+        return None
+    if native.argtypes is None:
+        native.argtypes = [
+            POINTER(c_double),
+            POINTER(c_double),
+            c_size_t,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            POINTER(c_double),
+            c_size_t,
+            POINTER(c_ubyte),
+            POINTER(c_ubyte),
+        ]
+        native.restype = c_int
+    visible = np.zeros(len(uv), dtype=np.uint8)
+    hidden = np.zeros(len(uv), dtype=np.uint8)
+    result = native(
+        uv.ctypes.data_as(POINTER(c_double)),
+        depths.ctypes.data_as(POINTER(c_double)),
+        c_size_t(len(uv)),
+        c_int(image_width),
+        c_int(image_height),
+        c_int(sample_step),
+        c_int(max_checks),
+        occlusion.ctypes.data_as(POINTER(c_double)),
+        c_size_t(occlusion.size),
+        visible.ctypes.data_as(POINTER(c_ubyte)),
+        hidden.ctypes.data_as(POINTER(c_ubyte)),
+    )
+    if result < 0:
+        return None
+    return int(result), visible.view(np.bool_), hidden.view(np.bool_)
+
+
+def classify_photo_depth_ties_rust(
+    faces: Any, cells: Any, depths: Any, tolerances: Any
+) -> Any | None:
+    try:
+        raw_faces = np.asarray(faces)
+        raw_cells = None if cells is None else np.asarray(cells)
+        raw_depths = np.asarray(depths, dtype=np.float64)
+        raw_tolerances = np.asarray(tolerances, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        raw_faces.ndim != 2
+        or raw_faces.shape[1:] != (3,)
+        or not np.issubdtype(raw_faces.dtype, np.integer)
+        or raw_depths.shape != (len(raw_faces),)
+        or raw_tolerances.ndim > 1
+        or (raw_tolerances.ndim == 1 and raw_tolerances.shape != (len(raw_faces),))
+        or not np.isfinite(raw_depths).all()
+        or not np.isfinite(raw_tolerances).all()
+        or np.any(raw_tolerances < 0.0)
+        or (raw_cells is not None and raw_cells.shape != (len(raw_faces),))
+        or (
+            raw_cells is not None
+            and not np.issubdtype(raw_cells.dtype, np.integer)
+        )
+        or (
+            np.issubdtype(raw_faces.dtype, np.unsignedinteger)
+            and np.any(raw_faces > np.iinfo(np.int64).max)
+        )
+        or (
+            raw_cells is not None
+            and np.issubdtype(raw_cells.dtype, np.unsignedinteger)
+            and np.any(raw_cells > np.iinfo(np.int64).max)
+        )
+    ):
+        return None
+    face_values = np.ascontiguousarray(raw_faces, dtype=np.int64)
+    depth_values = np.ascontiguousarray(raw_depths, dtype=np.float64)
+    if raw_tolerances.ndim == 0:
+        tolerance_values = np.full(len(face_values), raw_tolerances, dtype=np.float64)
+    else:
+        tolerance_values = np.ascontiguousarray(raw_tolerances, dtype=np.float64)
+    cell_values = (
+        np.empty(0, dtype=np.int64)
+        if raw_cells is None
+        else np.ascontiguousarray(raw_cells, dtype=np.int64)
+    )
+    tied = np.zeros(len(face_values), dtype=np.uint8)
+    if not len(face_values):
+        return tied.view(np.bool_)
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_classify_photo_depth_ties", None) if lib else None
+    if native is None:
+        return None
+    if native.argtypes is None:
+        native.argtypes = [
+            POINTER(c_int64),
+            POINTER(c_int64),
+            POINTER(c_double),
+            POINTER(c_double),
+            c_size_t,
+            c_int,
+            POINTER(c_ubyte),
+        ]
+        native.restype = c_int
+    result = native(
+        face_values.ctypes.data_as(POINTER(c_int64)),
+        cell_values.ctypes.data_as(POINTER(c_int64)),
+        depth_values.ctypes.data_as(POINTER(c_double)),
+        tolerance_values.ctypes.data_as(POINTER(c_double)),
+        c_size_t(len(face_values)),
+        c_int(raw_cells is not None),
+        tied.ctypes.data_as(POINTER(c_ubyte)),
+    )
+    return tied.view(np.bool_) if result == 0 else None
+
+
+def clip_polygons_to_image_rust(
+    polygons_uv: Any, polygon_depths: Any, vertex_counts: Any
+) -> tuple[Any, Any, Any] | None:
+    try:
+        uv = np.ascontiguousarray(polygons_uv, dtype=np.float64)
+        depths = np.ascontiguousarray(polygon_depths, dtype=np.float64)
+        raw_counts = np.asarray(vertex_counts)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        uv.ndim != 3
+        or uv.shape[1:] != (4, 2)
+        or depths.shape != uv.shape[:2]
+        or raw_counts.shape != (len(uv),)
+        or not np.issubdtype(raw_counts.dtype, np.integer)
+        or np.any(raw_counts < 0)
+        or np.any(raw_counts > 4)
+    ):
+        return None
+    counts = np.ascontiguousarray(raw_counts, dtype=np.int32)
+    active = counts >= 3
+    for vertex in range(4):
+        present = active & (counts > vertex)
+        if (
+            not np.isfinite(uv[present, vertex]).all()
+            or not np.isfinite(depths[present, vertex]).all()
+            or np.any(depths[present, vertex] <= 0.0)
+        ):
+            return None
+    if not len(uv):
+        return np.empty((0, 8, 2)), np.empty((0, 8)), np.empty(0, dtype=np.int32)
+    out_uv = np.empty((len(uv), 8, 2), dtype=np.float64)
+    out_depths = np.empty((len(uv), 8), dtype=np.float64)
+    out_counts = np.empty(len(uv), dtype=np.int32)
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_clip_polygons_to_image", None) if lib else None
+    if native is None:
+        return None
+    if native.argtypes is None:
+        native.argtypes = [
+            POINTER(c_double),
+            POINTER(c_double),
+            POINTER(c_int),
+            c_size_t,
+            POINTER(c_double),
+            POINTER(c_double),
+            POINTER(c_int),
+        ]
+        native.restype = c_int
+    result = native(
+        uv.ctypes.data_as(POINTER(c_double)),
+        depths.ctypes.data_as(POINTER(c_double)),
+        counts.ctypes.data_as(POINTER(c_int)),
+        c_size_t(len(uv)),
+        out_uv.ctypes.data_as(POINTER(c_double)),
+        out_depths.ctypes.data_as(POINTER(c_double)),
+        out_counts.ctypes.data_as(POINTER(c_int)),
+    )
+    if result != 0 or np.any(out_counts < 0) or np.any(out_counts > 8):
+        return None
+    return out_uv, out_depths, out_counts
+
+
+def clip_rasterize_polygons_to_image_rust(
+    polygons_uv: Any,
+    polygon_depths: Any,
+    vertex_counts: Any,
+    image_width: int,
+    image_height: int,
+    sample_step: int,
+    depth_buffer: Any,
+    max_checks: int,
+) -> int | None:
+    try:
+        uv = np.ascontiguousarray(polygons_uv, dtype=np.float64)
+        depths = np.ascontiguousarray(polygon_depths, dtype=np.float64)
+        raw_counts = np.asarray(vertex_counts)
+        output = np.asarray(depth_buffer)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    int_max = np.iinfo(np.int32).max
+    if (
+        uv.ndim != 3
+        or uv.shape[1:] != (4, 2)
+        or depths.shape != uv.shape[:2]
+        or raw_counts.shape != (len(uv),)
+        or not np.issubdtype(raw_counts.dtype, np.integer)
+        or np.any(raw_counts < 0)
+        or np.any(raw_counts > 4)
+        or not isinstance(image_width, (int, np.integer))
+        or not isinstance(image_height, (int, np.integer))
+        or not isinstance(sample_step, (int, np.integer))
+        or not isinstance(max_checks, (int, np.integer))
+        or not 0 < image_width <= int_max
+        or not 0 < image_height <= int_max
+        or not 0 < sample_step <= int_max
+        or not 0 <= max_checks <= int_max
+        or output.dtype != np.float64
+        or output.ndim != 1
+        or not output.flags.c_contiguous
+        or not output.flags.writeable
+        or np.shares_memory(output, uv)
+        or np.shares_memory(output, depths)
+    ):
+        return None
+    counts = np.ascontiguousarray(raw_counts, dtype=np.int32)
+    active = counts >= 3
+    for vertex in range(4):
+        present = active & (counts > vertex)
+        if (
+            not np.isfinite(uv[present, vertex]).all()
+            or not np.isfinite(depths[present, vertex]).all()
+            or np.any(depths[present, vertex] <= 0.0)
+        ):
+            return None
+    grid_width = (image_width + sample_step - 1) // sample_step
+    grid_height = (image_height + sample_step - 1) // sample_step
+    if output.size < grid_width * grid_height:
+        return None
+    if not len(uv):
+        return 0
+    lib = _get_rust_lib()
+    native = (
+        getattr(lib, "s2c_rust_clip_rasterize_polygons_to_image", None)
+        if lib
+        else None
+    )
+    if native is None:
+        return None
+    if native.argtypes is None:
+        native.argtypes = [
+            POINTER(c_double),
+            POINTER(c_double),
+            POINTER(c_int),
+            c_size_t,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            POINTER(c_double),
+            c_size_t,
+        ]
+        native.restype = c_int
+    result = native(
+        uv.ctypes.data_as(POINTER(c_double)),
+        depths.ctypes.data_as(POINTER(c_double)),
+        counts.ctypes.data_as(POINTER(c_int)),
+        c_size_t(len(uv)),
+        c_int(image_width),
+        c_int(image_height),
+        c_int(sample_step),
+        c_int(max_checks),
+        output.ctypes.data_as(POINTER(c_double)),
+        c_size_t(output.size),
+    )
+    return int(result) if result >= 0 else None
+
+
+def rasterize_triangles_depth_into_rust(
+    triangles_uv: Any,
+    triangle_depths: Any,
+    image_width: int,
+    image_height: int,
+    sample_step: int,
+    depth_buffer: Any,
+    max_checks: int,
+) -> int | None:
+    try:
+        uv = np.ascontiguousarray(triangles_uv, dtype=np.float64)
+        depths = np.ascontiguousarray(triangle_depths, dtype=np.float64)
+        output = np.asarray(depth_buffer)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+    int_max = np.iinfo(np.int32).max
+    if (
+        uv.ndim != 3
+        or uv.shape[1:] != (3, 2)
+        or depths.shape != (len(uv), 3)
+        or not np.isfinite(uv).all()
+        or not np.isfinite(depths).all()
+        or np.any(depths <= 0.0)
+        or not isinstance(image_width, (int, np.integer))
+        or not isinstance(image_height, (int, np.integer))
+        or not isinstance(sample_step, (int, np.integer))
+        or not isinstance(max_checks, (int, np.integer))
+        or not 0 < image_width <= int_max
+        or not 0 < image_height <= int_max
+        or not 0 < sample_step <= int_max
+        or not 0 <= max_checks <= int_max
+        or output.dtype != np.float64
+        or output.ndim != 1
+        or not output.flags.c_contiguous
+        or not output.flags.writeable
+        or np.shares_memory(output, uv)
+        or np.shares_memory(output, depths)
+    ):
+        return None
+
+    grid_width = (image_width + sample_step - 1) // sample_step
+    grid_height = (image_height + sample_step - 1) // sample_step
+    if output.size < grid_width * grid_height:
+        return None
+
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_rasterize_triangles_depth", None) if lib else None
+    if native is None:
+        return None
+    if native.argtypes is None:
+        native.argtypes = [
+            POINTER(c_double),
+            POINTER(c_double),
+            c_size_t,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            POINTER(c_double),
+            c_size_t,
+        ]
+        native.restype = c_int
+    result = native(
+        uv.ctypes.data_as(POINTER(c_double)),
+        depths.ctypes.data_as(POINTER(c_double)),
+        c_size_t(len(uv)),
+        c_int(image_width),
+        c_int(image_height),
+        c_int(sample_step),
+        c_int(max_checks),
+        output.ctypes.data_as(POINTER(c_double)),
+        c_size_t(output.size),
+    )
+    return int(result) if result >= 0 else None
+
+
+def rasterize_triangle_depth_into_rust(
+    triangle_uv: Any,
+    triangle_depth: Any,
+    image_width: int,
+    image_height: int,
+    sample_step: int,
+    depth_buffer: Any,
+) -> int | None:
+    try:
+        uv = np.ascontiguousarray(triangle_uv, dtype=np.float64)
+        depths = np.ascontiguousarray(triangle_depth, dtype=np.float64)
+        output = np.asarray(depth_buffer)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+    int_max = np.iinfo(np.int32).max
+    if (
+        uv.shape != (3, 2)
+        or depths.shape != (3,)
+        or not np.isfinite(uv).all()
+        or not np.isfinite(depths).all()
+        or np.any(depths <= 0.0)
+        or not isinstance(image_width, (int, np.integer))
+        or not isinstance(image_height, (int, np.integer))
+        or not isinstance(sample_step, (int, np.integer))
+        or not 0 < image_width <= int_max
+        or not 0 < image_height <= int_max
+        or not 0 < sample_step <= int_max
+        or output.dtype != np.float64
+        or output.ndim != 1
+        or not output.flags.c_contiguous
+        or not output.flags.writeable
+        or np.shares_memory(output, uv)
+        or np.shares_memory(output, depths)
+    ):
+        return None
+
+    grid_width = (image_width + sample_step - 1) // sample_step
+    grid_height = (image_height + sample_step - 1) // sample_step
+    if output.size < grid_width * grid_height:
+        return None
+
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_rasterize_triangle_depth", None) if lib else None
+    if native is None:
+        return None
+    if native.argtypes is None:
+        native.argtypes = [
+            POINTER(c_double),
+            POINTER(c_double),
+            c_int,
+            c_int,
+            c_int,
+            POINTER(c_double),
+            c_size_t,
+        ]
+        native.restype = c_int
+    result = native(
+        uv.ctypes.data_as(POINTER(c_double)),
+        depths.ctypes.data_as(POINTER(c_double)),
+        c_int(image_width),
+        c_int(image_height),
+        c_int(sample_step),
+        output.ctypes.data_as(POINTER(c_double)),
+        c_size_t(output.size),
+    )
+    return int(result) if result >= 0 else None
+
+
+def rasterize_triangle_samples_rust(
+    triangle_uv: Any,
+    triangle_depth: Any,
+    image_width: int,
+    image_height: int,
+    sample_step: int,
+) -> tuple[np.ndarray, np.ndarray, int] | None:
+    try:
+        uv = np.ascontiguousarray(triangle_uv, dtype=np.float64)
+        depths = np.ascontiguousarray(triangle_depth, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+    int_max = np.iinfo(np.int32).max
+    if (
+        uv.shape != (3, 2)
+        or depths.shape != (3,)
+        or not np.isfinite(uv).all()
+        or not np.isfinite(depths).all()
+        or np.any(depths <= 0.0)
+        or not isinstance(image_width, (int, np.integer))
+        or not isinstance(image_height, (int, np.integer))
+        or not isinstance(sample_step, (int, np.integer))
+        or not 0 < image_width <= int_max
+        or not 0 < image_height <= int_max
+        or not 0 < sample_step <= int_max
+    ):
+        return None
+
+    grid_width = (image_width + sample_step - 1) // sample_step
+    grid_height = (image_height + sample_step - 1) // sample_step
+    if (
+        uv[:, 0].max() < 0.0
+        or uv[:, 0].min() > 1.0
+        or uv[:, 1].max() < 0.0
+        or uv[:, 1].min() > 1.0
+    ):
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.float64), 0
+    min_x, max_x = np.clip([uv[:, 0].min(), uv[:, 0].max()], 0.0, 1.0)
+    min_y, max_y = np.clip([uv[:, 1].min(), uv[:, 1].max()], 0.0, 1.0)
+    col0 = max(0, math.ceil(min_x * image_width / sample_step - 0.5))
+    col1 = min(grid_width - 1, math.floor(max_x * image_width / sample_step - 0.5))
+    row0 = max(0, math.ceil(min_y * image_height / sample_step - 0.5))
+    row1 = min(grid_height - 1, math.floor(max_y * image_height / sample_step - 0.5))
+    if col0 > col1 or row0 > row1:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.float64), 0
+    checks = (row1 - row0 + 1) * (col1 - col0 + 1)
+    if checks > int_max:
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_rasterize_triangle_samples", None) if lib else None
+    if native is None:
+        return None
+    cells = np.empty(checks, dtype=np.int64)
+    sample_depths = np.empty(checks, dtype=np.float64)
+    if native.argtypes is None:
+        native.argtypes = [
+            POINTER(c_double),
+            POINTER(c_double),
+            c_int,
+            c_int,
+            c_int,
+            POINTER(c_int64),
+            POINTER(c_double),
+            c_size_t,
+            POINTER(c_int),
+        ]
+        native.restype = c_int
+    checks_out = c_int()
+    count = native(
+        uv.ctypes.data_as(POINTER(c_double)),
+        depths.ctypes.data_as(POINTER(c_double)),
+        c_int(image_width),
+        c_int(image_height),
+        c_int(sample_step),
+        cells.ctypes.data_as(POINTER(c_int64)),
+        sample_depths.ctypes.data_as(POINTER(c_double)),
+        c_size_t(checks),
+        ctypes.byref(checks_out),
+    )
+    if count < 0 or count > checks or checks_out.value != checks:
+        return None
+    return cells[:count], sample_depths[:count], int(checks_out.value)
+
+
+def point_triangle_distances_rust(
+    points: np.ndarray, triangles: np.ndarray
+) -> np.ndarray | None:
+    """Compute exact distances for paired points and triangles through Rust."""
+    try:
+        queries = np.ascontiguousarray(points, dtype=np.float64)
+        faces = np.ascontiguousarray(triangles, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        queries.ndim != 2
+        or queries.shape[1] != 3
+        or faces.ndim != 3
+        or faces.shape[1:] != (3, 3)
+        or not len(queries)
+        or len(queries) != len(faces)
+        or not np.isfinite(queries).all()
+        or not np.isfinite(faces).all()
+        or queries.size > np.iinfo(np.int32).max
+        or faces.size > np.iinfo(np.int32).max
+    ):
+        return None
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_point_triangle_distances", None) if lib else None
+    if native is None:
+        return None
+    distances = np.empty(len(queries), dtype=np.float64)
+    rc = native(
+        queries.ctypes.data_as(POINTER(c_double)),
+        c_int(queries.size),
+        faces.ctypes.data_as(POINTER(c_double)),
+        c_int(faces.size),
+        distances.ctypes.data_as(POINTER(c_double)),
+    )
+    return distances if rc == 0 and np.isfinite(distances).all() else None
+
+
+def batch_nearest_indices_rust(
+    query_points: np.ndarray, ref_points: np.ndarray
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Return exact Rust nearest distances and reference indices when available."""
+    queries = np.ascontiguousarray(query_points, dtype=np.float64)
+    references = np.ascontiguousarray(ref_points, dtype=np.float64)
+    if (
+        queries.ndim != 2
+        or queries.shape[1] != 3
+        or not len(queries)
+        or references.ndim != 2
+        or references.shape[1] != 3
+        or not len(references)
+        or not np.isfinite(queries).all()
+        or not np.isfinite(references).all()
+    ):
+        raise ValueError("Invalid nearest-neighbor points")
+    lib = _get_rust_lib()
+    native = getattr(lib, "s2c_rust_batch_nearest_indices", None) if lib else None
+    if native is None:
+        return None
+    indices = np.empty(len(queries), dtype=np.uintp)
+    distances = np.empty(len(queries), dtype=np.float64)
+    rc = native(
+        queries.ctypes.data_as(POINTER(c_double)),
+        c_int(queries.size),
+        references.ctypes.data_as(POINTER(c_double)),
+        c_int(references.size),
+        indices.ctypes.data_as(POINTER(c_size_t)),
+        distances.ctypes.data_as(POINTER(c_double)),
+    )
+    if rc != 0 or np.any(indices >= len(references)) or not np.isfinite(distances).all():
+        return None
+    return distances, indices
 
 
 def batch_nearest_deviations_fast(

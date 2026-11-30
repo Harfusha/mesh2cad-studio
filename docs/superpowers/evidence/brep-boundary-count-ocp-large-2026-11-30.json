@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "benchmark": "CadQuery B-Rep open-boundary edge counting",
+  "revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "cadquery": "2.8.0",
+  "repeats": 5,
+  "parity": "exact boundary-edge counts against legacy face-edge Counter",
+  "cases": [
+    {
+      "subdivisions": 5,
+      "face_count": 4096,
+      "mesh_input_sha256": "e0c5608d76c663760ebf97c94e3befe07da998a41b2dc7f8ce52ac838bea44bf",
+      "boundary_edge_count": 256,
+      "legacy_seconds": [
+        3.0384935999754816,
+        2.9110007000272162,
+        2.6888460000045598,
+        2.640072100039106,
+        2.9591799000045285
+      ],
+      "ocp_map_seconds": [
+        0.048976499994751066,
+        0.0542538000154309,
+        0.030592600000090897,
+        0.030938399955630302,
+        0.054655399988405406
+      ],
+      "legacy_median_seconds": 2.9110007000272162,
+      "ocp_map_median_seconds": 0.048976499994751066,
+      "speedup": 59.43668290586701,
+      "exact_parity": true
+    }
+  ]
+}

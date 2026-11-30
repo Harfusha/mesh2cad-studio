@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "benchmark": "paired exact point-triangle FFI: serial versus scoped Rust workers",
+  "revision": "f666258269df7526174585c7cdb8934f8480b609",
+  "baseline_library": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan2cad_geometry_core.dll",
+  "baseline_sha256": "b45fe221ee24037f2e83bb2e2ce0ac8c7894648c133d9f49b022799f4ce158d7",
+  "candidate_library": "C:\\Users\\Adam\\AppData\\Local\\Temp\\scan2cad-direct-pairs-workers16-20261130\\release\\scan2cad_geometry_core.dll",
+  "candidate_sha256": "5eae6fcd31fd71b9f0e1eed7cc0d798b230544a27a9569fea811b8bb1f0be947",
+  "cpu_logical_count": 16,
+  "repeats": 7,
+  "concurrency": 4,
+  "warmup_runs_per_path": 1,
+  "parity": "paired outputs allclose at 1e-12",
+  "cases": [
+    {
+      "pair_count": 262144,
+      "input_sha256": "d94a2d74693cb86927a614e20a0ef43f6b90ee0d1b59dba2b9d5f59188acbe5a",
+      "baseline_seconds": [
+        0.005483799963258207,
+        0.006300199951510876,
+        0.006506900012027472,
+        0.005367100005969405,
+        0.006187100021634251,
+        0.005553399969357997,
+        0.006801699986681342
+      ],
+      "candidate_seconds": [
+        0.0035472000017762184,
+        0.003703200025483966,
+        0.004366500012110919,
+        0.004334099998231977,
+        0.004305900016333908,
+        0.00449670001398772,
+        0.0059757999842986465
+      ],
+      "baseline_median_seconds": 0.006187100021634251,
+      "candidate_median_seconds": 0.004334099998231977,
+      "speedup": 1.4275397485425287,
+      "concurrency": 4,
+      "baseline_concurrent_seconds": [
+        0.008888699987437576,
+        0.009655900008510798,
+        0.009537499980069697,
+        0.009502300003077835,
+        0.008692599949426949,
+        0.008928800001740456,
+        0.01043650001520291
+      ],
+      "candidate_concurrent_seconds": [
+        0.009216600039508194,
+        0.029755500028841197,
+        0.009044300008099526,
+        0.009253100026398897,
+        0.009265700005926192,
+        0.009926300030201674,
+        0.008995899988804013
+      ],
+      "baseline_concurrent_median_seconds": 0.009502300003077835,
+      "candidate_concurrent_median_seconds": 0.009253100026398897,
+      "concurrent_throughput_speedup": 1.0269315122464877,
+      "distance_parity_atol": 1e-12,
+      "parity_passed": true
+    },
+    {
+      "pair_count": 1048576,
+      "input_sha256": "efeed92dcc70c426554ead62672a685aee55e92eee6ded87a386a8b3bf0b27fe",
+      "baseline_seconds": [
+        0.02093540003988892,
+        0.022242199978791177,
+        0.02252210001461208,
+        0.022568100015632808,
+        0.01815119996899739,
+        0.021208699967246503,
+        0.020641400013118982
+      ],
+      "candidate_seconds": [
+        0.015113600005861372,
+        0.013683099998161197,
+        0.013449099962599576,
+        0.01609900000039488,
+        0.012978699989616871,
+        0.015663800004404038,
+        0.015080799988936633
+      ],
+      "baseline_median_seconds": 0.021208699967246503,
+      "candidate_median_seconds": 0.015080799988936633,
+      "speedup": 1.4063378589203048,
+      "concurrency": 4,
+      "baseline_concurrent_seconds": [
+        0.03294020000612363,
+        0.03137430001515895,
+        0.03468430001521483,
+        0.03104819997679442,
+        0.033295199973508716,
+        0.029941299988422543,
+        0.034994799993000925
+      ],
+      "candidate_concurrent_seconds": [
+        0.02964550000615418,
+        0.03742229996714741,
+        0.02874600002542138,
+        0.029710000031627715,
+        0.028785499976947904,
+        0.02894150000065565,
+        0.02712649997556582
+      ],
+      "baseline_concurrent_median_seconds": 0.03294020000612363,
+      "candidate_concurrent_median_seconds": 0.02894150000065565,
+      "concurrent_throughput_speedup": 1.138164919073904,
+      "distance_parity_atol": 1e-12,
+      "parity_passed": true
+    }
+  ]
+}

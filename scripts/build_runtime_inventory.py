@@ -210,7 +210,12 @@ def build(output: Path) -> dict:
         record["python_caller_sites"] = production_call_sites.get(name, [])[:25]
         record["python_test_call_site_count"] = len(test_call_sites.get(name, []))
         record["python_test_call_sites"] = test_call_sites.get(name, [])[:25]
-    rust_paths = [p for p in ROOT.joinpath("crates").rglob("*.rs") if "target" not in p.parts]
+    rust_paths = [
+        p
+        for base in (ROOT.joinpath("crates"), ROOT.joinpath("src-tauri/src"))
+        for p in base.rglob("*.rs")
+        if "target" not in p.parts
+    ]
     rust = regex_inventory(rust_paths, "rust", [re.compile(r"\b(?:pub\s+)?(?:unsafe\s+)?(?:extern\s+\"C\"\s+)?fn\s+(\w+)")])
     cs_paths = [*ROOT.joinpath("pcvr/Assets/Scan2CAD").rglob("*.cs")]
     cs = csharp_inventory(cs_paths)

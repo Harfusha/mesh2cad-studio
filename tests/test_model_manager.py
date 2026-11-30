@@ -337,6 +337,7 @@ def test_vram_hardware_probe_respects_current_usage(monkeypatch):
     import torch
     import scan2cad_recovery.model_manager as model_manager
 
+    monkeypatch.setattr(model_manager, "_query_nvml_memory_mb", lambda: None)
     monkeypatch.setattr(
         model_manager.subprocess, "run",
         lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout="", stderr="nvidia-smi unavailable"),

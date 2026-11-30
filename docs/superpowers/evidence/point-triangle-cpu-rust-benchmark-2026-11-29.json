@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "benchmark": "CPU metrology exact point-triangle candidate search",
+  "vertex_count": 4225,
+  "face_count": 8192,
+  "query_point_count": 1089,
+  "exact_triangle_evaluations": 36740,
+  "repeats": 7,
+  "python_seconds": [
+    2.4526583999977447,
+    2.6098322000179905,
+    2.3727080000098795,
+    2.587508299999172,
+    2.5015686999831814,
+    2.7935049000079744,
+    2.7605938999913633
+  ],
+  "rust_seconds": [
+    0.014048000011825934,
+    0.013418099988484755,
+    0.01823710001190193,
+    0.020041999989189208,
+    0.01773490000050515,
+    0.016586000012466684,
+    0.018534400005592033
+  ],
+  "python_median_seconds": 2.587508299999172,
+  "rust_median_seconds": 0.01773490000050515,
+  "median_speedup": 145.8992325823924,
+  "parity": "exact CPU distance output within 1e-12 mm; exact evaluation counts",
+  "rust_library": "C:\\Ostatn\u00ed\\Scan2Cad\\target\\s2c-section-segments\\release\\scan2cad_geometry_core.dll"
+}

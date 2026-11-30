@@ -1,0 +1,25 @@
+{
+  "benchmark": "CUDA face-angle kernel screen (not end-to-end)",
+  "runtime": "2.13.0+cu130",
+  "cuda": "13.0",
+  "device": "NVIDIA GeForce RTX 5070 Ti",
+  "repeats_per_backend": 21,
+  "includes_host_to_device_and_result_transfers": true,
+  "production_dispatch": false,
+  "cases": [
+    {
+      "adjacent_face_pairs": 65536,
+      "exact_cutoff_parity": true,
+      "cpu_median_ms": 3.5272000241093338,
+      "cuda_median_ms_including_transfers_ms": 1.1627000058069825,
+      "cuda_speedup": 3.0336286286171026
+    },
+    {
+      "adjacent_face_pairs": 262144,
+      "exact_cutoff_parity": true,
+      "cpu_median_ms": 20.05939994705841,
+      "cuda_median_ms_including_transfers_ms": 2.0856999908573925,
+      "cuda_speedup": 9.6175864386001
+    }
+  ]
+}

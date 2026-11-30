@@ -1,5 +1,119 @@
 use std::collections::{HashMap, HashSet};
 use std::os::raw::{c_char, c_double, c_int};
+use std::slice;
+
+#[allow(clippy::too_many_arguments)]
+pub fn stereo_lr_consistency(
+    left: &[f32],
+    right: &[f32],
+    height: usize,
+    width: usize,
+    num_disparities: c_int,
+    lr_tolerance: c_double,
+    min_disparity: c_double,
+    valid_out: &mut [u8],
+    error_out: &mut [f32],
+    y_out: &mut [i64],
+    x_out: &mut [c_int],
+) -> bool {
+    let Some(len) = height.checked_mul(width) else {
+        return false;
+    };
+    if width == 0
+        || width > c_int::MAX as usize
+        || num_disparities <= 0
+        || left.len() != len
+        || right.len() != len
+        || valid_out.len() != len
+        || error_out.len() != len
+        || y_out.len() != len
+        || x_out.len() != len
+    {
+        return false;
+    }
+
+    for index in 0..len {
+        let y = index / width;
+        let x = index % width;
+        let disparity = left[index];
+        let rounded_x = ((x as f64) - (disparity as f64)).round_ties_even();
+        let x_index = if !rounded_x.is_finite()
+            || rounded_x < c_int::MIN as f64
+            || rounded_x > c_int::MAX as f64
+        {
+            c_int::MIN
+        } else {
+            rounded_x as c_int
+        };
+        let in_bounds = x_index >= 0 && (x_index as usize) < width;
+        let clamped_x = (x_index as i64).clamp(0, (width - 1) as i64) as usize;
+        let matched = right[y * width + clamped_x];
+        let error = (disparity - matched).abs();
+
+        valid_out[index] = (disparity.is_finite()
+            && (disparity as f64) > min_disparity
+            && (disparity as f64) < num_disparities as f64
+            && in_bounds
+            && matched > 0.0
+            && (error as f64) <= lr_tolerance) as u8;
+        error_out[index] = error;
+        y_out[index] = y as i64;
+        x_out[index] = clamped_x as c_int;
+    }
+    true
+}
+
+/// # Safety
+/// All non-null pointers must reference readable or writable buffers of `height * width` elements.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_stereo_lr_consistency(
+    left: *const f32,
+    right: *const f32,
+    height: c_int,
+    width: c_int,
+    num_disparities: c_int,
+    lr_tolerance: c_double,
+    min_disparity: c_double,
+    valid_out: *mut u8,
+    error_out: *mut f32,
+    y_out: *mut i64,
+    x_out: *mut c_int,
+) -> c_int {
+    if left.is_null()
+        || right.is_null()
+        || valid_out.is_null()
+        || error_out.is_null()
+        || y_out.is_null()
+        || x_out.is_null()
+        || height <= 0
+        || width <= 0
+    {
+        return 0;
+    }
+    let Some(len) = (height as usize).checked_mul(width as usize) else {
+        return 0;
+    };
+    let left = slice::from_raw_parts(left, len);
+    let right = slice::from_raw_parts(right, len);
+    let valid_out = slice::from_raw_parts_mut(valid_out, len);
+    let error_out = slice::from_raw_parts_mut(error_out, len);
+    let y_out = slice::from_raw_parts_mut(y_out, len);
+    let x_out = slice::from_raw_parts_mut(x_out, len);
+    stereo_lr_consistency(
+        left,
+        right,
+        height as usize,
+        width as usize,
+        num_disparities,
+        lr_tolerance,
+        min_disparity,
+        valid_out,
+        error_out,
+        y_out,
+        x_out,
+    ) as c_int
+}
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,7 +214,7 @@ fn unique_voxel_first_indices(coords: &[c_int]) -> Option<Vec<c_int>> {
         return None;
     }
     let mut first_by_voxel = HashMap::with_capacity(coords.len() / 3);
-    for (index, xyz) in coords.chunks_exact(3).enumerate() {
+    for (index, xyz) in coords.as_chunks::<3>().0.iter().enumerate() {
         first_by_voxel
             .entry((xyz[0], xyz[1], xyz[2]))
             .or_insert(index as c_int);
@@ -116,7 +230,7 @@ fn farthest_point_indices(
     count: usize,
 ) -> Option<Vec<c_int>> {
     if points.is_empty()
-        || points.len() % 3 != 0
+        || !points.len().is_multiple_of(3)
         || initial_nearest_sq.len() != points.len() / 3
         || count == 0
         || !points
@@ -169,7 +283,9 @@ fn qef_edge_cell_groups(
             .and_then(|area| area.checked_mul(i64::from(resolution - 1)))
             .is_none()
         || !coords
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .all(|xyz| xyz.iter().all(|&value| value >= 0 && value < resolution))
     {
         return None;
@@ -179,7 +295,11 @@ fn qef_edge_cell_groups(
     let mut group_by_cell = HashMap::with_capacity(axes.len());
     let mut cell_keys = Vec::with_capacity(axes.len());
     let mut edge_groups = Vec::with_capacity(axes.len().saturating_mul(4));
-    for (edge_id, (&axis, xyz)) in axes.iter().zip(coords.chunks_exact(3)).enumerate() {
+    for (edge_id, (&axis, xyz)) in axes
+        .iter()
+        .zip(coords.as_chunks::<3>().0.iter())
+        .enumerate()
+    {
         let axis = usize::try_from(axis).ok()?;
         if axis >= 3 || xyz[axis] >= width {
             return None;
@@ -223,6 +343,148 @@ fn qef_edge_cell_groups(
     Some((cell_keys, offsets, edge_ids))
 }
 
+fn qef_dual_contouring_faces(
+    coords: &[c_int],
+    axes: &[c_int],
+    negative: &[c_int],
+    cell_vertex_ids: &[c_int],
+    resolution: usize,
+) -> Option<Vec<c_int>> {
+    if resolution < 2 || !coords.len().is_multiple_of(3) {
+        return None;
+    }
+    let edge_count = coords.len() / 3;
+    if axes.len() != edge_count || negative.len() != edge_count {
+        return None;
+    }
+    let width = resolution.checked_sub(1)?;
+    let cell_count = width.checked_mul(width)?.checked_mul(width)?;
+    if cell_vertex_ids.len() != cell_count {
+        return None;
+    }
+    let mut faces = Vec::with_capacity(edge_count.checked_mul(6)?);
+    for edge in 0..edge_count {
+        let at = edge * 3;
+        let (x, y, z) = (coords[at], coords[at + 1], coords[at + 2]);
+        let axis = axes[edge];
+        if !(0..=2).contains(&axis)
+            || [x, y, z]
+                .iter()
+                .any(|&value| value < 0 || value as usize >= resolution)
+            || [x, y, z][axis as usize] as usize >= width
+        {
+            return None;
+        }
+        let cells = match axis {
+            0 if y > 0 && z > 0 => [[x, y - 1, z - 1], [x, y, z - 1], [x, y, z], [x, y - 1, z]],
+            1 if x > 0 && z > 0 => [[x - 1, y, z - 1], [x - 1, y, z], [x, y, z], [x, y, z - 1]],
+            2 if x > 0 && y > 0 => [[x - 1, y - 1, z], [x, y - 1, z], [x, y, z], [x - 1, y, z]],
+            _ => continue,
+        };
+        let mut q = [0; 4];
+        let mut complete = true;
+        for (index, [cx, cy, cz]) in cells.into_iter().enumerate() {
+            if [cx, cy, cz]
+                .iter()
+                .any(|&value| value < 0 || value as usize >= width)
+            {
+                complete = false;
+                break;
+            }
+            let key = (cx as usize * width + cy as usize) * width + cz as usize;
+            q[index] = cell_vertex_ids[key];
+            complete &= q[index] >= 0;
+        }
+        if !complete {
+            continue;
+        }
+        let [i0, i1, i2, i3] = q;
+        if negative[edge] != 0 {
+            faces.extend_from_slice(&[i0, i1, i2, i0, i2, i3]);
+        } else {
+            faces.extend_from_slice(&[i0, i2, i1, i0, i3, i2]);
+        }
+    }
+    Some(faces)
+}
+
+// The explicit slices mirror the grouped native input buffers.
+#[allow(clippy::too_many_arguments)]
+fn solve_grouped_cell_qefs(
+    points: &[f64],
+    normals: &[f64],
+    cell_keys: &[i64],
+    offsets: &[c_int],
+    edge_ids: &[c_int],
+    origin: [f64; 3],
+    cell_size: [f64; 3],
+    margin: [f64; 3],
+    resolution: usize,
+) -> Option<Vec<f64>> {
+    if resolution < 2
+        || points.is_empty()
+        || !points.len().is_multiple_of(3)
+        || normals.len() != points.len()
+        || cell_keys.is_empty()
+        || offsets.len() != cell_keys.len() + 1
+        || offsets.first() != Some(&0)
+        || offsets.last().copied()? as usize != edge_ids.len()
+    {
+        return None;
+    }
+    let width = resolution - 1;
+    let cell_limit = i64::try_from(width.checked_mul(width)?.checked_mul(width)?).ok()?;
+    if cell_keys.iter().any(|&key| key < 0 || key >= cell_limit)
+        || offsets
+            .windows(2)
+            .any(|pair| pair[0] < 0 || pair[1] <= pair[0])
+        || edge_ids
+            .iter()
+            .any(|&edge| edge < 0 || edge as usize >= points.len() / 3)
+        || !points
+            .iter()
+            .chain(normals)
+            .chain(origin.iter())
+            .chain(cell_size.iter())
+            .chain(margin.iter())
+            .all(|value| value.is_finite())
+        || cell_size.iter().any(|&value| value <= 0.0)
+        || (0..3).any(|axis| margin[axis] < 0.0 || margin[axis] >= cell_size[axis] * 0.5)
+    {
+        return None;
+    }
+
+    let mut vertices = Vec::with_capacity(cell_keys.len() * 3);
+    for (group, &key) in cell_keys.iter().enumerate() {
+        let mut group_points =
+            Vec::with_capacity((offsets[group + 1] - offsets[group]) as usize * 3);
+        let mut group_normals = Vec::with_capacity(group_points.capacity());
+        for &edge in &edge_ids[offsets[group] as usize..offsets[group + 1] as usize] {
+            let start = edge as usize * 3;
+            group_points.extend_from_slice(&points[start..start + 3]);
+            group_normals.extend_from_slice(&normals[start..start + 3]);
+        }
+        let key = key as usize;
+        let x = key / (width * width);
+        let remainder = key % (width * width);
+        let y = remainder / width;
+        let z = remainder % width;
+        let cell = [x, y, z];
+        let minimum = std::array::from_fn(|axis| {
+            origin[axis] + cell[axis] as f64 * cell_size[axis] + margin[axis]
+        });
+        let maximum =
+            std::array::from_fn(|axis| minimum[axis] + cell_size[axis] - 2.0 * margin[axis]);
+        vertices.extend_from_slice(&solve_cell_qef(
+            &group_points,
+            &group_normals,
+            minimum,
+            maximum,
+        ));
+    }
+    Some(vertices)
+}
+
 fn find_root(parent: &mut [usize], mut index: usize) -> usize {
     while parent[index] != index {
         parent[index] = parent[parent[index]];
@@ -232,7 +494,7 @@ fn find_root(parent: &mut [usize], mut index: usize) -> usize {
 }
 
 fn connected_components(coords: &[f64], radius: f64, min_points: usize) -> Option<Vec<c_int>> {
-    if coords.len() % 3 != 0 || !radius.is_finite() || radius <= 0.0 || min_points == 0 {
+    if !coords.len().is_multiple_of(3) || !radius.is_finite() || radius <= 0.0 || min_points == 0 {
         return None;
     }
     let radius_squared = radius * radius;
@@ -308,7 +570,6 @@ fn connected_components(coords: &[f64], radius: f64, min_points: usize) -> Optio
         .into_iter()
         .enumerate()
         .filter(|(_, size)| *size >= min_points)
-        .map(|(root, size)| (root, size))
         .collect();
     groups.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
     let mut labels_by_root = vec![-1; points.len()];
@@ -323,12 +584,12 @@ fn connected_components(coords: &[f64], radius: f64, min_points: usize) -> Optio
 }
 
 fn connected_face_components(face_count: usize, pairs: &[i64]) -> Option<(usize, Vec<c_int>)> {
-    if face_count > c_int::MAX as usize || pairs.len() % 2 != 0 {
+    if face_count > c_int::MAX as usize || !pairs.len().is_multiple_of(2) {
         return None;
     }
     let mut parent: Vec<usize> = (0..face_count).collect();
     let mut size = vec![1usize; face_count];
-    for pair in pairs.chunks_exact(2) {
+    for pair in pairs.as_chunks::<2>().0 {
         let (mut left, mut right) = (
             usize::try_from(pair[0]).ok()?,
             usize::try_from(pair[1]).ok()?,
@@ -375,7 +636,7 @@ fn mesh_boundary_successors(
     faces: &[c_int],
     vertex_count: usize,
 ) -> Option<(Vec<c_int>, Vec<c_int>)> {
-    if faces.len() % 3 != 0
+    if !faces.len().is_multiple_of(3)
         || faces
             .iter()
             .any(|&index| index < 0 || index as usize >= vertex_count)
@@ -384,7 +645,7 @@ fn mesh_boundary_successors(
     }
     let mut seen = HashSet::with_capacity(faces.len());
     let mut edges = Vec::with_capacity(faces.len());
-    for face in faces.chunks_exact(3) {
+    for face in faces.as_chunks::<3>().0 {
         for offset in 0..3 {
             let edge = (face[offset], face[(offset + 1) % 3]);
             if seen.insert(edge) {
@@ -462,8 +723,8 @@ fn solve_linear3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Option<[f64; 3]> {
         a.swap(col, pivot);
         b.swap(col, pivot);
         let divisor = a[col][col];
-        for j in col..3 {
-            a[col][j] /= divisor;
+        for value in a[col].iter_mut().skip(col) {
+            *value /= divisor;
         }
         b[col] /= divisor;
         for row in 0..3 {
@@ -483,7 +744,7 @@ fn solve_linear3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Option<[f64; 3]> {
 fn solve_cell_qef(points: &[f64], normals: &[f64], c_min: [f64; 3], c_max: [f64; 3]) -> [f64; 3] {
     let count = points.len() / 3;
     let mut mass = [0.0; 3];
-    for point in points.chunks_exact(3) {
+    for point in points.as_chunks::<3>().0 {
         for axis in 0..3 {
             mass[axis] += point[axis] / count as f64;
         }
@@ -494,7 +755,12 @@ fn solve_cell_qef(points: &[f64], normals: &[f64], c_min: [f64; 3], c_max: [f64;
 
     let mut ata = [[0.0; 3]; 3];
     let mut atb = [0.0; 3];
-    for (point, normal) in points.chunks_exact(3).zip(normals.chunks_exact(3)) {
+    for (point, normal) in points
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(normals.as_chunks::<3>().0.iter())
+    {
         let b = (0..3)
             .map(|axis| (point[axis] - mass[axis]) * normal[axis])
             .sum::<f64>();
@@ -523,8 +789,8 @@ fn solve_cell_qef(points: &[f64], normals: &[f64], c_min: [f64; 3], c_max: [f64;
     }
     let mut vertex = std::array::from_fn(|axis| mass[axis] + delta[axis]);
     if (0..3).any(|axis| vertex[axis] < c_min[axis] || vertex[axis] > c_max[axis]) {
-        for axis in 0..3 {
-            ata[axis][axis] += 0.05;
+        for (axis, row) in ata.iter_mut().enumerate() {
+            row[axis] += 0.05;
         }
         let delta_reg = solve_linear3(ata, atb).unwrap_or([0.0; 3]);
         for axis in 0..3 {
@@ -1048,7 +1314,7 @@ fn kdtree_nearest(
     let dz = query[2] - pt[2];
     let dist_sq = dx * dx + dy * dy + dz * dz;
 
-    if dist_sq < *best_dist_sq {
+    if dist_sq < *best_dist_sq || (dist_sq == *best_dist_sq && node.point_idx < *best_idx) {
         *best_dist_sq = dist_sq;
         *best_idx = node.point_idx;
     }
@@ -1066,7 +1332,7 @@ fn kdtree_nearest(
         kdtree_nearest(nodes, points, first_idx, query, best_dist_sq, best_idx);
     }
 
-    if diff * diff < *best_dist_sq {
+    if diff * diff <= *best_dist_sq {
         if let Some(second_idx) = second {
             kdtree_nearest(nodes, points, second_idx, query, best_dist_sq, best_idx);
         }
@@ -1130,6 +1396,455 @@ pub fn compute_batch_nearest_deviations(
         rms_deviation: (sum_sq_dev / n).sqrt(),
         inlier_count: inlier_count as c_int,
     })
+}
+
+/// Computes exact nearest-reference indices and distances for 3D query points.
+pub fn compute_batch_nearest_indices(
+    query_coords: &[f64],
+    ref_coords: &[f64],
+    out_indices: &mut [usize],
+    out_distances: &mut [f64],
+) -> Option<()> {
+    if query_coords.len() < 3
+        || !query_coords.len().is_multiple_of(3)
+        || ref_coords.len() < 3
+        || !ref_coords.len().is_multiple_of(3)
+        || !query_coords
+            .iter()
+            .chain(ref_coords)
+            .all(|value| value.is_finite())
+    {
+        return None;
+    }
+    let (queries, _) = query_coords.as_chunks::<3>();
+    let (references, _) = ref_coords.as_chunks::<3>();
+    if out_indices.len() < queries.len() || out_distances.len() < queries.len() {
+        return None;
+    }
+
+    let mut order: Vec<usize> = (0..references.len()).collect();
+    let mut nodes = Vec::with_capacity(references.len());
+    let root = build_kdtree_recursive(&mut nodes, &mut order, references, 0)?;
+    for (index, &query) in queries.iter().enumerate() {
+        let mut best_squared = f64::INFINITY;
+        let mut nearest = 0;
+        kdtree_nearest(
+            &nodes,
+            references,
+            root,
+            query,
+            &mut best_squared,
+            &mut nearest,
+        );
+        out_indices[index] = nearest;
+        out_distances[index] = best_squared.sqrt();
+    }
+    Some(())
+}
+
+fn kdtree_two_nearest(
+    nodes: &[KdNode],
+    points: &[[f64; 3]],
+    node_idx: usize,
+    query: [f64; 3],
+    best: &mut (f64, usize),
+    second_sq: &mut f64,
+) {
+    let node = &nodes[node_idx];
+    let point = points[node.point_idx];
+    let dx = query[0] - point[0];
+    let dy = query[1] - point[1];
+    let dz = query[2] - point[2];
+    let distance_sq = dx * dx + dy * dy + dz * dz;
+    if distance_sq < best.0 || (distance_sq == best.0 && node.point_idx < best.1) {
+        *second_sq = best.0;
+        *best = (distance_sq, node.point_idx);
+    } else if distance_sq < *second_sq {
+        *second_sq = distance_sq;
+    }
+    let diff = query[node.axis] - point[node.axis];
+    let (first, second) = if diff <= 0.0 {
+        (node.left, node.right)
+    } else {
+        (node.right, node.left)
+    };
+    if let Some(idx) = first {
+        kdtree_two_nearest(nodes, points, idx, query, best, second_sq);
+    }
+    if diff * diff <= *second_sq {
+        if let Some(idx) = second {
+            kdtree_two_nearest(nodes, points, idx, query, best, second_sq);
+        }
+    }
+}
+
+pub fn compute_batch_nearest_indices_with_ties(
+    query_coords: &[f64],
+    ref_coords: &[f64],
+    out_indices: &mut [usize],
+    out_distances: &mut [f64],
+    ambiguous: &mut [u8],
+) -> Option<()> {
+    if query_coords.len() < 3
+        || !query_coords.len().is_multiple_of(3)
+        || ref_coords.len() < 3
+        || !ref_coords.len().is_multiple_of(3)
+        || !query_coords
+            .iter()
+            .chain(ref_coords)
+            .all(|value| value.is_finite())
+    {
+        return None;
+    }
+    let (queries, _) = query_coords.as_chunks::<3>();
+    let (references, _) = ref_coords.as_chunks::<3>();
+    if out_indices.len() < queries.len()
+        || out_distances.len() < queries.len()
+        || ambiguous.len() < queries.len()
+    {
+        return None;
+    }
+    let mut order: Vec<usize> = (0..references.len()).collect();
+    let mut nodes = Vec::with_capacity(references.len());
+    let root = build_kdtree_recursive(&mut nodes, &mut order, references, 0)?;
+    for (index, &query) in queries.iter().enumerate() {
+        let mut best = (f64::INFINITY, usize::MAX);
+        let mut second_sq = f64::INFINITY;
+        kdtree_two_nearest(&nodes, references, root, query, &mut best, &mut second_sq);
+        if !best.0.is_finite() {
+            return None;
+        }
+        let distance = best.0.sqrt();
+        let margin = 1e-12 * (1.0 + distance);
+        let limit_sq = (distance + margin) * (distance + margin);
+        ambiguous[index] = u8::from(second_sq <= limit_sq);
+        out_indices[index] = best.1;
+        out_distances[index] = distance;
+    }
+    Some(())
+}
+
+/// Computes exact nearest point-to-segment distances for 2D query coordinates.
+pub fn point_segment_distances_2d(points: &[f64], segments: &[f64]) -> Option<Vec<f64>> {
+    if !points.len().is_multiple_of(2) || segments.is_empty() || !segments.len().is_multiple_of(4) {
+        return None;
+    }
+    if points.is_empty() {
+        return Some(Vec::new());
+    }
+    if !points.iter().chain(segments).all(|value| value.is_finite()) {
+        return None;
+    }
+
+    let queries = points.as_chunks::<2>().0;
+    let line_segments = segments.as_chunks::<4>().0;
+    let pair_count = queries.len().saturating_mul(line_segments.len());
+    let workers = if pair_count >= 262_144 {
+        std::thread::available_parallelism()
+            .map_or(1, |count| count.get().min(4))
+            .min(queries.len())
+    } else {
+        1
+    };
+    point_segment_distances_2d_with_workers(queries, line_segments, workers)
+}
+
+fn point_segment_distances_2d_with_workers(
+    queries: &[[f64; 2]],
+    line_segments: &[[f64; 4]],
+    workers: usize,
+) -> Option<Vec<f64>> {
+    if queries.is_empty() {
+        return Some(Vec::new());
+    }
+    if line_segments.is_empty() || workers == 0 {
+        return None;
+    }
+
+    let prepared_segments: Vec<[f64; 5]> = line_segments
+        .iter()
+        .map(|&[x0, y0, x1, y1]| {
+            let dx = x1 - x0;
+            let dy = y1 - y0;
+            [x0, y0, dx, dy, dx * dx + dy * dy]
+        })
+        .collect();
+    let worker_count = workers.min(queries.len());
+    let chunk_size = queries.len().div_ceil(worker_count);
+    let mut distances = vec![0.0; queries.len()];
+
+    if worker_count == 1 {
+        fill_point_segment_distances_2d(queries, &prepared_segments, &mut distances);
+    } else {
+        std::thread::scope(|scope| {
+            for (chunk_index, output_chunk) in distances.chunks_mut(chunk_size).enumerate() {
+                let first_query = chunk_index * chunk_size;
+                let query_chunk = &queries[first_query..first_query + output_chunk.len()];
+                let prepared_segments = &prepared_segments;
+                scope.spawn(move || {
+                    fill_point_segment_distances_2d(query_chunk, prepared_segments, output_chunk);
+                });
+            }
+        });
+    }
+
+    distances
+        .iter()
+        .all(|distance| distance.is_finite())
+        .then_some(distances)
+}
+
+fn fill_point_segment_distances_2d(
+    queries: &[[f64; 2]],
+    prepared_segments: &[[f64; 5]],
+    distances: &mut [f64],
+) {
+    for (row, &[qx, qy]) in queries.iter().enumerate() {
+        let mut best_squared = f64::INFINITY;
+        for &[x0, y0, dx, dy, squared_length] in prepared_segments {
+            let projection = if squared_length > 0.0 {
+                (((qx - x0) * dx + (qy - y0) * dy) / squared_length).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let rx = x0 + projection * dx - qx;
+            let ry = y0 + projection * dy - qy;
+            best_squared = best_squared.min(rx * rx + ry * ry);
+        }
+        distances[row] = best_squared.sqrt();
+    }
+}
+
+/// Intersects each triangle with a plane, preserving face and edge traversal order.
+pub fn section_segments(
+    vertices: &[f64],
+    faces: &[i64],
+    origin: [f64; 3],
+    normal: [f64; 3],
+    tolerance: f64,
+) -> Option<(Vec<f64>, usize, usize)> {
+    if vertices.is_empty()
+        || !vertices.len().is_multiple_of(3)
+        || faces.is_empty()
+        || !faces.len().is_multiple_of(3)
+        || !tolerance.is_finite()
+        || tolerance < 0.0
+        || !origin.iter().chain(&normal).all(|value| value.is_finite())
+        || !vertices.iter().all(|value| value.is_finite())
+    {
+        return None;
+    }
+    let points = vertices.as_chunks::<3>().0;
+    if faces
+        .iter()
+        .any(|index| *index < 0 || *index as usize >= points.len())
+    {
+        return None;
+    }
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let subtract = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let norm = |a: [f64; 3]| dot(a, a).sqrt();
+    let mut segments = Vec::with_capacity(faces.len() * 2);
+    let mut coplanar = 0;
+    let mut ambiguous = 0;
+    for face in faces.as_chunks::<3>().0 {
+        let triangle = [
+            points[face[0] as usize],
+            points[face[1] as usize],
+            points[face[2] as usize],
+        ];
+        let distances = triangle.map(|point| dot(subtract(point, origin), normal));
+        if !distances.iter().all(|distance| distance.is_finite()) {
+            return None;
+        }
+        if distances.iter().all(|distance| distance.abs() <= tolerance) {
+            coplanar += 1;
+            continue;
+        }
+        let mut intersections = [[0.0; 3]; 6];
+        let mut intersection_count = 0;
+        for (start, end) in [(0, 1), (1, 2), (2, 0)] {
+            let start_distance = distances[start];
+            let end_distance = distances[end];
+            if start_distance.abs() <= tolerance && end_distance.abs() <= tolerance {
+                intersections[intersection_count] = triangle[start];
+                intersections[intersection_count + 1] = triangle[end];
+                intersection_count += 2;
+            } else if start_distance.abs() <= tolerance {
+                intersections[intersection_count] = triangle[start];
+                intersection_count += 1;
+            } else if end_distance.abs() <= tolerance {
+                intersections[intersection_count] = triangle[end];
+                intersection_count += 1;
+            } else if (start_distance < 0.0 && end_distance > 0.0)
+                || (end_distance < 0.0 && start_distance > 0.0)
+            {
+                let ratio = start_distance / (start_distance - end_distance);
+                intersections[intersection_count] = std::array::from_fn(|axis| {
+                    triangle[start][axis] + ratio * (triangle[end][axis] - triangle[start][axis])
+                });
+                intersection_count += 1;
+            }
+        }
+        let mut unique = [[0.0; 3]; 6];
+        let mut unique_count = 0;
+        for point in &intersections[..intersection_count] {
+            if !unique[..unique_count]
+                .iter()
+                .any(|prior| norm(subtract(*point, *prior)) <= tolerance)
+            {
+                unique[unique_count] = *point;
+                unique_count += 1;
+            }
+        }
+        if unique_count == 2 {
+            if norm(subtract(unique[1], unique[0])) > tolerance {
+                segments.extend_from_slice(&unique[0]);
+                segments.extend_from_slice(&unique[1]);
+            }
+        } else if unique_count > 2 {
+            ambiguous += 1;
+        }
+    }
+    if !segments.iter().all(|value| value.is_finite()) {
+        return None;
+    }
+    Some((segments, coplanar, ambiguous))
+}
+
+fn exact_point_triangle_distance(point: [f64; 3], triangle: [[f64; 3]; 3]) -> Option<f64> {
+    let subtract = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let norm = |a: [f64; 3]| dot(a, a).sqrt();
+    let [a, b, c] = triangle;
+    let ab = subtract(b, a);
+    let ac = subtract(c, a);
+    let normal = [
+        ab[1] * ac[2] - ab[2] * ac[1],
+        ab[2] * ac[0] - ab[0] * ac[2],
+        ab[0] * ac[1] - ab[1] * ac[0],
+    ];
+    let normal_sq = dot(normal, normal);
+    let edge_product = dot(ab, ab) * dot(ac, ac);
+    if normal_sq > f64::EPSILON * edge_product.max(f64::MIN_POSITIVE) {
+        let signed = dot(subtract(point, a), normal);
+        let projected =
+            std::array::from_fn(|axis| point[axis] - (signed / normal_sq) * normal[axis]);
+        let v = subtract(projected, a);
+        let d00 = dot(ab, ab);
+        let d01 = dot(ab, ac);
+        let d11 = dot(ac, ac);
+        let d20 = dot(v, ab);
+        let d21 = dot(v, ac);
+        let denominator = d00 * d11 - d01 * d01;
+        let beta = (d11 * d20 - d01 * d21) / denominator;
+        let gamma = (d00 * d21 - d01 * d20) / denominator;
+        let alpha = 1.0 - beta - gamma;
+        if alpha >= 0.0 && beta >= 0.0 && gamma >= 0.0 {
+            let distance = signed.abs() / normal_sq.sqrt();
+            return distance.is_finite().then_some(distance);
+        }
+    }
+    let segment_distance = |start: [f64; 3], end: [f64; 3]| {
+        let edge = subtract(end, start);
+        let length_sq = dot(edge, edge);
+        if length_sq <= f64::MIN_POSITIVE {
+            return norm(subtract(point, start));
+        }
+        let projection = (dot(subtract(point, start), edge) / length_sq).clamp(0.0, 1.0);
+        norm(std::array::from_fn(|axis| {
+            point[axis] - (start[axis] + projection * edge[axis])
+        }))
+    };
+    let distance = segment_distance(a, b)
+        .min(segment_distance(b, c))
+        .min(segment_distance(c, a));
+    distance.is_finite().then_some(distance)
+}
+
+const MIN_PARALLEL_POINT_TRIANGLE_PAIRS: usize = 50_000;
+
+#[inline(always)]
+fn point_triangle_distances_range(points: &[f64], triangles: &[f64]) -> Option<Vec<f64>> {
+    let mut distances = Vec::with_capacity(points.len() / 3);
+    for (point, triangle) in points
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(triangles.as_chunks::<9>().0)
+    {
+        let triangle = [
+            [triangle[0], triangle[1], triangle[2]],
+            [triangle[3], triangle[4], triangle[5]],
+            [triangle[6], triangle[7], triangle[8]],
+        ];
+        distances.push(exact_point_triangle_distance(*point, triangle)?);
+    }
+    Some(distances)
+}
+
+/// Computes exact distances for paired 3D points and triangle coordinates.
+pub fn point_triangle_distances(points: &[f64], triangles: &[f64]) -> Option<Vec<f64>> {
+    if points.is_empty()
+        || !points.len().is_multiple_of(3)
+        || !triangles.len().is_multiple_of(9)
+        || points.len() / 3 != triangles.len() / 9
+        || !points
+            .iter()
+            .chain(triangles)
+            .all(|value| value.is_finite())
+    {
+        return None;
+    }
+
+    let pair_count = points.len() / 3;
+    if pair_count < MIN_PARALLEL_POINT_TRIANGLE_PAIRS {
+        return point_triangle_distances_range(points, triangles);
+    }
+    let workers = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .min(16)
+        .min(pair_count / 16_384);
+    if workers < 2 {
+        return point_triangle_distances_range(points, triangles);
+    }
+
+    let pairs_per_worker = pair_count.div_ceil(workers);
+    let parallel = std::thread::scope(|scope| -> Result<Option<Vec<f64>>, ()> {
+        let mut handles = Vec::with_capacity(workers);
+        for start in (0..pair_count).step_by(pairs_per_worker) {
+            let end = (start + pairs_per_worker).min(pair_count);
+            match std::thread::Builder::new().spawn_scoped(scope, move || {
+                point_triangle_distances_range(
+                    &points[start * 3..end * 3],
+                    &triangles[start * 9..end * 9],
+                )
+            }) {
+                Ok(handle) => handles.push(handle),
+                Err(_) => {
+                    for handle in handles {
+                        let _ = handle.join();
+                    }
+                    return Err(());
+                }
+            }
+        }
+
+        let mut distances = Vec::with_capacity(pair_count);
+        for handle in handles {
+            match handle.join() {
+                Ok(Some(mut chunk)) => distances.append(&mut chunk),
+                Ok(None) => return Ok(None),
+                Err(_) => return Err(()),
+            }
+        }
+        Ok(Some(distances))
+    });
+    match parallel {
+        Ok(result) => result,
+        Err(()) => point_triangle_distances_range(points, triangles),
+    }
 }
 
 /// Fits a 2D circle to a set of planar coordinates [x0, y0, x1, y1, ...] using algebraic Kåsa method.
@@ -1325,6 +2040,109 @@ pub unsafe extern "C" fn s2c_rust_bounding_box(
     } else {
         -1
     }
+}
+
+/// # Safety
+/// Caller must ensure `coords` and `out_buffer` point to valid memory arrays,
+/// and `out_count` points to writable `c_int`.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_sensor_ray_voxels(
+    points: *const f32,
+    count: c_int,
+    origin: *const f32,
+    voxel_size: c_double,
+    inv_voxel_size: c_double,
+    out_buffer: *mut c_int,
+    out_capacity: c_int,
+    out_counts: *mut usize,
+) -> c_int {
+    const MAX_STEPS: usize = 2000;
+    if points.is_null()
+        || origin.is_null()
+        || out_buffer.is_null()
+        || out_counts.is_null()
+        || count < 0
+        || out_capacity < 0
+        || !voxel_size.is_finite()
+        || voxel_size <= 0.0
+        || !inv_voxel_size.is_finite()
+        || inv_voxel_size <= 0.0
+        || (out_capacity as usize) < count as usize * MAX_STEPS * 3
+    {
+        return -1;
+    }
+
+    let points = unsafe { slice::from_raw_parts(points, count as usize * 3) };
+    let origin = unsafe { slice::from_raw_parts(origin, 3) };
+    let out = unsafe { slice::from_raw_parts_mut(out_buffer, out_capacity as usize) };
+    let counts = unsafe { slice::from_raw_parts_mut(out_counts, count as usize) };
+    let ray_step = voxel_size * 0.5;
+
+    for (ray_index, count_for_ray) in counts.iter_mut().enumerate() {
+        let base = ray_index * 3;
+        let direction = [
+            points[base] - origin[0],
+            points[base + 1] - origin[1],
+            points[base + 2] - origin[2],
+        ];
+        let dist = (direction[0] * direction[0]
+            + direction[1] * direction[1]
+            + direction[2] * direction[2])
+            .sqrt();
+        *count_for_ray = 0;
+        if !dist.is_finite() || (dist as f64) < voxel_size * 2.0 {
+            continue;
+        }
+
+        let max_t = dist as f64 - voxel_size * 1.5;
+        if max_t <= 0.0 {
+            continue;
+        }
+        if max_t - voxel_size > ray_step * MAX_STEPS as f64 {
+            return -2; // Keep Python's exact accumulation on clipped long-range rays.
+        }
+
+        let unit = [
+            direction[0] / dist,
+            direction[1] / dist,
+            direction[2] / dist,
+        ];
+        let mut cur_t = voxel_size.max(max_t - ray_step * MAX_STEPS as f64);
+        let mut visited = HashSet::new();
+        let mut steps = 0usize;
+        while cur_t < max_t && steps < MAX_STEPS {
+            steps += 1;
+            let sample = [
+                origin[0] + unit[0] * cur_t as f32,
+                origin[1] + unit[1] * cur_t as f32,
+                origin[2] + unit[2] * cur_t as f32,
+            ];
+            let scaled = [
+                (sample[0] as f64 * inv_voxel_size) as f32,
+                (sample[1] as f64 * inv_voxel_size) as f32,
+                (sample[2] as f64 * inv_voxel_size) as f32,
+            ];
+            if scaled.iter().any(|value| {
+                !value.is_finite() || *value < i32::MIN as f32 || *value >= 2_147_483_648.0
+            }) {
+                return -3; // Python integers remain exact outside the i32 ABI range.
+            }
+            let coord = (
+                scaled[0].floor() as c_int,
+                scaled[1].floor() as c_int,
+                scaled[2].floor() as c_int,
+            );
+            if visited.insert(coord) {
+                let offset = (ray_index * MAX_STEPS + *count_for_ray) * 3;
+                out[offset] = coord.0;
+                out[offset + 1] = coord.1;
+                out[offset + 2] = coord.2;
+                *count_for_ray += 1;
+            }
+            cur_t += ray_step;
+        }
+    }
+    0
 }
 
 /// # Safety
@@ -1637,6 +2455,801 @@ pub unsafe extern "C" fn s2c_rust_batch_nearest_deviations(
 }
 
 /// # Safety
+/// Inputs must be valid `f64` arrays; outputs must have `query_count / 3` writable entries.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_batch_nearest_indices(
+    query_coords: *const c_double,
+    query_count: c_int,
+    ref_coords: *const c_double,
+    ref_count: c_int,
+    out_indices: *mut usize,
+    out_distances: *mut c_double,
+) -> c_int {
+    if query_coords.is_null()
+        || ref_coords.is_null()
+        || out_indices.is_null()
+        || out_distances.is_null()
+        || query_count < 3
+        || query_count % 3 != 0
+        || ref_count < 3
+        || ref_count % 3 != 0
+    {
+        return -1;
+    }
+    let queries = unsafe { std::slice::from_raw_parts(query_coords, query_count as usize) };
+    let references = unsafe { std::slice::from_raw_parts(ref_coords, ref_count as usize) };
+    let count = (query_count / 3) as usize;
+    let indices = unsafe { std::slice::from_raw_parts_mut(out_indices, count) };
+    let distances = unsafe { std::slice::from_raw_parts_mut(out_distances, count) };
+    if compute_batch_nearest_indices(queries, references, indices, distances).is_some() {
+        0
+    } else {
+        -1
+    }
+}
+
+/// # Safety
+/// Inputs and outputs must have the declared sizes and must not overlap.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_batch_nearest_with_ties(
+    query_coords: *const c_double,
+    query_count: c_int,
+    ref_coords: *const c_double,
+    ref_count: c_int,
+    out_indices: *mut usize,
+    out_distances: *mut c_double,
+    out_ambiguous: *mut u8,
+) -> c_int {
+    if query_coords.is_null()
+        || ref_coords.is_null()
+        || out_indices.is_null()
+        || out_distances.is_null()
+        || out_ambiguous.is_null()
+        || query_count < 3
+        || query_count % 3 != 0
+        || ref_count < 3
+        || ref_count % 3 != 0
+    {
+        return -1;
+    }
+    let queries = unsafe { std::slice::from_raw_parts(query_coords, query_count as usize) };
+    let references = unsafe { std::slice::from_raw_parts(ref_coords, ref_count as usize) };
+    let count = (query_count / 3) as usize;
+    let indices = unsafe { std::slice::from_raw_parts_mut(out_indices, count) };
+    let distances = unsafe { std::slice::from_raw_parts_mut(out_distances, count) };
+    let ambiguous = unsafe { std::slice::from_raw_parts_mut(out_ambiguous, count) };
+    if compute_batch_nearest_indices_with_ties(queries, references, indices, distances, ambiguous)
+        .is_some()
+    {
+        0
+    } else {
+        -1
+    }
+}
+
+/// # Safety
+/// Pointers must reference the declared number of input/output `f64` elements.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_point_segment_distances_2d(
+    points: *const c_double,
+    point_value_count: c_int,
+    segments: *const c_double,
+    segment_value_count: c_int,
+    out_distances: *mut c_double,
+) -> c_int {
+    if points.is_null()
+        || segments.is_null()
+        || out_distances.is_null()
+        || point_value_count <= 0
+        || segment_value_count <= 0
+    {
+        return -1;
+    }
+    let points = unsafe { std::slice::from_raw_parts(points, point_value_count as usize) };
+    let segments = unsafe { std::slice::from_raw_parts(segments, segment_value_count as usize) };
+    let out =
+        unsafe { std::slice::from_raw_parts_mut(out_distances, (point_value_count / 2) as usize) };
+    let Some(distances) = point_segment_distances_2d(points, segments) else {
+        return -1;
+    };
+    if distances.len() != out.len() {
+        return -1;
+    }
+    out.copy_from_slice(&distances);
+    0
+}
+
+/// # Safety
+/// Inputs contain `vertex_value_count` and `face_index_count` elements; outputs provide the declared capacities.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_section_segments(
+    vertices: *const c_double,
+    vertex_value_count: c_int,
+    faces: *const i64,
+    face_index_count: c_int,
+    origin: *const c_double,
+    normal: *const c_double,
+    tolerance: c_double,
+    out_segments: *mut c_double,
+    out_value_capacity: c_int,
+    out_counts: *mut c_int,
+) -> c_int {
+    if vertices.is_null()
+        || faces.is_null()
+        || origin.is_null()
+        || normal.is_null()
+        || out_segments.is_null()
+        || out_counts.is_null()
+        || vertex_value_count <= 0
+        || face_index_count <= 0
+        || out_value_capacity < face_index_count.saturating_mul(2)
+        || face_index_count % 3 != 0
+    {
+        return -1;
+    }
+    let vertices = unsafe { std::slice::from_raw_parts(vertices, vertex_value_count as usize) };
+    let faces = unsafe { std::slice::from_raw_parts(faces, face_index_count as usize) };
+    let origin = unsafe { std::slice::from_raw_parts(origin, 3) };
+    let normal = unsafe { std::slice::from_raw_parts(normal, 3) };
+    let out = unsafe { std::slice::from_raw_parts_mut(out_segments, out_value_capacity as usize) };
+    let counts = unsafe { std::slice::from_raw_parts_mut(out_counts, 3) };
+    if origin.len() != 3 || normal.len() != 3 {
+        return -1;
+    }
+    let Some((segments, coplanar, ambiguous)) = section_segments(
+        vertices,
+        faces,
+        [origin[0], origin[1], origin[2]],
+        [normal[0], normal[1], normal[2]],
+        tolerance,
+    ) else {
+        return -1;
+    };
+    if segments.len() > out.len() {
+        return -1;
+    }
+    out[..segments.len()].copy_from_slice(&segments);
+    counts[0] = (segments.len() / 6) as c_int;
+    counts[1] = coplanar as c_int;
+    counts[2] = ambiguous as c_int;
+    0
+}
+
+fn pocket_pair_candidates(
+    normals: &[f64],
+    distances: &[f64],
+    has_faces: &[u8],
+    facet_normals: &[f64],
+    facet_valid: &[u8],
+    top_face_in_bounds: &[u8],
+) -> Option<Vec<(usize, usize, f64)>> {
+    let count = distances.len();
+    if count < 2
+        || normals.len() != count.checked_mul(3)?
+        || facet_normals.len() != normals.len()
+        || has_faces.len() != count
+        || facet_valid.len() != count
+        || top_face_in_bounds.len() != count
+    {
+        return None;
+    }
+    let mut pairs = Vec::with_capacity(count);
+    for floor in 0..count {
+        if has_faces[floor] == 0 {
+            continue;
+        }
+        let floor_offset = floor * 3;
+        let floor_facet_valid = facet_valid[floor] != 0;
+        for top in 0..count {
+            if floor == top || has_faces[top] == 0 {
+                continue;
+            }
+            let top_offset = top * 3;
+            if floor_facet_valid && top_face_in_bounds[top] != 0 && facet_valid[top] != 0 {
+                let facet_dot = (0..3)
+                    .map(|axis| {
+                        facet_normals[floor_offset + axis] * facet_normals[top_offset + axis]
+                    })
+                    .sum::<f64>();
+                if (facet_dot - 0.7).abs() <= 1e-12 {
+                    return None;
+                }
+                if facet_dot < 0.7 {
+                    continue;
+                }
+            }
+            let normal_dot = (0..3)
+                .map(|axis| normals[floor_offset + axis] * normals[top_offset + axis])
+                .sum::<f64>();
+            if (normal_dot - 0.98).abs() <= 1e-12 {
+                return None;
+            }
+            if normal_dot > 0.98 {
+                let raw_depth = distances[top] - distances[floor];
+                let depth = if floor_facet_valid {
+                    let facet_dir_dot = (0..3)
+                        .map(|axis| {
+                            facet_normals[floor_offset + axis] * normals[floor_offset + axis]
+                        })
+                        .sum::<f64>();
+                    raw_depth * facet_dir_dot.signum()
+                } else {
+                    raw_depth
+                };
+                if (depth - 0.8).abs() <= 1e-12 {
+                    return None;
+                }
+                if depth > 0.8 {
+                    pairs.push((floor, top, depth));
+                    break;
+                }
+            }
+        }
+    }
+    Some(pairs)
+}
+
+fn fixture_alignment_candidate_indices(
+    sample: &[f64],
+    target: &[f64],
+    source_triplets: &[c_int],
+    target_triplets: &[c_int],
+    tolerance: f64,
+) -> Option<Vec<c_int>> {
+    if sample.is_empty()
+        || !sample.len().is_multiple_of(3)
+        || target.is_empty()
+        || !target.len().is_multiple_of(3)
+        || source_triplets.is_empty()
+        || !source_triplets.len().is_multiple_of(3)
+        || target_triplets.len() != source_triplets.len()
+        || !tolerance.is_finite()
+        || tolerance <= 0.0
+    {
+        return None;
+    }
+    let sample_count = sample.len() / 3;
+    let target_count = target.len() / 3;
+    let attempt_count = source_triplets.len() / 3;
+    let max_length_error = tolerance * 3.0;
+    let mut accepted = Vec::with_capacity(attempt_count);
+    for attempt in 0..attempt_count {
+        let offset = attempt * 3;
+        let source_ids = &source_triplets[offset..offset + 3];
+        let target_ids = &target_triplets[offset..offset + 3];
+        if source_ids
+            .iter()
+            .any(|&index| index < 0 || index as usize >= sample_count)
+            || target_ids
+                .iter()
+                .any(|&index| index < 0 || index as usize >= target_count)
+        {
+            return None;
+        }
+        if source_ids[0] == source_ids[1]
+            || source_ids[0] == source_ids[2]
+            || source_ids[1] == source_ids[2]
+            || target_ids[0] == target_ids[1]
+            || target_ids[0] == target_ids[2]
+            || target_ids[1] == target_ids[2]
+        {
+            continue;
+        }
+        let mut max_error: f64 = 0.0;
+        for left in 0..3 {
+            for right in (left + 1)..3 {
+                let source_left = source_ids[left] as usize * 3;
+                let source_right = source_ids[right] as usize * 3;
+                let target_left = target_ids[left] as usize * 3;
+                let target_right = target_ids[right] as usize * 3;
+                let mut source_squared = 0.0;
+                let mut target_squared = 0.0;
+                for axis in 0..3 {
+                    let source_left_value = sample[source_left + axis];
+                    let source_right_value = sample[source_right + axis];
+                    let target_left_value = target[target_left + axis];
+                    let target_right_value = target[target_right + axis];
+                    if !source_left_value.is_finite()
+                        || !source_right_value.is_finite()
+                        || !target_left_value.is_finite()
+                        || !target_right_value.is_finite()
+                    {
+                        return None;
+                    }
+                    let source_delta = source_left_value - source_right_value;
+                    let target_delta = target_left_value - target_right_value;
+                    source_squared += source_delta * source_delta;
+                    target_squared += target_delta * target_delta;
+                }
+                let error = (source_squared.sqrt() - target_squared.sqrt()).abs();
+                if (error - max_length_error).abs() <= 1e-12 {
+                    return None;
+                }
+                max_error = max_error.max(error);
+            }
+        }
+        if max_error <= max_length_error {
+            accepted.push(attempt as c_int);
+        }
+    }
+    Some(accepted)
+}
+
+/// # Safety
+/// Input arrays have the declared lengths and `out_indices` has one slot per attempt.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_fixture_alignment_candidates(
+    sample: *const c_double,
+    sample_value_count: c_int,
+    target: *const c_double,
+    target_value_count: c_int,
+    source_triplets: *const c_int,
+    target_triplets: *const c_int,
+    attempt_count: c_int,
+    tolerance: c_double,
+    out_indices: *mut c_int,
+) -> c_int {
+    if sample.is_null()
+        || target.is_null()
+        || source_triplets.is_null()
+        || target_triplets.is_null()
+        || out_indices.is_null()
+        || sample_value_count <= 0
+        || sample_value_count % 3 != 0
+        || target_value_count <= 0
+        || target_value_count % 3 != 0
+        || attempt_count <= 0
+    {
+        return -1;
+    }
+    let sample = unsafe { slice::from_raw_parts(sample, sample_value_count as usize) };
+    let target = unsafe { slice::from_raw_parts(target, target_value_count as usize) };
+    let triplet_value_count = match (attempt_count as usize).checked_mul(3) {
+        Some(count) => count,
+        None => return -1,
+    };
+    let source_triplets = unsafe { slice::from_raw_parts(source_triplets, triplet_value_count) };
+    let target_triplets = unsafe { slice::from_raw_parts(target_triplets, triplet_value_count) };
+    let accepted = match fixture_alignment_candidate_indices(
+        sample,
+        target,
+        source_triplets,
+        target_triplets,
+        tolerance,
+    ) {
+        Some(indices) => indices,
+        None => return -1,
+    };
+    let out_indices = unsafe { slice::from_raw_parts_mut(out_indices, attempt_count as usize) };
+    out_indices[..accepted.len()].copy_from_slice(&accepted);
+    c_int::try_from(accepted.len()).unwrap_or(-1)
+}
+
+/// # Safety
+/// Every input buffer has the declared number of values; outputs have `feature_count` slots.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_pocket_pair_candidates(
+    normals: *const c_double,
+    distances: *const c_double,
+    has_faces: *const u8,
+    facet_normals: *const c_double,
+    facet_valid: *const u8,
+    top_face_in_bounds: *const u8,
+    feature_count: c_int,
+    out_pairs: *mut c_int,
+    out_depths: *mut c_double,
+) -> c_int {
+    if feature_count < 2
+        || normals.is_null()
+        || distances.is_null()
+        || has_faces.is_null()
+        || facet_normals.is_null()
+        || facet_valid.is_null()
+        || top_face_in_bounds.is_null()
+        || out_pairs.is_null()
+        || out_depths.is_null()
+    {
+        return -1;
+    }
+    let count = feature_count as usize;
+    let pair_count = match pocket_pair_candidates(
+        unsafe { slice::from_raw_parts(normals, count * 3) },
+        unsafe { slice::from_raw_parts(distances, count) },
+        unsafe { slice::from_raw_parts(has_faces, count) },
+        unsafe { slice::from_raw_parts(facet_normals, count * 3) },
+        unsafe { slice::from_raw_parts(facet_valid, count) },
+        unsafe { slice::from_raw_parts(top_face_in_bounds, count) },
+    ) {
+        Some(pairs) => pairs,
+        None => return -1,
+    };
+    let out_pairs = unsafe { slice::from_raw_parts_mut(out_pairs, count * 2) };
+    let out_depths = unsafe { slice::from_raw_parts_mut(out_depths, count) };
+    for (index, (floor, top, depth)) in pair_count.iter().copied().enumerate() {
+        out_pairs[index * 2] = floor as c_int;
+        out_pairs[index * 2 + 1] = top as c_int;
+        out_depths[index] = depth;
+    }
+    c_int::try_from(pair_count.len()).unwrap_or(-1)
+}
+
+/// # Safety
+/// Inputs contain the declared number of `f64` values and `out_distances` has one slot per pair.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_point_triangle_distances(
+    points: *const c_double,
+    point_value_count: c_int,
+    triangles: *const c_double,
+    triangle_value_count: c_int,
+    out_distances: *mut c_double,
+) -> c_int {
+    if points.is_null()
+        || triangles.is_null()
+        || out_distances.is_null()
+        || point_value_count <= 0
+        || triangle_value_count <= 0
+        || point_value_count % 3 != 0
+        || triangle_value_count % 9 != 0
+        || point_value_count / 3 != triangle_value_count / 9
+    {
+        return -1;
+    }
+    let points = unsafe { std::slice::from_raw_parts(points, point_value_count as usize) };
+    let triangles = unsafe { std::slice::from_raw_parts(triangles, triangle_value_count as usize) };
+    let output_count = (point_value_count / 3) as usize;
+    let out = unsafe { std::slice::from_raw_parts_mut(out_distances, output_count) };
+    let Some(distances) = point_triangle_distances(points, triangles) else {
+        return -1;
+    };
+    if distances.len() != out.len() {
+        return -1;
+    }
+    out.copy_from_slice(&distances);
+    0
+}
+
+fn indexed_point_triangle_minima(
+    points: &[f64],
+    vertices: &[f64],
+    faces: &[i64],
+    query_ids: &[i64],
+    face_ids: &[i64],
+) -> Option<Vec<f64>> {
+    if !points.len().is_multiple_of(3)
+        || !vertices.len().is_multiple_of(3)
+        || !faces.len().is_multiple_of(3)
+        || query_ids.len() != face_ids.len()
+        || query_ids.is_empty()
+        || points
+            .iter()
+            .chain(vertices)
+            .any(|value| !value.is_finite())
+    {
+        return None;
+    }
+
+    let query_count = points.len() / 3;
+    let vertex_count = vertices.len() / 3;
+    let face_count = faces.len() / 3;
+    let mut minima = vec![f64::INFINITY; query_count];
+    for (&query_id, &face_id) in query_ids.iter().zip(face_ids) {
+        let query_id = usize::try_from(query_id).ok()?;
+        let face_id = usize::try_from(face_id).ok()?;
+        if query_id >= query_count || face_id >= face_count {
+            return None;
+        }
+
+        let face = &faces[face_id * 3..face_id * 3 + 3];
+        let mut triangle = [[0.0; 3]; 3];
+        for (corner, &vertex_id) in face.iter().enumerate() {
+            let vertex_id = usize::try_from(vertex_id).ok()?;
+            if vertex_id >= vertex_count {
+                return None;
+            }
+            let start = vertex_id * 3;
+            triangle[corner].copy_from_slice(&vertices[start..start + 3]);
+        }
+
+        let start = query_id * 3;
+        let point = [points[start], points[start + 1], points[start + 2]];
+        let distance = exact_point_triangle_distance(point, triangle)?;
+        if !distance.is_finite() {
+            return None;
+        }
+        minima[query_id] = minima[query_id].min(distance);
+    }
+
+    minima
+        .iter()
+        .all(|value| value.is_finite())
+        .then_some(minima)
+}
+
+fn indexed_point_triangle_minima_range(
+    points: &[f64],
+    vertices: &[f64],
+    faces: &[i64],
+    query_ids: &[i64],
+    face_ids: &[i64],
+    query_count: usize,
+) -> Option<Vec<f64>> {
+    let vertex_count = vertices.len() / 3;
+    let face_count = faces.len() / 3;
+    let mut minima = vec![f64::INFINITY; query_count];
+    for (&query_id, &face_id) in query_ids.iter().zip(face_ids) {
+        let query_id = usize::try_from(query_id).ok()?;
+        let face_id = usize::try_from(face_id).ok()?;
+        if query_id >= query_count || face_id >= face_count {
+            return None;
+        }
+        let face = &faces[face_id * 3..face_id * 3 + 3];
+        let mut triangle = [[0.0; 3]; 3];
+        for (corner, &vertex_id) in face.iter().enumerate() {
+            let vertex_id = usize::try_from(vertex_id).ok()?;
+            if vertex_id >= vertex_count {
+                return None;
+            }
+            let start = vertex_id * 3;
+            triangle[corner].copy_from_slice(&vertices[start..start + 3]);
+        }
+        let start = query_id * 3;
+        let distance = exact_point_triangle_distance(
+            [points[start], points[start + 1], points[start + 2]],
+            triangle,
+        )?;
+        if !distance.is_finite() {
+            return None;
+        }
+        minima[query_id] = minima[query_id].min(distance);
+    }
+    Some(minima)
+}
+
+fn indexed_point_triangle_minima_parallel(
+    points: &[f64],
+    vertices: &[f64],
+    faces: &[i64],
+    query_ids: &[i64],
+    face_ids: &[i64],
+) -> Option<Vec<f64>> {
+    const MIN_PARALLEL_CANDIDATE_PAIRS: usize = 50_000;
+    if !points.len().is_multiple_of(3)
+        || !vertices.len().is_multiple_of(3)
+        || !faces.len().is_multiple_of(3)
+        || query_ids.len() != face_ids.len()
+        || query_ids.is_empty()
+        || points
+            .iter()
+            .chain(vertices)
+            .any(|value| !value.is_finite())
+    {
+        return None;
+    }
+    let query_count = points.len() / 3;
+    if query_ids.len() < MIN_PARALLEL_CANDIDATE_PAIRS {
+        let minima = indexed_point_triangle_minima_range(
+            points,
+            vertices,
+            faces,
+            query_ids,
+            face_ids,
+            query_count,
+        )?;
+        return minima
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(minima);
+    }
+    let available = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1);
+    let workers = available.min(4).min(query_ids.len() / 16_384);
+    if workers < 2 {
+        let minima = indexed_point_triangle_minima_range(
+            points,
+            vertices,
+            faces,
+            query_ids,
+            face_ids,
+            query_count,
+        )?;
+        return minima
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(minima);
+    }
+
+    let pairs_per_worker = query_ids.len().div_ceil(workers);
+    let parallel = std::thread::scope(|scope| -> Result<Option<Vec<f64>>, ()> {
+        let mut handles = Vec::with_capacity(workers);
+        for start in (0..query_ids.len()).step_by(pairs_per_worker) {
+            let end = (start + pairs_per_worker).min(query_ids.len());
+            let worker_queries = &query_ids[start..end];
+            let worker_faces = &face_ids[start..end];
+            match std::thread::Builder::new().spawn_scoped(scope, move || {
+                indexed_point_triangle_minima_range(
+                    points,
+                    vertices,
+                    faces,
+                    worker_queries,
+                    worker_faces,
+                    query_count,
+                )
+            }) {
+                Ok(handle) => handles.push(handle),
+                Err(_) => {
+                    for handle in handles {
+                        let _ = handle.join();
+                    }
+                    return Err(());
+                }
+            }
+        }
+
+        let mut minima = vec![f64::INFINITY; query_count];
+        for handle in handles {
+            let local = match handle.join() {
+                Ok(Some(local)) => local,
+                Ok(None) => return Ok(None),
+                Err(_) => return Err(()),
+            };
+            for (minimum, candidate) in minima.iter_mut().zip(local) {
+                *minimum = minimum.min(candidate);
+            }
+        }
+        Ok(minima
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(minima))
+    });
+    match parallel {
+        Ok(result) => result,
+        Err(()) => indexed_point_triangle_minima(points, vertices, faces, query_ids, face_ids),
+    }
+}
+
+/// # Safety
+/// All pointers must address the declared number of readable or writable elements.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_indexed_point_triangle_minima(
+    points: *const c_double,
+    point_value_count: c_int,
+    vertices: *const c_double,
+    vertex_value_count: c_int,
+    faces: *const i64,
+    face_index_count: c_int,
+    query_ids: *const i64,
+    face_ids: *const i64,
+    candidate_count: c_int,
+    out_minima: *mut c_double,
+) -> c_int {
+    if points.is_null()
+        || vertices.is_null()
+        || faces.is_null()
+        || query_ids.is_null()
+        || face_ids.is_null()
+        || out_minima.is_null()
+        || point_value_count <= 0
+        || vertex_value_count <= 0
+        || face_index_count <= 0
+        || candidate_count <= 0
+        || point_value_count % 3 != 0
+        || vertex_value_count % 3 != 0
+        || face_index_count % 3 != 0
+    {
+        return -1;
+    }
+
+    let points = unsafe { std::slice::from_raw_parts(points, point_value_count as usize) };
+    let vertices = unsafe { std::slice::from_raw_parts(vertices, vertex_value_count as usize) };
+    let faces = unsafe { std::slice::from_raw_parts(faces, face_index_count as usize) };
+    let query_ids = unsafe { std::slice::from_raw_parts(query_ids, candidate_count as usize) };
+    let face_ids = unsafe { std::slice::from_raw_parts(face_ids, candidate_count as usize) };
+    let Some(minima) =
+        indexed_point_triangle_minima_parallel(points, vertices, faces, query_ids, face_ids)
+    else {
+        return -1;
+    };
+
+    let out = unsafe { std::slice::from_raw_parts_mut(out_minima, minima.len()) };
+    if out.iter().any(|value| value.is_nan() || *value < 0.0) {
+        return -1;
+    }
+    for (current, candidate) in out.iter_mut().zip(minima) {
+        *current = current.min(candidate);
+    }
+    0
+}
+
+#[cfg(test)]
+mod indexed_point_triangle_tests {
+    use super::{
+        indexed_point_triangle_minima, indexed_point_triangle_minima_parallel,
+        point_triangle_distances, point_triangle_distances_range,
+    };
+
+    #[test]
+    fn indexed_minima_match_paired_distances_and_reject_bad_indices() {
+        let points = [0.25, 0.25, 1.0, 2.0, 2.0, 3.0, 0.5, 0.5, 0.0];
+        let vertices = [
+            0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 0.0, 1.0, 2.0, 0.0, 1.0, 2.0, 0.0,
+            1.0, 0.0, 0.0, 2.0, 1.0, 0.0, 2.0, 0.0, 1.0, 2.0,
+        ];
+        let faces = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+        let query_ids = [0, 0, 1, 1, 2, 2];
+        let face_ids = [0, 2, 1, 0, 2, 1];
+        let mut paired_points = Vec::new();
+        let mut paired_triangles = Vec::new();
+        for (&query_id, &face_id) in query_ids.iter().zip(&face_ids) {
+            let point_start = query_id as usize * 3;
+            paired_points.extend_from_slice(&points[point_start..point_start + 3]);
+            for &vertex_id in &faces[face_id as usize * 3..face_id as usize * 3 + 3] {
+                let vertex_start = vertex_id as usize * 3;
+                paired_triangles.extend_from_slice(&vertices[vertex_start..vertex_start + 3]);
+            }
+        }
+        let distances = point_triangle_distances(&paired_points, &paired_triangles).unwrap();
+        let mut expected = [f64::INFINITY; 3];
+        for (&query_id, &distance) in query_ids.iter().zip(&distances) {
+            expected[query_id as usize] = expected[query_id as usize].min(distance);
+        }
+        assert_eq!(
+            indexed_point_triangle_minima(&points, &vertices, &faces, &query_ids, &face_ids),
+            Some(expected.to_vec())
+        );
+        assert!(indexed_point_triangle_minima(&points, &vertices, &faces, &[3], &[0]).is_none());
+        assert!(indexed_point_triangle_minima(&points, &vertices, &faces, &[0], &[3]).is_none());
+    }
+
+    #[test]
+    fn parallel_indexed_minima_match_sequential_ordered_and_shuffled_pairs() {
+        let points = [0.25, 0.25, 1.0, 2.0, 2.0, 3.0, 0.5, 0.5, 0.0];
+        let vertices = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        let faces = [0, 1, 2];
+        let query_ids: Vec<i64> = (0..65_536).map(|index| (index % 3) as i64).collect();
+        let face_ids = vec![0; query_ids.len()];
+
+        let sequential =
+            indexed_point_triangle_minima(&points, &vertices, &faces, &query_ids, &face_ids);
+        assert_eq!(
+            indexed_point_triangle_minima_parallel(
+                &points, &vertices, &faces, &query_ids, &face_ids
+            ),
+            sequential
+        );
+
+        let mut shuffled: Vec<_> = query_ids.iter().copied().zip(face_ids).collect();
+        shuffled.reverse();
+        let (queries, faces): (Vec<_>, Vec<_>) = shuffled.into_iter().unzip();
+        assert_eq!(
+            indexed_point_triangle_minima_parallel(
+                &points,
+                &vertices,
+                &[0, 1, 2],
+                &queries,
+                &faces
+            ),
+            indexed_point_triangle_minima(&points, &vertices, &[0, 1, 2], &queries, &faces)
+        );
+    }
+
+    #[test]
+    fn parallel_paired_distances_match_sequential_exactly() {
+        let mut points = Vec::with_capacity(65_536 * 3);
+        let mut triangles = Vec::with_capacity(65_536 * 9);
+        for index in 0..65_536 {
+            let x = (index % 97) as f64;
+            let y = (index % 53) as f64;
+            points.extend_from_slice(&[x + 0.25, y + 0.25, 0.125]);
+            triangles.extend_from_slice(&[x, y, 0.0, x + 1.0, y, 0.0, x, y + 1.0, 0.0]);
+        }
+        let sequential = point_triangle_distances_range(&points, &triangles);
+        let parallel = point_triangle_distances(&points, &triangles);
+        assert_eq!(parallel, sequential);
+    }
+}
+
+/// # Safety
 /// Caller must ensure `coords_2d` has `count` valid `f64` elements and `out_result` points to writable `Circle2DResult`.
 #[no_mangle]
 pub unsafe extern "C" fn s2c_rust_fit_circle_2d(
@@ -1756,6 +3369,80 @@ pub unsafe extern "C" fn s2c_rust_solve_cell_qef_batch(
 }
 
 /// # Safety
+/// Input buffers must match their counts; vertices must hold `cell_count * 3` floats.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_solve_grouped_cell_qef(
+    points: *const c_double,
+    normals: *const c_double,
+    point_count: c_int,
+    cell_keys: *const i64,
+    offsets: *const c_int,
+    edge_ids: *const c_int,
+    assignment_count: c_int,
+    cell_count: c_int,
+    origin: *const c_double,
+    cell_size: *const c_double,
+    margin: *const c_double,
+    resolution: c_int,
+    vertices: *mut c_double,
+) -> c_int {
+    if points.is_null()
+        || normals.is_null()
+        || cell_keys.is_null()
+        || offsets.is_null()
+        || edge_ids.is_null()
+        || origin.is_null()
+        || cell_size.is_null()
+        || margin.is_null()
+        || vertices.is_null()
+        || point_count <= 0
+        || assignment_count <= 0
+        || cell_count <= 0
+        || resolution < 2
+    {
+        return -1;
+    }
+    let Some(point_len) = (point_count as usize).checked_mul(3) else {
+        return -1;
+    };
+    let Some(cell_len) = (cell_count as usize).checked_mul(3) else {
+        return -1;
+    };
+    let points = unsafe { std::slice::from_raw_parts(points, point_len) };
+    let normals = unsafe { std::slice::from_raw_parts(normals, point_len) };
+    let cell_keys = unsafe { std::slice::from_raw_parts(cell_keys, cell_count as usize) };
+    let offsets = unsafe { std::slice::from_raw_parts(offsets, cell_count as usize + 1) };
+    let edge_ids = unsafe { std::slice::from_raw_parts(edge_ids, assignment_count as usize) };
+    let origin = unsafe { std::slice::from_raw_parts(origin, 3) };
+    let cell_size = unsafe { std::slice::from_raw_parts(cell_size, 3) };
+    let margin = unsafe { std::slice::from_raw_parts(margin, 3) };
+    let Ok(origin) = <[f64; 3]>::try_from(origin) else {
+        return -1;
+    };
+    let Ok(cell_size) = <[f64; 3]>::try_from(cell_size) else {
+        return -1;
+    };
+    let Ok(margin) = <[f64; 3]>::try_from(margin) else {
+        return -1;
+    };
+    let Some(result) = solve_grouped_cell_qefs(
+        points,
+        normals,
+        cell_keys,
+        offsets,
+        edge_ids,
+        origin,
+        cell_size,
+        margin,
+        resolution as usize,
+    ) else {
+        return -1;
+    };
+    unsafe { std::ptr::copy_nonoverlapping(result.as_ptr(), vertices, cell_len) };
+    0
+}
+
+/// # Safety
 /// Caller must provide `edge_count * 3` coordinates, `edge_count` axes,
 /// `capacity` writable cell keys and edge IDs, and `capacity + 1` offsets.
 #[no_mangle]
@@ -1800,6 +3487,54 @@ pub unsafe extern "C" fn s2c_rust_qef_edge_cell_groups(
 }
 
 /// # Safety
+/// Caller must provide `edge_count * 3` coordinates, `edge_count` axes and signs,
+/// `(resolution - 1)^3` cell IDs, and `capacity` writable face indices.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_qef_dual_contouring_faces(
+    coords: *const c_int,
+    axes: *const c_int,
+    negative: *const c_int,
+    edge_count: c_int,
+    cell_vertex_ids: *const c_int,
+    resolution: c_int,
+    out_faces: *mut c_int,
+    capacity: c_int,
+) -> c_int {
+    if coords.is_null()
+        || axes.is_null()
+        || negative.is_null()
+        || cell_vertex_ids.is_null()
+        || out_faces.is_null()
+        || edge_count < 0
+        || resolution < 2
+        || capacity < 0
+    {
+        return -1;
+    }
+    let Some(coord_count) = (edge_count as usize).checked_mul(3) else {
+        return -1;
+    };
+    let width = resolution as usize - 1;
+    let Some(cell_count) = width.checked_mul(width).and_then(|v| v.checked_mul(width)) else {
+        return -1;
+    };
+    let coords = unsafe { std::slice::from_raw_parts(coords, coord_count) };
+    let axes = unsafe { std::slice::from_raw_parts(axes, edge_count as usize) };
+    let negative = unsafe { std::slice::from_raw_parts(negative, edge_count as usize) };
+    let cell_vertex_ids = unsafe { std::slice::from_raw_parts(cell_vertex_ids, cell_count) };
+    let Some(faces) =
+        qef_dual_contouring_faces(coords, axes, negative, cell_vertex_ids, resolution as usize)
+    else {
+        return -1;
+    };
+    if faces.len() > capacity as usize {
+        return -2;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(faces.as_ptr(), out_faces, faces.len()) };
+    c_int::try_from(faces.len() / 3).unwrap_or(-1)
+}
+
+/// # Safety
 /// Caller must provide `point_count * 3` coordinates, `point_count` initial
 /// squared distances, and `count` writable output indices.
 #[no_mangle]
@@ -1832,9 +3567,963 @@ pub unsafe extern "C" fn s2c_rust_farthest_point_indices(
     0
 }
 
+fn rasterize_triangle_samples(
+    uv: &[f64],
+    depths: &[f64],
+    width: usize,
+    height: usize,
+    step: usize,
+    mut emit: impl FnMut(usize, f64) -> bool,
+) -> Option<c_int> {
+    if uv.len() != 6
+        || depths.len() != 3
+        || width == 0
+        || height == 0
+        || step == 0
+        || uv.iter().any(|value| !value.is_finite())
+        || depths
+            .iter()
+            .any(|value| !value.is_finite() || *value <= 0.0)
+    {
+        return None;
+    }
+    let grid_width = width.checked_add(step - 1).map(|value| value / step)?;
+    let grid_height = height.checked_add(step - 1).map(|value| value / step)?;
+    let xs = [uv[0], uv[2], uv[4]];
+    let ys = [uv[1], uv[3], uv[5]];
+    let min_x = xs.into_iter().fold(f64::INFINITY, f64::min);
+    let max_x = xs.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    let min_y = ys.into_iter().fold(f64::INFINITY, f64::min);
+    let max_y = ys.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    if max_x < 0.0 || min_x > 1.0 || max_y < 0.0 || min_y > 1.0 {
+        return Some(0);
+    }
+
+    let min_x = min_x.clamp(0.0, 1.0);
+    let max_x = max_x.clamp(0.0, 1.0);
+    let min_y = min_y.clamp(0.0, 1.0);
+    let max_y = max_y.clamp(0.0, 1.0);
+    let col0 = ((min_x * width as f64 / step as f64 - 0.5).ceil() as isize)
+        .clamp(0, grid_width as isize - 1);
+    let col1 =
+        ((max_x * width as f64 / step as f64 - 0.5).floor() as isize).min(grid_width as isize - 1);
+    let row0 = ((min_y * height as f64 / step as f64 - 0.5).ceil() as isize)
+        .clamp(0, grid_height as isize - 1);
+    let row1 = ((max_y * height as f64 / step as f64 - 0.5).floor() as isize)
+        .min(grid_height as isize - 1);
+    if col0 > col1 || row0 > row1 {
+        return Some(0);
+    }
+    let (col0, col1, row0, row1) = (col0 as usize, col1 as usize, row0 as usize, row1 as usize);
+    let checks = (row1 - row0 + 1).checked_mul(col1 - col0 + 1)?;
+    let checks = c_int::try_from(checks).ok()?;
+    let (ax, ay) = (uv[0], uv[1]);
+    let (bx, by) = (uv[2], uv[3]);
+    let (cx, cy) = (uv[4], uv[5]);
+    let denominator = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if denominator.abs() <= 1e-15 {
+        return Some(checks);
+    }
+
+    for row in row0..=row1 {
+        let py = (((row as f64 + 0.5) * step as f64).min(height as f64 - 0.5)) / height as f64;
+        for col in col0..=col1 {
+            let px = (((col as f64 + 0.5) * step as f64).min(width as f64 - 0.5)) / width as f64;
+            let w0 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / denominator;
+            let w1 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / denominator;
+            let w2 = 1.0 - w0 - w1;
+            if w0 < -1e-12 || w1 < -1e-12 || w2 < -1e-12 {
+                continue;
+            }
+            let inverse_depth = w0 / depths[0] + w1 / depths[1] + w2 / depths[2];
+            if inverse_depth.is_finite() && inverse_depth > 0.0 {
+                let cell = row * grid_width + col;
+                if !emit(cell, 1.0 / inverse_depth) {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(checks)
+}
+
+/// # Safety
+/// Caller must provide six UV values, three positive depths, and a writable
+/// depth buffer with at least `ceil(width / step) * ceil(height / step)` entries;
+/// the buffer must not overlap the inputs.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_rasterize_triangle_depth(
+    uv: *const c_double,
+    depths: *const c_double,
+    image_width: c_int,
+    image_height: c_int,
+    sample_step: c_int,
+    depth_buffer: *mut c_double,
+    depth_buffer_len: usize,
+) -> c_int {
+    if uv.is_null()
+        || depths.is_null()
+        || depth_buffer.is_null()
+        || image_width <= 0
+        || image_height <= 0
+        || sample_step <= 0
+    {
+        return -1;
+    }
+    let width = image_width as usize;
+    let height = image_height as usize;
+    let step = sample_step as usize;
+    let Some(cell_count) = width
+        .checked_add(step - 1)
+        .and_then(|value| value.checked_div(step))
+        .and_then(|grid_width| {
+            height
+                .checked_add(step - 1)
+                .and_then(|value| value.checked_div(step))
+                .and_then(|grid_height| grid_width.checked_mul(grid_height))
+        })
+    else {
+        return -1;
+    };
+    if depth_buffer_len < cell_count {
+        return -1;
+    }
+    let uv = unsafe { std::slice::from_raw_parts(uv, 6) };
+    let depths = unsafe { std::slice::from_raw_parts(depths, 3) };
+    let depth_buffer = unsafe { std::slice::from_raw_parts_mut(depth_buffer, cell_count) };
+    rasterize_triangle_samples(uv, depths, width, height, step, |cell, depth| {
+        depth_buffer[cell] = depth_buffer[cell].min(depth);
+        true
+    })
+    .unwrap_or(-1)
+}
+
+/// # Safety
+/// Caller must provide `triangle_count * 6` UV values, `triangle_count * 3`
+/// positive depths, and a writable depth buffer with enough cells; buffers must
+/// not overlap. Returns accumulated raster checks, stopping after the first
+/// triangle that makes the total exceed `max_checks`.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_rasterize_triangles_depth(
+    uv: *const c_double,
+    depths: *const c_double,
+    triangle_count: usize,
+    image_width: c_int,
+    image_height: c_int,
+    sample_step: c_int,
+    max_checks: c_int,
+    depth_buffer: *mut c_double,
+    depth_buffer_len: usize,
+) -> c_int {
+    if uv.is_null()
+        || depths.is_null()
+        || depth_buffer.is_null()
+        || image_width <= 0
+        || image_height <= 0
+        || sample_step <= 0
+        || max_checks < 0
+    {
+        return -1;
+    }
+    let Some(uv_len) = triangle_count.checked_mul(6) else {
+        return -1;
+    };
+    let Some(depth_len) = triangle_count.checked_mul(3) else {
+        return -1;
+    };
+    let width = image_width as usize;
+    let height = image_height as usize;
+    let step = sample_step as usize;
+    let Some(cell_count) = width
+        .checked_add(step - 1)
+        .and_then(|value| value.checked_div(step))
+        .and_then(|grid_width| {
+            height
+                .checked_add(step - 1)
+                .and_then(|value| value.checked_div(step))
+                .and_then(|grid_height| grid_width.checked_mul(grid_height))
+        })
+    else {
+        return -1;
+    };
+    if depth_buffer_len < cell_count {
+        return -1;
+    }
+    let uv = unsafe { std::slice::from_raw_parts(uv, uv_len) };
+    let depths = unsafe { std::slice::from_raw_parts(depths, depth_len) };
+    let depth_buffer = unsafe { std::slice::from_raw_parts_mut(depth_buffer, cell_count) };
+    let mut total_checks = 0i64;
+    for index in 0..triangle_count {
+        let triangle_checks = rasterize_triangle_samples(
+            &uv[index * 6..index * 6 + 6],
+            &depths[index * 3..index * 3 + 3],
+            width,
+            height,
+            step,
+            |cell, depth| {
+                depth_buffer[cell] = depth_buffer[cell].min(depth);
+                true
+            },
+        );
+        let Some(triangle_checks) = triangle_checks else {
+            return -1;
+        };
+        total_checks += i64::from(triangle_checks);
+        if total_checks > i64::from(max_checks) {
+            return c_int::try_from(total_checks).unwrap_or(-1);
+        }
+    }
+    c_int::try_from(total_checks).unwrap_or(-1)
+}
+
+/// # Safety
+/// Caller must provide six UV values, three positive depths, a writable
+/// `capacity`-sized cell/depth pair, and a writable checks value; output buffers
+/// must not overlap the inputs or one another.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_rasterize_triangle_samples(
+    uv: *const c_double,
+    depths: *const c_double,
+    image_width: c_int,
+    image_height: c_int,
+    sample_step: c_int,
+    out_cells: *mut i64,
+    out_depths: *mut c_double,
+    capacity: usize,
+    out_checks: *mut c_int,
+) -> c_int {
+    if uv.is_null()
+        || depths.is_null()
+        || out_cells.is_null()
+        || out_depths.is_null()
+        || out_checks.is_null()
+        || image_width <= 0
+        || image_height <= 0
+        || sample_step <= 0
+    {
+        return -1;
+    }
+    let uv = unsafe { std::slice::from_raw_parts(uv, 6) };
+    let depths = unsafe { std::slice::from_raw_parts(depths, 3) };
+    let out_cells = unsafe { std::slice::from_raw_parts_mut(out_cells, capacity) };
+    let out_depths = unsafe { std::slice::from_raw_parts_mut(out_depths, capacity) };
+    let mut count = 0usize;
+    let Some(checks) = rasterize_triangle_samples(
+        uv,
+        depths,
+        image_width as usize,
+        image_height as usize,
+        sample_step as usize,
+        |cell, depth| {
+            if count >= capacity {
+                return false;
+            }
+            out_cells[count] = cell as i64;
+            out_depths[count] = depth;
+            count += 1;
+            true
+        },
+    ) else {
+        return -1;
+    };
+    unsafe { *out_checks = checks };
+    c_int::try_from(count).unwrap_or(-1)
+}
+
+/// # Safety
+/// The caller must provide `triangle_count * 6` UV values, `triangle_count * 3`
+/// positive depths, an occlusion buffer with enough grid cells, and two
+/// writable byte outputs of `triangle_count` elements. Buffers must not overlap.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_classify_triangle_visibility_batch(
+    uv: *const c_double,
+    depths: *const c_double,
+    triangle_count: usize,
+    image_width: c_int,
+    image_height: c_int,
+    sample_step: c_int,
+    max_checks: c_int,
+    occlusion_depth: *const c_double,
+    occlusion_depth_len: usize,
+    out_visible: *mut u8,
+    out_hidden: *mut u8,
+) -> c_int {
+    if uv.is_null()
+        || depths.is_null()
+        || occlusion_depth.is_null()
+        || out_visible.is_null()
+        || out_hidden.is_null()
+        || image_width <= 0
+        || image_height <= 0
+        || sample_step <= 0
+        || max_checks < 0
+    {
+        return -1;
+    }
+    let Some(uv_len) = triangle_count.checked_mul(6) else {
+        return -1;
+    };
+    let Some(depth_len) = triangle_count.checked_mul(3) else {
+        return -1;
+    };
+    let width = image_width as usize;
+    let height = image_height as usize;
+    let step = sample_step as usize;
+    let Some(grid_width) = width
+        .checked_add(step - 1)
+        .and_then(|value| value.checked_div(step))
+    else {
+        return -1;
+    };
+    let Some(grid_height) = height
+        .checked_add(step - 1)
+        .and_then(|value| value.checked_div(step))
+    else {
+        return -1;
+    };
+    let Some(cell_count) = grid_width.checked_mul(grid_height) else {
+        return -1;
+    };
+    if occlusion_depth_len < cell_count {
+        return -1;
+    }
+    let uv = unsafe { std::slice::from_raw_parts(uv, uv_len) };
+    let depths = unsafe { std::slice::from_raw_parts(depths, depth_len) };
+    let occlusion_depth = unsafe { std::slice::from_raw_parts(occlusion_depth, cell_count) };
+    let out_visible = unsafe { std::slice::from_raw_parts_mut(out_visible, triangle_count) };
+    let out_hidden = unsafe { std::slice::from_raw_parts_mut(out_hidden, triangle_count) };
+    out_visible.fill(0);
+    out_hidden.fill(0);
+    let mut total_checks = 0i64;
+    for index in 0..triangle_count {
+        let mut sample_count = 0usize;
+        let mut all_visible = true;
+        let mut all_hidden = true;
+        let Some(checks) = rasterize_triangle_samples(
+            &uv[index * 6..index * 6 + 6],
+            &depths[index * 3..index * 3 + 3],
+            width,
+            height,
+            step,
+            |cell, depth| {
+                let nearest = occlusion_depth[cell];
+                let tolerance = 1e-4_f64.max(depth * 1e-4);
+                let finite = nearest.is_finite();
+                all_visible &= finite && (depth - nearest).abs() <= tolerance;
+                all_hidden &= finite && depth > nearest + tolerance;
+                sample_count += 1;
+                true
+            },
+        ) else {
+            return -1;
+        };
+        if sample_count > 0 {
+            out_visible[index] = u8::from(all_visible);
+            out_hidden[index] = u8::from(all_hidden);
+        }
+        total_checks += i64::from(checks);
+        if total_checks > i64::from(max_checks) {
+            return c_int::try_from(total_checks).unwrap_or(-1);
+        }
+    }
+    c_int::try_from(total_checks).unwrap_or(-1)
+}
+
+/// # Safety
+/// Input slices must each contain `count` face triplets/scalars; `out_tied`
+/// must contain `count` writable bytes and must not overlap any input slice.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_classify_photo_depth_ties(
+    faces: *const i64,
+    cells: *const i64,
+    depths: *const c_double,
+    tolerances: *const c_double,
+    count: usize,
+    has_cells: c_int,
+    out_tied: *mut u8,
+) -> c_int {
+    if faces.is_null()
+        || depths.is_null()
+        || tolerances.is_null()
+        || out_tied.is_null()
+        || (has_cells != 0 && cells.is_null())
+        || (has_cells != 0 && has_cells != 1)
+    {
+        return -1;
+    }
+    let Some(face_len) = count.checked_mul(3) else {
+        return -1;
+    };
+    let faces = unsafe { std::slice::from_raw_parts(faces, face_len) };
+    let depths = unsafe { std::slice::from_raw_parts(depths, count) };
+    let tolerances = unsafe { std::slice::from_raw_parts(tolerances, count) };
+    let out_tied = unsafe { std::slice::from_raw_parts_mut(out_tied, count) };
+    out_tied.fill(0);
+    if depths.iter().any(|depth| !depth.is_finite())
+        || tolerances
+            .iter()
+            .any(|tolerance| !tolerance.is_finite() || *tolerance < 0.0)
+    {
+        return -1;
+    }
+
+    let face_chunks = faces.as_chunks::<3>().0;
+    let mut face_counts = HashMap::<[i64; 3], usize>::with_capacity(count);
+    for face in face_chunks {
+        let mut key = [face[0], face[1], face[2]];
+        key.sort_unstable();
+        *face_counts.entry(key).or_default() += 1;
+    }
+    for (index, face) in face_chunks.iter().enumerate() {
+        let mut key = [face[0], face[1], face[2]];
+        key.sort_unstable();
+        out_tied[index] = u8::from(face_counts[&key] > 1);
+    }
+
+    if has_cells == 1 {
+        let cells = unsafe { std::slice::from_raw_parts(cells, count) };
+        let mut order: Vec<usize> = (0..count).collect();
+        order.sort_unstable_by(|left, right| {
+            cells[*left]
+                .cmp(&cells[*right])
+                .then_with(|| depths[*left].total_cmp(&depths[*right]))
+        });
+        for pair in order.windows(2) {
+            let left = pair[0];
+            let right = pair[1];
+            if cells[left] == cells[right]
+                && (depths[right] - depths[left]).abs() <= tolerances[left].max(tolerances[right])
+            {
+                out_tied[left] = 1;
+                out_tied[right] = 1;
+            }
+        }
+    }
+    0
+}
+
+fn clip_projected_polygon_to_image(
+    uv: &[f64],
+    depths: &[f64],
+) -> Option<([f64; 16], [f64; 8], usize)> {
+    if !(3..=4).contains(&depths.len())
+        || uv.len() != depths.len() * 2
+        || uv.iter().any(|value| !value.is_finite())
+        || depths
+            .iter()
+            .any(|value| !value.is_finite() || *value <= 0.0)
+    {
+        return None;
+    }
+    let mut polygon = [[0.0; 3]; 8];
+    let mut clipped = [[0.0; 3]; 8];
+    for index in 0..depths.len() {
+        polygon[index] = [uv[index * 2], uv[index * 2 + 1], 1.0 / depths[index]];
+    }
+    let mut count = depths.len();
+    for (axis, boundary, keep_greater) in [
+        (0usize, 0.0, true),
+        (0usize, 1.0, false),
+        (1usize, 0.0, true),
+        (1usize, 1.0, false),
+    ] {
+        if count == 0 {
+            break;
+        }
+        let mut output_count = 0;
+        let mut previous = polygon[count - 1];
+        let mut previous_inside = if keep_greater {
+            previous[axis] >= boundary
+        } else {
+            previous[axis] <= boundary
+        };
+        for current in polygon.iter().take(count).copied() {
+            let current_inside = if keep_greater {
+                current[axis] >= boundary
+            } else {
+                current[axis] <= boundary
+            };
+            if current_inside != previous_inside {
+                let fraction = (boundary - previous[axis]) / (current[axis] - previous[axis]);
+                let mut intersection = [0.0; 3];
+                for coordinate in 0..3 {
+                    intersection[coordinate] = previous[coordinate]
+                        + fraction * (current[coordinate] - previous[coordinate]);
+                }
+                intersection[axis] = boundary;
+                if intersection[2].is_finite() && intersection[2] > 0.0 {
+                    if output_count >= clipped.len() {
+                        return None;
+                    }
+                    clipped[output_count] = intersection;
+                    output_count += 1;
+                }
+            }
+            if current_inside {
+                if output_count >= clipped.len() {
+                    return None;
+                }
+                clipped[output_count] = current;
+                output_count += 1;
+            }
+            previous = current;
+            previous_inside = current_inside;
+        }
+        std::mem::swap(&mut polygon, &mut clipped);
+        count = output_count;
+    }
+    let mut out_uv = [0.0; 16];
+    let mut out_depths = [0.0; 8];
+    if count < 3 {
+        return Some((out_uv, out_depths, 0));
+    }
+    for index in 0..count {
+        out_uv[index * 2] = polygon[index][0];
+        out_uv[index * 2 + 1] = polygon[index][1];
+        out_depths[index] = 1.0 / polygon[index][2];
+        if !out_depths[index].is_finite() || out_depths[index] <= 0.0 {
+            return None;
+        }
+    }
+    Some((out_uv, out_depths, count))
+}
+
+/// # Safety
+/// The caller must provide `polygon_count` records of four UV vertices and
+/// depths, plus output buffers for eight vertices and depths per polygon.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_clip_polygons_to_image(
+    uv: *const c_double,
+    depths: *const c_double,
+    vertex_counts: *const c_int,
+    polygon_count: usize,
+    out_uv: *mut c_double,
+    out_depths: *mut c_double,
+    out_counts: *mut c_int,
+) -> c_int {
+    if polygon_count == 0
+        || uv.is_null()
+        || depths.is_null()
+        || vertex_counts.is_null()
+        || out_uv.is_null()
+        || out_depths.is_null()
+        || out_counts.is_null()
+    {
+        return -1;
+    }
+    let Some(input_uv_len) = polygon_count.checked_mul(8) else {
+        return -1;
+    };
+    let Some(input_depth_len) = polygon_count.checked_mul(4) else {
+        return -1;
+    };
+    let Some(output_uv_len) = polygon_count.checked_mul(16) else {
+        return -1;
+    };
+    let Some(output_depth_len) = polygon_count.checked_mul(8) else {
+        return -1;
+    };
+    let input_uv = unsafe { std::slice::from_raw_parts(uv, input_uv_len) };
+    let input_depths = unsafe { std::slice::from_raw_parts(depths, input_depth_len) };
+    let vertex_counts = unsafe { std::slice::from_raw_parts(vertex_counts, polygon_count) };
+    let output_uv = unsafe { std::slice::from_raw_parts_mut(out_uv, output_uv_len) };
+    let output_depths = unsafe { std::slice::from_raw_parts_mut(out_depths, output_depth_len) };
+    let output_counts = unsafe { std::slice::from_raw_parts_mut(out_counts, polygon_count) };
+    for index in 0..polygon_count {
+        let count = vertex_counts[index];
+        if !(0..=4).contains(&count) {
+            return -1;
+        }
+        let Some((clipped_uv, clipped_depths, clipped_count)) = clip_projected_polygon_to_image(
+            &input_uv[index * 8..index * 8 + count as usize * 2],
+            &input_depths[index * 4..index * 4 + count as usize],
+        ) else {
+            if count < 3 {
+                output_counts[index] = 0;
+                continue;
+            }
+            return -1;
+        };
+        output_uv[index * 16..index * 16 + 16].copy_from_slice(&clipped_uv);
+        output_depths[index * 8..index * 8 + 8].copy_from_slice(&clipped_depths);
+        output_counts[index] = clipped_count as c_int;
+    }
+    0
+}
+
+/// # Safety
+/// The caller must provide `polygon_count` records of four UV vertices and
+/// depths, one vertex count per polygon, and a writable depth buffer with at
+/// least `ceil(width / step) * ceil(height / step)` entries. Buffers must not
+/// overlap. Returns accumulated raster checks, including the first excess.
+#[no_mangle]
+pub unsafe extern "C" fn s2c_rust_clip_rasterize_polygons_to_image(
+    uv: *const c_double,
+    depths: *const c_double,
+    vertex_counts: *const c_int,
+    polygon_count: usize,
+    image_width: c_int,
+    image_height: c_int,
+    sample_step: c_int,
+    max_checks: c_int,
+    depth_buffer: *mut c_double,
+    depth_buffer_len: usize,
+) -> c_int {
+    if polygon_count == 0
+        || uv.is_null()
+        || depths.is_null()
+        || vertex_counts.is_null()
+        || depth_buffer.is_null()
+        || image_width <= 0
+        || image_height <= 0
+        || sample_step <= 0
+        || max_checks < 0
+    {
+        return -1;
+    }
+    let Some(uv_len) = polygon_count.checked_mul(8) else {
+        return -1;
+    };
+    let Some(depth_len) = polygon_count.checked_mul(4) else {
+        return -1;
+    };
+    let width = image_width as usize;
+    let height = image_height as usize;
+    let step = sample_step as usize;
+    let Some(cell_count) = width
+        .checked_add(step - 1)
+        .and_then(|value| value.checked_div(step))
+        .and_then(|grid_width| {
+            height
+                .checked_add(step - 1)
+                .and_then(|value| value.checked_div(step))
+                .and_then(|grid_height| grid_width.checked_mul(grid_height))
+        })
+    else {
+        return -1;
+    };
+    if depth_buffer_len < cell_count {
+        return -1;
+    }
+    let uv = unsafe { std::slice::from_raw_parts(uv, uv_len) };
+    let depths = unsafe { std::slice::from_raw_parts(depths, depth_len) };
+    let vertex_counts = unsafe { std::slice::from_raw_parts(vertex_counts, polygon_count) };
+    let depth_buffer = unsafe { std::slice::from_raw_parts_mut(depth_buffer, cell_count) };
+    let mut total_checks = 0i64;
+    for index in 0..polygon_count {
+        let count = vertex_counts[index];
+        if !(0..=4).contains(&count) {
+            return -1;
+        }
+        if count < 3 {
+            continue;
+        }
+        let Some((clipped_uv, clipped_depths, clipped_count)) = clip_projected_polygon_to_image(
+            &uv[index * 8..index * 8 + count as usize * 2],
+            &depths[index * 4..index * 4 + count as usize],
+        ) else {
+            return -1;
+        };
+        for fan in 1..clipped_count.saturating_sub(1) {
+            let triangle_uv = [
+                clipped_uv[0],
+                clipped_uv[1],
+                clipped_uv[fan * 2],
+                clipped_uv[fan * 2 + 1],
+                clipped_uv[(fan + 1) * 2],
+                clipped_uv[(fan + 1) * 2 + 1],
+            ];
+            let triangle_depths = [
+                clipped_depths[0],
+                clipped_depths[fan],
+                clipped_depths[fan + 1],
+            ];
+            let Some(checks) = rasterize_triangle_samples(
+                &triangle_uv,
+                &triangle_depths,
+                width,
+                height,
+                step,
+                |cell, depth| {
+                    depth_buffer[cell] = depth_buffer[cell].min(depth);
+                    true
+                },
+            ) else {
+                return -1;
+            };
+            total_checks += i64::from(checks);
+            if total_checks > i64::from(max_checks) {
+                return c_int::try_from(total_checks).unwrap_or(-1);
+            }
+        }
+    }
+    c_int::try_from(total_checks).unwrap_or(-1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixture_alignment_candidate_screen_preserves_python_order_and_threshold_fallback() {
+        let sample = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let target = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 2.0, 2.0];
+        let source_triplets = [0, 1, 2, 0, 1, 3];
+        let target_triplets = [0, 1, 2, 0, 1, 3];
+        assert_eq!(
+            fixture_alignment_candidate_indices(
+                &sample,
+                &target,
+                &source_triplets,
+                &target_triplets,
+                0.01,
+            ),
+            Some(vec![0])
+        );
+
+        let threshold_target = [0.0, 0.0, 0.0, 1.03, 0.0, 0.0, 0.0, 1.0, 0.0];
+        assert_eq!(
+            fixture_alignment_candidate_indices(
+                &sample,
+                &threshold_target,
+                &[0, 1, 2],
+                &[0, 1, 2],
+                0.01,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn pocket_pair_candidates_preserve_first_match_and_facet_rules() {
+        let normals = [
+            0.0, 0.0, 1.0, // floor 0
+            0.0, 0.0, 1.0, // first top 1
+            0.0, 0.0, 1.0, // later top 2
+            0.0, 0.0, -1.0, // rejected opposing top 3
+        ];
+        let distances = [0.0, 5.0, 9.0, 12.0];
+        let has_faces = [1, 1, 1, 1];
+        let facets = [
+            0.0, 0.0, 1.0, // floor
+            0.0, 0.0, 1.0, // aligned top
+            0.0, 0.0, 1.0, // aligned later top
+            0.0, 0.0, -1.0, // opposing top
+        ];
+        let facet_valid = [1, 1, 1, 1];
+        let top_bounds = [1, 1, 1, 1];
+        let pairs = pocket_pair_candidates(
+            &normals,
+            &distances,
+            &has_faces,
+            &facets,
+            &facet_valid,
+            &top_bounds,
+        )
+        .unwrap();
+        assert_eq!(pairs, vec![(0, 1, 5.0), (1, 2, 4.0)]);
+    }
+
+    #[test]
+    fn pocket_pair_candidates_reject_invalid_array_lengths() {
+        assert!(
+            pocket_pair_candidates(&[0.0; 3], &[0.0; 2], &[1, 1], &[0.0; 6], &[0, 0], &[0, 0])
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn pocket_pair_candidates_c_abi_writes_pairs_and_depths() {
+        let normals = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+        let distances = [0.0, 5.0];
+        let has_faces = [1, 1];
+        let facets = [0.0; 6];
+        let facet_valid = [0, 0];
+        let top_bounds = [0, 0];
+        let mut pairs = [0; 4];
+        let mut depths = [0.0; 2];
+        let result = unsafe {
+            s2c_rust_pocket_pair_candidates(
+                normals.as_ptr(),
+                distances.as_ptr(),
+                has_faces.as_ptr(),
+                facets.as_ptr(),
+                facet_valid.as_ptr(),
+                top_bounds.as_ptr(),
+                2,
+                pairs.as_mut_ptr(),
+                depths.as_mut_ptr(),
+            )
+        };
+        assert_eq!(result, 1);
+        assert_eq!(&pairs[..2], &[0, 1]);
+        assert_eq!(depths[0], 5.0);
+    }
+
+    #[test]
+    fn pocket_pair_candidates_send_threshold_ties_to_python_fallback() {
+        let normals = [
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            (1.0_f64 - 0.98_f64.powi(2)).sqrt(),
+            0.98,
+        ];
+        assert!(pocket_pair_candidates(
+            &normals,
+            &[0.0, 5.0],
+            &[1, 1],
+            &[0.0; 6],
+            &[0, 0],
+            &[0, 0],
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn rasterize_triangle_depth_updates_samples_and_rejects_invalid_depths() {
+        let uv = [0.12, 0.08, 0.92, 0.18, 0.24, 0.91];
+        let depths = [1.0, 2.0, 3.0];
+        let mut buffer = [f64::INFINITY; 30];
+        let checks = unsafe {
+            s2c_rust_rasterize_triangle_depth(
+                uv.as_ptr(),
+                depths.as_ptr(),
+                17,
+                13,
+                3,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+            )
+        };
+        assert!(checks > 0);
+        assert!(buffer.iter().any(|value| value.is_finite()));
+
+        let mut cells = [0_i64; 30];
+        let mut sample_depths = [0.0; 30];
+        let mut sample_checks = 0;
+        let count = unsafe {
+            s2c_rust_rasterize_triangle_samples(
+                uv.as_ptr(),
+                depths.as_ptr(),
+                17,
+                13,
+                3,
+                cells.as_mut_ptr(),
+                sample_depths.as_mut_ptr(),
+                cells.len(),
+                &mut sample_checks,
+            )
+        };
+        assert_eq!(sample_checks, checks);
+        assert!(count > 0);
+        let mut reconstructed = [f64::INFINITY; 30];
+        for index in 0..count as usize {
+            assert!(index == 0 || cells[index - 1] < cells[index]);
+            reconstructed[cells[index] as usize] = sample_depths[index];
+        }
+        assert_eq!(buffer, reconstructed);
+
+        let before = buffer;
+        let invalid_depths = [1.0, f64::NAN, 3.0];
+        let result = unsafe {
+            s2c_rust_rasterize_triangle_depth(
+                uv.as_ptr(),
+                invalid_depths.as_ptr(),
+                17,
+                13,
+                3,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+            )
+        };
+        assert_eq!(result, -1);
+        assert_eq!(buffer, before);
+    }
+
+    #[test]
+    fn rasterize_triangle_depth_batch_matches_scalar_and_stops_at_budget() {
+        let uv = [
+            0.12, 0.08, 0.92, 0.18, 0.24, 0.91, 0.12, 0.08, 0.92, 0.18, 0.24, 0.91,
+        ];
+        let depths = [1.0, 2.0, 3.0, 1.0, 2.0, 3.0];
+        let mut expected = [f64::INFINITY; 30];
+        let mut total = 0;
+        for index in 0..2 {
+            total += unsafe {
+                s2c_rust_rasterize_triangle_depth(
+                    uv.as_ptr().add(index * 6),
+                    depths.as_ptr().add(index * 3),
+                    17,
+                    13,
+                    3,
+                    expected.as_mut_ptr(),
+                    expected.len(),
+                )
+            };
+        }
+
+        let mut actual = [f64::INFINITY; 30];
+        let checks = unsafe {
+            s2c_rust_rasterize_triangles_depth(
+                uv.as_ptr(),
+                depths.as_ptr(),
+                2,
+                17,
+                13,
+                3,
+                i32::MAX,
+                actual.as_mut_ptr(),
+                actual.len(),
+            )
+        };
+        assert_eq!(checks, total);
+        assert_eq!(actual, expected);
+
+        let mut first_reference = [f64::INFINITY; 30];
+        let first_checks = unsafe {
+            s2c_rust_rasterize_triangle_depth(
+                uv.as_ptr(),
+                depths.as_ptr(),
+                17,
+                13,
+                3,
+                first_reference.as_mut_ptr(),
+                first_reference.len(),
+            )
+        };
+        let mut second_reference = first_reference;
+        let second_checks = unsafe {
+            s2c_rust_rasterize_triangle_depth(
+                uv.as_ptr().add(6),
+                depths.as_ptr().add(3),
+                17,
+                13,
+                3,
+                second_reference.as_mut_ptr(),
+                second_reference.len(),
+            )
+        };
+        let mut budget_limited = [f64::INFINITY; 30];
+        let limited_checks = unsafe {
+            s2c_rust_rasterize_triangles_depth(
+                uv.as_ptr(),
+                depths.as_ptr(),
+                2,
+                17,
+                13,
+                3,
+                first_checks,
+                budget_limited.as_mut_ptr(),
+                budget_limited.len(),
+            )
+        };
+        assert!(first_checks > 0);
+        assert!(second_checks > 0);
+        assert_eq!(limited_checks, first_checks + second_checks);
+        assert_eq!(budget_limited, second_reference);
+    }
 
     #[test]
     fn farthest_point_indices_keep_first_tie_and_repeat_degenerate_point() {
@@ -1869,6 +4558,84 @@ mod tests {
         assert_eq!(qef_edge_cell_groups(&[3, 0, 0], &[0], 3), None);
         assert_eq!(qef_edge_cell_groups(&[0, 0, 0], &[3], 3), None);
         assert_eq!(qef_edge_cell_groups(&[0, 0, 0], &[0], 1), None);
+    }
+
+    #[test]
+    fn qef_dual_contouring_faces_keep_axis_winding_and_filter_missing_cells() {
+        let ids: Vec<c_int> = (0..8).collect();
+        let faces =
+            qef_dual_contouring_faces(&[1, 1, 1, 1, 1, 1], &[0, 1], &[1, 0], &ids, 3).unwrap();
+        assert_eq!(faces, vec![4, 6, 7, 4, 7, 5, 2, 7, 3, 2, 6, 7]);
+
+        let mut missing = ids;
+        missing[4] = -1;
+        assert!(
+            qef_dual_contouring_faces(&[1, 1, 1], &[0], &[1], &missing, 3)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            qef_dual_contouring_faces(&[1, 1, 1], &[3], &[1], &missing, 3),
+            None
+        );
+    }
+
+    #[test]
+    fn grouped_qef_matches_packed_solver_input_order() {
+        let points: Vec<f64> = (0..36).map(|value| value as f64 / 7.0).collect();
+        let normals: Vec<f64> = (0..36).map(|value| (value as f64 - 9.0) / 13.0).collect();
+        let cell_keys = [0, 17, 25];
+        let offsets = [0, 3, 6, 8];
+        let edge_ids = [0, 2, 5, 1, 3, 4, 7, 9];
+        let origin = [-1.0, 2.0, -3.0];
+        let size = [0.2, 0.3, 0.4];
+        let margin = [0.004, 0.006, 0.008];
+        let actual = solve_grouped_cell_qefs(
+            &points, &normals, &cell_keys, &offsets, &edge_ids, origin, size, margin, 4,
+        )
+        .unwrap();
+        let mut expected = Vec::new();
+        for group in 0..cell_keys.len() {
+            let ids = &edge_ids[offsets[group] as usize..offsets[group + 1] as usize];
+            let mut grouped_points = Vec::new();
+            let mut grouped_normals = Vec::new();
+            for &edge in ids {
+                let start = edge as usize * 3;
+                grouped_points.extend_from_slice(&points[start..start + 3]);
+                grouped_normals.extend_from_slice(&normals[start..start + 3]);
+            }
+            let key = cell_keys[group] as usize;
+            let width = 3;
+            let cell = [key / 9, key / width % width, key % width];
+            let min = std::array::from_fn(|axis| {
+                origin[axis] + cell[axis] as f64 * size[axis] + margin[axis]
+            });
+            let max = std::array::from_fn(|axis| min[axis] + size[axis] - 2.0 * margin[axis]);
+            expected.extend_from_slice(&solve_cell_qef(
+                &grouped_points,
+                &grouped_normals,
+                min,
+                max,
+            ));
+        }
+        assert!(actual
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| (a - b).abs() < 1e-12));
+        assert_eq!(
+            solve_grouped_cell_qefs(
+                &points,
+                &normals,
+                &cell_keys,
+                &[0, 3, 6, 7],
+                &edge_ids,
+                origin,
+                size,
+                margin,
+                4,
+            ),
+            None
+        );
     }
 
     #[test]
@@ -1944,6 +4711,224 @@ mod tests {
     fn voxel_first_indices_keep_first_duplicate_and_lexicographic_order() {
         let coords = vec![1, 0, 0, -1, 0, 0, 1, 0, 0, 0, -2, 1, 0, -2, 1];
         assert_eq!(unique_voxel_first_indices(&coords), Some(vec![1, 3, 0]));
+    }
+
+    #[test]
+    fn nearest_indices_detect_ambiguous_equidistant_points() {
+        let references = [0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 5.0, 0.0, 0.0];
+        let queries = [1.0, 0.0, 0.0, 4.9, 0.0, 0.0];
+        let mut indices = [0; 2];
+        let mut distances = [0.0; 2];
+        let mut ambiguous = [0u8; 2];
+        assert!(compute_batch_nearest_indices_with_ties(
+            &queries,
+            &references,
+            &mut indices,
+            &mut distances,
+            &mut ambiguous
+        )
+        .is_some());
+        assert_eq!(ambiguous, [1, 0]);
+        assert_eq!(indices[1], 2);
+
+        let refs: Vec<f64> = (-3..=3)
+            .flat_map(|x| {
+                (-3..=3).flat_map(move |y| {
+                    [-1.0, 0.0, 1.0]
+                        .into_iter()
+                        .flat_map(move |z| [x as f64, y as f64, z])
+                })
+            })
+            .collect();
+        let queries: Vec<f64> = (-5..=5)
+            .flat_map(|x| (-5..=5).flat_map(move |y| [x as f64 / 2.0, y as f64 / 2.0, 0.5]))
+            .collect();
+        let mut indices = vec![0; queries.len() / 3];
+        let mut distances = vec![0.0; indices.len()];
+        let mut flags = vec![0; indices.len()];
+        assert!(compute_batch_nearest_indices_with_ties(
+            &queries,
+            &refs,
+            &mut indices,
+            &mut distances,
+            &mut flags
+        )
+        .is_some());
+        for (i, q) in queries.chunks_exact(3).enumerate() {
+            let mut ds: Vec<f64> = refs
+                .chunks_exact(3)
+                .map(|p| {
+                    ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) + (q[2] - p[2]).powi(2)).sqrt()
+                })
+                .collect();
+            ds.sort_by(|a, b| a.total_cmp(b));
+            assert!((distances[i] - ds[0]).abs() < 1e-12);
+            assert_eq!(flags[i], u8::from(ds[1] - ds[0] <= 1e-12 * (1.0 + ds[0])));
+        }
+    }
+
+    #[test]
+    fn nearest_with_ties_abi_rejects_bad_inputs_and_flags_near_ties() {
+        let query = [0.0, 0.0, 0.0];
+        let refs = [1.0, 0.0, 0.0, -1.0 - 1e-13, 0.0, 0.0];
+        let mut index = [0usize];
+        let mut distance = [0.0];
+        let mut flag = [0u8];
+        let rc = unsafe {
+            s2c_rust_batch_nearest_with_ties(
+                query.as_ptr(),
+                3,
+                refs.as_ptr(),
+                6,
+                index.as_mut_ptr(),
+                distance.as_mut_ptr(),
+                flag.as_mut_ptr(),
+            )
+        };
+        assert_eq!(rc, 0);
+        assert_eq!(index, [0]);
+        assert_eq!(flag, [1]);
+        let invalid = unsafe {
+            s2c_rust_batch_nearest_with_ties(
+                query.as_ptr(),
+                2,
+                refs.as_ptr(),
+                6,
+                index.as_mut_ptr(),
+                distance.as_mut_ptr(),
+                flag.as_mut_ptr(),
+            )
+        };
+        assert_eq!(invalid, -1);
+        let null = unsafe {
+            s2c_rust_batch_nearest_with_ties(
+                query.as_ptr(),
+                3,
+                refs.as_ptr(),
+                6,
+                index.as_mut_ptr(),
+                distance.as_mut_ptr(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(null, -1);
+    }
+
+    #[test]
+    fn batch_nearest_indices_c_abi_returns_exact_indices_and_distances() {
+        let queries = [0.0, 0.0, 1.0, 10.0, 2.0, 0.0, 5.0, 0.0, 0.0];
+        let references = [
+            0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0, 0.0, -10.0, 0.0, 0.0,
+        ];
+        let mut indices = [usize::MAX; 3];
+        let mut distances = [f64::NAN; 3];
+        let rc = unsafe {
+            s2c_rust_batch_nearest_indices(
+                queries.as_ptr(),
+                queries.len() as c_int,
+                references.as_ptr(),
+                references.len() as c_int,
+                indices.as_mut_ptr(),
+                distances.as_mut_ptr(),
+            )
+        };
+        assert_eq!(rc, 0);
+        assert_eq!(indices, [0, 1, 0]);
+        assert_eq!(distances, [1.0, 2.0, 5.0]);
+
+        let query = [5.0, 0.0, 0.0];
+        let references = [0.0, 0.0, 0.0, 10.0, 0.0, 0.0];
+        let mut index = [usize::MAX; 1];
+        let mut distance = [f64::NAN; 1];
+        let rc = unsafe {
+            s2c_rust_batch_nearest_indices(
+                query.as_ptr(),
+                query.len() as c_int,
+                references.as_ptr(),
+                references.len() as c_int,
+                index.as_mut_ptr(),
+                distance.as_mut_ptr(),
+            )
+        };
+        assert_eq!(rc, 0);
+        assert_eq!(index, [0]);
+        assert_eq!(distance, [5.0]);
+    }
+
+    #[test]
+    fn sensor_ray_voxels_c_abi_keeps_unique_voxels_in_ray_order() {
+        let points = [0.0f32, 0.0, 4.0];
+        let origin = [0.0f32, 0.0, -4.0];
+        let mut output = [0; 6000];
+        let mut counts = [0usize; 1];
+        let rc = unsafe {
+            s2c_rust_sensor_ray_voxels(
+                points.as_ptr(),
+                1,
+                origin.as_ptr(),
+                1.0,
+                1.0,
+                output.as_mut_ptr(),
+                output.len() as c_int,
+                counts.as_mut_ptr(),
+            )
+        };
+        assert_eq!(rc, 0);
+        assert_eq!(counts, [6]);
+        assert_eq!(
+            &output[..18],
+            &[0, 0, -3, 0, 0, -2, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 2]
+        );
+    }
+
+    #[test]
+    fn sensor_ray_voxels_c_abi_rejects_clipped_rays_and_short_buffers() {
+        let points = [0.0f32, 0.0, 2000.0];
+        let origin = [0.0f32, 0.0, 0.0];
+        let mut output = vec![0; 6000];
+        let mut counts = [0usize; 1];
+        let rc = unsafe {
+            s2c_rust_sensor_ray_voxels(
+                points.as_ptr(),
+                1,
+                origin.as_ptr(),
+                1.0,
+                1.0,
+                output.as_mut_ptr(),
+                output.len() as c_int,
+                counts.as_mut_ptr(),
+            )
+        };
+        assert_eq!(rc, -2);
+        let rc = unsafe {
+            s2c_rust_sensor_ray_voxels(
+                points.as_ptr(),
+                1,
+                origin.as_ptr(),
+                1.0,
+                1.0,
+                output.as_mut_ptr(),
+                3,
+                counts.as_mut_ptr(),
+            )
+        };
+        assert_eq!(rc, -1);
+
+        let origin = [2_200_000_000.0f32, 0.0, 0.0];
+        let points = [2_200_000_512.0f32, 0.0, 0.0];
+        let rc = unsafe {
+            s2c_rust_sensor_ray_voxels(
+                points.as_ptr(),
+                1,
+                origin.as_ptr(),
+                1.0,
+                1.0,
+                output.as_mut_ptr(),
+                output.len() as c_int,
+                counts.as_mut_ptr(),
+            )
+        };
+        assert_eq!(rc, -3);
     }
 
     #[test]
@@ -2105,5 +5090,120 @@ mod tests {
         // Asymmetric plane (x = 5)
         let res_asym = evaluate_reflection_symmetry(&pts, [1.0, 0.0, 0.0], 5.0, 0.1).unwrap();
         assert!(res_asym.symmetric_ratio < 0.5);
+    }
+
+    #[test]
+    fn test_point_segment_distances_2d_exact_and_validated() {
+        let points = [1.0, 0.0, 3.0, 4.0, 10.0, 0.0];
+        let segments = [
+            0.0, 0.0, 2.0, 0.0, // First query projects onto this segment.
+            3.0, 4.0, 3.0, 4.0, // Degenerate segment is treated as a point.
+            9.0, 0.0, 9.0, 3.0,
+        ];
+        let distances = point_segment_distances_2d(&points, &segments).unwrap();
+        assert!((distances[0] - 0.0).abs() < 1e-12);
+        assert!((distances[1] - 0.0).abs() < 1e-12);
+        assert!((distances[2] - 1.0).abs() < 1e-12);
+        assert!(point_segment_distances_2d(&points[..5], &segments).is_none());
+        assert!(point_segment_distances_2d(&points, &segments[..11]).is_none());
+    }
+
+    #[test]
+    fn test_point_segment_distances_2d_parallel_chunks_match_single_worker() {
+        let points: Vec<f64> = (0..512)
+            .flat_map(|index| {
+                let x = index as f64 * 0.125;
+                [x, (index % 17) as f64 * -0.25]
+            })
+            .collect();
+        let segments: Vec<f64> = (0..128)
+            .flat_map(|index| {
+                let x = index as f64 * 0.5;
+                [x, -2.0, x + 0.25, 3.0]
+            })
+            .collect();
+        let queries = points.as_chunks::<2>().0;
+        let lines = segments.as_chunks::<4>().0;
+        let serial = point_segment_distances_2d_with_workers(queries, lines, 1).unwrap();
+        let parallel = point_segment_distances_2d_with_workers(queries, lines, 4).unwrap();
+        assert_eq!(parallel, serial);
+    }
+
+    #[test]
+    fn test_section_segments_matches_plane_edge_and_coplanar_rules() {
+        let vertices = [
+            0.0, 0.0, -1.0, 2.0, 0.0, 1.0, 0.0, 2.0, 1.0, // crossing
+            0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, // coplanar
+            2.0, 0.0, -1.0, 2.0, 1.0, 1.0,
+        ];
+        let faces = [0, 1, 2, 3, 4, 5, 1, 6, 7];
+        let (segments, coplanar, ambiguous) =
+            section_segments(&vertices, &faces, [0.0; 3], [0.0, 0.0, 1.0], 1e-9).unwrap();
+        assert_eq!(segments.len(), 12);
+        assert_eq!(coplanar, 1);
+        assert_eq!(ambiguous, 0);
+        assert!(section_segments(&vertices, &[0, 1], [0.0; 3], [0.0, 0.0, 1.0], 1e-9).is_none());
+    }
+
+    #[test]
+    fn projected_polygon_clipping_bounds_uv_and_preserves_positive_depth() {
+        let uv = [-0.4, 0.2, 0.6, 0.1, 0.7, 0.9, -0.1, 0.8];
+        let depths = [2.0, 4.0, 6.0, 3.0];
+        let counts = [4];
+        let mut out_uv = [0.0; 16];
+        let mut out_depths = [0.0; 8];
+        let mut out_counts = [0];
+        let result = unsafe {
+            s2c_rust_clip_polygons_to_image(
+                uv.as_ptr(),
+                depths.as_ptr(),
+                counts.as_ptr(),
+                1,
+                out_uv.as_mut_ptr(),
+                out_depths.as_mut_ptr(),
+                out_counts.as_mut_ptr(),
+            )
+        };
+        assert_eq!(result, 0);
+        assert!(out_counts[0] >= 3 && out_counts[0] <= 8);
+        for index in 0..out_counts[0] as usize {
+            assert!((0.0..=1.0).contains(&out_uv[index * 2]));
+            assert!((0.0..=1.0).contains(&out_uv[index * 2 + 1]));
+            assert!(out_depths[index].is_finite() && out_depths[index] > 0.0);
+        }
+        let invalid_counts = [5];
+        assert_eq!(
+            unsafe {
+                s2c_rust_clip_polygons_to_image(
+                    uv.as_ptr(),
+                    depths.as_ptr(),
+                    invalid_counts.as_ptr(),
+                    1,
+                    out_uv.as_mut_ptr(),
+                    out_depths.as_mut_ptr(),
+                    out_counts.as_mut_ptr(),
+                )
+            },
+            -1
+        );
+    }
+
+    #[test]
+    fn test_point_triangle_distances_match_regions_and_degeneracy() {
+        let points = [
+            0.5, 0.5, 3.0, 2.0, 2.0, 0.0, -1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0,
+        ];
+        let triangles = [
+            0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 2.0,
+            0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0,
+            0.0, 0.0, 1e-9, 0.0, 0.0, 0.0, 1e-9, 0.0, 0.0, 0.0, 1e-9,
+        ];
+        let distances = point_triangle_distances(&points, &triangles).unwrap();
+        assert!((distances[0] - 3.0).abs() < 1e-12);
+        assert!((distances[1] - 2.0_f64.sqrt()).abs() < 1e-12);
+        assert!((distances[2] - 1.0).abs() < 1e-12);
+        assert!((distances[3] - 1.0).abs() < 1e-12);
+        assert!((distances[4] - 1e-9 / 3.0_f64.sqrt()).abs() < 1e-20);
+        assert!(point_triangle_distances(&points[..12], &triangles).is_none());
     }
 }
