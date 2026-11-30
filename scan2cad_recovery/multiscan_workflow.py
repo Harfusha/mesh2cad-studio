@@ -33,6 +33,7 @@ from .multiscan_registration import (
 from .scan_units import normalize_scan_points
 from .store import Conflict, Corrupt, ident, utc
 from .gpu_runtime import cuda_is_usable
+from .rust_geometry import voxel_downsample_rust
 
 
 MAX_MULTISCAN_ASSETS = 8
@@ -1580,11 +1581,15 @@ def _balanced_multiscan_points(
                 except Exception:
                     # Device, driver, or allocation failure uses the deterministic CPU path.
                     pass
+            native = voxel_downsample_rust(cloud, size)
+            if native is not None:
+                return native, "cpu"
             voxel_coordinates = np.floor(cloud / size).astype(np.int64)
             _, inverse = np.unique(voxel_coordinates, axis=0, return_inverse=True)
             counts = np.bincount(inverse)
-            reduced_points = np.zeros((len(counts), 3), dtype=np.float64)
-            np.add.at(reduced_points, inverse, cloud)
+            reduced_points = np.column_stack(
+                [np.bincount(inverse, weights=cloud[:, i], minlength=len(counts)) for i in range(3)]
+            )
             reduced_points /= counts[:, None]
             return reduced_points, "cpu"
 

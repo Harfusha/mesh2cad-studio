@@ -1,0 +1,46 @@
+{
+  "scenario": "pose graph with simulated camera poses derived from scan geometry",
+  "runs_per_backend": 7,
+  "limitations": [
+    "Views and constraints are generated from fixture bounds; these are not independently captured scans or measured registration poses.",
+    "Single host; source units are not normalized."
+  ],
+  "cases": [
+    {
+      "fixture": "bunny.ply",
+      "sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+      "vertices": 35947,
+      "source_diagonal": 0.2502460501821433,
+      "edges": 16,
+      "dense_median_s": 0.052966599992942065,
+      "auto_median_s": 0.03673059999709949,
+      "speedup": 1.442029261627218,
+      "status": "OPTIMIZED",
+      "parity": true
+    },
+    {
+      "fixture": "fandisk.ply",
+      "sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+      "vertices": 6475,
+      "source_diagonal": 2.9042303354910266,
+      "edges": 16,
+      "dense_median_s": 0.048801700002513826,
+      "auto_median_s": 0.03533210000023246,
+      "speedup": 1.381228401430788,
+      "status": "OPTIMIZED",
+      "parity": true
+    },
+    {
+      "fixture": "screwdriver.ply",
+      "sha256": "1906a2697fd8b394ced985e8354a723cde99c9dc47083b52142a0042721b9e2c",
+      "vertices": 6789,
+      "source_diagonal": 0.0981250491717719,
+      "edges": 16,
+      "dense_median_s": 0.07336530002066866,
+      "auto_median_s": 0.0514234000002034,
+      "speedup": 1.426690962098548,
+      "status": "OPTIMIZED",
+      "parity": true
+    }
+  ]
+}

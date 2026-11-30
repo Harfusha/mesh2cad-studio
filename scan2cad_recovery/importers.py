@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 import hashlib
 import json
+import re
 import struct
 import numpy as np
 
@@ -15,6 +16,9 @@ class ScanError(ValueError):
 MAX_BYTES = 128 * 1024 * 1024
 MAX_POINTS = 500_000
 MAX_TRIANGLES = 2_000_000
+_ASCII_FLOAT = re.compile(
+    rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z"
+)
 
 
 def file_sha256(path: Path) -> bytes:
@@ -311,6 +315,117 @@ def read_ply_with_metadata(
         points = np.empty((vertex["count"], 3), dtype=np.float64)
         for element in elements:
             props = element["properties"]
+            if (
+                not binary
+                and element.get("name") == "vertex"
+                and all(
+                    np.dtype(TYPE_MAP[prop[1]]) == np.dtype("<f4") for prop in props
+                )
+            ):
+                start = fh.tell()
+                processed = 0
+                valid = True
+                indices = [prop_names.index(name) for name in ("x", "y", "z")]
+                while processed < element["count"]:
+                    count = min(4096, element["count"] - processed)
+                    lines = []
+                    for _ in range(count):
+                        line = fh.readline()
+                        fields = line.split()
+                        if (
+                            not line
+                            or len(line) > 2048
+                            or len(fields) != len(props)
+                            or not all(
+                                _ASCII_FLOAT.fullmatch(field) for field in fields
+                            )
+                        ):
+                            valid = False
+                            break
+                        lines.append(line)
+                    if not valid:
+                        break
+                    with np.errstate(over="ignore", invalid="ignore"):
+                        values = np.fromstring(
+                            b" ".join(lines), dtype=np.float32, sep=" "
+                        )
+                    if (
+                        values.size != count * len(props)
+                        or not np.isfinite(values).all()
+                    ):
+                        valid = False
+                        break
+                    points[processed : processed + count] = values.reshape(
+                        count, len(props)
+                    )[:, indices]
+                    processed += count
+                if valid:
+                    continue
+                fh.seek(start)
+            if (
+                not binary
+                and element.get("name") == "face"
+                and len(props) == 1
+                and props[0][0] == "list"
+                and props[0][-1] in ("vertex_indices", "vertex_index")
+            ):
+                start = fh.tell()
+                index_limit = min(
+                    vertex["count"] - 1, np.iinfo(np.dtype(TYPE_MAP[props[0][2]])).max
+                )
+                valid = True
+                for _ in range(element["count"]):
+                    line = fh.readline()
+                    fields = line.split()
+                    if (
+                        not line
+                        or len(line) > 2048
+                        or len(fields) != 4
+                        or fields[0] != b"3"
+                        or any(
+                            not part.isdigit() or len(part) > 9 for part in fields[1:]
+                        )
+                        or any(int(part) > index_limit for part in fields[1:])
+                    ):
+                        valid = False
+                        break
+                if valid:
+                    continue
+                fh.seek(start)
+            if (
+                binary
+                and element["name"] == "face"
+                and len(props) == 1
+                and props[0][0] == "list"
+                and props[0][-1] in ("vertex_indices", "vertex_index")
+            ):
+                dtype = np.dtype(
+                    [
+                        ("count", TYPE_MAP[props[0][1]]),
+                        ("indices", TYPE_MAP[props[0][2]], (3,)),
+                    ]
+                )
+                start = fh.tell()
+                remaining = element["count"]
+                valid = True
+                while remaining:
+                    count = min(remaining, 65536)
+                    raw = fh.read(count * dtype.itemsize)
+                    if len(raw) != count * dtype.itemsize:
+                        valid = False
+                        break
+                    faces = np.frombuffer(raw, dtype=dtype, count=count)
+                    if (
+                        np.any(faces["count"] != 3)
+                        or np.any(faces["indices"] < 0)
+                        or np.any(faces["indices"] >= vertex["count"])
+                    ):
+                        valid = False
+                        break
+                    remaining -= count
+                if valid:
+                    continue
+                fh.seek(start)
             if element["name"] == "vertex" and binary:
                 try:
                     dtype = np.dtype([(prop[-1], TYPE_MAP[prop[1]]) for prop in props])
@@ -736,6 +851,32 @@ def _ply_intake_counts(path: Path) -> tuple[int | None, int | None]:
                 ):
                     return vertex_count, None
                 source.seek(vertex_stride * vertex_count, 1)
+                if len(face_element["properties"]) == 1:
+                    start = source.tell()
+                    _, count_type, item_type, _ = vertex_list
+                    try:
+                        dtype = np.dtype(
+                            [
+                                ("count", TYPE_MAP[count_type]),
+                                ("indices", TYPE_MAP[item_type], (3,)),
+                            ]
+                        )
+                    except (KeyError, TypeError):
+                        return vertex_count, None
+                    remaining = face_element["count"]
+                    valid = True
+                    while remaining:
+                        count = min(remaining, 65536)
+                        raw = source.read(count * dtype.itemsize)
+                        if len(raw) != count * dtype.itemsize or np.any(
+                            np.frombuffer(raw, dtype=dtype, count=count)["count"] != 3
+                        ):
+                            valid = False
+                            break
+                        remaining -= count
+                    if valid:
+                        return vertex_count, face_element["count"]
+                    source.seek(start)
                 triangles = 0
                 for _ in range(face_element["count"]):
                     face_vertices = None

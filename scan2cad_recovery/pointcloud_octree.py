@@ -64,8 +64,7 @@ def adaptive_voxel_grid_filter(
     # Compute voxel integer coordinates
     voxel_indices = np.floor((pts - p_min) / v_size).astype(np.int64)
 
-    # 1D hash for unique voxel cells
-    # Use prime multipliers to avoid hash collisions
+    # Hash for ordering; distinct coordinates can share a hash.
     p1, p2, p3 = 73856093, 19349663, 83492791
     voxel_keys = (
         voxel_indices[:, 0] * p1 ^ voxel_indices[:, 1] * p2 ^ voxel_indices[:, 2] * p3
@@ -74,31 +73,36 @@ def adaptive_voxel_grid_filter(
     # Fast lexicographical grouping
     sort_order = np.argsort(voxel_keys)
     sorted_keys = voxel_keys[sort_order]
+    sorted_voxels = voxel_indices[sort_order]
+    collision = (sorted_keys[1:] == sorted_keys[:-1]) & np.any(
+        sorted_voxels[1:] != sorted_voxels[:-1], axis=1
+    )
+    if np.any(collision):
+        secondary = np.lexsort(
+            (sorted_voxels[:, 2], sorted_voxels[:, 1], sorted_voxels[:, 0], sorted_keys)
+        )
+        sort_order = sort_order[secondary]
+        sorted_keys = sorted_keys[secondary]
+        sorted_voxels = sorted_voxels[secondary]
     sorted_pts = pts[sort_order]
 
     # Find unique group boundaries
     unique_mask = np.empty(n_pts, dtype=bool)
     unique_mask[0] = True
-    unique_mask[1:] = sorted_keys[1:] != sorted_keys[:-1]
+    unique_mask[1:] = (sorted_keys[1:] != sorted_keys[:-1]) | np.any(
+        sorted_voxels[1:] != sorted_voxels[:-1], axis=1
+    )
     cell_starts = np.flatnonzero(unique_mask)
 
     # Select representative point per cell
-    selected_indices: list[int] = []
-    num_cells = len(cell_starts)
-
-    for i in range(num_cells):
-        start = cell_starts[i]
-        end = cell_starts[i + 1] if i + 1 < num_cells else n_pts
-        count = end - start
-        if count == 1:
-            selected_indices.append(start)
-        else:
-            # Pick centroid-nearest or median point
-            cell_pts = sorted_pts[start:end]
-            centroid = cell_pts.mean(axis=0)
-            dists_sq = np.sum((cell_pts - centroid) ** 2, axis=1)
-            best_local_idx = int(np.argmin(dists_sq))
-            selected_indices.append(start + best_local_idx)
+    selected_indices = cell_starts.copy()
+    cell_ends = np.r_[cell_starts[1:], n_pts]
+    for i in np.flatnonzero(cell_ends - cell_starts > 1):
+        start, end = cell_starts[i], cell_ends[i]
+        cell_pts = sorted_pts[start:end]
+        centroid = cell_pts.mean(axis=0)
+        dists_sq = np.sum((cell_pts - centroid) ** 2, axis=1)
+        selected_indices[i] = start + int(np.argmin(dists_sq))
 
     decimated = sorted_pts[selected_indices]
     if len(decimated) > target_max_points:

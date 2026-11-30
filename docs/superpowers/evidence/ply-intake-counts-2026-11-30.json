@@ -1,0 +1,22 @@
+{
+  "scenario": "PLY metadata counting on warm cache",
+  "runs_per_backend": 15,
+  "limitations": [
+    "One binary fixture on one Windows host; cold storage and other layouts unmeasured."
+  ],
+  "cases": [
+    {
+      "fixture": "fandisk.ply",
+      "sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+      "counts": [
+        6475,
+        12946
+      ],
+      "baseline_median_s": 0.026239799975883216,
+      "fast_median_s": 0.00025260000256821513,
+      "baseline_p95_s": 0.02845369999413378,
+      "fast_p95_s": 0.0003176400030497461,
+      "speedup": 103.8788587058589
+    }
+  ]
+}

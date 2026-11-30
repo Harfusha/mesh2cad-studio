@@ -1,0 +1,32 @@
+{
+  "scenario": "local FastAPI TestClient complete upload to isolated temporary workspace",
+  "runs_per_backend": 7,
+  "warmups_per_backend": 1,
+  "limitations": [
+    "In-process HTTP client and temporary workspace, warm file cache; no network, installed app or user hardware scan."
+  ],
+  "cases": [
+    {
+      "fixture": "fandisk.ply",
+      "sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+      "point_count": 6475,
+      "baseline_median_s": 0.244661399978213,
+      "fast_median_s": 0.054442399996332824,
+      "baseline_p95_s": 0.3338405499816872,
+      "fast_p95_s": 0.06984278000891209,
+      "speedup": 4.493949568621022,
+      "metadata_parity": true
+    },
+    {
+      "fixture": "bunny.ply",
+      "sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+      "point_count": 35947,
+      "baseline_median_s": 1.2231706000166014,
+      "fast_median_s": 0.40085060003912076,
+      "baseline_p95_s": 1.4053710400359705,
+      "fast_p95_s": 2.196030909981344,
+      "speedup": 3.0514376176491362,
+      "metadata_parity": true
+    }
+  ]
+}

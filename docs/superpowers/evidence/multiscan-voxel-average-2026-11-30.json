@@ -1,0 +1,41 @@
+{
+  "scenario": "full balanced multiscan sampling on CPU",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "logical_cpus": 16,
+  "runs_per_backend": 11,
+  "cases": [
+    {
+      "points_per_view": 10000,
+      "views": 2,
+      "baseline_median_s": 0.04979120002826676,
+      "fast_median_s": 0.04914640000788495,
+      "baseline_p95_s": 0.05730399998719804,
+      "fast_p95_s": 0.05593460000818595,
+      "speedup": 1.0131199847858308,
+      "exact_points_and_metadata": true
+    },
+    {
+      "points_per_view": 50000,
+      "views": 2,
+      "baseline_median_s": 0.3105038999929093,
+      "fast_median_s": 0.2932982000056654,
+      "baseline_p95_s": 0.4042730999935884,
+      "fast_p95_s": 0.34990825003478676,
+      "speedup": 1.05866282161606,
+      "exact_points_and_metadata": true
+    },
+    {
+      "points_per_view": 100000,
+      "views": 2,
+      "baseline_median_s": 0.520030899962876,
+      "fast_median_s": 0.4939706999575719,
+      "baseline_p95_s": 0.7001099499757402,
+      "fast_p95_s": 0.6627727000159211,
+      "speedup": 1.0527565703948483,
+      "exact_points_and_metadata": true
+    }
+  ],
+  "limitations": [
+    "Synthetic point clouds on one host, CPU path only; real inputs and CUDA behavior unmeasured."
+  ]
+}

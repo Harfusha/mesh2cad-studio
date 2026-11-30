@@ -134,6 +134,32 @@ def test_grouped_pose_graph_matches_dense_solver_for_difficult_graphs(
         assert actual[key] == pytest.approx(expected[key], rel=1e-9, abs=1e-10)
 
 
+def test_nearly_complete_large_pose_graph_uses_dense_jacobian(monkeypatch):
+    import scan2cad_recovery.multiscan_registration as registration
+
+    poses = [_make_pose([0, 0, 0], [i, 0, 0]) for i in range(12)]
+    edges = [
+        {
+            "from_idx": i,
+            "to_idx": j,
+            "relative_matrix": _rel_transform(poses[i], poses[j]),
+        }
+        for i in range(12)
+        for j in range(i + 1, 12)
+        if (i, j) != (1, 2)
+    ]
+    original = registration.least_squares
+    observed = []
+
+    def checked(fun, x0, **kwargs):
+        observed.append(kwargs["jac"])
+        return original(fun, x0, **kwargs)
+
+    monkeypatch.setattr(registration, "least_squares", checked)
+    assert optimize_pose_graph(poses, edges)["status"] == "OPTIMIZED"
+    assert observed == ["2-point"]
+
+
 def test_pgo_batched_residuals_match_per_edge_calculation(monkeypatch):
     import scan2cad_recovery.multiscan_registration as registration
 

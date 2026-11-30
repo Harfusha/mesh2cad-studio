@@ -22,6 +22,46 @@ from scan2cad_recovery.rust_geometry import (
 pytestmark = pytest.mark.unit
 
 
+def test_native_voxel_downsample_falls_back_when_library_unavailable(monkeypatch):
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: None)
+    assert rust_geometry.voxel_downsample_rust(np.array([[0.0, 0.0, 0.0]]), 1.0) is None
+
+
+def test_native_voxel_downsample_falls_back_when_abi_rejects(monkeypatch):
+    from types import SimpleNamespace
+
+    fake = SimpleNamespace(s2c_rust_voxel_version=lambda: 2, s2c_rust_voxel_downsample=lambda *_: -1)
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: fake)
+    assert rust_geometry.voxel_downsample_rust(np.array([[0.0, 0.0, 0.0]]), 1.0) is None
+
+
+def test_native_voxel_downsample_matches_ordered_accumulation():
+    rng = np.random.default_rng(20261202)
+    points = rng.normal(size=(5000, 3)) + [1000000.0, -1000000.0, 0.0]
+    points[:20] = points[20:40]
+    output = rust_geometry.voxel_downsample_rust(points, 0.25)
+    if output is None:
+        pytest.skip("native voxel ABI unavailable")
+    keys = np.floor(points / 0.25).astype(np.int64)
+    _, inverse = np.unique(keys, axis=0, return_inverse=True)
+    counts = np.bincount(inverse)
+    expected = np.column_stack([np.bincount(inverse, weights=points[:, axis]) for axis in range(3)]) / counts[:, None]
+    np.testing.assert_array_equal(output, expected)
+
+
+def test_native_voxel_downsample_matches_numpy_at_voxel_boundaries():
+    values = np.arange(-100, 101, dtype=np.float64) * 0.1
+    values = np.r_[np.nextafter(values, -np.inf), values, np.nextafter(values, np.inf)]
+    points = np.column_stack((values, values[::-1], np.zeros(len(values))))
+    result = rust_geometry.voxel_downsample_rust(points, 0.1)
+    if result is None:
+        pytest.skip("native voxel ABI unavailable")
+    _, inverse = np.unique(np.floor(points / 0.1).astype(np.int64), axis=0, return_inverse=True)
+    counts = np.bincount(inverse)
+    expected = np.column_stack([np.bincount(inverse, weights=points[:, axis]) for axis in range(3)]) / counts[:, None]
+    np.testing.assert_array_equal(result, expected)
+
+
 def test_rust_version_and_availability() -> None:
     available = is_rust_available()
     assert available is True

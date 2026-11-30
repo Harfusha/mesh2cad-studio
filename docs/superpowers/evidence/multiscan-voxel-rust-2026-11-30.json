@@ -1,0 +1,44 @@
+{
+  "scenario": "full balanced multiscan CPU sampling",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "logical_cpus": 16,
+  "rust_dll": "C:\\Ostatn\u00ed\\Scan2Cad\\scan2cad_recovery\\scan2cad_geometry_core.dll",
+  "rust_dll_sha256": "d37b13e46dd47d3ad177f4160f01bd971d958a5c1f238a63809e7930d7a26b25",
+  "runs_per_backend": 11,
+  "warmups_per_backend": 1,
+  "cases": [
+    {
+      "points_per_view": 10000,
+      "views": 2,
+      "numpy_median_s": 0.0474769999855198,
+      "rust_median_s": 0.008499199990183115,
+      "numpy_p95_s": 0.054189449991099536,
+      "rust_p95_s": 0.009632200002670288,
+      "speedup": 5.586055162880913,
+      "exact_points_and_metadata": true
+    },
+    {
+      "points_per_view": 50000,
+      "views": 2,
+      "numpy_median_s": 0.2998751000268385,
+      "rust_median_s": 0.05606849998002872,
+      "numpy_p95_s": 0.3111362000054214,
+      "rust_p95_s": 0.06152114999713376,
+      "speedup": 5.348370299431094,
+      "exact_points_and_metadata": true
+    },
+    {
+      "points_per_view": 100000,
+      "views": 2,
+      "numpy_median_s": 0.610402200021781,
+      "rust_median_s": 0.11430539999855682,
+      "numpy_p95_s": 0.6674265000037849,
+      "rust_p95_s": 0.12284820000058971,
+      "speedup": 5.340099418133244,
+      "exact_points_and_metadata": true
+    }
+  ],
+  "limitations": [
+    "Synthetic point clouds on one host; real scan distributions and CUDA dispatch unmeasured."
+  ]
+}

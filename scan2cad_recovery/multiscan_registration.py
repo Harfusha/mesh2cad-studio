@@ -641,10 +641,14 @@ def optimize_pose_graph(
 
     initial_metrics = pose_error_metrics(poses_np)
 
-    jacobian = _grouped_pose_graph_jacobian(
-        _residuals, n_views, np.column_stack((edge_sources, edge_targets))
-    )
-    jac = jacobian if n_views >= 6 and jacobian.color_count < n_views - 1 else "2-point"
+    jac = "2-point"
+    if n_views >= 6:
+        jacobian = _grouped_pose_graph_jacobian(
+            _residuals, n_views, np.column_stack((edge_sources, edge_targets))
+        )
+        # shortcut: on the measured host grouping needs at least 10% fewer colors; remeasure for other hardware.
+        if jacobian.color_count * 10 <= (n_views - 1) * 9:
+            jac = jacobian
     opt = least_squares(
         _residuals,
         x0_arr,

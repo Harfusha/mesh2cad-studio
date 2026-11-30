@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import inspect
 import struct
 import sys
 import tracemalloc
@@ -18,6 +19,313 @@ from scan2cad_recovery.importers import (
 )
 
 pytestmark = pytest.mark.unit
+
+
+def test_ply_intake_fast_counts_match_original_with_malformed_faces(tmp_path):
+    code = inspect.getsource(importers._ply_intake_counts)
+    marker = 'if len(face_element["properties"]) == 1:'
+    assert code.count(marker) == 1
+    namespace = dict(vars(importers))
+    exec(
+        compile(
+            code.replace(marker, 'if False and len(face_element["properties"]) == 1:'),
+            importers.__file__,
+            "exec",
+        ),
+        namespace,
+    )
+    baseline = namespace["_ply_intake_counts"]
+    source = tmp_path / "metadata.ply"
+    rng = np.random.default_rng(20261202)
+    types = [
+        ("uchar", "B"),
+        ("char", "b"),
+        ("ushort", "H"),
+        ("short", "h"),
+        ("uint", "I"),
+        ("int", "i"),
+    ]
+    for binary in (False, True):
+        for count_name, count_fmt in types:
+            for index_name, index_fmt in types:
+                fmt = "binary_little_endian" if binary else "ascii"
+                header = (
+                    f"ply\nformat {fmt} 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
+                    f"element face 4\nproperty list {count_name} {index_name} vertex_indices\nend_header\n"
+                ).encode()
+                vertices = struct.pack("<9f", *([0] * 9)) if binary else b"0 0 0\n" * 3
+                faces = (
+                    struct.pack("<" + count_fmt + index_fmt * 3, 3, 0, 1, 2) * 4
+                    if binary
+                    else b"3 0 1 2\n" * 4
+                )
+                for variant in range(8):
+                    payload = bytearray(faces)
+                    if variant == 1:
+                        payload = payload[: int(rng.integers(0, len(payload)))]
+                    elif variant > 1:
+                        pos = int(rng.integers(0, len(payload)))
+                        payload[pos] = int(rng.integers(0, 256))
+                    source.write_bytes(header + vertices + payload)
+                    assert importers._ply_intake_counts(source) == baseline(source), (
+                        binary,
+                        count_name,
+                        index_name,
+                        variant,
+                    )
+
+
+def test_binary_ply_fast_faces_match_original_parser_on_mutations(tmp_path):
+    source_code = inspect.getsource(importers.read_ply_with_metadata)
+    marker = 'and element["name"] == "face"'
+    assert source_code.count(marker) == 1
+    namespace = dict(vars(importers))
+    exec(
+        compile(
+            source_code.replace(marker, "and False " + marker, 1),
+            importers.__file__,
+            "exec",
+        ),
+        namespace,
+    )
+    baseline = namespace["read_ply_with_metadata"]
+    rng = np.random.default_rng(20261201)
+    path = tmp_path / "mutated.ply"
+    count_types = [
+        ("uchar", "B"),
+        ("char", "b"),
+        ("ushort", "H"),
+        ("short", "h"),
+        ("uint", "I"),
+        ("int", "i"),
+    ]
+    index_types = [
+        ("uchar", "B"),
+        ("char", "b"),
+        ("ushort", "H"),
+        ("short", "h"),
+        ("uint", "I"),
+        ("int", "i"),
+    ]
+
+    def read(function):
+        try:
+            points, metadata = function(path)
+            return ("ok", points, metadata)
+        except Exception as exc:
+            return (type(exc).__name__, str(exc))
+
+    for count_name, count_fmt in count_types:
+        for index_name, index_fmt in index_types:
+            header = (
+                "ply\nformat binary_little_endian 1.0\n"
+                "element vertex 4\nproperty float x\nproperty float y\nproperty float z\n"
+                f"element face 4\nproperty list {count_name} {index_name} vertex_indices\nend_header\n"
+            ).encode()
+            vertices = struct.pack("<12f", 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1)
+            faces = struct.pack("<" + count_fmt + index_fmt * 3, 3, 0, 1, 2) * 4
+            data = header + vertices + faces
+            for mutation in range(16):
+                candidate = bytearray(data)
+                if mutation == 1:
+                    candidate = candidate[
+                        : int(rng.integers(len(header) + len(vertices), len(candidate)))
+                    ]
+                elif mutation > 1:
+                    pos = int(rng.integers(len(header) + len(vertices), len(candidate)))
+                    candidate[pos] = int(rng.integers(0, 256))
+                path.write_bytes(candidate)
+                expected, actual = (
+                    read(baseline),
+                    read(importers.read_ply_with_metadata),
+                )
+                assert expected[0] == actual[0], (
+                    count_name,
+                    index_name,
+                    mutation,
+                    expected,
+                    actual,
+                )
+                if expected[0] == "ok":
+                    np.testing.assert_array_equal(expected[1], actual[1])
+                    assert expected[2] == actual[2]
+                else:
+                    assert expected[1] == actual[1], (
+                        count_name,
+                        index_name,
+                        mutation,
+                        expected,
+                        actual,
+                    )
+
+
+def test_binary_ply_batched_faces_preserve_error_order_and_chunk_boundaries(tmp_path):
+    header = (
+        b"ply\nformat binary_little_endian 1.0\n"
+        b"element vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
+        b"element face 65537\nproperty list uchar int vertex_indices\nend_header\n"
+    )
+    vertices = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+    face = struct.pack("<Biii", 3, 0, 1, 2)
+    source = tmp_path / "many.ply"
+    source.write_bytes(header + vertices + face * 65537)
+    points = importers.read_ply(source)
+    np.testing.assert_array_equal(points, [[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+
+    invalid_index = struct.pack("<Biii", 3, 0, 1, 3)
+    invalid_count = struct.pack("<Biiii", 4, 0, 1, 2, 0)
+    source.write_bytes(header + vertices + face * 65535 + invalid_index + invalid_count)
+    with pytest.raises(ScanError, match="INVALID_PLY_FACE_INDEX"):
+        importers.read_ply(source)
+
+
+def test_ascii_ply_fast_faces_match_original_parser_on_noncanonical_and_invalid_rows(
+    tmp_path,
+):
+    code = inspect.getsource(importers.read_ply_with_metadata)
+    marker = 'and element.get("name") == "face"'
+    assert code.count(marker) == 1
+    namespace = dict(vars(importers))
+    exec(
+        compile(
+            code.replace(marker, "and False " + marker, 1), importers.__file__, "exec"
+        ),
+        namespace,
+    )
+    baseline = namespace["read_ply_with_metadata"]
+    source = tmp_path / "ascii.ply"
+    cases = [
+        b"3 0 1 2\n3 2 1 0\n",
+        b"+3 +0 1 2\n3 0 1 2\n",
+        b"3 0 1 128\n3 0 1 2\n",
+        b"3 0 1 -1\n3 0 1 2\n",
+        b"3 0 1 3\n4 0 1 2 0\n",
+        b"3 0 1 2\n3 0 1\n",
+        b"3 0 1 2\n3 0 1 2\nextra",
+    ]
+
+    def read(function):
+        try:
+            points, metadata = function(source)
+            return ("ok", points, metadata)
+        except Exception as exc:
+            return (type(exc).__name__, str(exc))
+
+    for count_type in ("uchar", "char", "ushort", "short", "uint", "int"):
+        for index_type in ("uchar", "char", "ushort", "short", "uint", "int"):
+            header = (
+                "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
+                f"element face 2\nproperty list {count_type} {index_type} vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n"
+            ).encode()
+            for data in cases:
+                source.write_bytes(header + data)
+                expected, actual = (
+                    read(baseline),
+                    read(importers.read_ply_with_metadata),
+                )
+                assert actual[0] == expected[0]
+                if expected[0] == "ok":
+                    np.testing.assert_array_equal(actual[1], expected[1])
+                    assert actual[2] == expected[2]
+                else:
+                    assert actual[1] == expected[1]
+
+
+def test_ascii_ply_fast_vertices_match_scalar_parser(tmp_path):
+    code = inspect.getsource(importers.read_ply_with_metadata)
+    marker = 'and element.get("name") == "vertex"'
+    assert code.count(marker) == 1
+    namespace = dict(vars(importers))
+    exec(
+        compile(
+            code.replace(marker, "and False " + marker, 1), importers.__file__, "exec"
+        ),
+        namespace,
+    )
+    baseline = namespace["read_ply_with_metadata"]
+    source = tmp_path / "vertices.ply"
+    rng = np.random.default_rng(20261201)
+    values = rng.uniform(-1e10, 1e10, size=(4097, 4))
+    rows = [
+        " ".join(format(value, ".17g") for value in row).encode() + b"\n"
+        for row in values
+    ]
+    header = (
+        b"ply\nformat ascii 1.0\nelement vertex 4097\nproperty float z\n"
+        b"property float intensity\nproperty float x\nproperty float y\nend_header\n"
+    )
+
+    def read(function):
+        try:
+            points, metadata = function(source)
+            return ("ok", points, metadata)
+        except Exception as exc:
+            return (type(exc).__name__, str(exc))
+
+    variants = [
+        None,
+        b"nan 0 0 0\n",
+        b"1e100 0 0 0\n",
+        b"0 nan 0 0\n",
+        b"0 0 0\n",
+        b"0 0 0 0 extra\n",
+        b"0 0 0 \xff\n",
+    ]
+    for replacement in variants:
+        current = rows.copy()
+        if replacement is not None:
+            current[4095] = replacement
+        source.write_bytes(header + b"".join(current))
+        expected, actual = read(baseline), read(importers.read_ply_with_metadata)
+        assert actual[0] == expected[0]
+        if expected[0] == "ok":
+            np.testing.assert_array_equal(actual[1], expected[1])
+            assert actual[2] == expected[2]
+        else:
+            assert actual[1] == expected[1]
+
+
+def test_ascii_ply_fast_vertices_match_scalar_at_float32_midpoints(tmp_path):
+    from decimal import Decimal, localcontext
+
+    code = inspect.getsource(importers.read_ply_with_metadata)
+    marker = 'and element.get("name") == "vertex"'
+    assert code.count(marker) == 1
+    namespace = dict(vars(importers))
+    exec(
+        compile(
+            code.replace(marker, "and False " + marker, 1), importers.__file__, "exec"
+        ),
+        namespace,
+    )
+    baseline = namespace["read_ply_with_metadata"]
+    rng = np.random.default_rng(20261201)
+    bits = np.r_[
+        np.array([1, 0x007FFFFF, 0x00800000, 0x3F800000, 0x7F7FFFFD], dtype=np.uint32),
+        rng.integers(1, 0x7F7FFFFE, size=256, dtype=np.uint32),
+    ]
+    tokens = []
+    with localcontext() as context:
+        context.prec = 200
+        for bit in bits:
+            low = np.asarray(bit, dtype=np.uint32).view(np.float32).item()
+            high = (
+                np.asarray(bit + np.uint32(1), dtype=np.uint32).view(np.float32).item()
+            )
+            left, right = Decimal.from_float(low), Decimal.from_float(high)
+            midpoint, epsilon = (left + right) / 2, (right - left) * Decimal("1e-30")
+            for value in (midpoint - epsilon, midpoint, midpoint + epsilon):
+                tokens.extend((str(value), str(-value)))
+    header = (
+        "ply\nformat ascii 1.0\n"
+        f"element vertex {len(tokens)}\n"
+        "property float x\nproperty float y\nproperty float z\nend_header\n"
+    ).encode()
+    source = tmp_path / "rounding.ply"
+    source.write_bytes(header + "".join(f"{value} -0 1\n" for value in tokens).encode())
+    expected, _ = baseline(source)
+    actual, _ = importers.read_ply_with_metadata(source)
+    np.testing.assert_array_equal(actual.view(np.uint64), expected.view(np.uint64))
 
 
 def test_load_raw_xyz_asc_preserves_metric_coordinates(tmp_path):

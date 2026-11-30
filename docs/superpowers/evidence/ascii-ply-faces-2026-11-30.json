@@ -1,0 +1,16 @@
+{
+  "scenario": "full validated ASCII PLY import on warm cache",
+  "fixture": "fixtures\\real_scans\\bunny.ply",
+  "sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "vertices": 35947,
+  "runs_per_backend": 9,
+  "baseline_median_s": 0.7585242000059225,
+  "fast_median_s": 0.3217335999943316,
+  "baseline_p95_s": 0.8154950599651783,
+  "fast_p95_s": 0.45174769998993725,
+  "speedup": 2.357615741779181,
+  "exact_points_and_metadata": true,
+  "limitations": [
+    "One ASCII fixture and Windows host; cold storage and other layouts unmeasured."
+  ]
+}

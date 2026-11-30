@@ -1,0 +1,55 @@
+{
+  "scenario": "full voxel filter, scalar versus multi-point-only loop",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "logical_cpus": 16,
+  "runs_per_backend": 9,
+  "cases": [
+    {
+      "points": 10000,
+      "cube_width": 100.0,
+      "output_points": 3785,
+      "baseline_median_s": 0.036147299979347736,
+      "fast_median_s": 0.03539579996140674,
+      "baseline_p95_s": 0.04141568003688008,
+      "fast_p95_s": 0.03987596001243219,
+      "speedup": 1.0212313330609954,
+      "exact_parity": true
+    },
+    {
+      "points": 50000,
+      "cube_width": 100.0,
+      "output_points": 20595,
+      "baseline_median_s": 0.16181429999414831,
+      "fast_median_s": 0.1340084999683313,
+      "baseline_p95_s": 0.19456100000534207,
+      "fast_p95_s": 0.18212900001090018,
+      "speedup": 1.2074928085336978,
+      "exact_parity": true
+    },
+    {
+      "points": 200000,
+      "cube_width": 100.0,
+      "output_points": 99651,
+      "baseline_median_s": 1.1568785999552347,
+      "fast_median_s": 1.0624446000438184,
+      "baseline_p95_s": 1.3079915800015443,
+      "fast_p95_s": 1.1579677999950946,
+      "speedup": 1.0888836932368253,
+      "exact_parity": true
+    },
+    {
+      "points": 50000,
+      "cube_width": 10.0,
+      "output_points": 125,
+      "baseline_median_s": 0.014946600014809519,
+      "fast_median_s": 0.015988599974662066,
+      "baseline_p95_s": 0.016833960020449013,
+      "fast_p95_s": 0.018071580003015696,
+      "speedup": 0.9348285677605384,
+      "exact_parity": true
+    }
+  ],
+  "limitations": [
+    "Synthetic point clouds on one host; no physical scan or GPU benchmark."
+  ]
+}

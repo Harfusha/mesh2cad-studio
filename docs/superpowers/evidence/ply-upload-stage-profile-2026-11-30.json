@@ -1,0 +1,279 @@
+{
+  "scenario": "instrumented local TestClient PLY upload",
+  "fixture_sha256": "442bdd8f35bf107005424bbd60100358cd57fa4711640766a5802a17d58f98ad",
+  "runs": 21,
+  "warmups": 1,
+  "summary": {
+    "total_s": {
+      "median": 0.41048469999805093,
+      "p95": 0.5075926000135951,
+      "max": 0.5108610999886878
+    },
+    "other_s": {
+      "median": 0.08547909994376823,
+      "p95": 0.11141850001877174,
+      "max": 0.11495979997562245
+    },
+    "load_scan": {
+      "median": 0.2517721999902278,
+      "p95": 0.3029256000299938,
+      "max": 0.31385380000574514
+    },
+    "scan_intake_metadata": {
+      "median": 0.050075799983460456,
+      "p95": 0.058189100003801286,
+      "max": 0.061094600008800626
+    },
+    "detect_declared_units_file": {
+      "median": 0.0002541999565437436,
+      "p95": 0.0003060000017285347,
+      "max": 0.000414599955547601
+    },
+    "build": {
+      "median": 0.009346499980892986,
+      "p95": 0.010891999991144985,
+      "max": 0.012569700018502772
+    },
+    "publish": {
+      "median": 0.016411299991887063,
+      "p95": 0.01918249996379018,
+      "max": 0.02070090000052005
+    }
+  },
+  "samples": [
+    {
+      "total_s": 0.47891669999808073,
+      "stages_s": {
+        "load_scan": 0.2939281000290066,
+        "detect_declared_units_file": 0.0002566000330261886,
+        "scan_intake_metadata": 0.058189100003801286,
+        "build": 0.010891999991144985,
+        "publish": 0.018825799983460456
+      },
+      "other_s": 0.09682509995764121
+    },
+    {
+      "total_s": 0.4202198999701068,
+      "stages_s": {
+        "load_scan": 0.25194899999769405,
+        "detect_declared_units_file": 0.00023279996821656823,
+        "scan_intake_metadata": 0.05366109998431057,
+        "build": 0.009976000001188368,
+        "publish": 0.01594779995502904
+      },
+      "other_s": 0.08845320006366819
+    },
+    {
+      "total_s": 0.40228670003125444,
+      "stages_s": {
+        "load_scan": 0.24116139998659492,
+        "detect_declared_units_file": 0.00023820000933483243,
+        "scan_intake_metadata": 0.045939600036945194,
+        "build": 0.00900229997932911,
+        "publish": 0.014738500001840293
+      },
+      "other_s": 0.0912067000172101
+    },
+    {
+      "total_s": 0.42030529998010024,
+      "stages_s": {
+        "load_scan": 0.24917460000142455,
+        "detect_declared_units_file": 0.00025159999495372176,
+        "scan_intake_metadata": 0.049779499997384846,
+        "build": 0.00955929997144267,
+        "publish": 0.018784400017466396
+      },
+      "other_s": 0.09275589999742806
+    },
+    {
+      "total_s": 0.41123359999619424,
+      "stages_s": {
+        "load_scan": 0.2555862999870442,
+        "detect_declared_units_file": 0.00028279999969527125,
+        "scan_intake_metadata": 0.04848960001254454,
+        "build": 0.009232999989762902,
+        "publish": 0.015325199987273663
+      },
+      "other_s": 0.08231670001987368
+    },
+    {
+      "total_s": 0.41896969999652356,
+      "stages_s": {
+        "load_scan": 0.26294960000086576,
+        "detect_declared_units_file": 0.00023780000628903508,
+        "scan_intake_metadata": 0.04906749998917803,
+        "build": 0.008495200017932802,
+        "publish": 0.015930699999444187
+      },
+      "other_s": 0.08228889998281375
+    },
+    {
+      "total_s": 0.40317659999709576,
+      "stages_s": {
+        "load_scan": 0.2540826000040397,
+        "detect_declared_units_file": 0.00024130003293976188,
+        "scan_intake_metadata": 0.046952700009569526,
+        "build": 0.00919770001200959,
+        "publish": 0.015100200020242482
+      },
+      "other_s": 0.0776020999182947
+    },
+    {
+      "total_s": 0.4072226000134833,
+      "stages_s": {
+        "load_scan": 0.251876899972558,
+        "detect_declared_units_file": 0.0002579999854788184,
+        "scan_intake_metadata": 0.04772440000670031,
+        "build": 0.009136800013948232,
+        "publish": 0.015580800012685359
+      },
+      "other_s": 0.08264570002211258
+    },
+    {
+      "total_s": 0.4001385999727063,
+      "stages_s": {
+        "load_scan": 0.24115590000292286,
+        "detect_declared_units_file": 0.00027630000840872526,
+        "scan_intake_metadata": 0.048222500015981495,
+        "build": 0.008134199946653098,
+        "publish": 0.016411299991887063
+      },
+      "other_s": 0.08593840000685304
+    },
+    {
+      "total_s": 0.40862030000425875,
+      "stages_s": {
+        "load_scan": 0.24116450001019984,
+        "detect_declared_units_file": 0.00027029996272176504,
+        "scan_intake_metadata": 0.051565099973231554,
+        "build": 0.009346499980892986,
+        "publish": 0.01817019999725744
+      },
+      "other_s": 0.08810370007995516
+    },
+    {
+      "total_s": 0.41964020003797486,
+      "stages_s": {
+        "load_scan": 0.2517721999902278,
+        "detect_declared_units_file": 0.00024159997701644897,
+        "scan_intake_metadata": 0.061094600008800626,
+        "build": 0.009377399983350188,
+        "publish": 0.015909999958239496
+      },
+      "other_s": 0.08124440012034029
+    },
+    {
+      "total_s": 0.3978819999611005,
+      "stages_s": {
+        "load_scan": 0.23887900001136586,
+        "detect_declared_units_file": 0.00027920003049075603,
+        "scan_intake_metadata": 0.05133640003623441,
+        "build": 0.009490799973718822,
+        "publish": 0.01811250002356246
+      },
+      "other_s": 0.07978409988572821
+    },
+    {
+      "total_s": 0.4091498999623582,
+      "stages_s": {
+        "load_scan": 0.24842670001089573,
+        "detect_declared_units_file": 0.0002505999873392284,
+        "scan_intake_metadata": 0.050075799983460456,
+        "build": 0.008468199986964464,
+        "publish": 0.01918249996379018
+      },
+      "other_s": 0.08274610002990812
+    },
+    {
+      "total_s": 0.42557769996346906,
+      "stages_s": {
+        "load_scan": 0.2522968999692239,
+        "detect_declared_units_file": 0.00028660002863034606,
+        "scan_intake_metadata": 0.050935200008098036,
+        "build": 0.008474199974443763,
+        "publish": 0.018578200018964708
+      },
+      "other_s": 0.09500659996410832
+    },
+    {
+      "total_s": 0.41048469999805093,
+      "stages_s": {
+        "load_scan": 0.2524184000212699,
+        "detect_declared_units_file": 0.0002541999565437436,
+        "scan_intake_metadata": 0.048935299972072244,
+        "build": 0.009688700025435537,
+        "publish": 0.01640429999679327
+      },
+      "other_s": 0.08278380002593622
+    },
+    {
+      "total_s": 0.40698709996649995,
+      "stages_s": {
+        "load_scan": 0.2435659000184387,
+        "detect_declared_units_file": 0.00024269998539239168,
+        "scan_intake_metadata": 0.05527119996258989,
+        "build": 0.009806999994907528,
+        "publish": 0.015368000022135675
+      },
+      "other_s": 0.08273229998303577
+    },
+    {
+      "total_s": 0.4133632999728434,
+      "stages_s": {
+        "load_scan": 0.24714190000668168,
+        "detect_declared_units_file": 0.0002635999699123204,
+        "scan_intake_metadata": 0.05491880001500249,
+        "build": 0.009311200003139675,
+        "publish": 0.01624870003433898
+      },
+      "other_s": 0.08547909994376823
+    },
+    {
+      "total_s": 0.3908075999934226,
+      "stages_s": {
+        "load_scan": 0.23063149995869026,
+        "detect_declared_units_file": 0.00023800000781193376,
+        "scan_intake_metadata": 0.047739300003740937,
+        "build": 0.010008100012782961,
+        "publish": 0.01801330002490431
+      },
+      "other_s": 0.08417739998549223
+    },
+    {
+      "total_s": 0.4089976999675855,
+      "stages_s": {
+        "load_scan": 0.24613959999987856,
+        "detect_declared_units_file": 0.0002340000355616212,
+        "scan_intake_metadata": 0.04744819999905303,
+        "build": 0.009188600000925362,
+        "publish": 0.01722969999536872
+      },
+      "other_s": 0.08875759993679821
+    },
+    {
+      "total_s": 0.5108610999886878,
+      "stages_s": {
+        "load_scan": 0.31385380000574514,
+        "detect_declared_units_file": 0.000414599955547601,
+        "scan_intake_metadata": 0.056401000008918345,
+        "build": 0.010160500009078532,
+        "publish": 0.018612699990626425
+      },
+      "other_s": 0.11141850001877174
+    },
+    {
+      "total_s": 0.5075926000135951,
+      "stages_s": {
+        "load_scan": 0.3029256000299938,
+        "detect_declared_units_file": 0.0003060000017285347,
+        "scan_intake_metadata": 0.05613059998722747,
+        "build": 0.012569700018502772,
+        "publish": 0.02070090000052005
+      },
+      "other_s": 0.11495979997562245
+    }
+  ],
+  "limitations": [
+    "One local host and fixture, warm filesystem cache; stage timers include their own instrumentation and are not an installed-app or network measurement."
+  ]
+}

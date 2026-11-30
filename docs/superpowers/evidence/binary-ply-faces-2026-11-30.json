@@ -1,0 +1,16 @@
+{
+  "scenario": "complete validated PLY import on warm filesystem cache",
+  "fixture": "fixtures\\real_scans\\fandisk.ply",
+  "fixture_sha256": "2ed116478fd2262a0b5ab44b4de453abe268999c486e9af7049a28ce16f5ff34",
+  "vertices": 6475,
+  "runs_per_backend": 15,
+  "baseline_median_s": 0.1787620999966748,
+  "batched_median_s": 0.0012277000350877643,
+  "baseline_p95_s": 0.1985608900198713,
+  "batched_p95_s": 0.0017804100352805106,
+  "speedup": 145.60731032633365,
+  "exact_points_and_metadata": true,
+  "limitations": [
+    "One binary fixture and one Windows host; cold storage and other PLY layouts unmeasured."
+  ]
+}

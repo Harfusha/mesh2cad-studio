@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import inspect
 import numpy as np
 import pytest
 from scan2cad_recovery.pointcloud_octree import (
@@ -10,6 +11,54 @@ from scan2cad_recovery.pointcloud_octree import (
 )
 
 pytestmark = pytest.mark.unit
+
+
+def test_voxel_filter_does_not_merge_distinct_hash_collisions():
+    far = np.array([193496.635, 738560.935, 0.0])
+    points = np.array([[0.0, 0.0, 0.0], far, [0.0, 0.0, 0.0], far])
+    result = adaptive_voxel_grid_filter(points, voxel_size_mm=0.01, target_max_points=3)
+    assert len(result) == 2
+    assert any(np.array_equal(point, points[0]) for point in result)
+    assert any(np.array_equal(point, far) for point in result)
+
+
+def test_voxel_filter_separates_interleaved_collision_bucket():
+    base = np.array([19349663, 73856093, 0], dtype=np.float64)
+    cells = np.stack([base * index * 0.01 + [0.005, 0.005, 0.0] for index in range(10)])
+    points = np.repeat(cells, 4, axis=0)
+    points = points[np.random.default_rng(42).permutation(len(points))]
+    result = adaptive_voxel_grid_filter(points, voxel_size_mm=0.01, target_max_points=30)
+    assert len(result) == len(cells)
+    assert {tuple(row) for row in result} == {tuple(row) for row in cells}
+
+
+def test_voxel_representatives_match_scalar_reference():
+    import scan2cad_recovery.pointcloud_octree as octree
+
+    code = inspect.getsource(octree.adaptive_voxel_grid_filter)
+    start = code.index("    selected_indices = cell_starts.copy()")
+    end = code.index("    decimated = sorted_pts[selected_indices]", start)
+    scalar = '''    selected_indices = []
+    for i, start in enumerate(cell_starts):
+        end = cell_starts[i + 1] if i + 1 < len(cell_starts) else n_pts
+        if end - start == 1:
+            selected_indices.append(start)
+        else:
+            cell_pts = sorted_pts[start:end]
+            centroid = cell_pts.mean(axis=0)
+            dists = np.sum((cell_pts - centroid) ** 2, axis=1)
+            selected_indices.append(start + int(np.argmin(dists)))
+'''
+    namespace = dict(vars(octree))
+    exec(compile(code[:start] + scalar + code[end:], octree.__file__, "exec"), namespace)
+    reference = namespace["adaptive_voxel_grid_filter"]
+    rng = np.random.default_rng(20261202)
+    for scale in (0.1, 1.0, 100.0):
+        points = rng.uniform(-scale, scale, size=(5000, 3))
+        points[:100] = points[100:200]
+        expected = reference(points, voxel_size_mm=0.5, target_max_points=2500)
+        actual = adaptive_voxel_grid_filter(points, voxel_size_mm=0.5, target_max_points=2500)
+        np.testing.assert_array_equal(actual, expected)
 
 
 def test_adaptive_voxel_grid_filter():

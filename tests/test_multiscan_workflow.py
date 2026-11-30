@@ -2479,6 +2479,73 @@ def test_multiscan_point_limit_preserves_small_views_and_is_deterministic():
     assert np.array_equal(points, repeated)
 
 
+def test_multiscan_voxel_averages_match_scalar_accumulation(monkeypatch):
+    import inspect
+    import scan2cad_recovery.multiscan_workflow as workflow
+
+    monkeypatch.setattr(workflow, "voxel_downsample_rust", lambda *_: None)
+
+    code = inspect.getsource(workflow._balanced_multiscan_points)
+    start = code.index("            reduced_points = np.column_stack(")
+    end = code.index("            reduced_points /= counts[:, None]", start)
+    old = "            reduced_points = np.zeros((len(counts), 3), dtype=np.float64)\n            np.add.at(reduced_points, inverse, cloud)\n"
+    namespace = dict(vars(workflow))
+    exec(compile(code[:start] + old + code[end:], workflow.__file__, "exec"), namespace)
+    baseline = namespace["_balanced_multiscan_points"]
+    rng = np.random.default_rng(20261202)
+    for offset in (np.zeros(3), np.array([1e8, -1e8, 5e7])):
+        points = rng.normal(size=(5000, 3)) * [20.0, 8.0, 3.0] + offset
+        points[:100] = points[100:200]
+        rows = [{"points": points}, {"points": points + [40.0, 0.0, 0.0]}]
+        transforms = [np.eye(4)] * 2
+        expected, expected_meta = baseline(rows, transforms, max_points=3000, prefer_gpu=False)
+        actual, actual_meta = workflow._balanced_multiscan_points(rows, transforms, max_points=3000, prefer_gpu=False)
+        np.testing.assert_array_equal(actual, expected)
+        assert actual_meta == expected_meta
+
+
+def test_multiscan_native_voxels_match_numpy_fallback(monkeypatch):
+    import scan2cad_recovery.multiscan_workflow as workflow
+
+    native = workflow.voxel_downsample_rust
+    if native(np.zeros((1, 3)), 1.0) is None:
+        pytest.skip("native voxel ABI unavailable")
+    rng = np.random.default_rng(20261202)
+    for offset in (np.zeros(3), np.array([1e8, -1e8, 5e7])):
+        points = rng.normal(size=(5000, 3)) * [20.0, 8.0, 3.0] + offset
+        points[:100] = points[100:200]
+        rows = [{"points": points}, {"points": points + [40.0, 0.0, 0.0]}]
+        transforms = [np.eye(4)] * 2
+        monkeypatch.setattr(workflow, "voxel_downsample_rust", lambda *_: None)
+        expected, expected_meta = workflow._balanced_multiscan_points(rows, transforms, max_points=3000, prefer_gpu=False)
+        monkeypatch.setattr(workflow, "voxel_downsample_rust", native)
+        actual, actual_meta = workflow._balanced_multiscan_points(rows, transforms, max_points=3000, prefer_gpu=False)
+        np.testing.assert_array_equal(actual, expected)
+        assert actual_meta == expected_meta
+
+
+@pytest.mark.parametrize("name", ["bunny.ply", "fandisk.ply"])
+def test_multiscan_native_voxels_match_numpy_on_scan_fixture(monkeypatch, name):
+    import trimesh
+    import scan2cad_recovery.multiscan_workflow as workflow
+
+    native = workflow.voxel_downsample_rust
+    if native(np.zeros((1, 3)), 1.0) is None:
+        pytest.skip("native voxel ABI unavailable")
+    source = Path(__file__).resolve().parents[1] / "fixtures" / "real_scans" / name
+    points = np.asarray(trimesh.load(source, process=False).vertices, dtype=np.float64)
+    rows = [{"points": points}, {"points": points}]
+    matrix = np.eye(4)
+    matrix[:3, 3] = [0.1, -0.2, 0.3]
+    transforms = [np.eye(4), matrix]
+    monkeypatch.setattr(workflow, "voxel_downsample_rust", lambda *_: None)
+    expected, expected_meta = workflow._balanced_multiscan_points(rows, transforms, max_points=4000, prefer_gpu=False)
+    monkeypatch.setattr(workflow, "voxel_downsample_rust", native)
+    actual, actual_meta = workflow._balanced_multiscan_points(rows, transforms, max_points=4000, prefer_gpu=False)
+    np.testing.assert_array_equal(actual, expected)
+    assert actual_meta == expected_meta
+
+
 def test_multiscan_point_limit_uses_cuda_voxels_when_available():
     torch = pytest.importorskip("torch")
     from scan2cad_recovery.multiscan_workflow import _balanced_multiscan_points

@@ -23,15 +23,42 @@ def dense(fun, x0, **kwargs):
 
 def main():
     records = []
-    for views, rotated in (
-        (3, False),
-        (6, False),
-        (10, False),
-        (6, True),
-        (10, True),
-        (20, True),
+    for views, rotated, topology in (
+        (3, False, "ring"),
+        (6, False, "ring"),
+        (10, False, "ring"),
+        (6, True, "ring"),
+        (10, True, "ring"),
+        (20, True, "ring"),
+        (6, False, "nearly_complete"),
+        (10, False, "nearly_complete"),
+        (16, False, "nearly_complete"),
     ):
         poses, edges = make_case(views, rotated)
+        if topology == "nearly_complete":
+            edges = []
+            for source in range(views):
+                for target in range(source + 1, views):
+                    if (source, target) == (1, 2):
+                        continue
+                    relative = np.eye(4)
+                    relative[0, 3] = (target - source) * 10.0
+                    edges.append(
+                        {
+                            "from_idx": source,
+                            "to_idx": target,
+                            "relative_matrix": relative,
+                        }
+                    )
+        edge_pairs = np.asarray([(edge["from_idx"], edge["to_idx"]) for edge in edges])
+        candidate = registration._grouped_pose_graph_jacobian(
+            lambda _: None, views, edge_pairs
+        )
+        selected = (
+            "grouped"
+            if views >= 6 and candidate.color_count * 10 <= (views - 1) * 9
+            else "dense"
+        )
         times = {"dense": [], "grouped": []}
         results = {}
         for index in range(9):
@@ -62,11 +89,13 @@ def main():
             {
                 "views": views,
                 "rotated": rotated,
+                "topology": topology,
+                "auto_backend": selected,
                 "dense_median_s": medians["dense"],
-                "grouped_median_s": medians["grouped"],
+                "auto_median_s": medians["grouped"],
                 "speedup": medians["dense"] / medians["grouped"],
                 "dense_p95_s": float(np.percentile(times["dense"], 95)),
-                "grouped_p95_s": float(np.percentile(times["grouped"], 95)),
+                "auto_p95_s": float(np.percentile(times["grouped"], 95)),
                 "parity": True,
             }
         )
@@ -74,7 +103,7 @@ def main():
         "scenario": "full pose optimizer with dense or grouped finite differences",
         "runs_per_backend": 9,
         "limitations": [
-            "Synthetic ring graphs on one host; real scan distributions unverified."
+            "Synthetic graphs on one host; real scan distributions unverified."
         ],
         "cases": records,
     }

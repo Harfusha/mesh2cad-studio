@@ -831,6 +831,35 @@ def compute_bounding_box_fast(points: np.ndarray) -> dict[str, Any]:
     }
 
 
+def voxel_downsample_rust(points: np.ndarray, voxel_size: float) -> np.ndarray | None:
+    """Use native voxel centroids, or return None for an unavailable or rejected call."""
+    pts = np.ascontiguousarray(points, dtype=np.float64)
+    if pts.ndim != 2 or pts.shape[1] != 3 or not len(pts) or pts.size > np.iinfo(np.int32).max:
+        return None
+    if not np.isfinite(pts).all() or not np.isfinite(voxel_size) or voxel_size <= 0:
+        return None
+    lib = _get_rust_lib()
+    if not lib or getattr(lib, "s2c_rust_voxel_version", lambda: 0)() < 2:
+        return None
+    native = getattr(lib, "s2c_rust_voxel_downsample", None)
+    if native is None:
+        return None
+    output = np.empty_like(pts)
+    out_count = c_int(0)
+    rc = native(
+        pts.ctypes.data_as(POINTER(c_double)),
+        c_int(pts.size),
+        c_double(voxel_size),
+        output.ctypes.data_as(POINTER(c_double)),
+        c_int(output.size),
+        ctypes.byref(out_count),
+    )
+    if rc != 0 or out_count.value <= 0 or out_count.value > output.size or out_count.value % 3:
+        return None
+    result = output[: out_count.value // 3]
+    return result if np.isfinite(result).all() else None
+
+
 def voxel_downsample_fast(points: np.ndarray, voxel_size: float) -> np.ndarray:
     """Return deterministically ordered voxel centroids on either backend."""
     try:

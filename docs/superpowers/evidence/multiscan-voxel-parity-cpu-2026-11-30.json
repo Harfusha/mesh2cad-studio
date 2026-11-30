@@ -1,0 +1,41 @@
+{
+  "scenario": "Torch CPU simulation of current voxel path and float64 world-grid candidate",
+  "limitations": [
+    "No CUDA device used: GPU capacity reservations were present. Torch CUDA reduction order, GPU performance and real scan data remain unverified.",
+    "The float64 candidate is a prototype and is not connected to production."
+  ],
+  "cases": [
+    {
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "voxel_size": 1.3,
+      "reference_voxels": 3946,
+      "current_torch_cpu_voxels": 3982,
+      "candidate_voxels": 3946,
+      "candidate_exact_on_cpu": true,
+      "reference_to_current_p95": 0.5602842774596848,
+      "reference_to_current_max": 0.9842758715737501,
+      "current_to_reference_p95": 0.5761307366783313,
+      "current_to_reference_max": 0.9679805922518031
+    },
+    {
+      "offset": [
+        100000000.0,
+        -100000000.0,
+        50000000.0
+      ],
+      "voxel_size": 1.3,
+      "reference_voxels": 3980,
+      "current_torch_cpu_voxels": 3987,
+      "candidate_voxels": 3980,
+      "candidate_exact_on_cpu": true,
+      "reference_to_current_p95": 0.6367742857955129,
+      "reference_to_current_max": 1.01996706062251,
+      "current_to_reference_p95": 0.6437020853905968,
+      "current_to_reference_max": 1.0440934785219127
+    }
+  ]
+}
