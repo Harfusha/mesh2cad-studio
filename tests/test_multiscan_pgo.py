@@ -12,6 +12,48 @@ from scan2cad_recovery.multiscan_registration import optimize_pose_graph
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize(
+    "edges",
+    [
+        [(0, 1), (1, 2), (2, 3)],
+        [(1, 2), (2, 3), (3, 1)],
+        [(0, 1), (0, 2), (0, 3)],
+        [(0, 1)],
+    ],
+)
+def test_grouped_pose_graph_jacobian_matches_dense(edges):
+    from scan2cad_recovery.multiscan_registration import _grouped_pose_graph_jacobian
+
+    rng = np.random.default_rng(20261130)
+    x = rng.normal(size=24)
+    x[0] = 0.0
+    matrices = rng.normal(size=(len(edges), 6, 12))
+
+    def residual(state):
+        poses = np.vstack((np.zeros(6), state.reshape(-1, 6)))
+        return np.concatenate(
+            [
+                np.sin(matrices[i] @ np.r_[poses[a], poses[b]])
+                for i, (a, b) in enumerate(edges)
+            ]
+        )
+
+    grouped = _grouped_pose_graph_jacobian(residual, 5, np.asarray(edges))
+    actual = grouped(x)
+    expected = np.empty_like(actual)
+    base = residual(x)
+    for column in range(len(x)):
+        step = (
+            np.sqrt(np.finfo(float).eps)
+            * (1 if x[column] >= 0 else -1)
+            * max(1.0, abs(x[column]))
+        )
+        changed = x.copy()
+        changed[column] += step
+        expected[:, column] = (residual(changed) - base) / (changed[column] - x[column])
+    np.testing.assert_array_equal(actual, expected)
+
+
 def _make_pose(rot_deg: list[float], trans: list[float]) -> np.ndarray:
     mat = np.eye(4, dtype=np.float64)
     r = Rotation.from_euler("xyz", rot_deg, degrees=True).as_matrix()

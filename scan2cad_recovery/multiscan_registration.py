@@ -435,6 +435,56 @@ def propose_pairwise_alignment(
     }
 
 
+def _grouped_pose_graph_jacobian(residual, n_views: int, edges: np.ndarray):
+    neighbors = [set() for _ in range(n_views)]
+    rows = [[] for _ in range(n_views)]
+    for edge_index, (source, target) in enumerate(edges):
+        source, target = int(source), int(target)
+        neighbors[source].add(target)
+        neighbors[target].add(source)
+        for node in (source, target):
+            if node:
+                rows[node].extend(range(edge_index * 6, edge_index * 6 + 6))
+    colors: dict[int, int] = {}
+    for node in range(1, n_views):
+        if not rows[node]:
+            continue
+        used = {colors[other] for other in neighbors[node] if other in colors}
+        color = 0
+        while color in used:
+            color += 1
+        colors[node] = color
+    groups = [
+        [node for node, color in colors.items() if color == index]
+        for index in range(max(colors.values(), default=-1) + 1)
+    ]
+    row_indices = [np.asarray(row, dtype=np.intp) for row in rows]
+
+    def jacobian(x: np.ndarray) -> np.ndarray:
+        base = residual(x)
+        result = np.zeros((len(base), len(x)), dtype=np.float64)
+        steps = (
+            np.sqrt(np.finfo(float).eps)
+            * np.where(x >= 0, 1.0, -1.0)
+            * np.maximum(1.0, np.abs(x))
+        )
+        for group in groups:
+            for component in range(6):
+                columns = np.asarray([6 * (node - 1) + component for node in group])
+                shifted = x.copy()
+                shifted[columns] += steps[columns]
+                actual_steps = shifted[columns] - x[columns]
+                difference = residual(shifted) - base
+                for node, column, step in zip(group, columns, actual_steps):
+                    result[row_indices[node], column] = (
+                        difference[row_indices[node]] / step
+                    )
+        return result
+
+    jacobian.color_count = len(groups)
+    return jacobian
+
+
 def optimize_pose_graph(
     initial_poses: list[np.ndarray | list[list[float]]],
     relative_edges: list[dict[str, Any]],
@@ -591,9 +641,14 @@ def optimize_pose_graph(
 
     initial_metrics = pose_error_metrics(poses_np)
 
+    jacobian = _grouped_pose_graph_jacobian(
+        _residuals, n_views, np.column_stack((edge_sources, edge_targets))
+    )
+    jac = jacobian if n_views >= 6 and jacobian.color_count < n_views - 1 else "2-point"
     opt = least_squares(
         _residuals,
         x0_arr,
+        jac=jac,
         loss=robust_loss,
         f_scale=1.0,
         max_nfev=max_nfev,
