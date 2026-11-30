@@ -35,6 +35,14 @@ def test_native_voxel_downsample_falls_back_when_abi_rejects(monkeypatch):
     assert rust_geometry.voxel_downsample_rust(np.array([[0.0, 0.0, 0.0]]), 1.0) is None
 
 
+def test_native_voxel_downsample_falls_back_for_empty_native_output(monkeypatch):
+    from types import SimpleNamespace
+
+    fake = SimpleNamespace(s2c_rust_voxel_version=lambda: 2, s2c_rust_voxel_downsample=lambda *_: 0)
+    monkeypatch.setattr(rust_geometry, "_get_rust_lib", lambda: fake)
+    assert rust_geometry.voxel_downsample_rust(np.array([[0.0, 0.0, 0.0]]), 1.0) is None
+
+
 def test_native_voxel_downsample_matches_ordered_accumulation():
     rng = np.random.default_rng(20261202)
     points = rng.normal(size=(5000, 3)) + [1000000.0, -1000000.0, 0.0]
@@ -57,6 +65,22 @@ def test_native_voxel_downsample_matches_numpy_at_voxel_boundaries():
     if result is None:
         pytest.skip("native voxel ABI unavailable")
     _, inverse = np.unique(np.floor(points / 0.1).astype(np.int64), axis=0, return_inverse=True)
+    counts = np.bincount(inverse)
+    expected = np.column_stack([np.bincount(inverse, weights=points[:, axis]) for axis in range(3)]) / counts[:, None]
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize("size", [1e-8, 0.001, 0.1, 1.3, 1e4])
+@pytest.mark.parametrize("offset", [0.0, 1e8, -1e8])
+def test_native_voxel_boundaries_multiple_scales(size, offset):
+    rng = np.random.default_rng(20261202)
+    coordinates = rng.integers(-3000, 3000, 2000) * size + offset
+    values = np.r_[np.nextafter(coordinates, -np.inf), coordinates, np.nextafter(coordinates, np.inf)]
+    points = np.column_stack((values, np.roll(values, 1), np.roll(values, 2)))
+    result = rust_geometry.voxel_downsample_rust(points, size)
+    if result is None:
+        pytest.skip("native voxel ABI unavailable")
+    _, inverse = np.unique(np.floor(points / size).astype(np.int64), axis=0, return_inverse=True)
     counts = np.bincount(inverse)
     expected = np.column_stack([np.bincount(inverse, weights=points[:, axis]) for axis in range(3)]) / counts[:, None]
     np.testing.assert_array_equal(result, expected)
