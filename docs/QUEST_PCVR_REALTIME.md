@@ -1,115 +1,218 @@
-# Scan2CAD Quest / PCVR real-time capture (experimental)
+# Quest PCVR capture and workspace protocol
 
-**Status:** Source implementation and protocol added on feature branch. **Not a device-tested release.** Unity project has no checked-in configured XR scene/build; Meta Horizon Link camera access and correct stereo extrinsics must be tested on Quest 3. The live stereo cloud is a visual suggestion and NEVER a validated CAD or metrology artifact.
+This reference describes the current Windows Unity companion and local Python
+backend. For installation, building and controller use, start with
+[pcvr/README.md](../pcvr/README.md). For physical-device validation, use the
+[acceptance protocol](QUEST_PCVR_ACCEPTANCE.md).
 
-## Goal
+The repository includes the configured scene, native guided workspace, Windows
+build wrapper and experimental stereo processing. The
+[2026-11-30 compilation record](superpowers/evidence/pcvr-unity-compile-2026-11-30.json)
+is evidence of Unity project import and C# compilation only. It is not evidence
+of headset operation or calibrated geometry. Capture outputs remain review-only.
 
-Use an existing 3D scan as an immutable reference; manually align a point-cloud overlay with the physical part in Meta Quest 3, capture left/right passthrough photos, receive instant Next Best View suggestions, and add reference photographs in bounded project revisions. Where OpenCV is separately installed and camera metadata are usable, an optional experimental stereo point preview updates while capturing.
+## Connection and data ownership
 
-A moving part must be tracked in an object-local coordinate frame. The real-time WebSocket implements optional dual-camera **AprilTag 36h11** tracking via OpenCV ArUco. Both cameras must agree on the observed marker pose, or the server rejects the frame. To scan a freely rotating part reliably, securely fix the printed marker to the SAME rotating body, calibrate its rigid offset to the part and enable the tracker. Automatic capture is enabled only when configured, otherwise remains manual (except explicitly enabled stationary mode). Multi-marker tracking, occlusions and physical calibration are still necessary for production. For automatic capture keep the part fixed and move your head, or supply an independently validated tracker before enabling the automatic capture toggle.
+The Unity application runs on the same Windows PC as Scan2CAD and reaches the
+backend through `http://127.0.0.1:<explicit-port>`. The processes share
+`SCAN2CAD_SESSION_TOKEN`; HTTP requests and the WebSocket handshake use the
+`Authorization: Bearer …` header. `SCAN2CAD_PCVR_SERVER` defaults to port 8765 in
+the companion, whereas the general server defaults to an OS-assigned port.
 
-## Python backend additions
+Project/source preselection is optional. The native picker discovers local
+projects. Inspection transforms are separate from physical capture transforms;
+rotating or resizing a preview does not recalibrate the scan or update CAD units.
+Original source geometry remains unchanged by capture and observation review.
 
-- `GET /api/v1/projects/{project_id}/quest/source-preview?asset_id=...`: returns the already validated, calibrated original scan preview as a flat `xyz_mm` array. Requires an existing physical scale calibration; does not alter geometry.
-- `POST /api/v1/projects/{project_id}/quest/captures?expected_revision=N`: import a bounded ZIP with `manifest.json` plus JPEG/PNG camera frames. Same authenticated loopback server and revision CAS, source SHA validation, strict path/ZIP/content limits, no auto CAD.
-- `GET /api/v1/projects/{project_id}/quest/captures/{workflow_id}`: review-only camera and source-asset provenance.
-- `WS /api/v1/projects/{project_id}/quest/live`: bearer-protected, loopback-only **incremental** stereo capture, AprilTag pose tracking and immediate guidance. No CORS or LAN exception; PCVR Unity process connects to `127.0.0.1` directly.
+## HTTP routes
 
-Live WebSocket protocol (JSON text, not binary):
+All routes below use the normal backend authentication. `{pid}` is a project ID,
+not a path. Read routes return bounded data; modifying routes retain their own
+revision, consent and input checks.
 
-1. Client connects with header `Authorization: Bearer <SCAN2CAD_SESSION_TOKEN>`.
-2. Client sends `{"type":"start","scan_asset_id":"asset-...","expected_revision":1,"motion_mode":"OBJECT_POSE_PER_FRAME","timestamp_source":"SENSOR"}`.
-3. Server checks existing project/asset/revision and returns `{"type":"ready","revision":1,...}`.
-4. Client sends a `pair` message containing two `frames` with left/right eye, distinct filename `frames/*.jpg`, SHA-256, `timestamp_us`, camera intrinsics `{fx,fy,cx,cy,width,height}`, row-major rigid `camera_to_stage` and `object_to_stage` matrices, and `image_base64`.
-5. Server validates both timestamps (<= 40 ms separation), pixel dimensions, integrity, rigid transforms, and payload bounds, then returns `{"type":"feedback","next_view":...,"stereo_preview":...,"revision":...}`. `stereo_preview.xyz_mm` is a **flat array** in `UNITY_OBJECT_LOCAL_MM`, not B-Rep or a verified scan.
-6. Every **6 accepted pairs** the server commits images to immutable reference-photo assets in a new `QUEST_CAPTURE` review-only workflow and increases project revision, returning `committed_workflow_id`. If the source scan has confirmed scale, a separate `quest/.../observed_points.ply` artifact may be emitted from sparse stereo triangulation. This artifact is deliberately not merged into the original scan/CAD. The workflow returns its hash-bound `provisional_observations` reference.
-7. On `{"type":"finish"}`, remaining frames are persisted and `{"type":"finished","workflow_id":...,"revision":...}` is returned. On unexpected disconnect, only previously committed batches survive; pending frames are lost.
+| Method and route | Purpose |
+| --- | --- |
+| `GET /api/v1/quest/projects` | Up to 128 local projects; `truncated` indicates additional projects |
+| `GET /api/v1/projects/{pid}/quest/source-preview?asset_id=…` | Calibrated source points and open-boundary hints for the 1:1 capture overlay |
+| `GET /api/v1/projects/{pid}/quest/workspace/catalog` | Source/CAD/observation choices, revision and workflow summaries |
+| `GET /api/v1/projects/{pid}/quest/workspace/models/source/{asset_id}` | Existing source geometry; an uncalibrated source is labelled `source_units` |
+| `GET /api/v1/projects/{pid}/quest/workspace/models/cad/{candidate_id}` | Tessellated geometry of the existing CAD candidate |
+| `GET /api/v1/projects/{pid}/quest/workspace/models/quest/{workflow_id}` | Separate, provenance-checked observation cloud |
+| `POST /api/v1/projects/{pid}/quest/captures?expected_revision=N` | Import an `application/zip` capture bundle |
+| `GET /api/v1/projects/{pid}/quest/captures/{workflow_id}` | Read capture metadata and source/photo provenance |
+| `POST /api/v1/projects/{pid}/quest/captures/{workflow_id}/observations/accept` | Explicitly import a new uncalibrated source from a reviewed cloud |
+| `POST /api/v1/projects/{pid}/quest/workspace/auto-snap` | Calculate a proposed rigid alignment; does not change source geometry |
+| `GET` / `POST /api/v1/projects/{pid}/quest/workspace/calibration/optical` | Read/save the project's optical-calibration configuration |
+| `GET` / `POST /api/v1/projects/{pid}/quest/workspace/calibration/environment` | Read/save environment-filter configuration |
+| `POST /api/v1/projects/{pid}/quest/workspace/calibration/jig` | Solve a fixture alignment from three or four touch points and save a successful result |
 
-Capture limits: maximum 240 pairs per session, 4 MiB per message, 1 MiB per camera JPEG, 24 frames per imported batch, 96 MiB compressed/uncompressed ZIP cap. All backend events are **review only**.
+Workspace model routes accept `max_points` from 100 to 500,000, default 50,000.
+Their `scan2cad.vr.model.v1` response contains flattened `xyz_vertices`,
+`triangle_indices` and `xyz_points`, explicit units/model identity, warnings and
+`geometry_changed: false`. Source meshes retain existing triangles; point-only
+scans do not gain invented faces. The Unity display has its own detail limits.
 
-## Unity PCVR project
+The native guided tools also call shared Studio routes for source calibration,
+analysis/reconstruction, reviewed cleanup/parameter changes, workflow control and
+export. They do not implement a separate CAD engine. The current UI exposes STEP
+and STL export; the bridge also understands DXF and 3MF artifact requests. Do not
+infer a visible button or artifact availability from a bridge method alone.
 
-- Open `pcvr/` as a separate Unity **6000.0.66f2** project. The package manifest uses `com.meta.xr.mrutilitykit:209.0.0`, required by the current Meta Horizon Link PCA support. After installing Meta XR SDK/OVRCameraRig prefab, run **Scan2CAD > Generate Quest PCVR Passthrough Scene** in the Unity Editor. It creates a spatial passthrough underlay, both RGB camera components, overlay, guidance marker, controller controls and a compact head-locked HUD. This generator has NOT been compiled/tested on a Quest.
-- Configure **Windows PCVR** XR runtime, Meta Horizon Link, Developer Runtime Features and camera permission; install a working MRUK/Meta XR-compatible rig and passthrough layer using Meta's sample scene. This repository intentionally does **not** claim a ready-to-run scene or APK.
-- Create two `PassthroughCameraAccess` instances (Left and Right). Set the same supported resolution. Assign those to `QuestCaptureBridge` and set an `alignedObject` transform representing the physical object's last manually confirmed pose.
-- Add `QuestRealtimeStreamer`, `QuestSourceScanOverlay`, `QuestAlignmentControls`, `QuestSessionBootstrap` to scene objects, and wire serialized references. Put the existing scan mesh/point overlay under `alignedObject`. Assign point-render materials that support `MeshTopology.Points`; Unity's default lit material may not display points well.
-- In the Windows environment from which Unity runs, set `SCAN2CAD_PCVR_PROJECT`, `SCAN2CAD_PCVR_ASSET`, `SCAN2CAD_PCVR_REVISION`, `SCAN2CAD_SESSION_TOKEN`. Keep bearer token OUT of Unity scene files, Git or screenshots. Start the normal Scan2CAD server with the **same** `SCAN2CAD_SESSION_TOKEN` and known port (default code expects 8765).
-- Press **A** to capture one stereo keyframe, **B** to upload in offline mode; for realtime session use `QuestRealtimeStreamer.CaptureKeyframe()` and `FinishRealtime()` via UI/buttons. Set `enableAutomaticCaptureForStaticOrTrackedPart=true` only when object pose is valid for every frame.
-- The overlay maps Scan2CAD's right-handed source coordinates to Unity via `(x,y,-z)`; a real-device fiducial/marker calibration must validate the source-to-stage transform before dimensional use.
+Route implementations: [quest_workspace_api.py](../scan2cad_recovery/quest_workspace_api.py),
+[quest_capture_api.py](../scan2cad_recovery/quest_capture_api.py) and
+[api.py](../scan2cad_recovery/api.py).
 
-**Key limitation:** AprilTag provides stereo-consistent pose ONLY while both cameras see the same physical marker and its object offset has been calibrated. It does not certify geometric accuracy. Other poses are treated as unverified. The system does not auto-merge candidate pixels or points into the original scan/CAD. The existing Source/CAD engine is intentionally untouched.
+## Capture bundle contract
 
-## Optional live stereo geometry preview
+A ZIP contains `manifest.json` and its referenced `frames/*.jpg`, `.jpeg` or `.png`
+files. The schema is `scan2cad.quest.capture.v1`, the stage frame is
+`UNITY_WORLD_METERS`, and each frame includes:
 
-`scan2cad_recovery/quest_stereo_preview.py` attempts bounded grayscale stereo rectification and SGBM disparity through **optional OpenCV** (module `cv2`); if not installed, feedback returns `PREVIEW_UNAVAILABLE / OPENCV_NOT_INSTALLED`, while live photo capture and next-view guidance remain functional. The repository does not edit `uv.lock` or make an unaudited native dependency mandatory.
+- Eye (`left` or `right`), unique filename, SHA-256 and `timestamp_us`.
+- Intrinsics `{fx, fy, cx, cy, width, height}` matching the decoded image.
+- Rigid `camera_to_stage` and `object_to_stage` transforms. Both nested 4 × 4
+  matrices and flat row-major arrays of 16 values are accepted; scale and
+  reflection transforms are rejected.
 
-This preview assumes zero lens distortion because MRUK intrinsics do not carry a complete distortion calibration. It rejects invalid baselines, timestamps and depth ranges; output is explicitly uncalibrated/experimental and **must never** enter the original scan, CAD candidate, or metrology certificate. For a production system add verified camera distortion, correctly calibrated object fiducials, stereo confidence and cross-view consistency, genuine coverage/occlusion maps, and a separately reviewed fused-scan candidate.
+The manifest also records `scan_asset_id`, `motion_mode` and `timestamp_source`
+(`SENSOR` or `APPLICATION_WALL_CLOCK`). Validating those fields does not independently
+verify the physical pose: imported provenance remains `APP_PROVIDED_UNVERIFIED`.
 
-## Verification
+| Limit | Current implementation |
+| --- | --- |
+| Offline ZIP size | 96 MiB compressed and 96 MiB total declared uncompressed size |
+| Manifest | 256 KiB |
+| Offline batch | 2–24 image frames |
+| Offline image | 10 MiB per image |
+| Intrinsics resolution | 16–4096 pixels per dimension |
+| Live pair message | 4 MiB text payload; exactly one image per eye |
+| Live image | 1 MiB decoded image bytes per eye |
+| Live session | At most 240 accepted stereo pairs |
+| Live timing | No more than 40 ms between eyes; both accepted timestamps must advance |
 
-Run `uv run --locked pytest tests/test_quest_capture.py tests/test_quest_live.py --no-testmon -q` and the standard CI matrix. The GitHub PR does **not** substitute for device acceptance.
+These limits differ between offline ZIP ingestion and live capture. The
+[manifest/import implementation](../scan2cad_recovery/quest_capture.py) and
+[live handler](../scan2cad_recovery/quest_live.py) are authoritative.
 
-Hardware test matrix before production:
-1. Quest 3 + Meta Horizon Link on Windows 11, permission access and both concurrent passthrough frames, including standalone PC build if supported.
-2. Intrinsics/extrinsics/time synchronization against a rigid calibrated target at multiple distances; confirm left/right camera handedness and image orientation.
-3. Handheld moving target and turntable target, with user-confirmed pose per keyframe. Prove the system refuses uncertain movement.
-4. Real Ferret scan, 6–12 stereopairs, retained raw-photo SHA hashes, revision replay, source geometry byte-for-byte unchanged.
-5. GPU/CPU load, 2–5 keyframe pairs per second depending on host and camera, bounded memory, disconnected websocket recovery and corrupt payload handling.
-6. Independent physical measurements to prove any new geometry improves accuracy. Until then no `VERIFIED` or metrology claim.
+## Live WebSocket lifecycle
 
-## Next implementation work
+Connect to `WS /api/v1/projects/{pid}/quest/live` with the bearer header. Messages
+are JSON text. The initial message must arrive within 10 seconds; later reads
+have a 60-second timeout.
 
-- Device-test the implemented single AprilTag stereo tracker; add multiple markers, known-target calibration, robust occlusion handling and relocalization.
-- Shared hardware timestamp model, checked camera distortion and stereo rectification calibration with known-world target.
-- Replace sparse experimental feature triangulation with device-calibrated GPU dense stereo, robust background segmentation, frame-to-frame fusion and independent registration; source scan must remain immutable. Current observations are persisted only as a separate review-only PLY when original scale is confirmed.
-- True geometric coverage/occlusion heatmap and Next Best View over verified visible/unknown surfaces instead of the current **camera-angle diversity heuristic**.
-- Scene/prefab with supported Meta Link camera acquisition, in-headset UI, build validation and CI for the Unity project.
-- Staged crash-safe pending-frame store and recovery rather than losing the final uncommitted batch on disconnect.
+1. Send `start` with `scan_asset_id`, `expected_revision`, `motion_mode` and
+   `timestamp_source`. For example, a manually aligned keyframe session uses
+   `motion_mode: "MANUAL_KEYFRAME"`; replace the ID and revision with actual
+   project values. Moving-marker modes require valid `marker` settings.
+2. The backend verifies the project revision and immutable source hash, then
+   returns `ready` with the current revision and `LIVE_CAPTURE_READY`.
+3. Send `pair` with two `frames`, each containing the bundle metadata plus
+   `image_base64`. Image hashes, eye identity, dimensions, poses, timing and
+   timestamp replay are checked before acceptance.
+4. `feedback` reports status, pair count, project revision, tracking, advisory
+   rig quality, next-view hints and optional stereo points. Live point coordinates
+   are a flat array in `UNITY_OBJECT_LOCAL_MM`. Neither `geometry_verified` nor
+   `certified` is implied by receiving points.
+5. Every six accepted pairs, images are committed to a new `QUEST_CAPTURE`
+   workflow and the revision advances. `committed_workflow_id` identifies it.
+   When the source scale is confirmed and usable points exist, the workflow can
+   contain a separate provisional PLY with hash-bound provenance.
+6. Send `{"type":"finish"}` to flush the remaining accepted pairs. The server
+   returns `finished`, revision and optional workflow ID, then closes normally.
 
-## 2026-11-21 implementation extension: scene generator, fiducials, observation artifact
+On an unexpected disconnect, timeout or handler error, the finalizer **attempts**
+to flush accepted pending pairs. It does not force through a revision conflict or
+storage failure. Previously committed photo batches survive; in-memory frames
+can still be lost on process/disk failure. There is no durable pending-frame
+journal. Unity similarly retains offline images until an expected successful
+upload response, but not across a process crash. Ambiguous upload outcomes need
+project reconciliation before retry.
 
-- `pcvr/Assets/Scan2CAD/Editor/QuestPcvrSceneBuilder.cs` generates a **passthrough overlay scene** from Meta's installed OVRCameraRig prefab, placing Scan2CAD's scan overlay and compact capture UI above the real-world view. The Unity-generated `.unity` scene is created **inside the user's editor**, not checked in as a compiled/tested asset.
-- `QuestMarkerConfig.cs` computes a rigid `object_to_marker` offset from user-aligned digital marker and CAD object anchors. **Off by default** to prevent incorrect registration; print an AprilTag 36h11 with precisely measured 15–200 mm black-square side and align its virtual anchor BEFORE enabling.
-- `scan2cad_recovery/quest_marker_tracking.py` uses OpenCV ArUco + reprojection checks in both cameras, rejecting markers with inconsistent pose, too-small corners, timing mismatch or obstructed views. On lost tracking, the frame is not saved and the UI reports TRACKING_REQUIRED. OpenCV contrib is an OPTIONAL host dependency and is not part of the project's locked dependencies.
-- `scan2cad_recovery/quest_stereo_preview.py` uses optional OpenCV ORB bidirectional matching + calibrated-pose triangulation, reprojection/cheirality/angle gates and bounded 2mm voxel deduplication. No object segmentation or lens distortion model yet, hence results remain explicitly experimental.
-- `scan2cad_recovery/quest_observations.py` saves an **independent, immutable, review-only** `observed_points.ply` beside each complete stereo batch if the original scan already has confirmed physical scale; never replaces original STL/PLY, never imports itself as a calibrated source and never triggers CAD export.
-- `GET /api/v1/projects/{pid}/quest/source-preview` additionally returns `open_boundary_xyz_mm` to display observed open edges (not proven holes) in red.
-- Added test modules: `tests/test_quest_geometry.py` (synthetic stereo and marker tracking) and `tests/test_quest_observations.py` (provenance, PLY encoding, original source integrity).
+## Motion and tracking behavior
 
-### Important setup details
+| Motion mode | Current behavior and limit |
+| --- | --- |
+| `STATIC` | Checks consistency of application-supplied object poses; it cannot prove that the physical part stayed still |
+| `MANUAL_KEYFRAME` | Review-only keyframes using the supplied object transform |
+| `OBJECT_POSE_PER_FRAME`, `FIDUCIAL_PUCK` | Require configured AprilTag tracking; a new tracked pose needs consistent observations from both eyes |
+| `BARE_HAND_KEYFRAME` | Applies an experimental envelope filter and, where sufficient samples exist, rigid auto-snap against prior points; uncertain registration remains unverified |
+| `CONTROLLER_ANCHOR` | Uses the controller/object alignment supplied by the client; this is not a measured rigid fixture calibration |
 
-1. Install Unity 6000.0.66f2+ and Meta Horizon Link v2.1+ with Developer Runtime Features and Passthrough over Link. Enable camera access in Link. Run Meta Project Setup Tool and address all warnings; start the normal Scan2CAD server on loopback.
-2. Open `pcvr/` in Unity and generate the scene. In `OVRManager`, explicitly verify Enable Passthrough, Passthrough Support, and Enabled Passthrough Camera Access (these private serialized flags vary by SDK version). Start Play-in-Editor while wearing Quest 3 through Meta Link.
-3. Populate process environment variables `SCAN2CAD_PCVR_PROJECT`, `SCAN2CAD_PCVR_ASSET`, `SCAN2CAD_PCVR_REVISION`, and `SCAN2CAD_SESSION_TOKEN`. Both backend and Unity process need the same token. Do not commit, log or screenshot the token.
-4. Physically measure the target part to calibrate Scan2CAD scale. Align the digital source scan to the stationary part with controller sticks. X starts live, A takes a keyframe, Y finishes, menu button toggles the HUD.
-5. For rotating-parts mode, print and affix a high-contrast AprilTag 36h11 to the moving fixture, adjust the **virtual marker anchor to the real tag**, and then enable `QuestMarkerConfig` in the inspector. The marker must remain visible in BOTH cameras during capture. The stage-to-object transformation must be physically verified using a reference target, not inferred from a visual overlay alone.
-6. As pairs stream, the HUD shows points, suggested next views and open source boundaries. Persisted review-only PLY is available through the capture workflow, not directly imported into CAD. Inspect it for background contamination, registration and dimension error before downstream use.
+[quest_marker_tracking.py](../scan2cad_recovery/quest_marker_tracking.py) accepts a
+single AprilTag 36h11 configuration or up to 16 marker configurations. Each has
+an ID, measured 15–200 mm side and rigid `object_to_marker` offset. Multi-marker
+tracking chooses a successful binocular candidate with the lowest reprojection
+error; it does not fuse all marker estimates. The current Unity
+`QuestMarkerConfig` serializes a single marker. The generated scene also includes
+`QuestInHandCapture`; choose `FiducialPuck` there when enabling the marker. With
+that component still in its default `Static` mode, the current streamer sends
+`MANUAL_KEYFRAME`, so adding a marker alone produces
+`QUEST_MARKER_MOTION_MODE_REQUIRED`.
 
-**Acceptance remains hardware-blocked:** this GitHub-side implementation is NOT evidence that the app builds on the exact Meta SDK, that Meta Link permits both camera streams on the user's firmware, or that the cloud is a true surface reconstruction accurate enough for engineering CAD. PR must remain draft until Unity compiler, real camera calibration, headset acceptance and end-to-end real scan measurements pass.
+**Marker-loss behavior needs particular care:** `hybrid_tracking` defaults to
+`true` in the live backend. After at least one successful marker lock, losing the
+marker can reuse the last object pose and report `HYBRID_FALLBACK_REVIEW` with
+`PRIOR_POSE_ODOMETRY`; accepted review-only frames/points may continue. This path
+holds a prior pose rather than measuring fresh odometry. Before a lock, or with
+`hybrid_tracking: false`, unavailable tracking produces `TRACKING_REQUIRED` and
+the pair is not accepted. The current Unity start message does not expose a
+hybrid toggle. Unity hides the physical overlay whenever the response is not
+`STEREO_MARKER_TRACKED_REVIEW`. Do not describe hidden overlay or the fallback
+status as proof that untracked geometry was rejected or registered accurately.
 
-## Native immersive workspace and model viewer (VR inspection extension)
+The streamer's continuous timer is disabled by default, but configured marker
+tracking can start it. `QuestInHandCapture` has a separate stillness-dwell trigger,
+enabled by default. Dwell observes a Unity transform, not the physical object's
+motion independently. Optional motion-blur checking is also a separate start
+setting (`min_laplacian_variance` defaults to zero/off).
 
-The companion now provides a second, independent **inspection** experience alongside the physical-object capture loop. The existing desktop preview is NOT deleted, because it remains the proven fallback for platforms without Quest Link and for editing tasks not yet implemented natively in VR.
+## Stereo geometry and observation review
 
-**Backend endpoints (bearer-authenticated; 127.0.0.1 only):**
-- `GET /api/v1/projects/{pid}/quest/workspace/catalog` — project name/revision; source assets; which sources have measured scale; CAD candidate IDs; up to 24 recent workflow summaries; pending-question count. Avoid large/private worker payloads.
-- `GET /api/v1/projects/{pid}/quest/workspace/models/source/{asset_id}?max_points=N` — the same bounded raw/registered source vertices, sampled existing faces and points used by the desktop viewer, flattened for Unity. An uncalibrated scan is displayed with `source_units`, **never represented as physical millimetres**.
-- `GET /api/v1/projects/{pid}/quest/workspace/models/cad/{candidate_id}?max_points=N` — actual existing CAD surface triangle samples from the desktop preview engine. No implicit triangulation of holes, no silent B-Rep mutation. The final CAD model is not recomputed by the client.
+The preview path is CPU OpenCV work moved off the WebSocket event loop:
 
-**Unity components:**
-- `QuestVrModelViewport.cs`: shaded surface mesh or unmodified source point cloud, view-centering and bounded model scale; one-hand translation, two-hand rotation/resize, joystick move/rotate and index-trigger zoom. Source and CAD surface normals use reversed winding when mapping the right-handed source to Unity left-handed rendering.
-- `QuestVrWorkspace.cs`: source/CAD navigation, current workflow status, workflow creation/pause/resume/cancel (cancel requires two confirmations within 8 s), project revision refresh, and **separate** inspection/capture transform trees. Changing virtual scale during inspection NEVER changes the physical marker/object pose or source geometry.
-- `QuestVrHudPointer.cs`: right controller world-space laser for the Unity `GraphicRaycaster` so full native cockpit buttons can be operated without desktop mouse input. The same right index trigger does not zoom the 3D preview while pointing at UI.
-- Scene generator now instantiates independent inspection, 1:1 physical capture, stereo streamer, Unity HUD, and pointer. Right thumbstick click switches between inspection and capture; X/Y choose previous/next model in inspection and start/finish live capture in physical mode. Left thumbstick click resets the inspection view.
-- `Full Studio (PC)` button launches `http://127.0.0.1:<configured-port>/studio/` only. The full established Scan2CAD web application remains available through **Meta Horizon Link Desktop** in the headset, rather than through an unsupported or unsafe embedded WebView.
+1. [quest_stereo_preview.py](../scan2cad_recovery/quest_stereo_preview.py) finds
+   sparse ORB matches and checks epipolar consistency, triangulation and
+   reprojection against the supplied camera poses.
+2. After a usable sparse result,
+   [quest_dense_preview.py](../scan2cad_recovery/quest_dense_preview.py) attempts
+   rectification and left/right-consistent SGBM depth. Both paths currently use
+   zero lens distortion. Saving optical configuration through the workspace API
+   does not establish that this live path applies a measured distortion model.
+3. Sparse/dense samples are merged into a bounded live preview (up to 1,800
+   points). [quest_fusion.py](../scan2cad_recovery/quest_fusion.py) retains a
+   deterministic session-wide sample of at most 25,000 points in 2 mm voxels.
+   It is not reset at the six-pair photo-batch boundary.
+4. [quest_observations.py](../scan2cad_recovery/quest_observations.py) writes
+   separate review-only `observed_points.ply` evidence for eligible captures.
+   It does not reconstruct surfaces or infer unseen geometry.
 
-**Important scope:** the native headset interface now covers project/model navigation, source/CAD inspection and selected workflow controls, **not** every advanced desktop operation (CAD parameter editing, source/file upload, sectioning, 2D annotation, report editing or arbitrarily complex interactive questions). This is an explicit parity gap. It must not be described as full native Scan2CAD feature equivalence. Advanced operations remain accessible through the actual desktop Studio, which the user may view through Link Desktop.
+A suspect camera rig prevents new stereo points, while its image evidence can
+still be retained for review. Missing OpenCV returns an unavailable preview; a
+marker-dependent session also needs the ArUco/AprilTag API checked by the PCVR
+helper. The base locked environment and optional contrib override are described
+in the [companion setup](../pcvr/README.md#1-prepare-the-backend).
+No CPU/GPU dense-surface accuracy or throughput target is established by these
+code paths.
 
-**Checks added:** `tests/test_quest_workspace.py` validates auth, catalog, source units, read-only behavior, bounded existing geometry, actual triangle indices and invalid data rejection. Unity scripts have passed a basic balanced-delimiters source check, **not** a Unity compiler, Oculus runtime or GPU rendering validation.
+Observation acceptance requires the expected revision, exact `artifact_sha256`,
+`user_confirmed: true` and `risk_acknowledged: true`. The result is a new
+**uncalibrated** source asset. The original scan, raw photos and existing CAD
+candidates remain intact. Registration, scale and independent dimensional checks
+must precede downstream acceptance. The native review is paged and bound to the
+selected project/revision/capture; it has no timed double-click requirement.
 
-**Meta documentation, useful for device setup:**
-- <https://developers.meta.com/vr/documentation/unity/unity-link/> — Windows PCVR OpenXR runtime, Link developer flags, camera access permission (v2.1+) and Play-in-Editor/standalone modes.
-- <https://developers.meta.com/vr/documentation/unity/unity-passthrough-use-over-link/> — passthrough over Link is currently developer-only.
-- <https://developers.meta.com/vr/reference/mruk/v209/class_meta_x_r_passthrough_camera_access/> — MRUK v209 camera access source API.
+## Verification and remaining limits
 
-Do not promote PR #2 until Windows CI, Unity compile/scene generation, the Quest hardware-camera tests and physical model registration tests pass.
+Use the commands in [the companion guide](../pcvr/README.md#verification-before-a-headset-release).
+Synthetic geometry tests, source/scene contracts, the .NET helper harness, Unity
+compilation, Windows player operation and physical metrology are separate levels
+of evidence. Historical results belong to their recorded revision/environment.
+
+The live preview still lacks independently validated distortion/registration,
+trusted object/background segmentation, true surface reconstruction, verified
+occlusion/coverage maps and a crash-safe pending-frame store. Camera-angle guidance,
+open-boundary hints, envelope filtering and prior-pose fallback do not supply
+those guarantees. Full desktop authoring is available through **Open on PC**;
+the native scope is listed in the companion guide. The
+[acceptance protocol](QUEST_PCVR_ACCEPTANCE.md) records the evidence required to
+change any of these claims.

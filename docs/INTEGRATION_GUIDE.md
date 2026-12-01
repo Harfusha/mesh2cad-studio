@@ -1,42 +1,142 @@
-# Převzetí do původního rozsáhlejšího repozitáře
+# Integrace a rozšiřování Scan2CAD Studio
 
-**Nekopírovat tento modul přes původní zdrojový strom.** Obsah staršího kumulativního ZIP zde nebyl dostupný; není ověřena API binární kompatibilita ani DB migrace. Níže jsou pouze konkrétní doporučené integrační kroky, nikoli tvrzení o provedeném merge.
+Tento repozitář obsahuje současnou aplikaci: Python backend, Studio UI, Windows
+desktop a PCVR klienta. Název Python balíčku `scan2cad-recovery-module` neznamená,
+že máte soubory portovat do chybějícího staršího ZIP nebo jiného React projektu.
+Historické předávací dokumenty popisují tehdejší stav; nejsou postupem pro změny
+aktuální aplikace.
 
-1. Otevřít starší poslední ZIP v novém pracovním prostředí a porovnat SHA-256 proti jeho původnímu manifestu. Původní zadání je zachováno v `archive/specifikace.md` a `MASTER_SPEC_v10_UNCHANGED.md`; historický `plán.md` zde není dostupný.
-2. Z doménového `scan2cad_recovery.importers` převzít **deterministické barycentrické area-weighted vzorkování OBJ/STL** a negativní testy. Prověřit, zda starší import již řeší tuto záležitost lépe; neduplikovat analyzéry.
-3. Ze `geometry.py` případně převzít **voxelově omezenou XY konektivitu** pro válcové stěny a bezpečné odmítnutí velkých/degenerovaných vstupů. Výměnu algoritmu provést pouze se srovnávacími regresními testy.
-4. Z `store.py` převzít princip **BEGIN IMMEDIATE → expected_revision CAS** a read-only audit symlinků, referencí a SHA; migrace na již existujícím SQLite schématu vyžaduje zvláštní databázovou revizi.
-5. Z `api.py` převzít kontrolu **literal loopback Host** před Origin, nenačítat hashovanou přílohu podruhé po kontrole (`Response` se stejnými daty), a negativní testy tokenů, symlinků a concurrent CAS.
-6. Při spojování GUI použít existující React/Tauri UI starší aplikace; zdejší HTML slouží pouze jako samostatný funkční test, ne jako náhrada Three.js.
-7. Přidat `release_gate.py` a zdrojové testy jako samostatný krok CI. Nikdy nezaměnit Linux/browser bridge PASS za Windows release PASS.
+Před úpravou čtěte [AGENTS.md](../AGENTS.md). Pro mapu modulů použijte
+[ARCHITECTURE.md](ARCHITECTURE.md), pro stav implementace
+[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
-## Kontrolní požadavky na merge
+## Vstupní body
 
-- Nezměněné kontrakty `USER_CONFIRMED`, `REVIEW_REQUIRED`, `INSUFFICIENT_DATA`; žádné automatické potvrzování.
-- Žádné zrušení revize projektu ani hashování artefaktů.
-- Po merge povinně spustit původní celý pytest, CLI CAD smoke, SQLite migration tests, React build, cargo tests a Windows Tauri/NSIS build. **V tomto běhu nebyly spustitelné z chybějícího staršího repozitáře.**
-- Reálné skeny 0/15, nikoli automaticky dokončená v1.0.
+| Rozhraní | Aktuální vstupní bod | Účel |
+|---|---|---|
+| HTTP a Studio | `scan2cad-recovery` / `python -m scan2cad_recovery.server` | Lokální FastAPI služba a `/studio/` |
+| Rekonstrukční CLI | `scan2cad-reconstruct` / `python -m scan2cad_recovery.cli` | Dávková rekonstrukce do nového výstupního adresáře |
+| MCP | `scan2cad-mcp` / `python -m scan2cad_recovery.mcp_server` | Samostatný proces MCP; výchozí transport `stdio` |
+| Audit úložiště | `scan2cad-audit` | Kontrola lokálního pracovního prostoru |
+| Záloha/obnova | `scan2cad-workspace-backup` | `create`, `verify`, `restore` |
+| Release kontroly | `scan2cad-release-gate` | Kontroly a evidence vydání |
+| Windows desktop | `src-tauri/` + zabalený `scan2cad-server.exe` | Tauri 1.x shell se spravovaným sidecarem |
+| PCVR | `pcvr/` | Samostatný Windows/OpenXR klient se spojením na lokální backend |
 
-## Nové komponenty k případnému začlenění (0.2.0)
+Konzolové skripty deklaruje [pyproject.toml](../pyproject.toml). Frozen launcher
+v [launcher.py](../scan2cad_recovery/launcher.py) rozlišuje serverové a
+rekonstrukční volání; přepínač `--mcp` v něm není. MCP nespouštějte jako
+`scan2cad-server.exe --mcp`.
 
-- `scan2cad_recovery/calibration.py` — §10.4 vážená vícebodová kalibrace, `ReferenceConflict` se seznamem konkrétních referencí, conditional sigma.
-- `scan2cad_recovery/contracts.py` — `RebuildPlate`, `DistanceReference`, `MultiCalibrate`.
-- `scan2cad_recovery/api.py` — `GET /cad/candidates/{id}`, `POST /cad/candidates/{id}/rebuild`, `POST /calibrate/references`, `GET /calibration/{asset_id}`.
-- `scan2cad_recovery/store.py` — aditivní `evidence_json` migrace, atomický hardlink publish a kontrola velikosti souborů.
-- `tests/test_parametric_rebuild.py`, `test_multi_reference_calibration.py`, `test_atomic_store.py` — integrační a negativní testy; navíc rozšířený Chromium flow.
+## Sdílené prostředí a data
 
-Původní rozsáhlý projekt nemáme k dispozici: tyto soubory **nelze** bez srovnání API/DB a opakování jeho celých testů přepsat přes předchozí implementaci.
+Uzamčená cesta používá Windows AMD64, Python 3.11 a `uv` 0.11.30.
+Z kořene checkoutu:
 
-## Stav samostatného recovery modulu — 16. listopadu 2026
+```powershell
+uv sync --locked --python 3.11 --extra test
+uv run --locked python -m scan2cad_recovery.server --data-dir ./.local-workspace --port 8765
+```
 
-V samostatném checkoutu jsou synteticky ověřeny editace jednoznačně mapovaného parametru `HOLE_PATTERN` a synchronizace výběru CAD/feature/registrovaného bodu skenu. Změna nedokládá port do původního rozsáhlejšího projektu ani kompatibilitu jeho API, UI nebo databáze. Lokální matice prošla: 1 599 ne-browser testů (6 přeskočeno), 85 browser testů (1 přeskočen, včetně CI režimu `SCAN2CAD_REQUIRE_BROWSER_E2E=1`) a 236 dedikovaných GPU testů na RTX 5070 Ti. CI definované kontroly Node, `cargo fmt --check` a `cargo check` také prošly. Preflight ověřil GATE 3 `SOURCE_TESTED`, GATE 4 `SOURCE_VERIFIED` a GATE 5 `LOCAL_GPU_ONLINE`; clean Windows 11, offline receipt a fyzická Ferret/CMM akceptace ověřeny nejsou. Srovnejte aktuální [audit trasovatelnosti](SCAN2CAD_AUDIT_TRACEABILITY.md) před jakýmkoli portem.
+MCP spusťte jako samostatný proces se **stejným datovým adresářem**,
+pokud má pracovat s projekty otevřenými v GUI:
 
-## Doplnění Recovery 0.3.0 — Design Around Scan [D]
+```powershell
+uv run --locked python -m scan2cad_recovery.mcp_server --transport stdio --data-dir ./.local-workspace
+```
 
-Nově integrované moduly: `scan2cad_recovery.design_around` (konzervativní geometrie + swept AABB), `design_geometry_worker` (izolované měření), `design_worker` (CadQuery a STEP reimport), `design_api` (FastAPI + SQLite revize + explicitní potvrzení). `Store` přidává tabulku `design_proposals` a schválené cesty `design_proposals/` a `designs/`. `audit` kontroluje i tyto nové hashované reference. Frontend obsahuje sekci 7.
+Relativní cesty se vyhodnocují vůči pracovnímu adresáři procesu. U konfigurace
+externího agenta použijte absolutní cestu nebo nastavte pracovní adresář výslovně.
+Společný resolver je [data_paths.py](../scan2cad_recovery/data_paths.py);
+`SCAN2CAD_DATA_DIR` poskytuje environment override a výchozí cesta je
+`~/.scan2cad-recovery`. Nové integrační vstupy mají použít tento resolver.
 
-Do většího originálního projektu je nutné tuto větev **portovat jako oddělený doménový modul**, ne nahrazovat jeho API/Feature Graph nebo CAD IR. Oba projekty mají jiné pracovní databázové schéma; bez dostupného původního kompletního repozitáře **není otestováno** jejich sloučení, migrace ani kompatibilita. V originálním projektu požadujte stejné invariants: RAW/scale provenance, approval gate, žádná předstíraná observability, kontrola *celé* lineární dráhy, SHA-256 a samostatné workery.
+## HTTP integrace
 
-## Doplněk k 0.4.0
+Server naslouchá na `127.0.0.1`; výchozí port `0` vybere volný port.
+Pro automatizaci zpracujte startovní JSON `LISTEN_SOCKET_BOUND` nebo nastavte
+pevný `--port`. `GET /health` kontroluje dostupnost procesu;
+`GET /api/v1/version` ověřuje také autentizovaný přístup a identitu API.
 
-Recovery Module 0.4.0 doplňuje typově oddělené nástroje `scan2cad_recovery.workspace_backup` a `scan2cad_recovery.preview_worker`. Neimportujte úložiště ani identifikátory tohoto recovery modulu do původního v10.0 projektu bez migrace: schema a názvy referenčních souborů se mohou lišit. Záloha `S2C-WORKSPACE/1` je lokální formát tohoto modulu, ne oficiální archiv master specifikace. V nové integraci je třeba vytvořit explicitní schválený migrační kontrakt, kontrolu datových cizích klíčů a Windows bezpečnostní testy.
+API používá token ze `--token`, `SCAN2CAD_SESSION_TOKEN` nebo náhodně vytvořený
+token. Programový klient jej posílá jako `Authorization: Bearer …`. Studio získá
+HttpOnly session cookie po otevření `/studio/`; token nepatří do URL ani logu.
+Zápisy s cookie vyžadují odpovídající `Origin`; nepřebírejte browser cookie do
+externího klienta jako náhradu explicitní autentizace.
+
+Aktuální schéma lze číst na `/openapi.json`. Interaktivní stránka `/docs` může
+potřebovat vlastní frontendové zdroje; pro izolovaný provoz se spoléhejte na
+JSON schéma a repozitář, nikoli na dostupnost externích assetů dokumentačního UI.
+
+Rozhraní jsou v [api.py](../scan2cad_recovery/api.py) a
+[routes/](../scan2cad_recovery/routes/). Při přidávání endpointu použijte existující
+`ApiContext`, doménové služby a autentizační kontrolu. Nezavádějte paralelní
+projektové úložiště ani druhou implementaci stejné doménové operace.
+
+## MCP integrace
+
+Klient spouští MCP proces přes `stdio`; nevolá HTTP server s domnělým
+`--mcp` přepínačem. Po připojení načtěte `tools/list` a zavolejte
+`scan2cad_server_status`. Názvy a schémata poskytuje běžící
+[mcp_server.py](../scan2cad_recovery/mcp_server.py);
+[MCP_CAPABILITY_MATRIX.md](MCP_CAPABILITY_MATRIX.md) je navigační přehled.
+
+Při importu souboru mimo workspace nastavte `SCAN2CAD_ALLOWED_FILE_ROOTS` pro
+proces MCP; více kořenů na Windows oddělujte středníkem. Soubor musí být dostupný
+na stejném počítači. Příklad a přesné hranice najdete v
+[MCP referenci](MCP_CAPABILITY_MATRIX.md#start-and-connect).
+
+Pokračování workflow uchovává `project_id`, `asset_id`, `workflow_id`,
+`question_id` a aktuální revizi podle odpovědi nástroje. Při neúplných údajích
+vyřešte vrácenou otázku a pokračujte ve stejném workflow. Přidání dalšího skenu
+nevytváří automaticky potvrzenou registraci ani kalibraci.
+
+Požadavek na první model může autorizovat vytvoření kandidáta ke kontrole.
+Nenahrazuje potvrzení chybějícího fyzického měřítka, následné významné změny ani
+výslovné schválení hashově navázaného B-Rep přes `cad_confirm`.
+
+## CLI integrace
+
+Úplné parametry aktuální verze získáte přímo z parseru:
+
+```powershell
+uv run --locked python -m scan2cad_recovery.cli --help
+uv run --locked python -m scan2cad_recovery.workspace_backup --help
+```
+
+Rekonstrukční CLI podporuje skeny PLY/OBJ/STL a CAD IR JSON. Výstupní adresář
+nesmí existovat. U skenu vyžaduje explicitní `--confirm-scale` a
+`--confirm-cad`; CAD IR JSON nevyžaduje potvrzení měřítka skenu.
+Hodnoty `--scale-mm-per-source-unit` a `--reference-id` musí popisovat skutečně
+ověřený vstup. Potvrzovací přepínače nejsou důkazem fyzické správnosti a automat
+je nemá přidávat jen proto, aby odstranil chybu parseru.
+
+Volba `--adaptive` spouští adaptivní workflow. Podporované rodiny, exportní
+přepínače a výsledkové kontrakty ověřte v
+[cli.py](../scan2cad_recovery/cli.py); neodvozujte je z historických ukázek.
+
+## Revize, migrace a rozšiřování
+
+Při zápisech dodržujte `expected_revision`, transakce a hashové vazby na
+zdrojové soubory. Konflikt revize řešte opětovným načtením stavu a novým návrhem;
+automatické opakování s přepsanou revizí může potvrdit jiná data.
+
+Změna databázového schématu patří do explicitní jednorázové migrace.
+Běžné otevření staršího neprázdného úložiště může vrátit
+`DATABASE_SCHEMA_MIGRATION_REQUIRED`. Po zastavení všech zapisujících procesů
+a vytvoření zálohy použijte:
+
+```powershell
+uv run --locked python scripts/migrate_project_store.py "C:/path/to/workspace"
+```
+
+Skript očekává existující `project.sqlite` v uvedeném adresáři. Migrace je
+konkrétní cesta podporovaná [store.py](../scan2cad_recovery/store.py), nikoli
+obecná kompatibilita s libovolným starým ZIP nebo databází.
+
+Geometrii a dlouhé výpočty zapojujte přes existující služby a workery.
+Zachovejte původní skeny, rozlišení pozorovaného/neznámého povrchu a ověřování
+výstupů. Pro UI rozšiřujte `web/` a současné EN/CS katalogy; aplikace nepoužívá
+React. Změna kontraktu má v jednom PR aktualizovat implementaci, příslušné testy
+a veřejný návod. Rozsah kontrol a příkazy udržuje [AGENTS.md](../AGENTS.md).
+

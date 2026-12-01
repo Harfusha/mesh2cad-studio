@@ -1,6 +1,8 @@
 """Tests for documentation contract, data privacy audit, and localized error copy (S2C-429, S2C-431, S2C-433)."""
 from __future__ import annotations
 
+import ast
+from collections import Counter
 import re
 from pathlib import Path
 import subprocess
@@ -26,7 +28,7 @@ def test_readme_documentation_contract_and_links():
 
     # 2. Required sections
     assert "## Rychlá instalace a spuštění" in content
-    assert "## První model ve třech krocích" in content
+    assert "## První model ve čtyřech krocích" in content
     assert "## Podporované formáty a standardy" in content
     assert "## Bezpečnost dat a offline politika" in content
     assert "## Použití přes MCP (Model Context Protocol)" in content
@@ -39,6 +41,64 @@ def test_readme_documentation_contract_and_links():
     for label, rel_link in matches:
         target = ROOT / rel_link
         assert target.is_file(), f"Broken documentation link in README: {rel_link} (label: {label})"
+
+
+def test_mcp_documentation_inventory_matches_registered_tools():
+    """Keep the documented tool catalog aligned without loading the MCP runtime."""
+    source = ast.parse(
+        (ROOT / "scan2cad_recovery" / "mcp_server.py").read_text(encoding="utf-8")
+    )
+    registered_tools = []
+    for node in ast.walk(source):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for decorator in node.decorator_list:
+            target = decorator.func if isinstance(decorator, ast.Call) else decorator
+            if not (
+                isinstance(target, ast.Attribute)
+                and isinstance(target.value, ast.Name)
+                and target.value.id == "mcp"
+                and target.attr == "tool"
+            ):
+                continue
+            tool_name = node.name
+            if isinstance(decorator, ast.Call):
+                explicit_names = [
+                    keyword.value for keyword in decorator.keywords if keyword.arg == "name"
+                ]
+                if decorator.args:
+                    explicit_names.insert(0, decorator.args[0])
+                assert len(explicit_names) <= 1, f"Ambiguous MCP tool name: {node.name}"
+                if explicit_names:
+                    explicit_name = ast.literal_eval(explicit_names[0])
+                    if explicit_name is not None:
+                        assert isinstance(explicit_name, str) and explicit_name
+                        tool_name = explicit_name
+            registered_tools.append(tool_name)
+    assert registered_tools, "No MCP tool registrations found in source"
+
+    content = (ROOT / "docs" / "MCP_CAPABILITY_MATRIX.md").read_text(encoding="utf-8")
+    inventory = re.search(
+        r"^## Registered tool inventory\s*\n(.*?)(?=^## |\Z)",
+        content,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert inventory is not None, "MCP reference is missing its registered tool inventory"
+    documented_tools = []
+    for line in inventory.group(1).splitlines():
+        if not line.startswith("|"):
+            continue
+        columns = line.strip().strip("|").split("|")
+        assert len(columns) == 3, f"Malformed MCP inventory row: {line}"
+        # The behavior column may mention another tool; only the catalog column counts.
+        documented_tools.extend(re.findall(r"`([^`]+)`", columns[1]))
+
+    duplicates = sorted(name for name, count in Counter(documented_tools).items() if count > 1)
+    assert not duplicates, f"MCP tools listed more than once: {duplicates}"
+    assert Counter(documented_tools) == Counter(registered_tools), (
+        f"Missing tools: {sorted(set(registered_tools) - set(documented_tools))}; "
+        f"unknown tools: {sorted(set(documented_tools) - set(registered_tools))}"
+    )
 
 
 def test_data_privacy_and_security_audit():

@@ -1,63 +1,104 @@
-# Scan2CAD: dostupnost funkcí přes MCP
+# Scan2CAD Studio — MCP capability reference
 
-Stav inventáře ověřen 21. listopadu 2026. MCP je rozhraní pro hlavní tok práce s projektem; není zrcadlem všech REST endpointů ani náhradou vizuálního Studia. Expozice nástroje v této relaci sama o sobě nedokládá úspěšný celý tok.
+This reference describes the tools registered in [`scan2cad_recovery/mcp_server.py`](../scan2cad_recovery/mcp_server.py) at `9dcfd89e9aaa433d65576adea5b6d0635c099592` (source review: 2026-12-01). It is a source inventory, not a record of a currently connected MCP session or a claim that every workflow has passed hardware acceptance.
 
-Inventář této relace nyní obsahuje také `multiscan_propose`, `multiscan_status`, `multiscan_preview`, `multiscan_adjust`, `multiscan_confirm`, `manual_fixture_region_propose`, `fixture_removal_propose`, `symmetry_repair_propose` a `scan_cleaning_*`. Jejich samostatné volání i navazující tok přes potvrzení, kandidáta a validaci je nutné ověřit před tvrzením, že je funkce plně dostupná agentovi.
+Use MCP `tools/list` for the exact schemas of the process your client actually started. Call `scan2cad_server_status` to compare its build/source identity and release manifest with the checkout you expect. Its capability flags primarily report whether the relevant functions exist; they are not an end-to-end runtime test. The Studio API's `/api/v1/mcp/status` similarly reports server tools and explicitly returns `client_connection: NOT_CHECKED`.
 
-## Hlavní tok
+## Start and connect
 
-| Funkce | Studio | REST API | MCP | Poznámka |
-|---|---|---|---|---|
-| Import PLY, OBJ, STL | Ano | Ano | `scan_import`, `project_add_scan`, `scan_to_cad` | `scan_import` založí projekt; další sken přidá `project_add_scan` s aktuální revizí. MCP čte místní cestu dostupnou procesu. |
-| Vizuální fotografie k projektu | Ano, galerie ve Studio | Ano | `project_add_reference_photo`, `project_list_reference_photos`, `project_read_reference_photo`, `project_inspect_reference_photo_markings` | Agent může číst hashově ověřenou fotku nebo spustit lokální vision čtení značek. Výsledek vyžaduje lidské potvrzení a nikdy nemění CAD ani měřítko; opakované přidání stejného souboru je idempotentní. |
-| Analýza skenu a rozměrů | Ano | Ano | `scan_assess`, `project_list_observations`, `geometry_*` | Zjištění tvaru je návrh, ne potvrzený záměr. |
-| Otevřené hrany skenu | Ano, v náhledu | Ano | `scan_boundary_preview` | U STL a OBJ vrací počet hran a nejvýše 256 bodů ve vstupních jednotkách nebo potvrzených mm. U PLY hlásí nedostupnou analýzu; body nepopisují celý zakrytý povrch. |
-| Měřítko | Ano | Ano | `scan_to_cad`, `question_get_pending`, `question_resolve`, `scan_set_scale` | Neznámé jednotky se nehádají. `scan_to_cad` vrací uloženou otázku s ID a vazbou na sken; odpověď aktualizuje revizi projektu pro bezpečné pokračování. |
-| Projekt a obnova práce | Ano | Ano | `project_list`, `project_get_context`, `project_get_events` | MCP vrací nedávné události v dávce, nikoli živý stream. |
-| Otázky a odpovědi | Ano | Ano | `scan_to_cad`, `question_get_pending`, `question_resolve` | Otázka obsahuje ID, projekt i sken. Odpověď zůstává ve stejném projektu a připraví revizi pro obnovení práce. |
-| Návrh a registrace rámce | Pokročilé | Ano | `frame_propose_alignment`, `frame_register`, `frame_get` | PCA návrh může být nejednoznačný. Zápis vyžaduje potvrzení a aktuální revizi. |
-| Registrace více skenů | Pokročilé | Ano | `multiscan_propose`, `multiscan_status`, `multiscan_preview`, `multiscan_adjust`, `multiscan_confirm` | Inventář nástrojů je dostupný v této relaci; úplné zarovnání, práce s nejistotou, potvrzení a vznik odvozeného skenu zůstávají k end-to-end ověření. |
-| Tvorba a úprava kandidáta | Ano | Ano | `scan_to_cad`, `cad_copilot_propose`, `cad_rebuild`, `cad_set_parameter`, `cad_compile_ir` | Copilot je v MCP vázaný na výslovně zvoleného kandidáta a vrací pouze návrh. `cad_rebuild` volejte až po potvrzení uživatelem. |
-| Rozpoznání opakovaného výstupu | Ano | Ano, `GET .../cad/candidates` | Zdroj rozšiřuje `cad_list_candidates` o `geometry_comparisons` | Porovnává pouze přesnou shodu SHA-256 `model.stl`; jiný hash nedokazuje změnu tvaru. Tato relace MCP stále vrací starou odpověď bez pole `geometry_comparisons`; nasazení ani živý tok nejsou ověřené. |
-| Geometrické podmínky | Pokročilé | Ano | `project_list_constraints`, `project_add_constraint`, `constraint_solve` | Omezení neověřují úplnost skenu ani fyzickou vůli. |
-| Validace kandidáta | Ano | Ano | `cad_validate` | Ověřuje CAD geometrii; není to schválení k výrobě. |
-| Výslovné potvrzení kandidáta | Ano | Ano | `cad_confirm` | Potvrdí jen hash právě ověřeného platného BREP. Uložení je auditní událost; potvrzení není certifikace ani schválení výroby. |
-| Soubory a exporty | Ano | Ano | `cad_get_artifact`, `cad_export_bundle`, `cad_export_dxf`, `cad_export_metrology_report` | Výstup je místní cesta. Metrologický přehled vyžaduje uložená data odchylek a není certifikát. |
-| Bezpečné čištění skenu a souměrnost | Ano, volitelné | Ano | `manual_fixture_region_propose`, `fixture_removal_propose`, `scan_cleaning_resume`, `scan_cleaning_status`, `scan_cleaning_confirm`, `symmetry_repair_propose` | Nástroje jsou v inventáři této relace. Návrh stojanu a souměrnosti, neznámé oblasti, uživatelské potvrzení a nový ověřený kandidát se stále musí ověřit jako celý živý tok. |
+Install the locked source environment as described in the [integration guide](INTEGRATION_GUIDE.md). The usual client transport is stdio:
 
-První návrh z otevřené sítě se může uložit jako `OPEN_SURFACE`: hranice a topologie se ověřují a díry se automaticky neuzavírají. Odchylka po případném zjednodušení je vzorkovaný odhad. Pokud bezpečné zachování podkladu nelze ověřit, návrh se nepublikuje. Fotografie se při výpočtu povrchu automaticky nevyhodnocují.
+```powershell
+# Run from the repository. These are example local paths.
+$env:SCAN2CAD_ALLOWED_FILE_ROOTS = "C:\scans;C:\exports"
+uv run --locked python -m scan2cad_recovery.mcp_server --transport stdio --data-dir "C:\Scan2CAD-workspace"
+```
 
-Orientační bodový náhled rotačního doplnění odhaduje výšku a poloměr shodou mediánů dostupných sektorů; sektor s hustším vzorkováním nemá vyšší váhu. Jde o náhled odvozených bodů, nikoli o obecnou rekonstrukci rotačního profilu nebo důkaz souměrnosti.
+Configure the MCP client to launch that command with the same environment. Studio and MCP must resolve to the **same data directory** to share projects; using the same repository alone is insufficient. Prefer an absolute `--data-dir` when the client can choose a different working directory. The default is resolved by [`data_paths.py`](../scan2cad_recovery/data_paths.py), including `SCAN2CAD_DATA_DIR`.
 
-U návrhu odstranění stojanu lze zadat nebo přes `scan_cleaning_resume` změnit `excluded_regions`: nejvýše 32 oblastí se středem `center: [x, y, z]` a kladným `radius`, vše v potvrzených milimetrech rámce zdrojového skenu dílu. Chráněné body a dotčené plochy se vyloučí. `mesh_review.after_preview` je omezený vzorek výsledku a nových otevřených hran; shoda ploch i spojení přesně shodných vrcholů jsou předpoklady. Výběr ploch nezohledňuje jednotlivá vyloučení bodů. Pro vytvoření podle ploch agent předá `confirmed: true` a přesný `mesh_mask_sha256` ze zkontrolovaného návrhu; při změně návrhu nebo revize se potvrzení odmítne.
+Scan import and direct file reconstruction use approved local roots: the workspace plus `SCAN2CAD_ALLOWED_FILE_ROOTS`. Separate roots with the platform path separator (`;` on Windows, `:` on Unix). The files must be accessible to the MCP process. A remote chat attachment or a path on another machine is not automatically available there.
 
-Každý výsledek `scan_cleaning_resume` určený ke kontrole nese `proposal_sha256` a `proposal_revision`. `scan_cleaning_confirm` vyžaduje jejich přesné hodnoty i aktuální `expected_revision`; změněný návrh, chybějící hash nebo zastaralá revize kandidáta nevytvoří. `mesh_mask_sha256` zůstává navíc povinný pro potvrzení výběru ploch.
+The CLI also accepts `--transport sse`. That starts FastMCP's transport, not the Studio HTTP API; it does not inherit Studio's bearer/cookie handshake. The stdio setup above is the documented local integration path.
 
-Bez samostatného skenu stojanu lze použít `manual_fixture_cut_suggest` k orientačnímu návrhu hranice podle zesíleného konce a `manual_fixture_cut_propose` k náhledu zadané roviny. Jde o ruční výběr části skenu, nikoli rozpoznání stojanu: výběr může obsahovat díl. Plochy dotýkající se hranice nebo chráněné oblasti se ponechají; zakrytý povrch zůstává neznámý. `scan_cleaning_resume` změní bod, směr nebo chráněné oblasti. Nový kandidát vznikne pouze po výslovném potvrzení přesné `mesh_mask_sha256` návrhu; původní sken a starší kandidáti zůstávají zachováni. Automatický návrh může při nejednoznačnosti vrátit otázku.
+## Main scan-to-CAD workflow
 
-Zrcadlový návrh může pro STL/OBJ vrátit `mesh_review` se vzorkem odražených ploch. Kontrola konzervativně vynechá možné překryvy a chráněné oblasti a porovná omezený vzorek povrchu; skóre shody není jistota ani měření. `PREVIEW_ONLY` nelze potvrdit jako CAD. Pokud je měřítko potvrzené, shoda dostačující a výsledná síť má nejvýše 25 000 ploch, `REVIEW_REQUIRED` obsahuje porovnání a `mesh_mask_sha256` pro výslovné potvrzení; doplněný povrch je odhad a nenaskenovaná místa zůstávají neznámá. Vstup může mít nejvýše dva miliony ploch; nad 20 000 se před návrhem zjednoduší jen při zachování topologie, otevřených hran a chráněných ploch. Návrh se pak znovu kontroluje proti původní síti a odchylka zjednodušení je pouze odhad ze vzorku. Při změně měřítka je nutné připravit nový návrh.
+1. **Establish context.** Read `scan2cad_server_status`; use `project_list` and `project_get_context` when IDs are unknown. Keep the returned project, asset and revision together.
+2. **Request a first draft.** `scan_to_cad` imports a new local scan or continues an existing project. An explicit user request to make that first draft is sufficient; `confirm_reconstruction` defaults to `true`. Missing physical scale or other blocking evidence produces a question instead of an invented answer.
+3. **Resolve the returned question.** Use `question_get_pending` / `question_resolve`, preserve the returned `question_id` and `workflow_id`, and resume the same project with the latest revision. Topology questions carry typed answers; follow the returned schema and `next_action` rather than starting a second project. An intentional open boundary remains an open surface.
+4. **Review the actual candidate.** Read its representation, uncertainty and validation. A STEP file may be a solid B-Rep, an open surface or a tessellated AP242 representation; the extension alone does not establish parametric editability.
+5. **Validate and retrieve the exact artifact.** Use `cad_validate(project_id, candidate_id)` and `cad_get_artifact(project_id, artifact_id)`. The latter returns a verified local path and SHA-256, not a hosted download. Candidate approval is separate: `cad_confirm` requires the current candidate SHA-256 and project revision after explicit user approval.
 
-`symmetry_repair_propose(mode="MIRROR_CROSS")` navrhne dvě kolmé zrcadlové roviny a porovná čtyři části jejich odrazy; nejde o předpoklad čtvrtotáčkové rotační souměrnosti. Vrací střed, směry, počty a orientační shodu jednotlivých částí. Agent může návrh upravit přes `scan_cleaning_resume` pomocí `cross_origin`, `normal_u`, `normal_v` a chráněných oblastí. Při slabé shodě nebo nevyvážených částech vrátí otázku. **Společný model všech čtyř částí tento režim zatím nevytváří.**
+A geometry-valid candidate is not a metrology certificate or approval for manufacture. An artifact that can be inspected/exported is not necessarily eligible for `cad_confirm` or for every specialist export.
 
-Pole `consensus` počítá jednoznačně spárované čtveřice vzorků ze všech čtyř částí a vrací omezený náhled jejich mediánu. Body bez jednoznačného protějšku zůstávají nezpracované; chráněné oblasti se do návrhu nezahrnují. Jde o orientační vzorky, nikoli opravenou síť nebo důkaz chybějícího povrchu. Pole `repair_available` zůstává `false`.
+## Registered tool inventory
 
-Pokud se jednoznačně shodují tři části a ve čtvrté chybí odpovídající vzorek, `partial_group_count` a omezené `partial_preview_points` označí pouze možné umístění. Může jít o záměrnou asymetrii či zakrytý povrch; tyto body se nevkládají do sítě a nejsou důkazem povrchu. Chráněné zdrojové i cílové oblasti návrh vylučují.
+All tool names below are current registrations. A registration can intentionally refuse an operation; the raw-script row is the clearest example. Consult the live schema for required fields and defaults instead of copying signatures from an old session.
 
-## Funkce dostupné jen ve Studiu nebo přes API
-
-| Funkce | Dostupnost | Stav |
+| Area | Registered tools | Behavior and limits |
 |---|---|---|
-| Interaktivní 3D náhled skenu a CAD překryvu | Studio a API náhled | MCP vrací ověřené cesty k souborům, ne 3D ovládání. |
-| Živý proud událostí | API stream | MCP nabízí stránkovaný `project_get_events`. |
-| Založení a řízení workflow | Studio a API | `workflow_create`, `workflow_get_status`, `workflow_pause`, `workflow_resume`, `workflow_cancel`. Primární tok stále začíná přes `scan_to_cad`. |
-| Správa AI modelů a obecná interpretace skenu | Studio a API | Nejsou přímými MCP nástroji. MCP zpřístupňuje pozorování projektu a návrh rekonstrukce, ne obecnou správu modelů; dostupnost místního modelu tím není zaručena. |
-| Návrh opravy parametrů CAD | Studio a MCP | `cad_repair_propose` vrací pouze návrh. Při chybějících nebo neplatných rozměrech vyžádá doplnění; kandidát nemění ani nestaví. Aplikace návrhu vyžaduje potvrzené rozměry a samostatné `cad_rebuild`. |
-| Záloha celého pracovního prostoru | API a CLI | MCP ji nenabízí; export zahrnuje všechny projekty a vyžaduje samostatnou kontrolu cíle a ochrany archivu. |
-| Integrovaný terminál Studia | Studio a lokální API WebSocket | Není MCP nástroj. Kódovací agent používá vlastní schválený terminál. |
+| Runtime identity | `scan2cad_server_status` | Build/source identity, release manifest and coarse capability flags. |
+| Project context | `project_list`, `project_get_context`, `project_get_events` | Stored project state and bounded event pages; events are not a live MCP stream. |
+| Import and assessment | `scan_import`, `project_add_scan`, `scan_assess`, `scan_boundary_preview` | Import PLY/OBJ/STL, inspect scan metadata and bounded open-edge previews. Previews do not represent all unseen surfaces. |
+| Scale and questions | `scan_set_scale`, `scan_share_scale`, `question_get_pending`, `question_resolve` | Explicit physical scale, confirmed scale sharing and persisted clarification. Photos and approximate dimensions do not establish scale. |
+| First draft / direct reconstruction | `scan_to_cad`, `reconstruct_arbitrary_object`, `smart_gpu_reconstruct_scan` | Prefer the project-bound first-draft workflow. Direct file tools take approved input/output paths and require a valid scale. |
+| Frames | `frame_propose_alignment`, `frame_register`, `frame_get` | Advisory alignment followed by explicit registration. A confirmed per-asset frame is immutable; follow the returned reimport requirement for a different registration. |
+| Multiple scans | `multiscan_propose`, `multiscan_status`, `multiscan_preview`, `multiscan_adjust`, `multiscan_confirm` | Rigid alignment with preview, uncertainty and explicit confirmation. A merge creates an observed-points source, not a CAD model or inferred hidden surface. |
+| Reference photos | `project_add_reference_photo`, `project_list_reference_photos`, `project_read_reference_photo`, `project_inspect_reference_photo_markings` | Validated project photos and explicit local vision requests. Reading a photo may return image content; vision results remain proposals. |
+| Photo annotations and pose | `project_annotate_reference_photo`, `project_list_photo_annotations`, `project_estimate_photo_camera_pose`, `project_get_confirmed_photo_camera_pose`, `project_confirm_photo_camera_pose`, `project_photo_region_projection` | Annotate, estimate, review and confirm a hash-bound camera pose before projection. No geometry or scale mutation by projection. |
+| Geometry inspection | `project_list_observations`, `geometry_inspect_region`, `geometry_fit_plane`, `geometry_fit_cylinder`, `geometry_fit_sphere`, `geometry_compare_pointcloud_deviation`, `geometry_measure_distance` | Geometric measurements and fitted proposals. Coordinate inputs must already have the intended frame/units; a tool name containing “measure” is not physical calibration. |
+| Geometry-assisted design | `cad_autotune_parameters`, `cad_detect_symmetry_and_patterns`, `cad_extract_section_sketch`, `extract_cad_feature_edges`, `confirm_feature_graph_parameters` | Parameter/sketch/feature proposals and recorded feature confirmations; inspect per-tool results before treating them as a rebuilt candidate. |
+| Constraints | `project_list_constraints`, `project_add_constraint`, `constraint_solve` | Stored constraints and deterministic parameter solving. They do not prove completeness of the scan. |
+| Candidate inspection and edits | `cad_list_candidates`, `cad_get_parameters`, `cad_copilot_propose`, `cad_repair_propose`, `cad_change_preview`, `cad_change_confirm`, `cad_change_reject`, `cad_rebuild`, `cad_candidate_to_scan` | Persisted candidate history and edits. Use proposal preview/confirmation for candidate changes; preserve earlier candidates. Supported parameter families vary by tool. |
+| CAD IR compiler | `cad_compile_ir` | Builds a project candidate from validated declarative CAD IR; this is distinct from reconstructing a raw scan. |
+| Raw script entry point | `cad_compile_script` | **Disabled:** returns `RAW_SCRIPT_EXECUTION_DISABLED` and points to `cad_compile_ir`; it does not execute agent-supplied Python. |
+| Candidate validation and approval | `cad_validate`, `cad_confirm` | Validate the stored candidate; approval is bound to its hash/revision and requires an approvable B-Rep result. |
+| Candidate exports | `cad_get_artifact`, `cad_export_bundle`, `cad_export_dxf`, `cad_generate_2d_drawing`, `cad_export_metrology_report` | Exact candidate artifacts; specialist exports check the candidate/data they require. Returned files stay on the local disk. |
+| Metrology summaries | `metrology_evaluate_gdt`, `generate_metrology_report` | Geometry/tolerance reports. No independent CMM or certification claim follows from a successful tool response. |
+| Fixture removal / selection | `fixture_removal_propose`, `manual_fixture_cut_suggest`, `manual_fixture_cut_propose`, `manual_fixture_region_propose`, `crop_box_cleaning_propose` | Separate-fixture alignment or explicit manual selection/crop proposals. A manual cut does not recognize the fixture semantically. |
+| Cleaning and symmetry review | `symmetry_repair_propose`, `scan_cleaning_outliers_preview`, `scan_cleaning_status`, `scan_cleaning_resume`, `scan_cleaning_confirm` | Review bounded previews and exact proposal hashes. Unsupported or ambiguous repairs remain preview-only or require clarification. |
+| General workflow records | `workflow_create`, `workflow_get_status`, `workflow_pause`, `workflow_resume`, `workflow_cancel` | Project-bound workflow records. The generic pause/resume/cancel tools change persisted statuses; see the execution distinction below. |
+| Adaptive reconstruction | `adaptive_workflow_start`, `adaptive_workflow_status`, `adaptive_workflow_resolve`, `adaptive_workflow_resume` | Project-bound adaptive execution, structured status/questions and checkpoint-aware continuation. |
+| Local AI / classifier | `s2c_local_ai_status`, `s2c_classify_scan_geometry`, `s2c_suggest_pmi` | Runtime readiness, deterministic geometric classification and PMI proposals. Classifier confidence is a heuristic score; installed model availability must be checked. |
 
-## Ověřené hranice
+## Revision-bound review flows
 
-- MCP běží jako lokální stdio proces. Pro sdílení projektů musí Studio i MCP dostat stejnou cestu `--data-dir`.
-- MCP exporty zůstávají na místním disku a vracejí cestu, identifikátor kandidáta a SHA-256.
-- Rozsah MCP nástrojů není úplná parita REST API. Tabulka výše označuje aktuální rozdíly; API-only funkce se nemají vydávat za dostupné v MCP.
-- Zelená B-Rep validace potvrzuje jen geometrickou validitu uloženého CAD modelu. Neznamená nezávislou kontrolu rozměrů, fyzickou certifikaci ani souhlas uživatele s výrobou.
+### Candidate changes
+
+`cad_copilot_propose` currently handles `PLATE_FOUR_HOLES` and `COAXIAL_THROUGH_BORE_SLEEVE` candidates. It can return consultation text or a persisted proposal; it does not apply the edit. Review a proposal with `cad_change_preview`, then pass its exact `proposal_id`, `proposal_sha256`, candidate ID and current `expected_revision` to `cad_change_confirm(confirmed=true)` after the user accepts that change. Rejection uses `cad_change_reject`.
+
+`cad_repair_propose` is a parameter-repair proposal, not a build. `cad_rebuild` and `cad_compile_ir` are lower-level operations with their own schemas. There is no registered `cad_set_parameter` tool. `cad_list_candidates` already returns `geometry_comparisons`; exact `model.stl` hash equality identifies an identical stored preview, while differing hashes alone do not prove a geometric difference.
+
+### Photo pose and projection
+
+The supported sequence is annotation / checked scan-photo ties → `project_estimate_photo_camera_pose` → user review → `project_confirm_photo_camera_pose` → `project_photo_region_projection`. Confirmation uses `pose_review_sha256`, `user_confirmed=true` and the project revision. Use `project_get_confirmed_photo_camera_pose` to retrieve a confirmation for the current inputs instead of reusing a cached ID after the project changes.
+
+The projection reports observed, occluded and unknown regions using an approximate visibility calculation. It does not repair the mesh or confirm CAD. Local vision interpretation is similarly review-only.
+
+### Cleaning and symmetry
+
+Cleaning results carry a `proposal_sha256` and proposal/revision context. `scan_cleaning_confirm` requires the exact current hash, `expected_revision` and `confirmed=true`; mesh-based edits additionally require the reviewed `mesh_mask_sha256` when the result asks for it. A truncated preview is not the complete mesh or selection mask.
+
+`MIRROR_PLANE`, `MIRROR_CROSS` and `ROTATIONAL_AXIS` are distinct modes. Cross mode compares two perpendicular reflection planes; it does not assume quarter-turn rotational symmetry. The current implementation includes reviewed cross/rotational mesh paths where their checks succeed, so older blanket claims that cross mode can never build a candidate are obsolete. Read the returned `status`, `repair_available`, mesh review and unknown regions for the actual proposal. `PREVIEW_ONLY` is not permission to build a CAD candidate, and inferred surface remains an estimate.
+
+### Workflow execution
+
+`workflow_get_status(project_id)` reads all persisted workflows for a project. `workflow_pause`, `workflow_resume` and `workflow_cancel` update matching records by project; `workflow_resume` does **not** itself launch an adaptive worker. For an adaptive workflow, use `adaptive_workflow_resume(project_id, workflow_id)` to continue computation, or `adaptive_workflow_resolve(question_id, answer_json, expected_revision)` to answer and continue. MCP adaptive start/resume runs synchronously in the tool call; the HTTP workflow service can dispatch it in a background thread.
+
+The generic `workflow_create` records the next orchestration action for ordinary workflows; it executes adaptive reconstruction only for its adaptive mode/type. Do not equate a stored `RUNNING` status with observed work or a complete model.
+
+## Boundaries with Studio and REST
+
+| Capability | Where to use it | MCP boundary |
+|---|---|---|
+| Interactive model inspection, layer selection and gizmos | Studio or the PCVR client | MCP returns structured/bounded previews and local artifacts; it does not operate the 3D viewer. |
+| Server-sent project events | REST `/api/v1/projects/{pid}/events/stream` | `project_get_events` returns pages. It is separate from FastMCP's SSE transport option. |
+| Desktop/PCVR capture, live stereo review and VR inspection | Quest API and the separate PCVR client | No dedicated Quest capture tools are registered in the MCP catalog. Adaptive workflows may request more evidence; that is not a camera-control tool. |
+| Full model management and terminal | Local REST/Studio facilities; terminal explicitly enabled at server launch | MCP has local-AI status/classification/PMI tools, not the full model-management UI or a terminal tool. |
+| Whole-workspace backup/restore | Backup CLI and supported REST/Studio actions | No registered `create_backup` MCP tool. A candidate export bundle is not a workspace backup. |
+| Direct Design Around proposal/build | Dedicated REST routes and Studio controls | No registered `design_around_propose` / `design_around_build` MCP tools. A `DESIGN_AROUND` workflow record does not imply those tools exist. |
+
+## Verification and maintenance
+
+Review registrations and schemas in `mcp_server.py`, shared service behavior in [`services/`](../scan2cad_recovery/services/), and runtime tests under [`tests/`](../tests/). Relevant tests include `test_mcp_server.py` and the `test_mcp_*` workflow/contract suites. When adding/removing a tool, update this inventory and the relevant capability toolset in the same change.
+
+A dated test receipt belongs in [release evidence](RELEASE_EVIDENCE.md), with its build, command, environment and dataset. Keep live-session observations there instead of embedding statements such as “this session still returns the old response” in a durable API reference.

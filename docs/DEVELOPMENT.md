@@ -1,0 +1,208 @@
+# Development and verification
+
+This guide follows [pyproject.toml](../pyproject.toml), [package.json](../package.json),
+[the main CI workflow](../.github/workflows/ci.yml) and
+[the PCVR workflow](../.github/workflows/pcvr-geometry.yml). Run commands from the
+repository root unless a section says otherwise. Repository behavior was reviewed
+against `9dcfd89e9aaa433d65576adea5b6d0635c099592` on 2026-12-01; this review is not
+a new Windows, CUDA or headset acceptance run.
+
+## Supported development environments
+
+| Area | Environment defined by the repository |
+|---|---|
+| Locked Python application and main Python CI | Windows x64/AMD64, Python 3.11, uv **0.11.30** |
+| Frontend CI | Node.js **22**, npm lockfile, Ubuntu runner |
+| Desktop and native geometry CI | Windows, stable Rust with rustfmt/clippy, MSVC target |
+| Synthetic PCVR geometry CI | Isolated Python 3.11 environment with the dependencies pinned in its workflow |
+| VR guidance helper tests | .NET **8**; no Unity headset runtime involved |
+| Unity client/player build | Exact editor version from `pcvr/ProjectSettings/ProjectVersion.txt`; see [PCVR setup](../pcvr/README.md) |
+
+The Python distribution declares `requires-python >=3.11`, but uv's configured
+resolution environment is narrower. Do not remove that restriction to make an
+unsupported host appear to pass a locked release install. The Linux frontend and
+synthetic geometry jobs do not establish Linux/macOS desktop support.
+
+## Python setup and application entry points
+
+In PowerShell on the supported Windows host:
+
+```powershell
+uv --version
+uv sync --locked --python 3.11 --extra test --extra gpu --extra quality
+uv run --locked playwright install chromium
+```
+
+The extras have separate purposes:
+
+| Extra | Contents / purpose |
+|---|---|
+| `test` | Pytest, HTTP test client, Playwright, coverage, opt-in testmon |
+| `gpu` | Pinned PyTorch CUDA 13.0 wheel; physical CUDA use still depends on runtime availability |
+| `quality` | Pinned Ruff and Mypy |
+| `release` | Python build, setuptools and PyInstaller |
+
+A source user who only needs the basic application can omit test/quality extras;
+PyTorch-dependent paths need `gpu` even when they use a CPU fallback. Preserve the
+required extras when explicitly resynchronizing an environment. The base Python environment already includes `opencv-python-headless`. The
+optional PCVR helper replaces it with a pinned contrib build for that workflow;
+it is not the initial installation of all stereo support. Its separate
+`--no-sync` instructions are in the [PCVR README](../pcvr/README.md).
+
+```powershell
+# Studio in a browser, fixed local port and explicit workspace
+uv run --locked python -m scan2cad_recovery.server --data-dir ./.local-workspace --port 8765 --browser
+
+# In a separate terminal, MCP over the same workspace
+uv run --locked python -m scan2cad_recovery.mcp_server --transport stdio --data-dir ./.local-workspace
+
+# CLI argument reference
+uv run --locked python -m scan2cad_recovery.cli --help
+uv run --locked python -m scan2cad_recovery.workspace_backup --help
+```
+
+The first command is a long-running server: stop it or use another terminal for
+the other commands. All examples assume the same working directory; external MCP
+client configurations should use an absolute data path. See the
+[integration guide](INTEGRATION_GUIDE.md) for authentication and approved file roots.
+
+## Python tests
+
+Choose a marker and the test files relevant to the change. The registered markers
+are `unit`, `integration`, `gpu`, `browser`, `e2e`, `slow` and `distribution`.
+Multiple markers may apply to the same test; `unit or integration` does not
+implicitly exclude `slow` or prove that no file/network operations occur.
+
+```powershell
+# Example focused contract selection
+uv run --locked pytest -q --no-testmon -m unit tests/test_docs_and_product_polish.py tests/test_dependency_manifest.py
+
+# Main CI suite: all applicable non-browser tests, including GPU-marked CPU paths
+uv run --locked pytest -q --no-testmon -m "not browser and not distribution" --junitxml=reports/junit-non-browser.xml
+
+# Separate browser job; missing Chromium must be an error
+$env:SCAN2CAD_REQUIRE_BROWSER_E2E = "1"
+uv run --locked pytest -q --no-testmon -m browser --junitxml=reports/junit-browser.xml
+```
+
+Tests using a physical GPU may skip on a CPU host; report those skips instead of
+claiming hardware coverage. A marker describes the test selection, not the device
+that actually ran it. Distribution tests are separate:
+
+```powershell
+# Only after creating the release artifacts required by these tests
+uv run --locked pytest -q --no-testmon -m distribution
+```
+
+### Testmon and coverage
+
+Testmon is opt-in and useful only for a local edit loop. It is not used by the
+full CI commands above.
+
+```powershell
+uv run --locked pytest -m unit --testmon
+uv run --locked pytest -m unit --testmon --testmon-noselect
+uv run --locked pytest -m "unit or integration" --no-testmon --cov --cov-report=html
+```
+
+Do not combine testmon collection with an explicit coverage run. Local testmon
+and coverage data are disposable, ignored outputs. For documentation-only checks
+that do not need the application fixtures, `--noconftest` can isolate the relevant
+tests; state that narrower scope when reporting the result.
+
+## Python quality gates
+
+```powershell
+uv run --locked ruff check . --output-format concise
+uv audit --locked --preview-features audit-command
+```
+
+Ruff currently selects **F821 (undefined names)** in `pyproject.toml`. This is a
+real CI gate, not a claim that all Ruff rule families or formatting are clean.
+Mypy has strict overrides for selected modules and ignores errors in several
+others. Use the explicit module list in `.github/workflows/ci.yml` to reproduce
+that gate; `mypy --strict .` is a different, broader check.
+
+The main CI also builds a Python package smoke artifact with `uv build`. This is
+not the Windows desktop release pipeline.
+
+## Frontend
+
+```powershell
+npm ci
+npm run typecheck
+node --test tests/*.cjs
+npm run build
+```
+
+`typecheck` checks the TypeScript configured in `tsconfig.json`, not every plain
+JavaScript module. `build` compiles `web/ts/` into ignored `web/dist/` using
+`tsconfig.build.json`; it is not a React/Vite bundle, an HTTP dev server or a
+Tauri installer command. The served application also contains maintained
+plain JS/MJS files under `web/` and `web/app/`.
+
+CI syntax-checks all files matching `web/*.js`, `web/app/*.js`, `web/app/*.mjs`
+and both locale JS/MJS patterns with `node --check`. When editing UI copy, check
+both EN and CS through the localization helpers and follow the
+[copy guide](studio-copy-guide.md). UI behavior changes need the affected browser
+or Node tests as appropriate.
+
+## Native Rust and desktop
+
+On the Windows/MSVC host:
+
+```powershell
+cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+cargo fmt --manifest-path crates/scan2cad-geometry-core/Cargo.toml --all -- --check
+cargo clippy --manifest-path crates/scan2cad-geometry-core/Cargo.toml -- -D warnings
+cargo test --manifest-path crates/scan2cad-geometry-core/Cargo.toml
+cargo check --manifest-path src-tauri/Cargo.toml
+```
+
+The desktop check requires the configured sidecar path. CI creates an **empty
+placeholder only for compile checking**; do not launch it or treat that job as a
+working desktop. A runnable distribution needs the real sidecar and matching
+manifest from `scripts/build_windows_dist.ps1`. Follow the
+[Windows build guide](WINDOWS_CLEAN_INSTALL_GUIDE.md) and
+[packaging reference](MODULAR_INSTALLER_ARCHITECTURE.md).
+
+Native Rust geometry tests, Python adapter parity tests and measured CUDA paths
+are separate evidence. Building the Rust crate alone does not prove that Python
+loaded its DLL or that a particular operation used the native backend.
+
+## PCVR validation
+
+Use the dependency pins and commands in the dedicated PCVR workflow for its
+synthetic geometry job. The guidance helper is independently runnable with:
+
+```powershell
+dotnet run --project tests/pcvr_guidance/GuidanceChecks.csproj --configuration Release
+```
+
+That tests selected production guidance/locale C# through a helper harness.
+Unity import/compilation, a Windows player build, Meta Link/camera transport and
+physical headset acceptance are additional checks. Record them separately in the
+[acceptance matrix](QUEST_PCVR_ACCEPTANCE.md).
+
+## Documentation and generated metadata
+
+Update the relevant current guide with the code. The documentation contract test
+checks README navigation/version information and the MCP inventory against source
+registrations. Dependency documentation is generated from repository manifests:
+
+```powershell
+uv run --locked python scripts/generate_dependency_manifest.py
+```
+
+Review changes to `docs/DEPENDENCY_MANIFEST.json` and `docs/LICENSE_INVENTORY.md`;
+this inventory is not the release SBOM or a legal/compliance attestation.
+
+`run_local_ci.ps1` is an older helper, not a complete mirror of current CI: it
+omits quality/audit/frontend/native-geometry steps and its non-browser selection
+does not exclude distribution tests. Use the commands and workflows above as the
+current verification reference.
+
+Record the actual command, revision/worktree, environment, passed/failed/skipped
+results and missing prerequisites. Keep dated evidence under its own revision;
+[the documentation index](README.md) explains which documents describe current
+behavior and which preserve historical plans or receipts.

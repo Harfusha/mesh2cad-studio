@@ -1,61 +1,78 @@
-# Scan2CAD Studio — Historický snapshot Stage 8 (neaktuální release status)
+# Scan2CAD Studio — current implementation map
 
-> **Archivní stavová matice.** Historické řádky nepoužívej jako dnešní implementační status. Master spec určuje požadavky; aktuální pořadí práce je v [jednotném plánu dokončení](SCAN2CAD_COMPLETION_PLAN.md) a důkazy v [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md).
+**Source reviewed:** `9dcfd89e9aaa433d65576adea5b6d0635c099592` on 2026-12-01. This page maps current code and interfaces. It does not assert that a new full test run, Windows install, headset session or metrology acceptance was performed during the documentation update.
 
-> Tento dokument zachovává historické tvrzení z 7. listopadu 2026. Audit 12. listopadu 2026 zjistil, že fyzická akceptační data i CMM hodnoty vytváří syntetický generátor; tato tvrzení proto nejsou nezávislým fyzickým důkazem.
+Scan2CAD Studio is the product in the `Harfusha/mesh2cad-studio` repository. Its current source includes a guided browser/desktop Studio, a separate Quest PCVR client, local HTTP and MCP interfaces, family/general/adaptive reconstruction, and project-bound review/export workflows.
 
-**Datum:** 7. listopadu 2026  
-**Požadavkový zdroj:** `docs/MASTER_SPEC_v10_UNCHANGED.md` (v10.0). Odkaz na W1–W8 níže je historický plán, ne aktuální backlog.
-**Historický stav v tomto snapshotu:** `RELEASED` — tvrzení nebylo nezávisle ověřeno a není aktuálním release rozhodnutím.
+## Version and platform meaning
 
-**Aktuální stav auditu:** `NOT_RELEASED`; fyzická akceptace, čistá Windows instalace a živé koncové toky zůstávají neověřené.
+| Item | Current source definition | Meaning |
+|---|---|---|
+| Product version | `1.0.0` | Product/desktop identity; not an acceptance result. |
+| Python engine/package version | `0.6.0` | Engine package identity, deliberately distinct from product version. |
+| Default release channel/status | `beta` / `BETA_NON_CERTIFIED` | Manifest policy; does not mean that the release gate has passed. |
+| Locked development/release environment | Windows x64, Python 3.11, `uv` 0.11.30 | The environment encoded in `pyproject.toml`/`uv.lock`. Package metadata's `>=3.11` is broader than that reproducible target. |
+| Desktop | Tauri 1.x + packaged Python sidecar | Windows NSIS build path. Linux/macOS source experiments do not establish supported desktop distributions. |
+| PCVR | Separate Unity project | Windows/Meta Horizon Link workflow. The Tauri installer is not a standalone Quest application. |
 
----
+Sources: [release manifest](../scan2cad_recovery/release_manifest.py), [Python project configuration](../pyproject.toml), [Tauri configuration](../src-tauri/tauri.conf.json), [PCVR guide](../pcvr/README.md).
 
-## 1. Matice stavu implementace podle sekcí specifikace v10.0
+## Capability map
 
-| Sekce specifikace | Požadovaná funkcionalita | Stav implementace | Důkaz a testy |
-| :--- | :--- | :--- | :--- |
-| **§10 Jednotky a původ** | Explicitní scale, 3–12 referencí, vážený fit, rigid frame transformace | **DOKONČENO** | `frame_registration.py`, `test_frame_registration.py`, multi-reference fit |
-| **§13 Import mračen a sítí** | ASCII PLY, Binární Little-Endian PLY, OBJ, STL, sampling | **DOKONČENO** | `importers.py`, CLI `--binary-ply`, `test_mesh_cli.py`, `test_spline_fitting_and_acceptance.py` |
-| **§15–18 Analýza a geometrie** | Detekce rovin, válců, extenty, B-Spline křivky, stepped shafts | **DOKONČENO** | `spline_fitting.py`, `shaft_geometry.py`, `bracket_geometry.py`, `test_spline_fitting.py` |
-| **§19 Pozorovatelnost** | Fail-closed detekce, `INSUFFICIENT_DATA`, odmítnutí neověřených jistot | **DOKONČENO** | `analysis_worker.py`, `constraint_engine.py` |
-| **§21–23 Konstrukce a vazby** | 4 rodiny, stepped shafts, Constraint Engine bez no-opů, přísná validace | **DOKONČENO** | `constraint_engine.py`, 40 testů v `test_constraint_engine.py` |
-| **§24 CAD a CSG Compiler** | CadCompiler, plná CSG sada, Python/CadQuery export, STEP/STL rebuild | **DOKONČENO** | `cad_compiler.py`, 30 testů v `test_cad_compiler.py`, CLI validace |
-| **§26 Validace a B-Rep** | Validita tělesa, analytický objem, OCCT STEP round-trip re-import | **DOKONČENO** | `cad_worker.py`, `test_cad_worker.py`, STEP round-trip |
-| **§27–28 Persistence a audit** | SQLite WAL, revision CAS, event log, SHA-256 integrita, backup/restore | **DOKONČENO** | `store.py`, `workspace_backup.py`, `test_api_flow.py` |
-| **§29 Izolace a workery** | Windows Job Objects paměťové limity, JSONL protokol, timeouty | **DOKONČENO** | `job_objects.py`, `worker_protocol.py`, `test_workflow_orchestrator.py` |
-| **§31 API a orchestrace** | REST API, SSE eventy, MCP Server (10 tools), OpenAPI kontrakt | **DOKONČENO** | `api.py`, `server.py`, `mcp_server.py`, `contracts/openapi_generated.json` |
-| **§32–33 Lokální AI & OpenCode** | Ollama/llama.cpp integrace, GGUF import, 16GB VRAM profil (RTX 5070 Ti), 14B/9B modely, sekvenční uvolňování, ConPTY | **DOKONČENO** | `model_manager.py` (VramBudget, 14B/9B routing), `conpty_terminal.py`, `test_model_manager.py` |
-| **§34 GUI a vizualizace** | Offline HTML/WebGL 3D prohlížeč, CAD/Mesh viewer, Playwright testy | **DOKONČENO** | `web/index.html`, `web/viewer.js`, `test_ai_browser_gui.py` |
-| **§35 Design Around** | DA-001 (ochranný rám + assembly sweep), DA-002 (montážní adaptér) | **DOKONČENO** | `design_around.py`, `design_worker.py`, `test_design_around.py` |
-| **§37 Windows distribuce** | Tauri 1.x shell, sidecar a čistá instalace | **PACKAGED_UNVERIFIED** | Aktuální preflight `reports/audit2_release_gate_current.json` váže přítomný instalátor na SHA-256 `15541997a800e6ac8fef8d0557aa56689336cd2c896b8343ca48d5f53300b90c`. Zdroj implementuje token, port 0, loopback handshake a health check; aktuální Windows receipt má `status: FAIL`, bez clean-VM attestation a bez potvrzeného shutdown. |
-| **§38–41 Akceptace a testy** | Nezávislá fyzická metrologie a release gate | **BLOCKED** | Syntetická data jsou oddělena od fyzických výsledků; 15 nezávislých, hashově propojených měření doloženo není; release gate zůstává `NOT_RELEASED` |
+“Present in source” below means that the implementation or entry point exists. Runtime availability and evidence requirements remain specific to each row.
 
----
+| Area | Present in source | Scope / evidence boundary |
+|---|---|---|
+| Guided Studio | Project library and Add scans → Prepare → Build → Review & export journey; English default and Czech option | Browser checks and screenshots do not prove native installer or headset behavior. See the [beginner guide](BEGINNER_GUIDE.md). |
+| Source import and calibration | PLY/OBJ/STL upload, intake validation, physical-scale questions, explicit scale sharing and frame registration | Scale metadata/user confirmation must not be described as independent calibration or CMM proof. Public intake accepts bounded inputs. |
+| Multiple scans | Registration proposal/status/preview, manual rigid adjustment, confirmation and derived observed-points source | A successful merge is not CAD, does not fit away scale mismatch and does not fill hidden regions. |
+| Family-oriented CAD | Family proposals, parameterized builds and supported rebuild paths | Supported family/parameter sets differ by tool; arbitrary meshes are not automatically editable analytic parts. |
+| General and smart reconstruction | Source-preserving surface and CAD reconstruction paths | Read the actual representation and validation; an open or tessellated STEP is not a valid closed B-Rep. |
+| Adaptive reconstruction | Backend registry, evidence map, candidate competition, clarification, persisted receipts and checkpoint continuation | Backend registration does not establish installed optional code/weights, runtime success or real-data accuracy. |
+| Candidate review and changes | Stored candidate history, validation, hash-bound approval and candidate-change preview/confirm/reject | Approval concerns the exact candidate; it does not certify manufacturing suitability. Parameter bindings are only available when supported. |
+| Cleaning and symmetry | Fixture alignment/removal proposals, manual selection/crop, outlier preview, mirror-plane/cross/rotational proposals and reviewed mesh paths | Ambiguous/unsupported results remain questions or preview-only. Inferred repair retains its uncertainty and provenance. |
+| Photos | Validated local images, annotations, scan-photo ties, camera-pose review/confirmation and region projection | Photos and local vision proposals do not directly establish physical scale, missing depth or approved CAD. |
+| Exports and inspection | STEP/STL and candidate-dependent bundles, DXF/drawings, metrology summaries and preview/measurement tools | Export availability varies by representation and stored evidence; computed deviation is not independent physical metrology. |
+| MCP | Main scan-to-CAD flow, project/geometry tools, review/confirmation, adaptive tools and local-AI status | [The MCP reference](MCP_CAPABILITY_MATRIX.md) lists actual registrations. It is not full parity with REST/Studio. `cad_compile_script` is registered but explicitly disabled. |
+| HTTP services | Route factories plus remaining CAD/cleaning routes in `api.py`; project events and authenticated operations | Router/service extraction is partial. Live `/openapi.json` describes the running server; an old contract snapshot or endpoint count may not. |
+| Job continuation | HTTP background reconstruction/adaptive threads; persisted workflows and input-bound checkpoints | Generic MCP workflow status transitions do not by themselves resume computation; adaptive resume has a dedicated execution path. |
+| Local AI | Ollama/llama.cpp identity checks, local GGUF registration and rule-based tasks; adaptive Ridge predictor | Profiles are configuration, not installed models. A rule result is distinct from model inference. See [local AI runtime documentation](OFFLINE_MODELS_MANIFEST.md). |
+| CPU / Rust / CUDA | CPU CAD, selected native Rust hot paths and optional GPU operations | Check actual capability/resource results. No blanket GPU or CPU-fallback guarantee applies to every operation. |
+| Workspace integrity | SQLite/project files, revision checks, immutable publication, explicit schema migration, v2 backup/verify/restore and audit | Existing old schemas require the migration command. V1 backup archives are rejected; restore requires a new, non-existing destination. |
+| PCVR | Project/model navigation, supported inspection and editing actions, capture/review guidance, local HTTP/WebSocket handoff | Actual camera access, tracking, player behavior and hardware acceptance remain separate from source/static checks. See [PCVR acceptance](QUEST_PCVR_ACCEPTANCE.md). |
+| Distribution | Windows build script, Python/wheel/native/web packaging, Tauri sidecar identity and installer integrity checks | The existence of scripts or a checked-in binary does not establish a fresh successful build or a clean Windows installation. |
 
-## 2. Podporované mechanické rodiny a šablony
+The implementation boundaries and source owners are explained in [architecture](ARCHITECTURE.md). Detailed operational commands belong in the [integration guide](INTEGRATION_GUIDE.md), [Windows guide](WINDOWS_CLEAN_INSTALL_GUIDE.md) and [troubleshooting guide](TROUBLESHOOTING_AND_FAQ.md).
 
-1. **`PLATE_FOUR_HOLES`**: Obdélníková montážní deska se 4 symetrickými průchozími otvory, kontrolovaným pitchem a tloušťkou.
-2. **`COAXIAL_THROUGH_BORE_SLEEVE`**: Souosé rotační pouzdro/bushing s vnějším poloměrem, vnitřním průchozím vrtáním a osou Z.
-3. **`ANGLE_BRACKET_L`**: L-profilový úhelník s rameny X a Z, šířkou, tloušťkou a montážními otvory v ramenech.
-4. **`ORGANIC_SPLINE_PROFILE`**: Organický profil rekonstruovaný pomocí konvexní obálky a periodického B-Spline proložení řídicích bodů z mračen bodů.
-5. **`STEPPED_SHAFT`**: Vícestupňový rotační hřídel se segmentovanými průměry a symetrickou rekonstrukcí poškozených dílů.
-6. **`DA-001 (NON_CONTACT_RECTANGULAR_GUARD_V1)`**: Ochranný kryt s vůlí, montážními otvory a kontrolou kolizí podél montážní trajektorie.
-7. **`DA-002 (MOUNTING_ADAPTER_PLATE_V1)`**: Přechodová montážní deska se standoff distančními sloupky a kontrolou tloušťky.
+## What the repository checks — and what that establishes
 
----
+The [main CI workflow](../.github/workflows/ci.yml) defines Windows Python/browser checks, frontend type/syntax/unit checks and Rust geometry/Tauri checks. The [PCVR geometry workflow](../.github/workflows/pcvr-geometry.yml) defines additional verification. Read the current workflow and the actual run results together: configuration is not a passing run.
 
-## 3. Aktuální výsledky testů a verifikace — 2026-11-16
+The following distinctions are intentional:
 
-- **Python:** poslední plný běh `pytest -m "not browser" --no-testmon`: 1 607 passed, 6 skipped; `pytest -m browser --no-testmon` po konečné JS změně: 85 passed, 1 skipped. Dřívější samostatná GPU sada: 236 passed; po rekonstrukčních změnách GPU sadu znovu nespustil. Přesné rozsahy a pořadí běhů: [baseline 2026-11-16](SCAN2CAD_AUDIT_BASELINE_2026-11-16.md).
-- **Frontend a Rust:** všechny `web/*.js` prošly `node --check`; `cargo fmt --check` a `cargo check` prošly. Čistá Tauri/NSIS instalace ani nativní desktopový test tím ověřeny nebyly.
-- **Fyzická akceptace:** 15 syntetických scénářů PASS; nezávislé reálné skeny a CMM data **0/15**.
-- **Aktuální Release Gate:** **`NOT_RELEASED`** (návratový kód 1); zdroj `reports/audit2_release_gate_current.json`.
-  - `GATE_2_WINDOWS_CAD_PACKAGING`: `PACKAGED_UNVERIFIED` — clean Windows 11 receipt chybí, současný receipt hlásí FAIL.
-  - `GATE_3_DETERMINISTIC_PROTOTYPE`: `SOURCE_TESTED`.
-  - `GATE_4_DETERMINISTIC_MVP`: `SOURCE_VERIFIED`.
-  - `GATE_5_AI_OPENCODE`: `LOCAL_GPU_ONLINE` — jednorázová inference a RTX 5070 Ti ověřeny.
-  - `GATE_6_RELEASE_V1`: `BLOCKED` — chybí clean-VM/offline shutdown receipts a nezávislá fyzická evidence.
+- **Source/static checks:** syntax, type checks, registration/schema checks and code inspection.
+- **Automated behavior checks:** Python, browser, native geometry and workflow tests using their declared fixtures/environment.
+- **Distribution acceptance:** built artifact integrity, a fresh Windows install, startup, workspace persistence and process shutdown receipts tied to those artifacts.
+- **PCVR acceptance:** the player and real headset/cameras/controllers in the supported runtime.
+- **Physical acceptance:** independent real scan/CMM evidence tied to the evaluated source/model artifacts. Synthetic fixtures cannot substitute for it.
 
-Čísla 15/15 CMM, `RELEASED`, 252 testů a runtime CLI exporty výše v původním snapshotu pocházela z neověřených historických tvrzení; nejsou aktuálním výsledkem.
+For example, the checked-in [Unity compilation record from 2026-11-30](superpowers/evidence/pcvr-unity-compile-2026-11-30.json) records batch import/C# compilation with zero compile errors. It explicitly records **no Play Mode, XR simulation, player, emulator or headset runtime exercise**. It must not be summarized as a verified Quest workflow.
+
+Recent UI work is documented in dated evidence directories such as [guided Studio](evidence/guided-studio-2026-11-29/README.md), [professional refinement](evidence/professional-refinement-2026-11-29/README.md) and [finished workflows](evidence/finished-workflows-2026-11-29/README.md). Those records retain their own scope; they do not automatically validate later commits or every product feature.
+
+## Release status and open work
+
+A new release decision requires a current [`release_gate.py`](../scan2cad_recovery/release_gate.py) run and matching receipts. The product version/default beta label does not bypass missing installation, shutdown, model-runtime or independent physical evidence. This documentation update does not create a new acceptance receipt or declare the product production-ready.
+
+Use these documents for their specific purposes:
+
+| Document | Purpose |
+|---|---|
+| [Product direction](SCAN2CAD_PRODUCT_SPEC.md) | Intended user outcome and acceptance requirements. Requirements are not implementation claims. |
+| [Completion plan](SCAN2CAD_COMPLETION_PLAN.md) | Detailed follow-up work and recorded slice status; read dated entries in context. |
+| [Audit traceability](SCAN2CAD_AUDIT_TRACEABILITY.md) | Requirement-to-implementation/evidence history. |
+| [Release evidence](RELEASE_EVIDENCE.md) | Dated commands, observations, limitations and acceptance records. |
+| [Historical requirements matrix](REQUIREMENTS_TRACEABILITY.md) | November 2026 snapshot retained for context, not today's completion status. |
+| [Documentation index](README.md) | Navigation between current guides, references and historical material. |
+
+When an interface or capability changes, update its current guide/reference in the same change. Record new verification with the source revision, exact command, environment and dataset instead of copying old test totals or marking an entire area “complete” from module presence alone.

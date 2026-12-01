@@ -2,128 +2,701 @@
   "project": "Scan2CAD Studio",
   "spec_version": "v10.0",
   "schema_version": "1.0.0",
-  "target_os": "Windows 11 (x86_64)",
-  "target_gpu": "NVIDIA GeForce RTX 5070 Ti (CUDA 12.x / Blackwell)",
+  "target_os": "Windows x64 (AMD64)",
+  "target_python": "3.11",
+  "target_gpu": "Optional NVIDIA acceleration; PyTorch CUDA 13.0",
+  "uv_required_version": "==0.11.30",
+  "locked_environments": [
+    "sys_platform == 'win32' and platform_machine == 'AMD64' and python_version == '3.11'"
+  ],
+  "inventory_scope": "Direct Python requirements/extras/build tools, selected OCP dependency, direct desktop Rust dependencies; not a complete SBOM or license review.",
   "dependencies": [
     {
-      "name": "Scan2CAD Studio Core",
-      "package": "scan2cad_recovery",
+      "name": "Scan2CAD Python engine",
+      "package": "scan2cad-recovery-module",
       "category": "application",
-      "version": "bundled",
-      "license": "Proprietary / Scan2CAD Team",
-      "url": "https://github.com/Scan2Cad/Scan2Cad",
-      "notes": "Main application codebase, orchestration, constraint engine, CAD compiler.",
-      "compliance_checked": true
+      "version": "0.6.0",
+      "version_source": "pyproject.toml + uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://github.com/Harfusha/mesh2cad-studio",
+      "notes": "Python engine version; distinct from the desktop product version.",
+      "compliance_checked": false,
+      "scopes": [
+        "application"
+      ],
+      "ecosystem": "python"
     },
     {
-      "name": "CadQuery",
+      "name": "build",
+      "package": "build",
+      "category": "python_dependency",
+      "version": "1.6.1",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/build/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "extra:release"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "build>=1.2"
+      ]
+    },
+    {
+      "name": "cadquery",
       "package": "cadquery",
-      "category": "cad_kernel",
+      "category": "python_dependency",
       "version": "2.8.0",
-      "license": "Apache-2.0",
-      "url": "https://github.com/CadQuery/cadquery",
-      "notes": "Parametric Python CAD kernel.",
-      "compliance_checked": true
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/cadquery/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "cadquery>=2.4"
+      ]
     },
     {
-      "name": "OCP (OpenCASCADE Python)",
-      "package": "ocp",
+      "name": "OCP (cadquery-ocp distribution)",
+      "package": "cadquery-ocp",
       "category": "cad_kernel",
-      "version": "bundled",
-      "license": "LGPL-2.1-only with OCCT exception",
-      "url": "https://github.com/CadQuery/OCP",
-      "notes": "Native OpenCASCADE 7.9+ bindings for B-Rep solids, Boolean operations, STEP/BREP/STL.",
-      "compliance_checked": true
+      "version": "7.9.3.1.1",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/cadquery-ocp/",
+      "notes": "Selected CadQuery dependency; the Python import is OCP, not the distribution ocp.",
+      "compliance_checked": false,
+      "scopes": [
+        "transitive:cadquery"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": []
     },
     {
-      "name": "NumPy",
-      "package": "numpy",
-      "category": "math_runtime",
-      "version": "2.4.6",
-      "license": "BSD-3-Clause",
-      "url": "https://numpy.org",
-      "notes": "Matrix and vector math for point clouds, KD-tree coordinates, and registration.",
-      "compliance_checked": true
+      "name": "cryptography",
+      "package": "cryptography",
+      "category": "python_dependency",
+      "version": "50.0.2",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/cryptography/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "cryptography>=42,<51"
+      ]
     },
     {
-      "name": "SciPy",
-      "package": "scipy",
-      "category": "math_runtime",
-      "version": "1.18.1",
-      "license": "BSD-3-Clause",
-      "url": "https://scipy.org",
-      "notes": "Spatial algorithms, ConvexHull, KDTree, spline interpolation.",
-      "compliance_checked": true
-    },
-    {
-      "name": "Trimesh",
-      "package": "trimesh",
-      "category": "geometry_runtime",
-      "version": "5.1.0",
-      "license": "MIT",
-      "url": "https://github.com/mikedh/trimesh",
-      "notes": "Mesh processing, STL/PLY I/O, Ray-mesh intersections, signed distance queries.",
-      "compliance_checked": true
-    },
-    {
-      "name": "FastAPI",
+      "name": "fastapi",
       "package": "fastapi",
-      "category": "api_runtime",
-      "version": "0.162.0",
-      "license": "MIT",
-      "url": "https://fastapi.tiangolo.com",
-      "notes": "Asynchronous REST API framework for Studio backend.",
-      "compliance_checked": true
+      "category": "python_dependency",
+      "version": "0.162.5",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/fastapi/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "fastapi>=0.110"
+      ]
     },
     {
-      "name": "Uvicorn",
-      "package": "uvicorn",
-      "category": "api_runtime",
-      "version": "0.52.4",
-      "license": "BSD-3-Clause",
-      "url": "https://uvicorn.org",
-      "notes": "ASGI production server for loopback HTTP/WebSocket communication.",
-      "compliance_checked": true
+      "name": "httpx",
+      "package": "httpx",
+      "category": "python_dependency",
+      "version": "0.28.1",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/httpx/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "extra:test"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "httpx>=0.27"
+      ]
     },
     {
-      "name": "Pydantic",
+      "name": "mcp",
+      "package": "mcp",
+      "category": "python_dependency",
+      "version": "1.30.0",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/mcp/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "mcp>=1.0,<2"
+      ]
+    },
+    {
+      "name": "mypy",
+      "package": "mypy",
+      "category": "python_dependency",
+      "version": "1.18.2",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/mypy/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "extra:quality"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "mypy==1.18.2"
+      ]
+    },
+    {
+      "name": "numpy",
+      "package": "numpy",
+      "category": "python_dependency",
+      "version": "2.4.6",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/numpy/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "numpy>=1.24"
+      ]
+    },
+    {
+      "name": "opencv-python-headless",
+      "package": "opencv-python-headless",
+      "category": "python_dependency",
+      "version": "4.14.0.94",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/opencv-python-headless/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "opencv-python-headless>=4.10,<5"
+      ]
+    },
+    {
+      "name": "pillow",
+      "package": "pillow",
+      "category": "python_dependency",
+      "version": "13.0.0",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/pillow/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "Pillow>=10"
+      ]
+    },
+    {
+      "name": "playwright",
+      "package": "playwright",
+      "category": "python_dependency",
+      "version": "1.65.1",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/playwright/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "extra:test"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "playwright>=1.50,<2"
+      ]
+    },
+    {
+      "name": "pydantic",
       "package": "pydantic",
-      "category": "validation_runtime",
-      "version": "2.13.4",
-      "license": "MIT",
-      "url": "https://docs.pydantic.dev",
-      "notes": "Data contracts, OpenCode JSON schema validation, and CAD IR typing.",
-      "compliance_checked": true
+      "category": "python_dependency",
+      "version": "2.14.3",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/pydantic/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "pydantic>=2"
+      ]
     },
     {
-      "name": "llama.cpp / Ollama",
-      "package": "ollama",
-      "category": "ai_runtime",
-      "version": "bundled",
-      "license": "MIT / Apache-2.0",
-      "url": "https://github.com/ollama/ollama",
-      "notes": "Local GGUF LLM inference runtime with CUDA GPU offloading.",
-      "compliance_checked": true
+      "name": "pyinstaller",
+      "package": "pyinstaller",
+      "category": "python_dependency",
+      "version": "6.22.3",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/pyinstaller/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "extra:release"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "pyinstaller>=6"
+      ]
     },
     {
-      "name": "Qwen2.5-Coder-7B-Instruct",
-      "package": "qwen2.5-coder",
-      "category": "model_weights",
-      "version": "bundled",
-      "license": "Apache-2.0",
-      "url": "https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct",
-      "notes": "Offline local mechanical intent and CAD IR code generation model.",
-      "compliance_checked": true
+      "name": "pymeshlab",
+      "package": "pymeshlab",
+      "category": "python_dependency",
+      "version": "2025.7.post1",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/pymeshlab/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "pymeshlab>=2025.7"
+      ]
     },
     {
-      "name": "Tauri",
+      "name": "pytest",
+      "package": "pytest",
+      "category": "python_dependency",
+      "version": "9.2.0",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/pytest/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "extra:test"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "pytest>=8"
+      ]
+    },
+    {
+      "name": "pytest-cov",
+      "package": "pytest-cov",
+      "category": "python_dependency",
+      "version": "7.1.0",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/pytest-cov/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "extra:test"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "pytest-cov>=5"
+      ]
+    },
+    {
+      "name": "pytest-testmon",
+      "package": "pytest-testmon",
+      "category": "python_dependency",
+      "version": "2.3.0",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/pytest-testmon/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "extra:test"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "pytest-testmon>=2"
+      ]
+    },
+    {
+      "name": "pywinpty",
+      "package": "pywinpty",
+      "category": "python_dependency",
+      "version": "3.1.2",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/pywinpty/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "pywinpty==3.1.2; sys_platform == 'win32'"
+      ]
+    },
+    {
+      "name": "reportlab",
+      "package": "reportlab",
+      "category": "python_dependency",
+      "version": "4.5.1",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/reportlab/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "reportlab>=4.5,<5"
+      ]
+    },
+    {
+      "name": "rtree",
+      "package": "rtree",
+      "category": "python_dependency",
+      "version": "1.4.1",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/rtree/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "rtree>=1.4"
+      ]
+    },
+    {
+      "name": "ruff",
+      "package": "ruff",
+      "category": "python_dependency",
+      "version": "0.17.5",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/ruff/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "extra:quality"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "ruff==0.17.5"
+      ]
+    },
+    {
+      "name": "scipy",
+      "package": "scipy",
+      "category": "python_dependency",
+      "version": "1.17.1",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/scipy/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "scipy>=1.11"
+      ]
+    },
+    {
+      "name": "setuptools",
+      "package": "setuptools",
+      "category": "python_dependency",
+      "version": "84.2.1",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/setuptools/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "build-system",
+        "extra:release"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "setuptools>=84.1"
+      ]
+    },
+    {
+      "name": "PyTorch",
+      "package": "torch",
+      "category": "python_dependency",
+      "version": "2.13.0+cu130",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/torch/",
+      "notes": "GPU extra; the Windows build recipe selects this extra.",
+      "compliance_checked": false,
+      "scopes": [
+        "extra:gpu"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "torch==2.13.0+cu130"
+      ]
+    },
+    {
+      "name": "trimesh",
+      "package": "trimesh",
+      "category": "python_dependency",
+      "version": "5.2.1",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/trimesh/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "trimesh>=4"
+      ]
+    },
+    {
+      "name": "uvicorn",
+      "package": "uvicorn",
+      "category": "python_dependency",
+      "version": "0.54.0",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/uvicorn/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "uvicorn>=0.27"
+      ]
+    },
+    {
+      "name": "websockets",
+      "package": "websockets",
+      "category": "python_dependency",
+      "version": "17.4",
+      "version_source": "uv.lock",
+      "license": "UNVERIFIED",
+      "url": "https://pypi.org/project/websockets/",
+      "notes": "Declared selection; actual bundled files depend on the release artifact.",
+      "compliance_checked": false,
+      "scopes": [
+        "runtime"
+      ],
+      "ecosystem": "python",
+      "declared_requirements": [
+        "websockets>=17.4"
+      ]
+    },
+    {
+      "name": "Scan2CAD desktop",
+      "package": "scan2cad-studio",
+      "category": "application",
+      "version": "1.0.0",
+      "version_source": "src-tauri/Cargo.toml + src-tauri/Cargo.lock",
+      "license": "UNVERIFIED",
+      "url": "https://github.com/Harfusha/mesh2cad-studio",
+      "notes": "Windows desktop product version; bundled Python sidecar architecture.",
+      "compliance_checked": false,
+      "scopes": [
+        "application"
+      ],
+      "ecosystem": "cargo",
+      "declared_license": "Proprietary / Open-Source Dual",
+      "license_source": "src-tauri/Cargo.toml (declaration, not reviewed)"
+    },
+    {
+      "name": "getrandom",
+      "package": "getrandom",
+      "category": "rust_dependency",
+      "version": "0.2.17",
+      "version_source": "src-tauri/Cargo.lock",
+      "license": "UNVERIFIED",
+      "url": "https://crates.io/crates/getrandom",
+      "notes": "Direct desktop dependency; native installation requires artifact-specific verification.",
+      "compliance_checked": false,
+      "scopes": [
+        "dependencies"
+      ],
+      "ecosystem": "cargo"
+    },
+    {
+      "name": "serde",
+      "package": "serde",
+      "category": "rust_dependency",
+      "version": "1.0.229",
+      "version_source": "src-tauri/Cargo.lock",
+      "license": "UNVERIFIED",
+      "url": "https://crates.io/crates/serde",
+      "notes": "Direct desktop dependency; native installation requires artifact-specific verification.",
+      "compliance_checked": false,
+      "scopes": [
+        "dependencies"
+      ],
+      "ecosystem": "cargo"
+    },
+    {
+      "name": "serde_json",
+      "package": "serde_json",
+      "category": "rust_dependency",
+      "version": "1.0.154",
+      "version_source": "src-tauri/Cargo.lock",
+      "license": "UNVERIFIED",
+      "url": "https://crates.io/crates/serde_json",
+      "notes": "Direct desktop dependency; native installation requires artifact-specific verification.",
+      "compliance_checked": false,
+      "scopes": [
+        "dependencies"
+      ],
+      "ecosystem": "cargo"
+    },
+    {
+      "name": "sha2",
+      "package": "sha2",
+      "category": "rust_dependency",
+      "version": "0.10.9",
+      "version_source": "src-tauri/Cargo.lock",
+      "license": "UNVERIFIED",
+      "url": "https://crates.io/crates/sha2",
+      "notes": "Direct desktop dependency; native installation requires artifact-specific verification.",
+      "compliance_checked": false,
+      "scopes": [
+        "dependencies"
+      ],
+      "ecosystem": "cargo"
+    },
+    {
+      "name": "Tauri 1.x",
       "package": "tauri",
       "category": "desktop_shell",
-      "version": "1.8.3 (Cargo.lock)",
-      "license": "Apache-2.0 / MIT",
-      "url": "https://tauri.app",
-      "notes": "Cargo.toml requirement is ^1.5; Cargo.lock resolves 1.8.3. The selected distribution uses a bundled Python sidecar; native build, clean-room installation, and distributed binary remain unverified.",
-      "compliance_checked": false
+      "version": "1.8.3",
+      "version_source": "src-tauri/Cargo.lock",
+      "license": "UNVERIFIED",
+      "url": "https://crates.io/crates/tauri",
+      "notes": "Direct desktop dependency; native installation requires artifact-specific verification.",
+      "compliance_checked": false,
+      "scopes": [
+        "dependencies"
+      ],
+      "ecosystem": "cargo"
+    },
+    {
+      "name": "tauri-build",
+      "package": "tauri-build",
+      "category": "rust_dependency",
+      "version": "1.5.6",
+      "version_source": "src-tauri/Cargo.lock",
+      "license": "UNVERIFIED",
+      "url": "https://crates.io/crates/tauri-build",
+      "notes": "Direct desktop dependency; native installation requires artifact-specific verification.",
+      "compliance_checked": false,
+      "scopes": [
+        "build-dependencies"
+      ],
+      "ecosystem": "cargo"
+    },
+    {
+      "name": "windows-sys",
+      "package": "windows-sys",
+      "category": "rust_dependency",
+      "version": "0.61.2",
+      "version_source": "src-tauri/Cargo.lock",
+      "license": "UNVERIFIED",
+      "url": "https://crates.io/crates/windows-sys",
+      "notes": "Direct desktop dependency; native installation requires artifact-specific verification.",
+      "compliance_checked": false,
+      "scopes": [
+        "dependencies"
+      ],
+      "ecosystem": "cargo"
+    }
+  ],
+  "external_components": [
+    {
+      "name": "llama.cpp runtime",
+      "package": "llama.cpp",
+      "category": "ai_runtime",
+      "version": "NOT_PINNED",
+      "version_source": "not in repository dependency locks",
+      "license": "UNVERIFIED",
+      "url": "https://github.com/Harfusha/mesh2cad-studio/blob/master/docs/OFFLINE_MODELS_MANIFEST.md",
+      "notes": "Separately supplied; verify the actual runtime or model artifact and its terms before use.",
+      "compliance_checked": false,
+      "scopes": [
+        "optional-external"
+      ],
+      "ecosystem": "external"
+    },
+    {
+      "name": "Ollama runtime",
+      "package": "ollama",
+      "category": "ai_runtime",
+      "version": "NOT_PINNED",
+      "version_source": "not in repository dependency locks",
+      "license": "UNVERIFIED",
+      "url": "https://github.com/Harfusha/mesh2cad-studio/blob/master/docs/OFFLINE_MODELS_MANIFEST.md",
+      "notes": "Separately supplied; verify the actual runtime or model artifact and its terms before use.",
+      "compliance_checked": false,
+      "scopes": [
+        "optional-external"
+      ],
+      "ecosystem": "external"
+    },
+    {
+      "name": "Local language/vision model weights",
+      "package": "local-model-weights",
+      "category": "model_weights",
+      "version": "NOT_PINNED",
+      "version_source": "not in repository dependency locks",
+      "license": "UNVERIFIED",
+      "url": "https://github.com/Harfusha/mesh2cad-studio/blob/master/docs/OFFLINE_MODELS_MANIFEST.md",
+      "notes": "Separately supplied; verify the actual runtime or model artifact and its terms before use.",
+      "compliance_checked": false,
+      "scopes": [
+        "optional-external"
+      ],
+      "ecosystem": "external"
     }
   ]
 }

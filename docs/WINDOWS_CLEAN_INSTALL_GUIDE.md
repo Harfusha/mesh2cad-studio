@@ -1,62 +1,130 @@
-# Scan2CAD — Průvodce čistou instalací Windows 11 (Clean Install Guide)
+# Scan2CAD Studio — instalace a ověření na Windows
 
-Tento dokument slouží jako autoritativní návod pro nasazení a ověření aplikace **Scan2CAD Studio** na čistém systému Windows 11 bez předinstalovaného Pythonu, Gitu, Node.js nebo Visual Studia (§S2C-132, §S2C-026, §S2C-516–521).
+Tento návod rozlišuje instalaci sestaveného desktopu a spuštění ze zdrojů.
+Reprodukovatelná release cesta v repozitáři cílí na **Windows x64, Python 3.11 a
+Tauri 1.x**. Samotná existence build skriptu ani číslo produktu `1.0.0` nedokládají
+úspěšnou instalaci na čistém systému. Stav konkrétního buildu a jeho omezení
+ověřte v [release evidence](RELEASE_EVIDENCE.md).
 
----
+## 1. Instalace sestaveného desktopu
 
-## 1. Systémové požadavky
+Použijte NSIS instalátor a `installer-release-manifest.json` ze stejného buildu.
+Instalátor obsahuje Python sidecar; koncový uživatel kvůli němu nemusí instalovat
+Python, Git, Node.js ani Rust. Desktop potřebuje funkční WebView2 a systémové
+závislosti uvedené u konkrétního vydání. NVIDIA GPU je volitelná pro podporované
+výpočetní cesty; CadQuery/OpenCASCADE pracuje na CPU.
 
-- **Operační systém**: Windows 10 (21H2+) nebo Windows 11 (x64).
-- **Procesor**: Intel Core i5/i7/i9 nebo AMD Ryzen (x86_64 s podporou AVX2).
-- **Paměť RAM**: Minimálně 16 GB (doporučeno 32 GB pro mračna bodů nad 1M).
-- **GPU (volitelné)**: NVIDIA RTX s podporou CUDA 12/13 a minimálně 8–16 GB VRAM. (Při absenci GPU běží plný pipeline automaticky na CPU).
-- **Runtime**: WebView2 Runtime (ve Windows 11 je standardní součástí systému).
+### Ověření souboru
 
----
+V PowerShellu otevřeném ve složce s instalátorem a manifestem:
 
-## 2. Postup instalace
-
-### Krok 1: Kontrola integrity instalátoru
-Před spuštěním ověřte kontrolní součet SHA-256 distribučního instalátoru:
 ```powershell
-Get-FileHash -Algorithm SHA256 "Scan2CAD Studio_1.0.0_x64-setup.exe"
+$release = Get-Content .\installer-release-manifest.json -Raw | ConvertFrom-Json
+$installer = Join-Path (Get-Location) $release.installer.file
+$actualHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actualHash -ne $release.installer.sha256) { throw "Installer SHA-256 mismatch" }
+if ((Get-Item -LiteralPath $installer).Length -ne $release.installer.size_bytes) {
+    throw "Installer size mismatch"
+}
 ```
-Hodnota musí přesně odpovídat záznamu v oficiálním `release_manifest.json`.
 
-### Krok 2: Spuštění instalátoru
-Spusťte instalační program:
-- **Interaktivní režim**: Dvojklikem na `Scan2CAD Studio_1.0.0_x64-setup.exe` a postupujte dle pokynů průvodce NSIS.
-- **Tichá instalace (Silent Mode)**:
-  ```powershell
-  Start-Process -FilePath "Scan2CAD Studio_1.0.0_x64-setup.exe" -ArgumentList "/S", "/D=C:\Program Files\Scan2CAD Studio" -Wait
-  ```
+Manifest dodává build skript pod tímto názvem; nezaměňujte jej za interní
+`sidecar-manifest.json`. Hash prokazuje shodu souboru s manifestem, nikoli důvěru v
+jeho původ. Oba soubory musí pocházet z důvěryhodného vydání.
 
-### Krok 3: Spuštění a první kontrola
-1. Spusťte aplikaci přes zástupce na ploše nebo v nabídce Start (`Scan2CAD Studio.exe`).
-2. Aplikace automaticky:
-   - Nastaví Win32 Job Object s příznakem `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` pro bezpečné ukončení všech procesů.
-   - Přidělí dynamický lokální port na `127.0.0.1` (loopback only).
-   - Provede kryptograficky bezpečný handshake a ověří veřejný endpoint `/health` a autorizovaný `/api/v1/version`.
-   - Zobrazí hlavní uživatelské rozhraní.
+### Instalace a první spuštění
 
----
+1. Spusťte ověřený instalátor a dokončete jeho průvodce.
+2. Spusťte nainstalovaný Scan2CAD Studio. Desktop spustí svůj sidecar a otevře
+   Studio na lokálním portu.
+3. V rozhraní zkontrolujte stav služby. Nové nastavení používá angličtinu;
+   přepínačem jazyka lze zvolit češtinu.
+4. Vytvořte zkušební projekt, importujte známý malý sken a ověřte zobrazení,
+   uložení, opětovné otevření a export. Postup je v
+   [příručce pro začátečníky](BEGINNER_GUIDE.md).
+5. Zavřete aplikaci a ověřte ukončení jejích procesů. Při akceptaci vydání ověřte
+   také další spuštění, odinstalaci a zachování dat na stejném čistém stroji.
 
-## 3. Bezpečnostní audit a síťová izolace
+Adresář dat je ve výchozím nastavení `%USERPROFILE%\.scan2cad-recovery`.
+`SCAN2CAD_DATA_DIR` může zvolit jiné umístění; server a MCP ze zdrojů navíc přijímají
+`--data-dir`. Před zálohou nebo odinstalací ověřte skutečně použitou cestu.
 
-Scan2CAD funguje striktně **offline**:
-- Žádná telemetrie, žádné odchozí požadavky do cloudu.
-- Všechna síťová spojení jsou navázána výhradně na loopback adaptér `127.0.0.1`.
-- Kontrola aktivních spojení:
-  ```powershell
-  netstat -ano | Select-String "127.0.0.1"
-  ```
-  Ověřte, že proces `scan2cad-server.exe` ani `Scan2CAD Studio.exe` nevytvářejí žádná spojení s cizími IP adresami.
+## 2. Spuštění Studio ze zdrojů v prohlížeči
 
----
+Tato cesta vyžaduje Git, Python **3.11** a `uv` **0.11.30**. `uv.lock` je omezen na
+Windows AMD64/Python 3.11, přestože metadata Python balíčku uvádějí `>=3.11`.
+Z kořene checkoutu:
 
-## 4. Odinstalace a zachování dat
+```powershell
+uv sync --locked --python 3.11 --extra test
+uv run --locked python -m scan2cad_recovery.server --data-dir ./.local-workspace --browser
+```
 
-1. Odinstalaci proveďte přes **Nastavení systému Windows -> Nainstalované aplikace** nebo spuštěním `uninstall.exe` v instalační složce.
-2. Uživatelská data a projekty jsou bezpečně odděleny v adresáři:
-   `%USERPROFILE%\.scan2cad-recovery`
-   Odinstalátor tento adresář nemění ani nemaže. Pokud si přejete smazat i projekty, odstraňte tento adresář ručně.
+Server vypíše vybraný port a adresu `http://127.0.0.1:<port>/studio/`.
+Pro stálý port přidejte `--port 8765`. Používejte číselný loopback `127.0.0.1`.
+`--browser` otevře prohlížeč; nevytváří NSIS instalátor ani nativní desktop.
+Pokud zvolíte ukázkový `--data-dir`, projekty jsou v `.local-workspace` daného
+checkoutu, nikoli v uživatelském výchozím adresáři.
+
+Volitelné testovací prostředí s CUDA:
+
+```powershell
+uv sync --locked --python 3.11 --extra test --extra gpu
+uv run --locked --extra test --extra gpu python -m scan2cad_recovery.server --data-dir ./.local-workspace --browser
+```
+
+Při následném `uv sync` zachovejte extras, které chcete v prostředí používat.
+Přítomnost balíčku PyTorch sama o sobě nezaručuje použitelnou CUDA; rozhoduje také
+GPU, ovladač a runtime kontrola. Linuxové zdrojové/CPU kontroly nejsou součástí
+této uzamčené Windows instalační cesty.
+
+## 3. Sestavení Windows instalátoru
+
+Na vývojovém stroji navíc připravte Rust/Cargo pro `x86_64-pc-windows-msvc`, MSVC
+build tools a kompatibilní **Tauri 1.x CLI** dostupné jako `cargo tauri`.
+Node.js/npm jsou potřeba pro kontroly a build TypeScriptu. Následující příklad
+používá PowerShell 7 (`pwsh`), který musí být také nainstalovaný.
+
+```powershell
+npm ci
+npm run typecheck
+npm run build
+pwsh -File scripts/build_windows_dist.ps1
+```
+
+Skript ve výchozím nastavení vyhledá Python přes `py -3.11`. Pokud launcher nemáte,
+předejte `-PythonExe` s cestou k Pythonu 3.11. Sestaví nativní geometrii, wheel,
+Python sidecar s extras `release` a `gpu` a následně NSIS instalátor. Aktuální
+release tedy obsahuje PyTorch CUDA 13.0; nejde o malý CPU instalátor s odděleným
+stahovaným GPU rozšířením.
+
+| Výstup | Výchozí umístění |
+|---|---|
+| Wheel, sidecar, build metadata a dependency SBOM | `dist/windows/` |
+| NSIS instalátor, `installer-release-manifest.json`, `scan2cad-release.cdx.json` | `src-tauri/target/release/bundle/nsis/` |
+
+`CARGO_TARGET_DIR` mění kořen Cargo výstupů; `-OutputDir` mění adresář Python
+artefaktů. Podrobnosti jsou v [architektuře balení](MODULAR_INSTALLER_ARCHITECTURE.md)
+a [build skriptu](../scripts/build_windows_dist.ps1).
+
+## 4. Lokální provoz a síťová kontrola
+
+HTTP server naslouchá na `127.0.0.1`. Provoz ostatních procesů a závislostí je třeba
+ověřit samostatně; loopback bind není zákaz odchozích spojení. Instalace
+závislostí a získání volitelných modelů mohou vyžadovat přístup k síti. Požadujete-li
+úplnou izolaci, připravte všechny součásti předem a ověřte běh se síťovým přístupem
+omezeným na úrovni systému.
+
+Při kontrole spojení sledujte PID procesů Studio, sidecaru a případných modelových
+runtime v Resource Monitoru nebo přes `Get-NetTCPConnection`. Výpis pouze spojení
+s `127.0.0.1` neprokazuje nepřítomnost jiných spojení.
+
+## 5. Záloha a odinstalace
+
+Před odinstalací vytvořte a ověřte zálohu v aplikaci. Pro ruční kopii celého
+pracovního adresáře nejdříve ukončete Studio, MCP a ostatní procesy, které do něj
+zapisují; kopie samotného otevřeného SQLite souboru není úplná záloha.
+Odinstalaci spusťte přes nastavení Windows. Při testu konkrétního vydání ověřte,
+že uživatelský adresář i projekty zůstaly zachované. Projektová data nikdy
+neumisťujte dovnitř instalačního adresáře.
+
